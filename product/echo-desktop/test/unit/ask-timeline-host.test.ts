@@ -1,6 +1,7 @@
 // The Ask timeline on the host (ADR-0047): its file, on a real folder (one per
 // account, owner-only, written whole through a temporary file, every turn kept
-// until the file would pass what it can hold, a bad file read as empty, a turn an older desktop saved
+// until the file would pass what it can hold, a bad file read as empty and kept
+// beside the new one by the next put, a turn an older desktop saved
 // dropped on its own, our sign-out deleting it and an account change deleting
 // the last one's), and the checks of what the page
 // sends with an Ask and a source check before the client sees it.
@@ -29,7 +30,7 @@ import { PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 } from '@echo-brain/organization-ap
 import { askArgv, askCheckArgv, askCheckRequest, askContext, askPrevious, askThreads } from '../../src/host/ask.js';
 import { askText } from '../../src/shared/query.js';
 import {
-  deleteOtherTimelines, deleteTimeline, MAX_TIMELINE_FILE_BYTES, pruneTurns, putTimeline, readTimeline, TIMELINE_FILE_FRAME_BYTES,
+  deleteOtherTimelines, deleteTimeline, keptTimelinePath, MAX_TIMELINE_FILE_BYTES, pruneTurns, putTimeline, readTimeline, TIMELINE_FILE_FRAME_BYTES,
   timelineEntry, timelinePath, timelineTurn, TimelineWriteUnsure,
 } from '../../src/host/timeline.js';
 import { answerView } from '../../src/host/views.js';
@@ -65,6 +66,8 @@ afterEach(() => { rmSync(person, { recursive: true, force: true }); });
 
 const folder = () => join(person, 'ask-timeline-v1');
 const mode = (path: string) => statSync(path).mode & 0o777;
+/** A file's own name in its folder. */
+const named = (path: string) => path.split('/').at(-1)!;
 
 describe('the timeline file (C5)', () => {
   it('is one owner-only file per account, by the hash of who it is, in an owner-only folder beside the session', () => {
@@ -188,6 +191,8 @@ describe('the timeline file (C5)', () => {
       writeFileSync(path, text, { mode: 0o600 });
       expect(() => putTimeline(person, ARI, marked, true)).toThrow();
       expect(readFileSync(path, 'utf8')).toBe(text);
+      // Nothing was written, so nothing was kept aside.
+      expect(readdirSync(folder())).toEqual([named(path)]);
     }
     putTimeline(person, ARI, first);
     chmodSync(path, 0o000);
@@ -280,7 +285,7 @@ describe('the timeline file (C5)', () => {
     expect(MAX_TIMELINE_FILE_BYTES).toBe(constants.MAX_STRING_LENGTH);
   });
 
-  it('reads a file that is not a timeline file as empty, and the next put replaces it', () => {
+  it('reads a file that is not a timeline file as empty, and the next put starts a new one', () => {
     mkdirSync(folder(), { mode: 0o700 });
     const path = timelinePath(person, ARI);
     for (const text of ['not json', '[]', JSON.stringify({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v1', turns: [] })]) {
@@ -290,6 +295,86 @@ describe('the timeline file (C5)', () => {
     const fresh = turn();
     putTimeline(person, ARI, fresh);
     expect(readTimeline(person, ARI)).toEqual([fresh]);
+  });
+
+  it.each<[string, (whole: Buffer) => Buffer]>([
+    ['cut off halfway', whole => Buffer.from(whole.subarray(0, whole.length >> 1))],
+    ['with one extra top-level key', whole => Buffer.from(JSON.stringify({ ...JSON.parse(whole.toString('utf8')), note: 'mine' }))],
+    ['of schema_version 2, as a newer desktop may write', whole => Buffer.from(JSON.stringify({ ...JSON.parse(whole.toString('utf8')), schema_version: 2 }))],
+    ['left empty', () => Buffer.alloc(0)],
+  ])('keeps a file %s beside the new one, owner-only, before a put writes: a question never erases a history it could not read', (_damage, damage) => {
+    for (const each of [turn(3), turn(2), turn(1)]) putTimeline(person, ARI, each);
+    const path = timelinePath(person, ARI);
+    const damaged = damage(readFileSync(path));
+    // As a hand edit may leave it: open to others' reading.
+    writeFileSync(path, damaged);
+    chmodSync(path, 0o644);
+    // The page shows what it showed before: nothing.
+    expect(readTimeline(person, ARI)).toEqual([]);
+    const fresh = turn();
+    putTimeline(person, ARI, fresh);
+    const kept = keptTimelinePath(person, ARI);
+    expect(kept).toBe(join(folder(), `${createHash('sha256').update(`${ARI.authority} ${ARI.membership_id}`).digest('hex')}.unread.json`));
+    // Every byte of the file as it was found, and the new file with the one new turn.
+    expect(readFileSync(kept).equals(damaged)).toBe(true);
+    expect(mode(kept)).toBe(0o600);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1', turns: [fresh] });
+    expect(mode(path)).toBe(0o600);
+    expect(readdirSync(folder()).sort()).toEqual([named(path), named(kept)].sort());
+    expect(readTimeline(person, ARI)).toEqual([fresh]);
+  });
+
+  it('keeps nothing when there was no file, or one it could read', () => {
+    putTimeline(person, ARI, turn(1));
+    putTimeline(person, ARI, turn());
+    expect(readdirSync(folder())).toEqual([named(timelinePath(person, ARI))]);
+  });
+
+  it('keeps only the newest file it could not read for an account: a later one takes the earlier one\'s place', () => {
+    mkdirSync(folder(), { mode: 0o700 });
+    const [path, kept] = [timelinePath(person, ARI), keptTimelinePath(person, ARI)];
+    writeFileSync(path, 'the first damage', { mode: 0o600 });
+    putTimeline(person, ARI, turn(1));
+    expect(readFileSync(kept, 'utf8')).toBe('the first damage');
+    writeFileSync(path, 'the second damage');
+    const fresh = turn();
+    putTimeline(person, ARI, fresh);
+    expect(readFileSync(kept, 'utf8')).toBe('the second damage');
+    expect(readdirSync(folder()).sort()).toEqual([named(path), named(kept)].sort());
+    expect(readTimeline(person, ARI)).toEqual([fresh]);
+  });
+
+  it('keeps a file its owner cannot open, and can open it again', () => {
+    const first = turn(1);
+    putTimeline(person, ARI, first);
+    const path = timelinePath(person, ARI);
+    const whole = readFileSync(path, 'utf8');
+    chmodSync(path, 0o000);
+    const fresh = turn();
+    putTimeline(person, ARI, fresh);
+    const kept = keptTimelinePath(person, ARI);
+    expect(mode(kept)).toBe(0o600);
+    expect(readFileSync(kept, 'utf8')).toBe(whole);
+    expect(readTimeline(person, ARI)).toEqual([fresh]);
+  });
+
+  it('keeps no link: one where the file should be is replaced as before, and what it points at is left as it was', () => {
+    mkdirSync(folder(), { mode: 0o700 });
+    const elsewhere = mkdtempSync(join(tmpdir(), 'echo-elsewhere-'));
+    try {
+      const target = join(elsewhere, 'timeline.json');
+      writeFileSync(target, 'not json', { mode: 0o644 });
+      chmodSync(target, 0o644);
+      symlinkSync(target, timelinePath(person, ARI));
+      const fresh = turn();
+      putTimeline(person, ARI, fresh);
+      expect(readFileSync(target, 'utf8')).toBe('not json');
+      expect(mode(target)).toBe(0o644);
+      expect(readdirSync(folder())).toEqual([named(timelinePath(person, ARI))]);
+      expect(readTimeline(person, ARI)).toEqual([fresh]);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
   });
 
   it('skips only a turn it cannot show, and a put keeps that turn in the file and every other with it', () => {
@@ -356,6 +441,20 @@ describe('the timeline file (C5)', () => {
     expect(readdirSync(folder())).toEqual([]);
     // Nothing to delete is no failure.
     deleteTimeline(person, ARI);
+  });
+
+  it('lets a kept file go with its account: an account change removes the last account\'s and leaves this one\'s, and our own sign-out removes this one\'s', () => {
+    mkdirSync(folder(), { mode: 0o700 });
+    for (const account of [ARI, MINA]) {
+      writeFileSync(timelinePath(person, account), 'not json', { mode: 0o600 });
+      putTimeline(person, account, turn());
+    }
+    expect(readdirSync(folder())).toHaveLength(4);
+    deleteOtherTimelines(person, MINA);
+    expect(readdirSync(folder()).sort()).toEqual([named(timelinePath(person, MINA)), named(keptTimelinePath(person, MINA))].sort());
+    expect(readFileSync(keptTimelinePath(person, MINA), 'utf8')).toBe('not json');
+    deleteTimeline(person, MINA);
+    expect(readdirSync(folder())).toEqual([]);
   });
 
   it('deletes from a folder open to others all the same, but never through a link or from a folder that is not yours to use', () => {
