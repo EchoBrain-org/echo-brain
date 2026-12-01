@@ -199,7 +199,7 @@ input[type="checkbox"]:disabled { cursor: default; }
 .back:hover { color: var(--text); background: var(--hover); }
 
 /* Sidebar: Capture, your projects, and who is signed in, on the window's frame. */
-.sidebar { width: 232px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--frame); }
+.sidebar { width: max(232px, 14vw); flex-shrink: 0; display: flex; flex-direction: column; background: var(--frame); }
 .sidebar-drag { height: 10px; flex-shrink: 0; -webkit-app-region: drag; }
 .mac .sidebar-drag { height: 46px; }
 .sidebar-rows { display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
