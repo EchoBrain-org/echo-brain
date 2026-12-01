@@ -80,8 +80,11 @@ or a clarification updates the same turn. If Ask closes while you are
 waiting, the question stays in the transcript so you can resume it. All
 scopes share one owner-only file per account in `ask-timeline-v1` beside the
 Person session. Turns stay until the file reaches the size the desktop can
-read back. Signing out or switching accounts here clears the old account's
-file. An expired session keeps it. [Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
+read back. A file the desktop cannot read shows as an empty Ask, and your next
+question keeps it beside the new file as `<account>.unread.json`, the newest
+one only, so it is never erased. Signing out or switching accounts here clears
+the old account's file and the kept one. An expired session keeps them.
+[Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
 
 Topics stay underneath the conversation. Opening an earlier answer gives your
 next question a subject. Otherwise ECHO uses completed turns from the same
