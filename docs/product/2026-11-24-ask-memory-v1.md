@@ -672,7 +672,7 @@ The founder asked that this work add no state-machine problems.
     noise. The page leaves it out, and so does Copy answer; every other
     block keeps its title. The mock he picked drew it this way, and he was
     told it was his call.
-15. **The plain reply's details.** A reply is at most 680 px wide; what
+15. **The plain reply's details.** A reply is at most 816 px wide (680 until 2026-11-30); what
     follows the short answer is a step quieter than it; a card is at most
     480 px wide; the line under an answer still says how long it took.
 

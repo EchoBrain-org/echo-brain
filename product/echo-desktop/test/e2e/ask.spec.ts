@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { emit, launch, type Launched } from './launch.js';
+import { emit, launch, sizeTo, type Launched } from './launch.js';
 import { captureOpenExternal } from './native.js';
 
 let run: Launched;
@@ -223,6 +223,34 @@ test('an answer the writer arranged in blocks draws every block in the window, a
   // A table keeps its own box.
   expect(await page.evaluate(() => document.querySelector('.ask')!.scrollWidth <= document.querySelector('.ask')!.clientWidth)).toBe(true);
 });
+test('Ask\'s column is 864px and a reply 816px where the window has room, with the sidebar hidden too; a reply ends before an open source; a small window never scrolls sideways', async () => {
+  run = await launch('ask-blocks');
+  const { page } = run;
+  await askFromHome(page, 'Can THERM start PVT?');
+  const blocks = page.getByTestId('answer').locator('.msg.echo').nth(1);
+  await expect(blocks).toBeVisible();
+  await expect(page.getByTestId('asking')).toHaveCount(0);
+  const width = async (selector: string) => (await page.locator(selector).first().boundingBox())!.width;
+  await sizeTo(page, 1920, 1080);
+  expect(await width('.bar')).toBeCloseTo(864, 0);
+  expect(await width('.ask > *')).toBeCloseTo(864, 0);
+  expect((await blocks.boundingBox())!.width).toBeCloseTo(816, 0);
+  await page.getByTestId('sidebar-toggle').click();
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  expect(await width('.ask > *')).toBeCloseTo(864, 0);
+  await page.getByTestId('sidebar-toggle').click();
+  await page.getByTestId('citation').first().click();
+  const pane = (await page.getByTestId('source-pane').boundingBox())!;
+  const reply = (await blocks.boundingBox())!;
+  expect(reply.x + reply.width).toBeLessThanOrEqual(pane.x);
+  await page.getByTestId('source-close').click();
+  for (const [wide, tall] of [[900, 680], [800, 560]] as const) {
+    await sizeTo(page, wide, tall);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await page.locator('.ask').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+});
+
 test('a sentence\'s numbers stay on the line of its last word, however narrow the sentence wraps', async () => {
   run = await launch('ask-blocks');
   const { page } = run;

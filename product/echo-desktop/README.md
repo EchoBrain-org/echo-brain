@@ -43,7 +43,7 @@ channel's says its tool and key ("Jira · THERM"). Every Ask asks `/v7`, the
 V8 answer
 ([Person client architecture](../../docs/architecture/person-client-architecture.md#account-and-answer-sources)).
 
-Ask keeps to a 720px column, short enough to read, and each question is its
+Ask keeps to an 864px column, short enough to read, and each question is its
 turn's heading (ADR-0049). Every answer, in the writer's blocks (answer
 layout v2, ADR-0051), reads as a short document, in the desktop's own type and
 the answer's one size: the answer first, then each block under its title as a
@@ -65,6 +65,8 @@ writes Markdown with the sources numbered as the page numbers them. What
 research did not cover is not shown, and an answer that came has no Try again:
 only a question that failed does. "Nothing in Apollo matched", with **Ask
 across everything you can see**, stays.
+
+The sidebar takes 14% of the window and is never narrower than 232px.
 
 Ask shows one chronological conversation at Home and one in each project.
 Each question appears when you submit it, including repeats. The latest
