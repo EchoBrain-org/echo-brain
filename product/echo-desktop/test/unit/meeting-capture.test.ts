@@ -25,7 +25,7 @@ echo '{"seconds":0.25,"speaker":"Microphone","text":"Let us start Monday."}'
       { offset_ms: 2500, speaker: 'Call audio', text: 'Monday works.' }]);
     return connected;
   });
-  const options = { binary, directory, account: () => account, changed() {}, prompt() {}, confirm: async () => true, message() {}, submit };
+  const options = { binary, directory, account: () => account, changed() {}, callChanged() {}, message() {}, submit };
   const capture = new MeetingCapture(options);
   try {
     await capture.start();

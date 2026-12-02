@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ECHO meeting controls</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./meeting.css">
+</head>
+<body>
+  <main id="card" aria-labelledby="heading">
+    <header><span class="brand"><i aria-hidden="true"></i>ECHO</span><span id="source"></span><button id="corner" hidden></button></header>
+    <section aria-live="polite"><h1 id="heading"></h1><p id="detail"></p></section>
+    <footer><time id="time" hidden></time><button id="primary" hidden></button></footer>
+  </main>
+  <button id="indicator" aria-label="Expand meeting controls" title="Expand meeting controls" hidden>
+    <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><time id="small-time"></time>
+  </button>
+</body>
+</html>

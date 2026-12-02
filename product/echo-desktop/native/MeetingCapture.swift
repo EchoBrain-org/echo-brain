@@ -8,30 +8,32 @@ enum CaptureError: String, Error {
 }
 
 // Probe only Core Audio process metadata. A browser using its mic is a hint, including for unscheduled calls.
-func likelyCall() -> Bool {
+func callingApp() -> String {
     var property = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     let system = AudioObjectID(kAudioObjectSystemObject)
     var bytes: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &bytes) == noErr, bytes > 0 else { return false }
+    guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &bytes) == noErr, bytes > 0 else { return "unknown" }
     var processes = [AudioObjectID](repeating: 0, count: Int(bytes) / MemoryLayout<AudioObjectID>.size)
-    guard AudioObjectGetPropertyData(system, &property, 0, nil, &bytes, &processes) == noErr else { return false }
-    let apps = ["us.zoom.xos", "com.microsoft.teams", "com.microsoft.teams2", "com.apple.facetime",
-                "com.google.chrome", "com.apple.safari", "com.apple.webkit", "org.mozilla.firefox", "com.microsoft.edgemac",
-                "com.tinyspeck.slackmacgap", "company.thebrowser.browser", "com.brave.browser"]
-    return processes.contains { process in
+    guard AudioObjectGetPropertyData(system, &property, 0, nil, &bytes, &processes) == noErr else { return "unknown" }
+    let apps = ["us.zoom.xos": "Zoom", "com.microsoft.teams": "Microsoft Teams", "com.microsoft.teams2": "Microsoft Teams",
+                "com.apple.facetime": "FaceTime", "com.google.chrome": "Google Chrome", "com.apple.safari": "Safari",
+                "com.apple.webkit": "WebKit", "org.mozilla.firefox": "Firefox", "com.microsoft.edgemac": "Microsoft Edge",
+                "com.tinyspeck.slackmacgap": "Slack", "company.thebrowser.browser": "Arc", "com.brave.browser": "Brave"]
+    for process in processes {
         property.mSelector = kAudioProcessPropertyIsRunningInput
         var active: UInt32 = 0
         bytes = UInt32(MemoryLayout.size(ofValue: active))
-        guard AudioObjectGetPropertyData(process, &property, 0, nil, &bytes, &active) == noErr, active != 0 else { return false }
+        guard AudioObjectGetPropertyData(process, &property, 0, nil, &bytes, &active) == noErr, active != 0 else { continue }
         property.mSelector = kAudioProcessPropertyBundleID
         var identifier: Unmanaged<CFString>?
         bytes = UInt32(MemoryLayout.size(ofValue: identifier))
         guard AudioObjectGetPropertyData(process, &property, 0, nil, &bytes, &identifier) == noErr,
-              let identifier else { return false }
+              let identifier else { continue }
         let bundle = (identifier.takeRetainedValue() as String).lowercased()
-        return apps.contains { bundle == $0 || bundle.hasPrefix($0 + ".") }
+        if let app = apps.first(where: { bundle == $0.key || bundle.hasPrefix($0.key + ".") }) { return app.value }
     }
+    return "idle"
 }
 
 // A separate analyzer per track preserves the distinction between the microphone and remote participants.
@@ -144,7 +146,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
 @main struct MeetingCapture {
     static func main() async {
         if CommandLine.arguments.dropFirst().first == "detect" {
-            print(likelyCall() ? "active" : "idle")
+            print(callingApp())
             return
         }
         do { try await record() }

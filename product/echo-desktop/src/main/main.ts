@@ -19,6 +19,7 @@ import {
   type Notice, type Result, type UpdateState,
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
+import { MeetingPanel } from './meeting-panel.js';
 import { MeetingCapture } from './meeting-capture.js';
 import { hideWindow } from './hide.js';
 import { installRefusal, startUpdater, updateCode, updaterSetup, type ClientUpdateModule, type Updater } from './update.js';
@@ -725,38 +726,39 @@ function popupAccountMenu(x: number, y: number): void {
 let recorder: MeetingCapture | null = null;
 let detection: NodeJS.Timeout | undefined;
 let quitAfterMeeting = false;
-let meetingPrompt: Notification | null = null;
+let meetingPanel: MeetingPanel | null = null;
 function setupMeetingCapture(): void {
-  if (process.platform !== 'darwin' || Number.parseInt(process.getSystemVersion(), 10) < 26 || test.ECHO_DESKTOP_HIDDEN) return;
+  const fixture = __ECHO_TEST_HOOK__ && test.ECHO_DESKTOP_HIDDEN && test.ECHO_DESKTOP_TEST_MEETING === '1';
+  if (!fixture && (process.platform !== 'darwin' || Number.parseInt(process.getSystemVersion(), 10) < 26 || test.ECHO_DESKTOP_HIDDEN)) return;
+  const account = () => accountStatus?.account ?? null;
   recorder = new MeetingCapture({
-    binary: join(app.isPackaged ? process.resourcesPath : BUILD, 'echo-meeting-capture'),
+    binary: fixture ? join(test.ECHO_HOME!, 'meeting-helper') : join(app.isPackaged ? process.resourcesPath : BUILD, 'echo-meeting-capture'),
     directory: join(app.getPath('userData'), 'pending-meetings'),
-    account: () => accountStatus?.account ?? null, changed() {
+    account, changed() {
+      meetingPanel?.update();
       updateTray();
       if (quitAfterMeeting) setImmediate(() => { if (recorder?.state === 'idle') { quitAfterMeeting = false; app.quit(); } });
     },
-    confirm: async () => (await dialog.showMessageBox({ message: 'Transcribe this meeting?',
-      detail: 'Let everyone know. ECHO transcribes your microphone and all Mac audio on this device, then sends the transcript to your ECHO account for private review.',
-      buttons: ['Start transcribing', 'Cancel'], defaultId: 0, cancelId: 1 })).response === 0,
-    prompt(start) {
-      meetingPrompt?.close();
-      meetingPrompt = new Notification({ title: 'Meeting detected', body: 'Open to start transcribing with ECHO.' });
-      meetingPrompt.once('click', start);
-      meetingPrompt.show();
-    },
-    message: text => {
-      if (quitAfterMeeting) return;
-      if (text === 'Meeting queued for private review.') new Notification({ title: 'ECHO', body: text }).show();
-      else void dialog.showMessageBox({ message: text });
-    },
+    callChanged: app => meetingPanel?.callChanged(app),
+    message: (title, detail) => { if (!quitAfterMeeting) meetingPanel?.finished(title, detail); },
     submit: async (expect, file) => (await callHost('capture.submit', { expect, file })).ok,
   });
-  detection = setInterval(() => recorder?.detect(), 10_000);
+  meetingPanel = new MeetingPanel(recorder, account, BUILD, Boolean(fixture));
+  if (__ECHO_TEST_HOOK__ && fixture) {
+    (app as unknown as NodeJS.EventEmitter).on('echo-test:detect-meeting', () => recorder?.detect());
+  } else {
+    detection = setInterval(() => recorder?.detect(), 10_000);
+    powerMonitor.on('suspend', () => recorder?.stop());
+  }
 }
 let trayShown = '';
 function accountChanged(next: AppStatus): void {
   const prior = accountStatus?.account;
-  if (prior && (!next.account || prior.authority !== next.account.authority || prior.membership_id !== next.account.membership_id)) recorder?.stop();
+  if (prior && (!next.account || prior.authority !== next.account.authority || prior.membership_id !== next.account.membership_id)) {
+    meetingPanel?.close();
+    recorder?.resetDetection();
+    recorder?.stop();
+  }
   accountStatus = next;
   updateTray();
 }
@@ -774,15 +776,13 @@ function updateTray(): void {
     { label: 'Open ECHO', accelerator: 'CommandOrControl+E', click: show },
     { label: 'Capture', accelerator: 'CommandOrControl+Shift+E', click: capture },
     ...(recorder && accountStatus?.signed_in ? [{
-      label: ({ idle: recorder.pending ? 'Send saved meeting transcript' : 'Start transcribing meeting…',
-        starting: 'Cancel meeting setup', recording: 'Stop transcribing', finishing: 'Finishing transcript…', sending: 'Sending transcript…' })[recorder.state],
-      enabled: recorder.state !== 'finishing' && recorder.state !== 'sending',
-      click: () => { if (recorder?.state !== 'idle') recorder?.stop(); else if (recorder.pending) void recorder.retry(); else void recorder.start(); },
+      label: recorder.state !== 'idle' ? 'Show meeting controls' : recorder.pending ? 'Saved meeting transcript…' : 'Start meeting…',
+      click: () => meetingPanel?.open(),
     }] : []),
     ...(recorder?.state === 'idle' && recorder.pending ? [{ label: 'Discard saved meeting transcript…', click: async () => {
       const account = accountStatus?.account;
       if (account && (await dialog.showMessageBox({ message: 'Delete the saved transcript from this Mac?',
-        buttons: ['Cancel', 'Delete transcript'], defaultId: 0, cancelId: 0 })).response === 1) recorder?.discard(account);
+        buttons: ['Cancel', 'Delete transcript'], defaultId: 0, cancelId: 0 })).response === 1) { recorder?.discard(account); meetingPanel?.close(); }
     } }] : []),
     ...shortcutProblems.map(problem => ({ label: problem, enabled: false })),
     { label: 'Account', submenu: accountItems(true) },
@@ -899,7 +899,7 @@ app.on('before-quit', event => {
   quitting = true;
 });
 // Nothing cancels the quit from here: a Restart click relaunches now, never a later quit.
-app.on('will-quit', () => { clearInterval(detection); meetingPrompt?.close(); globalShortcut.unregisterAll(); host?.kill(); updater?.willQuit(); });
+app.on('will-quit', () => { clearInterval(detection); meetingPanel?.close(); globalShortcut.unregisterAll(); host?.kill(); updater?.willQuit(); });
 app.on('window-all-closed', () => { /* stays in the tray */ });
 
 if (__ECHO_TEST_HOOK__) {

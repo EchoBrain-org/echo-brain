@@ -19,11 +19,12 @@ export class MeetingCapture {
   private stoppedAt?: Date;
   private cancelledSetup = false;
   private detecting = false;
-  private active = false;
-  private confirming = false;
+  private detectedApp: string | null = null;
+  private idleSamples = 0;
+  startedAt: number | null = null;
   constructor(private readonly options: {
     binary: string; directory: string; account(): Expect | null; changed(): void;
-    prompt(start: () => void): void; confirm(): Promise<boolean>; message(text: string): void;
+    callChanged(app: string | null): void; message(title: string, text: string): void;
     submit(expect: Expect, file: string): Promise<boolean>;
   }) {}
 
@@ -39,27 +40,33 @@ export class MeetingCapture {
 
   detect(): void {
     const account = this.options.account();
-    if (!account || this.detecting || this.state !== 'idle' || this.pending) return;
+    if (!account || this.detecting) return;
     this.detecting = true;
     execFile(this.options.binary, ['detect'], { timeout: 4000 }, (error, result) => {
       this.detecting = false;
-      if (error || !sameExpect(account, this.options.account())) return;
-      const active = result.trim() === 'active';
-      if (active && !this.active && this.state === 'idle') this.options.prompt(() => {
-        if (sameExpect(account, this.options.account())) void this.start();
-      });
-      this.active = active;
+      const app = result.trim();
+      if (error || !app || app === 'unknown' || !sameExpect(account, this.options.account())) return;
+      if (app === 'idle') {
+        // Two polls tolerate brief device changes. A released mic only suggests ending the meeting.
+        if (!this.detectedApp || ++this.idleSamples < 2) return;
+        this.detectedApp = null;
+      } else {
+        this.idleSamples = 0;
+        if (this.detectedApp === app) return;
+        this.detectedApp = app;
+      }
+      this.options.callChanged(this.detectedApp);
     });
   }
 
+  get callingApp(): string | null { return this.detectedApp; }
+  resetDetection(): void { this.detectedApp = null; this.idleSamples = 0; }
   private set(state: MeetingCapture['state']) { this.state = state; this.options.changed(); }
 
-  async start(): Promise<void> {
+  start(): void {
     const account = this.options.account();
-    if (this.state !== 'idle' || !account || this.pending || this.confirming) return;
-    this.confirming = true;
-    try { if (!await this.options.confirm() || !sameExpect(account, this.options.account())) return; }
-    finally { this.confirming = false; }
+    if (this.state !== 'idle' || !account || this.pending) return;
+    this.startedAt = null;
     const file = this.path(account);
     const id = 'capture-' + randomUUID();
     let start = new Date();
@@ -90,6 +97,7 @@ export class MeetingCapture {
         const event = JSON.parse(line);
         if (event.state === 'recording') {
           start = new Date();
+          this.startedAt = start.getTime();
           if (this.state === 'starting') this.set('recording');
         } else if (typeof event.error === 'string') {
           problem = problems[event.error] ?? 'On-device transcription stopped. Check audio permissions and speech model availability.';
@@ -106,13 +114,13 @@ export class MeetingCapture {
     child.once('close', code => {
       this.child = undefined;
       this.set('idle');
-      if (this.cancelledSetup && !turns.length) return;
+      if (!sameExpect(account, this.options.account()) || (this.cancelledSetup && !turns.length)) return;
       if (code !== 0 || problem) {
-        this.options.message((problem || 'Meeting capture ended early.') + (existsSync(file) ? ' The saved portion is available to send from the menu bar.' : ''));
+        this.options.message('Transcription interrupted', (problem || 'Meeting capture ended early.') + (existsSync(file) ? ' The transcribed portion is saved on this Mac.' : ''));
       } else if (!turns.length) {
-        this.options.message('No speech was transcribed.');
+        this.options.message('Meeting ended', 'No speech was transcribed.');
       } else if (sameExpect(account, this.options.account())) {
-        try { save(); } catch { this.options.message('The last saved transcript is available in the menu bar.'); return; }
+        try { save(); } catch { this.options.message('Transcript saved', 'The last saved transcript is available to send.'); return; }
         void this.retry();
       }
     });
@@ -142,9 +150,9 @@ export class MeetingCapture {
       const file = this.path(account);
       if (!await this.options.submit(account, file)) throw new Error();
       rmSync(file);
-      if (sameExpect(account, this.options.account())) this.options.message('Meeting queued for private review.');
+      if (sameExpect(account, this.options.account())) this.options.message('Meeting ended', 'Transcript queued for private review.');
     } catch {
-      this.options.message('The transcript is saved on this Mac. Retry from the ECHO menu when connected to your account.');
+      if (sameExpect(account, this.options.account())) this.options.message('Transcript saved', 'Your transcript is on this Mac. Retry when you’re connected.');
     } finally { this.set('idle'); }
   }
 }

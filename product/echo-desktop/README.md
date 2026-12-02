@@ -380,9 +380,9 @@ unfinished checks included, when ECHO returns.
 
 ## Transcribe a meeting on Mac
 
-On an Apple silicon Mac running macOS 26 or later, sign in and choose **Start transcribing meeting** from the ECHO menu bar. ECHO also offers to start when a supported call app or browser uses the microphone. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. The first capture may download Apple's speech model for the Mac's current language.
+On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.
 
-While **REC** appears in the menu bar, ECHO transcribes the microphone and Mac audio on device. Headphones keep the two inputs distinct. Remote participants share the label **Call audio**. Choose **Stop transcribing** to send the timestamped transcript into private meeting review. The Mac keeps finalized text until ECHO acknowledges it. If interrupted or offline, sign into the same account and choose **Send saved meeting transcript**. Meeting capture builds with the macOS 26 SDK or newer.
+During transcription the sidebar shows elapsed time and **End meeting**. Collapse it to a small timer and click the timer to reopen the controls. If the call app releases its mic for two consecutive checks, ECHO brings the end control forward. Choose **End meeting** to finish and send the timestamped transcript for private review. Putting the Mac to sleep also ends capture. ECHO keeps finalized text on the Mac until the Authority acknowledges it; a failed submission can be retried from the sidebar or menu bar. Remote voices share the label **Call audio**. Headphones keep the two inputs distinct. Meeting capture builds with the macOS 26 SDK or newer.
 
 ## Develop
 

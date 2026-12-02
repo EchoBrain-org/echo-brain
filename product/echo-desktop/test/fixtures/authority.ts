@@ -1111,6 +1111,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         return body?.operation === 'reviews' ? json({ reviews: [] }) : failure('not_found', 404);
       }
     }
+    if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop' && body.operation === 'submit') {
+      return json({ status: 'queued', meeting_id: (body.meeting as { id: string }).id });
+    }
     // Reviews are only the reviews route's: the meetings route knows no review operation.
     if (method === 'POST' && path === '/v1/person/meetings' && ['reviews', 'review_open', 'review'].includes(String(body?.operation))) return failure('invalid_request', 400);
     if ((method === 'POST' && path === '/v1/person/meetings' && mode.startsWith('granola')) || reviewsRequest) {

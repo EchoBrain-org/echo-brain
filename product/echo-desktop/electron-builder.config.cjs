@@ -16,7 +16,7 @@ module.exports = {
   directories: { output: 'dist-app' },
   files: [
     'package.json',
-    'build/main.cjs', 'build/preload.cjs', 'build/renderer/**', 'build/build-info.json', 'build/tray.png', 'build/trayTemplate.png',
+    'build/main.cjs', 'build/preload.cjs', 'build/meeting-panel.cjs', 'build/renderer/**', 'build/build-info.json', 'build/tray.png', 'build/trayTemplate.png',
   ],
   extraResources: [
     { from: 'build/host.mjs', to: 'host.mjs' },

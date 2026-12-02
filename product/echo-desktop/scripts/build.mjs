@@ -28,6 +28,7 @@ if (process.platform === 'darwin') {
 const node = { bundle: true, platform: 'node', target: 'node24', external: ['electron'], define, logLevel: 'warning', sourcemap: !release, minifySyntax: release };
 await Promise.all([
   build({ ...node, entryPoints: [join(root, 'src/main/main.ts')], outfile: join(out, 'main.cjs'), format: 'cjs' }),
+  build({ ...node, entryPoints: [join(root, 'src/preload/meeting-panel.ts')], outfile: join(out, 'meeting-panel.cjs'), format: 'cjs' }),
   build({ ...node, entryPoints: [join(root, 'src/preload/preload.ts')], outfile: join(out, 'preload.cjs'), format: 'cjs' }),
   build({ ...node, entryPoints: [join(root, 'src/host/host.ts')], outfile: join(out, 'host.mjs'), format: 'esm' }),
   build({
@@ -36,7 +37,7 @@ await Promise.all([
     jsx: 'automatic', jsxImportSource: 'preact',
   }),
 ]);
-for (const file of ['index.html', 'styles.css']) copyFileSync(join(root, 'src/renderer', file), join(out, 'renderer', file));
+for (const file of ['index.html', 'styles.css', 'meeting.html', 'meeting.css']) copyFileSync(join(root, 'src/renderer', file), join(out, 'renderer', file));
 
 // The page's type, Geist and Geist Mono (SIL Open Font License 1.1), come from
 // npm rather than the repository: the Latin subsets styles.css names, each
@@ -69,7 +70,7 @@ if (release) {
   // Fail rather than ship a release bundle that still carries test code.
   const { readFileSync } = await import('node:fs');
   const markers = ['ECHO_DESKTOP_TEST', 'echo-test:', 'installTestAuthority', '[client]', '[host]'];
-  for (const file of ['main.cjs', 'preload.cjs', 'host.mjs', 'renderer/app.js']) {
+  for (const file of ['main.cjs', 'preload.cjs', 'meeting-panel.cjs', 'host.mjs', 'renderer/app.js']) {
     const text = readFileSync(join(out, file), 'utf8');
     const found = markers.filter(marker => text.includes(marker));
     if (found.length > 0) throw new Error(`release bundle ${file} still contains test code: ${found.join(', ')}`);
