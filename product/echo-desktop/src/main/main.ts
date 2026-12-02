@@ -741,7 +741,11 @@ function setupMeetingCapture(): void {
     },
     callChanged: app => meetingPanel?.callChanged(app),
     message: (title, detail) => { if (!quitAfterMeeting) meetingPanel?.finished(title, detail); },
-    submit: async (expect, file) => (await callHost('capture.submit', { expect, file })).ok,
+    submit: async (expect, file) => {
+      const result = await callHost('capture.submit', { expect, file });
+      log(`capture.submit ${result.ok ? 'ok' : result.failure.code}`);
+      return result;
+    },
   });
   meetingPanel = new MeetingPanel(recorder, account, BUILD, Boolean(fixture));
   if (__ECHO_TEST_HOOK__ && fixture) {

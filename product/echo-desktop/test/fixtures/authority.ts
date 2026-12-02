@@ -1112,6 +1112,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       }
     }
     if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop' && body.operation === 'submit') {
+      if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
       return json({ status: 'queued', meeting_id: (body.meeting as { id: string }).id });
     }
     // Reviews are only the reviews route's: the meetings route knows no review operation.

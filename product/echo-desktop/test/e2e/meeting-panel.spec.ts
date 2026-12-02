@@ -56,8 +56,14 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     const submissions = () => run.calls().filter(call => call.path === '/v1/person/meetings' && call.body?.operation === 'submit');
     expect(submissions()).toHaveLength(0);
     await active.getByRole('button', { name: 'End meeting' }).click();
-    await expect(active.getByRole('heading', { name: 'Meeting ended' })).toBeVisible();
+    await expect(active.getByText('Your ECHO server rejected this transcript.', { exact: false })).toBeVisible();
     expect(submissions()).toHaveLength(1);
+    writeFileSync(join(run.home, 'accept-desktop-meetings'), '');
+    await active.getByRole('button', { name: 'Send transcript' }).click();
+    await expect(active.getByRole('heading', { name: 'Meeting ended' })).toBeVisible();
+    expect(submissions()).toHaveLength(2);
+    const [first, retried] = submissions();
+    expect(retried?.body).toEqual(first?.body);
     await active.getByRole('button', { name: 'Done' }).click();
     await expect.poll(() => run.app.windows().length).toBe(1);
   } finally { await run.close(); }

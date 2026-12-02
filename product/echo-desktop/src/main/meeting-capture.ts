@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { CAPTURE_REQUEST_BYTES, type CaptureTurn } from '@echo-brain/organization-api';
-import { sameExpect, type Expect } from '../shared/protocol.js';
+import { sameExpect, type Expect, type Result } from '../shared/protocol.js';
 
 const problems: Record<string, string> = {
   microphone: 'Allow microphone access in System Settings, then try again.',
@@ -25,7 +25,7 @@ export class MeetingCapture {
   constructor(private readonly options: {
     binary: string; directory: string; account(): Expect | null; changed(): void;
     callChanged(app: string | null): void; message(title: string, text: string): void;
-    submit(expect: Expect, file: string): Promise<boolean>;
+    submit(expect: Expect, file: string): Promise<Result<unknown>>;
   }) {}
 
   private path(account: Expect) {
@@ -145,14 +145,33 @@ export class MeetingCapture {
   async retry(): Promise<void> {
     const account = this.options.account();
     if (!account || this.state !== 'idle' || !this.pending) return;
+    const notify = (title: string, detail: string) => {
+      if (sameExpect(account, this.options.account())) this.options.message(title, detail);
+    };
     this.set('sending');
     try {
       const file = this.path(account);
-      if (!await this.options.submit(account, file)) throw new Error();
-      rmSync(file);
-      if (sameExpect(account, this.options.account())) this.options.message('Meeting ended', 'Transcript queued for private review.');
+      const result = await this.options.submit(account, file);
+      if (!result.ok) {
+        let detail = 'ECHO could not confirm delivery. Try sending this transcript again.';
+        switch (result.failure.code) {
+          case 'invalid_request': case 'not_found': case 'tool_unavailable':
+            detail = 'Your ECHO server rejected this transcript. Check that it supports desktop meetings.'; break;
+          case 'transport_failed':
+            detail = 'ECHO could not be reached. Check your connection and send again.'; break;
+          case 'signed_out': case 'unauthorized': case 'sign_in_required': case 'reauthentication_required':
+            detail = 'Sign back in to the ECHO account that recorded this meeting, then send again.'; break;
+        }
+        notify('Transcript saved on this Mac', detail);
+        return;
+      }
+      try { rmSync(file); } catch {
+        notify('Transcript queued', 'ECHO received the transcript for private review. The local copy could not be removed.');
+        return;
+      }
+      notify('Meeting ended', 'Transcript queued for private review.');
     } catch {
-      if (sameExpect(account, this.options.account())) this.options.message('Transcript saved', 'Your transcript is on this Mac. Retry when you’re connected.');
+      notify('Transcript saved on this Mac', 'ECHO could not confirm delivery. Try sending this transcript again.');
     } finally { this.set('idle'); }
   }
 }
