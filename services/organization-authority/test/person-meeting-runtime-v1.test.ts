@@ -1,3 +1,4 @@
+import { openDesktopMeetingProvider } from '../src/composition/desktop-meeting-provider.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonListRouteV1 } from '../src/composition/person-list-v1-route.js';
@@ -217,6 +218,26 @@ function toolIsSynthetic(meeting: MeetingDocument) { return meeting.provenance.s
 const heldError = (external: string, stage = 'unknown', next = 'An operator can authorize one more attempt.') =>
   `Meeting ${external} is held after extraction attempt 1 failed at ${stage}. Later meetings continue. ${next}`;
 describe('personal meeting intake uses the shared processing path', () => {
+  it('processes an employee desktop transcript into one private review across a submission retry', async () => {
+    const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-meeting-'));
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates);
+    const runtime = f.create([capture.provider], { processor: llmProcessor(JSON.stringify({ signals: [extractedItem('action', 'Send the pilot plan.', ['T1'])] })) });
+    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Pilot call',
+      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Send the pilot plan.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
+    const submit = (input = meeting) => f.call(runtime, { operation: 'submit', meeting: input, project_id: null, retain: true }, 'other', 'desktop');
+    try {
+      expect(await submit()).toEqual({ status: 'queued', meeting_id: meeting.id });
+      await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+      await submit();
+      await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+      const { reviews } = await f.reviewCall(runtime, { operation: 'reviews' }, 'other');
+      expect(reviews).toHaveLength(1);
+      const review = await f.reviewCall(runtime, { operation: 'review_open', approval_id: reviews[0]!.approval_id }, 'other');
+      expect(review.items).toMatchObject([{ kind: 'action', text: 'Send the pilot plan.' }]);
+      expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toEqual([]);
+      await expect(submit({ ...meeting, title: 'Different meeting' })).rejects.toMatchObject({ code: 'stale_access_state' });
+    } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
+  });
   it('takes a selected Granola note through real transcript parsing, custody, extraction and private review', async () => {
     const f = await fixture();
     const base = f.fakeProvider('granola', GRANOLA_WATCH_CURSOR_POLICY_V1.source_adapter_id);

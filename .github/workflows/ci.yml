@@ -289,7 +289,7 @@ jobs:
       matrix:
         include:
           - name: macOS arm64
-            runner: macos-15
+            runner: macos-26
             arch: arm64
             cache-root: ~/Library/Caches
           - name: Linux x64

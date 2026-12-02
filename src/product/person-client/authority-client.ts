@@ -9,7 +9,7 @@ import {
   PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_PROJECT_RENAME_PATH_V1, PERSON_RECORDS_PATH_V1,
   PERSON_RESEARCH_EVAL_MAX_RESPONSE_BYTES_V1, PERSON_RESEARCH_EVAL_READ_PATH_V1, PERSON_RESEARCH_EVAL_START_PATH_V1, PERSON_RUNS_MAX_RESPONSE_BYTES_V1, PERSON_RUNS_PATH_V1,
   PERSON_SOURCE_EVIDENCE_PATH_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1,
-  PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
+  CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
   isOrganizationApiValidationError, validateEmployeeInvitationV1, validateEmployeeRequestV1, validateEmployeeRosterV1, validateOrganizationApiError,
   validateOrganizationAuthorityDescriptorResponse, validateOrganizationDirectorySearchV1, validateOrganizationDirectoryV1, validateOrganizationPersonOidcBeginRequest,
   validateOrganizationPersonOidcBeginResponse, validateOrganizationPersonSession, validateOrganizationPersonSessionRefreshRequest, validateOrganizationPersonToolsV4,
@@ -981,18 +981,18 @@ export class PersonAuthorityClient {
         throw new Error('Person tool request must remain on its Authority');
       }
     };
-    // A tool request goes to a provider route, whose body bound at the Authority is PERSON_TOOL_REQUEST_MAX_BYTES_V1.
-    const assertBounds = (bytes: number, timeout = this.timeoutMs, request = PERSON_TOOL_REQUEST_MAX_BYTES_V1): void => {
+    // The meetings route also carries a captured transcript. Other provider routes keep their ordinary bound.
+    const assertBounds = (bytes: number, timeout = this.timeoutMs, request = PERSON_TOOL_REQUEST_MAX_BYTES_V1, path?: string): void => {
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 ||
           !Number.isSafeInteger(timeout) || timeout < 1 || timeout > 75_000 ||
-          !Number.isSafeInteger(request) || request < 1 || request > PERSON_TOOL_REQUEST_MAX_BYTES_V1) {
+          !Number.isSafeInteger(request) || request < 1 || request > (path === PERSON_MEETINGS_PATH_V2 ? CAPTURE_REQUEST_BYTES : PERSON_TOOL_REQUEST_MAX_BYTES_V1)) {
         throw new Error('Person tool transport bounds are invalid');
       }
     };
     return Object.freeze({
       json: async <T>(input: PersonToolJsonRequestV1<T>): Promise<T> => {
         assertPath(input.path);
-        assertBounds(input.maximum_response_bytes ?? MAXIMUM_ORDINARY_RESPONSE_BYTES, input.timeout_ms, input.maximum_request_bytes);
+        assertBounds(input.maximum_response_bytes ?? MAXIMUM_ORDINARY_RESPONSE_BYTES, input.timeout_ms, input.maximum_request_bytes, input.path);
         return this.json({ path: input.path, body: input.body, validate_request: input.validate_request,
           validate_response: input.validate_response, maximum_response_bytes: input.maximum_response_bytes,
           maximum_request_bytes: input.maximum_request_bytes ?? PERSON_TOOL_REQUEST_MAX_BYTES_V1,

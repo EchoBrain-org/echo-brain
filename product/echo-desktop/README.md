@@ -378,6 +378,12 @@ single meetings; both stay private until you approve their items. Home and
 decision content is covered while another app is in front, and is read again,
 unfinished checks included, when ECHO returns.
 
+## Transcribe a meeting on Mac
+
+On an Apple silicon Mac running macOS 26 or later, sign in and choose **Start transcribing meeting** from the ECHO menu bar. ECHO also offers to start when a supported call app or browser uses the microphone. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. The first capture may download Apple's speech model for the Mac's current language.
+
+While **REC** appears in the menu bar, ECHO transcribes the microphone and Mac audio on device. Headphones keep the two inputs distinct. Remote participants share the label **Call audio**. Choose **Stop transcribing** to send the timestamped transcript into private meeting review. The Mac keeps finalized text until ECHO acknowledges it. If interrupted or offline, sign into the same account and choose **Send saved meeting transcript**. Meeting capture builds with the macOS 26 SDK or newer.
+
 ## Develop
 
 Use the repository's pinned Node and npm versions. The app loads the Person
@@ -567,7 +573,7 @@ with a release package, before it can update itself. Development runs
 ## Compatibility evidence and remaining desktop checks
 
 The `desktop-app` job in [`ci.yml`](../../.github/workflows/ci.yml) runs on
-macOS 15 arm64 and Ubuntu 24.04 x64, when
+macOS 26 arm64 and Ubuntu 24.04 x64, when
 [`tools/ci-select-jobs.mjs`](../../tools/ci-select-jobs.mjs) selects it; both
 runs are then required. Each typechecks, runs the unit and Electron end-to-end
 tests, packages, and smokes the packaged app. Linux also checks, installs and

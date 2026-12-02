@@ -19,6 +19,7 @@ import {
   type Notice, type Result, type UpdateState,
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
+import { MeetingCapture } from './meeting-capture.js';
 import { hideWindow } from './hide.js';
 import { installRefusal, startUpdater, updateCode, updaterSetup, type ClientUpdateModule, type Updater } from './update.js';
 
@@ -443,7 +444,7 @@ async function broker(event: IpcMainInvokeEvent, request: unknown): Promise<Resu
   // Plain JSON data only, by its UTF-8 bytes: JSON.stringify writes a Map or a buffer as `{}`.
   if (typeof value !== 'object' || value === null || plainJsonBytes(value, paramsLimit(method)) === null) return refused();
   if (mainMethods.has(method)) return mainMethod(method as keyof MainMethods, value as never);
-  if (!hostMethods.has(method)) return refused();
+  if (!hostMethods.has(method) || method === 'capture.submit') return refused(); // Only the recorder supplies its private file.
   if (method === 'documents.upload') {
     const { file_handle: fileHandle, ...rest } = value as { file_handle?: unknown };
     const file = resolveHandle(fileHandle, 'document');
@@ -721,8 +722,41 @@ function popupAccountMenu(x: number, y: number): void {
   menu.popup({ window: window!, x, y });
 }
 
+let recorder: MeetingCapture | null = null;
+let detection: NodeJS.Timeout | undefined;
+let quitAfterMeeting = false;
+let meetingPrompt: Notification | null = null;
+function setupMeetingCapture(): void {
+  if (process.platform !== 'darwin' || Number.parseInt(process.getSystemVersion(), 10) < 26 || test.ECHO_DESKTOP_HIDDEN) return;
+  recorder = new MeetingCapture({
+    binary: join(app.isPackaged ? process.resourcesPath : BUILD, 'echo-meeting-capture'),
+    directory: join(app.getPath('userData'), 'pending-meetings'),
+    account: () => accountStatus?.account ?? null, changed() {
+      updateTray();
+      if (quitAfterMeeting) setImmediate(() => { if (recorder?.state === 'idle') { quitAfterMeeting = false; app.quit(); } });
+    },
+    confirm: async () => (await dialog.showMessageBox({ message: 'Transcribe this meeting?',
+      detail: 'Let everyone know. ECHO transcribes your microphone and all Mac audio on this device, then sends the transcript to your ECHO account for private review.',
+      buttons: ['Start transcribing', 'Cancel'], defaultId: 0, cancelId: 1 })).response === 0,
+    prompt(start) {
+      meetingPrompt?.close();
+      meetingPrompt = new Notification({ title: 'Meeting detected', body: 'Open to start transcribing with ECHO.' });
+      meetingPrompt.once('click', start);
+      meetingPrompt.show();
+    },
+    message: text => {
+      if (quitAfterMeeting) return;
+      if (text === 'Meeting queued for private review.') new Notification({ title: 'ECHO', body: text }).show();
+      else void dialog.showMessageBox({ message: text });
+    },
+    submit: async (expect, file) => (await callHost('capture.submit', { expect, file })).ok,
+  });
+  detection = setInterval(() => recorder?.detect(), 10_000);
+}
 let trayShown = '';
 function accountChanged(next: AppStatus): void {
+  const prior = accountStatus?.account;
+  if (prior && (!next.account || prior.authority !== next.account.authority || prior.membership_id !== next.account.membership_id)) recorder?.stop();
   accountStatus = next;
   updateTray();
 }
@@ -730,13 +764,26 @@ function accountChanged(next: AppStatus): void {
 function updateTray(): void {
   tray ??= new Tray(trayImage());
   // Rebuilt only when what it shows changes: status is read every time the window comes forward.
-  const shown = JSON.stringify([accountStatus, signingIn > 0, shortcutProblems]);
+  const shown = JSON.stringify([accountStatus, signingIn > 0, shortcutProblems, recorder?.state, recorder?.pending]);
   if (shown === trayShown) return;
   trayShown = shown;
-  tray.setToolTip('ECHO');
+  const recording = recorder?.state === 'recording';
+  if (process.platform === 'darwin') tray.setTitle(recording ? 'REC' : '');
+  tray.setToolTip(recording ? 'ECHO is transcribing' : 'ECHO');
   const menu = Menu.buildFromTemplate([
     { label: 'Open ECHO', accelerator: 'CommandOrControl+E', click: show },
     { label: 'Capture', accelerator: 'CommandOrControl+Shift+E', click: capture },
+    ...(recorder && accountStatus?.signed_in ? [{
+      label: ({ idle: recorder.pending ? 'Send saved meeting transcript' : 'Start transcribing meeting…',
+        starting: 'Cancel meeting setup', recording: 'Stop transcribing', finishing: 'Finishing transcript…', sending: 'Sending transcript…' })[recorder.state],
+      enabled: recorder.state !== 'finishing' && recorder.state !== 'sending',
+      click: () => { if (recorder?.state !== 'idle') recorder?.stop(); else if (recorder.pending) void recorder.retry(); else void recorder.start(); },
+    }] : []),
+    ...(recorder?.state === 'idle' && recorder.pending ? [{ label: 'Discard saved meeting transcript…', click: async () => {
+      const account = accountStatus?.account;
+      if (account && (await dialog.showMessageBox({ message: 'Delete the saved transcript from this Mac?',
+        buttons: ['Cancel', 'Delete transcript'], defaultId: 0, cancelId: 0 })).response === 1) recorder?.discard(account);
+    } }] : []),
     ...shortcutProblems.map(problem => ({ label: problem, enabled: false })),
     { label: 'Account', submenu: accountItems(true) },
     // Owners only, as the sidebar's People & invites.
@@ -812,6 +859,12 @@ if (!test.ECHO_DESKTOP_HIDDEN) {
 let draining: Promise<void> | null = null;
 let drained = false;
 app.on('before-quit', event => {
+  if (recorder && ['starting', 'recording', 'finishing'].includes(recorder.state)) {
+    event.preventDefault();
+    quitAfterMeeting = true;
+    recorder.stop();
+    return;
+  }
   // Never kill the host mid-refresh: that leaves the shared session claimed.
   // Wait here, while the window is open: once it closes the app must exit at
   // once, or a late macOS notice to the closed window throws, and Electron's
@@ -846,7 +899,7 @@ app.on('before-quit', event => {
   quitting = true;
 });
 // Nothing cancels the quit from here: a Restart click relaunches now, never a later quit.
-app.on('will-quit', () => { globalShortcut.unregisterAll(); host?.kill(); updater?.willQuit(); });
+app.on('will-quit', () => { clearInterval(detection); meetingPrompt?.close(); globalShortcut.unregisterAll(); host?.kill(); updater?.willQuit(); });
 app.on('window-all-closed', () => { /* stays in the tray */ });
 
 if (__ECHO_TEST_HOOK__) {
@@ -928,6 +981,7 @@ void app.whenReady().then(() => {
   nativeTheme.on('updated', () => { if (window && !window.isDestroyed()) window.setBackgroundColor(frameColor()); });
   // Tests never take the person's own keys.
   if (!test.ECHO_DESKTOP_HIDDEN) registerShortcuts();
+  setupMeetingCapture();
   updateTray();
   log('started');
   // Dev and test builds never update; smoke returned above.

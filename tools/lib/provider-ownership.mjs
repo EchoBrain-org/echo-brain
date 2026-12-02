@@ -31,9 +31,9 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   const registry = JSON.parse(textFile(tree, 'tools/workspace-source-boundaries.v1.json'));
   const manifests = registry.manifests.map(path => JSON.parse(textFile(tree, path)));
   const graph = providerModuleGraph(tree, resolveRelative, errors);
-  // The Swift app is retired and nothing builds Swift, so any Swift source
-  // under product/ or providers/ is unbuilt and unchecked.
+  // The desktop build compiles its one native audio helper. The retired Swift app has no builder.
   for (const path of tree.keys()) {
+    if (path === 'product/echo-desktop/native/MeetingCapture.swift') continue;
     if ((path.startsWith('product/') || path.startsWith('providers/')) && path.endsWith('.swift')) {
       errors.push(`Swift source is retired and has no builder: ${path}`);
     }

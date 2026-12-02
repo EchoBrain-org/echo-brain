@@ -679,6 +679,11 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     // `person tools <verb> --tool <id>`. Connect returns once the page is open;
     // the window then reads the attempt every few seconds, so no call holds the
     // session for the minutes a person takes in the browser.
+    case 'capture.submit': {
+      const { expect, file } = params as Params<'capture.submit'>;
+      return forAccount(method, expect, ['tools', 'meetings', '--tool=desktop', option('meeting-file', file)],
+        stdout => validatePersonMeetingResultV2('submit', (lastJson(stdout) as { result: unknown }).result));
+    }
     case 'tools.meetings': {
       const { expect, request: raw } = params as Params<'tools.meetings'>;
       let request;

@@ -14,8 +14,33 @@ export interface PersonSyntheticMeetingV1 {
  * suggestion; it grants no read.
  */
 export type PersonMeetingWatchV2 = 'off' | 'mine' | 'folder';
-/** Custom submissions are reserved for the synthetic staging provider. */
-export type PersonSubmittedMeetingV2 = PersonSyntheticMeetingV1;
+export const CAPTURED_MEETING_ID = /^capture-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const CAPTURE_REQUEST_BYTES = 512 * 1024;
+export interface CaptureTurn { readonly offset_ms: number; readonly speaker: 'Microphone' | 'Call audio'; readonly text: string }
+export interface CapturedMeeting {
+  readonly id: string; readonly title: string; readonly turns: readonly CaptureTurn[];
+  readonly started_at: string; readonly ended_at: string;
+}
+export type PersonSubmittedMeetingV2 = PersonSyntheticMeetingV1 | CapturedMeeting;
+
+export function validateCapturedMeeting(value: unknown): CapturedMeeting {
+  const row = asEnumerableRecord(value, 'Captured meeting');
+  assertExactKeys(row, ['id', 'title', 'turns', 'started_at', 'ended_at'], 'Captured meeting');
+  text(row.id); text(row.title, 200);
+  assertTimestamp(row.started_at, 'Meeting start'); assertTimestamp(row.ended_at, 'Meeting end');
+  if (!CAPTURED_MEETING_ID.test(row.id) || Date.parse(row.ended_at as string) < Date.parse(row.started_at as string)
+      || !Array.isArray(row.turns) || !row.turns.length || utf8ByteLength(JSON.stringify(row)) > CAPTURE_REQUEST_BYTES) fail('Invalid captured meeting');
+  let previous = -1;
+  for (const value of row.turns) {
+    const turn = asEnumerableRecord(value, 'Transcript turn');
+    assertExactKeys(turn, ['offset_ms', 'speaker', 'text'], 'Transcript turn');
+    if (typeof turn.offset_ms !== 'number' || !Number.isSafeInteger(turn.offset_ms) || turn.offset_ms < 0 || turn.offset_ms < previous ||
+        (turn.speaker !== 'Microphone' && turn.speaker !== 'Call audio') ||
+        typeof turn.text !== 'string' || !turn.text.trim() || /[\u0000-\u001f\u007f]/.test(turn.text)) fail('Invalid transcript turn');
+    previous = turn.offset_ms;
+  }
+  return Object.freeze({ ...row }) as unknown as CapturedMeeting;
+}
 export type PersonMeetingOperationV2 =
   | { readonly operation: 'home' }
   /** `folder_id` null browses the person's own recent meetings. */
@@ -78,13 +103,14 @@ function validateMeetingOperationFields(row: Record<string, unknown>, operation:
   for (const key of fields[operation]) {
     const item = row[key];
     if (key === 'retain') { if (item !== true) fail('Meeting retention consent is required'); }
-    else if (key === 'meeting') validatePersonSyntheticMeetingV1(item);
+    else if (key === 'meeting') { if (row.tool_id === 'desktop') validateCapturedMeeting(item); else validatePersonSyntheticMeetingV1(item); }
     else if (key === 'watch') { if (!WATCHES.includes(item)) fail(label); }
     else if ((key === 'project_id' || key === 'folder_id') && item === null) continue;
     else { text(item); if (key.endsWith('_sha256')) digest(item); }
   }
   if ('project_id' in row && row.project_id !== null) validateProjectIdV1(row.project_id);
-  if (operation === 'submit' && row.tool_id !== 'synthetic') fail('Custom meeting submission is available only through the synthetic staging tool');
+  if (row.tool_id === 'desktop' && (operation !== 'submit' || row.project_id !== null || utf8ByteLength(JSON.stringify(row)) > CAPTURE_REQUEST_BYTES)) fail('Invalid desktop capture');
+  if (operation === 'submit' && row.tool_id !== 'synthetic' && row.tool_id !== 'desktop') fail('Unavailable meeting source');
   if (operation === 'watch' && !watchShape(row.watch, row.folder_id, row.project_id)) fail(label);
 }
 export function validatePersonMeetingRequestV2(value: unknown): PersonMeetingRequestV2 {
@@ -130,13 +156,13 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
   const statuses = { watch: ['saved'], import: ['queued'], submit: ['queued'], cancel_import: ['cancelled'] };
   if (operation === 'submit') {
     text(row.meeting_id, 128);
-    if (!/^synthetic-custom-[a-z0-9][a-z0-9-]*$/.test(row.meeting_id)) fail('Invalid submitted meeting id');
+    if (!CAPTURED_MEETING_ID.test(row.meeting_id) && !/^synthetic-custom-[a-z0-9][a-z0-9-]*$/.test(row.meeting_id)) fail('Invalid submitted meeting id');
   }
   if (operation in statuses && !(statuses[operation as keyof typeof statuses] as readonly unknown[]).includes(row.status)) fail('Invalid meeting outcome');
   return Object.freeze({ ...row }) as unknown as PersonMeetingResultsV2[K];
 }
 export function personMeetingCommandV2<K extends PersonMeetingOperationV2['operation']>(host: PersonToolHostV1, request: PersonMeetingRequestV2 & { readonly operation: K }): Promise<PersonMeetingResultsV2[K]> {
-  // A custom staging meeting is up to 48 KiB, past the ordinary 16 KiB request body.
+  // Desktop capture carries both timestamped audio tracks in one authenticated request.
   return host.withToolSession(session => session.transport.json({ path: PERSON_MEETINGS_PATH_V2, body: validatePersonMeetingRequestV2(request), validate_request: validatePersonMeetingRequestV2,
-    validate_response: value => validatePersonMeetingResultV2(request.operation, value), maximum_request_bytes: PERSON_TOOL_REQUEST_MAX_BYTES_V1, maximum_response_bytes: PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, timeout_ms: 75_000 }));
+    validate_response: value => validatePersonMeetingResultV2(request.operation, value), maximum_request_bytes: request.tool_id === 'desktop' ? CAPTURE_REQUEST_BYTES : PERSON_TOOL_REQUEST_MAX_BYTES_V1, maximum_response_bytes: PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, timeout_ms: 75_000 }));
 }

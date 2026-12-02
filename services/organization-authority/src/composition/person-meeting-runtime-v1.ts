@@ -36,6 +36,7 @@ export interface PersonMeetingProviderV1 {
   readonly id: string; readonly normalizer_version: string;
   /** Internal sources keep their processing/review support without appearing as user connectors. */
   readonly listed?: boolean;
+  readonly member_submission?: boolean;
   /** The admission label for this provider's custodian; defaults to a person's own OAuth account. */
   readonly custodian_assurance?: string;
   readonly connection_http: ProviderHttpApplicationV1;
@@ -556,8 +557,8 @@ export function createPersonMeetingRuntimeV1(options: {
         const currentProject = () => {
           session.current(); current();
           if (intake.currentPerson(person, project).grant_sha256 !== grant) throw new AuthorityOperationError('stale_access_state', 'Meeting project access changed');
-          // Creating a meeting through a source is owner-only.
-          if (input.operation === 'submit' && options.sessions.authenticateAccess({ access_token: token }).membership_type !== 'owner') {
+          // Synthetic staging submissions stay owner-only. Desktop capture belongs to each member.
+          if (input.operation === 'submit' && provider.member_submission !== true && options.sessions.authenticateAccess({ access_token: token }).membership_type !== 'owner') {
             throw new AuthorityOperationError('unauthorized', 'Only an owner can submit meetings to this tool');
           }
         };

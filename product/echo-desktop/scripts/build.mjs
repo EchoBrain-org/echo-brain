@@ -17,6 +17,12 @@ const define = { __ECHO_TEST_HOOK__: release ? 'false' : 'true' };
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'renderer'), { recursive: true });
 
+// This helper runs only on macOS 26+; the Electron app still launches on older Macs.
+if (process.platform === 'darwin') {
+  execFileSync('xcrun', ['swiftc', '-parse-as-library', '-O', '-target', 'arm64-apple-macos26.0',
+    join(root, 'native/MeetingCapture.swift'), '-o', join(out, 'echo-meeting-capture')], { stdio: 'inherit' });
+}
+
 // Release builds fold the define and drop the dead branches it leaves, so the
 // test hook's code is not merely unreachable but absent.
 const node = { bundle: true, platform: 'node', target: 'node24', external: ['electron'], define, logLevel: 'warning', sourcemap: !release, minifySyntax: release };

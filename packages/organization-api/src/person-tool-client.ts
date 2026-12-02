@@ -8,7 +8,7 @@ export const PERSON_TOOL_CONNECT_RESPONSE_MAX_BYTES_V1 = 32 * 1024;
  * one response. A person's reviews come back a page of at most this size at a time (`next_cursor`), however many there are.
  */
 export const PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 = 1024 * 1024;
-/** The largest request a tool may send: the Authority's provider-route body, including a custom staging meeting. */
+/** The ordinary provider-route request bound. The personal meetings route also accepts a larger desktop transcript. */
 export const PERSON_TOOL_REQUEST_MAX_BYTES_V1 = 64 * 1024;
 
 /** Authenticated, bounded Authority transport supplied to a Person tool fragment. */
@@ -18,7 +18,7 @@ export interface PersonToolJsonRequestV1<T> {
   readonly validate_request: (value: unknown) => unknown;
   readonly validate_response: (value: unknown) => T;
   readonly maximum_response_bytes?: number;
-  /** The request's canonical JSON bound, at most PERSON_TOOL_REQUEST_MAX_BYTES_V1, the provider-route body bound, which is also its default. */
+  /** The request's canonical JSON bound, checked against the selected route's bound; defaults to PERSON_TOOL_REQUEST_MAX_BYTES_V1. */
   readonly maximum_request_bytes?: number;
   readonly timeout_ms?: number;
 }

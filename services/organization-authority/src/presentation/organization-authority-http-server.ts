@@ -76,7 +76,7 @@ import {
   validatePersonOpenRequestV1,
 } from "@echo-brain/organization-api";
 import type { PersonListHttpApplicationV1 } from "./person-list-http-application-v1.js";
-import { PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
+import { CAPTURE_REQUEST_BYTES, PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import type { PersonChangesHttpApplicationV1 } from "./person-changes-http-application.js";
 import { PERSON_PROJECT_ACTIVITY_PATH_V1 } from '@echo-brain/organization-api';
 import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-activity-http-application.js";
@@ -89,7 +89,7 @@ import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-ac
  *   which the CLI client and the desktop hold a request to as well.
  * - Provider routes (webhooks and sign-in callbacks from a provider, before any person is known, and a Person tool's
  *   requests): `PERSON_TOOL_REQUEST_MAX_BYTES_V1` (64 KiB), which the client's tool transport holds a request to, with
- *   its query string at 8 KiB. Reachable unauthenticated, so it stays small against abuse.
+ *   its query string at 8 KiB. Personal meeting intake allows CAPTURE_REQUEST_BYTES for a finished transcript.
  */
 const PERSON_REQUEST_BODY_MAX_BYTES = MAX_ORGANIZATION_API_BODY_BYTES;
 const PROVIDER_REQUEST_BODY_MAX_BYTES = PERSON_TOOL_REQUEST_MAX_BYTES_V1;
@@ -822,7 +822,7 @@ export function createOrganizationAuthorityHttpServer(
             route_id: ingress.route.route_id,
             method: ingress.route.method,
             path: ingress.route.path,
-            raw_body: await rawBody(request, PROVIDER_REQUEST_BODY_MAX_BYTES),
+            raw_body: await rawBody(request, ingress.route.route_id === 'personal-meetings' ? CAPTURE_REQUEST_BYTES : PROVIDER_REQUEST_BODY_MAX_BYTES),
             content_type: headers["content-type"],
             headers,
             signal: disconnect.signal,
