@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { PERSON_MEETINGS_PATH_V2, validatePersonMeetingRequestV2, validatePersonMeetingResultV2,
   PERSON_REVIEW_RESPONSE_MAX_BYTES_V1, PERSON_REVIEWS_PATH_V1, validatePersonReviewRequestV1, validatePersonReviewResultV1, type PersonReviewOperationV1,
-  type OrganizationPersonToolV4, type PersonMeetingResultsV2, type PersonMeetingReviewV2, type PersonReviewResultsV1, type PersonSubmittedMeetingV2 } from '@echo-brain/organization-api';
+  type OrganizationPersonToolV4, type PersonMeetingRequestV2, type PersonMeetingResultsV2, type PersonMeetingReviewV2, type PersonReviewResultsV1, type PersonSubmittedMeetingV2 } from '@echo-brain/organization-api';
+import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, coreRuntimeDiagnosticErrorKindV1, observeCoreRuntimeDiagnosticV1, observeCoreRuntimeSyncV1, observeCoreRuntimeV1, observeCoreRuntimeRootV1, type CoreRuntimeObservationScopeV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
@@ -33,6 +34,7 @@ import type { OrganizationAuthorityProcessingCycleV1 } from './organization-auth
 import type { PersonHttpRuntimeResourcesV1 } from './organization-authority-api-runtime.js';
 
 export interface PersonMeetingProviderV1 {
+  capture?(request: PersonMeetingRequestV2, actor: PersonAccessAuthorization, current: () => void, signal?: AbortSignal): Promise<unknown>;
   readonly id: string; readonly normalizer_version: string;
   /** Internal sources keep their processing/review support without appearing as user connectors. */
   readonly listed?: boolean;
@@ -512,6 +514,10 @@ export function createPersonMeetingRuntimeV1(options: {
       const provider = providers.find(p => p.id === input.tool_id);
       if (!provider) throw new AuthorityOperationError('not_found', 'Meeting tool unavailable');
       const result = async (): Promise<unknown> => {
+        if (provider.capture) return provider.capture(input, options.sessions.authenticateAccess({ access_token: token }), current, request.signal);
+        if (input.operation === 'capture_brief' || input.operation === 'share_summary' || input.operation === 'draft_tasks' || input.operation === 'capture_status' || input.operation === 'capture_transcript') {
+          throw new AuthorityOperationError('not_found', 'Capture workflow unavailable');
+        }
         if (input.operation === 'cancel_import') {
           const setting = intake.list(person).find(s => s.source_key === input.source_key);
           if (!setting) throw new AuthorityOperationError('not_found', 'Meeting import unavailable');

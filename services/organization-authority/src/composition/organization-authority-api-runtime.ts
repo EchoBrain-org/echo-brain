@@ -89,12 +89,14 @@ export interface OrganizationAuthorityApiRuntimeConfig {
 }
 
 export interface PersonHttpRuntimeResourcesV1 {
+  readonly meeting_generation?: AnswerCompositionGenerationBindingV1;
   readonly on_processing_queued?: () => void;
   readonly database: import('better-sqlite3').Database;
   readonly record: import('better-sqlite3').Database;
   readonly coordinates: { readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string };
 }
 interface PersonHttpRuntimeV1 {
+  meetingOrigin?(itemId: string): string | undefined;
   /** Sources sharing the personal intake connection; discovery remains independent of processing. */
   readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
   readonly applications: readonly ProviderHttpApplicationV1[];
@@ -265,7 +267,7 @@ export async function startOrganizationAuthorityApiRuntime(
         return names;
       });
     };
-    personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase,
+    personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase, meeting_generation: dependencies.answer_composition_generation,
       coordinates: { authority_id: metadata.authority_id, organization_id: metadata.organization_id, state_lineage_id: lineage.root.state_lineage_id } });
     for (const definition of personLiveConnectorDefinitionsV1({ live_connectors: [...connectorDefinitions, ...personHttp?.live_connectors ?? []] })) {
       liveConnectors.push({ definition, runtime: definition.open(sessions, authorizeLiveProject, projectNames) });
@@ -383,7 +385,7 @@ export async function startOrganizationAuthorityApiRuntime(
         research: ({ desk, context }) => createAgenticResearchV1({ ...(dependencies.research_background_driver === undefined ? {} : { research_driver: dependencies.research_background_driver }), desk, model: dependencies.answer_composition_background ?? answerOptions.model, generation: answerOptions.generation, audit: answerOptions.audit.forRequest(context) }),
         items, people, ...(owners === undefined ? {} : { owners }),
       }),
-      ...createPersonOpenItemsV1({ sessions, runs, items, people, records: recordSearch, bindDesk: bindPersonLiveEvidenceDeskV1, bind_options: answerOptions, live_sources: liveSources }),
+      ...createPersonOpenItemsV1({ ...(personHttp?.meetingOrigin ? { meetingOrigin: personHttp.meetingOrigin } : {}), sessions, runs, items, people, records: recordSearch, bindDesk: bindPersonLiveEvidenceDeskV1, bind_options: answerOptions, live_sources: liveSources }),
     });
     let closing = false;
     const server = createOrganizationAuthorityHttpServer({

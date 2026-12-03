@@ -929,7 +929,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
   'projects.granolaRead': 45_000, 'projects.granolaSet': 90_000, 'projects.granolaFolders': 45_000, 'projects.jiraRead': 45_000, 'projects.jiraSet': 90_000, 'projects.confluenceRead': 45_000, 'projects.confluenceSet': 90_000, 'projects.confluenceSpaces': 45_000,
-  'capture.submit': 90_000, 'tools.meetings': 90_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
+  'capture.submit': 315_000, 'tools.meetings': 315_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
   'reviews': 90_000,
   // The timeline is this computer's own file; a check waits out the Authority's 15 s budget; activity is one read, as the change check.
   'timeline.read': 15_000, 'timeline.put': 15_000, 'ask.check': 30_000, 'projects.activity': 15_000,
@@ -946,7 +946,7 @@ export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
 ]);
 /** Operations of a write method that only read. */
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open']),
+  'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open', 'capture_status', 'capture_transcript', 'capture_brief']),
   reviews: new Set<PersonReviewRequestV1['operation']>(['reviews', 'review_open']),
   runs: new Set<PersonRunsRequestV1['operation']>(['list', 'home', 'items', 'item']),
 };
@@ -991,6 +991,7 @@ export type AccountCommand = 'signin' | 'invitation' | 'switch' | 'signout' | 't
 
 /** Events main pushes to the renderer. */
 export interface Events {
+  'meeting.open': { expect: Expect; contextId: string; draft: boolean };
   'capture.open': Record<string, never>;
   /**
    * Where the window stands, when that changes: on screen (shown, not minimized, not covered by other windows), and in

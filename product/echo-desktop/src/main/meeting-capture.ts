@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { CAPTURE_REQUEST_BYTES, type CaptureTurn } from '@echo-brain/organization-api';
+import { CAPTURE_REQUEST_BYTES, type CaptureTurn, type PersonMeetingResultsV2 } from '@echo-brain/organization-api';
 import { sameExpect, type Expect, type Result } from '../shared/protocol.js';
 
 const problems: Record<string, string> = {
@@ -24,8 +24,8 @@ export class MeetingCapture {
   startedAt: number | null = null;
   constructor(private readonly options: {
     binary: string; directory: string; account(): Expect | null; changed(): void;
-    callChanged(app: string | null): void; message(title: string, text: string): void;
-    submit(expect: Expect, file: string): Promise<Result<unknown>>;
+    callChanged(app: string | null): void; message(title: string, text: string, contextId?: string): void;
+    submit(expect: Expect, file: string): Promise<Result<PersonMeetingResultsV2['submit']>>;
   }) {}
 
   private path(account: Expect) {
@@ -82,7 +82,7 @@ export class MeetingCapture {
     child.on('error', () => { problem = 'The meeting recorder could not start.'; });
     const save = () => {
       const meeting = { id, title: 'Meeting · ' + start.toLocaleString(), started_at: start.toISOString(),
-        ended_at: (this.stoppedAt ?? new Date()).toISOString(), turns: [...turns].sort((a, b) => a.offset_ms - b.offset_ms) };
+        ended_at: (this.stoppedAt ?? new Date()).toISOString(), time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, turns: [...turns].sort((a, b) => a.offset_ms - b.offset_ms) };
       const body = JSON.stringify(meeting);
       if (Buffer.byteLength(JSON.stringify({ schema_version: 2, tool_id: 'desktop', operation: 'submit', project_id: null, retain: true, meeting })) > CAPTURE_REQUEST_BYTES)
         throw new Error('The meeting reached the transcript size limit.');
@@ -145,8 +145,8 @@ export class MeetingCapture {
   async retry(): Promise<void> {
     const account = this.options.account();
     if (!account || this.state !== 'idle' || !this.pending) return;
-    const notify = (title: string, detail: string) => {
-      if (sameExpect(account, this.options.account())) this.options.message(title, detail);
+    const notify = (title: string, detail: string, contextId?: string) => {
+      if (sameExpect(account, this.options.account())) if (contextId) this.options.message(title, detail, contextId); else this.options.message(title, detail);
     };
     this.set('sending');
     try {
@@ -166,10 +166,12 @@ export class MeetingCapture {
         return;
       }
       try { rmSync(file); } catch {
-        notify('Transcript queued', 'ECHO received the transcript for private review. The local copy could not be removed.');
+        if (result.value.status === 'saved') notify(result.value.title, result.value.summary, result.value.context_id);
+        else notify('Transcript received', 'The local copy could not be removed.');
         return;
       }
-      notify('Meeting ended', 'Transcript queued for private review.');
+      if (result.value.status === 'saved') notify(result.value.title, result.value.summary, result.value.context_id);
+      else notify('Meeting ended', 'Transcript queued for private review.');
     } catch {
       notify('Transcript saved on this Mac', 'ECHO could not confirm delivery. Try sending this transcript again.');
     } finally { this.set('idle'); }

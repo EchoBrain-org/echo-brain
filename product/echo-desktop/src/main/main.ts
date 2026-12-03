@@ -1,5 +1,6 @@
 // ECHO desktop main process: windows, tray, shortcuts and the IPC broker. It
 // never reads the session or holds a token; the person host does that.
+import { validatePersonMeetingResultV2 } from '@echo-brain/organization-api';
 import {
   app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell,
   Tray, utilityProcess, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type UtilityProcess,
@@ -740,14 +741,16 @@ function setupMeetingCapture(): void {
       if (quitAfterMeeting) setImmediate(() => { if (recorder?.state === 'idle') { quitAfterMeeting = false; app.quit(); } });
     },
     callChanged: app => meetingPanel?.callChanged(app),
-    message: (title, detail) => { if (!quitAfterMeeting) meetingPanel?.finished(title, detail); },
+    message: (title, detail, contextId) => { if (!quitAfterMeeting) meetingPanel?.finished(title, detail, contextId); },
     submit: async (expect, file) => {
       const result = await callHost('capture.submit', { expect, file });
       log(`capture.submit ${result.ok ? 'ok' : result.failure.code}`);
-      return result;
+      return result.ok ? { ok: true, value: validatePersonMeetingResultV2('submit', result.value) } : result;
     },
   });
-  meetingPanel = new MeetingPanel(recorder, account, BUILD, Boolean(fixture));
+  meetingPanel = new MeetingPanel(recorder, account, BUILD, Boolean(fixture), (expect, contextId, draft) => {
+    bringForward(); send('meeting.open', { expect, contextId, draft });
+  });
   if (__ECHO_TEST_HOOK__ && fixture) {
     (app as unknown as NodeJS.EventEmitter).on('echo-test:detect-meeting', () => recorder?.detect());
   } else {

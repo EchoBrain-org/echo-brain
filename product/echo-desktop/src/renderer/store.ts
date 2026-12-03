@@ -387,6 +387,7 @@ export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only
  * page at a time, or a meeting's approved record, whole.
  */
 export interface ReaderState {
+  readonly draftCapture?: boolean;
   ref: ItemRef;
   from: ReaderFrom;
   loading: boolean;
@@ -1797,7 +1798,14 @@ export function moreMembers(): void {
   if (state.roster) void loadRoster(state.roster.projectId, true);
 }
 
-/** A row of the page's list, read in place: the list stays, and Back returns to it. */
+/** Open the source meeting for the same account that recorded it. */
+export async function openCapturedSummary(contextId: string, draft: boolean, owner = expect()): Promise<void> {
+  if (!owner || !sameExpect(owner, expect())) return;
+  if (state.route.page !== 'only-me') await openOnlyMe();
+  if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
+  await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
+}
+/** Read a row in place and return to its list with Back. */
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });
@@ -1819,14 +1827,14 @@ function sameRef(a: ItemRef | undefined, b: ItemRef): boolean {
  * reads it. While a page loads, what the reader shows of that item stays. A
  * meeting opened on items Ask cited (`cited`, their atom ids) lights them.
  */
-async function openReader(ref: ItemRef, from: ReaderFrom, cursor?: string, cited?: readonly string[]): Promise<void> {
+async function openReader(ref: ItemRef, from: ReaderFrom, cursor?: string, cited?: readonly string[], draftCapture = false): Promise<void> {
   const account = expect();
   if (!account) return;
   const mine = ++readSeq;
   const shown = sameRef(state.reader?.ref, ref) ? state.reader : null;
   // An approved meeting counts its follow-ups: its line.
   if (ref.kind === 'meeting') void loadLine('impactLine', 'record', ref.id);
-  const base = { ref, from, menu: 'closed' as const, ...(cited !== undefined && cited.length > 0 ? { cited } : {}) };
+  const base = { ref, from, ...(draftCapture ? { draftCapture } : {}), menu: 'closed' as const, ...(cited !== undefined && cited.length > 0 ? { cited } : {}) };
   const kept = {
     ...(shown?.content ? { content: shown.content, importedNext: shown.importedNext } : {}),
     ...(shown?.document ? { document: shown.document } : {}),

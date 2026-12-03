@@ -1,3 +1,5 @@
+import type { CaptureTaskStatus } from '@echo-brain/organization-api';
+import { taskLabel } from './meeting-actions.js';
 import type { ListItem, ProjectSummary } from '../../shared/protocol.js';
 import { dateTime, documentDetail, initial, startOfDay } from '../format.js';
 import { monthDay } from '../needs.js';
@@ -51,15 +53,16 @@ function FiledTile({ name, project }: { name: string; project: ProjectSummary | 
   return project ? <Tile project={project} /> : <span class="alt-tile only-me-unplaced" aria-hidden="true">{initial(name)}</span>;
 }
 
-export function OnlyMeRow({ item, byName, now, onOpen }: {
+export function OnlyMeRow({ item, byName, now, onOpen, meeting, onTasks }: {
+  meeting?: CaptureTaskStatus | undefined; onTasks?: () => void;
   item: ListItem; byName: ReadonlyMap<string, ProjectSummary | null>; now: number; onOpen: () => void;
 }) {
-  const { word, Icon } = KINDS[item.ref.kind];
+  const { word, Icon } = KINDS[meeting ? 'meeting' : item.ref.kind];
   const names = item.projects;
   const added = `Added ${dateTime(item.added_at)}`;
   const filed = names.length > 0 ? names.join(', ') : undefined;
   const label = [`${word}: ${item.title}`, filed && `Filed in ${filed}`, added].filter(Boolean).join('. ');
-  return (
+  const row = (
     <button type="button" class="only-me-row" data-testid="only-me-row" data-kind={item.ref.kind} aria-label={label} onClick={onOpen}>
       <span class="only-me-kind" data-testid="only-me-kind" title={item.document ? `${word} · ${documentDetail(item.document)}` : word}><Icon /></span>
       <span class="only-me-title" data-testid="only-me-title">{item.title}</span>
@@ -70,4 +73,5 @@ export function OnlyMeRow({ item, byName, now, onOpen }: {
       <span class="only-me-age" data-testid="only-me-age" title={added}>{shortAge(item.added_at, now)}</span>
     </button>
   );
+  return meeting ? <div class="only-me-meeting">{row}<button type="button" class="link-button meeting-tasks-line" onClick={onTasks}>{taskLabel(meeting)}</button></div> : row;
 }

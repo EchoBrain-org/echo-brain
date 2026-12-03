@@ -150,6 +150,14 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     const id = askFollowUpItemIdV1(request, 0);
     expect(terminal.response.follow_ups).toEqual([id]);
     expect(bound).toHaveBeenCalledTimes(1);
+    for (const question of ['/brief Reading group', 'Catch me up on the reading group']) {
+      planner.reset();
+      const response = await askClient({ path: PERSON_ANSWER_PATH_V7, question })(base);
+      const brief = decode(await response.text()).at(-1)!;
+      expect(brief.type).toBe('answer');
+      expect(bound).toHaveBeenCalledTimes(1);
+      expect(saved).toHaveLength(1);
+    }
     // Bound to the asker the request authenticated ("mina", the client's default token).
     expect(saved).toEqual([{ principal_id: f.openItemsOptions.sessions.authenticateAccess({ access_token: 'mina' }).principal_id, drafts: [{ item_id: id, task: 'Call the vendor', owner_name: 'Ari' }] }]);
   });

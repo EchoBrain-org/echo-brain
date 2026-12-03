@@ -522,14 +522,14 @@ function askOptions(request: IncomingMessage): { readonly time_context?: PersonA
 function personCancellablePost<Application, Request>(
   application: Application,
   validate: (value: unknown) => Request,
-  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }) => Promise<unknown>,
+  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }, raw: IncomingMessage) => Promise<unknown>,
 ): PersonPostHandler {
   return async (request, response) => {
     const access_token = accessToken(request.headers.authorization);
     const disconnect = disconnectSignal(request, response);
     try {
       const requestBody = await personBody(request, validate);
-      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }));
+      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }, request));
     } finally { disconnect.dispose(); }
   };
 }
@@ -761,8 +761,8 @@ export function createOrganizationAuthorityHttpServer(
       [PERSON_RESEARCH_EVAL_START_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalStartRequestV1, (application, input) => application.start(input))],
       [PERSON_RESEARCH_EVAL_READ_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalReadRequestV1, (application, input) => application.read(input))],
     ] as const),
-    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input) => {
-      const common = { access_token: input.access_token, ...(input.signal === undefined ? {} : { signal: input.signal }) };
+    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input, raw) => {
+      const common = { access_token: input.access_token, ...(raw.headers['x-echo-meeting-sources'] === '1' ? { meeting_sources: true as const } : {}), ...(input.signal === undefined ? {} : { signal: input.signal }) };
       const request = input.request;
       switch (request.operation) {
         case 'list': return application.list(common);

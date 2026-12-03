@@ -22,8 +22,8 @@ import { useKeptPlace } from './items.js';
 import { ProgressBar } from './progress-bar.js';
 // Follow-ups from a chat (ADR-0053).
 import { useState } from 'preact/hooks';
-import { dueOnWords, FROM_CHAT, fromChat } from '../needs.js';
-import { dismissable, editFollowUp, pageActs } from '../store.js';
+import { dueOnWords, taskOrigin, fromChat } from '../needs.js';
+import { dismissable, editFollowUp, openCapturedSummary, pageActs } from '../store.js';
 import { EditFollowUp } from './edit-follow-up.js';
 
 /** A person, as a chip: their initials in their color, and their first name. */
@@ -187,7 +187,7 @@ function Row({ state, list, item, label, name, now, ticking }: {
       <button type="button" class="follow-up-open" aria-busy={reading || undefined}>
         <span class={`follow-up-title${reading ? ' reading-title' : ''}`} data-reading={reading || undefined}>{label}</span>
         {item.kind !== 'action' && <span class="follow-up-kind" title={itemKind(item, state.tools?.items)}>{KIND_ICON[item.kind]()}</span>}
-        {fromChat(item) && <span class="follow-up-from" data-testid="follow-up-from">{FROM_CHAT}</span>}
+        {fromChat(item) && <span class="follow-up-from" data-testid="follow-up-from">{taskOrigin(item)}</span>}
         {/* Its own day (ADR-0053), faint like where it came from: two same-worded actions read apart. */}
         {item.due_on !== null && <span class="follow-up-from" data-testid="follow-up-row-due">{dueOnWords(item.due_on, now)}</span>}
       </button>
@@ -394,7 +394,7 @@ function Why({ state, item, reading }: { state: State; item: OpenItemView; readi
 function Edit({ page, item }: { page: ItemPage; item: OpenItemView }) {
   const [editing, setEditing] = useState(false);
   if (!editing) return <button type="button" class="link-button inline" data-testid="follow-up-edit" disabled={page.busy} onClick={() => setEditing(true)}>Edit</button>;
-  return <EditFollowUp item={item} busy={page.busy} save={editFollowUp} close={() => setEditing(false)} />;
+  return <EditFollowUp item={item} meeting={item.meeting_origin !== undefined} busy={page.busy} save={editFollowUp} close={() => setEditing(false)} />;
 }
 
 /** The one next step, by status and your rights: one primary button, one secondary at most. */
@@ -479,7 +479,8 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
               {itemKind(item, state.tools?.items)} · {decision
                 ? <button type="button" class="link-button inline" onClick={() => void openFollowUps('record', decision.record_sha256, decision.title)}>
                   from {decision.title}{day ? `, ${day}` : ''}</button>
-                : fromChat(item) ? FROM_CHAT : `Sent by ${item.approver.membership_id === me ? 'you' : item.approver.name}`}
+                : item.meeting_origin ? <button type="button" class="link-button inline" onClick={() => void openCapturedSummary(item.meeting_origin!, false)}>From this meeting</button>
+                : fromChat(item) ? taskOrigin(item) : `Sent by ${item.approver.membership_id === me ? 'you' : item.approver.name}`}
               {due && <span data-testid="follow-up-due"> · {due}</span>}
             </div>
             {item.can.edit && pageActs(page) && <Edit page={page} item={item} />}

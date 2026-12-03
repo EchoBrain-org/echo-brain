@@ -9,7 +9,7 @@ import {
   PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_PROJECT_RENAME_PATH_V1, PERSON_RECORDS_PATH_V1,
   PERSON_RESEARCH_EVAL_MAX_RESPONSE_BYTES_V1, PERSON_RESEARCH_EVAL_READ_PATH_V1, PERSON_RESEARCH_EVAL_START_PATH_V1, PERSON_RUNS_MAX_RESPONSE_BYTES_V1, PERSON_RUNS_PATH_V1,
   PERSON_SOURCE_EVIDENCE_PATH_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1,
-  CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
+  CAPTURE_MODEL_TIMEOUT_MS, CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
   isOrganizationApiValidationError, validateEmployeeInvitationV1, validateEmployeeRequestV1, validateEmployeeRosterV1, validateOrganizationApiError,
   validateOrganizationAuthorityDescriptorResponse, validateOrganizationDirectorySearchV1, validateOrganizationDirectoryV1, validateOrganizationPersonOidcBeginRequest,
   validateOrganizationPersonOidcBeginResponse, validateOrganizationPersonSession, validateOrganizationPersonSessionRefreshRequest, validateOrganizationPersonToolsV4,
@@ -916,7 +916,7 @@ export class PersonAuthorityClient {
 
   async runs<K extends PersonRunsRequestV1['operation']>(accessToken: string, value: Extract<PersonRunsRequestV1, { readonly operation: K }>, signal?: AbortSignal): Promise<PersonRunsResultsV1[K]> {
     const request = validatePersonRunsRequestV1(value);
-    return this.json({ path: PERSON_RUNS_PATH_V1, body: request, validate_request: validatePersonRunsRequestV1,
+    return this.json({ path: PERSON_RUNS_PATH_V1, headers: { 'x-echo-meeting-sources': '1' }, body: request, validate_request: validatePersonRunsRequestV1,
       validate_response: value => validatePersonRunsResultV1(request.operation, value), access_token: accessToken,
       maximum_response_bytes: PERSON_RUNS_MAX_RESPONSE_BYTES_V1, timeout_ms: DEFAULT_TIMEOUT_MS, signal }) as Promise<PersonRunsResultsV1[K]>;
   }
@@ -984,7 +984,7 @@ export class PersonAuthorityClient {
     // The meetings route also carries a captured transcript. Other provider routes keep their ordinary bound.
     const assertBounds = (bytes: number, timeout = this.timeoutMs, request = PERSON_TOOL_REQUEST_MAX_BYTES_V1, path?: string): void => {
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 ||
-          !Number.isSafeInteger(timeout) || timeout < 1 || timeout > 75_000 ||
+          !Number.isSafeInteger(timeout) || timeout < 1 || timeout > (path === PERSON_MEETINGS_PATH_V2 ? CAPTURE_MODEL_TIMEOUT_MS : 75_000) ||
           !Number.isSafeInteger(request) || request < 1 || request > (path === PERSON_MEETINGS_PATH_V2 ? CAPTURE_REQUEST_BYTES : PERSON_TOOL_REQUEST_MAX_BYTES_V1)) {
         throw new Error('Person tool transport bounds are invalid');
       }

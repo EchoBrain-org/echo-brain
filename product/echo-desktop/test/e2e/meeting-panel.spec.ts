@@ -60,11 +60,22 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     expect(submissions()).toHaveLength(1);
     writeFileSync(join(run.home, 'accept-desktop-meetings'), '');
     await active.getByRole('button', { name: 'Send transcript' }).click();
-    await expect(active.getByRole('heading', { name: 'Meeting ended' })).toBeVisible();
+    await expect(active.getByRole('heading', { name: 'Agenda handoff' })).toBeVisible();
     expect(submissions()).toHaveLength(2);
     const [first, retried] = submissions();
     expect(retried?.body).toEqual(first?.body);
-    await active.getByRole('button', { name: 'Done' }).click();
-    await expect.poll(() => run.app.windows().length).toBe(1);
+    await expect(active.getByText('The agenda is ready.')).toBeVisible();
+    const drafts = () => run.calls().filter(call => call.body?.operation === 'draft_tasks');
+    expect(drafts()).toHaveLength(0);
+    await active.getByRole('button', { name: 'Draft tasks' }).click();
+    await expect(run.page.getByText('No tasks found', { exact: true })).toBeVisible();
+    await run.page.getByTestId('sidebar-only-me').click();
+    const saved = run.page.getByTestId('only-me-row').filter({ hasText: 'Agenda handoff' });
+    await expect(run.page.getByRole('button', { name: 'No tasks found' })).toBeVisible();
+    await saved.getByText('Agenda handoff').click();
+    await expect(run.page.getByText('No tasks found', { exact: true })).toBeVisible();
+    await run.page.getByRole('button', { name: 'Get brief' }).click();
+    await expect(run.page.getByLabel('Meeting brief')).toContainText('The agenda is ready.');
+    expect(drafts()).toHaveLength(1);
   } finally { await run.close(); }
 });

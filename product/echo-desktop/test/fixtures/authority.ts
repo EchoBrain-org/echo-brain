@@ -472,6 +472,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // What Ari added: notes they saved (the fixture's own among them, except in only-me-empty), documents they uploaded,
   // and meetings they approved.
   const ownNotes = new Set<string>((desktop.notes.map(note => note.context_id)));
+  let meetingTasksExtracted = false;
   const ownDocuments = new Set<string>();
   const meetings: Meeting[] = [];
   const [apollo, beacon] = desktop.projects.map(project => project.project_id) as [string, string];
@@ -1111,9 +1112,22 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         return body?.operation === 'reviews' ? json({ reviews: [] }) : failure('not_found', 404);
       }
     }
-    if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop' && body.operation === 'submit') {
-      if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
-      return json({ status: 'queued', meeting_id: (body.meeting as { id: string }).id });
+    if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop') {
+      const context_id = 'ctx_' + 'e'.repeat(64);
+      const status = () => ({ context_id, extracted: meetingTasksExtracted, items: [] });
+      if (body.operation === 'submit') {
+        if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
+        const title = 'Agenda handoff', summary = 'The agenda is ready.';
+        catalog.set(context_id, { received_at: new Date().toISOString(), title, text: summary, audience: { kind: 'only_me' } });
+        ownNotes.add(context_id);
+        return json({ status: 'saved', meeting_id: (body.meeting as { id: string }).id, context_id, title, summary });
+      }
+      if (body.operation === 'capture_status') return json({ meetings: (body.context_ids as string[]).includes(context_id) && ownNotes.has(context_id) ? [status()] : [] });
+      if (body.operation === 'capture_brief' && body.context_id === context_id) return json({ text: 'Last meeting\nThe agenda is ready.' });
+      if (body.operation === 'draft_tasks' && body.context_id === context_id) {
+        meetingTasksExtracted = true;
+        return json(status());
+      }
     }
     // Reviews are only the reviews route's: the meetings route knows no review operation.
     if (method === 'POST' && path === '/v1/person/meetings' && ['reviews', 'review_open', 'review'].includes(String(body?.operation))) return failure('invalid_request', 400);

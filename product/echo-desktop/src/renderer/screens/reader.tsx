@@ -5,6 +5,7 @@ import {
   addToProject, canFile, changeBlocked, closeReader, EXTRACTION, hasReaderMenu, loadProjects, moreImportedMeeting, nextTextPage, projectChoices, refreshDocument, removableFrom, removeFromProject, retryLineCheck, saveOriginal, showProjectChoices, toggleReaderMenu, UNTITLED, type ReaderState,
   type State,
 } from '../store.js';
+import { MeetingActions } from './meeting-actions.js';
 import { RecordDetail } from './ask.js';
 import { ChangeLine, changeShownInPlace, within } from './change.js';
 import { Chevron, Ellipsis } from './icons.js';
@@ -134,6 +135,7 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {saving && <div class={saving.error ? 'error' : 'notice'} data-testid="reader-save-status" aria-live="polite">{saving.text}</div>}
       {reader.failure && <div class="error">{message(reader.failure)}</div>}
       {content && <div class="body selectable" data-testid="reader-text">{content.text}</div>}
+      {content && reader.ref.kind === 'note' && <MeetingActions key={reader.ref.id} state={state} contextId={reader.ref.id} start={reader.draftCapture === true} />}
       {reader.ref.kind === 'imported_meeting' && reader.importedNext && <button class="plain-button" disabled={reader.loading} onClick={moreImportedMeeting}>More notes</button>}
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
       {document && (document.chunks.length === 0 ? (

@@ -306,7 +306,7 @@ export async function openOrganizationAuthorityService(
           ...(dependencies.granola_person_live_seams === undefined ? {} : { seams: dependencies.granola_person_live_seams }),
         });
         granola = openedGranola;
-        desktop = openDesktopMeetingProvider(sharedConfig.state_directory, resources.coordinates);
+        desktop = openDesktopMeetingProvider(sharedConfig.state_directory, resources.coordinates, resources);
         meetings = openPersonMeetingRuntimeV1({
           state_directory: sharedConfig.state_directory,
           sessions,
@@ -404,6 +404,7 @@ export async function openOrganizationAuthorityService(
           ],
           // The change check's reviews (ADR-0036) are this one personal meeting runtime's.
           reviewStatuses: () => meetings.reviewStatuses(),
+          meetingOrigin: desktop.meetingOrigin,
           close() {
             try {
               meetings.close();

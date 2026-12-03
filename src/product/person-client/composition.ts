@@ -14,9 +14,17 @@ function granolaTool(): PersonToolProviderV1 {
 }
 function desktopMeetingTool(): PersonToolProviderV1 {
   return { tool_id: 'desktop', verbs: { meetings: {
-    description: 'Submit a captured transcript for private meeting review.',
-    options: { 'meeting-file': { type: 'string' } }, requires: ['meeting-file'],
+    description: 'Save a private meeting summary, open the transcript, or draft follow-ups.',
+    options: { 'meeting-file': { type: 'string' }, request: { type: 'string' } },
     async run(context) {
+      if (context.values.request !== undefined) {
+        if (context.values['meeting-file'] !== undefined) throw new Error('Choose a meeting file or a request');
+        const request = validatePersonMeetingRequestV2(JSON.parse(String(context.values.request)));
+        if (request.tool_id !== 'desktop' || request.operation === 'submit') throw new Error('Submit transcripts with --meeting-file');
+        context.print({ ok: true, result: await personMeetingCommandV2(context.host, request) });
+        return;
+      }
+      if (typeof context.values['meeting-file'] !== 'string') throw new Error('Choose --meeting-file or --request');
       const bytes = readBoundedFile(String(context.values['meeting-file']), CAPTURE_REQUEST_BYTES);
       const meeting = validateCapturedMeeting(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
       const result = await personMeetingCommandV2(context.host, { schema_version: 2, tool_id: 'desktop',

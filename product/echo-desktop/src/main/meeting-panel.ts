@@ -10,7 +10,7 @@ export interface MeetingPanelView {
   compact: boolean;
   callEnded: boolean;
   pending: boolean;
-  result: { title: string; detail: string } | null;
+  result: { title: string; detail: string; contextId?: string } | null;
 }
 
 const page = 'app://echo/meeting.html';
@@ -27,7 +27,8 @@ export class MeetingPanel {
   private ready = false;
 
   constructor(private readonly recorder: MeetingCapture, private readonly account: () => Expect | null,
-    private readonly build: string, private readonly hidden: boolean) {
+    private readonly build: string, private readonly hidden: boolean,
+    private readonly openSummary: (owner: Expect, contextId: string, draft: boolean) => void) {
     ipcMain.on('meeting-control', (event, action: unknown) => {
       const contents = this.window?.webContents;
       if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || contents.getURL() !== page ||
@@ -37,7 +38,11 @@ export class MeetingPanel {
       if (action === 'start' && state === 'idle' && !this.result && !this.recorder.pending) this.recorder.start();
       if (action === 'end' && state === 'recording') this.recorder.stop();
       if (action === 'cancel' && state === 'starting') { this.recorder.stop(); this.close(); }
-      if (action === 'dismiss' && state === 'idle') this.close();
+      if (action === 'dismiss' && (state === 'idle' || state === 'sending')) this.close();
+      if ((action === 'draft' || action === 'open') && state === 'idle' && this.owner && this.result?.contextId) {
+        this.openSummary(this.owner, this.result.contextId, action === 'draft');
+        this.close();
+      }
       if (action === 'retry' && state === 'idle' && this.recorder.pending) { this.result = null; void this.recorder.retry(); }
       if ((action === 'collapse' || action === 'expand') && state === 'recording') {
         this.compact = action === 'collapse';
@@ -65,7 +70,7 @@ export class MeetingPanel {
     if (this.recorder.state === 'idle') {
       this.app = app ?? this.recorder.callingApp;
       this.detected = app !== null;
-      this.result = this.recorder.pending ? { title: 'Transcript saved', detail: 'Send the saved transcript to ECHO for private review.' } : null;
+      this.result = this.recorder.pending ? { title: 'Transcript saved', detail: 'Send the saved transcript to create your private meeting summary.' } : null;
       this.callEnded = false;
     }
     this.compact = false;
@@ -93,9 +98,9 @@ export class MeetingPanel {
     this.update();
   }
 
-  finished(title: string, detail: string): void {
+  finished(title: string, detail: string, contextId?: string): void {
     if (!this.window || !sameExpect(this.owner, this.account())) return;
-    this.result = { title, detail };
+    this.result = { title, detail, ...(contextId ? { contextId } : {}) };
     this.compact = false;
     this.update();
   }
@@ -108,8 +113,8 @@ export class MeetingPanel {
     const compact = this.compact && state === 'recording' && !result;
     const view: MeetingPanelView = { state: result && state === 'idle' ? 'result' : state, app: this.app, pending,
       startedAt, compact, callEnded: this.callEnded, result };
-    const width = compact ? 72 : 320;
-    const height = compact ? 70 : view.state === 'recording' && !this.callEnded ? 144 : 192;
+    const width = compact ? 72 : result?.contextId ? 360 : 320;
+    const height = compact ? 70 : result?.contextId ? 340 : view.state === 'recording' && !this.callEnded ? 144 : 192;
     const bounds = win.getBounds();
     if (bounds.width !== width || bounds.height !== height) {
       const area = screen.getDisplayMatching(bounds).workArea;

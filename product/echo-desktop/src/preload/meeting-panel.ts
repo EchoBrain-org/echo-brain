@@ -18,7 +18,7 @@ window.addEventListener('DOMContentLoaded', () => {
     node.setAttribute('aria-label', label);
     node.title = label;
   }
-  for (const node of [corner, primary]) node.addEventListener('click', () => {
+  for (const node of [corner, primary, element('open')]) node.addEventListener('click', () => {
     if (node.dataset.action) ipcRenderer.send('meeting-control', node.dataset.action);
   });
   indicator.addEventListener('click', () => ipcRenderer.send('meeting-control', 'expand'));
@@ -34,10 +34,11 @@ window.addEventListener('DOMContentLoaded', () => {
     element('time').hidden = view.state !== 'recording';
     let title = '', detail = '', action = '', label = '';
     button(corner, '', '');
+    button(element('open'), '', '');
     switch (view.state) {
       case 'idle':
         title = view.app ? 'Meeting detected' : 'Start a meeting';
-        detail = 'Let everyone know. ECHO transcribes your microphone and Mac audio for private review.';
+        detail = 'Let everyone know before you start. ECHO transcribes your microphone and Mac audio.';
         action = 'start'; label = 'Start meeting'; button(corner, 'dismiss', 'Dismiss meeting prompt', '×'); break;
       case 'starting':
         title = 'Preparing transcription';
@@ -48,9 +49,15 @@ window.addEventListener('DOMContentLoaded', () => {
         detail = view.callEnded ? 'Your call app released the microphone. End the meeting when you’re finished.' : '';
         action = 'end'; label = 'End meeting'; button(corner, 'collapse', 'Collapse meeting controls', '−'); break;
       case 'finishing': title = 'Finishing transcript…'; break;
-      case 'sending': title = 'Sending transcript…'; break;
+      case 'sending': title = 'Summarizing…'; button(corner, 'dismiss', 'Close meeting controls', '×'); break;
       case 'result':
         title = view.result!.title; detail = view.result!.detail;
+        if (view.result?.contextId) {
+          element('source').textContent = 'Only me';
+          button(corner, 'dismiss', 'Close summary', '×');
+          button(element('open'), 'open', 'Open meeting');
+          action = 'draft'; label = 'Draft tasks'; break;
+        }
         action = view.pending ? 'retry' : 'dismiss'; label = view.pending ? 'Send transcript' : 'Done';
         if (view.pending) button(corner, 'dismiss', 'Close meeting controls', '×');
         break;

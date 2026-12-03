@@ -1,6 +1,8 @@
+import { createDesktopMeetingNotes } from './desktop-meeting-notes.js';
+import type { PersonHttpRuntimeResourcesV1 } from './organization-authority-api-runtime.js';
 import { join } from 'node:path';
 import { CAPTURED_MEETING_ID, validateCapturedMeeting } from '@echo-brain/organization-api';
-import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
+import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { MeetingDocument } from '@echo-brain/organization-processing/core';
 import { bindPersonProviderStateV1, openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
@@ -17,7 +19,7 @@ function readCursor(cursor: string): { manual: string[] } {
   return { manual: ids };
 }
 
-export function openDesktopMeetingProvider(directory: string, coordinates: { authority_id: string; organization_id: string; state_lineage_id: string }) {
+export function openDesktopMeetingProvider(directory: string, coordinates: { authority_id: string; organization_id: string; state_lineage_id: string }, resources: Pick<PersonHttpRuntimeResourcesV1, 'database' | 'meeting_generation'>) {
   const { database: db, close } = openPersonProviderDatabaseV1(join(directory, 'desktop-meetings.sqlite'), {
     bind(database) {
       const { authority_id, organization_id, state_lineage_id } = coordinates;
@@ -26,7 +28,9 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
     },
   });
   function unavailable(): never { throw new AuthorityOperationError('not_found', 'Desktop meeting operation unavailable'); }
+  const notes = createDesktopMeetingNotes(db, resources.database, resources.meeting_generation);
   const provider: PersonMeetingProviderV1 = {
+    capture: notes.capture,
     id: 'desktop', listed: false, member_submission: true, custodian_assurance: 'authenticated_person_submission', normalizer_version: normalizer,
     connection_http: { routes: [], async accept() { return unavailable(); } },
     tool: () => ({ tool_id: 'desktop', display_name: 'ECHO meeting capture', availability: 'enabled', personal_status: 'linked',
@@ -40,17 +44,6 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
         identity: { kind: 'meeting-source', adapter_id: adapter, instance_id, version },
         custodian: meetingIntakePersonV1(person), current, workspace: null, email: null,
         async folders() { return []; }, async browse() { return unavailable(); }, async preview() { return unavailable(); },
-        submit(value) {
-          const meeting = validateCapturedMeeting(value);
-          const bytes = canonicalJson(meeting);
-          db.transaction(() => {
-            current();
-            const saved = db.prepare('INSERT OR IGNORE INTO captures VALUES (?,?,?)').run(instance_id, meeting.id, bytes);
-            if (!saved.changes && db.prepare('SELECT meeting FROM captures WHERE person=? AND id=?').pluck().get(instance_id, meeting.id) !== bytes)
-              throw new AuthorityOperationError('stale_access_state', 'Meeting id already submitted with different content');
-          }).immediate();
-          return meeting.id;
-        },
       };
     },
     source(setting, current) {
@@ -75,5 +68,5 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
       } };
     },
   };
-  return { provider, close };
+  return { provider, close, meetingOrigin: notes.meetingOrigin };
 }

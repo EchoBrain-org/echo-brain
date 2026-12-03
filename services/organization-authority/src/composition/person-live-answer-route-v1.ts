@@ -178,7 +178,9 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
       const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal }, context);
       const asker = askerOf(options, authorization);
       // The follow-ups an answer drafts (ADR-0053) are saved for this asker, under this request's id, which every attempt shares.
-      const sink = options.follow_up_drafts?.(authorization);
+      // These are read-only briefing commands. Even a writer that proposes a card cannot save one.
+      const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
+      const sink = brief ? undefined : options.follow_up_drafts?.(authorization);
       const askOptions = { model: options.model, generation: options.generation,
         ...(options.research_driver === undefined ? {} : { research_driver: options.research_driver }),
         ...(input.time_context === undefined ? {} : { time_context: input.time_context }), ...(today === undefined ? {} : { today: () => today }),

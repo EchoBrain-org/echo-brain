@@ -1,3 +1,4 @@
+import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { openDesktopMeetingProvider } from '../src/composition/desktop-meeting-provider.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
@@ -218,24 +219,110 @@ function toolIsSynthetic(meeting: MeetingDocument) { return meeting.provenance.s
 const heldError = (external: string, stage = 'unknown', next = 'An operator can authorize one more attempt.') =>
   `Meeting ${external} is held after extraction attempt 1 failed at ${stage}. Later meetings continue. ${next}`;
 describe('personal meeting intake uses the shared processing path', () => {
-  it('processes an employee desktop transcript into one private review across a submission retry', async () => {
+  it('saves an employee recap in Only me, then extracts once and keeps the same unsent cards across retries', async () => {
     const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-meeting-'));
-    const capture = openDesktopMeetingProvider(directory, f.context.coordinates);
-    const runtime = f.create([capture.provider], { processor: llmProcessor(JSON.stringify({ signals: [extractedItem('action', 'Send the pilot plan.', ['T1'])] })) });
-    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Pilot call',
-      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Send the pilot plan.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
-    const submit = (input = meeting) => f.call(runtime, { operation: 'submit', meeting: input, project_id: null, retain: true }, 'other', 'desktop');
+    const gen = vi.fn(async (req: { schema: Readonly<Record<string, unknown>>; user_prompt: string }) => {
+      const fields = req.schema.properties as Record<string, unknown>;
+      if (fields.title) return { title: 'Library updates', summary: 'The reading group chose chapter three.' };
+      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ task: 'Send reading questions', owner: 'Other', due: '2026-12-04' }] };
+    });
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+      generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
+      structured_output: { generate: gen } } });
+    const runtime = f.create([capture.provider]);
+    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Library call',
+      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Chapter three is next. Send reading questions.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
+    const submit = async (input = meeting) => {
+      const result = await f.call(runtime, { operation: 'submit', meeting: input, project_id: null, retain: true }, 'other', 'desktop');
+      if (result.status !== 'saved') throw new Error('Expected a saved recap');
+      return result;
+    };
+    const draft = (context_id: string, actor = 'other') => f.call(runtime, { operation: 'draft_tasks', context_id }, actor, 'desktop');
     try {
-      expect(await submit()).toEqual({ status: 'queued', meeting_id: meeting.id });
-      await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
-      await submit();
-      await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
-      const { reviews } = await f.reviewCall(runtime, { operation: 'reviews' }, 'other');
-      expect(reviews).toHaveLength(1);
-      const review = await f.reviewCall(runtime, { operation: 'review_open', approval_id: reviews[0]!.approval_id }, 'other');
-      expect(review.items).toMatchObject([{ kind: 'action', text: 'Send the pilot plan.' }]);
-      expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toEqual([]);
+      const note = await submit();
+      expect(await submit()).toEqual(note);
+      expect(gen).toHaveBeenCalledTimes(1);
+      expect(f.count('authority_impact_items_v1')).toBe(0);
+      const privateList = await f.listRoute().list({ access_token: 'other', request: { schema_version: 1, only_me: true } });
+      expect(privateList.items).toContainEqual(expect.objectContaining({ ref: 'note:' + note.context_id, visibility: 'only_me' }));
+      const brief = (actor = 'other') => f.call(runtime, { operation: 'capture_brief', context_id: note.context_id }, actor, 'desktop');
+      expect((await brief()).text).toContain('No tasks have been drafted');
+      expect(gen).toHaveBeenCalledTimes(1);
+      await expect(brief('owner')).rejects.toMatchObject({ code: 'not_found' });
+      const status = (actor: string) => f.call(runtime, { operation: 'capture_status', context_ids: [note.context_id] }, actor, 'desktop');
+      expect((await status('other')).meetings).toEqual([{ context_id: note.context_id, extracted: false, items: [] }]);
+      expect((await status('owner')).meetings).toEqual([]);
+      await expect(draft(note.context_id, 'owner')).rejects.toMatchObject({ code: 'not_found' });
+      await expect(f.call(runtime,{ operation: 'capture_transcript', context_id: note.context_id, offset: 0 }, 'owner', 'desktop')).rejects.toMatchObject({ code: 'not_found' });
+      const shared = () => f.call(runtime, { operation: 'share_summary', context_id: note.context_id, project_id: project }, 'other', 'desktop');
+      await expect(shared()).rejects.toMatchObject({ code: 'not_found' });
+      f.grantProject(project, 'other');
+      f.join(project, 'owner');
+      const actor = f.sessions.authenticateAccess({ access_token: 'other' });
+      const filing = { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: '00000000-0000-4000-8000-000000000099', project_id: project, context_id: note.context_id } as const;
+      new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: filing }), filing));
+      const projectList = () => f.listRoute().list({ access_token: 'owner', request: { schema_version: 1, project_id: project } });
+      expect((await projectList()).items).toHaveLength(0);
+      expect(await shared()).toEqual({ status: 'shared' });
+      await shared();
+      const visible = (await projectList()).items;
+      expect(visible).toHaveLength(1);
+      expect(visible[0]!.ref).not.toEqual('note:' + note.context_id);
+      const sharedNote = visible[0]!;
+      if (sharedNote.kind !== 'note') throw new Error('Expected a summary note');
+      const copy = await f.listRoute().open({ access_token: 'owner', request: { schema_version: 1, ref: sharedNote.ref } });
+      expect(copy).toMatchObject({ text: note.summary });
+      await expect(draft(visible[0]!.ref.slice(5), 'owner')).rejects.toMatchObject({ code: 'not_found' });
+      const [first, second] = await Promise.all([draft(note.context_id), draft(note.context_id)]);
+      expect(first).toEqual(second);
+      expect(first.items).toEqual([{ id: expect.any(String), state: 'draft' }]);
+      expect((await status('other')).meetings[0]).toEqual(first);
+      expect(f.count('authority_impact_items_v1')).toBe(1);
+      expect(capture.meetingOrigin(first.items[0]!.id)).toBe(note.context_id);
+      expect((await brief()).text).toContain('Draft · Send reading questions (due 2026-12-04)');
+      expect(await draft(note.context_id)).toEqual(first);
+      expect((await f.reviewCall(runtime,{ operation: 'reviews' },'other')).reviews).toEqual([]);
+      const empty = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000002',
+        turns: [{ ...meeting.turns[0]!, text: 'There is no more work.' }] });
+      const newer = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000003',
+        started_at: '2026-12-01T09:00:00.000Z', ended_at: '2026-12-01T09:01:00.000Z' });
+      expect((await brief()).text).not.toContain('Later meetings');
+      const laterFiling = { ...filing, request_id: '00000000-0000-4000-8000-000000000098', context_id: newer.context_id };
+      new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: laterFiling }), laterFiling));
+      expect((await brief()).text).toContain('Later meetings in the same project\nLibrary updates');
+      const checked = await draft(empty.context_id);
+      expect(checked).toEqual({ context_id: empty.context_id, extracted: true, items: [] });
+      const calls = gen.mock.calls.length;
+      expect(await draft(empty.context_id)).toEqual(checked);
+      expect(gen).toHaveBeenCalledTimes(calls);
       await expect(submit({ ...meeting, title: 'Different meeting' })).rejects.toMatchObject({ code: 'stale_access_state' });
+    } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
+  });
+  it('resumes a long recap after an interrupted model call without repeating completed sections', async () => {
+    const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-meeting-retry-'));
+    const sections: string[] = [];
+    let interrupt = true;
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+      generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 4000, max_output_tokens: 1500 },
+      structured_output: { async generate(input) {
+        if (!('recap' in (input.schema.properties as object))) return { title: 'Library discussion', summary: 'We discussed two chapters.' };
+        const chunk = JSON.parse(input.user_prompt).meeting as string;
+        sections.push(chunk);
+        if (sections.length === 2 && interrupt) { interrupt = false; throw new Error('Model interrupted'); }
+        return { recap: 'The reading group discussed another chapter.' };
+      } },
+    } });
+    const runtime = f.create([capture.provider]);
+    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000010', title: 'Library call',
+      turns: ['A','B','C'].map((letter, index) => ({ offset_ms: index * 1000, speaker: 'Microphone' as const, text: letter.repeat(1400) })),
+      started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
+    const submit = () => f.call(runtime, { operation: 'submit', meeting, project_id: null, retain: true }, 'other', 'desktop');
+    try {
+      await expect(submit()).rejects.toThrow('Model interrupted');
+      expect((await submit()).status).toBe('saved');
+      expect(sections.filter(section => section.includes('A'.repeat(100)))).toHaveLength(1);
+      expect(sections.filter(section => section.includes('B'.repeat(100)))).toHaveLength(2);
+      expect(f.count('authority_impact_items_v1')).toBe(0);
     } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
   });
   it('takes a selected Granola note through real transcript parsing, custody, extraction and private review', async () => {
