@@ -1801,7 +1801,7 @@ export function moreMembers(): void {
 /** Open the source meeting for the same account that recorded it. */
 export async function openCapturedSummary(contextId: string, draft: boolean, owner = expect()): Promise<void> {
   if (!owner || !sameExpect(owner, expect())) return;
-  if (state.route.page !== 'only-me') await openOnlyMe();
+  if (state.route.page !== 'only-me' || followUpShown() || state.ask) await openOnlyMe();
   if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
   await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
 }
@@ -7454,7 +7454,7 @@ let pickerSeq = 0;
 
 /** An owner chip: its people picker opens with you first, then the organization's first people; or closes. */
 export function toggleOwnerPicker(item_id: string): void {
-  if (state.ask !== null && state.askCards.cards[item_id]) { toggleAskPicker(item_id); return; }
+  if (cardsShown() && state.askCards.cards[item_id]) { toggleAskPicker(item_id); return; }
   const view = changeView();
   if (!view || view.busy || (view.kind === 'item' && !pageActs(view))) return;
   pickerSeq += 1;
@@ -7465,7 +7465,7 @@ export function toggleOwnerPicker(item_id: string): void {
 
 /** Escape or Cancel: the picker closes. */
 export function closeOwnerPicker(): void {
-  if (askPicking()) { pickerSeq += 1; setAskCards({ picker: null }); return; }
+  if (cardOwnerPickerShown()) { pickerSeq += 1; setAskCards({ picker: null }); return; }
   const view = changeView();
   if (!view?.picker) return;
   pickerSeq += 1;
@@ -7474,7 +7474,7 @@ export function closeOwnerPicker(): void {
 
 /** The organization's people by name, from the people directory. Typing reads once it pauses. */
 export async function findOwner(query: string): Promise<void> {
-  if (askPicking()) return searchOwners(query, () => state.askCards.picker, picker => setAskCards({ picker }));
+  if (cardOwnerPickerShown()) return searchOwners(query, () => state.askCards.picker, picker => setAskCards({ picker }));
   const view = changeView();
   if (!view) return;
   const shown = () => viewOf(view.kind, view.seq);
@@ -7521,7 +7521,7 @@ export function ownerChoices(picker: OwnerPicker, item: OpenItemView, me: Member
  * away and no longer see says so: the page offers Back, the list's row goes.
  */
 export async function pickFollowUpOwner(person: Member): Promise<void> {
-  if (askPicking()) return pickAskOwner(person);
+  if (cardOwnerPickerShown()) return pickAskOwner(person);
   const view = changeView();
   const item = view?.picker ? itemIn(view, view.picker.item_id) : undefined;
   if (!view || !item || view.busy || !item.can.assign || (view.kind === 'item' && !pageActs(view)) || state.concealed) return;
@@ -7695,9 +7695,13 @@ function forgetAskCards(): void {
   if (Object.keys(state.askCards.cards).length > 0 || state.askCards.picker !== null) set({ askCards: { cards: {}, picker: null } });
 }
 
-/** An owner picker is open under one of Ask's cards, while Ask shows. */
-function askPicking(): boolean {
-  return state.ask !== null && state.askCards.picker !== null;
+function cardsShown(): boolean {
+  return state.ask !== null || (state.reader?.ref.kind === 'note' && followUpShown() === null);
+}
+
+/** The shared follow-up cards can appear in Ask or in the meeting reader. */
+export function cardOwnerPickerShown(): boolean {
+  return state.askCards.picker !== null && cardsShown();
 }
 
 /**

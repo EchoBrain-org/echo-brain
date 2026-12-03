@@ -15,8 +15,8 @@ import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node
 import { pathToFileURL } from 'node:url';
 import {
   changesLogLine, externalUrl, externalSourcePermalink, HOST_TIMEOUT_MS, hostGoneFailure, MAIN_METHODS, MAX_COPY_CHARACTERS, mayChange,
-  noticeOf, paramsLimit, plainJsonBytes, remoteDebuggingRequested, rpcLogName, STATUS_METHODS, versionLine,
-  type AccountCommand, type AppStatus, type EventName, type Events, type FileHandle, type HostMethodName, type HostNotice, type HostReply, type MainMethods,
+  noticeOf, paramsLimit, sameExpect, plainJsonBytes, remoteDebuggingRequested, rpcLogName, STATUS_METHODS, versionLine,
+  type AccountCommand, type AppStatus, type Expect, type EventName, type Events, type FileHandle, type HostMethodName, type HostNotice, type HostReply, type MainMethods,
   type Notice, type Result, type UpdateState,
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
@@ -759,6 +759,7 @@ function setupMeetingCapture(): void {
   }
 }
 let trayShown = '';
+let pendingTranscriptOwner: Expect | null = null;
 function accountChanged(next: AppStatus): void {
   const prior = accountStatus?.account;
   if (prior && (!next.account || prior.authority !== next.account.authority || prior.membership_id !== next.account.membership_id)) {
@@ -773,9 +774,13 @@ function accountChanged(next: AppStatus): void {
 function updateTray(): void {
   tray ??= new Tray(trayImage());
   // Rebuilt only when what it shows changes: status is read every time the window comes forward.
-  const shown = JSON.stringify([accountStatus, signingIn > 0, shortcutProblems, recorder?.state, recorder?.pending]);
+  const pendingOwner = recorder?.pending ? accountStatus?.account ?? null : null;
+  const shown = JSON.stringify([accountStatus, signingIn > 0, shortcutProblems, recorder?.state, !!pendingOwner]);
   if (shown === trayShown) return;
   trayShown = shown;
+  // Offer a recovered transcript once. A normal End already has its own panel and submission in flight.
+  if (pendingOwner && !sameExpect(pendingTranscriptOwner, pendingOwner) && recorder?.state === 'idle') meetingPanel?.open();
+  pendingTranscriptOwner = pendingOwner;
   const recording = recorder?.state === 'recording';
   if (process.platform === 'darwin') tray.setTitle(recording ? 'REC' : '');
   tray.setToolTip(recording ? 'ECHO is transcribing' : 'ECHO');

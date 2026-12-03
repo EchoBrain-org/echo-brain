@@ -224,14 +224,14 @@ describe('personal meeting intake uses the shared processing path', () => {
     const gen = vi.fn(async (req: { schema: Readonly<Record<string, unknown>>; user_prompt: string }) => {
       const fields = req.schema.properties as Record<string, unknown>;
       if (fields.title) return { title: 'Library updates', summary: 'The reading group chose chapter three.' };
-      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ task: 'Send reading questions', owner: 'Other', due: '2026-12-04' }] };
+      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ request_quote: 'Send reading questions', task: 'Send reading questions', owner: 'Other', due_phrase: 'by Friday', due: '2026-12-04' }] };
     });
     const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
       generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
       structured_output: { generate: gen } } });
     const runtime = f.create([capture.provider]);
     const meeting = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Library call',
-      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Chapter three is next. Send reading questions.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
+      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Chapter three is next. Other, send reading questions by Friday.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
     const submit = async (input = meeting) => {
       const result = await f.call(runtime, { operation: 'submit', meeting: input, project_id: null, retain: true }, 'other', 'desktop');
       if (result.status !== 'saved') throw new Error('Expected a saved recap');
@@ -290,6 +290,12 @@ describe('personal meeting intake uses the shared processing path', () => {
       const laterFiling = { ...filing, request_id: '00000000-0000-4000-8000-000000000098', context_id: newer.context_id };
       new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: laterFiling }), laterFiling));
       expect((await brief()).text).toContain('Later meetings in the same project\nLibrary updates');
+      const undated = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000004',
+        turns: [{ ...meeting.turns[0]!, text: 'Send reading questions for the 20-second presentation.' }] });
+      await draft(undated.context_id);
+      const { text } = await f.call(runtime, { operation: 'capture_brief', context_id: undated.context_id }, 'other', 'desktop');
+      expect(text).toContain('Draft · Send reading questions');
+      expect(text).not.toContain('(due');
       const checked = await draft(empty.context_id);
       expect(checked).toEqual({ context_id: empty.context_id, extracted: true, items: [] });
       const calls = gen.mock.calls.length;
