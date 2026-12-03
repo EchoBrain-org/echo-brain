@@ -1,6 +1,6 @@
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { openDesktopMeetingProvider } from '../src/composition/desktop-meeting-provider.js';
-import { meetingTaskLine } from '../src/composition/desktop-meeting-model.js';
+import { meetingTaskLine, readMeetingModel } from '../src/composition/desktop-meeting-model.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonListRouteV1 } from '../src/composition/person-list-v1-route.js';
@@ -333,22 +333,33 @@ describe('personal meeting intake uses the shared processing path', () => {
     } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
   });
   /** One captured meeting of the phrases given, over a model whose Draft tasks answers are scripted in order (the last repeats). */
-  async function capturedMeeting(spoken: string | readonly string[], answers: readonly (readonly Record<string, string>[])[]) {
+  async function capturedMeeting(spoken: string | readonly string[], answers: readonly (readonly Record<string, string>[])[],
+    options: { readonly admits?: boolean; readonly when?: { readonly started_at: string; readonly ended_at: string; readonly time_zone: string } } = {}) {
     const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-tasks-'));
     const schemas: Readonly<Record<string, unknown>>[] = [];
+    const prompts: string[] = [];
+    let admitted = 0;
+    const answer = (request: { readonly schema: Readonly<Record<string, unknown>>; readonly system_prompt: string; readonly user_prompt: string }) => {
+      prompts.push(request.system_prompt + '\n' + request.user_prompt);
+      if ('title' in (request.schema.properties as object)) return { title: 'Presentation prep', summary: 'The group planned the presentation.' };
+      schemas.push(request.schema);
+      return { settled: 'Nothing was finished on the call.', tasks: answers[Math.min(schemas.length, answers.length) - 1] };
+    };
     const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
       generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
-      structured_output: { async generate(request) {
-        if ('title' in (request.schema.properties as object)) return { title: 'Presentation prep', summary: 'The group planned the presentation.' };
-        schemas.push(request.schema);
-        return { settled: 'Nothing was finished on the call.', tasks: answers[Math.min(schemas.length, answers.length) - 1] };
-      } } } });
+      // `admits`: a port like the native Claude session's, which refuses a plain call and has every outbound request admitted.
+      structured_output: options.admits ? {
+        async generate() { throw new Error('Native structured generation requires per-request admission'); },
+        generate_with_admission: (request, admit) => admit({ model: request.model, body_sha256: `sha256:${'0'.repeat(64)}`, operation: 'messages' },
+          async () => { admitted += 1; return { value: answer(request) }; }),
+      } : { async generate(request) { return answer(request); } } } });
     const runtime = f.create([capture.provider]);
     const saved = await f.call(runtime, { operation: 'submit', project_id: null, retain: true, meeting: { id: 'capture-00000000-0000-4000-8000-000000000020', title: 'Lab call',
-      turns: [spoken].flat().map((text, index) => ({ offset_ms: 1000 * (index + 1), speaker: 'Microphone' as const, text })), started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z' } }, 'other', 'desktop');
+      turns: [spoken].flat().map((text, index) => ({ offset_ms: 1000 * (index + 1), speaker: 'Microphone' as const, text })),
+      ...(options.when ?? { started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z' }) } }, 'other', 'desktop');
     if (saved.status !== 'saved') throw new Error('Expected a saved recap');
     const { context_id } = saved;
-    return { f, context_id, schemas,
+    return { f, context_id, schemas, prompts, admitted: () => admitted,
       draft: () => f.call(runtime, { operation: 'draft_tasks', context_id }, 'other', 'desktop'),
       status: async () => (await f.call(runtime, { operation: 'capture_status', context_ids: [context_id] }, 'other', 'desktop')).meetings,
       brief: async () => (await f.call(runtime, { operation: 'capture_brief', context_id }, 'other', 'desktop')).text,
@@ -403,6 +414,49 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect(drafted.items).toHaveLength(1);
       expect(c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(drafted.items[0]!.id)).toBe('Leave a few short videos for the presentation. ' + long);
     } finally { c.close(); }
+  });
+  it('summarises and drafts through a model port that admits each request, as the native Claude session does', async () => {
+    const c = await capturedMeeting(VIDEOS, [[videoTask]], { admits: true });
+    try {
+      expect((await c.draft()).items).toEqual([{ id: expect.any(String), state: 'draft' }]);
+      // One admitted request for the summary and one for the draft.
+      expect(c.admitted()).toBe(2);
+    } finally { c.close(); }
+  });
+  it("tells the model the meeting's own weekday, day and time, which for an evening meeting is not the UTC day", async () => {
+    // 4:07 pm on Monday Nov 23 in Los Angeles is already Nov 24 in UTC; "tomorrow" said there means Nov 24.
+    const c = await capturedMeeting(VIDEOS, [[videoTask]], { when: { started_at: '2026-11-24T00:07:24.000Z', ended_at: '2026-11-24T00:44:00.000Z', time_zone: 'America/Los_Angeles' } });
+    try {
+      await c.draft();
+      expect(c.prompts).toHaveLength(2);
+      for (const prompt of c.prompts) {
+        expect(prompt).toContain('Monday 2026-11-23 16:07');
+        expect(prompt).toContain('America/Los_Angeles');
+        expect(prompt).not.toContain('2026-11-24');
+      }
+    } finally { c.close(); }
+  });
+  it('keeps a task whose title runs past the 120 characters asked for, instead of failing the whole draft', async () => {
+    const long = 'Update the visualization with a purple segmentation bar at the bottom, a thicker blue track, and separate rows for matching and tracking';
+    expect(long.length).toBeGreaterThan(120);
+    const c = await capturedMeeting(VIDEOS, [[{ ...videoTask, task: long }, videoTask]]);
+    try {
+      const drafted = await c.draft();
+      expect(drafted.items.map(item => c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(item.id))).toEqual([long, videoTask.task]);
+    } finally { c.close(); }
+  });
+  it('names an owner only when the name is in the request itself or comes up more than once in the meeting', async () => {
+    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000021', title: 'Lab call', started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z',
+      turns: ['So thank you, Abhishek, for your time.', 'Please leave a few short videos for the presentation.', 'Sam, send the agenda.', 'Dana, are you there? Can you book the room? Thanks, Dana.']
+        .map((text, index) => ({ offset_ms: index * 1000, speaker: 'Call audio' as const, text })) };
+    const proposed = [
+      // Thanked once on the way in, by someone on the other end: not this meeting's person.
+      { ...videoTask, owner: 'Abhishek' },
+      { ...videoTask, request_quote: 'Sam, send the agenda', task: 'Send the agenda', owner: 'Sam' },
+      { ...videoTask, request_quote: 'Can you book the room', task: 'Book the room', owner: 'Dana' }];
+    const result = await readMeetingModel({ generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
+      structured_output: { async generate() { return { settled: '', tasks: proposed }; } } }, meeting, 'tasks', () => {}, { read: () => undefined, save: () => {} });
+    expect(result.tasks?.map(task => [task.task, task.owner])).toEqual([['Leave a few short videos for the presentation', ''], ['Send the agenda', 'Sam'], ['Book the room', 'Dana']]);
   });
   it('joins a task and its context into one readable line', () => {
     const line = (task: string, context?: string) => meetingTaskLine({ task, owner: '', due: '', ...(context === undefined ? {} : { context }) });
