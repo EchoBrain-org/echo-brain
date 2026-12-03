@@ -1,5 +1,6 @@
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { openDesktopMeetingProvider } from '../src/composition/desktop-meeting-provider.js';
+import { meetingTaskLine } from '../src/composition/desktop-meeting-model.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonListRouteV1 } from '../src/composition/person-list-v1-route.js';
@@ -224,7 +225,7 @@ describe('personal meeting intake uses the shared processing path', () => {
     const gen = vi.fn(async (req: { schema: Readonly<Record<string, unknown>>; user_prompt: string }) => {
       const fields = req.schema.properties as Record<string, unknown>;
       if (fields.title) return { title: 'Library updates', summary: 'The reading group chose chapter three.' };
-      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ request_quote: 'Send reading questions', task: 'Send reading questions', owner: 'Other', due_phrase: 'by Friday', due: '2026-12-04' }] };
+      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ request_quote: 'Send reading questions', task: 'Send reading questions', context: '', owner: 'Other', due_phrase: 'by Friday', due: '2026-12-04' }] };
     });
     const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
       generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
@@ -330,6 +331,87 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect(sections.filter(section => section.includes('B'.repeat(100)))).toHaveLength(2);
       expect(f.count('authority_impact_items_v1')).toBe(0);
     } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
+  });
+  /** One captured meeting of the phrases given, over a model whose Draft tasks answers are scripted in order (the last repeats). */
+  async function capturedMeeting(spoken: string | readonly string[], answers: readonly (readonly Record<string, string>[])[]) {
+    const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-tasks-'));
+    const schemas: Readonly<Record<string, unknown>>[] = [];
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+      generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
+      structured_output: { async generate(request) {
+        if ('title' in (request.schema.properties as object)) return { title: 'Presentation prep', summary: 'The group planned the presentation.' };
+        schemas.push(request.schema);
+        return { settled: 'Nothing was finished on the call.', tasks: answers[Math.min(schemas.length, answers.length) - 1] };
+      } } } });
+    const runtime = f.create([capture.provider]);
+    const saved = await f.call(runtime, { operation: 'submit', project_id: null, retain: true, meeting: { id: 'capture-00000000-0000-4000-8000-000000000020', title: 'Lab call',
+      turns: [spoken].flat().map((text, index) => ({ offset_ms: 1000 * (index + 1), speaker: 'Microphone' as const, text })), started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z' } }, 'other', 'desktop');
+    if (saved.status !== 'saved') throw new Error('Expected a saved recap');
+    const { context_id } = saved;
+    return { f, context_id, schemas,
+      draft: () => f.call(runtime, { operation: 'draft_tasks', context_id }, 'other', 'desktop'),
+      status: async () => (await f.call(runtime, { operation: 'capture_status', context_ids: [context_id] }, 'other', 'desktop')).meetings,
+      brief: async () => (await f.call(runtime, { operation: 'capture_brief', context_id }, 'other', 'desktop')).text,
+      close() { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); } };
+  }
+  const VIDEOS = 'Please leave a few short videos for the presentation. About twenty seconds each is fine, and recording them by hand works.';
+  const videoTask = { request_quote: 'leave a few short videos for the presentation', task: 'Leave a few short videos for the presentation', context: '', owner: '', due_phrase: '', due: '' };
+  it('keeps Draft tasks retryable when none of the proposed tasks matches the transcript, instead of recording that the meeting has no tasks', async () => {
+    const reworded = { ...videoTask, request_quote: 'Could you record some clips for the talk' };
+    const c = await capturedMeeting(VIDEOS, [[reworded], [reworded, videoTask]]);
+    try {
+      await expect(c.draft()).rejects.toMatchObject({ code: 'unavailable' });
+      expect(await c.status()).toEqual([{ context_id: c.context_id, extracted: false, items: [] }]);
+      expect(c.f.count('authority_impact_items_v1')).toBe(0);
+      // Asking again reaches the model again. A task it can match is kept even when another still cannot be.
+      expect(await c.draft()).toEqual({ context_id: c.context_id, extracted: true, items: [{ id: expect.any(String), state: 'draft' }] });
+      expect(c.schemas).toHaveLength(2);
+    } finally { c.close(); }
+  });
+  it('puts what someone who missed the meeting needs to know on the task itself, as one line', async () => {
+    // The model's own sentence can arrive on two lines or decomposed; a follow-up's line holds neither.
+    const c = await capturedMeeting(VIDEOS, [[{ ...videoTask, context: 'About twenty seconds per clip was suggested.\nRecording them by hand is fine for the café demo.' }, { ...videoTask, task: 'Book the room' }]]);
+    try {
+      const drafted = await c.draft();
+      const lines = drafted.items.map(item => c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(item.id));
+      const withContext = 'Leave a few short videos for the presentation. About twenty seconds per clip was suggested. Recording them by hand is fine for the café demo.';
+      // A task nothing more was said about stays its own short line.
+      expect(lines).toEqual([withContext, 'Book the room']);
+      // The owner's brief reads the same line the assignee will get.
+      expect(await c.brief()).toContain('• Draft · ' + withContext);
+      // A structured answer holds only what its schema names, so the context is asked for there.
+      expect(c.schemas[0]).toMatchObject({ properties: { tasks: { items: { required: expect.arrayContaining(['context']) } } } });
+    } finally { c.close(); }
+  });
+  it('matches a quoted request by its words, across the phrases the recognizer split it into and whatever punctuation either side wrote', async () => {
+    const c = await capturedMeeting(['Can you leave a few short videos', 'for the presentation? Screenshots don\u2019t show how it works.'], [[
+      { ...videoTask, request_quote: 'Can you leave a few short videos for the presentation?' },
+      { ...videoTask, task: 'Replace the screenshots', request_quote: "screenshots don't show how it works" },
+      // Whole words only: "present" is not something anyone said.
+      { ...videoTask, task: 'Present the videos', request_quote: 'short videos for the present' }]]);
+    try {
+      const drafted = await c.draft();
+      expect(drafted.items.map(item => c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(item.id)))
+        .toEqual(['Leave a few short videos for the presentation', 'Replace the screenshots']);
+    } finally { c.close(); }
+  });
+  it('keeps a long context for the owner to shorten, and reads the rest of a task only when its quote was said', async () => {
+    const long = 'The clips are for the showcase. '.repeat(20).trim();
+    const c = await capturedMeeting(VIDEOS, [[{ ...videoTask, context: long }, { ...videoTask, request_quote: 'nobody said this', context: 'x'.repeat(3000) }]]);
+    try {
+      const drafted = await c.draft();
+      expect(drafted.items).toHaveLength(1);
+      expect(c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(drafted.items[0]!.id)).toBe('Leave a few short videos for the presentation. ' + long);
+    } finally { c.close(); }
+  });
+  it('joins a task and its context into one readable line', () => {
+    const line = (task: string, context?: string) => meetingTaskLine({ task, owner: '', due: '', ...(context === undefined ? {} : { context }) });
+    expect(line('Send the vendor list', 'Three vendors were named.')).toBe('Send the vendor list. Three vendors were named.');
+    expect(line('Send the vendor list.', 'Three vendors were named.')).toBe('Send the vendor list. Three vendors were named.');
+    expect(line('Send the vendor list:', 'the three named on the call.')).toBe('Send the vendor list: the three named on the call.');
+    // No context, or a plan saved before tasks carried one: the task alone.
+    expect(line('Send the vendor list', '')).toBe('Send the vendor list');
+    expect(line('Send the vendor list')).toBe('Send the vendor list');
   });
   it('takes a selected Granola note through real transcript parsing, custody, extraction and private review', async () => {
     const f = await fixture();

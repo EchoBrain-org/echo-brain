@@ -666,6 +666,9 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .only-me-meeting .only-me-row { height: 32px; }
 .meeting-tasks-line { margin: 0 0 8px 32px; font-size: 12px; }
 .meeting-actions { margin: 12px 0; }
+/* A meeting's task holds what was said about it on its one line, so its card shows the whole line before Send. */
+.meeting-actions .ask-follow-up .follow-up-row { height: auto; min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+.meeting-actions .ask-follow-up .follow-up-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .only-me-row:hover, .only-me-row:focus-visible { background: var(--hover); }
 .only-me-kind { display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
 .only-me-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

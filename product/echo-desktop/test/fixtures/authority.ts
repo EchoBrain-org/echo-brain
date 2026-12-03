@@ -473,6 +473,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // and meetings they approved.
   const ownNotes = new Set<string>((desktop.notes.map(note => note.context_id)));
   let meetingTasksExtracted = false;
+  let meetingDraftFailed = false;
+  const MEETING_TASK = 'itm_' + 'e'.repeat(32);
   const ownDocuments = new Set<string>();
   const meetings: Meeting[] = [];
   const [apollo, beacon] = desktop.projects.map(project => project.project_id) as [string, string];
@@ -1114,7 +1116,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }
     if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop') {
       const context_id = 'ctx_' + 'e'.repeat(64);
-      const status = () => ({ context_id, extracted: meetingTasksExtracted, items: [] });
+      const status = () => ({ context_id, extracted: meetingTasksExtracted,
+        items: openItems.some(item => item.item_id === MEETING_TASK) ? [{ id: MEETING_TASK, state: 'draft' }] : [] });
       if (body.operation === 'submit') {
         if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
         const title = 'Agenda handoff', summary = 'The agenda is ready.';
@@ -1125,6 +1128,17 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       if (body.operation === 'capture_status') return json({ meetings: (body.context_ids as string[]).includes(context_id) && ownNotes.has(context_id) ? [status()] : [] });
       if (body.operation === 'capture_brief' && body.context_id === context_id) return json({ text: 'Last meeting\nThe agenda is ready.' });
       if (body.operation === 'draft_tasks' && body.context_id === context_id) {
+        // `draft-fails-once`: the model's answer could not be used. Nothing is recorded, so asking again reads the meeting again.
+        if (elsewhere('draft-fails-once') && !meetingDraftFailed) { meetingDraftFailed = true; return failure('unavailable', 503); }
+        // `meeting-task`: the meeting has one task, saved as Ari's own unsent follow-up with what was said about it on its line.
+        if (elsewhere('meeting-task') && !meetingTasksExtracted) openItems.push({
+          item_id: MEETING_TASK, run_id: null, kind: 'action', decision: { approval_id: 'apr_' + '0'.repeat(64), record_sha256: digestOf('meeting-task'), title: 'Meeting', first_line: null,
+            approved_at: new Date().toISOString(), project_ids: [] },
+          readable: false, opens: false, live: {}, relation: 'needs_updating', due_on: null,
+          expected: 'Leave a few short videos for the presentation. About 20 seconds per clip was suggested, and recording them by hand is fine.',
+          approver: ARI, owner: { ...ARI, match: 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
+          state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
+        });
         meetingTasksExtracted = true;
         return json(status());
       }

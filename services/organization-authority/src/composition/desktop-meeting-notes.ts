@@ -11,7 +11,7 @@ import { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item
 import { personNoteContextIdV1 } from '../adapters/persistence/sqlite/person-upload-custody-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../adapters/persistence/sqlite/project-context-v1.js';
 import { createAskFollowUpSinksV1 } from './ask-follow-up-sink-v1.js';
-import { readMeetingModel, type MeetingTask } from './desktop-meeting-model.js';
+import { meetingTaskLine, readMeetingModel, type MeetingTask } from './desktop-meeting-model.js';
 
 interface Row { context_id: string; title: string | null; summary: string | null; drafts: string | null; meeting: string }
 
@@ -148,6 +148,9 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       const cache = sections(row.context_id, 'tasks');
       const result = await readMeetingModel(binding, meeting, 'tasks', current, cache, signal);
       if (!result.tasks) throw new AuthorityOperationError('unavailable','Meeting drafts unavailable');
+      // Tasks were proposed and none matched the transcript. That read failed; it does not show a meeting without tasks.
+      // Nothing is saved, so Draft tasks reads the whole transcript again.
+      if (result.proposed && !result.tasks.length) { cache.clear(); throw new AuthorityOperationError('unavailable','Meeting drafts unavailable'); }
       captures.prepare('UPDATE meeting_notes SET drafts=? WHERE context_id=? AND drafts IS NULL').run(canonicalJson(result.tasks), row.context_id);
       cache.clear();
       row.drafts = (metadata.get(person, row.context_id) as Row).drafts;
@@ -155,7 +158,7 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
     current();
     const plan: MeetingTask[] = JSON.parse(row.drafts!);
     captures.transaction(() => indexPlan(row.context_id, plan)).immediate();
-    sink(actor).save(plan.map((task, i) => ({ item_id: askFollowUpItemIdV1(row.context_id, i), task: task.task,
+    sink(actor).save(plan.map((task, i) => ({ item_id: askFollowUpItemIdV1(row.context_id, i), task: meetingTaskLine(task),
       ...(task.owner ? { owner_name: task.owner } : {}), ...(task.due ? { due_on: task.due } : {}) })));
     return status(row);
   };
