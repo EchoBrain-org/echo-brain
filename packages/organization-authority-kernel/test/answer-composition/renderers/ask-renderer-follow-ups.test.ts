@@ -256,6 +256,11 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(corrections).toMatchObject({ writer_repeat_dropped: 1 });
   });
 
+  // Seen live on 2026-12-03: "also ask Maya to send the slides" was drafted as the asker's own task to ask her.
+  it("tells the writer a request to ask someone to do something is that person's task", () => {
+    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/to ask, tell or have someone do something is that person's task/u);
+  });
+
   it("tells the writer to write each task in its own words", () => {
     expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/own words/u);
     expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/never copy a title or a sentence from a ticket, a page or a message/iu);

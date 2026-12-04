@@ -385,12 +385,13 @@ type AskScope = ProjectIdV1 | undefined;
  * The Ask's V3 request, with any previous turn and threads, and whether it reads labels (ADR-0057): the Authority alone
  * applies the question rule and says which rule a question breaks.
  */
-function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[]) {
+function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string) {
   return { schema_version: 3, question: personQuestionToSend(question),
     ...(scope === undefined ? {} : { project_id: scope }),
     ...(previous === undefined ? {} : { previous }),
     ...(threads === undefined ? {} : { threads }),
     ...(labels === true ? { labels: true } : {}),
+    ...(meeting === undefined ? {} : { meeting }),
     ...(researchClarification === true ? { research_clarification: true } : {}),
     ...(researchSubjects === undefined ? {} : { research_subjects: researchSubjects }) };
 }
@@ -873,12 +874,12 @@ export class PersonAuthorityClient {
    */
   async askV7WithProgress(accessToken: string, question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[]): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
     const watch = silenceWatch(ASK_SILENCE_MS, signal);
     let terminal: PersonAskProgressTerminalEventV3;
     try {
       // Sent as built, within the Ask's own body bound: the Authority validates the request once (askRequest).
-      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects), validate_request: request => request,
+      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects, meeting), validate_request: request => request,
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
       watch.alive();

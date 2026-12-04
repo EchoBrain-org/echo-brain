@@ -92,12 +92,13 @@ const search = (query: string): ActionSpec => ({ tool: "search", args: { query }
 const open = (id: string): ActionSpec => ({ tool: "open", args: { id } });
 const answer = (sentences: readonly { text: string; evidence: readonly string[] }[], notFound: readonly string[] = []) => writerReply(sentences, { not_found: notFound });
 
-function ask(options: { desk: Desk; model: StructuredGenerationPort; audit?: AgenticAskAuditEntryV1[]; now?: () => number; context_tokens?: number; asker?: string }) {
+function ask(options: { desk: Desk; model: StructuredGenerationPort; audit?: AgenticAskAuditEntryV1[]; now?: () => number; context_tokens?: number; asker?: string; meeting?: string }) {
   const audit = options.audit ?? [];
   return createAgenticAskV5({
     desk: options.desk, model: options.model, generation: { ...generation, ...(options.context_tokens === undefined ? {} : { context_tokens: options.context_tokens }) }, audit: { append: entry => { audit.push(entry); } },
     today: () => "2026-09-28",
     ...(options.asker === undefined ? {} : { asker: { display_name: options.asker } }),
+    ...(options.meeting === undefined ? {} : { meeting: { title: options.meeting } }),
     ...(options.now === undefined ? {} : { now_ms: options.now }),
   });
 }
@@ -946,6 +947,12 @@ describe("agentic Ask: research loop", () => {
     const global = scripted([finish([missing()]), finish([missing()])]);
     await ask({ desk: desk({}), model: global.model }).answer({ question: "What did I decide?" });
     expect(global.prompt(0).scope).toBe("everything the asker can read");
+  });
+
+  it("tells the model the meeting page it was asked on, as where the question most likely starts (ADR-0059)", async () => {
+    const onMeeting = scripted([finish([missing()]), finish([missing()])]);
+    await ask({ desk: desk({}), model: onMeeting.model, meeting: "Launch sync" }).answer({ question: "Also ask Maya to send the slides." });
+    expect(onMeeting.prompt(0).scope).toBe("everything the asker can read. The asker is on the page of their meeting \"Launch sync\": a question or task that names nothing else is most likely about that meeting");
   });
 
   it("carries each desk item's ref onto its citation, and never shows a ref to the model (ADR-0024)", async () => {

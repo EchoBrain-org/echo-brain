@@ -405,6 +405,8 @@ export async function openOrganizationAuthorityService(
           // The change check's reviews (ADR-0036) are this one personal meeting runtime's.
           reviewStatuses: () => meetings.reviewStatuses(),
           meetingOrigin: desktop.meetingOrigin,
+          fileMeetingTasks: desktop.fileTasks,
+          meetingTitle: desktop.meetingTitle,
           close() {
             try {
               meetings.close();

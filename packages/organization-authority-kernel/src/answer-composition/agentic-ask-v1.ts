@@ -120,6 +120,11 @@ export interface CreateAgenticAskOptions {
    */
   readonly asker?: { readonly display_name: string };
   /**
+   * The meeting page the question was asked on, one the asker recorded (ADR-0059): the models are told it is where the
+   * question most likely starts. A task about it is filed on it only when the writer names it as what the task is about.
+   */
+  readonly meeting?: { readonly title: string };
+  /**
    * Where an Ask answer's follow-ups are saved (ADR-0053), bound to the asker, and the id of the request this run is one
    * attempt of (`ask_<uuid>`), which fixes each follow-up's id. Only with it is the writer told to draft follow-ups; the
    * drafts are saved once the answer is released, after its last check. Task triggers never draft.
@@ -347,7 +352,8 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         sink: input.on_progress, sources: researchSources, signal: activeSignal,
         ...(input.progress_request === undefined ? {} : { named: input.progress_request.named }) });
       let selectedTicketCount = 0; let ticketContextCount = 0; let ticketCitationCount = 0;
-      const scope = scopeText(options.desk.scope);
+      const scope = scopeText(options.desk.scope) + (options.meeting === undefined ? ""
+        : `. The asker is on the page of their meeting ${JSON.stringify(options.meeting.title)}: a question or task that names nothing else is most likely about that meeting`);
 
       const assertLive = () => {
         if (input.signal?.aborted) abort(input.signal);

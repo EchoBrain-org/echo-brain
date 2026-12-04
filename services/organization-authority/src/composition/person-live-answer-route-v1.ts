@@ -33,6 +33,11 @@ export interface CreatePersonLiveAnswerRouteOptionsV1 extends CreatePersonAnswer
    * (`readablePreviousV1`). Without it no earlier sentence is known readable, so a previous turn carries its question only.
    */
   readonly previous_check?: Pick<PersonAskCheckHttpApplicationV1, 'check'>;
+  /**
+   * The title of a meeting the asker recorded, by the id of its note, for an Ask asked on that meeting's page (ADR-0059);
+   * undefined for any other id, so a page that is not the asker's own meeting is named to no model.
+   */
+  readonly meeting_title?: (authorization: Parameters<NonNullable<CreatePersonAnswerV3RouteOptions['follow_up_drafts']>>[0], context_id: string) => string | undefined;
 }
 
 /**
@@ -177,6 +182,8 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         ...(input.request.research_subjects === undefined ? {} : { research_subjects: input.request.research_subjects }), follow_up };
       const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal }, context);
       const asker = askerOf(options, authorization);
+      // The meeting page it was asked on, when that meeting is the asker's own (ADR-0059).
+      const meeting = input.request.meeting === undefined ? undefined : options.meeting_title?.(authorization, input.request.meeting);
       // The follow-ups an answer drafts (ADR-0053) are saved for this asker, under this request's id, which every attempt shares.
       // These are read-only briefing commands. Even a writer that proposes a card cannot save one.
       const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
@@ -186,6 +193,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         ...(input.time_context === undefined ? {} : { time_context: input.time_context }), ...(today === undefined ? {} : { today: () => today }),
         desk, audit: options.audit.forRequest(context),
         ...(asker === undefined ? {} : { asker }),
+        ...(meeting === undefined ? {} : { meeting: { title: meeting } }),
         ...(sink === undefined ? {} : { follow_ups: { request_id: context.request_id, sink } }),
       };
       // Each attempt audits what it named; only the released attempt's receipt is returned. It streams progress V3, whose

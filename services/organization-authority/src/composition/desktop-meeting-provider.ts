@@ -68,5 +68,5 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
       } };
     },
   };
-  return { provider, close, meetingOrigin: notes.meetingOrigin };
+  return { provider, close, meetingOrigin: notes.meetingOrigin, fileTasks: notes.fileTasks, meetingTitle: notes.meetingTitle };
 }

@@ -18,13 +18,15 @@ import { askStepView } from './views.js';
  * step is the client's own. `previous` (ADR-0047) and `threads` (ADR-0056)
  * come already checked (askContext). It reads labels (askLabels).
  */
-export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, threads?: readonly AskThread[], subjects?: readonly AskResearchSubject[]): string[] {
+export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, threads?: readonly AskThread[], subjects?: readonly AskResearchSubject[], meeting?: string): string[] {
   return ['ask', `--question=${text}`, '--progress', ...(previous?.purpose === 'ask_again' ? [] : ['--research-clarification']),
     ...(subjects === undefined ? [] : [`--research-subjects=${JSON.stringify(subjects)}`]),
     ...(scope.kind === 'project' ? [`--project=${scope.project_id}`] : []),
     ...(previous === undefined ? [] : [`--previous=${JSON.stringify(previous)}`]),
     ...(threads === undefined ? [] : [`--threads=${JSON.stringify(threads)}`]),
-    ...(askLabels(previous) ? ['--labels'] : [])];
+    ...(askLabels(previous) ? ['--labels'] : []),
+    // The meeting page it is asked from (ADR-0059): the client refuses one that is not a note's id.
+    ...(meeting !== undefined && /^ctx_[0-9a-f]{64}$/u.test(meeting) ? [`--meeting=${meeting}`] : [])];
 }
 
 /** Whether an Ask reads labels (ADR-0057): every Ask but an Ask again, beside which the request's own rule refuses them. */

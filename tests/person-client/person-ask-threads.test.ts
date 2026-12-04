@@ -222,6 +222,18 @@ describe('person ask --research-clarification', () => {
   });
 });
 
+describe('person ask --meeting (ADR-0059)', () => {
+  const MEETING = `ctx_${'a'.repeat(64)}`;
+  it('names the meeting page it was asked on, and nothing of one without the flag', async () => {
+    const fetch = replying(answered());
+    expect(await cli(fetch).run(['ask', `--question=${QUESTION}`, `--meeting=${MEETING}`])).toBe(0);
+    expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, meeting: MEETING });
+    const plain = replying(answered());
+    expect(await cli(plain).run(['ask', `--question=${QUESTION}`])).toBe(0);
+    expect(bodyOf(plain.mock.calls[0]![1])).not.toHaveProperty('meeting');
+  });
+});
+
 describe('person ask --labels (ADR-0057)', () => {
   const LABELLED = [{ ...THREADS[0]!, label: 'billing migration: owns, due' }, THREADS[1]!];
   const LABEL = 'DVT gate: blocking, change';

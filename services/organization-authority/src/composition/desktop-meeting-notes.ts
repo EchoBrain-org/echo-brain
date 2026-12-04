@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { randomUUID } from 'node:crypto';
 import { validatePersonUpdateSubmitV3, validateCapturedMeeting, type CaptureTaskStatus, type PersonMeetingRequestV2 } from '@echo-brain/organization-api';
-import { askFollowUpItemIdV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { askFollowUpItemIdV1, type AskFollowUpDraftV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { AnswerCompositionGenerationBindingV1 } from '@echo-brain/organization-authority-kernel/composition/answer-composition-generation-bundle-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -20,18 +20,9 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
   captures.exec(`CREATE TABLE IF NOT EXISTS meeting_notes (
     person TEXT NOT NULL, id TEXT NOT NULL, context_id TEXT NOT NULL UNIQUE, title TEXT, summary TEXT, drafts TEXT,
     PRIMARY KEY(person,id), FOREIGN KEY(person,id) REFERENCES captures(person,id)) STRICT;
-    CREATE TABLE IF NOT EXISTS meeting_sections(context_id TEXT NOT NULL, mode TEXT NOT NULL, digest TEXT NOT NULL, recap TEXT NOT NULL,
-      PRIMARY KEY(context_id,mode,digest)) STRICT;
     CREATE TABLE IF NOT EXISTS summary_shares(context_id TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
-      PRIMARY KEY(context_id,project_id)) STRICT`);
-  // A long meeting can span several model calls. A retry resumes after the last condensed section.
-  function sections(contextId: string, mode: 'summary' | 'tasks') {
-    return {
-      read(chunk: string) { return captures.prepare('SELECT recap FROM meeting_sections WHERE context_id=? AND mode=? AND digest=?').pluck().get(contextId, mode, canonicalSha256(chunk)) as string | undefined; },
-      save(chunk: string, recap: string) { captures.prepare('INSERT OR IGNORE INTO meeting_sections VALUES (?,?,?,?)').run(contextId, mode, canonicalSha256(chunk), recap); },
-      clear() { captures.prepare('DELETE FROM meeting_sections WHERE context_id=? AND mode=?').run(contextId, mode); },
-    };
-  }
+      PRIMARY KEY(context_id,project_id)) STRICT;
+    DROP TABLE IF EXISTS meeting_sections`);
   // The creator can navigate from any of their follow-ups back to its private meeting.
   const indexPlan = (contextId: string, drafts: readonly MeetingTask[]) => {
     const insert = captures.prepare('INSERT OR IGNORE INTO meeting_task_origins VALUES (?,?)');
@@ -50,21 +41,55 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
   const sink = createAskFollowUpSinksV1({ items, people: new SqliteOpenItemPeopleV1(authority) });
   const read = captures.prepare('SELECT n.context_id,n.title,n.summary,n.drafts,c.meeting FROM meeting_notes n JOIN captures c USING(person,id) WHERE n.person=? AND n.context_id=?');
   const metadata = captures.prepare('SELECT context_id,drafts FROM meeting_notes WHERE person=? AND context_id=?');
+  // Every card filed on a meeting, in the order it was filed: Draft tasks' first, then those Ask filed (ADR-0059).
+  const filed = captures.prepare('SELECT item_id FROM meeting_task_origins WHERE context_id=? ORDER BY rowid');
+  /** A saved card as the meeting shows it; null when no card has that id. */
+  function card(id: string) {
+    const item = items.read(id);
+    if (!item) return null;
+    return { id, state: item.send_included === true ? 'sent' as const : item.send_included === false ? 'dismissed' as const : 'draft' as const };
+  }
   function status(row: Pick<Row, 'context_id' | 'drafts'>): CaptureTaskStatus {
     const tasks: MeetingTask[] = JSON.parse(row.drafts ?? '[]');
-    const saved = tasks.map((_, index) => {
-      const id = askFollowUpItemIdV1(row.context_id, index);
-      const item = items.read(id);
-      if (!item) return null;
-      return { id, state: item.send_included === true ? 'sent' as const : item.send_included === false ? 'dismissed' as const : 'draft' as const };
-    });
+    const planned = tasks.map((_, index) => askFollowUpItemIdV1(row.context_id, index));
+    const saved = planned.map(card);
+    const added = (filed.pluck().all(row.context_id) as string[]).filter(id => !planned.includes(id)).flatMap(id => card(id) ?? []);
     // A crash after saving the plan but before inserting all cards is repairable by Draft tasks.
-    if (saved.some(item => item === null)) return { context_id: row.context_id, extracted: false, items: [] };
-    return { context_id: row.context_id, extracted: row.drafts !== null, items: saved.filter(item => item !== null) };
+    if (saved.some(item => item === null)) return { context_id: row.context_id, extracted: false, items: added };
+    return { context_id: row.context_id, extracted: row.drafts !== null, items: [...saved.filter(item => item !== null), ...added] };
+  }
+  /** The recorder a capture belongs to: one per organization membership. */
+  const personOf = (actor: PersonAccessAuthorization) =>
+    'desktop-' + canonicalSha256({ organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id }).slice(7);
+  // A person's note by its Authority source: the context it holds.
+  const sourceContext = authority.prepare("SELECT external_id FROM authority_sources_v1 WHERE organization_id=? AND source_id=? AND adapter_id='person' AND instance_id='authority-inbox'");
+  const owned = captures.prepare('SELECT 1 FROM meeting_notes WHERE person=? AND context_id=?');
+  const shares = captures.prepare('SELECT s.context_id,s.request_id FROM summary_shares s JOIN meeting_notes n USING(context_id) WHERE n.person=?');
+  /** The actor's meeting a note is, or is the shared summary copy of; undefined for any other note. */
+  const meetingOf = (actor: PersonAccessAuthorization, person: string, context: string) => owned.get(person, context) !== undefined ? context
+    : (shares.all(person) as { context_id: string; request_id: string }[]).find(share => personNoteContextIdV1(actor, share.request_id) === context)?.context_id;
+  const titled = captures.prepare('SELECT title FROM meeting_notes WHERE person=? AND context_id=?');
+  /** The title of a meeting the actor recorded, for an Ask asked on its page (ADR-0059); undefined for any other note. */
+  const meetingTitle = (actor: PersonAccessAuthorization, contextId: string) =>
+    (titled.pluck().get(personOf(actor), contextId) as string | null | undefined) ?? undefined;
+  const fileOn = captures.prepare('INSERT OR IGNORE INTO meeting_task_origins VALUES (?,?)');
+  /**
+   * Files each card Ask drafted about one of the asker's own captured meetings, or a summary copy they shared of one, on
+   * that meeting (ADR-0059). The model chose the meeting by naming it as what the task is about; code checks only that the
+   * meeting is the asker's. Any other card stays where it is, in Follow-ups.
+   */
+  function fileTasks(actor: PersonAccessAuthorization, drafts: readonly AskFollowUpDraftV1[]): void {
+    const person = personOf(actor);
+    for (const { item_id, about } of drafts) {
+      if (about?.kind !== 'source_revision' || typeof about.source_id !== 'string') continue;
+      const context = sourceContext.pluck().get(actor.organization_id, about.source_id) as string | undefined;
+      const meeting = context === undefined ? undefined : meetingOf(actor, person, context);
+      if (meeting !== undefined) fileOn.run(item_id, meeting);
+    }
   }
   const capture = async (input: PersonMeetingRequestV2, actor: PersonAccessAuthorization, current: () => void, signal?: AbortSignal) => {
     current();
-    const person = 'desktop-' + canonicalSha256({ organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id }).slice(7);
+    const person = personOf(actor);
     if (input.operation === 'capture_status') {
       return { meetings: input.context_ids.flatMap(id => {
         const row = metadata.get(person, id) as Pick<Row,'context_id'|'drafts'> | undefined;
@@ -84,11 +109,9 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       }).immediate();
       let row = read.get(person, context_id) as Row;
       if (!row.summary) {
-        const cache = sections(context_id, 'summary');
-        const result = await readMeetingModel(binding, meeting, 'summary', current, cache, signal);
+        const result = await readMeetingModel(binding, meeting, 'summary', current, signal);
         if (!result.summary || !result.title) throw new AuthorityOperationError('unavailable','Meeting summary unavailable');
         captures.prepare('UPDATE meeting_notes SET title=?,summary=? WHERE context_id=? AND summary IS NULL').run(result.title, result.summary, context_id);
-        cache.clear();
         row = read.get(person, context_id) as Row;
       }
       const request = validatePersonUpdateSubmitV3({ schema_version: 3, kind: 'echo-person-update-submit-v3', request_id, title: row.title,
@@ -145,14 +168,9 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       return { text: page, next: next < text.length ? next : null };
     }
     if (row.drafts === null) {
-      const cache = sections(row.context_id, 'tasks');
-      const result = await readMeetingModel(binding, meeting, 'tasks', current, cache, signal);
+      const result = await readMeetingModel(binding, meeting, 'tasks', current, signal);
       if (!result.tasks) throw new AuthorityOperationError('unavailable','Meeting drafts unavailable');
-      // Tasks were proposed and none matched the transcript. That read failed; it does not show a meeting without tasks.
-      // Nothing is saved, so Draft tasks reads the whole transcript again.
-      if (result.proposed && !result.tasks.length) { cache.clear(); throw new AuthorityOperationError('unavailable','Meeting drafts unavailable'); }
       captures.prepare('UPDATE meeting_notes SET drafts=? WHERE context_id=? AND drafts IS NULL').run(canonicalJson(result.tasks), row.context_id);
-      cache.clear();
       row.drafts = (metadata.get(person, row.context_id) as Row).drafts;
     }
     current();
@@ -162,5 +180,5 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       ...(task.owner ? { owner_name: task.owner } : {}), ...(task.due ? { due_on: task.due } : {}) })));
     return status(row);
   };
-  return { capture, meetingOrigin: (itemId: string) => origin.pluck().get(itemId) as string | undefined };
+  return { capture, fileTasks, meetingTitle, meetingOrigin: (itemId: string) => origin.pluck().get(itemId) as string | undefined };
 }

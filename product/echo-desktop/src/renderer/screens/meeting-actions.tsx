@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CaptureTaskStatus } from '@echo-brain/organization-api';
-import { meetingCommand, type State } from '../store.js';
+import { meetingCommand, meetingRecorded, type State } from '../store.js';
 import { AskFollowUps } from './ask-follow-ups.js';
 
 export function taskLabel(status: CaptureTaskStatus): string {
@@ -63,6 +63,8 @@ export function MeetingActions({ state, contextId, start }: { state: State; cont
       if (!here) return;
       const found = result.meetings[0];
       if (found) {
+        // A meeting the person recorded: an Ask from this page names it (ADR-0059).
+        meetingRecorded(contextId);
         setStatus(found);
         if (start && !found.extracted) void draft();
       }

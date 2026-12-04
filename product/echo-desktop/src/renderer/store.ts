@@ -1798,6 +1798,17 @@ export function moreMembers(): void {
   if (state.roster) void loadRoster(state.roster.projectId, true);
 }
 
+/** Notes seen to be meetings the person recorded (a meeting page found its capture): an Ask from one's page names it (ADR-0059). */
+const recordedMeetings = new Set<string>();
+export function meetingRecorded(contextId: string): void {
+  recordedMeetings.add(contextId);
+}
+/** The meeting page an Ask is asked from: the open note's, when it is a meeting the person recorded. */
+function meetingPage(): string | undefined {
+  const ref = state.reader?.ref;
+  return ref?.kind === 'note' && recordedMeetings.has(ref.id) ? ref.id : undefined;
+}
+
 /** Open the source meeting for the same account that recorded it. */
 export async function openCapturedSummary(contextId: string, draft: boolean, owner = expect()): Promise<void> {
   if (!owner || !sameExpect(owner, expect())) return;
@@ -4189,9 +4200,10 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const cancelId = crypto.randomUUID();
   activeAskCancelId = cancelId;
   const sentAt = Date.now();
+  const meeting = meetingPage();
   const result = await rpc('ask.run', { expect: account, question: text, scope, cancel_id: cancelId,
     ...(carries.previous === undefined ? {} : { previous: carries.previous }), ...(carries.threads === undefined ? {} : { threads: carries.threads }),
-    ...(subjects === undefined ? {} : { research_subjects: subjects }) });
+    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(meeting === undefined ? {} : { meeting }) });
   if (activeAskCancelId === cancelId) activeAskCancelId = null;
   const current = state.ask;
   if (current?.seq !== mine) return; // cancelled, or Ask was left

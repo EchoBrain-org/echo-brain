@@ -1121,6 +1121,7 @@ export const ANSWER_FOLLOW_UPS_PROMPT = [
   "- When the person asks for a task to be handed to someone or tracked, or clearly describes a task that still needs doing, draft it. Otherwise give \"follow_ups\": []. Never ask in your answer whether they want one: the draft is the question.",
   "- \"task\": what needs doing, one short line in your own words that starts with a verb. Never copy a title or a sentence from a ticket, a page or a message into it.",
   "- \"owner\": the name of the person who should do it, as the question or the evidence gives it; \"me\" or \"I\" is asked_by. Leave it out when no one is named.",
+  "- A request to ask, tell or have someone do something is that person's task: \"ask Maya to send the slides\" is \"Send the slides\" for Maya. The person sends it to her from ECHO.",
   "- \"due_on\": the day it is due, YYYY-MM-DD; leave it out when no day is given. Turn a relative day into a date from today and time_zone: \"tomorrow\" is the day after today, and a weekday such as \"Friday\" is the next such day after today.",
   "- \"about\": the id of the one evidence item the task is about; leave it out when there is none.",
   "- A request for a follow-up is not a question: never put it in \"not_found\". Your answer still says only what the evidence supports.",
