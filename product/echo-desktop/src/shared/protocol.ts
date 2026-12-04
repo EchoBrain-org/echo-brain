@@ -771,6 +771,7 @@ export interface RunsResults {
 export interface HostMethods {
   'reviews': { params: { expect: Expect; request: PersonReviewRequestV1 }; result: PersonReviewResultsV1[keyof PersonReviewResultsV1] };
   'runs': { params: { expect: Expect; request: PersonRunsRequestV1 }; result: RunsResults[keyof RunsResults] };
+  'capture.submit': { params: { expect: Expect; file: string }; result: PersonMeetingResultsV2['submit'] };
   'tools.meetings': { params: { expect: Expect; request: PersonMeetingRequestV2 }; result: PersonMeetingResultsV2[keyof PersonMeetingResultsV2] };
 
   'app.status': { params: Record<string, never>; result: AppStatus };
@@ -816,7 +817,9 @@ export interface HostMethods {
     result: Receipt;
   };
   /** `previous`: the earlier turn a follow-up or Ask again carries (C3). `threads`: the asker's other threads (ADR-0056). */
-  'ask.run': { params: { expect: Expect; question: string; scope: AskScope; cancel_id: string; previous?: AskPrevious; threads?: AskThread[]; research_subjects?: readonly AskResearchSubject[] }; result: Answer };
+  'ask.run': { params: { expect: Expect; question: string; scope: AskScope; cancel_id: string; previous?: AskPrevious; threads?: AskThread[]; research_subjects?: readonly AskResearchSubject[];
+    /** The meeting page it is asked from, a meeting the person recorded (ADR-0059): its note's id. */
+    meeting?: string }; result: Answer };
   /** The account's Ask timeline on this device, oldest first; an unreadable file reads as empty (ADR-0047). */
   'timeline.read': { params: { expect: Expect }; result: { turns: TimelineEntry[] } };
   /**
@@ -928,7 +931,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
   'projects.granolaRead': 45_000, 'projects.granolaSet': 90_000, 'projects.granolaFolders': 45_000, 'projects.jiraRead': 45_000, 'projects.jiraSet': 90_000, 'projects.confluenceRead': 45_000, 'projects.confluenceSet': 90_000, 'projects.confluenceSpaces': 45_000,
-  'tools.meetings': 90_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
+  'capture.submit': 315_000, 'tools.meetings': 315_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
   'reviews': 90_000,
   // The timeline is this computer's own file; a check waits out the Authority's 15 s budget; activity is one read, as the change check.
   'timeline.read': 15_000, 'timeline.put': 15_000, 'ask.check': 30_000, 'projects.activity': 15_000,
@@ -940,12 +943,12 @@ export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
 /** Host methods that change what the Authority stores. */
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
   'notes.submit', 'documents.upload', 'documents.retry', 'projects.change', 'projects.create', 'employees.invite', 'employees.reissue',
-  'employees.revoke', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
+  'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
   'reviews',
 ]);
 /** Operations of a write method that only read. */
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open']),
+  'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open', 'capture_status', 'capture_transcript', 'capture_brief']),
   reviews: new Set<PersonReviewRequestV1['operation']>(['reviews', 'review_open']),
   runs: new Set<PersonRunsRequestV1['operation']>(['list', 'home', 'items', 'item']),
 };
@@ -990,6 +993,7 @@ export type AccountCommand = 'signin' | 'invitation' | 'switch' | 'signout' | 't
 
 /** Events main pushes to the renderer. */
 export interface Events {
+  'meeting.open': { expect: Expect; contextId: string; draft: boolean };
   'capture.open': Record<string, never>;
   /**
    * Where the window stands, when that changes: on screen (shown, not minimized, not covered by other windows), and in

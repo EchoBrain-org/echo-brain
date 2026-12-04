@@ -88,6 +88,8 @@ export interface PersonAnswerRequestV3 {
   readonly threads?: readonly PersonAnswerThreadV1[];
   /** The client reads labels (ADR-0057): only then may the answer carry one, so an older client never meets a key it refuses. */
   readonly labels?: true;
+  /** The meeting page the question was asked on (ADR-0059): the id of the note of a meeting the asker recorded. */
+  readonly meeting?: `ctx_${string}`;
   /** The client accepts clarification choices discovered during research, including on a first Ask. */
   readonly research_clarification?: true;
   /** Subjects the asker chose in this open clarification, with their source citations. */
@@ -334,13 +336,15 @@ function boundedRequest<T>(result: T, label: string, maximumBytes = MAX_ORGANIZA
 
 export function validatePersonAnswerRequestV3(value: unknown): PersonAnswerRequestV3 {
   const input = object(value, 'Ask request');
-  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'labels', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
+  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'labels', 'meeting', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
   if (input.schema_version !== 3) fail('Ask request schema_version is unsupported');
   if (Object.hasOwn(input, 'labels') && input.labels !== true) fail('Ask request labels must be true');
+  if (Object.hasOwn(input, 'meeting') && (typeof input.meeting !== 'string' || !/^ctx_[0-9a-f]{64}$/u.test(input.meeting))) fail('Ask request meeting is invalid');
   if (Object.hasOwn(input, 'research_clarification') && input.research_clarification !== true) fail('Ask request research_clarification must be true');
   const question = validatePersonQuestionText(input.question);
   const request = { schema_version: 3 as const, question, ...(Object.hasOwn(input, 'project_id') ? { project_id: validateProjectIdV1(input.project_id, 'Ask request project_id') } : {}), ...(Object.hasOwn(input, 'previous') ? { previous: validatePersonAnswerPreviousV1(input.previous, question) } : {}), ...(Object.hasOwn(input, 'threads') ? { threads: validatePersonAnswerThreadsV1(input.threads) } : {}),
     ...(input.labels === true ? { labels: true as const } : {}),
+    ...(typeof input.meeting === 'string' ? { meeting: input.meeting as `ctx_${string}` } : {}),
     ...(input.research_clarification === true ? { research_clarification: true as const } : {}),
     ...(Object.hasOwn(input, 'research_subjects') ? { research_subjects: validatePersonAnswerResearchSubjectsV1(input.research_subjects) } : {}) };
   if (request.research_subjects && (!request.research_clarification || request.previous?.purpose === 'ask_again')) fail('Research subjects require an opted-in Ask other than Ask again');

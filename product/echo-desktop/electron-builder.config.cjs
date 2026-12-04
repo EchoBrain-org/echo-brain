@@ -16,7 +16,7 @@ module.exports = {
   directories: { output: 'dist-app' },
   files: [
     'package.json',
-    'build/main.cjs', 'build/preload.cjs', 'build/renderer/**', 'build/build-info.json', 'build/tray.png', 'build/trayTemplate.png',
+    'build/main.cjs', 'build/preload.cjs', 'build/meeting-panel.cjs', 'build/renderer/**', 'build/build-info.json', 'build/tray.png', 'build/trayTemplate.png',
   ],
   extraResources: [
     { from: 'build/host.mjs', to: 'host.mjs' },
@@ -29,7 +29,11 @@ module.exports = {
     category: 'public.app-category.productivity',
     identity: null,
     hardenedRuntime: false,
-    extendInfo: { LSUIElement: true },
+    extraResources: [{ from: 'build/echo-meeting-capture', to: 'echo-meeting-capture' }],
+    extendInfo: { LSUIElement: true,
+      NSMicrophoneUsageDescription: 'ECHO transcribes your microphone when you start a meeting capture.',
+      NSAudioCaptureUsageDescription: 'ECHO transcribes the other side of your meeting from Mac audio.',
+    },
   },
   linux: {
     target: [{ target: 'deb', arch: ['x64'] }, { target: 'tar.gz', arch: ['x64'] }],

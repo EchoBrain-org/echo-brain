@@ -186,7 +186,7 @@ describe("Agentic Ask HTTP capability gate", () => {
  * The real Ask route (`/v7`) behind the real HTTP server, over fake stores:
  * one only-me note of the asker's, and records still indexing.
  */
-function askFixture(nativeDriver = false) {
+function askFixture(nativeDriver = false, meetingTitle?: (authorization: { readonly principal_id: string }, context_id: string) => string | undefined) {
   const checked_at = "2026-09-27T00:00:00.000Z";
   const note: OriginalContextDeskItemV1 = Object.freeze({
     kind: "note", text: "I decided to launch on Tuesday.", visibility: "only_me", label: "My launch note",
@@ -232,6 +232,7 @@ function askFixture(nativeDriver = false) {
     originals: originals as unknown as PersonOriginalContextEvidenceDeskPortV1, records: records as unknown as PersonEvidenceDeskRecordsV1,
     model: { generate }, generation: { generation_adapter_id: "fixture", planner_model: "fixture", answer_model: "fixture", timeout_ms: 25_000, context_tokens: 32_768, max_output_tokens: 8_000 },
     ...(nativeDriver ? { research_driver: { run: nativeRun } } : {}),
+    ...(meetingTitle === undefined ? {} : { meeting_title: meetingTitle }),
     audit: { forRequest: () => ({ append: vi.fn() }), forLiveRequest: () => ({}) } as never,
   };
   const route = createPersonLiveAnswerRouteV1(options);
@@ -337,6 +338,22 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
       expect(f.scopes.length).toBeGreaterThan(1);
       for (const scope of f.scopes) expect(scope).toEqual({ kind: "project", project_id });
       expect(f.records.initializeDesk.mock.calls[1]![0]).toMatchObject({ project_id });
+    } finally { await value.close(); }
+  });
+
+  it("names the asker's own meeting page to research and the writer, and no page the asker did not record (ADR-0059)", async () => {
+    const mine = `ctx_${"b".repeat(64)}`, other = `ctx_${"c".repeat(64)}`;
+    const looked: [string, string][] = [];
+    const f = askFixture(false, (authorization, context_id) => { looked.push([authorization.principal_id, context_id]); return context_id === mine ? "Launch sync" : undefined; });
+    const value = await server({ ask: f.route });
+    try {
+      await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: mine }));
+      const named = f.generate.mock.calls.length;
+      expect(named).toBeGreaterThan(1);
+      for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain('their meeting "Launch sync"');
+      await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: other }));
+      for (const [input] of f.generate.mock.calls.slice(named)) expect(JSON.parse(input.user_prompt).scope).toBe("everything the asker can read");
+      expect(looked).toEqual([["prn_asker", mine], ["prn_asker", other]]);
     } finally { await value.close(); }
   });
 

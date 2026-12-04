@@ -76,7 +76,7 @@ import {
   validatePersonOpenRequestV1,
 } from "@echo-brain/organization-api";
 import type { PersonListHttpApplicationV1 } from "./person-list-http-application-v1.js";
-import { PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
+import { CAPTURE_REQUEST_BYTES, PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import type { PersonChangesHttpApplicationV1 } from "./person-changes-http-application.js";
 import { PERSON_PROJECT_ACTIVITY_PATH_V1 } from '@echo-brain/organization-api';
 import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-activity-http-application.js";
@@ -89,7 +89,7 @@ import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-ac
  *   which the CLI client and the desktop hold a request to as well.
  * - Provider routes (webhooks and sign-in callbacks from a provider, before any person is known, and a Person tool's
  *   requests): `PERSON_TOOL_REQUEST_MAX_BYTES_V1` (64 KiB), which the client's tool transport holds a request to, with
- *   its query string at 8 KiB. Reachable unauthenticated, so it stays small against abuse.
+ *   its query string at 8 KiB. Personal meeting intake allows CAPTURE_REQUEST_BYTES for a finished transcript.
  */
 const PERSON_REQUEST_BODY_MAX_BYTES = MAX_ORGANIZATION_API_BODY_BYTES;
 const PROVIDER_REQUEST_BODY_MAX_BYTES = PERSON_TOOL_REQUEST_MAX_BYTES_V1;
@@ -522,14 +522,14 @@ function askOptions(request: IncomingMessage): { readonly time_context?: PersonA
 function personCancellablePost<Application, Request>(
   application: Application,
   validate: (value: unknown) => Request,
-  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }) => Promise<unknown>,
+  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }, raw: IncomingMessage) => Promise<unknown>,
 ): PersonPostHandler {
   return async (request, response) => {
     const access_token = accessToken(request.headers.authorization);
     const disconnect = disconnectSignal(request, response);
     try {
       const requestBody = await personBody(request, validate);
-      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }));
+      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }, request));
     } finally { disconnect.dispose(); }
   };
 }
@@ -761,8 +761,8 @@ export function createOrganizationAuthorityHttpServer(
       [PERSON_RESEARCH_EVAL_START_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalStartRequestV1, (application, input) => application.start(input))],
       [PERSON_RESEARCH_EVAL_READ_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalReadRequestV1, (application, input) => application.read(input))],
     ] as const),
-    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input) => {
-      const common = { access_token: input.access_token, ...(input.signal === undefined ? {} : { signal: input.signal }) };
+    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input, raw) => {
+      const common = { access_token: input.access_token, ...(raw.headers['x-echo-meeting-sources'] === '1' ? { meeting_sources: true as const } : {}), ...(input.signal === undefined ? {} : { signal: input.signal }) };
       const request = input.request;
       switch (request.operation) {
         case 'list': return application.list(common);
@@ -822,7 +822,7 @@ export function createOrganizationAuthorityHttpServer(
             route_id: ingress.route.route_id,
             method: ingress.route.method,
             path: ingress.route.path,
-            raw_body: await rawBody(request, PROVIDER_REQUEST_BODY_MAX_BYTES),
+            raw_body: await rawBody(request, ingress.route.route_id === 'personal-meetings' ? CAPTURE_REQUEST_BYTES : PROVIDER_REQUEST_BODY_MAX_BYTES),
             content_type: headers["content-type"],
             headers,
             signal: disconnect.signal,

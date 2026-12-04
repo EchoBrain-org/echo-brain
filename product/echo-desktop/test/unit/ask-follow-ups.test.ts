@@ -51,6 +51,7 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(held, {
     'people.directory': () => ok({ items: [sam], next_cursor: null }),
     'clipboard.writeText': () => ok(null),
+    'open.ref': () => ok({ kind: 'note', content: { context_id: 'ctx_' + 'c'.repeat(64), title: 'Private meeting', text: 'Recap', received_at: '2026-11-18T12:00:00Z', audience: 'only-me', project_ids: [] } }),
     runs: params => {
       const request = params.request as Runs;
       switch (request.operation) {
@@ -100,6 +101,48 @@ async function answered() {
 const cardOf = (tree: unknown): Node => byTestId(tree, 'ask-follow-up')[0]!;
 
 describe('an answer that drafted a follow-up (ADR-0053)', () => {
+  it('lets the meeting owner assign a draft from its private summary after closing Ask', async () => {
+    const { store } = await answered();
+    store.closeAsk();
+    await store.openCapturedSummary('ctx_' + 'c'.repeat(64), false);
+    expect(store.getState().ask).toBeNull();
+    expect(store.getState().reader?.ref.kind).toBe('note');
+    await store.readAskCards([DRAFT]);
+    store.toggleOwnerPicker(DRAFT);
+    await flush();
+    expect(store.getState().askCards.picker).toMatchObject({ item_id: DRAFT, results: [sam] });
+    await store.pickFollowUpOwner(sam);
+    expect(runs('assign')).toMatchObject([{ item_id: DRAFT, owner_membership_id: sam.membership_id }]);
+    await store.openFollowUp(DRAFT);
+    expect(store.followUpShown()?.kind).toBe('item');
+    await store.openCapturedSummary('ctx_' + 'c'.repeat(64), false);
+    expect(store.followUpShown()).toBeNull();
+    expect(store.getState().reader?.ref.id).toBe('ctx_' + 'c'.repeat(64));
+  });
+
+  it('names the meeting page an Ask is asked from, only for a meeting the person recorded (ADR-0059)', async () => {
+    const meeting = 'ctx_' + 'c'.repeat(64);
+    const sent = () => rpc.mock.calls.filter(([name]) => name === 'ask.run').map(([, params]) => params as { readonly meeting?: string });
+    const { store } = await answered();
+    expect(sent().at(-1)).not.toHaveProperty('meeting');
+    store.closeAsk();
+    await store.openCapturedSummary(meeting, false);
+    // A note's page that is not known as a recorded meeting names nothing.
+    let release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    expect(sent().at(-1)).not.toHaveProperty('meeting');
+    release(ok(answer)); await flush();
+    store.closeAsk();
+    // Once its page shows it is a meeting the person recorded, an Ask from that page names it.
+    store.meetingRecorded(meeting);
+    release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    expect(sent().at(-1)).toMatchObject({ meeting });
+    release(ok(answer)); await flush();
+  });
+
   it('keeps only the draft\'s id on its turn, shows it under the answer while it is read, then as a follow-ups row', async () => {
     const { store, thread } = await answered();
     expect(store.getState().timeline.turns.at(-1)!.answer.follow_ups).toEqual([DRAFT]);

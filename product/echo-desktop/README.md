@@ -378,6 +378,14 @@ single meetings; both stay private until you approve their items. Home and
 decision content is covered while another app is in front, and is read again,
 unfinished checks included, when ECHO returns.
 
+## Transcribe a meeting on Mac
+
+On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.
+
+During transcription the sidebar shows elapsed time and **End meeting**. Collapse it to a small timer and click the timer to reopen the controls. If the call app releases its mic for two consecutive checks, ECHO brings the end control forward. Choose **End meeting** to save a private summary in **Only me**. Closing the sidebar during summarization is fine. You can reopen the meeting from **Only me** to read its summary and transcript. Putting the Mac to sleep also ends capture. ECHO keeps finalized text on the Mac until the Authority acknowledges it. Retry a failed submission from the sidebar or menu bar. Remote voices share the label **Call audio**. Headphones keep the two inputs distinct. Meeting capture builds with the macOS 26 SDK or newer.
+
+Choose **Draft tasks** in the summary sidebar or the saved meeting. Review the suggested cards, edit the task, owner, optional due date or note, and choose **Send** for each one you want. A card's line holds the task and, when more was said about it, one sentence of that context. Sending a card shares only the card: its line, owner and due date. The summary and transcript stay yours. Only me shows how many drafts and sent tasks belong to the meeting, or **No tasks found** after an empty extraction. If ECHO couldn't draft tasks, nothing is recorded: choose **Draft tasks** again. Filing a meeting in a project keeps it private. Use **Share summary copy** to make its summary readable there. Before your next meeting, open the previous one and choose **Get brief**. ECHO shows its recap, the current status of its follow-ups, and up to three newer meetings you filed in the same project.
+
 ## Develop
 
 Use the repository's pinned Node and npm versions. The app loads the Person
@@ -567,7 +575,7 @@ with a release package, before it can update itself. Development runs
 ## Compatibility evidence and remaining desktop checks
 
 The `desktop-app` job in [`ci.yml`](../../.github/workflows/ci.yml) runs on
-macOS 15 arm64 and Ubuntu 24.04 x64, when
+macOS 26 arm64 and Ubuntu 24.04 x64, when
 [`tools/ci-select-jobs.mjs`](../../tools/ci-select-jobs.mjs) selects it; both
 runs are then required. Each typechecks, runs the unit and Electron end-to-end
 tests, packages, and smokes the packaged app. Linux also checks, installs and

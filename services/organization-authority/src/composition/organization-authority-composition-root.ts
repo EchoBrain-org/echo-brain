@@ -1,3 +1,4 @@
+import { openDesktopMeetingProvider } from './desktop-meeting-provider.js';
 import { openGranolaPersonMeetingProviderV1 } from "./granola-person-live-runtime-v1.js";
 import { openPersonMeetingRuntimeV1 } from "./person-meeting-runtime-v1.js";
 import {
@@ -224,6 +225,7 @@ export async function openOrganizationAuthorityService(
       let control:
         ReturnType<typeof openOrganizationControlDatabase> | undefined;
       let synthetic: ReturnType<typeof openStagingSyntheticPersonalProviderV1> | undefined;
+      let desktop: ReturnType<typeof openDesktopMeetingProvider> | undefined;
       let granola: ReturnType<typeof openGranolaPersonMeetingProviderV1> | undefined;
       // This root selects one personal intake runtime; a caller cannot silently replace its worker.
       try {
@@ -304,13 +306,14 @@ export async function openOrganizationAuthorityService(
           ...(dependencies.granola_person_live_seams === undefined ? {} : { seams: dependencies.granola_person_live_seams }),
         });
         granola = openedGranola;
+        desktop = openDesktopMeetingProvider(sharedConfig.state_directory, resources.coordinates, resources);
         meetings = openPersonMeetingRuntimeV1({
           state_directory: sharedConfig.state_directory,
           sessions,
           resources,
           processor: dependencies.person_meeting_processor ?? decisionProcessor,
           projectors: policyProjectors,
-          providers: [openedGranola.provider, ...(synthetic === undefined ? [] : [synthetic.provider])],
+          providers: [openedGranola.provider, desktop.provider, ...(synthetic === undefined ? [] : [synthetic.provider])],
           provider_applications: [interaction],
           ...(sharedConfig.core_runtime_observation === undefined ? {} : { observation: sharedConfig.core_runtime_observation }),
           approval_core: {
@@ -401,12 +404,16 @@ export async function openOrganizationAuthorityService(
           ],
           // The change check's reviews (ADR-0036) are this one personal meeting runtime's.
           reviewStatuses: () => meetings.reviewStatuses(),
+          meetingOrigin: desktop.meetingOrigin,
+          fileMeetingTasks: desktop.fileTasks,
+          meetingTitle: desktop.meetingTitle,
           close() {
             try {
               meetings.close();
             } finally {
               try {
                 openedGranola.close();
+                desktop?.close();
                 synthetic?.close();
                 openedControl.close();
               } finally {
@@ -416,6 +423,7 @@ export async function openOrganizationAuthorityService(
           },
         };
       } catch (error) {
+        desktop?.close();
         granola?.close();
         synthetic?.close();
         control?.close();

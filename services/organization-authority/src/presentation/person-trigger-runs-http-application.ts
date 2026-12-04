@@ -1,7 +1,7 @@
 import type { PersonRunsRequestV1, PersonRunsResultsV1 } from '@echo-brain/organization-api';
 
 type RequestOf<K extends PersonRunsRequestV1['operation']> = Extract<PersonRunsRequestV1, { readonly operation: K }>;
-type Input<K extends PersonRunsRequestV1['operation']> = { readonly access_token: string; readonly request: RequestOf<K>; readonly signal?: AbortSignal };
+type Input<K extends PersonRunsRequestV1['operation']> = { readonly access_token: string; readonly meeting_sources?: true; readonly request: RequestOf<K>; readonly signal?: AbortSignal };
 
 /** Durable research runs and the open items a finished impact run found (open items and Home v1, section 7). */
 export interface PersonTriggerRunsHttpApplicationV1 {

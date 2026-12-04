@@ -170,7 +170,7 @@ export function meetingSuffix(title: string): string {
 export function itemLine(item: OpenItemView, me: string | null, tools?: readonly ConnectedTool[] | null): string {
   const mine = me === null || item.owner.membership_id === me;
   const line = joined([
-    fromChat(item) ? FROM_CHAT : null,
+    fromChat(item) ? taskOrigin(item) : null,
     item.kind === 'action' || fromChat(item) || item.expected === null ? null : `Needs: ${item.expected}`,
     dueOnWords(item.due_on),
     nowWords(item),
@@ -326,7 +326,7 @@ export function followUpHover(item: OpenItemView, me: string | null, now: number
   const where = item.state === 'unsent' ? (ownerUnmatched(item) ? 'No owner yet' : `For ${who(item.owner)}, not sent yet`)
     : item.state === 'open' ? (item.sent_at === null || handedOn ? `With ${who(item.owner)}` : `Sent to ${who(item.owner)} ${daysAgo(daysSince(item.sent_at, now))}`)
     : item.state === 'done' ? `Done${item.state_set_by === null ? '' : ` by ${who(item.state_set_by)}`}` : STAGES.not_relevant;
-  return joined([itemKind(item, tools), item.decision ? `from ${item.decision.title}` : fromChat(item) ? FROM_CHAT : null, where, dueOnWords(item.due_on, now)]);
+  return joined([itemKind(item, tools), item.decision ? `from ${item.decision.title}` : fromChat(item) ? taskOrigin(item) : null, where, dueOnWords(item.due_on, now)]);
 }
 
 /** Follow-ups not closed, as a total counts them (F7): not sent yet, or open. */
@@ -412,7 +412,7 @@ export function itemHistory(item: OpenItemView, me: string | null): HistoryEvent
     const ownerSince = item.owner_set_at !== null && Date.parse(item.owner_set_at) > Date.parse(at);
     return `Sent${ownerSince ? '' : ` to ${who(item.owner)}`}${by(sender)}`;
   };
-  const events: HistoryEvent[] = [{ at: item.created_at, words: fromChat(item) ? `${FROM_CHAT}${by(item.approver)}` : item.kind === 'action' ? 'From the meeting' : 'Found' }];
+  const events: HistoryEvent[] = [{ at: item.created_at, words: fromChat(item) ? `${taskOrigin(item)}${by(item.approver)}` : item.kind === 'action' ? 'From the meeting' : 'Found' }];
   if (item.sent_at !== null) events.push({ at: item.sent_at, words: item.send_included === false ? `Dismissed${by(item.approver)}` : sent(item.sent_at, item.approver) });
   if (item.owner_set_at !== null) events.push({ at: item.owner_set_at, words: `Owner set to ${who(item.owner)}${by(item.owner_set_by)}` });
   if (item.state_set_at !== null && item.state_set_at !== item.sent_at) {
@@ -461,6 +461,9 @@ export function reopenLabel(item: OpenItemView, me: string | null): string {
 
 /** Where a follow-up with no meeting came from (ADR-0053), wherever a meeting's title would be. */
 export const FROM_CHAT = 'From a chat';
+export function taskOrigin(item: OpenItemView): string {
+  return item.meeting_origin === undefined ? FROM_CHAT : 'From a meeting';
+}
 
 /** A follow-up that came from a chat (ADR-0053): no run, and no meeting, stands behind it. */
 export function fromChat(item: Pick<OpenItemView, 'run_id'>): boolean {
@@ -509,7 +512,7 @@ export function dueOnWords(due: string | null, now = Date.now()): string | null 
  * owner yet", "From a chat · For you".
  */
 export function draftLine(item: OpenItemView, me: string | null, now = Date.now()): string {
-  return joined([FROM_CHAT, forWhom(item, me), dueOnWords(item.due_on, now)]);
+  return joined([taskOrigin(item), forWhom(item, me), dueOnWords(item.due_on, now)]);
 }
 
 /** Where a card an answer drafted stands, after "From this chat": whose it is while not sent, else what became of it. */
@@ -523,6 +526,6 @@ function standing(item: OpenItemView, me: string | null): string {
 }
 
 /** The faint line under a card an answer drafted: "From this chat · For Sam · Due Nov 20", "From this chat · Sent to Sam". */
-export function chatCardLine(item: OpenItemView, me: string | null, now = Date.now()): string {
-  return joined(['From this chat', standing(item, me), item.state === 'unsent' || item.state === 'open' ? dueOnWords(item.due_on, now) : null]);
+export function chatCardLine(item: OpenItemView, me: string | null, now = Date.now(), source = 'From this chat'): string {
+  return joined([source, standing(item, me), item.state === 'unsent' || item.state === 'open' ? dueOnWords(item.due_on, now) : null]);
 }

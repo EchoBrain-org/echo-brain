@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PERSON_HOME_ROWS_V1 } from '@echo-brain/organization-api';
 import { askFollowUpPointerV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { impactItemKeyV1 } from '@echo-brain/organization-authority-kernel/answer-composition/renderers/impact-card-storage-v1';
+import { createPersonOpenItemsV1 } from '../src/composition/person-open-items-v1.js';
 import { addMembership } from './fixtures/project-context-sqlite.js';
 import { chatFollowUpsFixture } from './fixtures/chat-follow-ups.js';
 import { assign, setState } from './fixtures/open-items.js';
@@ -89,6 +90,19 @@ describe('follow-ups from a chat: the sink and the store', () => {
 });
 
 describe('follow-ups from a chat: Home and who sees them', () => {
+  it('links a meeting task back to its private summary only for its creator and only for a supporting client', async () => {
+    const f = await chatFollowUpsFixture();
+    const [item_id] = f.draft('ari', [SEND_THE_PLAN]);
+    const contextId = 'ctx_' + 'a'.repeat(64);
+    const app = createPersonOpenItemsV1({ ...f.openItemsOptions, meetingOrigin: id => id === item_id ? contextId : undefined });
+    const request = { schema_version: 1, operation: 'item', item_id: item_id! } as const;
+    expect((await app.item({ access_token: 'ari', request })).item).not.toHaveProperty('meeting_origin');
+    expect((await app.item({ access_token: 'ari', request, meeting_sources: true })).item.meeting_origin).toBe(contextId);
+    await expect(app.item({ access_token: 'mina', request, meeting_sources: true })).rejects.toMatchObject({ code: 'not_found' });
+    await f.sendItem('ari', item_id!, true);
+    expect((await app.item({ access_token: 'mina', request, meeting_sources: true })).item.meeting_origin).toBeNull();
+  });
+
   it("lists the creator's unsent ones as Home's drafts, newest first, with the right to edit and send them", async () => {
     const f = await chatFollowUpsFixture();
     const [first] = f.draft('ari', [SEND_THE_PLAN]);

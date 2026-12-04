@@ -488,8 +488,8 @@ export class PersonClient {
    * steps unread.
    */
   async askWithLiveSources(question: string, scope?: ProjectIdV1, signal?: AbortSignal, previous?: PersonAnswerPreviousV1,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[]): Promise<PersonAnswerV8> {
-    return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, labels, researchClarification, researchSubjects)).result;
+    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonAnswerV8> {
+    return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, labels, researchClarification, researchSubjects, meeting)).result;
   }
 
   /**
@@ -507,7 +507,7 @@ export class PersonClient {
    */
   async askWithLiveProgress(question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[]): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
     validateAskInput(question, scope);
     return this.withSession(async stored => {
       const authority = this.authority(stored.authority_origin);
@@ -521,7 +521,7 @@ export class PersonClient {
         if (!sameAccount(current, stored)) throw new Error("Person tool operation did not match the current account");
         onProgress(event);
       };
-      const answer = await authority.askV7WithProgress(token, question, scope, signal, forward, previous, onHeartbeat, threads, labels, researchClarification, researchSubjects);
+      const answer = await authority.askV7WithProgress(token, question, scope, signal, forward, previous, onHeartbeat, threads, labels, researchClarification, researchSubjects, meeting);
       this.assertCurrentSession(stored);
       return answer;
     }, signal, ASK_SESSION_HEADROOM_MS);

@@ -440,6 +440,7 @@ export function openItemView(item: PersonOpenItemV1): OpenItemView {
   const current = item.current;
   return {
     item_id: item.item_id, run_id: item.run_id, kind: item.kind,
+    ...(item.meeting_origin === undefined ? {} : { meeting_origin: item.meeting_origin }),
     ...(item.decision === undefined ? {} : { decision: item.decision }),
     ...(current === undefined ? {} : { current: {
       source: answerSource(current.citation), says_now: current.says_now,

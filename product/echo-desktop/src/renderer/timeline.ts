@@ -211,7 +211,10 @@ function bodyBytes(question: string, scope: AskScope, previous: AskPrevious | nu
     ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(previous?.purpose === 'ask_again' ? {} : { labels: true, research_clarification: true }) });
 }
 
-/** The most an Ask's body may take: a little short of the bound, for how the client writes the same body. */
+/**
+ * The most an Ask's body may take: a little short of the bound, for how the client writes the same body and the meeting
+ * page it may name (ADR-0059, under a hundred bytes).
+ */
 const BODY_ROOM = MAX_REQUEST_BYTES - 256;
 
 /** Whether `known` finds the turn's source at `at` readable: one there, of a kind a check reads, found `same`. */

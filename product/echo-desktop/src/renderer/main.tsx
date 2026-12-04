@@ -22,9 +22,9 @@ import { Sidebar, UpdateRow } from './screens/sidebar.js';
 import { SignedOut } from './screens/signin.js';
 import { ToolConnect, ToolManage, Tools } from './screens/tools.js';
 import {
-  acceptDrop, accountCommand, askProgress, canDrop, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor,
+  acceptDrop, accountCommand, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor,
   closeFollowUp, closeOwnerPicker, closeProjects, closeReader, closeSheet, closeSigninForm, dismissProjectSetting, findingSheet, followUpShown, followUpsShown, getState, goHome,
-  hostFailed, keepNewProject, newProjectProgress, openCapture, openNotified, openOnlyMe, pageCovered, paneTarget, readUpdate, refreshStatus,
+  hostFailed, keepNewProject, newProjectProgress, openCapture, openCapturedSummary, openNotified, openOnlyMe, pageCovered, paneTarget, readUpdate, refreshStatus,
   retryStart, sheetShown, sheetUp, shownItem, signinPhase, toastOpensOnlyMe, toggleEmployeeMenu, toggleMemberMenu, toggleReaderMenu, toggleSidebar, trayOrganization, updateChanged,
   useStore, WARNINGS, windowState, zoomOut, type State,
 } from './store.js';
@@ -79,7 +79,7 @@ function back(): void {
   // Escape closes Capture's place list first, and only the list.
   if (state.compose && !state.compose.hidden) return state.compose.picking ? closeProjects() : closeCompose();
   // An owner picker under a follow-up an answer drafted (ADR-0053) closes before Ask does.
-  if (state.ask && state.askCards.picker) return closeOwnerPicker();
+  if (cardOwnerPickerShown()) return closeOwnerPicker();
   // The door (ADR-0057) closes before Ask does.
   if (state.ask?.door) return closeDoor();
   if (state.ask) return closeAsk();
@@ -132,6 +132,7 @@ function App() {
       on('account.command', payload => accountCommand(payload.command)),
       on('organization.open', () => { if (getState().status?.signed_in) trayOrganization(); }),
       on('update.changed', updateChanged),
+      on('meeting.open', payload => { void openCapturedSummary(payload.contextId, payload.draft, payload.expect); }),
       on('notice.open', payload => openNotified(payload.target)),
       // A step of the Ask on its way: the store drops one of another Ask or account.
       on('ask.progress', askProgress),

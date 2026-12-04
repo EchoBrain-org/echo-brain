@@ -1,3 +1,10 @@
+import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
+import { openDesktopMeetingProvider } from '../src/composition/desktop-meeting-provider.js';
+import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-v1.js';
+import { SqliteImpactItemsV1 } from '../src/adapters/persistence/sqlite/impact-items-v1.js';
+import { SqliteOpenItemPeopleV1 } from '../src/adapters/persistence/sqlite/open-item-people-v1.js';
+import { askFollowUpItemIdV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { meetingTaskLine, readMeetingModel } from '../src/composition/desktop-meeting-model.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonListRouteV1 } from '../src/composition/person-list-v1-route.js';
@@ -217,6 +224,252 @@ function toolIsSynthetic(meeting: MeetingDocument) { return meeting.provenance.s
 const heldError = (external: string, stage = 'unknown', next = 'An operator can authorize one more attempt.') =>
   `Meeting ${external} is held after extraction attempt 1 failed at ${stage}. Later meetings continue. ${next}`;
 describe('personal meeting intake uses the shared processing path', () => {
+  it('saves an employee recap in Only me, then extracts once and keeps the same unsent cards across retries', async () => {
+    const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-meeting-'));
+    const gen = vi.fn(async (req: { schema: Readonly<Record<string, unknown>>; user_prompt: string }) => {
+      const fields = req.schema.properties as Record<string, unknown>;
+      if (fields.title) return { title: 'Library updates', summary: 'The reading group chose chapter three.' };
+      return { tasks: req.user_prompt.includes('no more work') ? [] : [{ task: 'Send reading questions', context: '', owner: 'Other', due: req.user_prompt.includes('by Friday') ? '2026-12-04' : '' }] };
+    });
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+      generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
+      structured_output: { generate: gen } } });
+    const runtime = f.create([capture.provider]);
+    const meeting = { id: 'capture-00000000-0000-4000-8000-000000000001', title: 'Library call',
+      turns: [{ offset_ms: 1000, speaker: 'Microphone' as const, text: 'Chapter three is next. Other, send reading questions by Friday.' }], started_at: '2026-11-30T09:00:00.000Z', ended_at: '2026-11-30T09:01:00.000Z' };
+    const submit = async (input = meeting) => {
+      const result = await f.call(runtime, { operation: 'submit', meeting: input, project_id: null, retain: true }, 'other', 'desktop');
+      if (result.status !== 'saved') throw new Error('Expected a saved recap');
+      return result;
+    };
+    const draft = (context_id: string, actor = 'other') => f.call(runtime, { operation: 'draft_tasks', context_id }, actor, 'desktop');
+    try {
+      const note = await submit();
+      expect(await submit()).toEqual(note);
+      expect(gen).toHaveBeenCalledTimes(1);
+      expect(f.count('authority_impact_items_v1')).toBe(0);
+      const privateList = await f.listRoute().list({ access_token: 'other', request: { schema_version: 1, only_me: true } });
+      expect(privateList.items).toContainEqual(expect.objectContaining({ ref: 'note:' + note.context_id, visibility: 'only_me' }));
+      const brief = (actor = 'other') => f.call(runtime, { operation: 'capture_brief', context_id: note.context_id }, actor, 'desktop');
+      expect((await brief()).text).toContain('No tasks have been drafted');
+      expect(gen).toHaveBeenCalledTimes(1);
+      await expect(brief('owner')).rejects.toMatchObject({ code: 'not_found' });
+      const status = (actor: string) => f.call(runtime, { operation: 'capture_status', context_ids: [note.context_id] }, actor, 'desktop');
+      expect((await status('other')).meetings).toEqual([{ context_id: note.context_id, extracted: false, items: [] }]);
+      expect((await status('owner')).meetings).toEqual([]);
+      await expect(draft(note.context_id, 'owner')).rejects.toMatchObject({ code: 'not_found' });
+      await expect(f.call(runtime,{ operation: 'capture_transcript', context_id: note.context_id, offset: 0 }, 'owner', 'desktop')).rejects.toMatchObject({ code: 'not_found' });
+      const shared = () => f.call(runtime, { operation: 'share_summary', context_id: note.context_id, project_id: project }, 'other', 'desktop');
+      await expect(shared()).rejects.toMatchObject({ code: 'not_found' });
+      f.grantProject(project, 'other');
+      f.join(project, 'owner');
+      const actor = f.sessions.authenticateAccess({ access_token: 'other' });
+      const filing = { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: '00000000-0000-4000-8000-000000000099', project_id: project, context_id: note.context_id } as const;
+      new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: filing }), filing));
+      const projectList = () => f.listRoute().list({ access_token: 'owner', request: { schema_version: 1, project_id: project } });
+      expect((await projectList()).items).toHaveLength(0);
+      expect(await shared()).toEqual({ status: 'shared' });
+      await shared();
+      const visible = (await projectList()).items;
+      expect(visible).toHaveLength(1);
+      expect(visible[0]!.ref).not.toEqual('note:' + note.context_id);
+      const sharedNote = visible[0]!;
+      if (sharedNote.kind !== 'note') throw new Error('Expected a summary note');
+      const copy = await f.listRoute().open({ access_token: 'owner', request: { schema_version: 1, ref: sharedNote.ref } });
+      expect(copy).toMatchObject({ text: note.summary });
+      await expect(draft(visible[0]!.ref.slice(5), 'owner')).rejects.toMatchObject({ code: 'not_found' });
+      const [first, second] = await Promise.all([draft(note.context_id), draft(note.context_id)]);
+      expect(first).toEqual(second);
+      expect(first.items).toEqual([{ id: expect.any(String), state: 'draft' }]);
+      expect((await status('other')).meetings[0]).toEqual(first);
+      expect(f.count('authority_impact_items_v1')).toBe(1);
+      expect(capture.meetingOrigin(first.items[0]!.id)).toBe(note.context_id);
+      expect((await brief()).text).toContain('Draft · Send reading questions (due 2026-12-04)');
+      expect(await draft(note.context_id)).toEqual(first);
+      expect((await f.reviewCall(runtime,{ operation: 'reviews' },'other')).reviews).toEqual([]);
+      const empty = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000002',
+        turns: [{ ...meeting.turns[0]!, text: 'There is no more work.' }] });
+      const newer = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000003',
+        started_at: '2026-12-01T09:00:00.000Z', ended_at: '2026-12-01T09:01:00.000Z' });
+      expect((await brief()).text).not.toContain('Later meetings');
+      const laterFiling = { ...filing, request_id: '00000000-0000-4000-8000-000000000098', context_id: newer.context_id };
+      new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: laterFiling }), laterFiling));
+      expect((await brief()).text).toContain('Later meetings in the same project\nLibrary updates');
+      const undated = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000004',
+        turns: [{ ...meeting.turns[0]!, text: 'Send reading questions for the 20-second presentation.' }] });
+      await draft(undated.context_id);
+      const { text } = await f.call(runtime, { operation: 'capture_brief', context_id: undated.context_id }, 'other', 'desktop');
+      expect(text).toContain('Draft · Send reading questions');
+      expect(text).not.toContain('(due');
+      const checked = await draft(empty.context_id);
+      expect(checked).toEqual({ context_id: empty.context_id, extracted: true, items: [] });
+      const calls = gen.mock.calls.length;
+      expect(await draft(empty.context_id)).toEqual(checked);
+      expect(gen).toHaveBeenCalledTimes(calls);
+      await expect(submit({ ...meeting, title: 'Different meeting' })).rejects.toMatchObject({ code: 'stale_access_state' });
+    } finally { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); }
+  });
+  /** A meeting of the phrases given, all from the call, and a model port that records each request and answers with `answer`. */
+  const spokenMeeting = (lines: readonly string[]) => ({ id: 'capture-00000000-0000-4000-8000-000000000021', title: 'Lab call', started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z',
+    turns: lines.map((text, index) => ({ offset_ms: index * 1000, speaker: 'Call audio' as const, text })) });
+  const recordingModel = (answer: (request: { readonly schema: Readonly<Record<string, unknown>> }) => Record<string, unknown>, sizes = { context_tokens: 16000, max_output_tokens: 4096 }) => {
+    const requests: { readonly user_prompt: string; readonly max_output_tokens: number }[] = [];
+    return { requests, binding: { generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, ...sizes },
+      structured_output: { async generate(request: { readonly schema: Readonly<Record<string, unknown>>; readonly user_prompt: string; readonly max_output_tokens: number }) { requests.push(request); return answer(request); } } } };
+  };
+  it('reads a long meeting whole, in one call, and lets the engine write as much as it can', async () => {
+    // About ninety thousand characters: a long lab meeting, which the model holds many times over.
+    const meeting = spokenMeeting(Array.from({ length: 300 }, (_, index) => 'Turn ' + index + ' ' + 'x'.repeat(290)));
+    const summary = 'The group went through three long updates. '.repeat(200).trim();
+    const { requests, binding } = recordingModel(request => 'title' in (request.schema.properties as object) ? { title: 'Long lab call', summary } : { settled: '', tasks: [] },
+      { context_tokens: 1_000_000, max_output_tokens: 128_000 });
+    expect(await readMeetingModel(binding, meeting, 'summary', () => {})).toEqual({ title: 'Long lab call', summary });
+    expect(await readMeetingModel(binding, meeting, 'tasks', () => {})).toEqual({ tasks: [] });
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(request.user_prompt).toContain('Turn 0 ');
+      expect(request.user_prompt).toContain('Turn 299 ');
+      expect(request.max_output_tokens).toBe(128_000);
+    }
+  });
+  /** One captured meeting of the phrases given, over a model whose Draft tasks answers are scripted in order (the last repeats). */
+  async function capturedMeeting(spoken: string | readonly string[], answers: readonly (readonly Record<string, string>[])[],
+    options: { readonly admits?: boolean; readonly when?: { readonly started_at: string; readonly ended_at: string; readonly time_zone: string } } = {}) {
+    const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-tasks-'));
+    const schemas: Readonly<Record<string, unknown>>[] = [];
+    const prompts: string[] = [];
+    let admitted = 0;
+    const answer = (request: { readonly schema: Readonly<Record<string, unknown>>; readonly system_prompt: string; readonly user_prompt: string }) => {
+      prompts.push(request.system_prompt + '\n' + request.user_prompt);
+      if ('title' in (request.schema.properties as object)) return { title: 'Presentation prep', summary: 'The group planned the presentation.' };
+      schemas.push(request.schema);
+      return { settled: 'Nothing was finished on the call.', tasks: answers[Math.min(schemas.length, answers.length) - 1] };
+    };
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+      generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
+      // `admits`: a port like the native Claude session's, which refuses a plain call and has every outbound request admitted.
+      structured_output: options.admits ? {
+        async generate() { throw new Error('Native structured generation requires per-request admission'); },
+        generate_with_admission: (request, admit) => admit({ model: request.model, body_sha256: `sha256:${'0'.repeat(64)}`, operation: 'messages' },
+          async () => { admitted += 1; return { value: answer(request) }; }),
+      } : { async generate(request) { return answer(request); } } } });
+    const runtime = f.create([capture.provider]);
+    const saved = await f.call(runtime, { operation: 'submit', project_id: null, retain: true, meeting: { id: 'capture-00000000-0000-4000-8000-000000000020', title: 'Lab call',
+      turns: [spoken].flat().map((text, index) => ({ offset_ms: 1000 * (index + 1), speaker: 'Microphone' as const, text })),
+      ...(options.when ?? { started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z' }) } }, 'other', 'desktop');
+    if (saved.status !== 'saved') throw new Error('Expected a saved recap');
+    const { context_id } = saved;
+    return { f, capture, context_id, schemas, prompts, admitted: () => admitted,
+      draft: () => f.call(runtime, { operation: 'draft_tasks', context_id }, 'other', 'desktop'),
+      status: async () => (await f.call(runtime, { operation: 'capture_status', context_ids: [context_id] }, 'other', 'desktop')).meetings,
+      brief: async () => (await f.call(runtime, { operation: 'capture_brief', context_id }, 'other', 'desktop')).text,
+      share: (project_id: string) => f.call(runtime, { operation: 'share_summary', context_id, project_id }, 'other', 'desktop'),
+      close() { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); } };
+  }
+  /** A card Ask saved for `token` and filed as the Ask route files it (ADR-0059): about the item given, or about nothing. */
+  function askCard(c: Awaited<ReturnType<typeof capturedMeeting>>, token: string, ordinal: number, task: string, about?: Readonly<Record<string, unknown>>) {
+    const actor = c.f.sessions.authenticateAccess({ access_token: token });
+    const draft = { item_id: askFollowUpItemIdV1('ask-request-' + token, ordinal), task, ...(about === undefined ? {} : { about }) };
+    createAskFollowUpSinksV1({ items: new SqliteImpactItemsV1(c.f.db), people: new SqliteOpenItemPeopleV1(c.f.db) })(actor).save([draft]);
+    c.capture.fileTasks(actor, [draft]);
+    return draft.item_id;
+  }
+  /** The meeting's summary note as Ask cites it, once admitted as a person's source (the row admission writes). */
+  const meetingNote = (c: Awaited<ReturnType<typeof capturedMeeting>>, context_id = c.context_id) => {
+    const source_id = 'source:' + context_id.slice('ctx_'.length);
+    c.f.db.prepare(`INSERT OR IGNORE INTO authority_sources_v1(organization_id,source_id,adapter_id,instance_id,external_id,custody_ref,access_policy_ref,analysis_policy)
+      VALUES (?,?,'person','authority-inbox',?,'custody','policy','on_request')`).run(c.f.sessions.authenticateAccess({ access_token: 'other' }).organization_id, source_id, context_id);
+    return { kind: 'source_revision', source_id, revision_id: 'revision-1' };
+  };
+  it.each([['found one task', true], ['found none', false]] as const)('files a card Ask drafted about the meeting on it, after the cards ECHO drafted, when ECHO %s (ADR-0059)', async (_name, found) => {
+    const c = await capturedMeeting(VIDEOS, [found ? [videoTask] : []]);
+    try {
+      const drafted = (await c.draft()).items.map(item => item.id);
+      const slides = askCard(c, 'other', 0, 'Ask Maya to send the slides', meetingNote(c));
+      const alone = askCard(c, 'other', 1, 'Book the room');
+      expect((await c.status())[0]).toEqual({ context_id: c.context_id, extracted: true, items: [...drafted, slides].map(id => ({ id, state: 'draft' })) });
+      expect(c.capture.meetingOrigin(slides)).toBe(c.context_id);
+      // A card about nothing stays in Follow-ups.
+      expect(c.capture.meetingOrigin(alone)).toBeUndefined();
+      // Someone else's card about this meeting is never filed on it: the meeting is not theirs.
+      const theirs = askCard(c, 'owner', 0, 'Ask Maya to send the slides', meetingNote(c));
+      expect(c.capture.meetingOrigin(theirs)).toBeUndefined();
+      expect((await c.status())[0]!.items.map(item => item.id)).toEqual([...drafted, slides]);
+      // Its page is named to Ask by its title, only for the person who recorded it.
+      expect(c.capture.meetingTitle(c.f.sessions.authenticateAccess({ access_token: 'other' }), c.context_id)).toBe('Presentation prep');
+      expect(c.capture.meetingTitle(c.f.sessions.authenticateAccess({ access_token: 'owner' }), c.context_id)).toBeUndefined();
+      // A task about the summary copy the owner shared with a project is filed on the meeting the copy came from.
+      c.f.grantProject(project, 'other');
+      const filing = { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: '00000000-0000-4000-8000-000000000099', project_id: project, context_id: c.context_id } as const;
+      new SqliteProjectContextRepositoryV1(c.f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(c.f.sessions.authenticateAccess({ access_token: 'other' }), { operation: 'associate', request: filing }), filing));
+      expect(await c.share(project)).toEqual({ status: 'shared' });
+      const copy = (await c.f.listRoute().list({ access_token: 'other', request: { schema_version: 1, project_id: project } })).items
+        .map(item => item.ref).find(ref => ref.startsWith('note:') && ref !== 'note:' + c.context_id)!.slice('note:'.length);
+      const deck = askCard(c, 'other', 2, 'Send the deck', meetingNote(c, copy));
+      expect(c.capture.meetingOrigin(deck)).toBe(c.context_id);
+    } finally { c.close(); }
+  });
+  const VIDEOS = 'Please leave a few short videos for the presentation. About twenty seconds each is fine, and recording them by hand works.';
+  const videoTask = { task: 'Leave a few short videos for the presentation', context: '', owner: '', due: '' };
+  it('keeps every task the model proposes as it wrote it, with the owner and day it gave', async () => {
+    const long = 'Update the visualization with a purple segmentation bar at the bottom, a thicker blue track, and separate rows for matching and tracking';
+    const context = 'The clips are for the showcase. '.repeat(100).trim();
+    // Nobody named Dana or said Friday. The model's word is taken; the meeting's owner reads every draft before Send.
+    const booking = { task: 'Book the room', context: '', owner: 'Dana', due: '2026-11-27' };
+    const proposed = [{ task: long, context, owner: '', due: '' }, booking, booking, { task: 'Send the agenda', context: '', owner: '', due: 'next Friday' }];
+    const { binding } = recordingModel(() => ({ settled: '', tasks: proposed }));
+    expect(await readMeetingModel(binding, spokenMeeting([VIDEOS]), 'tasks', () => {})).toEqual({ tasks: [
+      { task: long, context, owner: '', due: '' },
+      // A repeat is the owner's to dismiss.
+      booking, booking,
+      // A card's day is a calendar day; anything else the model wrote there is left out.
+      { task: 'Send the agenda', context: '', owner: '', due: '' }] });
+  });
+  it('puts what someone who missed the meeting needs to know on the task itself, as one line', async () => {
+    // The model's own sentence can arrive on two lines or decomposed; a follow-up's line holds neither.
+    const c = await capturedMeeting(VIDEOS, [[{ ...videoTask, context: 'About twenty seconds per clip was suggested.\nRecording them by hand is fine for the café demo.' }, { ...videoTask, task: 'Book the room' }]]);
+    try {
+      const drafted = await c.draft();
+      const lines = drafted.items.map(item => c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(item.id));
+      const withContext = 'Leave a few short videos for the presentation. About twenty seconds per clip was suggested. Recording them by hand is fine for the café demo.';
+      // A task nothing more was said about stays its own short line.
+      expect(lines).toEqual([withContext, 'Book the room']);
+      // The owner's brief reads the same line the assignee will get.
+      expect(await c.brief()).toContain('• Draft · ' + withContext);
+      // A structured answer holds only what its schema names, so the context is asked for there.
+      expect(c.schemas[0]).toMatchObject({ properties: { tasks: { items: { required: expect.arrayContaining(['context']) } } } });
+    } finally { c.close(); }
+  });
+  it('summarises and drafts through a model port that admits each request, as the native Claude session does', async () => {
+    const c = await capturedMeeting(VIDEOS, [[videoTask]], { admits: true });
+    try {
+      expect((await c.draft()).items).toEqual([{ id: expect.any(String), state: 'draft' }]);
+      // One admitted request for the summary and one for the draft.
+      expect(c.admitted()).toBe(2);
+    } finally { c.close(); }
+  });
+  it("tells the model the meeting's own weekday, day and time, which for an evening meeting is not the UTC day", async () => {
+    // 4:07 pm on Monday Nov 23 in Los Angeles is already Nov 24 in UTC; "tomorrow" said there means Nov 24.
+    const c = await capturedMeeting(VIDEOS, [[videoTask]], { when: { started_at: '2026-11-24T00:07:24.000Z', ended_at: '2026-11-24T00:44:00.000Z', time_zone: 'America/Los_Angeles' } });
+    try {
+      await c.draft();
+      expect(c.prompts).toHaveLength(2);
+      for (const prompt of c.prompts) {
+        expect(prompt).toContain('Monday 2026-11-23 16:07');
+        expect(prompt).toContain('America/Los_Angeles');
+        expect(prompt).not.toContain('2026-11-24');
+      }
+    } finally { c.close(); }
+  });
+  it('joins a task and its context into one readable line', () => {
+    const line = (task: string, context?: string) => meetingTaskLine({ task, owner: '', due: '', ...(context === undefined ? {} : { context }) });
+    expect(line('Send the vendor list', 'Three vendors were named.')).toBe('Send the vendor list. Three vendors were named.');
+    expect(line('Send the vendor list.', 'Three vendors were named.')).toBe('Send the vendor list. Three vendors were named.');
+    expect(line('Send the vendor list:', 'the three named on the call.')).toBe('Send the vendor list: the three named on the call.');
+    // No context, or a plan saved before tasks carried one: the task alone.
+    expect(line('Send the vendor list', '')).toBe('Send the vendor list');
+    expect(line('Send the vendor list')).toBe('Send the vendor list');
+  });
   it('takes a selected Granola note through real transcript parsing, custody, extraction and private review', async () => {
     const f = await fixture();
     const base = f.fakeProvider('granola', GRANOLA_WATCH_CURSOR_POLICY_V1.source_adapter_id);

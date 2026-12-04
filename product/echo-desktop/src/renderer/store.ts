@@ -387,6 +387,7 @@ export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only
  * page at a time, or a meeting's approved record, whole.
  */
 export interface ReaderState {
+  readonly draftCapture?: boolean;
   ref: ItemRef;
   from: ReaderFrom;
   loading: boolean;
@@ -841,6 +842,7 @@ function applyStatus(status: AppStatus): void {
 
 /** Nothing of an account's stays on screen or in memory, not even a draft. */
 function forgetAccount(): void {
+  recordedMeetings.clear();
   forgetTimeline();
   // Cleanup belongs to the previous account, even after status has changed. The host may refuse it once that session
   // is gone; never try an old request or connection with the newly signed-in account's authority.
@@ -1093,7 +1095,7 @@ function outcomeUnknown(failure: Failure, resend: boolean): boolean {
 /** Account-fenced command for a personal meeting tool. No provider token enters the renderer. */
 export function meetingCommand<K extends PersonMeetingOperationV2['operation']>(operation: PersonMeetingOperationV2 & { readonly operation: K }, tool_id: string): Promise<PersonMeetingResultsV2[K]> {
   return fencedCommand<PersonMeetingResultsV2[K]>(account => rpc('tools.meetings', { expect: account, request: { ...operation, schema_version: 2, tool_id } }),
-    isWriteCall('tools.meetings', { request: operation }));
+    isWriteCall('tools.meetings', { request: operation }), operation.operation === 'capture_status');
 }
 
 /** Reviews belong to the person, independent of any connected import tool. */
@@ -1114,7 +1116,7 @@ export function runsCommand<K extends keyof RunsResults>(request: PersonRunsRequ
  * it settles that. Another app in front changes nothing: the reply is the
  * Authority's answer, and the page it is for fences it by itself.
  */
-async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknown>>, write: boolean): Promise<T> {
+async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknown>>, write: boolean, optionalLookup = false): Promise<T> {
   const account = expect();
   if (!account) throw new Error('Sign in to use meetings.');
   const result = await send(account);
@@ -1123,7 +1125,11 @@ async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknow
     const unsent = !result.ok && result.failure.mutation_outcome === 'not_submitted';
     throw new CommandFailed({ code: 'account_changed', retryable: false, mutation_outcome: unsent ? 'not_submitted' : 'unknown' });
   }
-  if (!result.ok) { accountLost(result.failure); throw new CommandFailed(result.failure); }
+  if (!result.ok) {
+    // A background lookup may find no meeting provider while the open note is still readable.
+    if (!(optionalLookup && result.failure.code === 'not_found')) accountLost(result.failure);
+    throw new CommandFailed(result.failure);
+  }
   return result.value as T;
 }
 
@@ -1797,7 +1803,25 @@ export function moreMembers(): void {
   if (state.roster) void loadRoster(state.roster.projectId, true);
 }
 
-/** A row of the page's list, read in place: the list stays, and Back returns to it. */
+/** Notes seen to be meetings the person recorded (a meeting page found its capture): an Ask from one's page names it (ADR-0059). */
+const recordedMeetings = new Set<string>();
+export function meetingRecorded(contextId: string): void {
+  recordedMeetings.add(contextId);
+}
+/** The meeting page an Ask is asked from: the open note's, when it is a meeting the person recorded. */
+function meetingPage(): string | undefined {
+  const ref = state.reader?.ref;
+  return ref?.kind === 'note' && recordedMeetings.has(ref.id) ? ref.id : undefined;
+}
+
+/** Open the source meeting for the same account that recorded it. */
+export async function openCapturedSummary(contextId: string, draft: boolean, owner = expect()): Promise<void> {
+  if (!owner || !sameExpect(owner, expect())) return;
+  if (state.route.page !== 'only-me' || followUpShown() || state.ask) await openOnlyMe();
+  if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
+  await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
+}
+/** Read a row in place and return to its list with Back. */
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });
@@ -1819,14 +1843,14 @@ function sameRef(a: ItemRef | undefined, b: ItemRef): boolean {
  * reads it. While a page loads, what the reader shows of that item stays. A
  * meeting opened on items Ask cited (`cited`, their atom ids) lights them.
  */
-async function openReader(ref: ItemRef, from: ReaderFrom, cursor?: string, cited?: readonly string[]): Promise<void> {
+async function openReader(ref: ItemRef, from: ReaderFrom, cursor?: string, cited?: readonly string[], draftCapture = false): Promise<void> {
   const account = expect();
   if (!account) return;
   const mine = ++readSeq;
   const shown = sameRef(state.reader?.ref, ref) ? state.reader : null;
   // An approved meeting counts its follow-ups: its line.
   if (ref.kind === 'meeting') void loadLine('impactLine', 'record', ref.id);
-  const base = { ref, from, menu: 'closed' as const, ...(cited !== undefined && cited.length > 0 ? { cited } : {}) };
+  const base = { ref, from, ...(draftCapture ? { draftCapture } : {}), menu: 'closed' as const, ...(cited !== undefined && cited.length > 0 ? { cited } : {}) };
   const kept = {
     ...(shown?.content ? { content: shown.content, importedNext: shown.importedNext } : {}),
     ...(shown?.document ? { document: shown.document } : {}),
@@ -4181,9 +4205,10 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const cancelId = crypto.randomUUID();
   activeAskCancelId = cancelId;
   const sentAt = Date.now();
+  const meeting = meetingPage();
   const result = await rpc('ask.run', { expect: account, question: text, scope, cancel_id: cancelId,
     ...(carries.previous === undefined ? {} : { previous: carries.previous }), ...(carries.threads === undefined ? {} : { threads: carries.threads }),
-    ...(subjects === undefined ? {} : { research_subjects: subjects }) });
+    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(meeting === undefined ? {} : { meeting }) });
   if (activeAskCancelId === cancelId) activeAskCancelId = null;
   const current = state.ask;
   if (current?.seq !== mine) return; // cancelled, or Ask was left
@@ -7446,7 +7471,7 @@ let pickerSeq = 0;
 
 /** An owner chip: its people picker opens with you first, then the organization's first people; or closes. */
 export function toggleOwnerPicker(item_id: string): void {
-  if (state.ask !== null && state.askCards.cards[item_id]) { toggleAskPicker(item_id); return; }
+  if (cardsShown() && state.askCards.cards[item_id]) { toggleAskPicker(item_id); return; }
   const view = changeView();
   if (!view || view.busy || (view.kind === 'item' && !pageActs(view))) return;
   pickerSeq += 1;
@@ -7457,7 +7482,7 @@ export function toggleOwnerPicker(item_id: string): void {
 
 /** Escape or Cancel: the picker closes. */
 export function closeOwnerPicker(): void {
-  if (askPicking()) { pickerSeq += 1; setAskCards({ picker: null }); return; }
+  if (cardOwnerPickerShown()) { pickerSeq += 1; setAskCards({ picker: null }); return; }
   const view = changeView();
   if (!view?.picker) return;
   pickerSeq += 1;
@@ -7466,7 +7491,7 @@ export function closeOwnerPicker(): void {
 
 /** The organization's people by name, from the people directory. Typing reads once it pauses. */
 export async function findOwner(query: string): Promise<void> {
-  if (askPicking()) return searchOwners(query, () => state.askCards.picker, picker => setAskCards({ picker }));
+  if (cardOwnerPickerShown()) return searchOwners(query, () => state.askCards.picker, picker => setAskCards({ picker }));
   const view = changeView();
   if (!view) return;
   const shown = () => viewOf(view.kind, view.seq);
@@ -7513,7 +7538,7 @@ export function ownerChoices(picker: OwnerPicker, item: OpenItemView, me: Member
  * away and no longer see says so: the page offers Back, the list's row goes.
  */
 export async function pickFollowUpOwner(person: Member): Promise<void> {
-  if (askPicking()) return pickAskOwner(person);
+  if (cardOwnerPickerShown()) return pickAskOwner(person);
   const view = changeView();
   const item = view?.picker ? itemIn(view, view.picker.item_id) : undefined;
   if (!view || !item || view.busy || !item.can.assign || (view.kind === 'item' && !pageActs(view)) || state.concealed) return;
@@ -7687,9 +7712,13 @@ function forgetAskCards(): void {
   if (Object.keys(state.askCards.cards).length > 0 || state.askCards.picker !== null) set({ askCards: { cards: {}, picker: null } });
 }
 
-/** An owner picker is open under one of Ask's cards, while Ask shows. */
-function askPicking(): boolean {
-  return state.ask !== null && state.askCards.picker !== null;
+function cardsShown(): boolean {
+  return state.ask !== null || (state.reader?.ref.kind === 'note' && followUpShown() === null);
+}
+
+/** The shared follow-up cards can appear in Ask or in the meeting reader. */
+export function cardOwnerPickerShown(): boolean {
+  return state.askCards.picker !== null && cardsShown();
 }
 
 /**

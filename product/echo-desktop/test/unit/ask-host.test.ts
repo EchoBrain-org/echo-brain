@@ -19,6 +19,13 @@ describe('the command an Ask runs', () => {
     expect(askArgv('What did we agree?', { kind: 'project', project_id: project })).toEqual([...asked, `--project=${project}`, '--labels']);
   });
 
+  it('names the meeting page an Ask is asked from, and nothing that is not a note\'s id (ADR-0059)', () => {
+    const meeting = 'ctx_' + 'a'.repeat(64);
+    expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }, undefined, undefined, undefined, meeting).at(-1)).toBe(`--meeting=${meeting}`);
+    expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }, undefined, undefined, undefined, 'ctx_1').join(' ')).not.toContain('--meeting');
+    expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }).join(' ')).not.toContain('--meeting');
+  });
+
   it('reads labels on every Ask but an Ask again, beside which the request refuses them (ADR-0057)', () => {
     const previous = (purpose: 'follow_up' | 'ask_again') => ({ purpose, question: 'When?', asked_at: '2026-10-25T15:00:00.000Z', statements: [], citations: [] });
     expect(askArgv('and then?', { kind: 'global' }, previous('follow_up'))).toContain('--labels');

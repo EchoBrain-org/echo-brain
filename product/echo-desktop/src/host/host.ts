@@ -607,7 +607,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
         stdout => abandonView(lastJson(stdout), request_id));
     }
     case 'ask.run': {
-      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects } = params as Params<'ask.run'>;
+      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects, meeting } = params as Params<'ask.run'>;
       // A retired or malformed scope is refused, never widened to all accessible context.
       if (scope?.kind !== 'global' && scope?.kind !== 'project') return code('invalid_request');
       const text = askText(question);
@@ -621,7 +621,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
         : undefined;
       const progress = (line: string) => { alive(); steps?.(line); };
-      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects), stdout => answerView(lastJson(stdout), scope, threads?.length, previous !== undefined, askLabels(previous), previous?.purpose !== 'ask_again',
+      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous !== undefined, askLabels(previous), previous?.purpose !== 'ask_again',
         previous?.purpose === 'follow_up' ? previous.messages : undefined), undefined, abortSignal, undefined, progress);
     }
     case 'timeline.read': {
@@ -679,6 +679,11 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     // `person tools <verb> --tool <id>`. Connect returns once the page is open;
     // the window then reads the attempt every few seconds, so no call holds the
     // session for the minutes a person takes in the browser.
+    case 'capture.submit': {
+      const { expect, file } = params as Params<'capture.submit'>;
+      return forAccount(method, expect, ['tools', 'meetings', '--tool=desktop', option('meeting-file', file)],
+        stdout => validatePersonMeetingResultV2('submit', (lastJson(stdout) as { result: unknown }).result));
+    }
     case 'tools.meetings': {
       const { expect, request: raw } = params as Params<'tools.meetings'>;
       let request;

@@ -19,7 +19,8 @@ import { SqliteTriggerRunsV1 } from '../adapters/persistence/sqlite/trigger-runs
 import { SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item-people-v1.js';
 import type { PersonTriggerRunsHttpApplicationV1 } from '../presentation/person-trigger-runs-http-application.js';
-import { createAgenticResearchV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { createAgenticResearchV1, type AskFollowUpDraftV1, type AskFollowUpSinkV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import { STAGING_AUTHORITY_ORIGIN_V1 } from "@echo-brain/organization-authority-kernel/composition/staging-authority-environment-v1";
 import { createProjectContextApplicationV1 } from '../application/project-context-application-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../adapters/persistence/sqlite/project-context-v1.js';
@@ -89,12 +90,18 @@ export interface OrganizationAuthorityApiRuntimeConfig {
 }
 
 export interface PersonHttpRuntimeResourcesV1 {
+  readonly meeting_generation?: AnswerCompositionGenerationBindingV1;
   readonly on_processing_queued?: () => void;
   readonly database: import('better-sqlite3').Database;
   readonly record: import('better-sqlite3').Database;
   readonly coordinates: { readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string };
 }
 interface PersonHttpRuntimeV1 {
+  meetingOrigin?(itemId: string): string | undefined;
+  /** Files the cards an Ask drafted about the asker's own captured meetings on those meetings (ADR-0059). */
+  fileMeetingTasks?(actor: PersonAccessAuthorization, drafts: readonly AskFollowUpDraftV1[]): void;
+  /** The title of a meeting the actor recorded, for an Ask asked on its page (ADR-0059). */
+  meetingTitle?(actor: PersonAccessAuthorization, contextId: string): string | undefined;
   /** Sources sharing the personal intake connection; discovery remains independent of processing. */
   readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
   readonly applications: readonly ProviderHttpApplicationV1[];
@@ -148,6 +155,19 @@ export function preparePersonHttpRuntimeV1(factory: OrganizationAuthorityApiRunt
       if (closed || sessions !== undefined || canonicalSha256(current.coordinates) !== canonicalSha256(resources.coordinates)) throw new Error('Personal runtime cannot be rebound');
       sessions = authentication; return { ...runtime, close };
     },
+  };
+}
+
+/**
+ * Where an Ask's drafted follow-ups are saved: each as the asker's own unsent card (ADR-0053), then, with meeting capture,
+ * the ones about a meeting of the asker's filed on it (ADR-0059).
+ */
+function draftSinks(save: (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1,
+  file: PersonHttpRuntimeV1['fileMeetingTasks']): (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1 {
+  if (file === undefined) return save;
+  return (authorization) => {
+    const sink = save(authorization);
+    return { save(drafts) { sink.save(drafts); file(authorization, drafts); } };
   };
 }
 
@@ -265,7 +285,7 @@ export async function startOrganizationAuthorityApiRuntime(
         return names;
       });
     };
-    personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase,
+    personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase, meeting_generation: dependencies.answer_composition_generation,
       coordinates: { authority_id: metadata.authority_id, organization_id: metadata.organization_id, state_lineage_id: lineage.root.state_lineage_id } });
     for (const definition of personLiveConnectorDefinitionsV1({ live_connectors: [...connectorDefinitions, ...personHttp?.live_connectors ?? []] })) {
       liveConnectors.push({ definition, runtime: definition.open(sessions, authorizeLiveProject, projectNames) });
@@ -383,7 +403,7 @@ export async function startOrganizationAuthorityApiRuntime(
         research: ({ desk, context }) => createAgenticResearchV1({ ...(dependencies.research_background_driver === undefined ? {} : { research_driver: dependencies.research_background_driver }), desk, model: dependencies.answer_composition_background ?? answerOptions.model, generation: answerOptions.generation, audit: answerOptions.audit.forRequest(context) }),
         items, people, ...(owners === undefined ? {} : { owners }),
       }),
-      ...createPersonOpenItemsV1({ sessions, runs, items, people, records: recordSearch, bindDesk: bindPersonLiveEvidenceDeskV1, bind_options: answerOptions, live_sources: liveSources }),
+      ...createPersonOpenItemsV1({ ...(personHttp?.meetingOrigin ? { meetingOrigin: personHttp.meetingOrigin } : {}), sessions, runs, items, people, records: recordSearch, bindDesk: bindPersonLiveEvidenceDeskV1, bind_options: answerOptions, live_sources: liveSources }),
     });
     let closing = false;
     const server = createOrganizationAuthorityHttpServer({
@@ -425,7 +445,8 @@ export async function startOrganizationAuthorityApiRuntime(
       // A request's previous turn goes through the Ask source check before any model reads it (ADR-0047).
       person_answer_v7: createPersonLiveAnswerRouteV1({
         ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace, previous_check: askCheck,
-        follow_up_drafts: createAskFollowUpSinksV1({ items, people }),
+        follow_up_drafts: draftSinks(createAskFollowUpSinksV1({ items, people }), personHttp?.fileMeetingTasks),
+        ...(personHttp?.meetingTitle === undefined ? {} : { meeting_title: personHttp.meetingTitle }),
       }),
       ...(researchEval === undefined ? {} : { person_research_eval: researchEval }),
       person_trigger_runs: triggerRuns,

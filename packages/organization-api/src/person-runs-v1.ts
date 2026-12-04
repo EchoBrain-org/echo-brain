@@ -153,6 +153,8 @@ export interface PersonOpenItemCurrentV1 {
   readonly assignee?: string; readonly status?: string; readonly due_at?: string;
 }
 export interface PersonOpenItemV1 {
+  /** Only a creator gets the private meeting link. Other authorized task readers see its origin category. */
+  readonly meeting_origin?: string | null;
   readonly item_id: string;
   /** The impact run that found it, or null for a follow-up that came from a chat (ADR-0053): it has no run and no decision. */
   readonly run_id: string | null;
@@ -514,7 +516,7 @@ function can(value: unknown): PersonOpenItemV1['can'] {
 function openItem(value: unknown): PersonOpenItemV1 {
   const entry = asEnumerableRecord(value, 'Open item');
   // What a viewer may not see is left out, never sent empty.
-  const parts = ['decision', 'current'].filter(key => Object.hasOwn(entry, key));
+  const parts = ['decision', 'current', 'meeting_origin'].filter(key => Object.hasOwn(entry, key));
   assertExactKeys(entry, ['item_id', 'run_id', 'kind', 'relation', 'expected', 'due_on', 'approver', 'owner', 'waits_on', 'state', 'created_at', 'sent_at', 'state_set_at',
     'state_set_by', 'owner_set_at', 'owner_set_by', 'send_included', 'can', 'reach', ...parts], 'Open item');
   assertTimestamp(entry.created_at, 'Open item created_at');
@@ -534,6 +536,8 @@ function openItem(value: unknown): PersonOpenItemV1 {
   if ((state === 'unsent') !== (entry.send_included === null)) fail('Open item send_included does not match its state');
   // A follow-up from a chat has no run and no decision (ADR-0053); only one of those may be edited or sent on its own.
   const run_id = entry.run_id === null ? null : runId(entry.run_id, 'Open item run id');
+  if ('meeting_origin' in entry && (run_id !== null || (entry.meeting_origin !== null &&
+      (typeof entry.meeting_origin !== 'string' || !/^ctx_[0-9a-f]{64}$/.test(entry.meeting_origin))))) fail('Open item meeting source is invalid');
   const permissions = can(entry.can);
   const due_on = dueOn(entry.due_on, 'Open item due date');
   if (run_id === null && Object.hasOwn(entry, 'decision')) fail('Open item from a chat names a decision');
@@ -541,6 +545,7 @@ function openItem(value: unknown): PersonOpenItemV1 {
   if (permissions.send && state !== 'unsent') fail('Open item send permission does not match its state');
   if (permissions.edit && (state === 'done' || state === 'not_relevant')) fail('Open item edit permission does not match its state');
   return Object.freeze({
+    ...('meeting_origin' in entry ? { meeting_origin: entry.meeting_origin as string | null } : {}),
     item_id: itemId(entry.item_id, 'Open item id'), run_id, kind: oneOf(entry.kind, KINDS, 'Open item kind'),
     ...(Object.hasOwn(entry, 'decision') ? { decision: decision(entry.decision) } : {}),
     ...(Object.hasOwn(entry, 'current') ? { current: current(entry.current) } : {}),

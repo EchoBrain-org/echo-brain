@@ -199,10 +199,6 @@ export async function openOrganizationAuthorityRuntime(
   let preparedPerson: ReturnType<typeof preparePersonHttpRuntimeV1>;
   let personalPublication: (() => void) | undefined;
   try {
-    preparedPerson = preparePersonHttpRuntimeV1(baseApiDependencies.person_http_runtime_factory, {
-      database: authority, record, coordinates: { authority_id: lineage.root.authority_id, organization_id: lineage.root.organization_id, state_lineage_id: lineage.root.state_lineage_id },
-      on_processing_queued: () => personalPublication?.(),
-    });
     const signer = FileOrganizationAuthoritySigner.openExisting({
       directory: join(config.state_directory, "keys"),
       authority_id: lineage.root.authority_id,
@@ -220,6 +216,10 @@ export async function openOrganizationAuthorityRuntime(
         (signal, op) => limiter.run(priority, signal, op), (signal, op) => researchSessions.run(priority, signal, op)) }),
     });
     // Ask is interactive; trigger research waits behind it.
+    preparedPerson = preparePersonHttpRuntimeV1(baseApiDependencies.person_http_runtime_factory, {
+      database: authority, record, meeting_generation: limited("interactive"), coordinates: { authority_id: lineage.root.authority_id, organization_id: lineage.root.organization_id, state_lineage_id: lineage.root.state_lineage_id },
+      on_processing_queued: () => personalPublication?.(),
+    });
     const backgroundGeneration = limited("background");
     const readableSearch = createReadableSearchGenerationReconcilerV1({
       state_directory: config.state_directory,

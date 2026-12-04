@@ -22,7 +22,7 @@ function Retry({ what, card, item_id }: { what: string; card: AskCard; item_id: 
  * and Dismiss. Nobody owns it: no Send until someone is picked. The line under
  * it says what the last change did.
  */
-function Card({ state, item_id, card }: { state: State; item_id: string; card: AskCard }) {
+function Card({ state, item_id, card, meeting }: { state: State; item_id: string; card: AskCard; meeting: boolean }) {
   const [editing, setEditing] = useState(false);
   const me = state.status?.account?.membership_id ?? null;
   const item = card.item;
@@ -53,10 +53,10 @@ function Card({ state, item_id, card }: { state: State; item_id: string; card: A
         <Owner state={state} busy={card.busy || stale} picking={picker !== null} item={item} name={title} flat />
       </div>
       {picker && <OwnerPicker state={state} picker={picker} item={item} />}
-      <div class="ask-follow-up-line" data-testid="ask-follow-up-line">{chatCardLine(item, me, now)}</div>
+      <div class="ask-follow-up-line" data-testid="ask-follow-up-line">{chatCardLine(item, me, now, meeting ? 'From this meeting' : 'From this chat')}</div>
       {stale ? (
         <div class="ask-follow-up-stale error" data-testid="ask-follow-up-stale" role="status"><Retry what="refresh" card={card} item_id={item_id} /></div>
-      ) : editing ? <EditFollowUp item={item} busy={card.busy} save={edit => editAskCard(item_id, edit)} close={() => setEditing(false)} /> : (
+      ) : editing ? <EditFollowUp item={item} meeting={meeting} busy={card.busy} save={edit => editAskCard(item_id, edit)} close={() => setEditing(false)} /> : (
         <div class="ask-follow-up-actions">
           {sendable(item) && (
             <button type="button" class="primary-button small" data-testid="ask-follow-up-send" disabled={card.busy} onClick={() => void sendAskCard(item_id, true)}>
@@ -80,13 +80,13 @@ function Card({ state, item_id, card }: { state: State; item_id: string; card: A
  * again, rows only, each time its turn shows, so what it says is never older
  * than that read. The draft is the question: ECHO never asks in words.
  */
-export function AskFollowUps({ state, ids }: { state: State; ids: readonly string[] }) {
+export function AskFollowUps({ state, ids, meeting = false }: { state: State; ids: readonly string[]; meeting?: boolean }) {
   useEffect(() => { void readAskCards(ids); }, [ids.join()]);
   return (
     <section class="ask-follow-ups" data-testid="ask-follow-ups" aria-label={ids.length === 1 ? 'Follow-up' : 'Follow-ups'}>
       {ids.map(id => {
         // A card not read yet shows as loading.
-        return <Card key={id} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;
+        return <Card key={id} meeting={meeting} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;
       })}
     </section>
   );
