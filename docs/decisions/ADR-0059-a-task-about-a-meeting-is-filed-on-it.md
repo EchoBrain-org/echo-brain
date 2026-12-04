@@ -8,7 +8,7 @@ component_ids:
   - CMP-PERSON-CLIENT
 created_at: 2026-12-03
 reviewed_at: 2026-12-03
-reviewed_ref: f4044ca2df408067a367575042b65786a74bb71a
+reviewed_ref: 6b5a3b42347edf90ffbdbb4e5863d36b96f359b6
 status: proposed
 supersedes: []
 superseded_by: []
