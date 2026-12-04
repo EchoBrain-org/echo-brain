@@ -1,8 +1,20 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, menuLabels } from './launch.js';
+
+async function clickAndClose(panel: Page, name: string): Promise<void> {
+  const button = panel.getByRole('button', { name, exact: true });
+  await expect(button).toBeVisible();
+  await Promise.all([
+    panel.waitForEvent('close'),
+    button.click().catch((error: Error) => {
+      // Electron can destroy this panel before Playwright receives the click acknowledgement.
+      if (!error.message.includes('Target page, context or browser has been closed')) throw error;
+    }),
+  ]);
+}
 
 test('a detected call offers Start, keeps End available, and submits only after the person ends it', async ({}, info) => {
   const helper = `#!/bin/sh
@@ -25,7 +37,7 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     await expect(panel.locator('#source')).toHaveText('Zoom');
     expect(existsSync(join(run.home, 'capture-started'))).toBe(false);
     await panel.screenshot({ path: info.outputPath('detected.png') });
-    await panel.getByRole('button', { name: 'Dismiss meeting prompt' }).click();
+    await clickAndClose(panel, 'Dismiss meeting prompt');
     await expect.poll(() => run.app.windows().length).toBe(1);
     await detect();
     // Manual start is available even after dismissing this call's prompt.
@@ -36,7 +48,7 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     });
     const manualPanel = await manual;
     await expect(manualPanel.getByRole('button', { name: 'Start meeting', exact: true })).toBeVisible();
-    await manualPanel.getByRole('button', { name: 'Dismiss meeting prompt' }).click();
+    await clickAndClose(manualPanel, 'Dismiss meeting prompt');
     await expect.poll(() => run.app.windows().length).toBe(1);
     const nextCall = run.app.waitForEvent('window');
     writeFileSync(join(run.home, 'call-app'), 'FaceTime');
@@ -68,7 +80,7 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     await expect(active.getByText('The agenda is ready.')).toBeVisible();
     const drafts = () => run.calls().filter(call => call.body?.operation === 'draft_tasks');
     expect(drafts()).toHaveLength(0);
-    await active.getByRole('button', { name: 'Draft tasks' }).click();
+    await clickAndClose(active, 'Draft tasks');
     await expect(run.page.getByText('No tasks found', { exact: true })).toBeVisible();
     await run.page.getByTestId('sidebar-only-me').click();
     const saved = run.page.getByTestId('only-me-row').filter({ hasText: 'Agenda handoff' });
@@ -102,7 +114,7 @@ test('a draft that fails can be asked again, and the task it then drafts shows i
     const panel = run.app.windows().find(win => win !== run.page)!;
     await panel.getByRole('button', { name: 'Send transcript' }).click();
     await expect(panel.getByRole('heading', { name: 'Agenda handoff' })).toBeVisible();
-    await panel.getByRole('button', { name: 'Draft tasks' }).click();
+    await clickAndClose(panel, 'Draft tasks');
     // The read failed. The meeting is not said to have no tasks, and the same button asks again.
     await expect(run.page.getByText('Couldn’t draft tasks. Try again.')).toBeVisible();
     await expect(run.page.getByText('No tasks found', { exact: true })).toHaveCount(0);
@@ -125,7 +137,7 @@ test('recovers an unsent transcript for its recorder once without submitting or 
     await expect.poll(() => run.app.windows().length).toBe(2);
     const panel = run.app.windows().find(win => win !== run.page)!;
     await expect(panel.getByRole('button', { name: 'Send transcript' })).toBeVisible();
-    await panel.getByRole('button', { name: 'Close meeting controls' }).click();
+    await clickAndClose(panel, 'Close meeting controls');
     await run.page.reload();
     await expect(run.page.getByTestId('sidebar-only-me')).toBeVisible();
     expect(run.app.windows()).toHaveLength(1);
