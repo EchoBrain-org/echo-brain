@@ -223,4 +223,18 @@ describe('the bar only asks (DSK-23)', () => {
       expect(store.getState().barText, code).toBe('');
     }
   });
+
+  it('keeps a question when a background meeting lookup finds no capture, and clears it on loss of authorization', async () => {
+    let refusal = fail('not_found');
+    const fallback = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (method, params) => method === 'tools.meetings' ? refusal : fallback(method, params));
+    const store = await startStore();
+    const lookup = () => store.meetingCommand({ operation: 'capture_status', context_ids: ['ctx_' + 'a'.repeat(64)] }, 'desktop');
+    store.setBarText('ship');
+    await expect(lookup()).rejects.toThrow();
+    expect(store.getState().barText).toBe('ship');
+    refusal = fail('unauthorized');
+    await expect(lookup()).rejects.toThrow();
+    expect(store.getState().barText).toBe('');
+  });
 });

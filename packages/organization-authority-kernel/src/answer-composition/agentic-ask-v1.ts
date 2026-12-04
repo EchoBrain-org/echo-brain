@@ -353,7 +353,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         ...(input.progress_request === undefined ? {} : { named: input.progress_request.named }) });
       let selectedTicketCount = 0; let ticketContextCount = 0; let ticketCitationCount = 0;
       const scope = scopeText(options.desk.scope) + (options.meeting === undefined ? ""
-        : `. The asker is on the page of their meeting ${JSON.stringify(options.meeting.title)}: a question or task that names nothing else is most likely about that meeting`);
+        : `. The asker is on the page of their meeting ${JSON.stringify(options.meeting.title)}. Its summary is a note in documents. For a task about this meeting, look up that note and use its evidence id as the task's "about". A task about something else keeps its own subject.`);
 
       const assertLive = () => {
         if (input.signal?.aborted) abort(input.signal);

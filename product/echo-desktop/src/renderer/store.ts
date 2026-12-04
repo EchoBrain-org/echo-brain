@@ -842,6 +842,7 @@ function applyStatus(status: AppStatus): void {
 
 /** Nothing of an account's stays on screen or in memory, not even a draft. */
 function forgetAccount(): void {
+  recordedMeetings.clear();
   forgetTimeline();
   // Cleanup belongs to the previous account, even after status has changed. The host may refuse it once that session
   // is gone; never try an old request or connection with the newly signed-in account's authority.
@@ -1094,7 +1095,7 @@ function outcomeUnknown(failure: Failure, resend: boolean): boolean {
 /** Account-fenced command for a personal meeting tool. No provider token enters the renderer. */
 export function meetingCommand<K extends PersonMeetingOperationV2['operation']>(operation: PersonMeetingOperationV2 & { readonly operation: K }, tool_id: string): Promise<PersonMeetingResultsV2[K]> {
   return fencedCommand<PersonMeetingResultsV2[K]>(account => rpc('tools.meetings', { expect: account, request: { ...operation, schema_version: 2, tool_id } }),
-    isWriteCall('tools.meetings', { request: operation }));
+    isWriteCall('tools.meetings', { request: operation }), operation.operation === 'capture_status');
 }
 
 /** Reviews belong to the person, independent of any connected import tool. */
@@ -1115,7 +1116,7 @@ export function runsCommand<K extends keyof RunsResults>(request: PersonRunsRequ
  * it settles that. Another app in front changes nothing: the reply is the
  * Authority's answer, and the page it is for fences it by itself.
  */
-async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknown>>, write: boolean): Promise<T> {
+async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknown>>, write: boolean, optionalLookup = false): Promise<T> {
   const account = expect();
   if (!account) throw new Error('Sign in to use meetings.');
   const result = await send(account);
@@ -1124,7 +1125,11 @@ async function fencedCommand<T>(send: (account: Expect) => Promise<Result<unknow
     const unsent = !result.ok && result.failure.mutation_outcome === 'not_submitted';
     throw new CommandFailed({ code: 'account_changed', retryable: false, mutation_outcome: unsent ? 'not_submitted' : 'unknown' });
   }
-  if (!result.ok) { accountLost(result.failure); throw new CommandFailed(result.failure); }
+  if (!result.ok) {
+    // A background lookup may find no meeting provider while the open note is still readable.
+    if (!(optionalLookup && result.failure.code === 'not_found')) accountLost(result.failure);
+    throw new CommandFailed(result.failure);
+  }
   return result.value as T;
 }
 

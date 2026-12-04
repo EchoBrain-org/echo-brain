@@ -952,7 +952,8 @@ describe("agentic Ask: research loop", () => {
   it("tells the model the meeting page it was asked on, as where the question most likely starts (ADR-0059)", async () => {
     const onMeeting = scripted([finish([missing()]), finish([missing()])]);
     await ask({ desk: desk({}), model: onMeeting.model, meeting: "Launch sync" }).answer({ question: "Also ask Maya to send the slides." });
-    expect(onMeeting.prompt(0).scope).toBe("everything the asker can read. The asker is on the page of their meeting \"Launch sync\": a question or task that names nothing else is most likely about that meeting");
+    expect(onMeeting.prompt(0).scope).toContain('the page of their meeting "Launch sync"');
+    expect(onMeeting.prompt(0).scope).toContain('summary is a note in documents');
   });
 
   it("carries each desk item's ref onto its citation, and never shows a ref to the model (ADR-0024)", async () => {

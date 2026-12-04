@@ -63,6 +63,10 @@ decide: it can tell what the owner means, and ask when it cannot.
   while it researched. On the meeting's own page research is pointed at it;
   elsewhere the question has to name it.
 - An instruction is added only if the model is seen filing wrongly.
+- In a two-person rehearsal, Ask drafted a task to email the volunteer
+  orientation slides but sometimes left it off the meeting. Meeting-page
+  Ask now tells research where the summary is stored and how to cite it
+  when the task belongs there.
 - Seen live on 2026-12-03 (Claude Sonnet 5.5, synthetic notes): "also ask
   Maya to send the slides" was drafted as the asker's own task to ask her.
   One line in the follow-up instructions now says a request to ask, tell or
