@@ -208,8 +208,11 @@ Preserve the separate release- and client-digest-bound authorization before
 channel, all four targets and predecessor binding in the existing feed approval
 records as well. Never create it merely because the PR was approved or the
 founder authorized automation. Nor create either approval because the candidate
-was staged. If checks fail, run a fresh release `status` action and roll back
-the exact candidate.
+was staged. Use the asking member's connection evidence for the
+[open-ended Ask check](../../deploy/release/README.md#open-ended-ask-check).
+A confirmed Jira or Confluence disconnection skips only that tool's coverage
+and leaves the candidate staged. If a required check fails, run a fresh release
+`status` action and roll back the exact candidate.
 
 ## Evidence and completion
 
