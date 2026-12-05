@@ -134,8 +134,8 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {state.change?.origin === 'reader' && changeShownInPlace(state) && <ChangeLine change={state.change} />}
       {saving && <div class={saving.error ? 'error' : 'notice'} data-testid="reader-save-status" aria-live="polite">{saving.text}</div>}
       {reader.failure && <div class="error">{message(reader.failure)}</div>}
-      {content && <div class="body selectable" data-testid="reader-text">{content.text}</div>}
-      {content && reader.ref.kind === 'note' && <MeetingActions key={reader.ref.id} state={state} contextId={reader.ref.id} start={reader.draftCapture === true} />}
+      {content && reader.ref.kind !== 'note' && <div class="body selectable" data-testid="reader-text">{content.text}</div>}
+      {content && reader.ref.kind === 'note' && <MeetingActions text={content.text} key={reader.ref.id} state={state} contextId={reader.ref.id} start={reader.draftCapture === true} />}
       {reader.ref.kind === 'imported_meeting' && reader.importedNext && <button class="plain-button" disabled={reader.loading} onClick={moreImportedMeeting}>More notes</button>}
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
       {document && (document.chunks.length === 0 ? (

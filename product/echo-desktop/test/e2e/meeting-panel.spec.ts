@@ -87,8 +87,8 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     await expect(run.page.getByRole('button', { name: 'No tasks found' })).toBeVisible();
     await saved.getByText('Agenda handoff').click();
     await expect(run.page.getByText('No tasks found', { exact: true })).toBeVisible();
-    await run.page.getByRole('button', { name: 'Get brief' }).click();
-    await expect(run.page.getByLabel('Meeting brief')).toContainText('The agenda is ready.');
+    await expect(run.page.getByLabel('Meeting summary')).toContainText('The agenda is ready.');
+    await expect(run.page.getByRole('button', { name: /get brief|view transcript/i })).toHaveCount(0);
     expect(drafts()).toHaveLength(1);
   } finally { await run.close(); }
 });
@@ -119,9 +119,13 @@ test('a draft that fails can be asked again, and the task it then drafts shows i
     await expect(run.page.getByText('Couldn’t draft tasks. Try again.')).toBeVisible();
     await expect(run.page.getByText('No tasks found', { exact: true })).toHaveCount(0);
     await run.page.getByRole('button', { name: 'Draft tasks' }).click();
+    const summary = run.page.getByLabel('Meeting summary');
+    await expect(summary.locator('p').nth(1)).toBeVisible();
+    await expect(summary).toContainText('send the agenda to the team.');
     const line = run.page.getByTestId('ask-follow-up-title').locator('.follow-up-title');
-    await expect(line).toHaveText('Leave a few short videos for the presentation. About 20 seconds per clip was suggested, and recording them by hand is fine.');
-    await expect(run.page.getByTestId('ask-follow-up-line')).toContainText('From this meeting');
+    await expect(line).toHaveText('Leave a few short videos for the presentation.');
+    await expect(run.page.locator('.meeting-task-context')).toHaveText('About 20 seconds per clip was suggested, and recording them by hand is fine.');
+    await expect(run.page.getByTestId('ask-follow-up-line')).toContainText('Draft');
     // The context is part of the line, so none of it may be cut off where the owner decides to send it.
     expect(await line.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await run.page.screenshot({ path: info.outputPath('task-card.png') });

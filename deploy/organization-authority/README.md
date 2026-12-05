@@ -201,8 +201,8 @@ mode-`0700` private data directory.
 
 ### Slack setup, in the app
 
-Nothing Slack-specific needs to happen in the Slack admin console or on the
-host before `doctor` and `prepare`. Standard setup creates the private "ECHO"
+Google sign-in completes the identity step for owners and employees. Organizations that want
+approval DMs can enable Slack separately. Its setup creates the private "ECHO"
 Slack app from ECHO's own manifest recipe through Slack's Manifest API; the
 Interactivity Request URL, the OAuth redirect URLs, and the four required bot
 scopes (`chat:write`, `im:history`, `im:write`, `users:read`) are part of that
@@ -220,10 +220,11 @@ key outside that shape with `nango_secret_key_invalid`, without printing the
 key. Do not put any secret in this README command or a shell argument. Use
 `nango_integration_key` (the Nango
 Slack integration key, matching `^[a-z0-9][a-z0-9_-]{0,63}$`) as the only
-Slack integration setting in the onboarding JSON.
+Slack integration setting in the onboarding JSON. The server's connector configuration is still required.
+Owners and employees can complete Echo onboarding without installing a Slack app or linking an account.
 
-An owner sets Slack up from their own machine using the wrapper's app-choice
-handoff. Staging resets reuse the designated app with `--existing-app <app-id>`
+When enabling approval DMs, an owner sets Slack up from their own machine.
+Staging resets reuse the designated app with `--existing-app <app-id>`
 as described below. Only when the owner explicitly chooses a new app, run
 `"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person tools setup --tool slack`,
 pasting a Slack app configuration token at its hidden prompt; the ECHO desktop
@@ -251,7 +252,7 @@ setup. Any active connection blocks this option, even for the same app ID;
 disconnecting a person's Slack link does not remove the organization connection.
 Standard setup and `--reconnect` retain their existing behavior.
 
-After a staging reset, when host `resume` reports `connect_slack_in_app`, the
+When an older Authority image reports `connect_slack_in_app` during host `resume`, the
 human reruns `sudo ./onboard-clean-v1.sh resume --existing-slack-app <app-id>`
 with the ID retained in the operator handoff; it prints the owner-Mac command
 below. A missing choice prints selection instructions; only an explicit
@@ -314,10 +315,8 @@ these baselines, install the target release's host tooling, then use
 new release, as described in
 [Replace unreleased rehearsal state](#replace-unreleased-rehearsal-state).
 
-Complete the bootstrap, owner Slack setup and connect, credential installation,
-and finalization. `resume` now continues straight through finalize to the
-active runtime, with no separate Interactivity URL to save by hand — the
-recipe sets it. Run the supported release-bound synthetic staging canary and
+Complete bootstrap, the owner's Google sign-in, model setup and finalization.
+Run the release-bound synthetic staging canary and
 rerun `resume`:
 
 ```sh
@@ -507,7 +506,7 @@ through an explicit release-bound canary request or custom submission. The wrapp
 same selected directory through setup finalization and normal service startup;
 the Compose default is empty.
 
-Continue the usual human browser login and Slack-link steps with `resume`.
+Continue the usual human browser login steps with `resume`.
 When the selected source becomes ready, `resume` starts the normal runtime and
 prints the four-meeting proof: approve the first three meetings on the desktop
 (or in Slack, if linked), sharing them with a project the employee belongs to,
@@ -602,7 +601,7 @@ into the new rehearsal, so the retired staging content telemetry switch, which
 earlier rehearsals could carry, is dropped; the wrapper no longer accepts
 `--content-telemetry`. A wrapper from before 2026-10-19 refuses a runtime
 profile without that switch, so install the current host tooling first, as
-above. Continue with the browser login, Slack link and four-meeting permission
+above. Continue with the browser login and four-meeting permission
 proof above.
 
 ## Resumable initial-owner onboarding
@@ -615,7 +614,7 @@ sudo ./onboard-clean-v1.sh resume
 
 It pulls the accepted immutable image only when the host lacks it, calls the
 durable `clean-founder` compatibility status command, and advances the next safe stage. It
-starts the runtime for browser login and Slack linking, stops it for credential
+starts the runtime for browser login, stops it for credential
 installation and finalization, then starts it again. It never reads SQLite,
 prints secret values, or asks for generated IDs.
 
@@ -780,10 +779,9 @@ candidate before returning to accepted-onboarding commands.
 
 An exception exists only for a candidate staged from the recorded
 `initial_onboarding` state. First install the verified Person kit matching that
-exact candidate release and use its installed absolute-path command for the
-human's Slack organization setup and personal Slack link. The previously
-accepted client does not verify the candidate's setup flow. Then the human host
-operator may run this installed command:
+exact candidate release. For a status v2 candidate, follow its Slack setup and
+identity-link handoff when prompted. For status v3, continue directly with model setup
+and finalization. The human host operator runs this installed command:
 
 ```sh
 sudo ./onboard-clean-v1.sh continue-staged-initial-onboarding

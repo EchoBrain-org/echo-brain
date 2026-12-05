@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { emit, launch, type Launched } from './launch.js';
+import { emit, launch, sizeTo, type Launched } from './launch.js';
 
 let run: Launched;
 test.afterEach(async () => { await run?.close(); });
@@ -49,6 +49,20 @@ test('the sidebar lists your projects, and one click switches project from any p
   });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await page.evaluate(() => document.querySelector('.app')!.getBoundingClientRect().top)).toBe(0);
+});
+
+test('the sidebar keeps 14% of a wide window and never goes under 232px, and Home keeps its own width beside it', async () => {
+  run = await launch();
+  const { page } = run;
+  const sidebar = page.locator('.sidebar');
+  await expect(sidebar).toBeVisible();
+  for (const [width, expected] of [[800, 232], [900, 232], [1512, 232], [1920, 268.8], [2560, 358.4], [3440, 481.6]] as const) {
+    await sizeTo(page, width, 1080);
+    expect((await sidebar.boundingBox())!.width).toBeCloseTo(expected, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
+  await sizeTo(page, 1920, 1080);
+  expect((await page.locator('.home').boundingBox())!.width).toBeCloseTo(800, 0);
 });
 
 test('while another app is in front the page is covered, and the project rows stay for a drop', async () => {

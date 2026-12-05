@@ -220,7 +220,9 @@ seeded (`world/README.md`, "Workspace").
 
 `release-check` checks the staging release's open-ended Asks
 (`release-check.json` names the development cases it asks) from their
-LangSmith traces. For the current release trial, it requires the same source
+LangSmith traces. With `--with-person-tools`, it reads the same member’s
+`person-tools.json` from the round and reports disconnected Jira or Confluence
+collections separately. For the current release trial, it requires the same source
 coverage, no repeated refusal, unchecked-item disclosure, and a `finished`
 research stop, but imposes no round-count limit. Its report keeps the round
 counts and records `max_rounds: null`. The evaluation's four-round cost

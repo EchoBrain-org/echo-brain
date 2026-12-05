@@ -2021,6 +2021,7 @@ resume() {
         print_status "$(setup_status)"
         return
         ;;
+      # Earlier Authority images report these two v2 handoffs on resume.
       connect_slack_in_app)
         start_runtime
         if [[ -n "$existing_slack_app" ]]; then

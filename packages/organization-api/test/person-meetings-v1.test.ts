@@ -5,6 +5,11 @@ const projectA = 'prj_00000000-0000-4000-8000-000000000001';
 const digest = `sha256:${'b'.repeat(64)}`;
 
 describe('person meetings v2', () => {
+  it.each([{ operation: 'capture_brief' }, { operation: 'capture_transcript', offset: 0 }])(
+    'rejects the retired desktop operation $operation', operation => {
+      expect(() => validatePersonMeetingRequestV2({ ...operation, schema_version: 2, tool_id: 'desktop', context_id: 'ctx_' + 'a'.repeat(64) })).toThrow();
+    },
+  );
   it('accepts an explicitly retained custom staging meeting', () => {
     const input = { schema_version: 2, tool_id: 'synthetic', operation: 'submit', retain: true, project_id: projectA,
       meeting: { id: 'synthetic-custom-dvt-review', title: 'DVT exception review', notes: '', transcript: 'Decision: begin PVT with DVT still on hold.' } };

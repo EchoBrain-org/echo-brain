@@ -31,18 +31,32 @@ export function useCaptureStatuses(ids: readonly string[], accountKey: string) {
   return rows?.key === key ? rows.values : [];
 }
 
-export function MeetingActions({ state, contextId, start }: { state: State; contextId: string; start: boolean }) {
+const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+
+/** Keep the saved wording. Older captures can contain an entire meeting recap in a single paragraph. */
+function summaryParagraphs(text: string): string[] {
+  return text.trim().split(/\n\s*\n/u).flatMap(paragraph => {
+    if (paragraph.length < 500 || paragraph.includes('\n')) return [paragraph];
+    const blocks: string[] = [];
+    let block = '';
+    for (const { segment } of sentences.segment(paragraph)) {
+      block += segment;
+      if (block.length >= 240) {
+        blocks.push(block.trim());
+        block = '';
+      }
+    }
+    if (block.trim()) blocks.push(block.trim());
+    return blocks;
+  });
+}
+
+export function MeetingActions({ state, contextId, start, text }: { state: State; contextId: string; start: boolean; text: string }) {
   const [status, setStatus] = useState<CaptureTaskStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [transcript, setTranscript] = useState<string | null>(null);
-  const [next, setNext] = useState<number | null>(null);
   const [shared, setShared] = useState<string[]>([]);
-  const [brief, setBrief] = useState<string | null>(null);
-  const [briefing, setBriefing] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [showText, setShowText] = useState(false);
   const active = useRef(false);
   const lock = useRef(false);
   const [retry, setRetry] = useState(0);
@@ -71,24 +85,6 @@ export function MeetingActions({ state, contextId, start }: { state: State; cont
     }).catch(() => { if (here && start) setError('Couldn’t load meeting tasks.'); });
     return () => { active.current = false; here = false; };
   }, [contextId, start, retry]);
-  async function readText(offset: number) {
-    if (reading) return;
-    setReading(true); setError('');
-    try {
-      const page = await meetingCommand({ operation: 'capture_transcript', context_id: contextId, offset }, 'desktop');
-      if (active.current) { setTranscript(old => (offset ? old ?? '' : '') + page.text); setNext(page.next); setShowText(true); }
-    } catch { if (active.current) setError('Couldn’t read the transcript. Try again.'); }
-    finally { if (active.current) setReading(false); }
-  }
-  async function getBrief() {
-    if (brief) { setBrief(null); return; }
-    setBriefing(true); setError('');
-    try {
-      const result = await meetingCommand({ operation: 'capture_brief', context_id: contextId }, 'desktop');
-      if (active.current) setBrief(result.text);
-    } catch { if (active.current) setError('Couldn’t load your brief. Try again.'); }
-    finally { if (active.current) setBriefing(false); }
-  }
   async function share(project_id: string) {
     if (sharing) return;
     setSharing(true); setError('');
@@ -98,21 +94,25 @@ export function MeetingActions({ state, contextId, start }: { state: State; cont
     } catch { if (active.current) setError('Couldn’t share the summary. Try again.'); }
     finally { if (active.current) setSharing(false); }
   }
-  if (!status) return error ? <button class="link-button" onClick={() => { setError(''); setRetry(retry + 1); }}>{error} Try again</button> : null;
-  return <section class="meeting-actions" aria-label="Meeting actions">
-    <div class="actions">
-      {!status.extracted && <button type="button" class="primary-button small" disabled={busy} onClick={() => void draft()}>{busy ? 'Drafting tasks…' : 'Draft tasks'}</button>}
-      {status.extracted && !status.items.length && <span class="notice">No tasks found</span>}
-      <button class="link-button" disabled={briefing} onClick={() => void getBrief()}>{brief ? 'Hide brief' : 'Get brief'}</button>
-      <button class="link-button" disabled={reading} onClick={() => transcript === null ? void readText(0) : setShowText(!showText)}>{showText ? 'Hide transcript' : 'View transcript'}</button>
+  if (!status) return <>
+    <div class="body selectable" data-testid="reader-text">{text}</div>
+    {error && <button class="link-button" onClick={() => { setError(''); setRetry(retry + 1); }}>{error} Try again</button>}
+  </>;
+  return <>
+    <div class="body selectable meeting-summary" data-testid="reader-text" aria-label="Meeting summary">
+      {summaryParagraphs(text).map((paragraph, i) => <p key={i}>{paragraph}</p>)}
     </div>
-    {state.projects.items.filter(p => state.reader?.content?.project_ids.includes(p.project_id)).map(p =>
-      <button type="button" key={p.project_id} class="link-button" disabled={sharing || shared.includes(p.project_id)} onClick={() => void share(p.project_id)}>
-        {shared.includes(p.project_id) ? 'Summary shared with ' : 'Share summary copy with '}{p.name}
-      </button>)}
-    {error && <p role="status" class="error">{error}</p>}
-    {brief && <div class="body selectable" aria-label="Meeting brief" style={{ whiteSpace: 'pre-wrap' }}>{brief}</div>}
-    {showText && <div class="body selectable">{transcript}{next !== null && <button class="link-button" disabled={reading} onClick={() => void readText(next)}>More transcript</button>}</div>}
-    {!!status.items.length && <AskFollowUps state={state} ids={status.items.map(item => item.id)} meeting />}
-  </section>;
+    <section class="meeting-actions" aria-label="Meeting actions">
+      <div class="actions">
+        {!status.extracted && <button type="button" class="primary-button small" disabled={busy} onClick={() => void draft()}>{busy ? 'Drafting tasks…' : 'Draft tasks'}</button>}
+        {status.extracted && !status.items.length && <span class="notice">No tasks found</span>}
+      </div>
+      {state.projects.items.filter(p => state.reader?.content?.project_ids.includes(p.project_id)).map(p =>
+        <button type="button" key={p.project_id} class="link-button" disabled={sharing || shared.includes(p.project_id)} onClick={() => void share(p.project_id)}>
+          {shared.includes(p.project_id) ? 'Summary shared with ' : 'Share summary copy with '}{p.name}
+        </button>)}
+      {error && <p role="status" class="error">{error}</p>}
+      {!!status.items.length && <AskFollowUps state={state} ids={status.items.map(item => item.id)} meeting />}
+    </section>
+  </>;
 }

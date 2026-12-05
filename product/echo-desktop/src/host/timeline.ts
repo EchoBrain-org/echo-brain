@@ -6,15 +6,18 @@
 // can read back as one file; only then do the oldest go. Each write puts a
 // private temporary file in place of the old one, so a reader never meets half
 // a file.
-// A file that cannot be read at all, or is not a timeline file, reads as empty
-// and is replaced by the next put. Inside a timeline file, one turn the page
+// A file that cannot be read at all, or is not a timeline file, reads as empty.
+// The next put starts a new file, and first keeps the one it could not read
+// beside it, as it was (`keptTimelinePath`): a hand edit with a mistake in it,
+// or a file a newer desktop wrote, is never erased by a question. One is kept
+// for an account, the newest. Inside a timeline file, one turn the page
 // cannot show is skipped on read and the others show; a put keeps it in the
 // file as it was (a newer desktop may read it), so saving a turn never loses
 // another. Only a turn an older desktop saved that no page draws now goes for
-// good. Our own sign-out deletes the account's file; reading one account's
-// timeline deletes any other account's, so an account change leaves nothing of
-// the last one here. Kept apart from host.ts so all of it is tested on a real
-// folder.
+// good. Our own sign-out deletes the account's file and its kept one; reading
+// one account's timeline deletes any other account's, so an account change
+// leaves nothing of the last one here. Kept apart from host.ts so all of it is
+// tested on a real folder.
 import { isPersonAnswerLabelV1, validatePersonAnswerEvidenceCitationV8, validatePersonAnswerGapDetailsV1, validateProjectIdV1 } from '@echo-brain/organization-api';
 import { subjectCitation } from '../shared/protocol.js';
 import { constants as buffer } from 'node:buffer';
@@ -41,6 +44,15 @@ export const TIMELINE_FILE_FRAME_BYTES = Buffer.byteLength(JSON.stringify({ sche
 /** Where an account's timeline is: `<person data dir>/ask-timeline-v1/<hex sha256 of "<authority> <membership_id>">.json`. */
 export function timelinePath(personDirectory: string, account: Expect): string {
   return join(personDirectory, TIMELINE_FOLDER, `${createHash('sha256').update(`${account.authority} ${account.membership_id}`).digest('hex')}.json`);
+}
+
+/**
+ * Where the newest file a put could not read is kept for an account: beside
+ * its timeline, as `<the same hash>.unread.json`. No timeline, temporary file
+ * or other account's kept file has that name.
+ */
+export function keptTimelinePath(personDirectory: string, account: Expect): string {
+  return timelinePath(personDirectory, account).replace(/\.json$/, '.unread.json');
 }
 
 /**
@@ -75,10 +87,11 @@ const stored = (value: unknown): value is StoredTurn => record(value) && typeof 
  * Every turn the account's file holds, oldest first, as it holds them, less
  * those an older desktop saved that no page draws now; each id once, its
  * first. A missing file holds none; one unreadable or not a timeline file
- * holds none too (the next put replaces it), but fails when read `strict`ly.
+ * gives `null` (the next put keeps it aside and starts a new one), and fails
+ * when read `strict`ly.
  */
-function storedTurns(personDirectory: string, account: Expect, strict = false): StoredTurn[] {
-  const unread = (why: string): StoredTurn[] => { if (strict) throw new Error(why); return []; };
+function storedTurns(personDirectory: string, account: Expect, strict = false): StoredTurn[] | null {
+  const unread = (why: string): null => { if (strict) throw new Error(why); return null; };
   if (folder(personDirectory, 'read') === null) return unread('The Ask timeline folder cannot be read');
   const path = timelinePath(personDirectory, account);
   try {
@@ -103,7 +116,7 @@ function storedTurns(personDirectory: string, account: Expect, strict = false): 
  * wherever it is found (R2), never the answer it came with.
  */
 export function readTimeline(personDirectory: string, account: Expect): TimelineEntry[] {
-  return storedTurns(personDirectory, account).map(({ label, ...row }) => {
+  return (storedTurns(personDirectory, account) ?? []).map(({ label, ...row }) => {
     if (record(row.answer) && 'quote_only' in row.answer) row.answer = row.answer.quote_only;
     const turn = isPersonAnswerLabelV1(label) ? { ...row, label } : row;
     return record(row.answer) && 'reply' in row.answer
@@ -128,12 +141,14 @@ export function pruneTurns<T>(turns: readonly T[], bytes = MAX_TIMELINE_FILE_BYT
 /**
  * Appends a new turn or updates an existing one in its original thread.
  * A `known` update requires a readable file and skips a turn that has since
- * been pruned. A late pending save cannot overwrite a completed answer.
+ * been pruned. A late pending save cannot overwrite a completed answer. A file
+ * that could not be read is kept aside before the new one is written.
  */
 export function putTimeline(personDirectory: string, account: Expect, turn: TimelineEntry, known = false): void {
   const directory = folder(personDirectory, 'write');
   if (directory === null) throw new Error('The Ask timeline folder is not private');
-  const turns = storedTurns(personDirectory, account, known);
+  const read = storedTurns(personDirectory, account, known);
+  const turns = read ?? [];
   // Older readers preserve this envelope until a desktop that checks the selected sources can display the reply.
   let put = turn as unknown as StoredTurn;
   if ('subject_citations' in turn && turn.subject_citations) {
@@ -152,7 +167,25 @@ export function putTimeline(personDirectory: string, account: Expect, turn: Time
     const { thread } = kept;
     turns[at] = typeof thread === 'string' && ID.test(thread) ? { ...put, thread } : put;
   }
-  writeTimeline(directory, timelinePath(personDirectory, account), pruneTurns(turns));
+  const path = timelinePath(personDirectory, account);
+  if (read === null) keepUnread(path, keptTimelinePath(personDirectory, account));
+  writeTimeline(directory, path, pruneTurns(turns));
+}
+
+/**
+ * Moves a file a put could not read to its kept name, as it was and
+ * owner-only, in place of an earlier kept one. Only a file of its own: a link
+ * or a folder there is left for the write, as before. No file there is nothing
+ * to keep; one that cannot be kept fails the put before anything is written.
+ */
+function keepUnread(path: string, kept: string): void {
+  try {
+    if (!lstatSync(path).isFile()) return;
+    chmodSync(path, 0o600);
+    renameSync(path, kept);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
 }
 
 /** Named but not synced: the file reads as written, so the write may well have happened. */
@@ -199,20 +232,21 @@ function syncFolder(path: string): void {
   }
 }
 
-/** Our own sign-out: the account's file goes. */
+/** Our own sign-out: the account's file goes, and the one kept for it. */
 export function deleteTimeline(personDirectory: string, account: Expect): void {
   if (folder(personDirectory, 'delete') === null) return;
   rmSync(timelinePath(personDirectory, account), { force: true });
+  rmSync(keptTimelinePath(personDirectory, account), { force: true });
 }
 
-/** An account change: every other account's file goes, and anything a put left half done. */
+/** An account change: every other account's file goes, the one kept for it, and anything a put left half done. */
 export function deleteOtherTimelines(personDirectory: string, account: Expect): void {
   const directory = folder(personDirectory, 'delete');
   if (directory === null) return;
-  const own = timelinePath(personDirectory, account);
+  const own = [timelinePath(personDirectory, account), keptTimelinePath(personDirectory, account)];
   for (const name of readdirSync(directory)) {
     const path = join(directory, name);
-    if (path !== own && (/^[0-9a-f]{64}\.json$/.test(name) || /^\.[0-9a-f]{24}\.tmp$/.test(name))) rmSync(path, { force: true });
+    if (!own.includes(path) && (/^[0-9a-f]{64}(\.unread)?\.json$/.test(name) || /^\.[0-9a-f]{24}\.tmp$/.test(name))) rmSync(path, { force: true });
   }
 }
 

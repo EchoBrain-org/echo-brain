@@ -79,24 +79,29 @@ function updateWrapperForTest(): string {
 // Unit container fixtures must explicitly return setup readiness.
 const READY_SETUP_DOCKER = `if [[ "$1" == compose && "$*" == *"clean-founder-main.js status --state-dir"* ]]; then if [[ -n "\${ECHO_TEST_SETUP_STATUS:-}" ]]; then printf '%s\\n' "$ECHO_TEST_SETUP_STATUS"; else printf '%s\\n' '{"schema_version":2,"kind":"echo-organization-authority-setup-status-v2","runtime_status":"ready_to_start"}'; fi; exit 0; fi`;
 
-const PRE_SLACK_SETUP_FIELDS = {
-  schema_version: 2,
-  kind: "echo-organization-authority-setup-status-v2",
+const BOUND_OWNER_SETUP_FIELDS = {
   setup_plan_present: true,
   genesis_published: true,
   credentials_ready: true,
-  slack_connected: false,
   invitation_file_present: true,
   founder_invitation_valid: false,
   founder_oidc_bound: true,
-  founder_slack_link_active: false,
   llm_credential_valid: false,
   source_mode: "none",
   source_admission_present: false,
-  next_step: "connect_slack_in_app",
   runtime_status: "not_ready",
   runtime_observation: "not_observed",
   canary_status: "not_ready",
+};
+
+const PRE_SLACK_SETUP_FIELDS = {
+  ...BOUND_OWNER_SETUP_FIELDS, schema_version: 2, kind: "echo-organization-authority-setup-status-v2",
+  next_step: "connect_slack_in_app", slack_connected: false, founder_slack_link_active: false,
+};
+
+const GOOGLE_SETUP_FIELDS = {
+  ...BOUND_OWNER_SETUP_FIELDS, schema_version: 3, kind: "echo-organization-authority-setup-status-v3",
+  next_step: "install_provider_credentials",
 };
 
 const PRE_SLACK_ONBOARDING_STATUS = JSON.stringify({
@@ -387,6 +392,8 @@ describe("Organization Authority clean-v1 release record", () => {
     [JSON.stringify({ schema_version: 2, kind: 'echo-organization-authority-setup-status-v2', runtime_status: 'not_ready' }), 0, false],
     [JSON.stringify({ schema_version: 2, kind: 'echo-organization-authority-setup-status-v2', runtime_status: 'ready_to_start' }), 1, false],
     [JSON.stringify({ schema_version: 2, kind: 'echo-organization-authority-setup-status-v2', runtime_status: 'ready_to_start' }), 0, true],
+    [JSON.stringify({ schema_version: 3, kind: 'echo-organization-authority-setup-status-v3', runtime_status: 'ready_to_start' }), 0, true],
+    [JSON.stringify({ schema_version: 3, kind: 'echo-organization-authority-setup-status-v2', runtime_status: 'ready_to_start' }), 0, false],
     [JSON.stringify({ schema_version: 1, kind: 'echo-clean-founder-setup-status-v1', runtime_status: 'ready_to_start' }), 0, false],
     [JSON.stringify({ schema_version: 2, kind: 'echo-clean-founder-setup-status-v1', runtime_status: 'ready_to_start' }), 0, false],
     [JSON.stringify({ schema_version: 2.0001, kind: 'echo-organization-authority-setup-status-v2', runtime_status: 'ready_to_start' }), 0, false],
@@ -400,14 +407,22 @@ describe("Organization Authority clean-v1 release record", () => {
     expect(result.status === 0).toBe(ready);
   });
 
-  it("classifies only the durable pre-Slack onboarding state as eligible for a staged update", () => {
+  it.each([
+    ["connect_slack_in_app", false, "initial_onboarding"], // A previous image.
+    ["install_provider_credentials", false, "initial_onboarding"],
+    ["enable_personal_claude", false, "initial_onboarding"],
+    ["run_finalize", true, "initial_onboarding_progress"],
+    ["run_finalize", false, null],
+  ] as const)("checks initial setup readiness at %s with model readiness %s", (step, model, expected) => {
     const helper = readFileSync(UPDATE, "utf8").match(/^safe_update_setup_status\(\) \{[\s\S]*?^\}/m)?.[0];
     expect(helper).toBeDefined();
     const result = run("bash", ["-c", `set -euo pipefail\ncompose_clean() { printf '%s' "$ECHO_TEST_SETUP_BODY"; return 0; }\n${helper}\nsafe_update_setup_status`], {
-      ECHO_TEST_SETUP_BODY: JSON.stringify(PRE_SLACK_SETUP_FIELDS),
+      ECHO_TEST_SETUP_BODY: JSON.stringify(step === "connect_slack_in_app" ? PRE_SLACK_SETUP_FIELDS : {
+        ...GOOGLE_SETUP_FIELDS, next_step: step, llm_credential_valid: model,
+      }),
     });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toBe("initial_onboarding\n");
+    expect(result.status === 0).toBe(expected !== null);
+    if (expected) expect(result.stdout.trim()).toBe(expected);
   });
 
   it("still reads older records' retired Ask switches but refuses them in new records", () => {
@@ -1549,6 +1564,7 @@ fi
     const fixture = environmentDriftFixture();
     writeFileSync(fixture.envFile, fixture.original);
     fixture.environment.ECHO_TEST_SETUP_STATUS = PRE_SLACK_ONBOARDING_STATUS;
+    fixture.environment.ECHO_TEST_CANDIDATE_SETUP_STATUS = JSON.stringify(GOOGLE_SETUP_FIELDS);
     const acceptedBytes = readFileSync(fixture.acceptedPath, "utf8");
     const candidateRecord = releaseWithRuntimeProfile(fixture.profile, {
       release_id: "clean-v1-20260822-pre-slack",

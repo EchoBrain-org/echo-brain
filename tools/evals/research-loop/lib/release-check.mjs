@@ -1,5 +1,5 @@
 import { sameName } from "./match.mjs";
-import { reachChecks, traceCounts } from "./reach.mjs";
+import { collectionOfSource, reachChecks, traceCounts } from "./reach.mjs";
 
 /**
  * The staging release check's open-ended Asks (deploy/release/README.md), read from their LangSmith traces. A staging
@@ -76,18 +76,35 @@ export function langsmithTraces(value) {
   });
 }
 
+/** An absent, unlinked or revoked tool cannot supply items to this member. An unavailable tool might be an outage. */
+function disconnectedCollections(personTools) {
+  if (personTools === undefined) return [];
+  return ["jira", "confluence"].filter(id => {
+    const tool = personTools.find(row => row.tool_id === id);
+    return tool === undefined || tool.personal_status === "unlinked" || tool.personal_status === "revoked";
+  }).map(collectionOfSource);
+}
+
 /**
  * The release check: for each of its questions, the latest trace that asked it, checked as its case's reach and cost
  * keys say. A question with no trace, a trace from another release, or an incomplete capture fails the check.
  */
-export function releaseCheck(value, questions, { release_sha: releaseSha } = {}) {
+export function releaseCheck(value, questions, { release_sha: releaseSha, personTools } = {}) {
   const traces = langsmithTraces(value);
+  const disconnected = disconnectedCollections(personTools);
   const results = questions.map(entry => {
     const asked = traces.filter(trace => sameName(trace.question, entry.question)).sort((left, right) => String(right.started_at).localeCompare(String(left.started_at)));
     const trace = asked[0];
     if (trace === undefined) return { case_id: entry.id, question: entry.question, found: false, problems: ["no trace asked this question"], passed: false };
     const run = { outcome: "completed", started_at: trace.started_at, result: { status: "completed", research: trace.research, ...(trace.answer === null ? {} : { ask: { response: trace.answer } }) } };
-    const reach = reachChecks({ reach: entry.reach }, run, { max_rounds: null });
+    const skipped = disconnected.filter(name => entry.reach.collections.flat().includes(name));
+    const collections = entry.reach.collections.flatMap(group => {
+      if (!Array.isArray(group)) return skipped.includes(group) ? [] : [group];
+      const connected = group.filter(name => !skipped.includes(name));
+      return connected.length ? [connected] : [];
+    });
+    const reach = reachChecks({ reach: { ...entry.reach, collections } }, run, { max_rounds: null });
+    reach.skipped_disconnected = skipped;
     const problems = [
       ...(releaseSha !== undefined && trace.release_sha !== releaseSha ? [`the trace ran release ${trace.release_sha ?? "unknown"}, not ${releaseSha}`] : []),
       ...(trace.complete === true ? [] : ["the trace's capture is not confirmed complete"]),
@@ -111,6 +128,7 @@ export function releaseCheckLines(report) {
     if (!result.found) return `FAIL ${result.case_id}: no trace asked "${result.question}"`;
     const counts = result.counts;
     const summary = `rounds ${counts.rounds} (${counts.stop_reason ?? "no stop reason"}), calls per round ${counts.calls_per_round.join("/") || "none"}, refused ${counts.refused}, repeated refusals ${counts.repeated_refusals}, unchecked ${counts.unchecked}, looked at ${counts.collections.join(", ") || "nothing"}`;
-    return `${result.passed ? "PASS" : "FAIL"} ${result.case_id} (trace ${result.trace_id}): ${summary}${result.problems.length === 0 ? "" : `; ${result.problems.join("; ")}`}`;
+    const skipped = result.reach.skipped_disconnected?.length ? `, disconnected: ${result.reach.skipped_disconnected.join(", ")}` : "";
+    return `${result.passed ? "PASS" : "FAIL"} ${result.case_id} (trace ${result.trace_id}): ${summary}${skipped}${result.problems.length === 0 ? "" : `; ${result.problems.join("; ")}`}`;
   });
 }

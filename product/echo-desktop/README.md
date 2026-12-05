@@ -43,7 +43,7 @@ channel's says its tool and key ("Jira · THERM"). Every Ask asks `/v7`, the
 V8 answer
 ([Person client architecture](../../docs/architecture/person-client-architecture.md#account-and-answer-sources)).
 
-Ask keeps to a 720px column, short enough to read, and each question is its
+Ask keeps to an 864px column, short enough to read, and each question is its
 turn's heading (ADR-0049). Every answer, in the writer's blocks (answer
 layout v2, ADR-0051), reads as a short document, in the desktop's own type and
 the answer's one size: the answer first, then each block under its title as a
@@ -66,6 +66,8 @@ research did not cover is not shown, and an answer that came has no Try again:
 only a question that failed does. "Nothing in Apollo matched", with **Ask
 across everything you can see**, stays.
 
+The sidebar takes 14% of the window and is never narrower than 232px.
+
 Ask shows one chronological conversation at Home and one in each project.
 Each question appears when you submit it, including repeats. The latest
 answer and answers received while Ask is open appear in full. Older answers
@@ -80,8 +82,11 @@ or a clarification updates the same turn. If Ask closes while you are
 waiting, the question stays in the transcript so you can resume it. All
 scopes share one owner-only file per account in `ask-timeline-v1` beside the
 Person session. Turns stay until the file reaches the size the desktop can
-read back. Signing out or switching accounts here clears the old account's
-file. An expired session keeps it. [Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
+read back. A file the desktop cannot read shows as an empty Ask, and your next
+question keeps it beside the new file as `<account>.unread.json`, the newest
+one only, so it is never erased. Signing out or switching accounts here clears
+the old account's file and the kept one. An expired session keeps them.
+[Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
 
 Topics stay underneath the conversation. Opening an earlier answer gives your
 next question a subject. Otherwise ECHO uses completed turns from the same
@@ -382,9 +387,9 @@ unfinished checks included, when ECHO returns.
 
 On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.
 
-During transcription the sidebar shows elapsed time and **End meeting**. Collapse it to a small timer and click the timer to reopen the controls. If the call app releases its mic for two consecutive checks, ECHO brings the end control forward. Choose **End meeting** to save a private summary in **Only me**. Closing the sidebar during summarization is fine. You can reopen the meeting from **Only me** to read its summary and transcript. Putting the Mac to sleep also ends capture. ECHO keeps finalized text on the Mac until the Authority acknowledges it. Retry a failed submission from the sidebar or menu bar. Remote voices share the label **Call audio**. Headphones keep the two inputs distinct. Meeting capture builds with the macOS 26 SDK or newer.
+During transcription the sidebar shows elapsed time and **End meeting**. Collapse it to a small timer and click the timer to reopen the controls. If the call app releases its mic for two consecutive checks, ECHO brings the end control forward. Choose **End meeting** to save a private summary in **Only me**. Closing the sidebar during summarization is fine. You can reopen the meeting from **Only me** to read its summary. Putting the Mac to sleep also ends capture. ECHO keeps finalized text on the Mac until the Authority acknowledges it. Retry a failed submission from the sidebar or menu bar. Remote voices share the label **Call audio**. Headphones keep the two inputs distinct. Meeting capture builds with the macOS 26 SDK or newer.
 
-Choose **Draft tasks** in the summary sidebar or the saved meeting. Review the suggested cards, edit the task, owner, optional due date or note, and choose **Send** for each one you want. A card's line holds the task and, when more was said about it, one sentence of that context. Sending a card shares only the card: its line, owner and due date. The summary and transcript stay yours. Only me shows how many drafts and sent tasks belong to the meeting, or **No tasks found** after an empty extraction. If ECHO couldn't draft tasks, nothing is recorded: choose **Draft tasks** again. Filing a meeting in a project keeps it private. Use **Share summary copy** to make its summary readable there. Before your next meeting, open the previous one and choose **Get brief**. ECHO shows its recap, the current status of its follow-ups, and up to three newer meetings you filed in the same project.
+Choose **Draft tasks** in the summary sidebar or the saved meeting. Review the suggested cards, edit the task, owner, optional due date or note, and choose **Send** for each one you want. A card's line holds the task and, when more was said about it, one sentence of that context. Sending a card shares only the card: its line, owner and due date. The summary and transcript stay yours. Only me shows how many drafts and sent tasks belong to the meeting, or **No tasks found** after an empty extraction. If ECHO couldn't draft tasks, nothing is recorded: choose **Draft tasks** again. Filing a meeting in a project keeps it private. Use **Share summary copy** to make its summary readable there. Open the saved meeting to read its recap and review follow-ups below it. Each card shows the task, any supporting context, its status, and its owner.
 
 ## Develop
 

@@ -54,10 +54,8 @@ export interface CaptureTaskStatus {
 export interface SavedMeetingSummary { readonly context_id: string; readonly title: string; readonly summary: string }
 export type PersonMeetingOperationV2 =
   | { readonly operation: 'capture_status'; readonly context_ids: readonly string[] }
-  | { readonly operation: 'capture_brief'; readonly context_id: string }
   | { readonly operation: 'share_summary'; readonly context_id: string; readonly project_id: string }
   | { readonly operation: 'draft_tasks'; readonly context_id: string }
-  | { readonly operation: 'capture_transcript'; readonly context_id: string; readonly offset: number }
   | { readonly operation: 'home' }
   /** `folder_id` null browses the person's own recent meetings. */
   | { readonly operation: 'browse'; readonly folder_id: string | null } | { readonly operation: 'open'; readonly meeting_id: string }
@@ -81,12 +79,10 @@ export interface PersonMeetingResultsV2 {
   submit: { readonly status: 'queued'; readonly meeting_id: string } | ({ readonly status: 'saved'; readonly meeting_id: string } & SavedMeetingSummary);
   capture_status: { readonly meetings: readonly CaptureTaskStatus[] };
   draft_tasks: CaptureTaskStatus;
-  capture_brief: { readonly text: string };
   share_summary: { readonly status: 'shared' };
-  capture_transcript: { readonly text: string; readonly next: number | null };
 }
 const fields: Record<PersonMeetingOperationV2['operation'], readonly string[]> = {
-  capture_brief: ['context_id'], share_summary: ['context_id','project_id'], capture_status: ['context_ids'], draft_tasks: ['context_id'], capture_transcript: ['context_id', 'offset'],
+  share_summary: ['context_id','project_id'], capture_status: ['context_ids'], draft_tasks: ['context_id'],
   home: [], browse: ['folder_id'], open: ['meeting_id'],
   watch: ['watch', 'folder_id', 'project_id', 'settings_sha256', 'retain'], import: ['meeting_id', 'project_id', 'retain'],
   submit: ['meeting', 'project_id', 'retain'],
@@ -127,7 +123,6 @@ function validateMeetingOperationFields(row: Record<string, unknown>, operation:
     if (key === 'context_ids') {
       if (!Array.isArray(item) || item.length > 200 || item.some(id => typeof id !== 'string' || !/^ctx_[0-9a-f]{64}$/.test(id))) fail(label);
     } else if (key === 'context_id') { if (typeof item !== 'string' || !/^ctx_[0-9a-f]{64}$/.test(item)) fail(label); }
-    else if (key === 'offset') { if (!Number.isSafeInteger(item) || Number(item) < 0 || Number(item) > CAPTURE_REQUEST_BYTES * 2) fail(label); }
     else if (key === 'retain') { if (item !== true) fail('Meeting retention consent is required'); }
     else if (key === 'meeting') { if (row.tool_id === 'desktop') validateCapturedMeeting(item); else validatePersonSyntheticMeetingV1(item); }
     else if (key === 'watch') { if (!WATCHES.includes(item)) fail(label); }
@@ -135,10 +130,10 @@ function validateMeetingOperationFields(row: Record<string, unknown>, operation:
     else { text(item); if (key.endsWith('_sha256')) digest(item); }
   }
   if ('project_id' in row && row.project_id !== null) validateProjectIdV1(row.project_id);
-  const captureRead = ['capture_status', 'draft_tasks', 'capture_transcript', 'capture_brief', 'share_summary'].includes(operation);
-  if (captureRead && row.tool_id !== 'desktop') fail(label);
+  const captureOnly = ['capture_status', 'draft_tasks', 'share_summary'].includes(operation);
+  if (captureOnly && row.tool_id !== 'desktop') fail(label);
   if (operation === 'share_summary' && row.project_id === null) fail(label);
-  if (row.tool_id === 'desktop' && !captureRead && (operation !== 'submit' || row.project_id !== null || utf8ByteLength(JSON.stringify(row)) > CAPTURE_REQUEST_BYTES)) fail('Invalid desktop capture');
+  if (row.tool_id === 'desktop' && !captureOnly && (operation !== 'submit' || row.project_id !== null || utf8ByteLength(JSON.stringify(row)) > CAPTURE_REQUEST_BYTES)) fail('Invalid desktop capture');
   if (operation === 'submit' && row.tool_id !== 'synthetic' && row.tool_id !== 'desktop') fail('Unavailable meeting source');
   if (operation === 'watch' && !watchShape(row.watch, row.folder_id, row.project_id)) fail(label);
 }
@@ -154,7 +149,7 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
   const row = asEnumerableRecord(value, 'Personal meeting response');
   const keys = { home: ['connected','email','workspace','folders','settings_sha256','sources'], browse: ['meetings'], open: ['id','title','notes','summary','truncated'],
     watch: ['status'], import: ['status'], submit: row.status === 'saved' ? ['status','meeting_id','context_id','title','summary'] : ['status','meeting_id'], cancel_import: ['status'],
-    capture_brief: ['text'], share_summary: ['status'], capture_status: ['meetings'], draft_tasks: ['context_id','extracted','items'], capture_transcript: ['text','next'] };
+    share_summary: ['status'], capture_status: ['meetings'], draft_tasks: ['context_id','extracted','items'] };
   assertExactKeys(row, keys[operation], 'Personal meeting response');
   const object = (value: unknown, keys: readonly string[], optional: readonly string[] = []) => {
     const item = asEnumerableRecord(value, 'Meeting response item');
@@ -176,8 +171,6 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
   };
   if (operation === 'capture_status') array(row.meetings).forEach(status);
   if (operation === 'draft_tasks') status(row);
-  if (operation === 'capture_brief' && (typeof row.text !== 'string' || !row.text.trim())) fail(label);
-  if (operation === 'capture_transcript' && (typeof row.text !== 'string' || (row.next !== null && (!Number.isSafeInteger(row.next) || Number(row.next) <= 0)))) fail(label);
   if (operation === 'home') {
     if (typeof row.connected !== 'boolean') fail('Invalid meeting connection');
     nullableText(row.email); nullableText(row.workspace); digest(row.settings_sha256);

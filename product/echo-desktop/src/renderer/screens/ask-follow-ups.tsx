@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { message } from '../messages.js';
-import { chatCardLine, itemTitle, sendLabel } from '../needs.js';
+import { chatCardLine, dueOnWords, itemTitle, sendLabel, STAGES } from '../needs.js';
 import { dismissable, editAskCard, EMPTY_CARD, openFollowUp, readAskCards, sendable, sendAskCard, type AskCard, type State } from '../store.js';
 import { EditFollowUp } from './edit-follow-up.js';
 import { Owner, OwnerPicker, StateMark } from './follow-ups.js';
+
+const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
 
 /** Why a card's last read failed, after what it could not do ("load", "refresh"), and Try again. */
 function Retry({ what, card, item_id }: { what: string; card: AskCard; item_id: string }) {
@@ -40,6 +42,10 @@ function Card({ state, item_id, card, meeting }: { state: State; item_id: string
   }
   const now = Date.now();
   const title = itemTitle(item);
+  const headline = meeting ? sentences.segment(title).containing(0)?.segment.trimEnd() || title : title;
+  const context = title.slice(headline.length).trimStart();
+  const due = (item.state === 'open' || item.state === 'unsent') && dueOnWords(item.due_on, now);
+  const status = item.state === 'unsent' ? 'Draft' : STAGES[item.state];
   const picker = state.askCards.picker?.item_id === item_id ? state.askCards.picker : null;
   // Its last read failed: what shows may be out of date, so nothing acts on it until a read succeeds.
   const stale = card.failure !== undefined;
@@ -48,12 +54,13 @@ function Card({ state, item_id, card, meeting }: { state: State; item_id: string
       <div class="follow-up-row">
         <StateMark item={item} now={now} />
         <button type="button" class="follow-up-open" data-testid="ask-follow-up-title" title="Open this follow-up" onClick={() => void openFollowUp(item_id, item)}>
-          <span class="follow-up-title">{title}</span>
+          <span class="follow-up-title">{headline}</span>
+          {context && <span class="meeting-task-context">{context}</span>}
         </button>
         <Owner state={state} busy={card.busy || stale} picking={picker !== null} item={item} name={title} flat />
       </div>
       {picker && <OwnerPicker state={state} picker={picker} item={item} />}
-      <div class="ask-follow-up-line" data-testid="ask-follow-up-line">{chatCardLine(item, me, now, meeting ? 'From this meeting' : 'From this chat')}</div>
+      <div class="ask-follow-up-line" data-testid="ask-follow-up-line">{meeting ? [status, due].filter(Boolean).join(' · ') : chatCardLine(item, me, now)}</div>
       {stale ? (
         <div class="ask-follow-up-stale error" data-testid="ask-follow-up-stale" role="status"><Retry what="refresh" card={card} item_id={item_id} /></div>
       ) : editing ? <EditFollowUp item={item} meeting={meeting} busy={card.busy} save={edit => editAskCard(item_id, edit)} close={() => setEditing(false)} /> : (
@@ -84,6 +91,7 @@ export function AskFollowUps({ state, ids, meeting = false }: { state: State; id
   useEffect(() => { void readAskCards(ids); }, [ids.join()]);
   return (
     <section class="ask-follow-ups" data-testid="ask-follow-ups" aria-label={ids.length === 1 ? 'Follow-up' : 'Follow-ups'}>
+      {meeting && <h2>Follow-ups</h2>}
       {ids.map(id => {
         // A card not read yet shows as loading.
         return <Card key={id} meeting={meeting} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;

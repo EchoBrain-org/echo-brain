@@ -1120,13 +1120,15 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         items: openItems.some(item => item.item_id === MEETING_TASK) ? [{ id: MEETING_TASK, state: 'draft' }] : [] });
       if (body.operation === 'submit') {
         if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
-        const title = 'Agenda handoff', summary = 'The agenda is ready.';
+        const title = 'Agenda handoff';
+        const summary = elsewhere('meeting-task')
+          ? 'The team agreed to record a few short videos for the presentation. Each clip should run for about twenty seconds and focus on one idea. Recording them by hand is fine for the first review. The presenters will review the clips together and pick the ones that explain the agenda most clearly. They also discussed how much time to leave for audience questions. The final running order depends on which presenters can attend. The organizer will confirm the order once everyone has replied and send the agenda to the team.'
+          : 'The agenda is ready.';
         catalog.set(context_id, { received_at: new Date().toISOString(), title, text: summary, audience: { kind: 'only_me' } });
         ownNotes.add(context_id);
         return json({ status: 'saved', meeting_id: (body.meeting as { id: string }).id, context_id, title, summary });
       }
       if (body.operation === 'capture_status') return json({ meetings: (body.context_ids as string[]).includes(context_id) && ownNotes.has(context_id) ? [status()] : [] });
-      if (body.operation === 'capture_brief' && body.context_id === context_id) return json({ text: 'Last meeting\nThe agenda is ready.' });
       if (body.operation === 'draft_tasks' && body.context_id === context_id) {
         // `draft-fails-once`: the model's answer could not be used. Nothing is recorded, so asking again reads the meeting again.
         if (elsewhere('draft-fails-once') && !meetingDraftFailed) { meetingDraftFailed = true; return failure('unavailable', 503); }

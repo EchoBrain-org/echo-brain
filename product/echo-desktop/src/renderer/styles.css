@@ -199,7 +199,7 @@ input[type="checkbox"]:disabled { cursor: default; }
 .back:hover { color: var(--text); background: var(--hover); }
 
 /* Sidebar: Capture, your projects, and who is signed in, on the window's frame. */
-.sidebar { width: 232px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--frame); }
+.sidebar { width: max(232px, 14vw); flex-shrink: 0; display: flex; flex-direction: column; background: var(--frame); }
 .sidebar-drag { height: 10px; flex-shrink: 0; -webkit-app-region: drag; }
 .mac .sidebar-drag { height: 46px; }
 .sidebar-rows { display: flex; flex-direction: column; gap: 1px; padding: 0 10px; }
@@ -285,7 +285,7 @@ button.account-row:hover { background: var(--raise); }
    a thread. */
 /* Ask and its bar keep a column short enough to read (ADR-0049). The full page scrolls, with the column inside it, so its
    scrollbar stays at the page edge. */
-.main:has(.ask) { --ask-width: 720px; --turn-gap: 20px; }
+.main:has(.ask) { --ask-width: 864px; --turn-gap: 20px; }
 .ask { position: relative; align-self: stretch; width: 100%; min-width: 0; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--turn-gap); padding: 24px 24px 16px; }
 .ask > * { width: min(100%, var(--ask-width)); min-width: 0; margin-inline: auto; }
 /* A short conversation sits just above the bar, as in a texting app; a long one scrolls as before. */
@@ -297,7 +297,7 @@ button.account-row:hover { background: var(--raise); }
 .msg { min-width: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
 button.msg.you[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--muted); }
 .msg.you { text-align: start; border: 0; align-self: flex-end; max-width: 72%; margin-bottom: 4px; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--bubble); white-space: pre-wrap; }
-.msg.echo { align-self: flex-start; max-width: min(100%, 680px); }
+.msg.echo { align-self: flex-start; max-width: min(100%, 816px); }
 /* What ECHO says first, in a line or two: an answer's short answer, or its question back ("Which one do you mean?"). */
 .msg.lead { font-size: 16px; font-weight: 500; }
 /* A reply: its short answer, then the rest under it. */
@@ -665,10 +665,18 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
   flex-shrink: 0; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; font-size: 13.5px; color: var(--text); }
 .only-me-meeting .only-me-row { height: 32px; }
 .meeting-tasks-line { margin: 0 0 8px 32px; font-size: 12px; }
-.meeting-actions { margin: 12px 0; }
-/* A meeting's task holds what was said about it on its one line, so its card shows the whole line before Send. */
-.meeting-actions .ask-follow-up .follow-up-row { height: auto; min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
-.meeting-actions .ask-follow-up .follow-up-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.reader .meeting-summary { max-width: 72ch; }
+.meeting-summary p { margin: 0 0 .8em; }
+.meeting-summary p:last-child { margin-bottom: 0; }
+.meeting-actions { margin: 4px 0 12px; }
+.meeting-actions .actions:empty { display: none; }
+.meeting-actions h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.meeting-actions .ask-follow-up { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.meeting-actions .ask-follow-up .follow-up-row { height: auto; min-height: 28px; align-items: start; }
+.meeting-actions .follow-up-open { flex-direction: column; align-items: flex-start; gap: 3px; line-height: 1.45; }
+.meeting-actions .ask-follow-up .follow-up-title { font-weight: 600; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.meeting-task-context { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+.meeting-actions .follow-up-state { padding-top: 2px; }
 .only-me-row:hover, .only-me-row:focus-visible { background: var(--hover); }
 .only-me-kind { display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
 .only-me-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
