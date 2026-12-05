@@ -43,7 +43,7 @@ channel's says its tool and key ("Jira · THERM"). Every Ask asks `/v7`, the
 V8 answer
 ([Person client architecture](../../docs/architecture/person-client-architecture.md#account-and-answer-sources)).
 
-Ask keeps to a 720px column, short enough to read, and each question is its
+Ask keeps to an 864px column, short enough to read, and each question is its
 turn's heading (ADR-0049). Every answer, in the writer's blocks (answer
 layout v2, ADR-0051), reads as a short document, in the desktop's own type and
 the answer's one size: the answer first, then each block under its title as a
@@ -66,6 +66,8 @@ research did not cover is not shown, and an answer that came has no Try again:
 only a question that failed does. "Nothing in Apollo matched", with **Ask
 across everything you can see**, stays.
 
+The sidebar takes 14% of the window and is never narrower than 232px.
+
 Ask shows one chronological conversation at Home and one in each project.
 Each question appears when you submit it, including repeats. The latest
 answer and answers received while Ask is open appear in full. Older answers
@@ -80,8 +82,11 @@ or a clarification updates the same turn. If Ask closes while you are
 waiting, the question stays in the transcript so you can resume it. All
 scopes share one owner-only file per account in `ask-timeline-v1` beside the
 Person session. Turns stay until the file reaches the size the desktop can
-read back. Signing out or switching accounts here clears the old account's
-file. An expired session keeps it. [Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
+read back. A file the desktop cannot read shows as an empty Ask, and your next
+question keeps it beside the new file as `<account>.unread.json`, the newest
+one only, so it is never erased. Signing out or switching accounts here clears
+the old account's file and the kept one. An expired session keeps them.
+[Ask timeline](../../docs/decisions/ADR-0047-ask-timeline.md)
 
 Topics stay underneath the conversation. Opening an earlier answer gives your
 next question a subject. Otherwise ECHO uses completed turns from the same

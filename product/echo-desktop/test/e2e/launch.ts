@@ -285,3 +285,10 @@ export async function drop(page: Page, target: Locator, path: string | null): Pr
   await target.dispatchEvent('dragover', { dataTransfer: transfer });
   await target.dispatchEvent('drop', { dataTransfer: transfer });
 }
+
+/** The page laid out as in a window this wide and tall, whatever screen the runner has. */
+export async function sizeTo(page: Page, width: number, height: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}

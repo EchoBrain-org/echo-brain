@@ -395,6 +395,27 @@ A table of threads would need a new key in the file. The file's reader
 accepts exactly its three keys, so that would be a new file version and a
 migration. This design needs neither.
 
+A file the desktop cannot read as this shape shows as an empty Ask. That
+covers a file cut off part way, one with another top-level key, one with
+another `schema_version` (a newer desktop's, say), and an empty one. The next
+question starts a new file. Before it writes, the desktop moves the file it
+could not read beside it as `ask-timeline-v1/<account>.unread.json`, with
+every byte as it was and readable by its owner only (added 2026-11-30;
+before that the question replaced the file and the history was gone). So a
+hand edit with a mistake in it, or an older desktop meeting a newer file,
+never erases a history.
+
+- One such file is kept per account, the newest. A later unreadable file
+  takes its place.
+- A missing file is an empty history and keeps nothing.
+- The desktop never reads the kept file back or repairs it. Putting it right
+  is by hand: quit the app, fix the file, and move it back to
+  `<account>.json`.
+- A change to a kept turn (`timeline.put` with `known`) still fails on an
+  unreadable file and moves nothing.
+- Signing out removes the kept file with the account's file. Another account
+  signing in removes both too.
+
 ### T1. Request
 
 ```ts
@@ -672,7 +693,7 @@ The founder asked that this work add no state-machine problems.
     noise. The page leaves it out, and so does Copy answer; every other
     block keeps its title. The mock he picked drew it this way, and he was
     told it was his call.
-15. **The plain reply's details.** A reply is at most 680 px wide; what
+15. **The plain reply's details.** A reply is at most 816 px wide (680 until 2026-11-30); what
     follows the short answer is a step quieter than it; a card is at most
     480 px wide; the line under an answer still says how long it took.
 

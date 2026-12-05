@@ -363,8 +363,8 @@ test('a sentence held by scrolling stays held when a wider window brings the vie
     await expect.poll(() => view.evaluate(element => element.clientWidth)).toBe(widthBefore + by);
     await settled(page);
   };
-  // A reply is at most 680px wide (ADR-0057's plain reply), and wider than that a window re-wraps nothing. So the window
-  // "as it was" is 40px narrower than it launches: 100px wider than that still re-wraps every line of the answer.
+  // A reply is at most 816px wide (ADR-0057's plain reply), and wider than that a window re-wraps nothing. The window
+  // "as it was" is 40px narrower than it launches: 100px wider than that is still under the limit and re-wraps every line.
   const AS_IT_WAS = -40, WIDER = AS_IT_WAS + 100, NARROWER = -100;
   try {
     // At the end of a window 100px wider, the first sentence that starts in view, and where it reads there.
