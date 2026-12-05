@@ -684,7 +684,7 @@ try:
     if len(raw) > 16384 or not isinstance(status, dict):
         raise ValueError()
     version = status.get("schema_version")
-    if type(version) is not int or version != 2 or status.get("kind") != "echo-organization-authority-setup-status-v2":
+    if type(version) is not int or version not in (2, 3) or status.get("kind") != f"echo-organization-authority-setup-status-v{version}":
         raise ValueError()
     if status.get("runtime_status") == "ready_to_start":
         print("ready")
@@ -694,18 +694,31 @@ try:
     )) and status.get("founder_invitation_valid") is False and \
         status.get("source_mode") == "none" and status.get("runtime_status") == "not_ready" and \
         status.get("runtime_observation") == "not_observed" and status.get("canary_status") == "not_ready":
-        progress = {
-            "connect_slack_in_app": (False, False, False, False),
-            "complete_founder_slack_link": (True, False, False, False),
-            "install_provider_credentials": (True, True, False, False),
-            "enable_personal_claude": (True, True, False, False),
-            "run_finalize": (True, True, True, False),
-        }
-        step = status.get("next_step")
-        state = tuple(status.get(key) for key in ("slack_connected", "founder_slack_link_active", "llm_credential_valid", "source_admission_present"))
-        if step not in progress or any(type(value) is not bool for value in state) or state != progress[step]:
-            raise ValueError()
-        print("initial_onboarding" if step == "connect_slack_in_app" else "initial_onboarding_progress")
+        if version == 3:
+            step = status.get("next_step")
+            model_ready = status.get("llm_credential_valid")
+            if status.get("source_admission_present") is not False:
+                raise ValueError()
+            if step in ("install_provider_credentials", "enable_personal_claude") and model_ready is False:
+                print("initial_onboarding")
+            elif step == "run_finalize" and model_ready is True:
+                print("initial_onboarding_progress")
+            else:
+                raise ValueError()
+        else:
+            # Installed v2 releases still classify initial onboarding by their original Slack steps.
+            progress = {
+                "connect_slack_in_app": (False, False, False, False),
+                "complete_founder_slack_link": (True, False, False, False),
+                "install_provider_credentials": (True, True, False, False),
+                "enable_personal_claude": (True, True, False, False),
+                "run_finalize": (True, True, True, False),
+            }
+            step = status.get("next_step")
+            state = tuple(status.get(key) for key in ("slack_connected", "founder_slack_link_active", "llm_credential_valid", "source_admission_present"))
+            if step not in progress or any(type(value) is not bool for value in state) or state != progress[step]:
+                raise ValueError()
+            print("initial_onboarding" if step == "connect_slack_in_app" else "initial_onboarding_progress")
     else:
         raise ValueError()
 except (ValueError, TypeError):
@@ -1013,7 +1026,7 @@ case "$command" in
     if activate_release_tuple "$CANDIDATE_RECORD" && start_and_check "$CANDIDATE_RECORD" "$expected_setup_class" false; then
       next_action='Run one bounded post-update canary, stop for founder approval of the canary meeting and the exact candidate-client record and answer checks, then promote with --canary-passed or run rollback.'
       if [[ "$expected_setup_class" == initial_onboarding ]]; then
-        next_action='Install the exact candidate Person kit, complete Slack setup and the owner Slack link, then have the human host operator run onboard-clean-v1.sh continue-staged-initial-onboarding before the candidate canary and approval checks.'
+        next_action='Install the exact candidate Person kit and follow its reported setup step. For a legacy candidate requesting Slack, complete its account setup first. Have the human host operator run onboard-clean-v1.sh continue-staged-initial-onboarding before the candidate canary and approval checks.'
       fi
       printf '{"ok":true,"stage":"candidate_ready","accepted_release_present":true,"next_action":"%s"}\n' "$next_action"
       exit 0

@@ -170,15 +170,14 @@ checks are not a hostile-code sandbox and cannot prove arbitrary runtime code
 generation or data flow. Shared-contract review, meaningful substitution tests
 and provider qualification remain necessary.
 
-The V1 setup and service CLIs deliberately select the fixed
-OpenRouter/Slack product profile. The service CLI also parses the Jira
-live selection (`--jira-cloud-id`, `--jira-nango-integration`) and requires the
-accepted Jira code gate, one configured cloud site, and Nango Cloud. Setup
-status, planning and finalization require Slack and are not provider-swappable. Provider
-neutrality covers the shared runtime and contracts, not this stopped-state
-bootstrap workflow. A non-Slack setup profile needs an explicit versioned bootstrap design and its own
-qualification; changing only the runtime bundle is insufficient. Historical
-persisted vocabulary remains supported; the Nango Slack profile retires the old
+The service CLI selects the product's providers, including the optional Slack
+approval integration. The Jira live selection (`--jira-cloud-id`,
+`--jira-nango-integration`) requires the accepted Jira code gate, one configured
+cloud site and Nango Cloud. Setup status v3 and finalization depend on the
+initial owner's OIDC binding and model readiness. Staging also verifies source
+admission and the canary and read proofs. The setup CLI reads no Slack state.
+The release wrapper accepts v2 from older images under their original readiness rules.
+Existing persisted vocabulary remains supported. The Nango Slack profile retires the old
 host-side Slack credential flags and uses `person tools setup --tool slack`.
 Provider verification and wire/state interpretation are delegated to their
 provider folders. Adding a provider can require a new versioned domain capability,

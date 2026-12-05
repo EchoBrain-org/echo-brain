@@ -64,8 +64,8 @@ revocation outcome is unknown. Every Person
 read and integration-link request rechecks the current session, membership, and
 revocation state on the Authority.
 
-Organization-tool onboarding is an owner operation done from the owner's own
-ECHO client, not an Authority administrator operation on the host. An owner
+Owners and employees sign in to ECHO with Google. Organizations can enable Slack approval
+DMs separately. From their own ECHO client, an owner
 runs `echo-brain person tools setup --tool slack`; ECHO creates the
 organization's private Slack app and installs it through Nango, and the
 Authority activates the connection only after verifying it. The
@@ -87,7 +87,7 @@ do not require a connected meeting tool
 [Personal Granola sprint](../product/2026-10-05-personal-granola-sprint-v1.md)
 records its limits).
 
-After that organization tool is active, a signed-in Person runs
+After that organization tool is active, a signed-in Person who wants approval DMs runs
 `echo-brain person tools connect --tool slack` (browser sign-in, or a DM-code
 challenge without a browser). The Authority verifies the exact Slack human and
 creates or reuses that membership's external identity link; the

@@ -64,10 +64,6 @@
     "./organization-control-plane/adapters/nango/nango-connection-client-v1": {
       "types": "./dist/organization-control-plane/adapters/nango/nango-connection-client-v1.d.ts",
       "import": "./dist/organization-control-plane/adapters/nango/nango-connection-client-v1.js"
-    },
-    "./setup/initial-owner-slack-setup-v1": {
-      "types": "./dist/setup/initial-owner-slack-setup-v1.d.ts",
-      "import": "./dist/setup/initial-owner-slack-setup-v1.js"
     }
   },
   "files": [

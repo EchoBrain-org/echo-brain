@@ -222,7 +222,7 @@ async function setupStatus(stateDirectory: string): Promise<Record<string, unkno
 }
 
 describe("Organization Authority command rehearsal", () => {
-  it("runs source-free bootstrap, owner login, Slack setup, finalize, and service restart", async () => {
+  it.each([false, true])("runs bootstrap, owner login, finalize and restart with optional Slack setup %s", async (connectSlack) => {
     const root = directory();
     const stateDirectory = join(root, "state");
     const oidcConfigPath = join(root, "oidc.json");
@@ -322,39 +322,41 @@ describe("Organization Authority command rehearsal", () => {
         }),
       ).resolves.toBe(0);
       expect(login.values.join("")).toContain('"phase":"installed"');
-      expect(await setupStatus(stateDirectory)).toMatchObject({ slack_connected: false, next_step: "connect_slack_in_app" });
+      expect(await setupStatus(stateDirectory)).toMatchObject({ schema_version: 3, next_step: "install_provider_credentials" });
 
-      // The owner sets up Slack: the CLI, the Authority's owner routes, Slack's manifest API and Nango.
-      const setup = commandOutput();
-      await expect(
-        runPersonClientCli(["tools", "setup", "--tool", "slack"], {
-          stdout: { write: setup.write },
-          stderr: { write: setup.write },
-          home_directory: homeDirectory,
-          fetch: rewriteFetch,
-          read_input: () => `${CONFIGURATION_TOKEN}\n`,
-          // The owner finishes the Connect page ECHO opened.
-          open_authorization_url: (url) => { expect(url).toBe(CONNECT_LINK); nango.finishConnect(); return true; },
-          sleep: async () => undefined,
-        }),
-      ).resolves.toBe(0);
-      expect(setup.values.join("")).toContain('"phase":"connected"');
-      expect(setup.values.join("")).toContain('"kind":"created","workspace_id":"T12345678"');
-      expect(setup.values.join("")).not.toContain(CONFIGURATION_TOKEN);
-      expect(await setupStatus(stateDirectory)).toMatchObject({ slack_connected: true, next_step: "complete_founder_slack_link" });
+      if (connectSlack) {
+        // The owner sets up Slack: the CLI, the Authority's owner routes, Slack's manifest API and Nango.
+        const setup = commandOutput();
+        await expect(
+          runPersonClientCli(["tools", "setup", "--tool", "slack"], {
+            stdout: { write: setup.write },
+            stderr: { write: setup.write },
+            home_directory: homeDirectory,
+            fetch: rewriteFetch,
+            read_input: () => `${CONFIGURATION_TOKEN}\n`,
+            // The owner finishes the Connect page ECHO opened.
+            open_authorization_url: (url) => { expect(url).toBe(CONNECT_LINK); nango.finishConnect(); return true; },
+            sleep: async () => undefined,
+          }),
+        ).resolves.toBe(0);
+        expect(setup.values.join("")).toContain('"phase":"connected"');
+        expect(setup.values.join("")).toContain('"kind":"created","workspace_id":"T12345678"');
+        expect(setup.values.join("")).not.toContain(CONFIGURATION_TOKEN);
+        expect(await setupStatus(stateDirectory)).toMatchObject({ schema_version: 3, next_step: "install_provider_credentials" });
 
-      const linked = commandOutput();
-      await expect(
-        runPersonClientCli(["tools", "connect", "--tool", "slack", "--method", "dm-code", "--slack-user", "U12345679"], {
-          stdout: { write: linked.write },
-          stderr: { write: linked.write },
-          home_directory: homeDirectory,
-          fetch: rewriteFetch,
-          read_input: () => "\n",
-        }),
-      ).resolves.toBe(0);
-      expect(linked.values.join("")).toContain('"phase":"linked"');
-      expect(await setupStatus(stateDirectory)).toMatchObject({ founder_slack_link_active: true, next_step: "install_provider_credentials" });
+        const linked = commandOutput();
+        await expect(
+          runPersonClientCli(["tools", "connect", "--tool", "slack", "--method", "dm-code", "--slack-user", "U12345679"], {
+            stdout: { write: linked.write },
+            stderr: { write: linked.write },
+            home_directory: homeDirectory,
+            fetch: rewriteFetch,
+            read_input: () => "\n",
+          }),
+        ).resolves.toBe(0);
+        expect(linked.values.join("")).toContain('"phase":"linked"');
+        expect(await setupStatus(stateDirectory)).toMatchObject({ schema_version: 3, next_step: "install_provider_credentials" });
+      }
     } finally {
       await idle.close();
     }

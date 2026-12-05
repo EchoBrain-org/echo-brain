@@ -108,26 +108,26 @@ function dependencies(order: string[],): OrganizationAuthoritySetupCliDependenci
   };
 }
 
-/** Durable setup facts after the owner set up Slack in the ECHO app. */
-const CONNECTED_STAGE = Object.freeze({ credentials_ready: true, slack_connected: true, invitation_file_present: true });
+/** Durable setup facts after bootstrap. */
+const BOOTSTRAPPED_STAGE = Object.freeze({ credentials_ready: true, invitation_file_present: true });
 
 type OwnerSetupStatus = ReturnType<NonNullable<OrganizationAuthoritySetupCliDependencies["read_initial_owner_setup_status"]>>;
 /** Every initial-owner prerequisite met, before any meeting source. */
 const OWNER_READY: OwnerSetupStatus = Object.freeze({
-  founder_oidc_bound: true, founder_slack_link_active: true, llm_credential_valid: true, source_admission_present: false,
+  founder_oidc_bound: true, llm_credential_valid: true, source_admission_present: false,
 });
 /** The same owner once staging finalize admitted their synthetic source. */
 const OWNER_SYNTHETIC: OwnerSetupStatus = Object.freeze({
-  founder_oidc_bound: true, founder_slack_link_active: true, llm_credential_valid: true,
+  founder_oidc_bound: true, llm_credential_valid: true,
   source_mode: "staging_synthetic", source_admission_present: true,
 });
 
-/** Slack connected in the app and the given owner status, ready to finalize. */
+/** A bootstrapped Authority with the given owner status, ready to finalize. */
 function finalizeDeps(
   base: OrganizationAuthoritySetupCliDependencies,
   owner: OwnerSetupStatus = OWNER_READY,
 ): OrganizationAuthoritySetupCliDependencies {
-  return { ...base, read_setup_stage: () => CONNECTED_STAGE, read_initial_owner_setup_status: () => owner };
+  return { ...base, read_setup_stage: () => BOOTSTRAPPED_STAGE, read_initial_owner_setup_status: () => owner };
 }
 
 /** Runs one setup command, asserts its exit code and returns its raw output. */
@@ -173,12 +173,10 @@ function readyStatusDependencies(
     ...dependencies(order),
     read_setup_stage: () => ({
       credentials_ready: true,
-      slack_connected: true,
       invitation_file_present: false,
     }),
     read_initial_owner_setup_status: () => ({
       founder_oidc_bound: true,
-      founder_slack_link_active: true,
       llm_credential_valid: true,
       source_admission_present: true,
     }),
@@ -964,7 +962,7 @@ describe("Organization Authority setup coordinator", () => {
     } finally {
       authority.close();
     }
-    expect((await cli(["status", "--state-dir", state], { ...real, read_setup_stage: () => CONNECTED_STAGE })).json)
+    expect((await cli(["status", "--state-dir", state], { ...real, read_setup_stage: () => BOOTSTRAPPED_STAGE })).json)
       .toMatchObject({ source_mode: "staging_synthetic", source_admission_present: true });
   });
 
@@ -997,7 +995,7 @@ describe("Organization Authority setup coordinator", () => {
 
     const status = await cli(["status", "--state-dir", state], {
       ...real,
-      read_setup_stage: () => CONNECTED_STAGE,
+      read_setup_stage: () => BOOTSTRAPPED_STAGE,
     });
     expect(status.json).toMatchObject({
       next_step: "enable_personal_claude", llm_credential_valid: false, source_admission_present: false,
@@ -1016,7 +1014,7 @@ describe("Organization Authority setup coordinator", () => {
     vi.spyOn(nativeProcessor, "preflightClaudeAccountDecisionProcessorV1").mockResolvedValue();
     expect((await cli(["status", "--state-dir", state], {
       ...real,
-      read_setup_stage: () => CONNECTED_STAGE,
+      read_setup_stage: () => BOOTSTRAPPED_STAGE,
     })).json).toMatchObject({ next_step: "complete_founder_browser_login", llm_credential_valid: true });
   });
 
@@ -1081,7 +1079,6 @@ describe("Organization Authority setup coordinator", () => {
       ...dependencies(order),
       read_setup_stage: () => ({
         credentials_ready: true,
-        slack_connected: true,
         invitation_file_present: false,
       }),
       read_initial_owner_setup_status: () => OWNER_SYNTHETIC,
@@ -1104,7 +1101,7 @@ describe("Organization Authority setup coordinator", () => {
     });
   });
 
-  it("finalize lists the organization Slack connection among the missing prerequisites without publishing anything", async () => {
+  it("finalize requires owner login and the model before publishing anything", async () => {
     const state = stateDirectory();
     const order: string[] = [];
     const base = dependencies(order);
@@ -1117,7 +1114,6 @@ describe("Organization Authority setup coordinator", () => {
         ...base,
         read_initial_owner_setup_status: () => ({
           founder_oidc_bound: false,
-          founder_slack_link_active: false,
           llm_credential_valid: false,
           source_admission_present: false,
         }),
@@ -1125,9 +1121,8 @@ describe("Organization Authority setup coordinator", () => {
       1,
     );
 
-    // The real durable stage: nobody has set up Slack in the ECHO app yet.
     expect(result.stderr).toContain(
-      "organization setup finalize requires initial-owner OIDC binding, organization Slack connection, initial-owner Slack identity link, LLM credential",
+      "organization setup finalize requires initial-owner OIDC binding, LLM credential",
     );
     expect(order).toEqual([]);
   });
@@ -1168,34 +1163,25 @@ describe("Organization Authority setup coordinator", () => {
     }
   });
 
-  it("next step after login is connect_slack_in_app, then the owner's own Slack link", async () => {
+  it("continues after Google login and finalizes without an organization Slack connection or personal link", async () => {
     const state = stateDirectory();
-    const order: string[] = [];
-    const stage = { credentials_ready: true, slack_connected: false, invitation_file_present: false };
+    let modelReady = false;
     const deps: OrganizationAuthoritySetupCliDependencies = {
-      ...dependencies(order),
-      read_setup_stage: () => stage,
+      ...dependencies([]),
+      read_setup_stage: () => ({ credentials_ready: true, invitation_file_present: false }),
       read_initial_owner_setup_status: () => ({
         founder_oidc_bound: true,
-        founder_slack_link_active: false,
-        llm_credential_valid: false,
-        source_admission_present: false,
+        llm_credential_valid: modelReady, source_admission_present: false,
       }),
     };
     const bootstrapped = await cli(bootstrapArgs(state), deps);
-    expect(bootstrapped.json).toMatchObject({
-      next_step: "connect_slack_in_app",
-      next_instruction: "An owner runs person tools setup --tool slack and pastes a Slack app configuration token.",
-    });
+    expect(bootstrapped.json).toMatchObject({ next_step: "install_provider_credentials" });
     expect(bootstrapped.stdout).not.toContain("invitation_path");
-    expect(order).toEqual(["initialize:2026-08-22T12:00:00.000Z:clean-founder-v1"]);
-
-    stage.slack_connected = true;
-    expect((await cli(["status", "--state-dir", state], deps)).json)
-      .toMatchObject({ slack_connected: true, next_step: "complete_founder_slack_link" });
-    expect((await cli(["resume", "--state-dir", state], deps)).json).toMatchObject({
-      next_step: "complete_founder_slack_link",
-      next_instruction: "The owner runs person tools connect --tool slack to link their own Slack.",
+    expect((await cli(["resume", "--state-dir", state], deps)).json).toMatchObject({ next_step: "install_provider_credentials" });
+    modelReady = true;
+    expect((await cli(["finalize", "--state-dir", state], deps)).json).toMatchObject({ ok: true });
+    expect((await cli(["status", "--state-dir", state], deps)).json).toMatchObject({
+      schema_version: 3, next_step: "complete",
     });
   });
 
@@ -1236,7 +1222,6 @@ describe("Organization Authority setup coordinator", () => {
     const order: string[] = [];
     const stage = {
       credentials_ready: false,
-      slack_connected: false,
       invitation_file_present: false,
     };
     let resetFails = true;

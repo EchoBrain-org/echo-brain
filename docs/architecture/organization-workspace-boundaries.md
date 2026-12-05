@@ -114,11 +114,8 @@ layer rule allows; the
 lists them, and a new module must not join that list quietly. The service owns one
 organization, Person identity and sessions, authorization, and process lifecycle.
 Provider bundles receive explicit state/action/transport ports. The listener stays
-loopback-only behind the trusted reverse proxy. Stopped-state setup selects the
-current OpenRouter/Slack profile without an organization meeting source. Its
-manifest, readiness checks and finalization require Slack; setup is not a
-swappable provider port. Another
-profile requires a versioned bootstrap design alongside the runtime selection.
+loopback-only behind the trusted reverse proxy. Stopped-state setup verifies the owner's OIDC binding and model readiness.
+Setup status v3 reports these prerequisites independently of optional Slack connections.
 Provider verification, identity SQL, credential interpretation and source
 admission proofs stay in their provider folders.
 

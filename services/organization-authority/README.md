@@ -86,7 +86,7 @@ echo-organization-authority-state-bootstrap \
 
 Normally use the initial-owner setup below instead: it creates this same clean
 state with a durable setup plan, generated internal IDs, Person credentials,
-and initial-owner invitation; Slack is connected afterward, in the app. Do not
+and initial-owner invitation; Slack is an optional integration. Do not
 run reset into a directory that already contains state.
 
 ## Staging connector rehearsal
@@ -172,8 +172,7 @@ Bootstrap and finalization are stopped-state operations. The path is:
 1. Bootstrap the clean lineage, initialize Person credentials, and issue the
    initial-owner invitation. Bootstrap takes no Slack input.
 2. Start the Organization Authority service, complete the initial owner's
-   browser OIDC sign-in, set up the organization's Slack connection in the
-   app, and connect the signed-in person's own Slack.
+   browser OIDC sign-in.
 3. Stop the Organization Authority service, install the LLM credential, then finalize.
 4. Restart the Organization Authority service and complete the staging canary.
 
@@ -185,7 +184,7 @@ canonical lowercase.
 
 ### 1. Bootstrap while stopped
 
-Bootstrap takes no Slack input. Slack is connected afterward, in the app
+Organizations can enable approval DMs separately
 (see [Slack setup, in the app](../../deploy/organization-authority/README.md#slack-setup-in-the-app)).
 
 ```sh
@@ -225,7 +224,7 @@ echo-organization-authority-setup status \
 It reports the next step and durable readiness facts, but not credentials,
 grants, bearer values, generated internal IDs, or note content.
 
-### 2. Start Person service, sign in, set up and connect Slack
+### 2. Start Person service and sign in
 
 Before finalization, the `echo-organization-authority-serve serve` command exposes the Person surface with an inert
 processing worker. The manifest supplies the Authority URL and OIDC
@@ -251,27 +250,11 @@ bootstrap:
 ```sh
 echo-brain person login \
   --invitation /absolute/clean-state/onboarding/founder-person-invitation.json
-pbpaste | echo-brain person tools setup --tool slack
-echo-brain person tools connect --tool slack
 ```
 
 `person login` opens the OIDC authorization URL and receives the one-use
-session at a local loopback handoff; do not paste callback data. Only the
-Person CLI sets up the organization's Slack app; the desktop Tools page
-connects each person's own tools. `person
-tools setup --tool slack` reads a Slack app configuration token from standard
-input — piped in, as above, or pasted at its hidden prompt — creates and
-installs the organization's private Slack app through Nango, and waits for
-the owner to finish in the browser. Add `--reconnect` to resume an unfinished
-install, or reconnect after Slack was uninstalled, after Nango lost the connection, or
-after an install landed in another workspace, without a new setup token. `person
-tools connect --tool slack` then opens the
-owner's own Slack sign-in and waits the same way; on a machine without a
-browser, use `person tools connect --tool slack --method dm-code --slack-user U…`,
-which prints a challenge code to reply with in its Slack thread, then waits
-for an empty Enter acknowledgement. Both the organization's Slack connection
-and the owner's own link are required for the initial owner to finalize;
-neither is required for a read-only employee.
+session at a local loopback handoff. The optional organization Slack installation and
+personal Slack link are managed through `person tools`.
 
 The Person session surface also supports refresh and logout. The packaged
 client owns those details:
@@ -294,8 +277,7 @@ echo-organization-authority-setup credentials-install \
 echo-organization-authority-setup finalize --state-dir /absolute/clean-state
 ```
 
-Finalization requires clean genesis, the organization Slack connection, the
-initial owner's OIDC binding and Slack identity link, and the LLM credential.
+Finalization requires clean genesis, the initial owner's OIDC binding, and the configured model.
 Ordinary deployments admit no meeting source and start with intake idle;
 meetings enter only through a person's own sources. On the exact staging origin,
 finalization ensures the owner's synthetic personal source with no fixture

@@ -8,14 +8,6 @@ import {
   STAGING_SYNTHETIC_CUSTODIAN_ASSURANCE_V1,
   STAGING_SYNTHETIC_SOURCE_ADAPTER_ID_V1,
 } from "@echo-brain/provider-synthetic-demo/staging-synthetic-personal-meeting-provider-v1";
-/**
- * Stopped-state bootstrap for the shipped Authority/Slack profile.
- * Finalization intentionally requires Slack, which an owner sets up in the
- * ECHO app while the Authority runs. This is not a swappable setup port:
- * another profile needs a versioned bootstrap design. Provider verification
- * and persisted provider facts stay in provider helpers.
- */
-import { plannedSlackConnectionIsActiveV1, readInitialOwnerSlackSetupStatusV1 } from '@echo-brain/provider-slack-server/setup/initial-owner-slack-setup-v1';
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -147,7 +139,6 @@ interface CredentialInstallInput extends FinalizeInput {
 
 interface OrganizationAuthoritySetupStage {
   readonly credentials_ready: boolean;
-  readonly slack_connected: boolean;
   readonly invitation_file_present: boolean;
 }
 
@@ -783,23 +774,11 @@ function genesisIsPublished(manifest: OrganizationAuthoritySetupManifestV3): boo
   }
 }
 
-function plannedSlackIsActive(
-  manifest: OrganizationAuthoritySetupManifestV3,
-): boolean {
-  try {
-    verifySetupGenesis(manifest);
-    return plannedSlackConnectionIsActiveV1(manifest.state_directory);
-  } catch {
-    return false;
-  }
-}
-
 function durableSetupStage(
   manifest: OrganizationAuthoritySetupManifestV3,
 ): OrganizationAuthoritySetupStage {
   return Object.freeze({
     credentials_ready: validPkceKeyPresent(manifest.pkce_key_file),
-    slack_connected: plannedSlackIsActive(manifest),
     invitation_file_present: privateFilePresent(manifest.invitation_path),
   });
 }
@@ -813,7 +792,6 @@ function readSetupStage(
 
 interface InitialOwnerSetupStatus {
   readonly founder_oidc_bound: boolean;
-  readonly founder_slack_link_active: boolean;
   readonly llm_credential_valid: boolean;
   readonly source_admission_present: boolean;
   readonly source_mode?: "staging_synthetic" | "staging_canary";
@@ -865,8 +843,6 @@ type OrganizationAuthoritySetupNextStep =
   | "resume_bootstrap"
   | "enable_personal_claude"
   | "complete_founder_browser_login"
-  | "connect_slack_in_app"
-  | "complete_founder_slack_link"
   | "install_provider_credentials"
   | "run_finalize"
   | "ready_to_start"
@@ -877,7 +853,6 @@ function nextOrganizationAuthoritySetupStep(input: {
   readonly genesis_published: boolean;
   readonly setup_plan_location: "sibling" | "state";
   readonly credentials_ready: boolean;
-  readonly slack_connected: boolean;
   readonly founder_invitation_valid: boolean;
   readonly full: InitialOwnerSetupStatus;
 }): OrganizationAuthoritySetupNextStep {
@@ -892,8 +867,6 @@ function nextOrganizationAuthoritySetupStep(input: {
   const needsClaude = hostedStagingRequiresClaude(input.authority_url) &&
     !input.full.source_admission_present && !input.full.llm_credential_valid;
   if (!input.full.founder_oidc_bound) return needsClaude ? "enable_personal_claude" : "complete_founder_browser_login";
-  if (!input.slack_connected) return "connect_slack_in_app";
-  if (!input.full.founder_slack_link_active) return "complete_founder_slack_link";
   if (!input.full.llm_credential_valid) return needsClaude ? "enable_personal_claude" : "install_provider_credentials";
   if (input.authority_url === STAGING_AUTHORITY_ORIGIN_V1 && !input.full.source_admission_present) return "run_finalize";
   return "ready_to_start";
@@ -909,10 +882,6 @@ function organizationAuthoritySetupInstruction(
       "Sign in to the host’s native Claude account and enable it before continuing staging onboarding.",
     complete_founder_browser_login:
       "Start the Authority and complete the initial-owner browser login.",
-    connect_slack_in_app:
-      "An owner runs person tools setup --tool slack and pastes a Slack app configuration token.",
-    complete_founder_slack_link:
-      "The owner runs person tools connect --tool slack to link their own Slack.",
     install_provider_credentials:
       "Run credentials-install with the private LLM credential file.",
     run_finalize: "Run finalize to set up the owner's staging synthetic meeting source.",
@@ -1301,7 +1270,6 @@ async function initialOwnerSetupStatus(
 ): Promise<InitialOwnerSetupStatus> {
   const empty: InitialOwnerSetupStatus = {
     founder_oidc_bound: false,
-    founder_slack_link_active: false,
     llm_credential_valid: false,
     source_admission_present: false,
   };
@@ -1343,19 +1311,12 @@ async function initialOwnerSetupStatus(
       );
       llmCredentialValid = true;
     } catch {}
-    const slackStatus = readInitialOwnerSlackSetupStatusV1({
-      state_directory: manifest.state_directory,
-      principal_id: manifest.owner_principal_id, membership_id: manifest.owner_membership_id,
+    return Object.freeze({
+      founder_oidc_bound: initialOwnerOidcBound,
+      llm_credential_valid: llmCredentialValid,
+      source_admission_present: admittedSourceMode !== undefined,
+      ...(admittedSourceMode === undefined ? {} : { source_mode: admittedSourceMode }),
     });
-      return Object.freeze({
-        founder_oidc_bound: initialOwnerOidcBound,
-        founder_slack_link_active: slackStatus.identity_link_active,
-        llm_credential_valid: llmCredentialValid,
-        source_admission_present: admittedSourceMode !== undefined,
-        ...(admittedSourceMode === undefined
-          ? {}
-          : { source_mode: admittedSourceMode }),
-      });
   } catch {
     return Object.freeze(empty);
   }
@@ -1367,8 +1328,7 @@ async function bootstrap(
   dependencies: OrganizationAuthoritySetupCliDependencies,
 ): Promise<void> {
   // This must happen before a durable setup plan or genesis. The same current
-  // OIDC parser and callback rule power the Person CLI. Bootstrap never touches
-  // Slack: an owner sets it up in the ECHO app once the Authority runs.
+  // OIDC parser and callback rule power the Person CLI.
   const oidc = readPersonOidcConfiguration(input.oidc_config_path);
   assertPersonAuthorityCallback(input.authority_url, oidc.configuration);
   let setup = loadSetupManifest(input.state_directory);
@@ -1429,7 +1389,6 @@ async function bootstrap(
     genesis_published: true,
     setup_plan_location: "state",
     credentials_ready: completedStage.credentials_ready,
-    slack_connected: completedStage.slack_connected,
     founder_invitation_valid: invitationIsUsable(),
     full: completedFull,
   });
@@ -1470,7 +1429,6 @@ async function resume(
     genesis_published: genesisPublished,
     setup_plan_location: setup.location,
     credentials_ready: genesisPublished && durable.credentials_ready,
-    slack_connected: genesisPublished && durable.slack_connected,
     founder_invitation_valid:
       genesisPublished && usableInitialOwnerInvitation(manifest),
     full,
@@ -1523,11 +1481,8 @@ async function finalize(
   // command. Prove genesis before a dependency can admit anything.
   verifySetupGenesis(manifest);
   const full = await readInitialOwnerSetupStatus(manifest, dependencies);
-  const stage = readSetupStage(manifest, dependencies);
   const missing = [
     !full.founder_oidc_bound && "initial-owner OIDC binding",
-    !stage.slack_connected && "organization Slack connection",
-    !full.founder_slack_link_active && "initial-owner Slack identity link",
     !full.llm_credential_valid && (hostedStagingRequiresClaude(manifest.authority_url) ? "an enabled and signed-in native Claude account" : "LLM credential"),
   ].filter((value): value is string => typeof value === "string");
   if (missing.length > 0) {
@@ -1580,16 +1535,14 @@ async function status(
   if (setup === undefined) {
     io.stdout(
       `${canonicalJson({
-        schema_version: 2,
-        kind: "echo-organization-authority-setup-status-v2",
+        schema_version: 3,
+        kind: "echo-organization-authority-setup-status-v3",
         setup_plan_present: false,
         genesis_published: false,
         credentials_ready: false,
-        slack_connected: false,
         invitation_file_present: false,
         founder_invitation_valid: false,
         founder_oidc_bound: false,
-        founder_slack_link_active: false,
         llm_credential_valid: false,
         source_mode: "none",
         source_admission_present: false,
@@ -1613,7 +1566,6 @@ async function status(
   const durable = readSetupStage(setup.manifest, dependencies);
   const full = await readInitialOwnerSetupStatus(setup.manifest, dependencies);
   const credentialsReady = genesisPublished && durable.credentials_ready;
-  const slackConnected = genesisPublished && durable.slack_connected;
   const invitationFilePresent =
     genesisPublished && durable.invitation_file_present;
   const invitationValid =
@@ -1623,7 +1575,6 @@ async function status(
     genesis_published: genesisPublished,
     setup_plan_location: setup.location,
     credentials_ready: credentialsReady,
-    slack_connected: slackConnected,
     founder_invitation_valid: invitationValid,
     full,
   });
@@ -1647,16 +1598,14 @@ async function status(
       : "not_ready";
   io.stdout(
     `${canonicalJson({
-      schema_version: 2,
-      kind: "echo-organization-authority-setup-status-v2",
+      schema_version: 3,
+      kind: "echo-organization-authority-setup-status-v3",
       setup_plan_present: true,
       genesis_published: genesisPublished,
       credentials_ready: credentialsReady,
-      slack_connected: slackConnected,
       invitation_file_present: invitationFilePresent,
       founder_invitation_valid: invitationValid,
       founder_oidc_bound: full.founder_oidc_bound,
-      founder_slack_link_active: full.founder_slack_link_active,
       llm_credential_valid: full.llm_credential_valid,
       source_mode: full.source_mode ?? "none",
       source_admission_present: full.source_admission_present,
