@@ -306,7 +306,7 @@ export async function openOrganizationAuthorityService(
           ...(dependencies.granola_person_live_seams === undefined ? {} : { seams: dependencies.granola_person_live_seams }),
         });
         granola = openedGranola;
-        desktop = openDesktopMeetingProvider(sharedConfig.state_directory, resources.coordinates, resources);
+        desktop = openDesktopMeetingProvider(sharedConfig.state_directory, resources.coordinates, { ...resources, stagingReplay: stagingSelected });
         meetings = openPersonMeetingRuntimeV1({
           state_directory: sharedConfig.state_directory,
           sessions,
