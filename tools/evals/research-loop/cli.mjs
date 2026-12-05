@@ -23,7 +23,7 @@ const USAGE = `Research loop evaluation (docs/product/2026-10-06-research-loop-e
                                              (needs a signed-in CLI session).
   run --run --model <loop-model-id> --split development|holdout --out <dir> [--trials 3] [--only id,…] [--family open_ended] [--background-diagnostic]
                                              Run cases against the staging research endpoint, one at a time.
-  release-check --out <dir> [--runs langsmith-runs.json] [--release-sha <sha>]
+  release-check --out <dir> [--runs langsmith-runs.json] [--release-sha <sha>] [--with-person-tools]
                                              Check the staging release's open-ended Asks from their saved LangSmith runs.
   grade --out <dir> (--judge-model <openrouter-slug> --judge-credential-file <path> | --no-judge)
   report --out <dir>
@@ -38,7 +38,7 @@ function options(argv) {
     const value = argv[index];
     if (!value.startsWith("--")) { parsed._.push(value); continue; }
     const name = value.slice(2);
-    if (["run", "no-judge", "background-diagnostic"].includes(name)) { parsed[name] = true; continue; }
+    if (["run", "no-judge", "background-diagnostic", "with-person-tools"].includes(name)) { parsed[name] = true; continue; }
     const next = argv[index + 1];
     if (next === undefined || next.startsWith("--")) throw new Error(`--${name} needs a value`);
     parsed[name] = next; index += 1;
@@ -72,7 +72,7 @@ function selectCases(dataset, split, only, family) {
  * its development case's question and reach keys (`release-check.json`), checked from the LangSmith runs the operator
  * saved privately under --out. Every question needs its latest trace to meet them; a failing check exits non-zero.
  */
-function runReleaseCheck(args) {
+async function runReleaseCheck(args) {
   const out = privateDirectory(args.out);
   const config = readJson(join(DATASET_ROOT, "release-check.json"));
   const cases = loadDataset().cases;
@@ -83,7 +83,14 @@ function runReleaseCheck(args) {
   });
   const runsFile = args.runs ?? "langsmith-runs.json";
   if (runsFile.includes("/") || runsFile.includes("\\")) throw new Error("--runs names a file inside --out");
-  const result = releaseCheck(readJson(join(out, runsFile)), questions, args["release-sha"] === undefined ? {} : { release_sha: args["release-sha"] });
+  let personTools;
+  if (args["with-person-tools"]) {
+    const snapshot = readJson(join(out, "person-tools.json"));
+    if (snapshot?.ok !== true) throw new Error("a successful person tools response is required");
+    const { validateOrganizationPersonToolsV4 } = await import("@echo-brain/organization-api");
+    personTools = validateOrganizationPersonToolsV4(snapshot.result).tools;
+  }
+  const result = releaseCheck(readJson(join(out, runsFile)), questions, { release_sha: args["release-sha"], personTools });
   writePrivateJson(out, "release-check.json", result);
   for (const line of releaseCheckLines(result)) process.stdout.write(`${line}\n`);
   if (!result.passed) throw new Error(`release check failed; see ${join(out, "release-check.json")}`);
@@ -237,7 +244,7 @@ export async function main(argv, dependencies = {}) {
   else if (command === "run") await run(args, dependencies);
   else if (command === "grade") await grade(args);
   else if (command === "report") report(args);
-  else if (command === "release-check") runReleaseCheck(args);
+  else if (command === "release-check") await runReleaseCheck(args);
   else if (command === "calibrate") calibrate(args);
   else process.stdout.write(`${USAGE}\n`);
 }

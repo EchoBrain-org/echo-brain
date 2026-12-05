@@ -554,6 +554,16 @@ word for word: they are the development cases that
 names. They run on `/v7`, the only Ask route, which reads the connected
 tools, follow-ups and the workspace.
 
+With the same signed-in candidate client, capture its tool connections immediately
+before the three questions. Use a fresh private output directory for this round.
+Repeat the capture and questions if the asking member or their connections change.
+
+```sh
+umask 077
+mkdir -m 700 /absolute/private/release-ask-check
+"$HOME/.local/bin/echo-brain" person tools > /absolute/private/release-ask-check/person-tools.json
+```
+
 ```sh
 "$HOME/.local/bin/echo-brain" person ask --question 'What happened yesterday?'
 "$HOME/.local/bin/echo-brain" person ask --question 'What are the current projects, and who are the project leads?'
@@ -573,7 +583,7 @@ runs (`run_type` tool) and the check rebuilds its rounds from them. Run the
 check from a checkout at the candidate's source:
 
 ```sh
-npm run eval:research-loop -- release-check --out /absolute/private/release-ask-check --release-sha <candidate-source-sha>
+npm run eval:research-loop -- release-check --out /absolute/private/release-ask-check --release-sha <candidate-source-sha> --with-person-tools
 ```
 
 It prints one line per question from its latest trace, with the trace's
@@ -582,6 +592,12 @@ when its trace ran the candidate, its capture is complete, research stopped
 `finished`, and it meets the source-coverage, no-repeated-refusal, and
 unchecked-item-disclosure checks of the research-loop evaluation's
 [open-ended family](../../tools/evals/research-loop/README.md#open-ended-family).
+A successful member tool list lets the check skip Jira tickets or Confluence pages
+when that tool is absent, unlinked or revoked. It reports these as disconnected.
+A linked tool, or one reporting an unavailable status, keeps its coverage requirement.
+Without a snapshot the evaluator requires full coverage. If connector coverage is
+the only failure and the member's connection state is unknown, capture it and run
+the questions again before making a rollback decision.
 For the current release trial, round count is recorded without an acceptance
 limit (`max_rounds: null`); the live request's time and usage budgets are unchanged.
 If any required check fails, the command exits non-zero and names what failed.

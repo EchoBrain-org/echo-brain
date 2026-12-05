@@ -368,6 +368,46 @@ test("the release check names only open-ended development cases, runs from a pri
   await assert.rejects(main(["release-check", "--out", out, "--runs", "../elsewhere.json"]), /inside --out/u);
 });
 
+test("the staging check requires connected sources and reports only confirmed disconnections as skipped", async () => {
+  const out = privateDirectory(mkdtempSync(join(tmpdir(), "research-loop-connections-")));
+  const period = { since: "2026-10-18", until: "2026-10-18" };
+  const actions = ["meetings", "documents", "follow_ups", "projects"].map(source => action("list", { source, ...period }));
+  const cases = readJson(new URL("../release-check.json", import.meta.url).pathname).cases;
+  function saveRuns(reads) {
+    const runs = cases.flatMap(id => langsmithAsk({ trace: id, question: caseById(id).question,
+      started: "2026-10-19T18:00:00Z", research: research([round(1, ...reads), finish(2)]), answer: null }));
+    writePrivateJson(out, "langsmith-runs.json", runs);
+  }
+  function snapshot(tools) {
+    writePrivateJson(out, "person-tools.json", { ok: true, result: {
+      schema_version: 4, kind: "echo-organization-person-tools", organization_id: "org_11111111-1111-4111-8111-111111111111",
+      membership_id: "mem_22222222-2222-4222-8222-222222222222", tools,
+    } });
+  }
+  const jira = { tool_id: "jira", display_name: "Jira", availability: "enabled", personal_status: "unlinked",
+    external_scope_id: null, external_subject_id: null, organization_setup: null };
+  const command = ["release-check", "--out", out, "--with-person-tools"];
+  const yesterday = () => readJson(join(out, "release-check.json")).questions.find(q => q.case_id === "what-happened-yesterday");
+  saveRuns(actions);
+  snapshot([jira]); // Jira is unlinked and Confluence is absent from this member's catalog.
+  await main(command);
+  assert.deepEqual(yesterday().reach.skipped_disconnected, ["tickets", "pages"]);
+  assert.deepEqual(yesterday().reach.looked_at.filter(source => ["tickets", "pages"].includes(source)), []);
+  assert.match(releaseCheckLines({ questions: [yesterday()] })[0], /disconnected: tickets, pages/u);
+  for (const status of ["linked", "unavailable"]) {
+    snapshot([{ ...jira, availability: status === "linked" ? "enabled" : "unavailable", personal_status: status,
+      external_subject_id: status === "linked" ? "fixture-user" : null }]);
+    await assert.rejects(main(command), /release check failed/u);
+    assert.deepEqual(yesterday().reach.missing, ["tickets"]);
+  }
+  snapshot([]);
+  saveRuns(actions.filter(call => call.args.source !== "documents"));
+  await assert.rejects(main(command), /release check failed/u);
+  assert.deepEqual(yesterday().reach.missing, ["documents"]);
+  writePrivateJson(out, "person-tools.json", { ok: false, result: { tools: [] } });
+  await assert.rejects(main(command), /person tools/iu);
+});
+
 test("the judge is told when the question was asked, since open-ended keys word time relative to it", () => {
   const testCase = caseById("open-items-time-since-assigned");
   const value = research([round(1, action("list", { source: "follow_ups", status: "open" })), finish(2)]);
