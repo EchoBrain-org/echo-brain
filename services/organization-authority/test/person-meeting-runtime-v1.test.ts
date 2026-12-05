@@ -322,7 +322,7 @@ describe('personal meeting intake uses the shared processing path', () => {
   });
   /** One captured meeting of the phrases given, over a model whose Draft tasks answers are scripted in order (the last repeats). */
   async function capturedMeeting(spoken: string | readonly string[], answers: readonly (readonly Record<string, string>[])[],
-    options: { readonly admits?: boolean; readonly when?: { readonly started_at: string; readonly ended_at: string; readonly time_zone: string } } = {}) {
+    options: { readonly admits?: boolean; readonly stagingReplay?: boolean; readonly when?: { readonly started_at: string; readonly ended_at: string; readonly time_zone: string } } = {}) {
     const f = await fixture(), directory = mkdtempSync(join(tmpdir(), 'echo-desktop-tasks-'));
     const schemas: Readonly<Record<string, unknown>>[] = [];
     const prompts: string[] = [];
@@ -333,7 +333,7 @@ describe('personal meeting intake uses the shared processing path', () => {
       schemas.push(request.schema);
       return { settled: 'Nothing was finished on the call.', tasks: answers[Math.min(schemas.length, answers.length) - 1] };
     };
-    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, meeting_generation: {
+    const capture = openDesktopMeetingProvider(directory, f.context.coordinates, { database: f.db, stagingReplay: options.stagingReplay === true, meeting_generation: {
       generation: { answer_model: 'fixture', planner_model: 'fixture', generation_adapter_id: 'fixture', timeout_ms: 10000, context_tokens: 16000, max_output_tokens: 4096 },
       // `admits`: a port like the native Claude session's, which refuses a plain call and has every outbound request admitted.
       structured_output: options.admits ? {
@@ -347,7 +347,7 @@ describe('personal meeting intake uses the shared processing path', () => {
       ...(options.when ?? { started_at: '2026-11-23T09:00:00.000Z', ended_at: '2026-11-23T09:01:00.000Z' }) } }, 'other', 'desktop');
     if (saved.status !== 'saved') throw new Error('Expected a saved recap');
     const { context_id } = saved;
-    return { f, capture, context_id, schemas, prompts, admitted: () => admitted,
+    return { f, capture, context_id, runtime, schemas, prompts, admitted: () => admitted,
       draft: () => f.call(runtime, { operation: 'draft_tasks', context_id }, 'other', 'desktop'),
       status: async () => (await f.call(runtime, { operation: 'capture_status', context_ids: [context_id] }, 'other', 'desktop')).meetings,
       share: (project_id: string) => f.call(runtime, { operation: 'share_summary', context_id, project_id }, 'other', 'desktop'),
@@ -398,6 +398,39 @@ describe('personal meeting intake uses the shared processing path', () => {
   });
   const VIDEOS = 'Please leave a few short videos for the presentation. About twenty seconds each is fine, and recording them by hand works.';
   const videoTask = { task: 'Leave a few short videos for the presentation', context: '', owner: '', due: '' };
+  it('replays the recorder’s transcript on staging without changing their saved recap or cards', async () => {
+    const revised = { ...videoTask, context: 'About twenty seconds per clip.' };
+    const c = await capturedMeeting(VIDEOS, [[], [videoTask], [revised]], { stagingReplay: true, admits: true });
+    try {
+      const { context_id } = c;
+      expect(await c.f.call(c.runtime, { operation: 'replay_tasks', context_id }, 'other', 'desktop')).toEqual({ original: null, regenerated: [] });
+      expect(await c.status()).toEqual([{ context_id, extracted: false, items: [] }]);
+      const saved = await c.draft();
+      const calls = c.admitted();
+      for (const operation of ['replay_summary', 'replay_tasks'] as const) {
+        await expect(c.f.call(c.runtime, { operation, context_id }, 'owner', 'desktop')).rejects.toMatchObject({ code: 'not_found' });
+      }
+      expect(c.admitted()).toBe(calls);
+      const recap = { title: 'Presentation prep', summary: 'The group planned the presentation.' };
+      expect(await c.f.call(c.runtime, { operation: 'replay_summary', context_id }, 'other', 'desktop')).toEqual({ original: recap, regenerated: recap });
+      expect(await c.f.call(c.runtime, { operation: 'replay_tasks', context_id }, 'other', 'desktop')).toEqual({ original: [videoTask], regenerated: [revised] });
+      expect(c.admitted()).toBe(calls + 2);
+      expect(c.prompts.slice(-2)).toEqual([c.prompts[0], c.prompts[2]]);
+      expect(await c.draft()).toEqual(saved);
+      expect(c.admitted()).toBe(calls + 2);
+      expect(c.f.count('authority_impact_items_v1')).toBe(1);
+    } finally { c.close(); }
+  });
+  it('refuses replay outside staging even for the recorder', async () => {
+    const c = await capturedMeeting(VIDEOS, [[]]);
+    try {
+      for (const operation of ['replay_summary', 'replay_tasks'] as const) {
+        await expect(c.f.call(c.runtime, { operation, context_id: c.context_id }, 'other', 'desktop')).rejects.toMatchObject({ code: 'not_found' });
+      }
+      expect(c.prompts).toHaveLength(1);
+      expect(c.f.count('authority_impact_items_v1')).toBe(0);
+    } finally { c.close(); }
+  });
   it('keeps every task the model proposes as it wrote it, with the owner and day it gave', async () => {
     const long = 'Update the visualization with a purple segmentation bar at the bottom, a thicker blue track, and separate rows for matching and tracking';
     const context = 'The clips are for the showcase. '.repeat(100).trim();
