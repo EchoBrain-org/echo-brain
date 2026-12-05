@@ -250,15 +250,10 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect(f.count('authority_impact_items_v1')).toBe(0);
       const privateList = await f.listRoute().list({ access_token: 'other', request: { schema_version: 1, only_me: true } });
       expect(privateList.items).toContainEqual(expect.objectContaining({ ref: 'note:' + note.context_id, visibility: 'only_me' }));
-      const brief = (actor = 'other') => f.call(runtime, { operation: 'capture_brief', context_id: note.context_id }, actor, 'desktop');
-      expect((await brief()).text).toContain('No tasks have been drafted');
-      expect(gen).toHaveBeenCalledTimes(1);
-      await expect(brief('owner')).rejects.toMatchObject({ code: 'not_found' });
       const status = (actor: string) => f.call(runtime, { operation: 'capture_status', context_ids: [note.context_id] }, actor, 'desktop');
       expect((await status('other')).meetings).toEqual([{ context_id: note.context_id, extracted: false, items: [] }]);
       expect((await status('owner')).meetings).toEqual([]);
       await expect(draft(note.context_id, 'owner')).rejects.toMatchObject({ code: 'not_found' });
-      await expect(f.call(runtime,{ operation: 'capture_transcript', context_id: note.context_id, offset: 0 }, 'owner', 'desktop')).rejects.toMatchObject({ code: 'not_found' });
       const shared = () => f.call(runtime, { operation: 'share_summary', context_id: note.context_id, project_id: project }, 'other', 'desktop');
       await expect(shared()).rejects.toMatchObject({ code: 'not_found' });
       f.grantProject(project, 'other');
@@ -284,23 +279,16 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect((await status('other')).meetings[0]).toEqual(first);
       expect(f.count('authority_impact_items_v1')).toBe(1);
       expect(capture.meetingOrigin(first.items[0]!.id)).toBe(note.context_id);
-      expect((await brief()).text).toContain('Draft · Send reading questions (due 2026-12-04)');
+      const items = new SqliteImpactItemsV1(f.db);
+      expect(items.read(first.items[0]!.id)).toMatchObject({ expected: 'Send reading questions', due_on: '2026-12-04' });
       expect(await draft(note.context_id)).toEqual(first);
       expect((await f.reviewCall(runtime,{ operation: 'reviews' },'other')).reviews).toEqual([]);
       const empty = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000002',
         turns: [{ ...meeting.turns[0]!, text: 'There is no more work.' }] });
-      const newer = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000003',
-        started_at: '2026-12-01T09:00:00.000Z', ended_at: '2026-12-01T09:01:00.000Z' });
-      expect((await brief()).text).not.toContain('Later meetings');
-      const laterFiling = { ...filing, request_id: '00000000-0000-4000-8000-000000000098', context_id: newer.context_id };
-      new SqliteProjectContextRepositoryV1(f.db).withWriteTransaction(tx => tx.associateContext(tx.captureAuthorization(actor, { operation: 'associate', request: laterFiling }), laterFiling));
-      expect((await brief()).text).toContain('Later meetings in the same project\nLibrary updates');
       const undated = await submit({ ...meeting, id: 'capture-00000000-0000-4000-8000-000000000004',
         turns: [{ ...meeting.turns[0]!, text: 'Send reading questions for the 20-second presentation.' }] });
-      await draft(undated.context_id);
-      const { text } = await f.call(runtime, { operation: 'capture_brief', context_id: undated.context_id }, 'other', 'desktop');
-      expect(text).toContain('Draft · Send reading questions');
-      expect(text).not.toContain('(due');
+      const undatedDraft = await draft(undated.context_id);
+      expect(items.read(undatedDraft.items[0]!.id)).toMatchObject({ expected: 'Send reading questions', due_on: null });
       const checked = await draft(empty.context_id);
       expect(checked).toEqual({ context_id: empty.context_id, extracted: true, items: [] });
       const calls = gen.mock.calls.length;
@@ -362,7 +350,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     return { f, capture, context_id, schemas, prompts, admitted: () => admitted,
       draft: () => f.call(runtime, { operation: 'draft_tasks', context_id }, 'other', 'desktop'),
       status: async () => (await f.call(runtime, { operation: 'capture_status', context_ids: [context_id] }, 'other', 'desktop')).meetings,
-      brief: async () => (await f.call(runtime, { operation: 'capture_brief', context_id }, 'other', 'desktop')).text,
       share: (project_id: string) => f.call(runtime, { operation: 'share_summary', context_id, project_id }, 'other', 'desktop'),
       close() { runtime.close(); capture.close(); f.db.close(); rmSync(directory, { recursive: true, force: true }); } };
   }
@@ -434,8 +421,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       const withContext = 'Leave a few short videos for the presentation. About twenty seconds per clip was suggested. Recording them by hand is fine for the café demo.';
       // A task nothing more was said about stays its own short line.
       expect(lines).toEqual([withContext, 'Book the room']);
-      // The owner's brief reads the same line the assignee will get.
-      expect(await c.brief()).toContain('• Draft · ' + withContext);
       // A structured answer holds only what its schema names, so the context is asked for there.
       expect(c.schemas[0]).toMatchObject({ properties: { tasks: { items: { required: expect.arrayContaining(['context']) } } } });
     } finally { c.close(); }

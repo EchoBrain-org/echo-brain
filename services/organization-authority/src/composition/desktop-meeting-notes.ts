@@ -120,7 +120,7 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       projects.withWriteTransaction(tx => tx.submitUploadV3(tx.captureAuthorization(actor, { operation: 'upload_submit_v3', request }), request));
       return { status: 'saved', meeting_id: meeting.id, context_id, title: row.title, summary: row.summary };
     }
-    if (input.operation !== 'draft_tasks' && input.operation !== 'capture_transcript' && input.operation !== 'capture_brief' && input.operation !== 'share_summary') throw new AuthorityOperationError('invalid_request','Unknown capture command');
+    if (input.operation !== 'draft_tasks' && input.operation !== 'share_summary') throw new AuthorityOperationError('invalid_request','Unknown capture command');
     const row = read.get(person, input.context_id) as Row | undefined;
     if (!row?.summary) throw new AuthorityOperationError('not_found','Meeting unavailable');
     if (input.operation === 'share_summary') {
@@ -134,40 +134,8 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       projects.withWriteTransaction(tx => tx.submitUploadV3(tx.captureAuthorization(actor, { operation: 'upload_submit_v3', request }), request));
       return { status: 'shared' };
     }
-    const meeting = validateCapturedMeeting(JSON.parse(row.meeting));
-    if (input.operation === 'capture_brief') {
-      const paragraphs = ['Last meeting\n' + row.summary];
-      const ids = status(row).items;
-      const lines = ids.flatMap(({ id }) => {
-        const item = items.read(id);
-        if (!item || item.send_included === false) return [];
-        const state = { unsent: 'Draft', open: 'Open', done: 'Done', not_relevant: 'Dismissed' }[item.state];
-        return ['• ' + state + ' · ' + item.expected + (item.due_on ? ' (due ' + item.due_on + ')' : '')];
-      });
-      paragraphs.push(lines.length ? 'Follow-ups now\n' + lines.join('\n') :
-        row.drafts === null ? 'No tasks have been drafted from this meeting.' : 'There are no active follow-ups from this meeting.');
-      // Include only the recorder’s own later recaps filed in a project they still belong to.
-      const related = authority.prepare(`SELECT DISTINCT newer.context_id FROM authority_project_context_associations_v1 original
-        JOIN authority_project_context_associations_v1 newer USING(project_id)
-        JOIN authority_project_memberships_v1 m ON m.project_id=original.project_id
-        WHERE original.context_id=? AND m.membership_id=? AND m.organization_id=? AND m.status='active' AND newer.context_id!=original.context_id`)
-        .pluck().all(row.context_id, actor.membership_id, actor.organization_id);
-      if (related.length) {
-        const later = captures.prepare(`SELECT n.title,n.summary FROM meeting_notes n JOIN captures c USING(person,id)
-          WHERE n.person=? AND n.context_id IN (SELECT value FROM json_each(?)) AND n.summary IS NOT NULL
-          AND julianday(json_extract(c.meeting,'$.ended_at')) > julianday(?) ORDER BY julianday(json_extract(c.meeting,'$.ended_at')) DESC,n.context_id LIMIT 3`)
-          .all(person, JSON.stringify(related), meeting.ended_at) as { title: string; summary: string }[];
-        if (later.length) paragraphs.push('Later meetings in the same project\n' + later.map(note => note.title + '\n' + note.summary).join('\n\n'));
-      }
-      return { text: paragraphs.join('\n\n') };
-    }
-    if (input.operation === 'capture_transcript') {
-      const text = meeting.turns.map(turn => turn.speaker + ': ' + turn.text).join('\n');
-      const page = text.slice(input.offset, input.offset + 8000);
-      const next = input.offset + page.length;
-      return { text: page, next: next < text.length ? next : null };
-    }
     if (row.drafts === null) {
+      const meeting = validateCapturedMeeting(JSON.parse(row.meeting));
       const result = await readMeetingModel(binding, meeting, 'tasks', current, signal);
       if (!result.tasks) throw new AuthorityOperationError('unavailable','Meeting drafts unavailable');
       captures.prepare('UPDATE meeting_notes SET drafts=? WHERE context_id=? AND drafts IS NULL').run(canonicalJson(result.tasks), row.context_id);

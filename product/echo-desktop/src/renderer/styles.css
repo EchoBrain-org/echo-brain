@@ -665,10 +665,18 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
   flex-shrink: 0; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; font-size: 13.5px; color: var(--text); }
 .only-me-meeting .only-me-row { height: 32px; }
 .meeting-tasks-line { margin: 0 0 8px 32px; font-size: 12px; }
-.meeting-actions { margin: 12px 0; }
-/* A meeting's task holds what was said about it on its one line, so its card shows the whole line before Send. */
-.meeting-actions .ask-follow-up .follow-up-row { height: auto; min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
-.meeting-actions .ask-follow-up .follow-up-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.reader .meeting-summary { max-width: 72ch; }
+.meeting-summary p { margin: 0 0 .8em; }
+.meeting-summary p:last-child { margin-bottom: 0; }
+.meeting-actions { margin: 4px 0 12px; }
+.meeting-actions .actions:empty { display: none; }
+.meeting-actions h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.meeting-actions .ask-follow-up { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.meeting-actions .ask-follow-up .follow-up-row { height: auto; min-height: 28px; align-items: start; }
+.meeting-actions .follow-up-open { flex-direction: column; align-items: flex-start; gap: 3px; line-height: 1.45; }
+.meeting-actions .ask-follow-up .follow-up-title { font-weight: 600; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.meeting-task-context { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+.meeting-actions .follow-up-state { padding-top: 2px; }
 .only-me-row:hover, .only-me-row:focus-visible { background: var(--hover); }
 .only-me-kind { display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
 .only-me-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
