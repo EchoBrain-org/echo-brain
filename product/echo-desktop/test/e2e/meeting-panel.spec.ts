@@ -107,7 +107,7 @@ async function leaveUnsentTranscript(run: Awaited<ReturnType<typeof launch>>): P
 }
 
 test('a draft that fails can be asked again, and the task it then drafts shows its whole line before Send', async ({}, info) => {
-  const run = await launch('meeting-panel', { 'accept-desktop-meetings': '', 'draft-fails-once': '', 'meeting-task': '' }, { ECHO_DESKTOP_TEST_MEETING: '1' });
+  const run = await launch('meeting-panel', { 'accept-desktop-meetings': '', 'draft-fails-once': '', 'meeting-task': '', 'meeting-task-mine': '' }, { ECHO_DESKTOP_TEST_MEETING: '1' });
   try {
     await leaveUnsentTranscript(run);
     await expect.poll(() => run.app.windows().length).toBe(2);
@@ -128,8 +128,41 @@ test('a draft that fails can be asked again, and the task it then drafts shows i
     await expect(run.page.getByTestId('ask-follow-up-line')).toContainText('Draft');
     // The context is part of the line, so none of it may be cut off where the owner decides to send it.
     expect(await line.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    // Nor its owner's name: the task is the recorder's own ("You"), and the owner column fits it, never "Y…".
+    const owner = run.page.getByTestId('ask-follow-up').locator('.follow-up-owner-name');
+    await expect(owner).toBeVisible();
+    expect(await owner.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await run.page.screenshot({ path: info.outputPath('task-card.png') });
     expect(run.calls().filter(call => call.body?.operation === 'draft_tasks')).toHaveLength(2);
+  } finally { await run.close(); }
+});
+
+test('a task asked for on the meeting page lands under its Follow-ups without leaving the page (ADR-0059)', async () => {
+  const run = await launch('meeting-panel', { 'accept-desktop-meetings': '', 'meeting-task': '', 'meeting-task-mine': '', 'meeting-ask-task': '' }, { ECHO_DESKTOP_TEST_MEETING: '1' });
+  try {
+    await leaveUnsentTranscript(run);
+    await expect.poll(() => run.app.windows().length).toBe(2);
+    const panel = run.app.windows().find(win => win !== run.page)!;
+    await panel.getByRole('button', { name: 'Send transcript' }).click();
+    await clickAndClose(panel, 'Draft tasks');
+    const page = run.page;
+    const cards = page.getByTestId('ask-follow-up');
+    await expect(cards).toHaveCount(1);
+    // The bar names the meeting; what is asked there is asked from it, and the page stays.
+    const field = page.getByTestId('ask-field');
+    await expect(field).toHaveAttribute('placeholder', 'Ask about Agenda handoff');
+    await field.fill('Also send the agenda slides.');
+    await field.press('Enter');
+    await expect(cards).toHaveCount(2);
+    await expect(page.getByTestId('ask-view')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Agenda handoff' })).toBeVisible();
+    expect(run.calls().filter(call => call.path === '/v7/person/ask').map(call => call.body?.meeting)).toEqual(['ctx_' + 'e'.repeat(64)]);
+    const added = cards.nth(1);
+    await expect(added.getByTestId('ask-follow-up-title')).toContainText('Send the agenda slides.');
+    await expect(added.getByTestId('ask-follow-up-line')).toContainText('Added by ECHO');
+    // Its answer is a click away.
+    await added.getByTestId('see-answer').click();
+    await expect(page.getByTestId('ask-view')).toBeVisible();
   } finally { await run.close(); }
 });
 

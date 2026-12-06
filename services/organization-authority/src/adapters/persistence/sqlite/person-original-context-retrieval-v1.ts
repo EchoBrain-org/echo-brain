@@ -31,7 +31,7 @@ import type {
   PersonAskScopeV2,
   PersonOriginalContextEvidenceDeskPortV1,
 } from "../../../application/ports/person-original-context-retrieval-v1.js";
-import { personOriginalAclV1, personOriginalGrantedProjectIdsV1, personOriginalScopeFilterV1, personUnknownScopeV1 } from "./person-original-access-v1.js";
+import { personOriginalAclV1, personOriginalAssociationsV1, personOriginalGrantedProjectIdsV1, personOriginalScopeFilterV1, personUnknownScopeV1 } from "./person-original-access-v1.js";
 import { analyzeOriginalContextPacketV1, scoreOriginalContextPacketV1 } from "./original-context-bm25-v1.js";
 import { createUncheckedTallyV1 } from "../../../application/evidence-unchecked-v1.js";
 
@@ -424,7 +424,9 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       const key = canonicalJson([atom.source_id, atom.revision_id, atom.source_sha256, atom.representation_sha256, atom.document_id ?? null]);
       const row = rows.get(key) ?? this.currentDeskRow(actor, input.release.release.scope, atom);
       rows.set(key, row);
-      if (canonicalJson(this.deskItem(row, atom, item.text !== undefined)) !== canonicalJson(item)) denied();
+      // Where it is filed is not compared: filing is no access, and the grants pin above keeps its projects the caller's.
+      const { projects: _projects, ...released } = item;
+      if (canonicalJson(this.deskItem(row, atom, item.text !== undefined)) !== canonicalJson(released)) denied();
     }
     return checked;
   }
@@ -635,12 +637,33 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return row;
   }
 
-  private commitDeskRelease(actor: PersonAccessAuthorization, accessToken: string, scope: PersonAskScopeV2, items: readonly OriginalContextDeskItemV1[], atoms: readonly ReleasedSourceContextAtomV1[], truncated = false, unchecked?: EvidenceDeskUncheckedV1): OriginalContextDeskReleaseV1 {
+  /**
+   * Each item with where its note or document is filed (ADR-0058): the person list's own lookup, its current associations
+   * ∩ the caller's grants. An Only-me item and an imported meeting carry none.
+   */
+  private filed(actor: PersonAccessAuthorization, items: readonly OriginalContextDeskItemV1[]): readonly OriginalContextDeskItemV1[] {
+    // `deskItem` names a note by its ref (`note:<context_id>`) and a document passage by its citation's document.
+    const filing = (item: OriginalContextDeskItemV1) => item.visibility === "only_me" ? undefined
+      : item.kind === "document_passage" ? { documents: true, id: item.citation.document_id! }
+        : item.kind === "note" && item.ref !== undefined ? { documents: false, id: item.ref.slice("note:".length) } : undefined;
+    const ids = (documents: boolean) => [...new Set(items.flatMap(item => { const at = filing(item); return at?.documents === documents ? [at.id] : []; }))];
+    const grants = personOriginalGrantedProjectIdsV1(this.database, actor);
+    const notes = personOriginalAssociationsV1(this.database, "authority_project_context_associations_v1", "context_id", actor.organization_id, ids(false), grants);
+    const documents = personOriginalAssociationsV1(this.database, "authority_person_document_associations_v1", "document_id", actor.organization_id, ids(true), grants);
+    return items.map(item => {
+      const at = filing(item);
+      const projects = at === undefined ? undefined : (at.documents ? documents : notes).get(at.id);
+      return projects === undefined ? item : Object.freeze({ ...item, projects });
+    });
+  }
+
+  private commitDeskRelease(actor: PersonAccessAuthorization, accessToken: string, scope: PersonAskScopeV2, unfiled: readonly OriginalContextDeskItemV1[], atoms: readonly ReleasedSourceContextAtomV1[], truncated = false, unchecked?: EvidenceDeskUncheckedV1): OriginalContextDeskReleaseV1 {
+    const items = this.filed(actor, unfiled);
     const release: OriginalContextReleaseV1 = Object.freeze({ authorization: Object.freeze({ principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, checked_at: actor.checked_at }), scope: Object.freeze({ ...scope }), grants_sha256: this.grantsSha256(actor), released_atoms: Object.freeze([...atoms]) });
     this.releases.add(release);
     this.revalidate({ access_token: accessToken, release });
     // Version 2 commits the caller's grants digest; version 1 rows carry the org-wide authorization revision instead.
-    const audit = { schema_version: 2, kind: "echo-person-original-context-desk-release-audit-v1", audit_id: randomUUID(), organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, scope, grants_sha256: release.grants_sha256, released_atoms_sha256: canonicalSha256(atoms.map(({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }) => ({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }))), released_metadata_sha256: canonicalSha256(items.map(({ citation, kind, visibility, label, received_at, version, text, ref, dates }) => ({ citation, kind, visibility, label, received_at, version, ...(dates === undefined ? {} : { dates }), ...(text === undefined ? {} : { text_sha256: canonicalSha256(text) }), ...(ref === undefined ? {} : { ref }) }))), released_count: items.length, ...(unchecked === undefined ? {} : { unchecked }), checked_at: actor.checked_at };
+    const audit = { schema_version: 2, kind: "echo-person-original-context-desk-release-audit-v1", audit_id: randomUUID(), organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, scope, grants_sha256: release.grants_sha256, released_atoms_sha256: canonicalSha256(atoms.map(({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }) => ({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }))), released_metadata_sha256: canonicalSha256(items.map(({ citation, kind, visibility, label, received_at, version, text, ref, dates, projects }) => ({ citation, kind, visibility, label, received_at, version, ...(dates === undefined ? {} : { dates }), ...(text === undefined ? {} : { text_sha256: canonicalSha256(text) }), ...(ref === undefined ? {} : { ref }), ...(projects === undefined ? {} : { projects }) }))), released_count: items.length, ...(unchecked === undefined ? {} : { unchecked }), checked_at: actor.checked_at };
     const receipt = appendAuditRowV1(this.database, "authority_person_upload_read_audit_v1", audit, actor.checked_at);
     const result: OriginalContextDeskReleaseV1 = Object.freeze({ release, receipt, items: Object.freeze([...items]), truncated, ...(unchecked === undefined ? {} : { unchecked }) });
     this.deskReleases.add(result);

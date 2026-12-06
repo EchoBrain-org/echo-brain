@@ -1158,41 +1158,24 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
       expect(sent(1).previous).toMatchObject({ question: typed });
     });
 
-    it('re-derives what Try again sends from the turn it came from: a failed Ask again or Ask everywhere never replays the resolved question', async () => {
+    it('re-derives what Try again sends from the turn it came from: a failed Ask again never replays the resolved question', async () => {
       const nothing = { text: typed, typed, scope: inApollo, answer: { ...status(), scope: inApollo, outcome: 'not_found' as const,
         parts: [{ question: resolved, status: 'not_found', statements: [], gap_details: { not_found: 'Nothing in the project.' } } as never] } };
       const earlier = turn(resolved, 2 * DAY, status(), nothing);
-      // A second turn like it for Ask everywhere: once a check finds a source of a turn unreadable, that turn offers none.
-      const other = turn(resolved, DAY, status(), nothing);
-      seed(earlier, other);
+      seed(earlier);
       checks = allSame;
-      const failing = () => {
-        const release = held.hold('ask.run');
-        return async () => { release(fail('unavailable', { retryable: true })); await flush(); };
-      };
       const store = await startStore();
-      let failNow = failing();
-      store.askEverywhere(other.id);
+      const release = held.hold('ask.run');
+      store.askAgain(earlier.id);
       await flush();
-      await failNow();
+      release(fail('unavailable', { retryable: true }));
+      await flush();
       expect(sent(0).question).toBe(resolved);
       // Access to the plan goes; Try again checks the turn afresh and sends the typed words.
       checks = someGone;
       store.retryAsk();
       await flush();
-      expect(sent(1).question).toBe(typed);
-      // Ask again, the same. It comes second: its answer lands in the turn's thread, whose turns are then checked as when
-      // a thread is opened (C5), and a turn with a source found unreadable offers no Ask everywhere.
-      checks = allSame;
-      failNow = failing();
-      store.askAgain(earlier.id);
-      await flush();
-      await failNow();
-      expect(sent(2).question).toBe(resolved);
-      checks = someGone;
-      store.retryAsk();
-      await flush();
-      expect(sent(3)).toMatchObject({ question: typed, previous: { purpose: 'ask_again', question: typed } });
+      expect(sent(1)).toMatchObject({ question: typed, previous: { purpose: 'ask_again', question: typed } });
     });
 
     it('needs the turn, every turn back along what it followed, and every turn each of those recorded carrying to have sources, all readable; with no typed words, nothing goes', async () => {
@@ -1574,7 +1557,7 @@ describe('the chronological scope history, and the sidebar\'s Ask', () => {
     await store.openProject(apollo);
     expect(await store.returnToAsk()).toBe(true);
     expect(store.askThread().map(turn => turn.text)).toEqual(['Apollo question?']);
-    store.widenScope();
+    store.goHome();
     expect(store.askThread()).toEqual([]);
     await store.ask('At Home?');
     expect(calls('ask.run').at(-1)).not.toHaveProperty('previous');
@@ -1708,7 +1691,7 @@ describe('follow-ups from the bar', () => {
     expect(store.getState().ask?.failed).toBeFalsy();
   });
 
-  it.each([false, true])('says and copies that nothing in the project matched when a project question found nothing and nothing explains it (earlier: %s)', async earlier => {
+  it.each([false, true])('says and copies the plain nothing line when a project question found nothing and nothing explains it (earlier: %s)', async earlier => {
     const question = 'What did we agree on pricing?';
     const nothing = turn(question, 2 * DAY, answerOf(question, [], [], { scope: inApollo, outcome: 'not_found',
       parts: [{ question, status: 'not_found', statements: [] }] }));
@@ -1718,71 +1701,16 @@ describe('follow-ups from the bar', () => {
     store.pickSuggestion({ question, turn: nothing.id });
     await flush();
     const shown = (await view())(store);
-    // In full, the project's own line under the answer says it; opened later from its line, the answer says it.
+    // A project page is where Ask starts, not a fence (ADR-0058): the answer says nothing matched, never "in Apollo".
     const where = earlier ? byTestId(shown, 'opened-turn')[0]! : byTestId(shown, 'turn')[0]!;
-    expect(byTestId(where, 'project-empty').map(text).map(line => line.startsWith('Nothing in Apollo matched.'))).toEqual(earlier ? [] : [true]);
-    expect(byTestId(where, 'answer-empty').map(text)).toEqual(earlier ? ['Nothing in Apollo matched.'] : []);
+    expect(byTestId(where, 'answer-empty').map(text)).toEqual(['Nothing you can see matched.']);
     expect(byTestId(where, 'answer-gap')).toHaveLength(0);
     click(byTestId(where, 'copy-answer')[0]);
     await flush();
-    expect(calls('clipboard.writeText').at(-1)).toEqual({ text: 'Nothing in Apollo matched.' });
+    expect(calls('clipboard.writeText').at(-1)).toEqual({ text: 'Nothing you can see matched.' });
   });
 
-  it('offers, never makes, one ask across everything when a project question finds nothing', async () => {
-    rpc.mockImplementation(rpcFor(held, {
-      'ask.run': params => (params.scope as AskScope).kind === 'project'
-        ? ok(answerOf(String(params.question), [], [], { scope: inApollo, outcome: 'not_found',
-          parts: [{ question: String(params.question), status: 'not_found', statements: [], gap: 'Not found.' }] }))
-        : ok(answerOf(String(params.question), [ticket('THERM-482', '20482')], [['THERM-482 is open.', [0]]])),
-    }, () => ({ active: [apollo], archived: [] })));
-    const store = await startStore();
-    await store.openProject(apollo);
-    const question = 'What did we agree on pricing?';
-    await store.ask(question);
-    await flush();
-    const show = await view();
-    const shown = show(store);
-    expect(text(byTestId(shown, 'project-empty'))).toContain('Nothing in Apollo matched.');
-    expect(byTestId(shown, 'answer-empty')).toHaveLength(0);
-    expect(byTestId(shown, 'sources-toggle')).toHaveLength(0);
-    expect(text(byTestId(shown, 'answer-gap'))).toBe('Not found.');
-    expect(calls('ask.run').map(call => call.scope)).toEqual([inApollo]);
-    click(byTestId(shown, 'ask-everywhere')[0]);
-    await flush();
-    expect(calls('ask.run')[1]).toMatchObject({ question, scope: { kind: 'global' } });
-    expect(calls('ask.run')[1]).not.toHaveProperty('previous');
-    expect(store.getState().barScope).toEqual({ kind: 'global' });
-    expect(store.chipName()).toBeNull();
-    // Its answer starts a thread of its own, with no project (ADR-0056): Ask shows that one, and the project's answer
-    // stays in its thread.
-    expect(store.threadShown()).toMatchObject({ id: kept()[1]!.id, home: { kind: 'global' } });
-    expect(byTestId(show(store), 'question').map(text)).toEqual([question]);
-    expect(byTestId(show(store), 'project-empty')).toHaveLength(0);
-    expect(byTestId(show(store), 'ask-everywhere')).toHaveLength(0);
-    expect(kept().map(turn => turn.text)).toEqual([question, question]);
-    expect(kept().map(turn => turn.thread)).toEqual(kept().map(turn => turn.id));
-  });
-  // Which explanation a partial answer shows is answer.test's (answerGaps); none offers a wider search.
-  it('does not offer wider scope for an empty partial project answer', async () => {
-    const message = "Ask can read your sources, but it can't make changes or send messages. Nothing was changed or sent.";
-    rpc.mockImplementation(rpcFor(held, {
-      'ask.run': params => ok(answerOf(String(params.question), [], [], { scope: inApollo, outcome: 'partial',
-        parts: [{ question: String(params.question), status: 'not_found', statements: [], gap: 'Unchecked rows did not fit.', gap_details: { unsupported_action: true } }] })),
-    }, () => ({ active: [apollo], archived: [] })));
-    const store = await startStore();
-    await store.openProject(apollo);
-    await store.ask('Mark action A1 Done.');
-    await flush();
-    const shown = (await view())(store);
-    expect(text(byTestId(shown, 'answer-gap'))).toBe(message);
-    expect(byTestId(shown, 'project-empty')).toHaveLength(0);
-    expect(byTestId(shown, 'ask-everywhere')).toHaveLength(0);
-    store.askEverywhere(latestTurn(store)!.id);
-    await flush();
-    expect(calls('ask.run')).toHaveLength(1);
-  });
-
-  it.each([false, true])('offers an explicit wider search for partial factual absence without calling the whole project empty (other citations: %s)', async cited => {
+  it.each([false, true])('says what a partial project answer could not find, following the snapshot it is given (other citations: %s)', async cited => {
     const question = 'What was approved, and who handles Harbor?';
     const missing = 'Not found: the Harbor owner.';
     rpc.mockImplementation(rpcFor(held, {
@@ -1796,39 +1724,16 @@ describe('follow-ups from the bar', () => {
     await flush();
     const shown = (await view())(store);
     expect(text(byTestId(shown, 'answer-gap'))).toBe(missing);
-    expect(byTestId(shown, 'project-empty')).toHaveLength(0);
-    expect(byTestId(shown, 'ask-everywhere')).toHaveLength(1);
     expect(calls('ask.run').map(call => call.scope)).toEqual([inApollo]);
     if (cited) {
       // Component decisions must follow its supplied snapshot, not the store's still-readable global state.
       const current = store.getState();
       const hidden = { ...latestTurn(store)!, unreadable: [0] };
       const snapshot = { ...current, timeline: { ...current.timeline, turns: [hidden] } };
-      expect(store.canAskEverywhere(hidden, snapshot)).toBe(false);
       const hiddenView = (await view())({ getState: () => snapshot });
       expect(byTestId(hiddenView, 'answer-gap')).toHaveLength(0);
-      expect(byTestId(hiddenView, 'ask-everywhere')).toHaveLength(0);
     }
-    click(byTestId(shown, 'ask-everywhere')[0]);
-    await flush();
-    expect(calls('ask.run')[1]).toMatchObject({ question, scope: { kind: 'global' } });
   });
-
-  it('does not widen a partial factual absence while the research remains unfinished', async () => {
-    rpc.mockImplementation(rpcFor(held, {
-      'ask.run': params => ok(answerOf(String(params.question), [], [], { scope: inApollo, outcome: 'partial',
-        parts: [{ question: String(params.question), status: 'not_found', statements: [], gap: 'Not found: the owner.',
-          gap_details: { not_found: 'Not found: the owner.', interrupted: true } }] })),
-    }, () => ({ active: [apollo], archived: [] })));
-    const store = await startStore();
-    await store.openProject(apollo);
-    await store.ask('Who owns Harbor?');
-    await flush();
-    const shown = (await view())(store);
-    expect(byTestId(shown, 'project-empty')).toHaveLength(0);
-    expect(byTestId(shown, 'ask-everywhere')).toHaveLength(0);
-  });
-
 });
 
 describe('a number chosen after a check hid a source before it', () => {
@@ -1910,7 +1815,6 @@ describe('refreshing the current facts beside an earlier quote', () => {
     expect(calls('ask.run')).toEqual([]);
     const selected = { ...prior, subject_citations: [ticket('THERM-482', '20482').cited!.citation] };
     expect(store.askAgainOffered(selected)).toBe(false);
-    expect(store.canAskEverywhere(selected)).toBe(false);
   });
   it('stops a checked replay if access changes before the new request', async () => {
     checked();
@@ -1923,19 +1827,5 @@ describe('refreshing the current facts beside an earlier quote', () => {
     expect(calls('ask.run')).toHaveLength(0);
     expect(store.askAgainOffered(prior)).toBe(false);
     expect(kept()).toHaveLength(2);
-  });
-  it('carries only an authored live clause into Home and leaves the quoted project message in its original scope', async () => {
-    const [first, prior] = mixed('What was my exact wording? ' + live);
-    const gap = { ...prior, answer: { ...prior.answer, sources: [], outcome: 'not_found' as const,
-      parts: [{ question: live, status: 'not_found' as const, statements: [], gap: 'No receipt.' }] } };
-    seed(first, gap);
-    const store = await startStore(); await reopen(store);
-    expect(store.canAskEverywhere(gap)).toBe(true);
-    expect(store.canAskEverywhere({ ...gap, text: question, typed: question })).toBe(false);
-    store.askEverywhere(gap.id); await flush();
-    expect(calls('ask.run')[0]).toMatchObject({ scope: { kind: 'global' }, question: live });
-    expect(calls('ask.run')[0]).not.toHaveProperty('previous');
-    expect(kept().at(-1)).toMatchObject({ text: live, authored: false });
-    expect(kept().at(-1)).not.toHaveProperty('recalled');
   });
 });

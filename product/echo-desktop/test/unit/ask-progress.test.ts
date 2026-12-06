@@ -197,7 +197,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     expect(calls('ask.record')).toHaveLength(1);
   });
 
-  it('reads a passage in the scope of the answer that cites it, whatever question is on its way; a ticket opens only in its app', async () => {
+  it('reads a passage across everything the person can read, as the answer that cites it was researched, whatever question is on its way; a ticket opens only in its app', async () => {
     const inApollo = { kind: 'project', project_id: project(1, 30).project_id } as const;
     const store = await startStore();
     const first = held.hold('ask.run');
@@ -207,13 +207,14 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
       statements: [{ text: 'Ship it, as ECHO-7 says.', citation_indexes: [0, 1], private: false }], blocks: [{ kind: 'text', statements: [0] }] }] }));
     await flush();
     const earlier = paneTurn(store)!;
-    // A question across everything on its way: the earlier answer's passage is read where that answer was asked.
+    // A question from Home on its way. Asked on Apollo's page, the earlier answer read everything the person can read
+    // (ADR-0058), so a passage it cites may be filed elsewhere: it is read there too, never only in Apollo.
     const second = held.hold('ask.run');
     void store.ask('And everywhere?', { kind: 'global' });
     await flush();
     store.chooseSource(0, null, earlier);
     await flush();
-    expect(calls('ask.source')).toEqual([{ expect: EXPECT, scope: inApollo, ref: coordinates }]);
+    expect(calls('ask.source')).toEqual([{ expect: EXPECT, scope: { kind: 'global' }, ref: coordinates }]);
     expect(store.getState().sources?.evidence).toMatchObject({ group: 0, reads: { 0: { loading: false, value: { text: 'We agreed to ship.' } } } });
 
     store.chooseSource(1, null, earlier);

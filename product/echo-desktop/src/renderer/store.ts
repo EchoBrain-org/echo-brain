@@ -127,6 +127,12 @@ export interface AskState {
   fresh: boolean;
   /** The door (ADR-0057): the list of conversations the title opens. Nothing shows that it is there until then. */
   door: boolean;
+  /**
+   * The recorded meeting whose page this Ask runs over (ADR-0059), by its note's id: the page stays on screen, with what Ask
+   * is doing and any question it asks just above the bar. Only what is to be read (an answer, an error, a task filed
+   * anywhere else) opens Ask.
+   */
+  onPage?: string;
 }
 
 /**
@@ -534,11 +540,14 @@ export interface State {
   list: ListState | null;
   roster: RosterState | null;
   reader: ReaderState | null;
+  /** Notes seen to be meetings the person recorded (a meeting page found its capture): an Ask from one's page names it (ADR-0059). */
+  recordedMeetings: ReadonlySet<string>;
   change: ChangeState | null;
   projectSettings: ProjectSettingsState | null;
   /**
-   * What the bar asks about: a project (the chip), or all context; never
-   * Mine (ADR-0049). The page never moves with it.
+   * Where the bar's questions start: the project whose page it is on, or
+   * all context; never Mine (ADR-0049). Asked on a project's page, Ask still
+   * reads everything you can read (ADR-0058). The page never moves with it.
    */
   barScope: AskScope;
   /** The bar's text. Only asking, Escape, or a real change of access empties it. */
@@ -652,7 +661,7 @@ function rememberedSidebar(): boolean {
 
 let state: State = {
   status: null, booting: true, route: { page: 'home' }, projects: { items: [], next: null, loading: false },
-  archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, change: null, projectSettings: null,
+  archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
   barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
   employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
@@ -724,6 +733,16 @@ function set(patch: Partial<State>): void {
   }
   // So does Ask's door (ADR-0057): its Return never picks a conversation behind what came up over it.
   if (state.ask?.door && sheetUp()) state = { ...state, ask: { ...state.ask, door: false } };
+  // An Ask over a meeting's page (ADR-0059) lives with that page: leaving it drops the Ask, and the host stops it. Once
+  // it has nothing to show above the bar (not working, no choices to pick: an answer, an error, words back in the bar), it
+  // is read in Ask.
+  const page = state.ask?.onPage;
+  if (page !== undefined && meetingPage(state) !== page) {
+    if (activeAskCancelId) { void rpc('ask.cancel', { cancel_id: activeAskCancelId }); activeAskCancelId = null; }
+    state = { ...state, ask: null, sources: null };
+  } else if (page !== undefined && !state.ask!.asking && !(state.ask!.clarify?.kind === 'choices' && state.ask!.clarify.choices.length > 0)) {
+    state = { ...state, ask: offPage(state.ask!) };
+  }
   // A kind's list shows while that kind has rows: once its last is dealt with, Home goes back to its top by itself.
   const category = state.altitude.category;
   if ('home' in patch && category !== null && !homeRows(state).some(row => categoryOf(row) === category)) {
@@ -842,7 +861,7 @@ function applyStatus(status: AppStatus): void {
 
 /** Nothing of an account's stays on screen or in memory, not even a draft. */
 function forgetAccount(): void {
-  recordedMeetings.clear();
+  set({ recordedMeetings: new Set() });
   forgetTimeline();
   // Cleanup belongs to the previous account, even after status has changed. The host may refuse it once that session
   // is gone; never try an old request or connection with the newly signed-in account's authority.
@@ -1803,15 +1822,21 @@ export function moreMembers(): void {
   if (state.roster) void loadRoster(state.roster.projectId, true);
 }
 
-/** Notes seen to be meetings the person recorded (a meeting page found its capture): an Ask from one's page names it (ADR-0059). */
-const recordedMeetings = new Set<string>();
+/** A meeting page found its capture: the note is a meeting the person recorded (ADR-0059). */
 export function meetingRecorded(contextId: string): void {
-  recordedMeetings.add(contextId);
+  if (!state.recordedMeetings.has(contextId)) set({ recordedMeetings: new Set([...state.recordedMeetings, contextId]) });
 }
 /** The meeting page an Ask is asked from: the open note's, when it is a meeting the person recorded. */
-function meetingPage(): string | undefined {
-  const ref = state.reader?.ref;
-  return ref?.kind === 'note' && recordedMeetings.has(ref.id) ? ref.id : undefined;
+function meetingPage(current: State = state): string | undefined {
+  const ref = current.reader?.ref;
+  return ref?.kind === 'note' && current.recordedMeetings.has(ref.id) ? ref.id : undefined;
+}
+/**
+ * The title of the recorded meeting whose page is open, for the bar's hint ("Ask about …"); null on any other page, and
+ * while another app is in front, when nothing says what is open.
+ */
+export function meetingTitle(current: State = state): string | null {
+  return current.concealed || meetingPage(current) === undefined ? null : current.reader?.content?.title ?? null;
 }
 
 /** Open the source meeting for the same account that recorded it. */
@@ -3561,20 +3586,6 @@ export function toggleEmployeeMenu(email: string): void {
 
 // ---- ask ---------------------------------------------------------------------
 
-/** Switch the composer, transcript and sources to Home while keeping the underlying page. */
-export function widenScope(): void {
-  if (state.timeline.loading) return;
-  // The person's own move: a jump or a pick still waiting gives way to it (navSeq), rather than narrow the bar back.
-  navSeq += 1;
-  if (state.barScope.kind === 'global') return;
-  const scope = { kind: 'global' } as const;
-  if (!state.ask) { set({ barScope: scope }); return; }
-  stopAsk();
-  set({ barScope: scope, ask: scopeAsk(entriesInScope(scope)) });
-  startSources();
-  void checkTimeline();
-}
-
 /** Typed words a question will not be asked with after all, back in the bar, unless the person has typed there since. */
 function wordsBack(question: string): void {
   if (state.barText.trim() === '') set({ barText: question });
@@ -4141,7 +4152,9 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   }
   const again = how.kind === 'again';
   if (!state.ask) void checkTimeline();
-  const view = state.ask ?? { ...newAsk(null), forQuestion: true };
+  // Asked from a recorded meeting's page, it runs over that page (ADR-0059).
+  const page = state.ask ? undefined : meetingPage();
+  const view = state.ask ?? { ...newAsk(null), forQuestion: true, ...(page === undefined ? {} : { onPage: page }) };
   const mine = ++seq;
   const attempt = Date.now();
   // Where its answer is to land (R12 to R14): in the conversation's newest thread while that is active. A joined thread
@@ -4291,8 +4304,16 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // Only an Ask that took long enough to show its work keeps its receipt, timed as its live line was.
   const took = Date.now() - attempt;
   const shown = took >= PROGRESS_AFTER_MS ? { ...current.took, [turn.id]: { receipt, took } } : current.took;
+  // Over a meeting's page (ADR-0059): when every task it drafted is filed on the meeting, the page shows them and Ask
+  // closes; its answer is kept, to open from a card's "See answer". Anything else opens Ask.
+  if (current.onPage !== undefined && kept.follow_ups !== undefined && await filedOn(current.onPage, kept.follow_ups) && state.ask?.onPage !== undefined) {
+    if (state.ask.seq === mine) set({ ask: null, sources: null });
+    void loadHome(false);
+    return;
+  }
+  if (state.ask?.seq !== mine) return;
   // Remember the answer's topic for the next follow-up while keeping the same transcript.
-  set({ ask: { ...current, thread: { id: landed, entered: true }, asking: null, asked: [...current.asked, turn.id], took: shown } });
+  set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
   startSources(turn.id);
   // Follow-ups it drafted wait, not sent, in your own list (ADR-0053): Home's Send rows list them.
   if (kept.follow_ups) void loadHome(false);
@@ -4314,45 +4335,6 @@ export function askProgress(notice: AskProgressNotice): void {
   set({ ask: { ...thread, asking: { ...thread.asking, progress: withStep(thread.asking.progress, notice.step) } } });
 }
 
-/**
- * A completed not-found project answer with no sources: nothing in the project
- * matched. An incomplete search or unsupported action is not absence. Ask never
- * widens on its own (ADR-0015); the reader may ask the same question across
- * everything they can read, with one tap.
- */
-export function foundNothingInProject(turn: TimelineTurn): turn is TimelineTurn & { readonly scope: ProjectScope } {
-  return turn.scope.kind === 'project' && !recallOnly(turn) && turn.answer.outcome === 'not_found' && turn.answer.sources.length === 0;
-}
-
-/**
- * What a turn says when its answer says nothing and shows no explanation, on
- * the page and in Copy answer alike: nothing in its project matched, for a
- * project question that found nothing; otherwise as the answer's outcome
- * words it (nothingMatched).
- */
-export function nothingLine(turn: TimelineTurn, current: State = state): string {
-  return foundNothingInProject(turn) ? `Nothing in ${scopeName(turn.scope, current)} matched.` : nothingMatched(turn.answer);
-}
-
-/** A completed factual gap can be searched more widely even when other parts were answered. */
-export function canAskEverywhere(turn: TimelineTurn, current: State = state): boolean {
-  if (turn.scope.kind !== 'project' || (turn.recalled !== undefined && !liveReplayQuestion(turn)) || subjectAccess(turn, checksOf(turn, current)) !== 'same' || !showsOf(checksOf(turn, current))(turn.answer.sources.map((_, index) => index))) return false;
-  return foundNothingInProject(turn) || (turn.answer.parts.some(part => part.gap_details?.not_found !== undefined)
-    && !turn.answer.parts.some(part => part.gap_details?.interrupted));
-}
-
-/**
- * Ask across everything you can see: a turn's question again, in all
- * accessible context, as a question of its own. The bar widens with it, as
- * its × would, so the chip goes and follow-ups ask there too. The project
- * answer stays on the timeline.
- */
-export function askEverywhere(id: string): void {
-  const turn = turnOf(id);
-  if (!turn || askBusy() || !canAskEverywhere(turn)) return;
-  widenScope();
-  void askAs({ kind: 'everywhere', turn: turn.id }, { kind: 'global' });
-}
 
 /**
  * Ask again (ADR-0047): the same full question, in the same scope, carrying
@@ -4498,7 +4480,8 @@ function openTurn(id: string): void {
 /** Open this scope’s transcript, including any interrupted turn. */
 export async function returnToAsk(): Promise<boolean> {
   if (!expect() || state.timeline.loading) return false;
-  if (state.ask) return true;
+  // One running over a meeting's page (ADR-0059) comes on screen.
+  if (state.ask) { showAsk(); return true; }
   const entries = entriesInScope(state.barScope);
   if (!entries.length) return false;
   set({ ask: scopeAsk(entries) });
@@ -4631,7 +4614,7 @@ function stopAsk(): void {
 /**
  * Copy answer: a turn's answer as Markdown (ADR-0045), as the page shows it:
  * without what the check it shows left out, its sources numbered and named
- * as the page shows them (ADR-0047), and the turn's line (nothingLine) when
+ * as the page shows them (ADR-0047), and its nothing-matched line (nothingMatched) when
  * it says and explains nothing. Onto the clipboard; its plain text when the
  * Markdown is longer than Copy answer takes. Says whether it got there.
  */
@@ -4650,7 +4633,7 @@ export async function copyAnswer(id: string | null): Promise<boolean> {
   const messages = recalledMessages(turn, state.timeline.entries);
   const missing = missingEarlierMessage(turn.recalled?.length, messages.length);
   const quoted = [...messages.map(message => message.text), ...(missing ? [missing] : [])];
-  const nothing = omitted ? UNREADABLE_ANSWER : recallOnly(turn) ? '' : nothingLine(turn);
+  const nothing = omitted ? UNREADABLE_ANSWER : recallOnly(turn) ? '' : nothingMatched(turn.answer);
   const drafts = askCardLines(answer.follow_ups);
   const body = answerMarkdown(answer, groups.map(group => sourceName(answer.sources[group.indexes[0]!]!, state.sources)), groups, shows, since, nothing, drafts);
   const markdown = [...quoted.map(words => words.replace(/^/gmu, '> ')), body].filter(Boolean).join('\n\n');
@@ -4662,6 +4645,46 @@ export async function copyAnswer(id: string | null): Promise<boolean> {
 /** Back or Escape: Ask closes over the page. The timeline stays, and opens again with the next question or a suggestion. */
 export function closeAsk(): void {
   set({ ask: null, sources: null });
+}
+
+/** Whether Ask is on screen: open, and not running over a meeting's page (ADR-0059). */
+export function askOnScreen(current: State = state): boolean {
+  return current.ask !== null && current.ask.onPage === undefined;
+}
+
+/** An Ask that ran over a meeting's page, now shown: its question, error or answer is to be read in Ask. */
+function offPage(view: AskState): AskState {
+  const { onPage: _page, ...shown } = view;
+  return shown;
+}
+
+/** "Open in Ask": the question Ask asked over the meeting's page, shown in Ask. */
+export function showAsk(): void {
+  if (state.ask?.onPage === undefined) return;
+  set({ ask: offPage(state.ask) });
+  startSources();
+}
+
+/** Whether every task in `ids` is filed on the meeting (ADR-0059), as its capture status says now; not when that cannot be read. */
+async function filedOn(meeting: string, ids: readonly string[]): Promise<boolean> {
+  try {
+    const status = await meetingCommand({ operation: 'capture_status', context_ids: [meeting] }, 'desktop');
+    const on = new Set(status.meetings[0]?.items.map(item => item.id) ?? []);
+    return ids.every(id => on.has(id));
+  } catch { return false; }
+}
+
+/** The answer that drafted a task, on this computer; undefined for one ECHO drafted from its meeting. */
+export function answerOfTask(itemId: string, current: State = state): TimelineTurn | undefined {
+  return current.timeline.turns.findLast(turn => turn.answer.follow_ups?.includes(itemId));
+}
+
+/** "See answer" on a card Ask added to a meeting: the answer that drafted it, in Ask. */
+export function openAnswerOfTask(itemId: string): void {
+  const turn = answerOfTask(itemId);
+  if (!turn || askBusy()) return;
+  if (sameScope(turn.scope, state.barScope)) showThread(threadIdOf(turn), turn.id, true);
+  else void openThread(threadIdOf(turn), turn.id);
 }
 
 // ---- an answer's sources -----------------------------------------------------
@@ -4938,10 +4961,12 @@ export function closeSources(): void {
 /** Passages read at once: each is its own client call. */
 const EVIDENCE_READS_AT_ONCE = 3;
 
-/** Where the pane's passages are read: in the scope of the answer its numbers are of, whatever question is on its way. */
-function paneScope(): AskScope | null {
-  return activeTurn()?.answer.scope ?? null;
-}
+/**
+ * Where the pane's passages are read: across everything the person can read. An answer asked on a project page read
+ * all of that (ADR-0058), so what it cites may be filed in another project or be the person's alone; access is still
+ * checked on every read.
+ */
+const PANE_SCOPE: AskScope = Object.freeze({ kind: 'global' });
 
 /**
  * The cited passages of the original the pane shows, each a verified evidence
@@ -4950,9 +4975,9 @@ function paneScope(): AskScope | null {
 async function readEvidence(gen: number): Promise<void> {
   const account = expect();
   const target = paneTarget();
-  const scope = paneScope();
+  const scope = PANE_SCOPE;
   const sources = sourcesAt(gen);
-  if (!account || !target || !scope || !sources) return;
+  if (!account || !target || !sources) return;
   const passages = target.group.indexes.flatMap((place, at) => {
     const source = target.sources[at];
     return source?.kind === 'original' ? [[place, source.ref] as const] : [];
@@ -5022,8 +5047,8 @@ export function pageCovered(current: State = state): boolean {
     (route.page === 'organization' && current.organization !== null) || (route.page === 'tools' && current.tools !== null));
 }
 
-/** What the chip names while its page is on screen: the project. */
-export function chipName(current: State = state): string | null {
+/** The project whose page is on screen, which the bar's hint names ("Ask about Apollo", ADR-0058). */
+export function projectPageName(current: State = state): string | null {
   const { route, barScope } = current;
   if (current.concealed) return null;
   return route.page === 'project' && barScope.kind === 'project' && barScope.project_id === route.project.project_id ? route.project.name : null;
@@ -5059,7 +5084,7 @@ function shownMeetings(current: State): string[] {
  * week.
  */
 export function barSuggestions(current: State = state): Suggestion[] {
-  return suggestedQuestions(askedSuggestions(current.timeline.turns, current.barScope), shownMeetings(current), weekQuestion(current.barScope, chipName(current)));
+  return suggestedQuestions(askedSuggestions(current.timeline.turns, current.barScope), shownMeetings(current), weekQuestion(current.barScope, projectPageName(current)));
 }
 
 /** The suggestions may show over the page: signed in, the bar empty, and no answer, reader, sheet or covered window over it. */
@@ -5151,8 +5176,8 @@ function onScreen(): ProjectSummary | null {
 
 /**
  * ⊕ and the sidebar's Capture: the draft comes back as it was, or a new
- * capture for the project on screen, even with the chip widened (asking
- * everything never picks who can read a capture).
+ * capture for the project on screen (where Ask starts never picks who can
+ * read a capture).
  */
 export function openCompose(): void {
   const current = state.compose;

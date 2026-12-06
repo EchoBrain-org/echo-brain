@@ -234,6 +234,17 @@ describe('person ask --meeting (ADR-0059)', () => {
   });
 });
 
+describe('person ask --places (ADR-0058)', () => {
+  it('sends places: true with the flag, and nothing of it without', async () => {
+    const fetch = replying(answered());
+    expect(await cli(fetch).run(['ask', `--question=${QUESTION}`, '--places'])).toBe(0);
+    expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, places: true });
+    const plain = replying(answered());
+    expect(await cli(plain).run(['ask', `--question=${QUESTION}`])).toBe(0);
+    expect(bodyOf(plain.mock.calls[0]![1])).not.toHaveProperty('places');
+  });
+});
+
 describe('person ask --labels (ADR-0057)', () => {
   const LABELLED = [{ ...THREADS[0]!, label: 'billing migration: owns, due' }, THREADS[1]!];
   const LABEL = 'DVT gate: blocking, change';

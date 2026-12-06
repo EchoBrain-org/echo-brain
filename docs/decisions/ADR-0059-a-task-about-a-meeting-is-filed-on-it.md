@@ -52,6 +52,14 @@ decide: it can tell what the owner means, and ask when it cannot.
 4. **A meeting lists every card filed on it**: the ones ECHO drafted, then
    the ones Ask added, in the order they came. A meeting where ECHO found
    nothing shows the cards Ask added.
+5. **The meeting's page stays while Ask works there** (2026-12-05, after
+   the founder found the jump to Ask "not smooth"). The bar says "Ask about
+   <meeting>". What Ask is doing, and any question it asks with its
+   choices, show just above the bar. When every task the answer drafted is
+   filed on the meeting, the new card shows under the meeting's Follow-ups,
+   marked "Added by ECHO · See answer", and Ask does not open. Anything else
+   to read (an answer, an error, a task filed elsewhere, a question without
+   choices) opens Ask. Leaving the page drops the Ask.
 
 ## Consequences
 

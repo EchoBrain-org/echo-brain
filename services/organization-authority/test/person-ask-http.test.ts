@@ -307,6 +307,20 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
     } finally { await value.close(); }
   });
 
+  it('carries where a cited note is filed in the asker\'s projects onto its citation, only for a client that reads it (ADR-0058)', async () => {
+    const project_id = 'prj_00000000-0000-4000-8000-000000000001' as const;
+    for (const places of [true, false]) {
+      const f = askFixture();
+      f.notes[0] = Object.freeze({ ...f.note, visibility: 'project', projects: [project_id] });
+      const value = await server({ ask: f.route });
+      try {
+        const validated = await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?', project_id, ...(places ? { places: true } : {}) }));
+        // An older client, which never asks, is never sent the key its validator refuses.
+        expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'project', ref: f.note.ref, ...(places ? { projects: [project_id] } : {}) }]);
+      } finally { await value.close(); }
+    }
+  });
+
   it('propagates a selected writer failure after native research', async () => {
     const f = askFixture(true);
     f.generate.mockRejectedValue(new Error('selected writer unavailable'));
@@ -331,13 +345,19 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
         expect(JSON.parse(input.user_prompt).scope).toContain("everything the asker can read");
         expect(input.user_prompt).not.toContain(f.note.ref!);
       }
-      // With a project, every store reads that project.
+      // Asked on a project page (ADR-0058): the answer names that page and the asker must still belong to it, but every
+      // store reads everything the asker can, and the prompt says which page the question came from.
       f.scopes.length = 0;
+      f.generate.mockClear();
       const project_id = "prj_00000000-0000-4000-8000-000000000001";
       expect((await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What did I decide?", project_id }))).scope).toEqual({ kind: "project", project_id });
-      expect(f.scopes.length).toBeGreaterThan(1);
-      for (const scope of f.scopes) expect(scope).toEqual({ kind: "project", project_id });
-      expect(f.records.initializeDesk.mock.calls[1]![0]).toMatchObject({ project_id });
+      expect(f.scopes).toContainEqual({ kind: "project", project_id });
+      expect(f.scopes).toContainEqual({ kind: "global" });
+      const authorized = f.originals.deskAuthorize.mock.calls.slice(-1)[0]![0] as { readonly scope: unknown };
+      expect(authorized.scope).toEqual({ kind: "project", project_id });
+      for (const [input] of f.originals.deskSearch.mock.calls.slice(-1)) expect((input as { readonly scope: unknown }).scope).toEqual({ kind: "global" });
+      expect(f.records.initializeDesk.mock.calls[1]![0]).not.toHaveProperty("project_id");
+      for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain("most likely about that project");
     } finally { await value.close(); }
   });
 

@@ -46,8 +46,13 @@ flowchart LR
   ([ADR-0056](../decisions/ADR-0056-ask-threads.md)). A client that reads labels says so
   (`labels: true`), and the answer may then name the conversation's label: one line in the
   asker's own words ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
-- **Scopes:** the whole organization, or one project. The `mine` scope is
-  retired; a request that names it is refused.
+- **Scopes:** asked from Home, or from one project's page. Either way Ask
+  reads everything the asker can read in ECHO; a project page is where the
+  question starts, not a fence: research is told the project is the likely
+  subject, and live tools keep that project's mappings
+  ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
+  Trigger research (an impact check) still reads only its project. The `mine`
+  scope is retired; a request that names it is refused.
 - **Contracts:** `packages/organization-api` (`person-answer-v8.ts` and the
   progress, receipt and layout contracts).
 

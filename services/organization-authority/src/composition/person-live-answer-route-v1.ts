@@ -15,6 +15,7 @@ import { askerOf, runPersonAskV1, scopeOf, type CreatePersonAnswerV3RouteOptions
 import { createPersonEvidenceDeskV1, type PersonEvidenceDeskExclusionsV1 } from './person-evidence-desk-v1.js';
 import { createPersonFollowUpsEvidenceSourceV1, type PersonFollowUpsSourcesV1 } from './person-follow-ups-evidence-v1.js';
 import { createRegisteredPersonLiveEvidenceDeskV2, type RegisteredPersonLiveEvidenceSourceV2 } from './person-live-evidence-desk-v2.js';
+import { everyProjectPageV1 } from './person-local-source-helpers-v1.js';
 import { observePersonLiveEvidenceV1 } from './person-live-evidence-observation-v1.js';
 import { openItemViewerV1 } from './person-open-items-v1.js';
 import { createPersonWorkspaceEvidenceSourcesV1, type PersonWorkspaceSourcesV1 } from './person-workspace-evidence-v1.js';
@@ -77,6 +78,8 @@ export async function bindPersonLiveEvidenceDeskV1(
      * source). Only trigger research passes it, and it binds neither follow-ups nor the workspace.
      */
     readonly exclude?: PersonEvidenceDeskExclusionsV1;
+    /** The client reads where cited sources are filed (ADR-0058): only then do the desk's items carry `projects`. */
+    readonly places?: true;
   },
   context: AgenticAskAuditRequestContextV1,
 ) {
@@ -107,14 +110,32 @@ export async function bindPersonLiveEvidenceDeskV1(
     if (result.value !== undefined) bound.push(result.value);
   }
   input.signal?.throwIfAborted();
+  // An Ask asked on a project page reads everything the asker can in ECHO, its follow-ups and workspace included; its
+  // live tools keep the project's mappings above, and trigger research keeps to its project (ADR-0058).
+  const everything = input.ask === true && input.exclude === undefined && scope.kind === 'project';
   const base = createPersonEvidenceDeskV1({ access_token: input.access_token, scope, originals: options.originals, records: options.records,
-    ...(input.exclude === undefined ? {} : { exclude: input.exclude }) });
-  return createRegisteredPersonLiveEvidenceDeskV2(base, bound, followUpsFor(options, input, context), workspaceFor(options, input, context));
+    ...(everything ? { reach: 'everything' as const } : {}), ...(input.places === true ? { places: true as const } : {}), ...(input.exclude === undefined ? {} : { exclude: input.exclude }) });
+  const wide = everything ? { ...input, scope: { kind: 'global' as const } } : input;
+  return createRegisteredPersonLiveEvidenceDeskV2(base, bound, followUpsFor(options, wide, context), workspaceFor(options, wide, context));
+}
+
+/**
+ * The project page an Ask was asked on, named for the models (ADR-0058), as the asker's own project list names it. Without
+ * workspace sources, or for a project the list does not show the asker, it goes unnamed.
+ */
+function pageOf(options: CreatePersonLiveAnswerRouteOptionsV1, access_token: string, scope: ReturnType<typeof scopeOf>, signal?: AbortSignal) {
+  const projects = options.workspace?.projects;
+  if (scope.kind !== 'project' || projects === undefined) return undefined;
+  const project = (['active', 'archived'] as const)
+    .flatMap(status => everyProjectPageV1(paging => projects.listProjectsV2(access_token, { status, ...paging }), signal))
+    .find(entry => entry.project_id === scope.project_id);
+  return project === undefined ? undefined : Object.freeze({ project_name: project.name });
 }
 
 /**
  * The follow-ups this request's desk binds (ADR-0040): for an answer that can
- * cite them, in its global or project scope, as the authenticated asker.
+ * cite them, as the authenticated asker. An Ask binds them over everything the
+ * asker can read, from a project page too (ADR-0058).
  */
 function followUpsFor(options: CreatePersonLiveAnswerRouteOptionsV1, input: Parameters<typeof bindPersonLiveEvidenceDeskV1>[2], context: AgenticAskAuditRequestContextV1) {
   const sources = options.follow_ups;
@@ -130,8 +151,8 @@ function followUpsFor(options: CreatePersonLiveAnswerRouteOptionsV1, input: Para
 }
 
 /**
- * The workspace this request's desk binds (research tool contract v1): for an answer that can cite it, in its global or
- * project scope, as the authenticated asker.
+ * The workspace this request's desk binds (research tool contract v1): for an answer that can cite it, as the
+ * authenticated asker. An Ask binds it over everything the asker can read, from a project page too (ADR-0058).
  */
 function workspaceFor(options: CreatePersonLiveAnswerRouteOptionsV1, input: Parameters<typeof bindPersonLiveEvidenceDeskV1>[2], context: AgenticAskAuditRequestContextV1) {
   const sources = options.workspace;
@@ -180,15 +201,17 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         ...(input.request.labels === true ? { labels: true as const } : {}),
         ...(input.request.research_clarification === true ? { research_clarification: true as const } : {}),
         ...(input.request.research_subjects === undefined ? {} : { research_subjects: input.request.research_subjects }), follow_up };
-      const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal }, context);
+      const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal,
+        ...(input.request.places === true ? { places: true as const } : {}) }, context);
       const asker = askerOf(options, authorization);
       // The meeting page it was asked on, when that meeting is the asker's own (ADR-0059).
       const meeting = input.request.meeting === undefined ? undefined : options.meeting_title?.(authorization, input.request.meeting);
+      const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope, signal) : undefined;
       // The follow-ups an answer drafts (ADR-0053) are saved for this asker, under this request's id, which every attempt shares.
       // These are read-only briefing commands. Even a writer that proposes a card cannot save one.
       const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
       const sink = brief ? undefined : options.follow_up_drafts?.(authorization);
-      const askOptions = { model: options.model, generation: options.generation,
+      const askOptions = { model: options.model, generation: options.generation, ...(page === undefined ? {} : { page }),
         ...(options.research_driver === undefined ? {} : { research_driver: options.research_driver }),
         ...(input.time_context === undefined ? {} : { time_context: input.time_context }), ...(today === undefined ? {} : { today: () => today }),
         desk, audit: options.audit.forRequest(context),

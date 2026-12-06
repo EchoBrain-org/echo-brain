@@ -16,7 +16,7 @@ import { blocksAnswer } from '../fixtures/authority.js';
 import { answerView } from '../../src/host/views.js';
 import { Folder, KindMark, OnePerson, Ticket } from '../../src/renderer/screens/icons.js';
 import {
-  ACCOUNT, asking as askingWith, byClass, byTestId, byType, classes, click, elements, fail, fileOf, flush, Held, ok, paneTurn, plainHooks, render, rpcFor,
+  ACCOUNT, asking as askingWith, byClass, byTestId, byType, classes, click, elements, fail, fileOf, flush, Held, ok, paneTurn, plainHooks, project, render, rpcFor,
   startStore, storeLifecycle, text, timelineFiles, type Handler, type Node,
 } from './harness.js';
 import { askLine } from './ask-line.js';
@@ -439,6 +439,81 @@ describe('every answer\'s sources start closed, as the one quiet line under it (
       blocks: [{ kind: 'text', statements: [0] }] }] };
     const { thread } = await answered(single);
     expect(text(byTestId(thread(), 'sources-toggle')[0])).toBe('1 source');
+  });
+});
+
+describe('the line under an answer names where its sources are filed (ADR-0058)', () => {
+  const APOLLO = project(1, 30, { name: 'Apollo' }), BEACON = project(2, 29, { name: 'Beacon' });
+  const CASSINI = project(3, 28, { name: 'Cassini' }), DORADO = project(4, 27, { name: 'Dorado' });
+  const sha = (seed: string) => `sha256:${seed.padStart(64, '0')}`;
+  /** A meeting record filed in `projects`, or one only its approver reads. */
+  const meeting = (n: number, projects?: readonly string[], visibility = 'project') => ({ kind: 'decision', label: `Meeting ${n}`, visibility, ref: `meeting:${sha(`${n}`)}`,
+    citation: { kind: 'approved_record', atom_id: sha(`a${n}`), record_sha256: sha(`${n}`), policy_id: visibility === 'approver_only' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1' },
+    ...(projects === undefined ? {} : { projects }) });
+  /** A note filed in `projects`, or one only you read. */
+  const note = (n: number, projects?: readonly string[], visibility = 'project') => ({ kind: 'note', label: `Note ${n}`, visibility, ref: `note:ctx_${String(n).padStart(64, '0')}`,
+    citation: { kind: 'source_revision', source_id: `source:${String(n).padStart(64, 'c')}`, revision_id: `r${n}`, source_sha256: sha(`b${n}`), representation_sha256: sha(`d${n}`), anchor_sha256: sha(`e${n}`) },
+    ...(projects === undefined ? {} : { projects }) });
+  const ticket = { kind: 'ticket', label: 'THERM-48 · Soak sign-off', visibility: 'only_me', citation: { kind: 'ticket', tool_id: 'jira', external_scope_id: '11111111-1111-4111-8111-111111111111',
+    ticket_id: '20048', permalink: 'https://example.atlassian.net/browse/THERM-48', text_sha256: sha('f') } };
+  /** An answer whose every sentence cites one of `citations`, as the host hands it to the page. */
+  function filed(citations: readonly Record<string, unknown>[]): Answer {
+    const statements = citations.map((cited, at) => ({ text: `Source ${at + 1} applies.`, citation_indexes: [at], private: cited.visibility === 'only_me' || cited.visibility === 'approver_only' }));
+    return answerView(askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: GLOBAL, outcome: 'answered', citations, parts: [{ question: QUESTION, status: 'answered', statements,
+      blocks: [{ kind: 'answer', statements: [0] }, ...(statements.length > 1 ? [{ kind: 'points', ordered: false, statements: statements.slice(1).map((_, at) => at + 1) }] : [])] }] }), GLOBAL);
+  }
+  /** Your projects, as the sidebar reads them. */
+  const yours = (...active: typeof APOLLO[]) => rpc.mockImplementation(rpcFor(held, {
+    'ask.record': () => fail('not_found'),
+    'ask.check': params => (checked ? checked(params) : { ok: false, failure: { code: 'not_supported', retryable: false } }),
+  }, () => ({ active, archived: [] })));
+  const foot = (thread: () => unknown) => text(byTestId(thread(), 'sources-toggle').at(-1));
+
+  it('names your projects after the count and before the time, "and" before the last: "2 sources · Apollo and Beacon · 20s"', async () => {
+    yours(APOLLO, BEACON);
+    const { release, thread } = await askingWith(rpc, held, QUESTION);
+    vi.advanceTimersByTime(20_000);
+    release(ok(filed([meeting(1, [APOLLO.project_id, BEACON.project_id]), note(2, [BEACON.project_id])])));
+    await flush();
+    expect(foot(thread)).toBe('2 sources · Apollo and Beacon · 20s');
+  });
+
+  it('says Only me for what only you read, never for a live item read with your own access, and nothing when nothing is filed', async () => {
+    yours(APOLLO);
+    expect(foot((await answered(filed([note(1, undefined, 'only_me')]))).thread)).toBe('1 source · Only me');
+    expect(foot((await answered(filed([meeting(1, undefined, 'approver_only'), meeting(2, [APOLLO.project_id])]))).thread)).toBe('2 sources · Apollo and Only me');
+    expect(foot((await answered(filed([ticket, meeting(2)]))).thread)).toBe('2 sources');
+  });
+
+  it('lists three by name and more as how many; a project it cannot name is left out', async () => {
+    yours(APOLLO, BEACON, CASSINI, DORADO);
+    const unnamed = 'prj_99999999-1111-4111-8111-111111111111';
+    expect(foot((await answered(filed([meeting(1, [CASSINI.project_id]), note(2, [APOLLO.project_id, unnamed]), meeting(3, [BEACON.project_id])]))).thread))
+      .toBe('3 sources · Apollo, Beacon and Cassini');
+    expect(foot((await answered(filed([meeting(1, [APOLLO.project_id, BEACON.project_id, CASSINI.project_id, DORADO.project_id]), note(2, undefined, 'only_me')]))).thread))
+      .toBe('2 sources · Apollo, Beacon and 3 more');
+    expect(foot((await answered(filed([meeting(1, [unnamed])]))).thread)).toBe('1 source');
+  });
+
+  const both = () => filed([meeting(1, [APOLLO.project_id]), note(2, [BEACON.project_id])]);
+
+  it('names them on a kept turn as when it was answered', async () => {
+    yours(APOLLO, BEACON);
+    expect(foot((await reopened({}, kept('1', both()))).thread)).toBe('2 sources · Apollo and Beacon');
+  });
+
+  it('names only the places of the sources the page shows: one a check found gone takes its project with it', async () => {
+    yours(APOLLO, BEACON);
+    const gone = await reopenedWith(params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>
+      ({ state: citation.kind === 'source_revision' ? 'unreadable' : 'same' })) }), kept('2', both()));
+    expect(foot(gone.thread)).toBe('1 source · Apollo');
+  });
+
+  it('shows the count alone for a turn kept before its sources said where they are filed', async () => {
+    yours(APOLLO, BEACON);
+    const answer = both();
+    const before: Answer = { ...answer, sources: answer.sources.map(({ cited, ...source }) => ({ ...source, cited: (({ projects: _projects, ...rest }) => rest)(cited!) })) };
+    expect(foot((await reopened({}, kept('3', before))).thread)).toBe('2 sources');
   });
 });
 

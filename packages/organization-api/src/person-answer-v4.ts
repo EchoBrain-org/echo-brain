@@ -9,6 +9,7 @@ import { validatePersonWorkspaceCitationV1 } from './person-workspace-citation-v
 import { canonicalJsonBytes } from '@echo-brain/federation-protocol';
 import { validatePersonQuestionText } from './person-query.js';
 import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
+import { canonicalProjectIdsV1 } from './person-upload-audience-v3.js';
 import { validatePersonAnswerScopeV3, validatePersonSourceRevisionCitationV1, type PersonAnswerCitationV3, type PersonAnswerScopeV3 } from './person-answer-v3.js';
 import { validatePersonItemRefV1, type PersonItemRefV1 } from './person-list-v1.js';
 import { validatePersonAnswerBlocksV2, type PersonAnswerBlockV2 } from './person-answer-layout-v2.js';
@@ -90,6 +91,11 @@ export interface PersonAnswerRequestV3 {
   readonly labels?: true;
   /** The meeting page the question was asked on (ADR-0059): the id of the note of a meeting the asker recorded. */
   readonly meeting?: `ctx_${string}`;
+  /**
+   * The client reads where cited sources are filed (ADR-0058): only then may a citation carry `projects`, so an older
+   * client, whose validator refuses that key, never meets it.
+   */
+  readonly places?: true;
   /** The client accepts clarification choices discovered during research, including on a first Ask. */
   readonly research_clarification?: true;
   /** Subjects the asker chose in this open clarification, with their source citations. */
@@ -276,7 +282,8 @@ function statement(value: unknown, citations: readonly PersonAnswerCitationV8[],
 
 function answerCitation(value: unknown, version: 6 | 8): PersonAnswerCitationV8 {
   const input = object(value, 'Ask response citation');
-  assertExactKeys(input, ['citation', 'kind', 'label', 'visibility', ...(Object.hasOwn(input, 'ref') ? ['ref'] : []), ...(version === 8 && Object.hasOwn(input, 'key') ? ['key'] : [])], 'Ask response citation');
+  const filed = version === 8 && Object.hasOwn(input, 'projects');
+  assertExactKeys(input, ['citation', 'kind', 'label', 'visibility', ...(Object.hasOwn(input, 'ref') ? ['ref'] : []), ...(version === 8 && Object.hasOwn(input, 'key') ? ['key'] : []), ...(filed ? ['projects'] : [])], 'Ask response citation');
   evidenceKind(input.kind, 'Ask response citation kind', version);
   text(input.label, 'Ask response citation label', PERSON_EVIDENCE_LABEL_MAX_BYTES_V1);
   visibility(input.visibility, 'Ask response citation visibility');
@@ -295,9 +302,13 @@ function answerCitation(value: unknown, version: 6 | 8): PersonAnswerCitationV8 
     if (cited.kind !== 'tool_container') fail('Ask response citation key applies only to a tool container');
     text(input.key, 'Ask response citation key', 256);
   }
+  // Where a record or a passage is filed (ADR-0058): one or more of the asker's projects, sorted, each once. The answer's
+  // bytes bound how many.
+  if (filed && cited.kind !== 'approved_record' && cited.kind !== 'source_revision') fail('Ask response citation projects applies only to a record or a passage');
+  const projects = filed ? canonicalProjectIdsV1(input.projects, 'Ask response citation projects', 1) : undefined;
   return Object.freeze({
     citation: cited, kind: input.kind, label: input.label as string, visibility: input.visibility, ...(ref === undefined ? {} : { ref }),
-    ...(Object.hasOwn(input, 'key') ? { key: input.key as string } : {}),
+    ...(Object.hasOwn(input, 'key') ? { key: input.key as string } : {}), ...(projects === undefined ? {} : { projects }),
   });
 }
 
@@ -336,15 +347,17 @@ function boundedRequest<T>(result: T, label: string, maximumBytes = MAX_ORGANIZA
 
 export function validatePersonAnswerRequestV3(value: unknown): PersonAnswerRequestV3 {
   const input = object(value, 'Ask request');
-  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'labels', 'meeting', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
+  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'labels', 'meeting', 'places', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
   if (input.schema_version !== 3) fail('Ask request schema_version is unsupported');
   if (Object.hasOwn(input, 'labels') && input.labels !== true) fail('Ask request labels must be true');
   if (Object.hasOwn(input, 'meeting') && (typeof input.meeting !== 'string' || !/^ctx_[0-9a-f]{64}$/u.test(input.meeting))) fail('Ask request meeting is invalid');
+  if (Object.hasOwn(input, 'places') && input.places !== true) fail('Ask request places must be true');
   if (Object.hasOwn(input, 'research_clarification') && input.research_clarification !== true) fail('Ask request research_clarification must be true');
   const question = validatePersonQuestionText(input.question);
   const request = { schema_version: 3 as const, question, ...(Object.hasOwn(input, 'project_id') ? { project_id: validateProjectIdV1(input.project_id, 'Ask request project_id') } : {}), ...(Object.hasOwn(input, 'previous') ? { previous: validatePersonAnswerPreviousV1(input.previous, question) } : {}), ...(Object.hasOwn(input, 'threads') ? { threads: validatePersonAnswerThreadsV1(input.threads) } : {}),
     ...(input.labels === true ? { labels: true as const } : {}),
     ...(typeof input.meeting === 'string' ? { meeting: input.meeting as `ctx_${string}` } : {}),
+    ...(input.places === true ? { places: true as const } : {}),
     ...(input.research_clarification === true ? { research_clarification: true as const } : {}),
     ...(Object.hasOwn(input, 'research_subjects') ? { research_subjects: validatePersonAnswerResearchSubjectsV1(input.research_subjects) } : {}) };
   if (request.research_subjects && (!request.research_clarification || request.previous?.purpose === 'ask_again')) fail('Research subjects require an opted-in Ask other than Ask again');

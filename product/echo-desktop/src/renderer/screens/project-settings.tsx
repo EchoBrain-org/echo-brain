@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ProjectSummary } from '../../shared/protocol.js';
 import { message, toolMessage } from '../messages.js';
 import {
-  askProjectSetting, beginProjectRename, cancelProjectConnect, cancelProjectSettingsAction, clearProjectTool, closeProjectSettings, confirmProjectSetting,
+  askOnScreen, askProjectSetting, beginProjectRename, cancelProjectConnect, cancelProjectSettingsAction, clearProjectTool, closeProjectSettings, confirmProjectSetting,
   connectProjectTool, dismissProjectSetting, hiddenPicks, keepProjectSetting, moreProjectPicks, openProjectTools, PROJECT_MAPPING_TOOLS, projectRenameValid,
   projectSettingsBlocked, projectToolChange, projectToolEntry, projectToolFailureWords, projectToolReads, projectToolsSavable, projectToolUsable, reloadProjectTool, reloadProjectToolList,
   retryProjectSetting, saveProjectTools, setProjectJira, setProjectRename, sheetShown, toggleProjectPick, toggleProjectSettings,
@@ -19,7 +19,7 @@ export function ProjectSettingsButton({ state, project }: { state: State; projec
   const route = state.route;
   const target = project ?? (route.page === 'project' ? route.project : null);
   const origin = project ? 'sidebar' : 'header';
-  if (!target || state.concealed || (!project && (state.ask || state.reader))) return null;
+  if (!target || state.concealed || (!project && (askOnScreen(state) || state.reader))) return null;
   const settings = state.projectSettings?.project.project_id === target.project_id && state.projectSettings.menuOrigin === origin ? state.projectSettings : null;
   const busy = projectSettingsBlocked(state);
   return (
@@ -35,7 +35,7 @@ export function ProjectSettingsButton({ state, project }: { state: State; projec
 /** Tools, in the project's title bar, once the organization has a tool a project can read. */
 export function ProjectToolsButton({ state }: { state: State }) {
   const route = state.route;
-  if (route.page !== 'project' || state.concealed || state.ask || state.reader) return null;
+  if (route.page !== 'project' || state.concealed || askOnScreen(state) || state.reader) return null;
   const reads = state.projectReads?.project_id === route.project.project_id ? state.projectReads : null;
   if (!reads?.available) return null;
   return (

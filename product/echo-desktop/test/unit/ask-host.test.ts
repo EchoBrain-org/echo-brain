@@ -15,13 +15,13 @@ describe('the command an Ask runs', () => {
   it('asks every Ask, global or in a project, on /v7 with its progress (the host pins every call to the page\'s account)', () => {
     const project = 'prj_00000000-1111-4111-8111-111111111111';
     const asked = ['ask', '--question=What did we agree?', '--progress', '--research-clarification'];
-    expect(askArgv('What did we agree?', { kind: 'global' })).toEqual([...asked, '--labels']);
-    expect(askArgv('What did we agree?', { kind: 'project', project_id: project })).toEqual([...asked, `--project=${project}`, '--labels']);
+    expect(askArgv('What did we agree?', { kind: 'global' })).toEqual([...asked, '--labels', '--places']);
+    expect(askArgv('What did we agree?', { kind: 'project', project_id: project })).toEqual([...asked, `--project=${project}`, '--labels', '--places']);
   });
 
   it('names the meeting page an Ask is asked from, and nothing that is not a note\'s id (ADR-0059)', () => {
     const meeting = 'ctx_' + 'a'.repeat(64);
-    expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }, undefined, undefined, undefined, meeting).at(-1)).toBe(`--meeting=${meeting}`);
+    expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }, undefined, undefined, undefined, meeting).slice(-2)).toEqual([`--meeting=${meeting}`, '--places']);
     expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }, undefined, undefined, undefined, 'ctx_1').join(' ')).not.toContain('--meeting');
     expect(askArgv('Also ask Maya to send the slides.', { kind: 'global' }).join(' ')).not.toContain('--meeting');
   });
@@ -31,6 +31,8 @@ describe('the command an Ask runs', () => {
     expect(askArgv('and then?', { kind: 'global' }, previous('follow_up'))).toContain('--labels');
     expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).not.toContain('--labels');
     expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).not.toContain('--research-clarification');
+    // Where cited sources are filed (ADR-0058) is read on every Ask, an Ask again's too.
+    expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).toContain('--places');
   });
 
   it('reads what it cites: a meeting by its record, as Ask cites it, a passage where it was asked', () => {

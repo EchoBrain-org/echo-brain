@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, OpenItemView } from '../../src/shared/protocol.js';
 import { chatDraft } from './changes-fixture.js';
-import { ACCOUNT, asking as askingWith, byTestId, click, elements, fail, flush, Held, ok, plainHooks, project, rpcFor, storeLifecycle, text, type Node } from './harness.js';
+import { ACCOUNT, asking as askingWith, byTestId, click, elements, fail, flush, Held, ok, plainHooks, project, render, rpcFor, storeLifecycle, text, type Node } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -37,6 +37,8 @@ let meanwhile: (() => void) | null;
 let deliverTo: typeof sam | null;
 /** Other cards the Authority keeps, by id. */
 let others: Map<string, OpenItemView>;
+/** The cards filed on the recorded meeting `ctx_c…`, as its capture status says (ADR-0059). */
+let meetingItems: string[];
 storeLifecycle(new Date('2026-11-18T12:00:00'));
 beforeEach(() => {
   held = new Held();
@@ -47,8 +49,11 @@ beforeEach(() => {
   meanwhile = null;
   deliverTo = null;
   others = new Map();
+  meetingItems = [];
   rpc.mockReset();
   rpc.mockImplementation(rpcFor(held, {
+    'tools.meetings': params => (params.request as { operation: string }).operation === 'capture_status'
+      ? ok({ meetings: [{ context_id: 'ctx_' + 'c'.repeat(64), extracted: true, items: meetingItems.map(id => ({ id, state: 'draft' })) }] }) : fail('invalid_request'),
     'people.directory': () => ok({ items: [sam], next_cursor: null }),
     'clipboard.writeText': () => ok(null),
     'open.ref': () => ok({ kind: 'note', content: { context_id: 'ctx_' + 'c'.repeat(64), title: 'Private meeting', text: 'Recap', received_at: '2026-11-18T12:00:00Z', audience: 'only-me', project_ids: [] } }),
@@ -100,6 +105,183 @@ async function answered() {
 
 const cardOf = (tree: unknown): Node => byTestId(tree, 'ask-follow-up')[0]!;
 
+describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => {
+  const meeting = 'ctx_' + 'c'.repeat(64);
+  const choices = { ...answer, outcome: 'clarify' as const, parts: [], follow_ups: undefined, question: 'Also ask Maya to send the slides.',
+    choices: [{ label: 'The agenda slides', question: 'Ask Maya to send the agenda slides.' }, { label: 'The pricing slides', question: 'Ask Maya to send the pricing slides.' }] };
+  /** The meeting's page open, known as one the person recorded; Ask closed. */
+  async function onMeeting() {
+    const { startStore } = await import('./harness.js');
+    const store = await startStore();
+    await store.openCapturedSummary(meeting, false);
+    store.meetingRecorded(meeting);
+    const { Bar } = await import('../../src/renderer/screens/ask.js');
+    return { store, bar: () => render(Bar({ state: store.getState() })) };
+  }
+
+  it('runs with the meeting still on screen, and stays there when every task it drafted was filed on the meeting', async () => {
+    const { store, bar } = await onMeeting();
+    meetingItems = [DRAFT];
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    expect(store.getState().ask?.onPage).toBe(meeting);
+    expect(store.askOnScreen()).toBe(false);
+    expect(store.getState().reader?.ref.id).toBe(meeting);
+    expect(text(byTestId(bar(), 'page-asking'))).toContain('Asking about Private meeting');
+    release(ok(answer));
+    await flush();
+    // Its task is on the meeting: Ask closes, the meeting stays, and the answer is kept to open later.
+    expect(store.getState().ask).toBeNull();
+    expect(store.getState().reader?.ref.id).toBe(meeting);
+    expect(store.getState().timeline.turns.at(-1)?.answer.follow_ups).toEqual([DRAFT]);
+    expect(byTestId(bar(), 'page-asking')).toHaveLength(0);
+  });
+
+  it.each([
+    ['an answer with no task', { ...answer, follow_ups: undefined }],
+    ['a task filed elsewhere', answer],
+  ])('opens Ask for %s, as anywhere else', async (_name, reply) => {
+    const { store } = await onMeeting();
+    const release = held.hold('ask.run');
+    void store.ask('What did we agree?');
+    await flush();
+    release(ok(reply));
+    await flush();
+    expect(store.getState().ask?.onPage).toBeUndefined();
+    expect(store.askOnScreen()).toBe(true);
+  });
+
+  it('opens Ask with the error when it fails', async () => {
+    const { store } = await onMeeting();
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    release(fail('unavailable', { retryable: true }));
+    await flush();
+    expect(store.askOnScreen()).toBe(true);
+    expect(store.getState().ask?.failed).toMatchObject({ failure: { code: 'unavailable' } });
+  });
+
+  it('asks its question just above the bar, and a choice goes on asking there', async () => {
+    const { store, bar } = await onMeeting();
+    let release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    release(ok(choices));
+    await flush();
+    expect(store.askOnScreen()).toBe(false);
+    const asked = byTestId(bar(), 'page-question');
+    expect(text(asked)).toContain('Which one do you mean?');
+    expect(byTestId(asked[0], 'choice').map(text)).toEqual(['The agenda slides', 'The pricing slides']);
+    meetingItems = [DRAFT];
+    release = held.hold('ask.run');
+    click(byTestId(asked[0], 'choice')[0]);
+    await flush();
+    expect(store.getState().ask?.onPage).toBe(meeting);
+    release(ok(answer));
+    await flush();
+    expect(store.getState().ask).toBeNull();
+    expect(store.getState().reader?.ref.id).toBe(meeting);
+  });
+
+  it('marks a task Ask added to the meeting, and opens the answer that drafted it from there', async () => {
+    const { store } = await onMeeting();
+    meetingItems = [DRAFT];
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    release(ok(answer));
+    await flush();
+    await store.readAskCards([DRAFT]);
+    const { AskFollowUps } = await import('../../src/renderer/screens/ask-follow-ups.js');
+    const cards = () => render(AskFollowUps({ state: store.getState(), ids: [DRAFT], meeting: true }));
+    expect(text(byTestId(cards(), 'ask-follow-up-line'))).toContain('Added by ECHO');
+    click(byTestId(cards(), 'see-answer')[0]);
+    await flush();
+    expect(store.askOnScreen()).toBe(true);
+    // A task ECHO drafted from the meeting itself says nothing of it.
+    others.set('itm_meeting', { ...drafted(), item_id: 'itm_meeting' });
+    await store.readAskCards(['itm_meeting']);
+    const drafts = render(AskFollowUps({ state: store.getState(), ids: ['itm_meeting'], meeting: true }));
+    expect(text(byTestId(drafts, 'ask-follow-up-line'))).not.toContain('Added by ECHO');
+  });
+
+  it('comes on screen from the sidebar\'s Ask while it runs', async () => {
+    const { store } = await onMeeting();
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    expect(await store.returnToAsk()).toBe(true);
+    expect(store.askOnScreen()).toBe(true);
+    release(ok(answer));
+    await flush();
+  });
+
+  it('opens Ask with the error when the question cannot be saved', async () => {
+    const { store } = await onMeeting();
+    const fallback = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (method: string, params: unknown) => method === 'timeline.put' ? fail('unavailable') : fallback(method, params));
+    await store.ask('Also ask Maya to send the slides.');
+    await flush();
+    expect(store.askOnScreen()).toBe(true);
+    expect(store.getState().ask?.failed).toMatchObject({ failure: { code: 'not_saved' } });
+  });
+
+  it('ends with the page: leaving the meeting drops the Ask and stops it', async () => {
+    const { store } = await onMeeting();
+    held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    store.closeReader();
+    expect(store.getState().ask).toBeNull();
+    expect(rpc.mock.calls.some(([method]) => method === 'ask.cancel')).toBe(true);
+  });
+
+  it('stays on screen when brought there while its task is being looked for on the meeting', async () => {
+    const { store } = await onMeeting();
+    meetingItems = [DRAFT];
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    const status = held.hold('tools.meetings');
+    release(ok(answer));
+    await flush();
+    expect(await store.returnToAsk()).toBe(true);
+    status(ok({ meetings: [{ context_id: meeting, extracted: true, items: [{ id: DRAFT, state: 'draft' }] }] }));
+    await flush();
+    expect(store.askOnScreen()).toBe(true);
+  });
+
+  it('opens the answer from "See answer" over the meeting, so Back returns to it', async () => {
+    const { store } = await onMeeting();
+    meetingItems = [DRAFT];
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    release(ok(answer));
+    await flush();
+    store.openAnswerOfTask(DRAFT);
+    await flush();
+    expect(store.askOnScreen()).toBe(true);
+    expect(store.getState().reader?.ref.id).toBe(meeting);
+    store.closeAsk();
+    expect(store.getState().reader?.ref.id).toBe(meeting);
+  });
+
+  it('opens its question in Ask on request', async () => {
+    const { store, bar } = await onMeeting();
+    const release = held.hold('ask.run');
+    void store.ask('Also ask Maya to send the slides.');
+    await flush();
+    release(ok(choices));
+    await flush();
+    click(byTestId(byTestId(bar(), 'page-question')[0], 'page-open-ask')[0]);
+    expect(store.askOnScreen()).toBe(true);
+    expect(store.getState().ask?.clarify).toMatchObject({ kind: 'choices' });
+  });
+});
+
 describe('an answer that drafted a follow-up (ADR-0053)', () => {
   it('lets the meeting owner assign a draft from its private summary after closing Ask', async () => {
     const { store } = await answered();
@@ -141,6 +323,24 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     await flush();
     expect(sent().at(-1)).toMatchObject({ meeting });
     release(ok(answer)); await flush();
+  });
+
+  it('says in the bar which meeting the page is, once it is known as one the person recorded, and only there', async () => {
+    const meeting = 'ctx_' + 'c'.repeat(64);
+    const { Bar } = await import('../../src/renderer/screens/ask.js');
+    const hint = () => byTestId(render(Bar({ state: store.getState() })), 'ask-field')[0]!.props.placeholder;
+    const { store } = await answered();
+    store.closeAsk();
+    await store.openCapturedSummary(meeting, false);
+    expect(hint()).toBe('Ask ECHO');
+    // The page finds its capture: the bar is drawn again, naming the meeting.
+    const before = store.getState();
+    store.meetingRecorded(meeting);
+    expect(store.getState()).not.toBe(before);
+    expect(hint()).toBe('Ask about Private meeting');
+    // Away from the meeting, the bar is the page's own again.
+    store.closeReader();
+    expect(hint()).toBe('Ask ECHO');
   });
 
   it('keeps only the draft\'s id on its turn, shows it under the answer while it is read, then as a follow-ups row', async () => {

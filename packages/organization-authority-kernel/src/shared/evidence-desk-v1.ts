@@ -1,6 +1,6 @@
 import { AuthorityOperationError } from "../domain/errors.js";
 import type { EvidenceDateFilterV1, EvidenceDatesV1 } from "./temporal-query-v1.js";
-import type { PersonAnswerEvidenceCitationV4, PersonAnswerScopeV3, PersonItemRefV1 } from '@echo-brain/organization-api';
+import type { PersonAnswerEvidenceCitationV4, PersonAnswerScopeV3, PersonItemRefV1, ProjectIdV1 } from '@echo-brain/organization-api';
 
 /** A pinned evidence snapshot advanced; rechecking the old snapshot cannot recover it. */
 export class EvidenceDeskSnapshotChangedV1 extends AuthorityOperationError {
@@ -58,6 +58,12 @@ export interface EvidenceDeskItemV1 {
    */
   readonly list_label?: string;
   readonly visibility: EvidenceDeskVisibilityV1;
+  /**
+   * Where a note, a document passage or an approved record is filed (ADR-0058): the asker's own projects it is in, sorted,
+   * each once, and never one they do not belong to. Absent when there are none, and always on an Only-me item or an
+   * imported meeting. Never shown to a model; the V8 answer's citation carries it.
+   */
+  readonly projects?: readonly ProjectIdV1[];
   readonly attributes?: EvidenceDeskAttributesV1;
   /** YYYY-MM-DD when the item was said, approved or revised, when the source knows it. */
   readonly occurred_at?: string;
@@ -157,6 +163,11 @@ export interface EvidenceDeskRevalidateInputV1 {
  */
 export interface EvidenceDeskPortV1 {
   readonly scope: EvidenceDeskScopeV1;
+  /**
+   * `everything` on a project desk: the question was asked on that project's page, and the desk reads all the asker may
+   * read (ADR-0058). Absent, a project desk reads only that project.
+   */
+  readonly reach?: "everything";
   search(input: EvidenceDeskSearchInputV1): Promise<EvidenceDeskResultV1>;
   open(input: EvidenceDeskOpenInputV1): Promise<EvidenceDeskResultV1>;
   list(input: EvidenceDeskListInputV1): Promise<EvidenceDeskResultV1>;

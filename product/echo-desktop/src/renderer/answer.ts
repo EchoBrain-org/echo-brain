@@ -335,7 +335,7 @@ export function answerGaps(answer: TimelineAnswer, shows: Shows): string[] {
  * What an answer that says nothing and shows no explanation says, so that no
  * answer is left blank: a partial one, which did not read everything, that
  * nothing matched in what it read; any other, that nothing you can see
- * matched. A project's own line can stand in for it (store's nothingLine).
+ * matched.
  */
 export function nothingMatched(answer: Pick<Answer, 'outcome'>): string {
   return answer.outcome === 'partial' ? 'Nothing matched in what I could read.' : 'Nothing you can see matched.';

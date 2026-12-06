@@ -164,7 +164,7 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await rows.nth(0).click();
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('question')).toHaveText(['Which tests fail?']);
-  await expect(page.getByTestId('scope-chip')).toContainText('Apollo');
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('ask-field')).toBeFocused();
   // The arrow keys move through the rows, and Return jumps: to the pilot's conversation, at Home, where the bar asks all context.
   await openDoor(page);
@@ -176,16 +176,16 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await page.keyboard.press('Enter');
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('question')).toHaveText(['When does the pilot start?']);
-  await expect(page.getByTestId('scope-chip')).toHaveCount(0);
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask ECHO');
   await expect(page.getByTestId('ask-field')).toBeFocused();
-  // From Home, the one conversation that lives in a project names it. A click jumps to it, on Apollo's page: the chip
-  // names it, and a question typed there is asked in Apollo.
+  // From Home, the one conversation that lives in a project names it. A click jumps to it, on Apollo's page: the hint
+  // names it, and a question typed there is asked from Apollo.
   await openDoor(page);
   await expect(rows.filter({ has: page.getByTestId('door-project') }).locator('.name')).toHaveText(['Which tests fail?']);
   await expect(door.getByTestId('door-project')).toHaveText(['Apollo']);
   await rows.filter({ hasText: 'Which tests fail?' }).click();
   await expect(page.getByTestId('question')).toHaveText(['Which tests fail?']);
-  await expect(page.getByTestId('scope-chip')).toContainText('Apollo');
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Apollo');
   await ask(page, 'and who fixes them?');
   expect(asks().at(-1)).toMatchObject({ question: 'and who fixes them?', project_id: APOLLO, previous: { purpose: 'follow_up', question: 'Which tests fail?' } });
   // Still only Apollo's other conversations ride on it, and it has none: nothing from Home does.
@@ -196,10 +196,7 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await openDoor(page);
   await expect(rows.nth(0).locator('.name')).toHaveText('Which tests fail, and who fixes them');
   await page.keyboard.press('Escape');
-  // With the bar widened by ×, Apollo's page asks all context, and is still not where a conversation with no project
-  // lives: a jump to one puts Home under Ask.
-  await page.getByTestId('scope-clear').click();
-  await expect(page.getByTestId('scope-chip')).toHaveCount(0);
+  // Apollo's page is not where a conversation with no project lives: a jump to one puts Home under Ask.
   await openDoor(page);
   await rows.filter({ hasText: 'Who owns billing?' }).click();
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?']);
@@ -222,7 +219,7 @@ test('"New question", behind the door, keeps the transcript, and the next questi
   await expect(page.getByTestId('ask-field')).toBeFocused();
   // About the pilot, which ECHO would have placed there: asked fresh, nothing rides on it and nothing places it.
   await ask(page, 'is the pilot on track?');
-  expect(asks().at(-1)).toEqual({ schema_version: 3, question: 'is the pilot on track?', labels: true, research_clarification: true });
+  expect(asks().at(-1)).toEqual({ schema_version: 3, question: 'is the pilot on track?', labels: true, places: true, research_clarification: true });
   await expect(page.getByTestId('question')).toHaveText(['is the pilot on track?']);
   await expect.poll(filed).toEqual({ 'When does the pilot start?': 'When does the pilot start?', 'is the pilot on track?': 'is the pilot on track?' });
   // Only that one question was fresh: the next continues the conversation it started.
@@ -326,9 +323,9 @@ test('quotes the original message in place after restart and answers the deliver
   const recalled = () => run.page.getByTestId('recalled-message');
   await expect(recalled()).toBeVisible();
   expect(await recalled().textContent()).toBe(words);
-  await expect(run.page.getByTestId('turn').last().getByTestId('ask-everywhere')).toHaveCount(0);
-  const [source, reply] = file();
-  expect(reply).toMatchObject({ recalled: [{ turn: source!.id }] });
+  // The reply is kept on this computer a moment after it shows: wait for its row, recalled message and all.
+  const [source] = file();
+  await expect.poll(() => file()[1]).toMatchObject({ recalled: [{ turn: source!.id }] });
   const disk = readFileSync(join(run.home, TIMELINE_FILE), 'utf8');
   await run.close();
   run = await launch('ask-threads-checked', { [TIMELINE_FILE]: disk });
@@ -540,7 +537,7 @@ test('an answer that does not say where a question asked with the conversations 
   await page.getByTestId('ask-field').press('Enter');
   await expect(page.getByTestId('ask-error')).toHaveText('ECHO sent back something this app could not read. Try again, or update the app.');
   await expect(page.getByTestId('turn')).toHaveCount(0);
-  expect(asks()).toEqual([{ schema_version: 3, question: 'When does the pilot start?', threads: [], labels: true, research_clarification: true }]);
+  expect(asks()).toEqual([{ schema_version: 3, question: 'When does the pilot start?', threads: [], labels: true, places: true, research_clarification: true }]);
   expect(file()).toMatchObject([{ text: 'When does the pilot start?' }]);
   expect(file()[0]).not.toHaveProperty('answer');
 });
@@ -551,7 +548,7 @@ test('from a person\'s only conversation a new subject starts a second one: the 
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
   await ask(page, 'When does the pilot start?');
   // The first question ever is one to be placed too: its list is empty.
-  expect(asks()[0]).toEqual({ schema_version: 3, question: 'When does the pilot start?', threads: [], labels: true, research_clarification: true });
+  expect(asks()[0]).toEqual({ schema_version: 3, question: 'When does the pilot start?', threads: [], labels: true, places: true, research_clarification: true });
   // In that conversation, a question about it continues it.
   await ask(page, 'who decided that?');
   expect(asks()[1]).toMatchObject({ previous: { purpose: 'follow_up', question: 'When does the pilot start?' }, threads: [] });

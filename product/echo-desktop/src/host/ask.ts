@@ -26,7 +26,9 @@ export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, t
     ...(threads === undefined ? [] : [`--threads=${JSON.stringify(threads)}`]),
     ...(askLabels(previous) ? ['--labels'] : []),
     // The meeting page it is asked from (ADR-0059): the client refuses one that is not a note's id.
-    ...(meeting !== undefined && /^ctx_[0-9a-f]{64}$/u.test(meeting) ? [`--meeting=${meeting}`] : [])];
+    ...(meeting !== undefined && /^ctx_[0-9a-f]{64}$/u.test(meeting) ? [`--meeting=${meeting}`] : []),
+    // Every Ask reads where its cited sources are filed (ADR-0058), named on the line under the answer.
+    '--places'];
 }
 
 /** Whether an Ask reads labels (ADR-0057): every Ask but an Ask again, beside which the request's own rule refuses them. */

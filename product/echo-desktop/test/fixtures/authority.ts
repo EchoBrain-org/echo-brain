@@ -475,6 +475,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   let meetingTasksExtracted = false;
   let meetingDraftFailed = false;
   const MEETING_TASK = 'itm_' + 'e'.repeat(32);
+  /** `meeting-ask-task`: the task an Ask from the recorded meeting's page drafts, which the Authority files on it (ADR-0059). */
+  const ASKED_TASK = 'itm_' + 'f'.repeat(32);
   const ownDocuments = new Set<string>();
   const meetings: Meeting[] = [];
   const [apollo, beacon] = desktop.projects.map(project => project.project_id) as [string, string];
@@ -1117,7 +1119,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop') {
       const context_id = 'ctx_' + 'e'.repeat(64);
       const status = () => ({ context_id, extracted: meetingTasksExtracted,
-        items: openItems.some(item => item.item_id === MEETING_TASK) ? [{ id: MEETING_TASK, state: 'draft' }] : [] });
+        items: [MEETING_TASK, ASKED_TASK].filter(id => openItems.some(item => item.item_id === id)).map(id => ({ id, state: 'draft' as const })) });
       if (body.operation === 'submit') {
         if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
         const title = 'Agenda handoff';
@@ -1138,7 +1140,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
             approved_at: new Date().toISOString(), project_ids: [] },
           readable: false, opens: false, live: {}, relation: 'needs_updating', due_on: null,
           expected: 'Leave a few short videos for the presentation. About 20 seconds per clip was suggested, and recording them by hand is fine.',
-          approver: ARI, owner: { ...ARI, match: 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
+          // `meeting-task-mine`: the recorder named themself as its owner, so it is theirs ("You"), not waiting for one.
+          approver: ARI, owner: { ...ARI, match: elsewhere('meeting-task-mine') ? 'name' : 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
           state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
         });
         meetingTasksExtracted = true;
@@ -1843,6 +1846,16 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       const placing = (response: object): object => (request.threads === undefined ? response
         : { question, ...(request.previous === undefined ? { thread: { kind: 'new' } } : {}), ...response });
       const placed = (response: object): Response => answered(placing(response));
+      // `meeting-ask-task`: asked from the recorded meeting's page, the answer drafts one task, filed on that meeting.
+      if (elsewhere('meeting-ask-task') && (body as { meeting?: string } | undefined)?.meeting === 'ctx_' + 'e'.repeat(64)) {
+        if (!openItems.some(item => item.item_id === ASKED_TASK)) openItems.push({
+          item_id: ASKED_TASK, run_id: null, kind: 'action', decision: { approval_id: 'apr_' + '0'.repeat(64), record_sha256: digestOf('meeting-task'), title: 'Meeting',
+            first_line: null, approved_at: new Date().toISOString(), project_ids: [] }, readable: false, opens: false, live: {}, relation: 'needs_updating', due_on: null,
+          expected: 'Send the agenda slides.', approver: ARI, owner: { ...ARI, match: 'name' }, state: 'unsent', created_at: new Date().toISOString(),
+          sent_at: null, state_set_at: null, state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
+        });
+        return placed({ ...answer, scope, follow_ups: [ASKED_TASK] });
+      }
       // The Ask timeline's answers, by the earlier turn the Ask carries; every other mode's take one and answer as if none came.
       if (mode === 'ask-timeline-unreadable') return placed(timelineAnswer(question, scope, body?.previous as Record<string, unknown> | undefined));
       // `ask-threads` (ADR-0056) places the question among the threads the request carries (threadsAnswer). In

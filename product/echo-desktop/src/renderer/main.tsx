@@ -22,7 +22,7 @@ import { Sidebar, UpdateRow } from './screens/sidebar.js';
 import { SignedOut } from './screens/signin.js';
 import { ToolConnect, ToolManage, Tools } from './screens/tools.js';
 import {
-  acceptDrop, accountCommand, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor,
+  acceptDrop, accountCommand, askOnScreen, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor,
   closeFollowUp, closeOwnerPicker, closeProjects, closeReader, closeSheet, closeSigninForm, dismissProjectSetting, findingSheet, followUpShown, followUpsShown, getState, goHome,
   hostFailed, keepNewProject, newProjectProgress, openCapture, openCapturedSummary, openNotified, openOnlyMe, pageCovered, paneTarget, readUpdate, refreshStatus,
   retryStart, sheetShown, sheetUp, shownItem, signinPhase, toastOpensOnlyMe, toggleEmployeeMenu, toggleMemberMenu, toggleReaderMenu, toggleSidebar, trayOrganization, updateChanged,
@@ -82,7 +82,8 @@ function back(): void {
   if (cardOwnerPickerShown()) return closeOwnerPicker();
   // The door (ADR-0057) closes before Ask does.
   if (state.ask?.door) return closeDoor();
-  if (state.ask) return closeAsk();
+  // An Ask over a meeting's page (ADR-0059) is not on screen: Back leaves the page, and the Ask with it.
+  if (askOnScreen(state)) return closeAsk();
   const view = followUpShown(state);
   if (view?.kind !== 'decision' && view?.picker) return closeOwnerPicker();
   if (view) return closeFollowUp();
@@ -176,13 +177,15 @@ function App() {
   const covered = pageCovered(state);
   // Home itself, nothing over it: the title row holds its stops where a page's name would be (One place to look v1). Never under
   // the cover, since a stop names a project or a person.
-  const homeShows = !covered && !state.ask && !view && !state.reader && state.route.page === 'home';
+  // Ask on screen: not while it runs over a meeting's page (ADR-0059), which stays.
+  const asking = askOnScreen(state);
+  const homeShows = !covered && !asking && !view && !state.reader && state.route.page === 'home';
   const pageName = inProject ? inProject.name : organization ? 'People & invites' : tools ? 'Tools' : onlyMe ? 'Only me' : decision ? 'Decision'
     : state.route.page === 'follow-ups' ? 'Follow-ups' : null;
   // A follow-ups view names itself: Follow-ups, the meeting or the project; an item; a decision.
   const viewName = view?.kind === 'list' ? view.title ?? 'Follow-ups'
     : view?.kind === 'item' ? (view.item ? itemTitle(shownItem(view.item, view.live)) : 'Follow-up') : view?.kind === 'decision' ? 'Decision' : null;
-  const title = covered ? 'ECHO' : state.ask ? 'Ask' : viewName ?? pageName ?? 'ECHO';
+  const title = covered ? 'ECHO' : asking ? 'Ask' : viewName ?? pageName ?? 'ECHO';
   // Back leaves Ask for the page it was asked from; asked over a reader (or a follow-ups view), Back goes to it.
   // A follow-ups view goes back to the one before it, or to the reader it was opened over.
   // Follow-ups and Only me are places of their own, opened from the sidebar: no link back Home. A page reached by drilling in keeps
@@ -190,8 +193,8 @@ function App() {
   const overlay = over > 0;
   const covering = state.reader !== null || overlay;
   const sidebarPage = state.route.page === 'follow-ups' || state.route.page === 'only-me';
-  const backLabel = covered ? null : (state.ask && covering) || (overlay && (state.reader !== null || over > 1)) ? 'Back'
-    : state.ask || covering ? pageName ?? 'Home' : pageName ? (sidebarPage ? null : 'Home') : homeShows && state.altitude.category !== null ? 'Home' : null;
+  const backLabel = covered ? null : (asking && covering) || (overlay && (state.reader !== null || over > 1)) ? 'Back'
+    : asking || covering ? pageName ?? 'Home' : pageName ? (sidebarPage ? null : 'Home') : homeShows && state.altitude.category !== null ? 'Home' : null;
   const pane = !covered && paneTarget(state) !== null;
   // A project change not shown where it was asked for shows at the top of the page.
   const banner = state.change && !state.concealed && !changeShownInPlace(state) ? state.change : null;
@@ -200,11 +203,11 @@ function App() {
   const progress = sheet?.kind === 'new-project' ? newProjectProgress(sheet) : null;
   const toasts = !state.concealed;
   return (
-    <Shell state={state} title={title} center={homeShows ? <Stops state={state} /> : state.ask && !covered ? <AskTitle state={state} /> : null} backLabel={backLabel} pane={pane}
-      trailing={inProject && !covered && !state.ask ? <><MembersButton state={state} /><ProjectToolsButton state={state} /><ProjectSettingsButton state={state} /></> : null}>
+    <Shell state={state} title={title} center={homeShows ? <Stops state={state} /> : asking && !covered ? <AskTitle state={state} /> : null} backLabel={backLabel} pane={pane}
+      trailing={inProject && !covered && !asking ? <><MembersButton state={state} /><ProjectToolsButton state={state} /><ProjectSettingsButton state={state} /></> : null}>
       <main class="page">
         {covered ? <div class="cover" data-testid="concealed">ECHO</div>
-          : state.ask ? <AskView state={state} />
+          : asking ? <AskView state={state} />
           : view?.kind === 'item' ? <FollowUp state={state} page={view} />
           : view?.kind === 'list' ? <FollowUps state={state} list={view} />
           : listDecision ? <Decision state={state} decision={listDecision} />

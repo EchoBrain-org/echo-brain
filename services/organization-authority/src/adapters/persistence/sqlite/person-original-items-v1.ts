@@ -30,6 +30,7 @@ import {
   PERSON_ORIGINAL_NOTE_CUSTODY_V1,
   PERSON_ORIGINAL_NOTE_NOT_QUARANTINED_V1,
   personOriginalAclV1,
+  personOriginalAssociationsV1,
   personOriginalGrantedProjectIdsV1,
   personOriginalScopeFilterV1,
   personUnknownScopeV1,
@@ -280,7 +281,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       try { assertPersonTextCustodyV1(row); } catch { unavailable(); }
       if (!isCanonicalUtcMillisTimestampV1(row.received_at) || !NOTE_ID.test(row.context_id)) unavailable();
     }
-    const projects = this.associations("authority_project_context_associations_v1", "context_id", actor, rows.map((row) => row.context_id), grants);
+    const projects = personOriginalAssociationsV1(this.database, "authority_project_context_associations_v1", "context_id", actor.organization_id, rows.map((row) => row.context_id), grants.ids);
     const notes = rows.map((row) => Object.freeze({
       row: Object.freeze({
         kind: "note" as const, id: row.context_id as `ctx_${string}`, title: row.title, added_at: row.received_at,
@@ -310,7 +311,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       .all(actor.organization_id, ...acl.args, ...scoped.args, ...tail.args) as DocumentCustodyRow[];
     // The keyset compares stored text, so a non-canonical time would misorder the list.
     for (const row of rows) if (!isCanonicalUtcMillisTimestampV1(row.received_at) || !DOCUMENT_ID.test(row.document_id)) unavailable();
-    const projects = this.associations("authority_person_document_associations_v1", "document_id", actor, rows.map((row) => row.document_id), grants);
+    const projects = personOriginalAssociationsV1(this.database, "authority_person_document_associations_v1", "document_id", actor.organization_id, rows.map((row) => row.document_id), grants.ids);
     return Object.freeze(rows.map((row) => Object.freeze({
       row: Object.freeze({
         kind: "document" as const, id: row.document_id as `doc_${string}`, title: row.title, added_at: row.received_at,
@@ -319,23 +320,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       }),
       filename: row.filename,
     })));
-  }
-
-  /** Current associations ∩ the caller's grants; an unjoined project id never leaves this query. */
-  private associations(
-    table: "authority_project_context_associations_v1" | "authority_person_document_associations_v1",
-    column: "context_id" | "document_id",
-    actor: PersonAccessAuthorization,
-    ids: readonly string[],
-    grants: Grants,
-  ): ReadonlyMap<string, readonly ProjectIdV1[]> {
-    const result = new Map<string, ProjectIdV1[]>();
-    if (ids.length === 0 || grants.ids.length === 0) return result;
-    const rows = this.database.prepare(`SELECT ${column} AS id,project_id FROM ${table} WHERE organization_id=? AND ${column} IN (${marks(ids)}) AND project_id IN (${marks(grants.ids)})`)
-      .all(actor.organization_id, ...ids, ...grants.ids) as { readonly id: string; readonly project_id: ProjectIdV1 }[];
-    for (const row of rows) result.set(row.id, [...(result.get(row.id) ?? []), row.project_id]);
-    for (const [id, projects] of result) result.set(id, Object.freeze(projects.sort()) as ProjectIdV1[]);
-    return result;
   }
 
   private openRelease(
