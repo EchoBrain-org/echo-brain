@@ -323,8 +323,9 @@ test('quotes the original message in place after restart and answers the deliver
   const recalled = () => run.page.getByTestId('recalled-message');
   await expect(recalled()).toBeVisible();
   expect(await recalled().textContent()).toBe(words);
-  const [source, reply] = file();
-  expect(reply).toMatchObject({ recalled: [{ turn: source!.id }] });
+  // The reply is kept on this computer a moment after it shows: wait for its row, recalled message and all.
+  const [source] = file();
+  await expect.poll(() => file()[1]).toMatchObject({ recalled: [{ turn: source!.id }] });
   const disk = readFileSync(join(run.home, TIMELINE_FILE), 'utf8');
   await run.close();
   run = await launch('ask-threads-checked', { [TIMELINE_FILE]: disk });
