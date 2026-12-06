@@ -369,6 +369,40 @@ describe("adversarial original-context retrieval", () => {
     expect(() => f.retrieval.read({ access_token: "member", scope: { kind: "global" }, citation })).toThrow();
   });
 
+  it("says where each note and document is filed: the reader's own projects, never another, and none on an Only-me one (ADR-0058)", async () => {
+    const f = fixture();
+    const projects = createProjectContextApplicationV1({ authenticate: () => authorization(OWNER), repository: new SqliteProjectContextRepositoryV1(f.database, () => PROJECT_CONTEXT_NOW) });
+    const worker = new PersonDocumentProcessingV1(f.repository, undefined, new SqlitePersonTextSourceInboxV1(f.database));
+    const contexts: Record<string, string> = {};
+    for (const [name, audience, associations] of [
+      ["filednotemarker", { kind: "team" }, [PROJECT_ALPHA, PROJECT_BETA]],
+      ["privatefilednotemarker", { kind: "only_me" }, [PROJECT_ALPHA]],
+      ["unfilednotemarker", { kind: "team" }, []],
+    ] as const) {
+      contexts[name] = projects.submitUploadV3("owner", { schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: name, text: name, audience, association_project_ids: associations }).context_id;
+      expect(await worker.runOnce(new AbortController().signal)).toBe("admitted");
+    }
+    f.upload("Filed document", "fileddocumentmarker", { project_id: PROJECT_BETA });
+    const global = { kind: "global" } as const;
+    const search = (marker: string, access_token = "member") => f.retrieval.deskSearch({ access_token, scope: global, query: marker });
+    const filed = (marker: string, access_token = "member") => search(marker, access_token).items.map(item => item.projects);
+    // MEMBER holds ALPHA alone; OWNER holds ALPHA and BETA.
+    expect(filed("filednotemarker")).toEqual([[PROJECT_ALPHA]]);
+    expect(filed("filednotemarker", "owner")).toEqual([[PROJECT_ALPHA, PROJECT_BETA]]);
+    expect(filed("fileddocumentmarker")).toEqual([undefined]);
+    expect(filed("fileddocumentmarker", "owner")).toEqual([[PROJECT_BETA]]);
+    expect(filed("privatefilednotemarker", "owner")).toEqual([undefined]);
+    expect(filed("unfilednotemarker")).toEqual([undefined]);
+    // An open says it of every packet, and the release's audit covers it.
+    const release = search("filednotemarker");
+    const opened = f.retrieval.deskOpen({ access_token: "member", scope: global, citation: release.items[0]!.citation });
+    expect(opened.items.map(item => item.projects)).toEqual(opened.items.map(() => [PROJECT_ALPHA]));
+    // Where it is filed is no access: unfiling it from ALPHA mid-request leaves the release readable, as before.
+    f.database.prepare("DELETE FROM authority_project_context_associations_v1 WHERE context_id=? AND project_id=?").run(contexts.filednotemarker, PROJECT_ALPHA);
+    expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release })).not.toThrow();
+    expect(filed("filednotemarker")).toEqual([undefined]);
+  });
+
   it("retrieves documents stored as V1 under their stored audiences after the V1 upload was retired (ADR-0048)", () => {
     const f = fixture();
     for (const [marker, audience, project_id] of [

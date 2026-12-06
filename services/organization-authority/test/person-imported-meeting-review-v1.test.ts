@@ -147,6 +147,9 @@ describe('an imported meeting title of any length', () => {
     // by a label it can carry.
     const found = search('closingword');
     expect(found).toHaveLength(1);
+    // An imported meeting is its importer's alone, filed in no project (ADR-0046, ADR-0058).
+    expect(found[0]).toMatchObject({ visibility: 'only_me' });
+    expect(found[0]).not.toHaveProperty('projects');
     expect(found[0]!.text!.startsWith(`${`Imported meeting (unapproved): ${title}`.slice(0, 1_024)}\n`)).toBe(true);
     expect(f.route.readSource({ access_token: 'ari', request: f.request(found[0]!.citation) }).citation.label).toBe(`${`Imported meeting: ${title}`.slice(0, 197)}…`);
     // A meeting with only a transcript still has no passage, whatever its title, and the fixture's own notes are still found.

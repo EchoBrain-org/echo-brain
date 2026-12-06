@@ -153,7 +153,7 @@ describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', ()
     const third = old('and when?', 3 * DAY, { follows: next.id });
     // Asked again before `follows` was kept: only `again_of` says what it came from.
     const { follows: _follows, ...again } = old('What is open?', 2 * DAY, { again_of: first.id });
-    // Followed a turn asked in another place (Ask everywhere), one no longer kept, and nothing: each starts its own.
+    // Followed a turn asked in another place (an Ask everywhere kept from before ADR-0058), one no longer kept, and nothing: each starts its own.
     const everywhere = old('What is open?', 2 * DAY, { follows: old('In the project?', 6 * DAY, { scope: inApollo }).id });
     const elsewhere = old('What is left in Apollo?', DAY, { scope: inApollo, follows: third.id });
     const orphan = old('and then?', DAY, { follows: '00000000-0000-4000-8000-00000000ffff' });
@@ -469,7 +469,7 @@ describe('opening a thread: the sidebar\'s Ask, a suggestion, the door', () => {
     store.pickSuggestion({ question: 'Which tests fail?', turn: tests[0]!.id });
     await flush();
     expect(store.getState().route).toMatchObject({ page: 'project', project: { project_id: apollo.project_id } });
-    expect(store.chipName()).toBe('Apollo');
+    expect(store.projectPageName()).toBe('Apollo');
     expect(store.getState().ask).toMatchObject({ thread: { id: tests[0]!.id, entered: true }, opened: tests[0]!.id, focus: tests[0]!.id });
     expect(byTestId(await page(store), 'opened-turn')).toHaveLength(1);
     // The question typed next continues the turn chosen.
@@ -791,7 +791,7 @@ describe('every turn of a thread was asked in its home (R9)', () => {
   /** The turns kept in a thread that lives somewhere other than where they were asked, in memory and in the file. */
   const strays = (store: Store) => [store.getState().timeline.turns, kept()].map(turns =>
     threadsOf(turns).flatMap(thread => thread.turns.filter(each => !sameScope(each.scope, thread.home)).map(each => each.text)));
-  /** A question Apollo had nothing on: the one kind of turn Ask everywhere is offered on. */
+  /** A question Apollo had nothing on. */
 
   it('builds nothing on a turn a file keeps in a thread of another home: a follow-up continues the thread\'s own latest, and Ask again of that turn starts a thread where it was asked', async () => {
     const tests = threadIn(inApollo, ['Which tests fail?', 4 * DAY], ['and who fixes them?', 3 * DAY]);
@@ -1637,7 +1637,7 @@ describe('one Ask transcript per scope', () => {
     expect(kept().at(-1)!.id).not.toBe(pending.id);
   });
 
-  it('restores the global prompt when widening a project conversation during the account read', async () => {
+  it('restores the Home clarification when the person goes back to Home from a project conversation after an account read', async () => {
     const store = await startStore();
     script = params => ok({ scope: GLOBAL, outcome: 'clarify', parts: [], sources: [], receipt: { looked_through: 0 },
       question: params.question, choices: [{ label: 'June', question: 'Did June ship?' }] });
@@ -1652,12 +1652,12 @@ describe('one Ask transcript per scope', () => {
     const read = held.hold('timeline.read');
     app = { signed_in: true, account: ACCOUNT, client_version: 'test' };
     await store.refreshStatus();
-    store.widenScope();
-    expect(store.getState().barScope).toEqual(inApollo);
+    expect(await store.returnToAsk()).toBe(false);
     expect(asked()).toHaveLength(2);
     read(ok({ turns: history }));
     await flush();
-    store.widenScope();
+    store.goHome();
+    expect(await store.returnToAsk()).toBe(true);
     await store.ask('June.');
     expect(asked()[2]).toMatchObject({ question: 'Did it ship?\nJune.', scope: GLOBAL });
     expect(kept()).toHaveLength(2);

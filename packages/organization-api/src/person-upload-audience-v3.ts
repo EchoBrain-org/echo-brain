@@ -9,7 +9,7 @@ export type PersonUploadAudienceV3 =
   | { readonly kind: 'projects'; readonly project_ids: readonly ProjectIdV1[] };
 
 /** Any number of projects, sorted and unique: the request body that carries them is their bound. */
-function canonicalProjectIds(value: unknown, label: string, minimum: number): readonly ProjectIdV1[] {
+export function canonicalProjectIdsV1(value: unknown, label: string, minimum: number): readonly ProjectIdV1[] {
   if (!Array.isArray(value) || value.length < minimum) {
     fail(`${label} is invalid`);
   }
@@ -22,7 +22,7 @@ function canonicalProjectIds(value: unknown, label: string, minimum: number): re
 
 /** Empty associations are allowed; a projects audience always names at least one project. */
 export function validateAssociationProjectIdsV1(value: unknown): readonly ProjectIdV1[] {
-  return canonicalProjectIds(value, 'Association project IDs', 0);
+  return canonicalProjectIdsV1(value, 'Association project IDs', 0);
 }
 
 /** CLI and native bridges accept only a canonical JSON encoding of the immutable set. */
@@ -39,5 +39,5 @@ export function validatePersonUploadAudienceV3(value: unknown): PersonUploadAudi
   const record = asRecord(value, 'Person upload audience');
   if (record.kind !== 'projects') return validateProjectContextAudienceV1(record);
   assertExactKeys(record, ['kind', 'project_ids'], 'Person upload audience');
-  return Object.freeze({ kind: 'projects' as const, project_ids: canonicalProjectIds(record.project_ids, 'Audience project IDs', 1) });
+  return Object.freeze({ kind: 'projects' as const, project_ids: canonicalProjectIdsV1(record.project_ids, 'Audience project IDs', 1) });
 }

@@ -76,6 +76,21 @@ describe('binding live sources for one request', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('lets an Ask asked on a project page read everything in ECHO, with its live tools on the project\'s mappings, and keeps trigger research to the project (ADR-0058)', async () => {
+    vi.useFakeTimers();
+    try {
+      const project = { kind: 'project', project_id: 'project-fixture' } as const;
+      const page = connector('page', 10);
+      const asked = await settle(bindPersonLiveEvidenceDeskV1(options().value, [page.value], { access_token: 'token-fixture', scope: project, ask: true }, context));
+      expect(asked.scope).toEqual(project);
+      expect(asked.reach).toBe('everything');
+      expect(page.source).toHaveBeenCalledWith(expect.objectContaining({ project_id: 'project-fixture' }));
+      expect(sourceIds(asked)).toEqual(['page']);
+      const research = await settle(bindPersonLiveEvidenceDeskV1(options().value, [connector('page', 10).value], { access_token: 'token-fixture', scope: project }, context));
+      expect(research.reach).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([
     ['the first source fails after the second binds', 50, 10, 'first'],
     ['the second source fails while the first binds', 10, 50, 'second'],

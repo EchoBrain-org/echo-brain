@@ -45,10 +45,12 @@ function desk(input: {
   readonly open?: (id: string) => readonly EvidenceDeskItemV1[];
   readonly revalidate?: () => Promise<{ readonly checked_at: string }>;
   readonly scope?: EvidenceDeskPortV1["scope"];
+  readonly reach?: EvidenceDeskPortV1["reach"];
 } = {}): Desk {
   const result = (items: readonly EvidenceDeskItemV1[], truncated = false): EvidenceDeskResultV1 => ({ items, truncated, receipt_digests: [canonicalSha256({ desk: items.length })] });
   return {
     scope: input.scope ?? { kind: "global" },
+    ...(input.reach === undefined ? {} : { reach: input.reach }),
     search: vi.fn(async (request: { readonly query?: string }) => request.query === undefined ? result(input.inventory ?? []) : result(input.search?.(request.query) ?? [])),
     open: vi.fn(async (request: { readonly item: string }) => result(input.open?.(request.item) ?? [])),
     list: vi.fn(async (request: EvidenceDeskListInputV1) => {
@@ -92,13 +94,14 @@ const search = (query: string): ActionSpec => ({ tool: "search", args: { query }
 const open = (id: string): ActionSpec => ({ tool: "open", args: { id } });
 const answer = (sentences: readonly { text: string; evidence: readonly string[] }[], notFound: readonly string[] = []) => writerReply(sentences, { not_found: notFound });
 
-function ask(options: { desk: Desk; model: StructuredGenerationPort; audit?: AgenticAskAuditEntryV1[]; now?: () => number; context_tokens?: number; asker?: string; meeting?: string }) {
+function ask(options: { desk: Desk; model: StructuredGenerationPort; audit?: AgenticAskAuditEntryV1[]; now?: () => number; context_tokens?: number; asker?: string; meeting?: string; page?: string }) {
   const audit = options.audit ?? [];
   return createAgenticAskV5({
     desk: options.desk, model: options.model, generation: { ...generation, ...(options.context_tokens === undefined ? {} : { context_tokens: options.context_tokens }) }, audit: { append: entry => { audit.push(entry); } },
     today: () => "2026-09-28",
     ...(options.asker === undefined ? {} : { asker: { display_name: options.asker } }),
     ...(options.meeting === undefined ? {} : { meeting: { title: options.meeting } }),
+    ...(options.page === undefined ? {} : { page: { project_name: options.page } }),
     ...(options.now === undefined ? {} : { now_ms: options.now }),
   });
 }
@@ -941,6 +944,18 @@ describe("agentic Ask: research loop", () => {
     await ask({ desk: desk({ scope: { kind: "project", project_id: "prj_00000000-0000-4000-8000-000000000002" } as EvidenceDeskPortV1["scope"] }), model: script.model }).answer({ question: "When is launch?" });
     expect(script.prompt(0).scope).toContain("live sources are limited to their saved project mappings");
     expect(script.prompt(0).scope).toContain("Only sources in source_catalog are available");
+  });
+
+  it("tells the model an Ask asked on a project page is most likely about that project, and reads everything the asker can (ADR-0058)", async () => {
+    const script = scripted([finish([missing()]), finish([missing()])]);
+    const project = { kind: "project", project_id: "prj_00000000-0000-4000-8000-000000000002" } as EvidenceDeskPortV1["scope"];
+    await ask({ desk: desk({ scope: project, reach: "everything" }), model: script.model, page: "Apollo" }).answer({ question: "When is launch?" });
+    const scope = script.prompt(0).scope as string;
+    expect(scope).toContain('"Apollo"');
+    expect(scope).toContain("most likely about that project");
+    expect(scope).toContain("everything the asker can read");
+    expect(scope).toContain("live sources are limited to that project's saved mappings");
+    expect(scope).not.toContain("limited to it");
   });
 
   it("tells the model a global scope reads everything the asker can read", async () => {

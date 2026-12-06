@@ -1,7 +1,7 @@
 import type { EvidenceDeskUncheckedV1 } from "@echo-brain/organization-authority-kernel/shared/evidence-desk-v2";
 import type { EvidenceDateFilterV1, EvidenceDatesV1 } from "@echo-brain/organization-authority-kernel/shared/temporal-query-v1";
 import type { Sha256Digest } from "@echo-brain/federation-protocol";
-import type { PersonImportedMeetingReviewV1, PersonItemRefV1 } from "@echo-brain/organization-api";
+import type { PersonImportedMeetingReviewV1, PersonItemRefV1, ProjectIdV1 } from "@echo-brain/organization-api";
 import type { ReleasedSourceContextAtomV1 } from "@echo-brain/organization-authority-kernel/shared/released-source-context-v1";
 
 /** The caller-selected boundary; global is still limited to the actor's ACL. */
@@ -66,6 +66,11 @@ export interface OriginalContextDeskItemV1 {
   readonly version: string;
   /** The note, document or imported meeting this passage opens as (ADR-0024). */
   readonly ref?: PersonItemRefV1;
+  /**
+   * Where its note or document is filed (ADR-0058): the caller's own projects, sorted, each once. Absent when there are
+   * none, and always on an Only-me item or an imported meeting. Not part of what a check compares: filing is no access.
+   */
+  readonly projects?: readonly ProjectIdV1[];
 }
 
 export interface OriginalContextDeskReleaseV1 {

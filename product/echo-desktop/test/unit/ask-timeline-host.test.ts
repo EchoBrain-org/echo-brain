@@ -142,6 +142,21 @@ describe('the timeline file (C5)', () => {
     expect(readTimeline(person, ARI)[0]).toMatchObject({ subject_citations: [coordinates] });
   });
 
+  it('keeps where each cited source is filed as the answer said it (ADR-0058), beside a turn kept before it said so', () => {
+    const scope = { kind: 'global' } as const;
+    const filedIn = ['prj_11111111-1111-4111-8111-111111111111', 'prj_22222222-2222-4222-8222-222222222222'];
+    const recordCitation = { kind: 'approved_record', atom_id: sha('7'), record_sha256: sha('8'), policy_id: 'project-members-readable-person-v1' };
+    const { receipt: _receipt, ...answer } = answerView(askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, outcome: 'answered',
+      citations: [{ citation: recordCitation, kind: 'decision', label: 'Weekly sync', visibility: 'projects', ref: `meeting:${sha('8')}`, projects: filedIn }],
+      parts: [{ question: 'What did we decide?', status: 'answered', statements: [{ text: 'Ship on Tuesday.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer', statements: [0] }] }] }), scope);
+    expect(answer.sources[0]!.cited).toMatchObject({ projects: filedIn });
+    const before = turn(2);
+    const filed = turn(1, { answer });
+    putTimeline(person, ARI, before);
+    putTimeline(person, ARI, filed);
+    expect(readTimeline(person, ARI)).toEqual([before, filed]);
+  });
+
   it('reopens unfinished questions and fills the original row even when another question finished first', () => {
     const first = turn(3), last = turn(1);
     const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null };
@@ -595,7 +610,7 @@ describe('what the page sends with an Ask and a check', () => {
       + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
     expect(new Set(question.match(/[\p{L}\p{N}]+/gu)!.map(word => word.toLowerCase())).size).toBeGreaterThan(32);
     expect(question.length).toBeGreaterThan(240);
-    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification', '--labels']);
+    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification', '--labels', '--places']);
   });
 
   it('waits on liveness: an Ask\'s silence outlasts the client\'s own 40 s stall and two session refreshes; a cited passage its 15 s read and 15 s session', () => {
@@ -606,7 +621,7 @@ describe('what the page sends with an Ask and a check', () => {
 
   it('carries the earlier turn as the client takes it, only on an Ask that has one', () => {
     expect(askArgv('Who owns it?', { kind: 'global' })).not.toContainEqual(expect.stringMatching(/^--previous=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-2)).toBe(`--previous=${JSON.stringify(previous)}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-3)).toBe(`--previous=${JSON.stringify(previous)}`);
   });
 
   it('takes an earlier turn only within C3\'s bounds', () => {
@@ -639,10 +654,10 @@ describe('what the page sends with an Ask and a check', () => {
     const thread = { questions: ['When does Apollo launch?', 'did that change?'], asked_at: '2026-10-24T09:00:00.000Z' };
     const earlier = { question: 'When does Apollo launch?', asked_at: '2026-10-20T09:00:00.000Z', statements: [], citations: [] };
     expect(askArgv('Who owns it?', { kind: 'global' }, previous)).not.toContainEqual(expect.stringMatching(/^--threads=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-3, -1)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
-    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-2)).toBe(`--threads=${JSON.stringify([thread])}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-4, -2)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
+    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-3)).toBe(`--threads=${JSON.stringify([thread])}`);
     // An empty list goes too: the asker has no other thread, and the answer may still say the question starts one.
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-2)).toBe('--threads=[]');
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-3)).toBe('--threads=[]');
     // No count of its own: many threads, of many questions, all go; so does an empty list, with or without a previous turn.
     const many = Array.from({ length: 300 }, () => ({ ...thread, questions: Array.from({ length: 20 }, (_, at) => `Question ${at}?`) }));
     for (const [threads, sentWith] of [[[thread], undefined], [[thread], { ...previous, earlier: [earlier] }], [many, previous], [[], previous], [[], undefined]] as const) {

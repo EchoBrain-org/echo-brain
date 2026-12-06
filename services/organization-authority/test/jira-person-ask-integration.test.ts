@@ -144,7 +144,7 @@ it('connects Jira for the authenticated Person, audits tickets before Ask, and r
     expect(validatePersonAnswerResponseV8(scoped.body)).toMatchObject({ scope: { kind: 'project', project_id }, outcome: 'answered', citations: [expect.objectContaining({ kind: 'ticket' })] });
     const search = jiraFetch.mock.calls.find(([url]) => String(url).endsWith('/search/jql'))!;
     expect(JSON.parse(search[1]!.body as string).jql).toContain('project = 10000 AND');
-    expect(JSON.parse(generate.mock.calls[0]![0].user_prompt).scope).toContain('live sources are limited to their saved project mappings');
+    expect(JSON.parse(generate.mock.calls[0]![0].user_prompt).scope).toContain("live sources are limited to that project's saved mappings");
     expect(events()).toEqual(expect.arrayContaining([
       expect.objectContaining({ event: 'succeeded', diagnostic: expect.objectContaining({ phase: 'evidence_connection', evidence_source: 'ticket', result: 'verified' }) }),
       expect.objectContaining({ event: 'succeeded', diagnostic: expect.objectContaining({ phase: 'research_run', result: 'answered', counts: expect.objectContaining({ ticket_retrieved_items: 1, ticket_context_items: 1, ticket_citations: 1 }) }) }),

@@ -108,7 +108,7 @@ test('New project is one page: name, people and files before Create; Create open
 
   await expect(page.getByTestId('members-button')).toHaveText('ARKMC');
   await expect(page.getByTestId('ask-field')).toBeFocused();
-  await expect(page.getByTestId('scope-chip')).toHaveText('Cedar');
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Cedar');
 });
 
 test('a create whose reply was lost is never called made: Try again resends the same request, then the people and files go', async () => {

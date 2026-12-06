@@ -196,6 +196,11 @@ interface PersonRecordDeskItemV1 {
   readonly list_label: string;
   readonly visibility: "project" | "projects" | "approver_only";
   /**
+   * Where its record is filed among the reader's own projects (ADR-0058): their current grants ∩ the record's
+   * associations, sorted, each once. Absent when there are none, and always on a record only its approver reads.
+   */
+  readonly projects?: readonly ProjectIdV1[];
+  /**
    * The atom's own facts, and its meeting's: the participants' names, and the final approver's current directory name
    * (research tool contract v1). Released with the atom only.
    */
@@ -648,7 +653,8 @@ function approvedEnvelope(record: Database.Database, codecs: RecordInputCodecReg
   return { row, parsed, envelope, event, brief: event.approved_snapshot.approved_payload.brief };
 }
 
-function deskItems(record: Database.Database, items: readonly ReadableSearchResultItemV1[], presentation: DeskPresentationV1): readonly PersonRecordDeskItemV1[] {
+/** `filed`: each record's associations ∩ the reader's current grants (`recordAssociations`), which a shared record carries. */
+function deskItems(record: Database.Database, items: readonly ReadableSearchResultItemV1[], presentation: DeskPresentationV1, filed: ReadonlyMap<Sha256Digest, readonly ProjectIdV1[]>): readonly PersonRecordDeskItemV1[] {
   type Meeting = { readonly envelope_sha256: Sha256Digest; readonly envelope: RecordEnvelopeV4; readonly approved_at: string; readonly participants?: string; readonly approved_by?: string };
   // Each record is read, checked and named once, however many of its atoms a release holds.
   const meetings = new Map<string, Meeting>();
@@ -684,11 +690,12 @@ function deskItems(record: Database.Database, items: readonly ReadableSearchResu
       ...(meeting.approved_by === undefined ? {} : { approved_by: meeting.approved_by }),
     };
     const visibility = recordVisibility(item.policy_id, item.audience_project_count);
+    const projects = visibility === "approver_only" ? undefined : filed.get(item.record_sha256);
     const time = brief.meeting.time;
     const stamp = meetingStamp(time);
     const occurred_at = meetingDateV1(time);
     const dates = { ...(stamp === undefined ? {} : { occurred: time?.all_day ? stamp.slice(0, 10) : stamp }), approved: meeting.approved_at, ...(due === null ? {} : { due }) };
-    return Object.freeze({ atom_id: item.atom_id, record_sha256: item.record_sha256, item_kind: item.item_kind, text: item.text, policy_id: item.policy_id, record_position: item.record_position, envelope_sha256: item.envelope_sha256, atom_order: item.atom_order, audience_project_count: item.audience_project_count, label: deskLabel(brief.meeting.title, brief.meeting.time), list_label: deskListLabel(signal.text, brief.meeting.title, brief.meeting.time), visibility, ...(occurred_at === undefined ? {} : { occurred_at }), dates: Object.freeze(dates), ...(Object.keys(attributes).length === 0 ? {} : { attributes: Object.freeze(attributes) }) });
+    return Object.freeze({ atom_id: item.atom_id, record_sha256: item.record_sha256, item_kind: item.item_kind, text: item.text, policy_id: item.policy_id, record_position: item.record_position, envelope_sha256: item.envelope_sha256, atom_order: item.atom_order, audience_project_count: item.audience_project_count, label: deskLabel(brief.meeting.title, brief.meeting.time), list_label: deskListLabel(signal.text, brief.meeting.title, brief.meeting.time), visibility, ...(projects === undefined ? {} : { projects: Object.freeze([...projects]) }), ...(occurred_at === undefined ? {} : { occurred_at }), dates: Object.freeze(dates), ...(Object.keys(attributes).length === 0 ? {} : { attributes: Object.freeze(attributes) }) });
   }));
 }
 
@@ -1210,7 +1217,7 @@ export function createPersonRecordSearchRouteV1(
     assertCurrentSnapshot(pointer);
     const response = asResponse({ items });
     const deskProjection = input.desk === true
-      ? deskItems(options.record, items, options)
+      ? deskItems(options.record, items, options, recordAssociations(items, projects.project_ids))
       : undefined;
     // What a dated read could not test is a desk read's, released and audited beside its items.
     const unchecked = deskProjection === undefined ? undefined : dated.unchecked;
@@ -1260,7 +1267,7 @@ export function createPersonRecordSearchRouteV1(
     const released = fence(input.access_token, [input.current], input.projects.grants_sha256, input.project_id);
     assertCurrentSnapshot(input.pointer);
     const response = asResponse({ items });
-    const projection = deskItems(options.record, items, options);
+    const projection = deskItems(options.record, items, options, recordAssociations(items, input.projects.project_ids));
     const release = commitBatchRelease({
       initial_authorization: input.initial_authorization,
       current: released, pointer: input.pointer, projects: input.projects, scope: input, response, desk_items: projection,
@@ -1321,7 +1328,7 @@ export function createPersonRecordSearchRouteV1(
       const released = fence(input.access_token, [authorization], projects.grants_sha256, input.project_id);
       assertCurrentSnapshot(pointer);
       const response = asResponse({ items: inventory.items });
-      const projection = deskItems(options.record, inventory.items, options);
+      const projection = deskItems(options.record, inventory.items, options, recordAssociations(inventory.items, projects.project_ids));
       const { unchecked } = dated;
       const release = commitBatchRelease({
         initial_authorization: releaseAuthorization(authorization),

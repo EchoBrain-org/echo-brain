@@ -385,13 +385,14 @@ type AskScope = ProjectIdV1 | undefined;
  * The Ask's V3 request, with any previous turn and threads, and whether it reads labels (ADR-0057): the Authority alone
  * applies the question rule and says which rule a question breaks.
  */
-function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string) {
+function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean) {
   return { schema_version: 3, question: personQuestionToSend(question),
     ...(scope === undefined ? {} : { project_id: scope }),
     ...(previous === undefined ? {} : { previous }),
     ...(threads === undefined ? {} : { threads }),
     ...(labels === true ? { labels: true } : {}),
     ...(meeting === undefined ? {} : { meeting }),
+    ...(places === true ? { places: true } : {}),
     ...(researchClarification === true ? { research_clarification: true } : {}),
     ...(researchSubjects === undefined ? {} : { research_subjects: researchSubjects }) };
 }
@@ -862,10 +863,10 @@ export class PersonAuthorityClient {
 
   /**
    * The Ask's one transport (`/v7`, the V8 answer, research tool contract v1), streamed in Ask progress V3 (ADR-0039):
-   * global by default, and a supplied project ID is a strict project-only scope. The answer may cite live tickets and
+   * global by default; a supplied project ID names the project page it is asked on (ADR-0058). The answer may cite live tickets and
    * pages, follow-ups, and the asker's projects, people, tools and tool containers, and must echo the requested scope.
    * The request may carry the asker's previous turn (ADR-0047) and other threads (ADR-0056), and say it reads labels
-   * (ADR-0057). Each step event reaches `onProgress` as it arrives, and the answer comes back with the receipt the
+   * (ADR-0057) and where cited sources are filed (`places`, ADR-0058). Each step event reaches `onProgress` as it arrives, and the answer comes back with the receipt the
    * Authority built after its final check.
    * Every Ask streams: a JSON reply is an error from before the stream started, and an error inside the stream is the
    * error its JSON response would have had. There is no whole-Ask deadline: the Ask waits as long as the Authority keeps
@@ -874,12 +875,12 @@ export class PersonAuthorityClient {
    */
   async askV7WithProgress(accessToken: string, question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean): Promise<PersonLiveAnswerV3> {
     const watch = silenceWatch(ASK_SILENCE_MS, signal);
     let terminal: PersonAskProgressTerminalEventV3;
     try {
       // Sent as built, within the Ask's own body bound: the Authority validates the request once (askRequest).
-      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects, meeting), validate_request: request => request,
+      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects, meeting, places), validate_request: request => request,
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
       watch.alive();

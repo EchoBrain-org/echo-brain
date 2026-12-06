@@ -29,7 +29,7 @@ test('the sidebar lists your projects, and one click switches project from any p
   await rows.nth(1).click();
   await expect(page.getByTestId('ask-view')).toHaveCount(0);
   await expect(page.getByTestId('title')).toHaveText('Beacon');
-  await expect(page.getByTestId('scope-chip')).toHaveText('Beacon');
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Beacon');
   await page.getByTestId('back').click();
   await expect(page.getByTestId('title').getByTestId('alt-stops')).toBeVisible();
   await expect(rows.nth(1)).not.toHaveAttribute('aria-current', 'page');
@@ -78,34 +78,28 @@ test('while another app is in front the page is covered, and the project rows st
   await expect(page.getByTestId('sidebar-project')).toHaveText([/Apollo$/, /Beacon$/]);
   // Nothing says which project was open, or what was typed in its bar.
   await expect(page.getByTestId('sidebar-project').nth(0)).not.toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('scope-chip')).toHaveCount(0);
   await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask ECHO');
   await expect(page.getByTestId('ask-field')).toHaveValue('');
   await emit(app, 'echo-test:resume');
   await expect(page.getByTestId('concealed')).toHaveCount(0);
   await expect(page.getByTestId('title')).toHaveText('Apollo');
   await expect(page.getByTestId('sidebar-project').nth(0)).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByTestId('scope-chip')).toHaveText('Apollo');
+  await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('feed-row')).toBeVisible();
   await expect(page.getByTestId('ask-field')).toHaveValue('ship');
 });
 
-test('the bar only asks, in its scope: ✕ widens without moving the page, Return over a reader asks, Back returns to it, and Escape clears the text first', async () => {
+test('the bar only asks, starting from the page it is on: Return over a reader asks, Back returns to it, and Escape clears the text first', async () => {
   run = await launch();
   const { page } = run;
   const field = page.getByTestId('ask-field');
   await page.getByTestId('sidebar-project').nth(0).click();
-  await expect(page.getByTestId('scope-chip')).toHaveText('Apollo');
-  await expect(field).toHaveAttribute('placeholder', 'Ask Apollo');
-
-  // ✕ widens to all context: the page stays, and the placeholder follows.
-  await page.getByTestId('scope-clear').click();
+  // No tag: the hint names the page Ask starts from (ADR-0058).
   await expect(page.getByTestId('scope-chip')).toHaveCount(0);
-  await expect(field).toHaveAttribute('placeholder', 'Ask ECHO');
-  await expect(page.getByTestId('title')).toHaveText('Apollo');
+  await expect(field).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('feed-row')).toHaveCount(1);
 
-  // A row read in place stays while you type over it; Return asks the bar's scope over it, and the bar empties.
+  // A row read in place stays while you type over it; Return asks from the project's page over it, and the bar empties.
   await page.getByTestId('feed-row').click();
   await expect(page.getByTestId('reader-text')).toHaveText('We agreed to ship.');
   await field.fill('ship');
@@ -114,7 +108,7 @@ test('the bar only asks, in its scope: ✕ widens without moving the page, Retur
   await expect(field).toHaveValue('');
   const asks = run.calls().filter(call => call.path === '/v7/person/ask');
   expect(asks.map(call => call.body?.question)).toEqual(['ship']);
-  expect(asks[0]!.body && 'project_id' in asks[0]!.body).toBe(false);
+  expect(asks[0]!.body?.project_id).toBe('prj_11111111-1111-4111-8111-111111111111');
   // Back returns to the reader, then to the project.
   await expect(page.getByTestId('back')).toHaveText('Back');
   await page.getByTestId('back').click();

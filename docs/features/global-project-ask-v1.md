@@ -3,23 +3,29 @@
 Status: source-tested. Deployment, live qualification and release are separate
 claims, and no [qualification record](../qualification/README.md) covers this
 feature yet. The accepted direction is
-[ADR-0015](../decisions/ADR-0015-global-and-project-scoped-person-ask.md).
+[ADR-0015](../decisions/ADR-0015-global-and-project-scoped-person-ask.md),
+whose project rule for Ask
+[ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)
+replaces.
 
 ## User behavior
 
-Ask defaults to all context the signed-in person can access: personal material,
+Ask reads all context the signed-in person can access: personal material,
 organization-shared material, joined-project material, and approved records.
-Selecting a project narrows Ask to readable context actually associated with
-that project. The scope is visible and stays bound to the submitted question.
-An empty project result does not trigger a global fallback. The desktop says
-that nothing in the project matched and offers one tap to ask the same question
-across everything the person can see
-([ADR-0021](../decisions/ADR-0021-ask-reach-and-approval-owners.md)).
-
-The person's own private context is eligible within a project when explicitly
-associated with that project. This is the initial definition of related personal
-context. Other people's private material, unassociated personal context, and
-unrelated organization or other-project material remain excluded.
+Asked on a project's page, it reads the same; the project is where the question
+starts, not a fence
+([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
+Research is told the asker is on that page, so a question that names nothing
+else is most likely about that project, and live tools (Jira, Confluence) keep
+the project's mappings. The bar carries no project tag; on a project page its
+hint says "Ask about <project>", and the conversation stays on that page. There
+is no "Ask across everything" any more: there is nothing wider to ask. Access
+never widens: other people's private material stays out.
+Each cited meeting record, note or document says which of the person's
+projects it is filed in (`projects` on the V8 citation, only projects they
+belong to, sent only to a client that asks with `places: true`), and the line
+under an answer names those places, with Only me for what is the person's
+alone: "4 sources · Apollo and Beacon · 20s".
 
 Ask has no **Mine** scope any more
 ([ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) added
@@ -114,12 +120,13 @@ evidence still requires current access when opened.
   its items to that project
   ([ADR-0017](../decisions/ADR-0017-project-meeting-approval-v1.md),
   [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md)):
-  each destination of a meeting is its own record. Project Ask includes those
-  records while their audience still admits the reader, and a record its
-  approver kept private inside the project, for that approver alone
-  ([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)); plain Only me
-  and older records remain global-only. A project name appearing in an
-  approved record is not sufficient to include it.
+  each destination of a meeting is its own record. Trigger research for a
+  project includes those records while their audience still admits the
+  reader, and a record its approver kept private inside the project, for that
+  approver alone ([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md));
+  plain Only me and older records are outside it. A project name appearing in
+  an approved record is not sufficient to include it. Ask, from Home or a
+  project page, reads all of them that the reader may read.
 - Raw meeting snapshots, meeting transcripts, and pending/rejected approvals
   are not exposed merely because they exist in the shared source tables.
 - Original-context search computes query-local corpus statistics over every
@@ -160,10 +167,10 @@ evidence still requires current access when opened.
   approvals are outside this round.
 - The upload project picker pages independently of Home and accepts at most
   20 selected projects per original.
-- The next search and answer refinement must define whether personal context
-  can be related without an explicit project association, how that relationship
-  is established, and how to explain it. Keyword similarity alone does not widen
-  project scope in this version.
+- Live tools on a project page read only that project's mappings, even when a
+  question names another project's tickets or pages; such a question is asked
+  from Home or from that project
+  ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
 
 ## Compatibility and validation
 
@@ -174,7 +181,7 @@ CLI's and the desktop's, asks
 `POST /v7/person/ask`, the only Ask route since
 [ADR-0047](../decisions/ADR-0047-ask-timeline.md) retired the ones before it,
 and the scope rules here apply to it. The CLI accepts
-`person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--labels] [--meeting <note-id>] [--research-clarification] [--research-subjects <json>]`.
+`person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--labels] [--meeting <note-id>] [--places] [--research-clarification] [--research-subjects <json>]`.
 `--research-clarification` permits research to ask which subject the person means, including on the first question. A client can continue with the original question and the selected labels and citations in `--research-subjects`. [Clarification during research](../product/2026-11-24-ask-memory-v1.md#milestone-2-clarification-during-research)
 A follow-up's `--previous` can include `messages`, the person's earlier wording from this conversation. The answer's `recalled` indexes point back into that list. A follow-up after a quote can include the corresponding indexes in `previous.recalled`. Current facts still need readable source evidence.
 `--labels` asks for the label of the conversation a follow-up continues, and a
@@ -189,21 +196,27 @@ Ask may cite ECHO's shared follow-ups
 ([ADR-0040](../decisions/ADR-0040-follow-ups-as-ask-evidence.md)), the asker's
 workspace ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md)), and
 Jira tickets and Confluence pages read under the asker's own connections.
-Global scope reads what those connections can access; a project reads only its
-lead-configured [Jira mapping](project-settings-v1.md#jira-project-mapping) and
-[Confluence spaces](project-settings-v1.md#confluence-space-mapping), and its
-workspace is that project, its roster and the containers its lead mapped.
-Unmapped projects exclude live tools. The desktop shows every question's
+Asked from Home, live tools read what those connections can access; asked on a
+project page, they read only its lead-configured
+[Jira mapping](project-settings-v1.md#jira-project-mapping) and
+[Confluence spaces](project-settings-v1.md#confluence-space-mapping), and an
+unmapped project excludes live tools; its Jira projects and Confluence spaces
+are only the mapped ones too. Follow-ups and the workspace's projects, people
+and tools are everything the asker can read on either
+([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
+Trigger research (an impact check) keeps the project's own boundary. The desktop shows every question's
 progress.
 Permission failures never fall back, and the receipt counts every item
 research looked through
 ([ADR-0043](../decisions/ADR-0043-ask-receipt-counts-what-research-looked-through.md)).
 
 Cited original evidence is read through `POST /v2/person/ask/source` or
-`person ask-source`, using the answer's scope (global, or its project) and
-exact source, revision,
-representation, and anchor coordinates. The response is a bounded evidence
-excerpt, not a new browsing interface.
+`person ask-source`, with exact source, revision,
+representation, and anchor coordinates. The desktop reads every cited passage
+across everything the person can read, since an answer asked on a project page
+may cite material filed elsewhere; `--project` still limits a read to one
+project. The response is a bounded evidence excerpt, not a new browsing
+interface.
 
 Directory browsing and role-preserving Add use the existing authenticated
 project capability and durable mutation receipts. New source retrieval uses

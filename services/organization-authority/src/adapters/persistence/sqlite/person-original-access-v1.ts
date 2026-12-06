@@ -1,3 +1,4 @@
+import type { ProjectIdV1 } from "@echo-brain/organization-api";
 import type { PersonAccessAuthorization } from "@echo-brain/organization-authority-kernel/application/ports/person-access-authorization";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import type Database from "better-sqlite3";
@@ -15,6 +16,28 @@ type PersonOriginalPrefixV1 = "u" | "d";
 export function personOriginalGrantedProjectIdsV1(database: Database.Database, actor: PersonAccessAuthorization): readonly string[] {
   const projects = database.prepare("SELECT project_id FROM authority_project_memberships_v1 WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'").all(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type) as readonly { readonly project_id: string }[];
   return projects.map((row) => row.project_id);
+}
+
+/**
+ * Where notes or documents are filed, as their reader may see it: each one's current associations ∩ the reader's grants,
+ * sorted. An unjoined project id never leaves this query; an id filed in none of them is absent. The person list and
+ * Ask's desk (ADR-0058) both read it.
+ */
+export function personOriginalAssociationsV1(
+  database: Database.Database,
+  table: "authority_project_context_associations_v1" | "authority_person_document_associations_v1",
+  column: "context_id" | "document_id",
+  organizationId: string,
+  ids: readonly string[],
+  grantIds: readonly string[],
+): ReadonlyMap<string, readonly ProjectIdV1[]> {
+  const result = new Map<string, ProjectIdV1[]>();
+  if (ids.length === 0 || grantIds.length === 0) return result;
+  const rows = database.prepare(`SELECT ${column} AS id,project_id FROM ${table} WHERE organization_id=? AND ${column} IN (SELECT value FROM json_each(?)) AND project_id IN (SELECT value FROM json_each(?))`)
+    .all(organizationId, JSON.stringify(ids), JSON.stringify(grantIds)) as { readonly id: string; readonly project_id: ProjectIdV1 }[];
+  for (const row of rows) result.set(row.id, [...(result.get(row.id) ?? []), row.project_id]);
+  for (const [id, projects] of result) result.set(id, Object.freeze(projects.sort()) as ProjectIdV1[]);
+  return result;
 }
 
 /** Audience: team, the caller's only_me rows, and project audiences the caller holds a grant in. */

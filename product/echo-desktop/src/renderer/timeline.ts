@@ -205,10 +205,13 @@ export function followedTurn(turns: readonly TimelineTurn[], opened: string | nu
 
 const jsonBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** An Ask request's body as the client sends it (`PersonAnswerRequestV3`), for its bytes; every Ask but an Ask again reads labels (askLabels). */
+/**
+ * An Ask request's body as the client sends it (`PersonAnswerRequestV3`), for its bytes; every Ask but an Ask again reads
+ * labels (askLabels), and every Ask reads where its sources are filed (`places`, ADR-0058).
+ */
 function bodyBytes(question: string, scope: AskScope, previous: AskPrevious | null, subjects?: readonly AskResearchSubject[]): number {
   return jsonBytes({ schema_version: 3, question, ...(scope.kind === 'project' ? { project_id: scope.project_id } : {}), ...(previous === null ? {} : { previous }),
-    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(previous?.purpose === 'ask_again' ? {} : { labels: true, research_clarification: true }) });
+    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(previous?.purpose === 'ask_again' ? {} : { labels: true, research_clarification: true }), places: true });
 }
 
 /**

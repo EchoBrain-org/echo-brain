@@ -545,8 +545,9 @@ export interface State {
   change: ChangeState | null;
   projectSettings: ProjectSettingsState | null;
   /**
-   * What the bar asks about: a project (the chip), or all context; never
-   * Mine (ADR-0049). The page never moves with it.
+   * Where the bar's questions start: the project whose page it is on, or
+   * all context; never Mine (ADR-0049). Asked on a project's page, Ask still
+   * reads everything you can read (ADR-0058). The page never moves with it.
    */
   barScope: AskScope;
   /** The bar's text. Only asking, Escape, or a real change of access empties it. */
@@ -3585,20 +3586,6 @@ export function toggleEmployeeMenu(email: string): void {
 
 // ---- ask ---------------------------------------------------------------------
 
-/** Switch the composer, transcript and sources to Home while keeping the underlying page. */
-export function widenScope(): void {
-  if (state.timeline.loading) return;
-  // The person's own move: a jump or a pick still waiting gives way to it (navSeq), rather than narrow the bar back.
-  navSeq += 1;
-  if (state.barScope.kind === 'global') return;
-  const scope = { kind: 'global' } as const;
-  if (!state.ask) { set({ barScope: scope }); return; }
-  stopAsk();
-  set({ barScope: scope, ask: scopeAsk(entriesInScope(scope)) });
-  startSources();
-  void checkTimeline();
-}
-
 /** Typed words a question will not be asked with after all, back in the bar, unless the person has typed there since. */
 function wordsBack(question: string): void {
   if (state.barText.trim() === '') set({ barText: question });
@@ -4348,45 +4335,6 @@ export function askProgress(notice: AskProgressNotice): void {
   set({ ask: { ...thread, asking: { ...thread.asking, progress: withStep(thread.asking.progress, notice.step) } } });
 }
 
-/**
- * A completed not-found project answer with no sources: nothing in the project
- * matched. An incomplete search or unsupported action is not absence. Ask never
- * widens on its own (ADR-0015); the reader may ask the same question across
- * everything they can read, with one tap.
- */
-export function foundNothingInProject(turn: TimelineTurn): turn is TimelineTurn & { readonly scope: ProjectScope } {
-  return turn.scope.kind === 'project' && !recallOnly(turn) && turn.answer.outcome === 'not_found' && turn.answer.sources.length === 0;
-}
-
-/**
- * What a turn says when its answer says nothing and shows no explanation, on
- * the page and in Copy answer alike: nothing in its project matched, for a
- * project question that found nothing; otherwise as the answer's outcome
- * words it (nothingMatched).
- */
-export function nothingLine(turn: TimelineTurn, current: State = state): string {
-  return foundNothingInProject(turn) ? `Nothing in ${scopeName(turn.scope, current)} matched.` : nothingMatched(turn.answer);
-}
-
-/** A completed factual gap can be searched more widely even when other parts were answered. */
-export function canAskEverywhere(turn: TimelineTurn, current: State = state): boolean {
-  if (turn.scope.kind !== 'project' || (turn.recalled !== undefined && !liveReplayQuestion(turn)) || subjectAccess(turn, checksOf(turn, current)) !== 'same' || !showsOf(checksOf(turn, current))(turn.answer.sources.map((_, index) => index))) return false;
-  return foundNothingInProject(turn) || (turn.answer.parts.some(part => part.gap_details?.not_found !== undefined)
-    && !turn.answer.parts.some(part => part.gap_details?.interrupted));
-}
-
-/**
- * Ask across everything you can see: a turn's question again, in all
- * accessible context, as a question of its own. The bar widens with it, as
- * its × would, so the chip goes and follow-ups ask there too. The project
- * answer stays on the timeline.
- */
-export function askEverywhere(id: string): void {
-  const turn = turnOf(id);
-  if (!turn || askBusy() || !canAskEverywhere(turn)) return;
-  widenScope();
-  void askAs({ kind: 'everywhere', turn: turn.id }, { kind: 'global' });
-}
 
 /**
  * Ask again (ADR-0047): the same full question, in the same scope, carrying
@@ -4666,7 +4614,7 @@ function stopAsk(): void {
 /**
  * Copy answer: a turn's answer as Markdown (ADR-0045), as the page shows it:
  * without what the check it shows left out, its sources numbered and named
- * as the page shows them (ADR-0047), and the turn's line (nothingLine) when
+ * as the page shows them (ADR-0047), and its nothing-matched line (nothingMatched) when
  * it says and explains nothing. Onto the clipboard; its plain text when the
  * Markdown is longer than Copy answer takes. Says whether it got there.
  */
@@ -4685,7 +4633,7 @@ export async function copyAnswer(id: string | null): Promise<boolean> {
   const messages = recalledMessages(turn, state.timeline.entries);
   const missing = missingEarlierMessage(turn.recalled?.length, messages.length);
   const quoted = [...messages.map(message => message.text), ...(missing ? [missing] : [])];
-  const nothing = omitted ? UNREADABLE_ANSWER : recallOnly(turn) ? '' : nothingLine(turn);
+  const nothing = omitted ? UNREADABLE_ANSWER : recallOnly(turn) ? '' : nothingMatched(turn.answer);
   const drafts = askCardLines(answer.follow_ups);
   const body = answerMarkdown(answer, groups.map(group => sourceName(answer.sources[group.indexes[0]!]!, state.sources)), groups, shows, since, nothing, drafts);
   const markdown = [...quoted.map(words => words.replace(/^/gmu, '> ')), body].filter(Boolean).join('\n\n');
@@ -5013,10 +4961,12 @@ export function closeSources(): void {
 /** Passages read at once: each is its own client call. */
 const EVIDENCE_READS_AT_ONCE = 3;
 
-/** Where the pane's passages are read: in the scope of the answer its numbers are of, whatever question is on its way. */
-function paneScope(): AskScope | null {
-  return activeTurn()?.answer.scope ?? null;
-}
+/**
+ * Where the pane's passages are read: across everything the person can read. An answer asked on a project page read
+ * all of that (ADR-0058), so what it cites may be filed in another project or be the person's alone; access is still
+ * checked on every read.
+ */
+const PANE_SCOPE: AskScope = Object.freeze({ kind: 'global' });
 
 /**
  * The cited passages of the original the pane shows, each a verified evidence
@@ -5025,9 +4975,9 @@ function paneScope(): AskScope | null {
 async function readEvidence(gen: number): Promise<void> {
   const account = expect();
   const target = paneTarget();
-  const scope = paneScope();
+  const scope = PANE_SCOPE;
   const sources = sourcesAt(gen);
-  if (!account || !target || !scope || !sources) return;
+  if (!account || !target || !sources) return;
   const passages = target.group.indexes.flatMap((place, at) => {
     const source = target.sources[at];
     return source?.kind === 'original' ? [[place, source.ref] as const] : [];
@@ -5097,8 +5047,8 @@ export function pageCovered(current: State = state): boolean {
     (route.page === 'organization' && current.organization !== null) || (route.page === 'tools' && current.tools !== null));
 }
 
-/** What the chip names while its page is on screen: the project. */
-export function chipName(current: State = state): string | null {
+/** The project whose page is on screen, which the bar's hint names ("Ask about Apollo", ADR-0058). */
+export function projectPageName(current: State = state): string | null {
   const { route, barScope } = current;
   if (current.concealed) return null;
   return route.page === 'project' && barScope.kind === 'project' && barScope.project_id === route.project.project_id ? route.project.name : null;
@@ -5134,7 +5084,7 @@ function shownMeetings(current: State): string[] {
  * week.
  */
 export function barSuggestions(current: State = state): Suggestion[] {
-  return suggestedQuestions(askedSuggestions(current.timeline.turns, current.barScope), shownMeetings(current), weekQuestion(current.barScope, chipName(current)));
+  return suggestedQuestions(askedSuggestions(current.timeline.turns, current.barScope), shownMeetings(current), weekQuestion(current.barScope, projectPageName(current)));
 }
 
 /** The suggestions may show over the page: signed in, the bar empty, and no answer, reader, sheet or covered window over it. */
@@ -5226,8 +5176,8 @@ function onScreen(): ProjectSummary | null {
 
 /**
  * ⊕ and the sidebar's Capture: the draft comes back as it was, or a new
- * capture for the project on screen, even with the chip widened (asking
- * everything never picks who can read a capture).
+ * capture for the project on screen (where Ask starts never picks who can
+ * read a capture).
  */
 export function openCompose(): void {
   const current = state.compose;

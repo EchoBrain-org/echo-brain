@@ -5,6 +5,7 @@ import {
   personAnswerCitationKeyV8,
   validatePersonAnswerCitationV6,
   validatePersonAnswerCitationV8,
+  validatePersonAnswerRequestV3,
   validatePersonAnswerResponseV8,
   validatePersonEvidenceOpenRequestV1,
 } from '../src/index.js';
@@ -182,6 +183,31 @@ describe('citations of every kind', () => {
     for (const key of ['', ' THERM', 'THE\nRM', 'x'.repeat(257), 7]) expect(() => validatePersonAnswerCitationV8({ ...keyed, key })).toThrow();
     // An impact card's citation has no key at all.
     expect(() => validatePersonAnswerCitationV6({ ...ROWS[0]!.cited, key: 'THERM' })).toThrow('unexpected shape');
+  });
+
+  it('say where a record or a passage is filed: the asker\'s projects, sorted, each once (ADR-0058)', () => {
+    const [meeting, passage, ...others] = ['approved record', 'document passage', 'ticket', 'page', 'follow-up', 'project', 'person', 'tool', 'tool container']
+      .map(name => ROWS.find(row => row.name === name)!.cited);
+    const other = 'prj_00000000-0000-4000-8000-000000000000';
+    const filed = { ...meeting!, projects: [other, projectId] };
+    expect(validatePersonAnswerCitationV8(filed)).toEqual(filed);
+    expect(validatePersonAnswerCitationV8({ ...passage!, projects: [projectId] }).projects).toEqual([projectId]);
+    expect(validatePersonAnswerResponseV8(response([filed])).citations[0]!.projects).toEqual([other, projectId]);
+    // Absent when it is filed in none of the asker's projects; never an empty list, an unsorted one, or one twice.
+    expect(validatePersonAnswerCitationV8(meeting)).not.toHaveProperty('projects');
+    for (const projects of [[], [projectId, other], [projectId, projectId], ['prj_1'], [7], projectId, null]) {
+      expect(() => validatePersonAnswerCitationV8({ ...meeting!, projects })).toThrow(/Ask response citation projects/u);
+    }
+    for (const value of others) expect(() => validatePersonAnswerCitationV8({ ...value!, projects: [projectId] })).toThrow('applies only to a record or a passage');
+    // An impact card's citation says nothing of where it is filed.
+    expect(() => validatePersonAnswerCitationV6(filed)).toThrow('unexpected shape');
+  });
+
+  it('are asked for by a client that reads where sources are filed (`places`), so an older client never meets the key', () => {
+    const ask = { schema_version: 3, question: 'Who owns the rollout?' } as const;
+    expect(validatePersonAnswerRequestV3({ ...ask, places: true })).toEqual({ ...ask, places: true });
+    expect(validatePersonAnswerRequestV3(ask)).not.toHaveProperty('places');
+    for (const places of [false, 'true', 1, null]) expect(() => validatePersonAnswerRequestV3({ ...ask, places })).toThrow('Ask request places must be true');
   });
 
   it('refuse a malformed ref', () => {

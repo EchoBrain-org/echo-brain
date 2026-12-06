@@ -28,7 +28,7 @@ import { approvalReviewV1 } from '../src/composition/approval-core-v1.js';
 import { createPersonEvidenceDeskV1 } from '../src/composition/person-evidence-desk-v1.js';
 import { createPersonRecordSearchRouteV1, type PersonEvidenceDeskRecordsV1 } from '../src/composition/person-record-search-route.js';
 import * as recordHeadReader from '../src/composition/readable-search-generation-reconciler.js';
-import { meetingWorld, EMP_A, OWNER, SHARED, T } from './fixtures/person-meeting-world.js';
+import { meetingWorld, EMP_A, EVERYONE, OWNER, SHARED, T, UNJOINED } from './fixtures/person-meeting-world.js';
 import { seedProject } from './fixtures/project-context-sqlite.js';
 import { COORDINATES, RECORD_POLICY_PROJECTORS, appendInput, database as recordDatabase, protocolAuthority, recordApprovalId } from '../../../packages/organization-record/test/fixtures/record-append-fixture.js';
 
@@ -657,6 +657,69 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
       expect(call.input).toMatchObject({ project_id: SHARED });
       expect(call.input).not.toHaveProperty('mine');
     }
+  });
+
+  it('reads every record the asker can for an Ask asked on a project page, and still says which page it was asked on (ADR-0058)', async () => {
+    const w = await meetingWorld();
+    closers.push(w.close);
+    const route = w.route();
+    const calls: { readonly method: string; readonly input: object }[] = [];
+    const records: PersonEvidenceDeskRecordsV1 = {
+      ...route,
+      initializeDesk(input) { calls.push({ method: 'initializeDesk', input }); return route.initializeDesk.call(this, input); },
+      searchBatch(input) { calls.push({ method: 'searchBatch', input }); return route.searchBatch(input); },
+      listDeskBatch(input) { calls.push({ method: 'listDeskBatch', input }); return route.listDeskBatch(input); },
+      openDeskCitation(input) { calls.push({ method: 'openDeskCitation', input }); return route.openDeskCitation(input); },
+    };
+    const base = emptyOriginals();
+    const originalScopes: unknown[] = [];
+    const originals = { ...base, deskSearch(input: Parameters<typeof base.deskSearch>[0]) { originalScopes.push(input.scope); return base.deskSearch(input); } } as PersonOriginalContextEvidenceDeskPortV1;
+    const desk = createPersonEvidenceDeskV1({ access_token: 'emp_a', scope: { kind: 'project', project_id: SHARED }, reach: 'everything', originals, records });
+    // The page it was asked on, for the answer and the research model; what it may read is everything the asker can.
+    expect(desk.scope).toEqual({ kind: 'project', project_id: SHARED });
+    expect(desk.reach).toBe('everything');
+    const recordsOf = (items: readonly { readonly citation: { readonly kind: string; readonly record_sha256?: string } }[]) =>
+      [...new Set(items.flatMap((item) => item.citation.kind === 'approved_record' ? [item.citation.record_sha256] : []))].sort();
+    const everything = recordsOf(route.searchBatch({ access_token: 'emp_a', query: 'Decision', desk: true }).desk_items!.map((item) => ({ citation: { kind: 'approved_record', record_sha256: item.record_sha256 } })));
+    expect(everything.length).toBeGreaterThan(2);
+    const searched = await desk.search({ query: 'Decision' });
+    expect(recordsOf(searched.items)).toEqual(everything);
+    // A record filed outside the project opens like any other.
+    const outside = searched.items.find((item) => item.citation.kind === 'approved_record' && item.citation.record_sha256 === w.digest('r1'))!.citation as PersonAnswerCitationV3;
+    expect(recordsOf((await desk.openCitation({ citation: outside })).items)).toEqual([w.digest('r1')]);
+    await desk.revalidate({});
+    for (const call of calls) expect(call.input).not.toHaveProperty('project_id');
+    expect(originalScopes).toEqual(originalScopes.map(() => ({ kind: 'global' })));
+    expect(originalScopes.length).toBeGreaterThan(0);
+  });
+
+  it('says where each record is filed: the asker\'s own projects, never another, and none on one only its approver reads (ADR-0058)', async () => {
+    const w = await meetingWorld();
+    closers.push(w.close);
+    const filed = async (token: 'emp_a' | 'owner', reads = true) => {
+      const desk = createPersonEvidenceDeskV1({ access_token: token, scope: { kind: 'project', project_id: SHARED }, reach: 'everything', ...(reads ? { places: true as const } : {}), originals: emptyOriginals(), records: w.route() });
+      const items = [...(await desk.list({ source: 'meeting' })).items, ...(await desk.search({ query: 'Decision' })).items];
+      const r3 = items.find((item) => item.citation.kind === 'approved_record' && item.citation.record_sha256 === w.digest('r3'))!;
+      items.push(...(await desk.openCitation({ citation: r3.citation as PersonAnswerCitationV3 })).items);
+      await desk.revalidate({});
+      const places = new Map<string, readonly string[] | undefined>();
+      for (const item of items) if (item.citation.kind === 'approved_record') places.set(`${item.citation.record_sha256} ${item.visibility}`, item.projects);
+      return places;
+    };
+    const empA = await filed('emp_a');
+    // r3 is filed in SHARED and UNJOINED, and EMP_A holds only SHARED.
+    expect(empA).toEqual(new Map([
+      [`${w.digest('r1')} project`, [EVERYONE]], [`${w.digest('r3')} projects`, [SHARED]], [`${w.digest('r4')} project`, [SHARED]],
+      [`${w.digest('r7a')} project`, [EVERYONE]], [`${w.digest('r7b')} project`, [EVERYONE]],
+    ]));
+    expect(JSON.stringify([...empA.values()])).not.toContain(UNJOINED);
+    // r2 is the owner's alone: filed nowhere it can say.
+    const owner = await filed('owner');
+    expect(owner.has(`${w.digest('r2')} approver_only`)).toBe(true);
+    expect(owner.get(`${w.digest('r2')} approver_only`)).toBeUndefined();
+    expect(owner.get(`${w.digest('r3')} projects`)).toEqual([SHARED]);
+    // A client that does not read where sources are filed is told nothing of it.
+    expect([...(await filed('emp_a', false)).values()].every((projects) => projects === undefined)).toBe(true);
   });
 });
 

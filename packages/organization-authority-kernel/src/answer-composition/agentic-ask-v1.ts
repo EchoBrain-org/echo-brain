@@ -119,6 +119,8 @@ export interface CreateAgenticAskOptions {
    * and "my" resolve to a person. Only the models see it; audits never do.
    */
   readonly asker?: { readonly display_name: string };
+  /** The project page an Ask was asked on, named for the models only when its desk reads everything (ADR-0058). */
+  readonly page?: { readonly project_name: string };
   /**
    * The meeting page the question was asked on, one the asker recorded (ADR-0059): the models are told it is where the
    * question most likely starts. A task about it is filed on it only when the writer names it as what the task is about.
@@ -207,9 +209,12 @@ function earlierAnswer(previous: PersonAnswerPreviousV1, timeZone: string): AskE
   });
 }
 /** What the model is told the desk reads. Adding a scope kind is a compile error here. */
-function scopeText(scope: EvidenceDeskPortV2["scope"]): string {
+function scopeText(scope: EvidenceDeskPortV2["scope"], reach: EvidenceDeskPortV2["reach"], page: CreateAgenticAskOptions["page"]): string {
   switch (scope.kind) {
-    case "project": return "one project: meetings and documents are limited to it; live sources are limited to their saved project mappings. Only sources in source_catalog are available";
+    // Asked on a project page (ADR-0058): the page says what a question is most likely about, never what may be read.
+    case "project": return reach === "everything"
+      ? `asked on the page of ${page === undefined ? "one of the asker's projects" : `the asker's project ${JSON.stringify(page.project_name)}`}: a question that names nothing else is most likely about that project. Meetings, documents, follow-ups and the workspace are everything the asker can read; live sources are limited to that project's saved mappings. Only sources in source_catalog are available`
+      : "one project: meetings and documents are limited to it; live sources are limited to their saved project mappings. Only sources in source_catalog are available";
     case "global": return "everything the asker can read";
     default: return unknownScope(scope);
   }
@@ -352,7 +357,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         sink: input.on_progress, sources: researchSources, signal: activeSignal,
         ...(input.progress_request === undefined ? {} : { named: input.progress_request.named }) });
       let selectedTicketCount = 0; let ticketContextCount = 0; let ticketCitationCount = 0;
-      const scope = scopeText(options.desk.scope) + (options.meeting === undefined ? ""
+      const scope = scopeText(options.desk.scope, options.desk.reach, options.page) + (options.meeting === undefined ? ""
         : `. The asker is on the page of their meeting ${JSON.stringify(options.meeting.title)}. Its summary is a note in documents. For a task about this meeting, look up that note and use its evidence id as the task's "about". A task about something else keeps its own subject.`);
 
       const assertLive = () => {

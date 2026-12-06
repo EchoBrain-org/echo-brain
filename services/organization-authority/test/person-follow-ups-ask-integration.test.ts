@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { validatePersonAnswerResponseV8, type PersonAnswerRequestV3 } from '@echo-brain/organization-api';
 import type { StructuredGenerationInput, StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
+import { askFollowUpItemIdV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-v1.js';
 import { bindPersonLiveEvidenceDeskV1, createPersonLiveAnswerRouteV1 } from '../src/composition/person-live-answer-route-v1.js';
 import { auditBodies, liveAskOptions, myOpenTasksPlanner } from './fixtures/ask-over-http.js';
 import { sentFixture, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
@@ -83,6 +85,38 @@ describe('Ask with follow-ups as evidence (ADR-0040)', () => {
     expect(asked.live_sources).toEqual([expect.objectContaining({ source_id: 'follow_ups' })]);
     // A desk bound for one person never reads follow-ups as another.
     await expect(bindPersonLiveEvidenceDeskV1(options, [], { access_token: 'rafael', scope: { kind: 'global' }, ask: true }, context)).rejects.toMatchObject({ code: 'stale_access_state' });
+  });
+
+  it('finds, from an Ask asked on a project page, a follow-up that belongs to no project, which trigger research there does not (ADR-0058)', async () => {
+    const f = await sentFixture();
+    const id = askFollowUpItemIdV1('ask-outside', 0);
+    createAskFollowUpSinksV1({ items: f.items, people: f.directory })(f.openItemsOptions.sessions.authenticateAccess({ access_token: 'mina' }))
+      .save([{ item_id: id, task: 'Draft the vendor contract' }]);
+    const { options } = routeOf(f, scripted([]).model);
+    const context = { authority_id: 'authority', organization_id: f.person.organization_id, state_lineage_id: 'lineage', principal_id: f.people.mina.principal_id,
+      membership_id: f.people.mina.membership_id, session_family_id: 'psf_mina', request_id: `ask_${randomUUID()}` };
+    const project = { kind: 'project', project_id: f.projectA } as const;
+    const asked = await bindPersonLiveEvidenceDeskV1(options, [], { access_token: 'mina', scope: project, ask: true }, context);
+    const found = await asked.search({ source: 'follow_ups', query: 'vendor contract' });
+    expect(found.items.map(item => item.id)).toContain(`follow_up_${id}`);
+  });
+
+  it('tells the research model the name of the project page an Ask was asked on, from the asker\'s own project list (ADR-0058)', async () => {
+    const f = await sentFixture();
+    const { model, prompts } = scripted([{ actions: [{ tool: 'finish', args: {} }] }]);
+    const options = liveAskOptions(f, model);
+    const listed = vi.fn((_token: string, { status }: { readonly status: string }) => ({
+      items: status === 'active' ? [{ schema_version: 2, kind: 'echo-project-summary-v2', project_id: f.projectA, name: 'Pilot launch', created_at: '2026-10-01T00:00:00.000Z', role: 'member', status: 'active' }] : [],
+      next_cursor: null,
+    }));
+    const workspace = { projects: { listProjectsV2: listed, listMembers: vi.fn(), searchOrganizationDirectory: vi.fn() }, grants: () => [], people: { people: () => new Map() }, tools: async () => [] };
+    const route = createPersonLiveAnswerRouteV1({ ...options, workspace } as never);
+    await ask(route, 'mina', { project_id: f.projectA as `prj_${string}` }).catch(() => undefined);
+    expect((JSON.parse(prompts[0]!) as { readonly scope: string }).scope).toContain('"Pilot launch"');
+    // From Home, no page is named.
+    const home = scripted([{ actions: [{ tool: 'finish', args: {} }] }]);
+    await ask(createPersonLiveAnswerRouteV1({ ...liveAskOptions(f, home.model), workspace } as never), 'mina').catch(() => undefined);
+    expect((JSON.parse(home.prompts[0]!) as { readonly scope: string }).scope).toBe('everything the asker can read');
   });
 });
 

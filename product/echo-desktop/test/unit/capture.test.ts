@@ -46,7 +46,7 @@ describe('where a capture goes and who can read it', () => {
     expect(store.getState().compose).toMatchObject({ place: 'none', projects: [], context: null });
   });
 
-  it('Only me starts locked, while a widened Ask chip does not change the project capture uses', async () => {
+  it('Only me starts locked, and a capture from a project page goes to that project', async () => {
     const store = await startStore();
     await store.openOnlyMe();
     store.openCompose();
@@ -57,14 +57,13 @@ describe('where a capture goes and who can read it', () => {
     store.setComposeText('Private');
     await store.sendCompose();
     await store.openProject(apollo);
-    store.widenScope();
     store.openCompose();
     expect(store.getState().compose?.projects).toEqual([apollo]);
     const before = sent('list.page').length;
     store.setComposeText('Launch moved to Friday');
     await store.sendCompose();
     await flush();
-    expect(store.getState()).toMatchObject({ compose: null, toast: 'Saved to Apollo', route: { page: 'project' }, barScope: { kind: 'global' } });
+    expect(store.getState()).toMatchObject({ compose: null, toast: 'Saved to Apollo', route: { page: 'project' }, barScope: { kind: 'project', project_id: apollo.project_id } });
     expect(sent('list.page').slice(before).map(params => params.scope)).toEqual([{ kind: 'project', project_id: apollo.project_id }]);
   });
 

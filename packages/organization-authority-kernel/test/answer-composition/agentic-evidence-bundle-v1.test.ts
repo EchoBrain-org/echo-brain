@@ -1,7 +1,8 @@
 import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import { describe, expect, it } from "vitest";
 import { agenticStartingSlotV1, type AgenticBriefV1 } from "../../src/answer-composition/agentic-brief-v1.js";
-import { trimAgenticEvidenceBundleV1, type AgenticEvidenceBundleV1 } from "../../src/answer-composition/agentic-evidence-bundle-v1.js";
+import { validatePersonAnswerCitationV8 } from "@echo-brain/organization-api";
+import { citationOfAgenticEvidenceItemV1, citationOfAgenticEvidenceItemV8, trimAgenticEvidenceBundleV1, type AgenticEvidenceBundleV1 } from "../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import { callRendererModelV1, type AgenticRendererV1 } from "../../src/answer-composition/agentic-renderer-v1.js";
 import { AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1 } from "../../src/answer-composition/agentic-research-v1.js";
 import type { StructuredGenerationJsonSchema } from "../../src/answer-composition/structured-generation-v1.js";
@@ -84,5 +85,19 @@ describe("evidence bundle", () => {
     // The audit sums every call of the request, the renderer's included.
     expect(audit).toEqual([expect.objectContaining({ model_calls: 4, generation_usage: { input_tokens: 1_000, output_tokens: 40, total_tokens: 1_040 }, finish_reason_counts: { stop: 4 } })]);
     expect(audit[0]!.generations.map(entry => entry.role)).toEqual(["step", "step", "step", "answer"]);
+  });
+});
+
+describe("citations", () => {
+  const apollo = "prj_00000000-0000-4000-8000-000000000001";
+  const beacon = "prj_00000000-0000-4000-8000-000000000002";
+
+  it("say where a record is filed in an answer (ADR-0058), and only there", () => {
+    const filed = record("filed", "Approved: ship on Tuesday.", { projects: [apollo, beacon], visibility: "projects" });
+    expect(validatePersonAnswerCitationV8(citationOfAgenticEvidenceItemV8(filed)).projects).toEqual([apollo, beacon]);
+    // An impact card's citation says nothing of where it is filed.
+    expect(citationOfAgenticEvidenceItemV1(filed)).not.toHaveProperty("projects");
+    // Filed in none of the asker's projects, it carries none.
+    expect(citationOfAgenticEvidenceItemV8(record("unfiled"))).not.toHaveProperty("projects");
   });
 });

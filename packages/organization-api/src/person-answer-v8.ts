@@ -5,7 +5,7 @@ import type { PersonFollowUpCitationV1, PersonFollowUpRefV1 } from './person-fol
 import type { PersonItemRefV1 } from './person-list-v1.js';
 import type { PersonPageCitationV1 } from './person-page-citation-v1.js';
 import type { PersonTicketCitationV1 } from './person-ticket-citation-v1.js';
-import { validateProjectIdV1 } from './project-context-v1.js';
+import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
 import type { PersonProjectCitationV1, PersonToolCitationV1, PersonWorkspaceCitationV1 } from './person-workspace-citation-v1.js';
 import { assertToolId, fail } from './validation.js';
 
@@ -63,6 +63,11 @@ export interface PersonAnswerCitationV8 extends Omit<PersonAnswerCitationV4, 'ci
    * Display text shown beside its label, as the label is; never part of what the citation names.
    */
   readonly key?: string;
+  /**
+   * Only on a record or a passage filed in any of the asker's projects (ADR-0058): those projects, sorted, each once, and
+   * never one the asker does not belong to. Absent on everything else, an Only-me item and an imported meeting among them.
+   */
+  readonly projects?: readonly ProjectIdV1[];
 }
 /** Every outcome a V8 answer may carry. */
 export const PERSON_ANSWER_OUTCOMES_V8 = Object.freeze(['answered', 'partial', 'not_found', 'clarify'] as const);

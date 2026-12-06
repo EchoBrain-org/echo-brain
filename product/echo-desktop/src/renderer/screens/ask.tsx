@@ -6,18 +6,18 @@ import type {
 } from '../../shared/protocol.js';
 import {
   answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, rowId, rowStatement,
-  missingEarlierMessage, shownArranged, shownItems, shownTitles, statementGroups, tableDay, type AnswerLead, type AnswerTable, type Inline, type Sentence, type Shows, type SourceGroup,
+  missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, statementGroups, tableDay, type AnswerLead, type AnswerTable, type Inline, type Sentence, type Shows, type SourceGroup,
 } from '../answer.js';
 import { askedStamp, askedWhen, meetingTime, stamped } from '../format.js';
 import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  activeTurn, askAgain, askAgainOffered, askBusy, askEverywhere, askOnScreen, askNewQuestion, askThread, barSuggestions, cancelAsk, canAskEverywhere, checkingAnswerSources, checksOf, chipName, chooseClarified, chooseSource,
-  chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, foundNothingInProject, fullTurns,
-  fullPageOffered, litAtoms, meetingTitle, newQuestion, nothingLine, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion,
+  activeTurn, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
+  chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, fullTurns,
+  fullPageOffered, litAtoms, meetingTitle, newQuestion, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion, projectPageName,
   retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList,
-  toggleTurn, turnOf, widenScope,
+  toggleTurn, turnOf,
   UNTITLED,
   type AskClarify, type AskTook, type PaneTarget, type Read, type State,
 } from '../store.js';
@@ -51,8 +51,8 @@ const CLOSED = { open: false, active: -1 };
 
 /**
  * The one bar on every page. ⊕ captures and Return asks, both in the bar's
- * scope. The chip names a project scope; its × widens to all context without
- * moving the page.
+ * scope. On a project page its hint names the project the question is asked
+ * on; Ask still reads everything the person can (ADR-0058).
  *
  * Going to the empty bar (a click, or an arrow key) offers what to ask in its
  * scope; the caret only waiting there, as it does whenever the window comes
@@ -63,13 +63,13 @@ const CLOSED = { open: false, active: -1 };
 export function Bar({ state }: { state: State }) {
   // While another app is in front nothing says which project is open, or what
   // was typed over a covered page: the text is kept, and shows again on return.
-  const chip = chipName(state);
+  const page = projectPageName(state);
   const covered = pageCovered(state);
   const loading = state.timeline.loading;
   const text = covered || loading ? '' : state.barText;
-  // On a recorded meeting's page the bar names the meeting: what is typed there starts from it (ADR-0059).
+  // On a recorded meeting's page the bar names the meeting (ADR-0059); on a project's page, the project (ADR-0058).
   const meeting = meetingTitle(state);
-  const name = loading ? 'Loading Ask history…' : meeting !== null ? `Ask about ${meeting}` : `Ask ${chip ?? 'ECHO'}`;
+  const name = loading ? 'Loading Ask history…' : meeting !== null ? `Ask about ${meeting}` : page === null ? 'Ask ECHO' : `Ask about ${page}`;
   const [suggesting, setSuggesting] = useState(CLOSED);
   const shown = suggesting.open && suggestionsShown(state) ? barSuggestions(state) : [];
   const active = shown.length === 0 ? -1 : Math.min(suggesting.active, shown.length - 1);
@@ -100,13 +100,6 @@ export function Bar({ state }: { state: State }) {
       {!covered && <PageAsk state={state} />}
       <form class="bar" onSubmit={event => { event.preventDefault(); submitBar(); }}>
         <button type="button" class="circle" aria-label="Capture" data-testid="write-button" onClick={() => openCompose()}><Plus /></button>
-        {chip && (
-          <span class="chip" data-testid="scope-chip">
-            <span>{chip}</span>
-            <button type="button" aria-label="Widen to all context" data-testid="scope-clear" disabled={loading}
-              onClick={() => { widenScope(); document.getElementById('ask-field')?.focus(); }}><Close /></button>
-          </span>
-        )}
         <label for="ask-field" class="sr-only">{name}</label>
         <input
           id="ask-field" data-testid="ask-field" type="text" autocomplete="off" spellcheck placeholder={name}
@@ -440,10 +433,9 @@ function Arranged({ state, view, part, index, blocks, opening }: {
  * writer arranged its sentences in (ADR-0051), or, when it could write none, what research found. A part with nothing
  * to show is left out, and so is a
  * sentence citing a source you can no longer read (ADR-0047). Only typed actionable explanations are shown. An answer
- * that says nothing and shows no explanation says `empty`, its turn's line (nothingLine), unless the project's own
- * line under it says so (null): no answer is left blank.
+ * that says nothing and shows no explanation says `empty` (nothingMatched): no answer is left blank.
  */
-function Reply({ state, view, empty, dimmed = false }: { state: State; view: TurnView; empty: string | null; dimmed?: boolean }) {
+function Reply({ state, view, empty, dimmed = false }: { state: State; view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
   // A part opens the answer when it is the first and no direct answer is above it.
@@ -593,11 +585,44 @@ function CopyAnswer({ turn }: { turn: TimelineTurn }) {
   );
 }
 
+/** Kinds ECHO keeps, and so files: a meeting record, and a note's, document's or imported meeting's passage. */
+const KEPT_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['record', 'original']);
+/** How many places the line under an answer names; past it, the first two and how many more. */
+const PLACES_NAMED = 3;
+
 /**
- * The one quiet line under an answer (ADR-0049): how many sources, and how
- * long it took when this Ask asked it ("3 sources · 20s"), which opens onto a
- * row per source; with no sources, what it looked through ("Looked through 68
- * items · 41s"), in words alone. On the right, Ask again on a turn
+ * Where the sources a turn shows are filed (ADR-0058): your projects they are
+ * in, by the names your project lists give them (an id they cannot name is
+ * left out), in name order, then Only me when ECHO keeps one for you alone.
+ * "Apollo and Beacon", "Apollo, Beacon and Cassini"; past three, "Apollo,
+ * Beacon and 3 more". Null when none says where it is filed.
+ */
+function placesOf(state: State, view: TurnView): string | null {
+  const names = new Map([...state.projects.items, ...state.archivedProjects.items].map(project => [project.project_id, project.name]));
+  const filed = new Set<string>();
+  let onlyMe = false;
+  for (const group of view.groups) {
+    for (const at of group.indexes) {
+      const source = view.answer.sources[at]!;
+      for (const id of source.cited?.projects ?? []) {
+        const name = names.get(id);
+        if (name !== undefined) filed.add(name);
+      }
+      if (source.private && KEPT_KINDS.has(source.kind)) onlyMe = true;
+    }
+  }
+  const places = [...[...filed].sort((left, right) => left.localeCompare(right)), ...(onlyMe ? ['Only me'] : [])];
+  if (places.length === 0) return null;
+  if (places.length > PLACES_NAMED) return `${places.slice(0, 2).join(', ')} and ${places.length - 2} more`;
+  return places.length === 1 ? places[0]! : `${places.slice(0, -1).join(', ')} and ${places.at(-1)!}`;
+}
+
+/**
+ * The one quiet line under an answer (ADR-0049): how many sources, where
+ * they are filed (ADR-0058), and how long it took when this Ask asked it
+ * ("3 sources · Apollo and Beacon · 20s"), which opens onto a row per source;
+ * with no sources, what it looked through ("Looked through 68 items · 41s"),
+ * in words alone. On the right, Ask again on a turn
  * asked before this Ask (`again`), Copy answer (`copy`), which shows
  * while the pointer is on the turn or focus is in it, and Show less on an
  * earlier turn opened from its first message (`fold`), which folds it again.
@@ -607,7 +632,7 @@ function TurnFoot({ state, turn, view, took, again, copy, fold = false }: {
 }) {
   const count = view.groups.length;
   const what = count > 0 ? (count === 1 ? '1 source' : `${count} sources`) : took && !recallOnly(turn) ? lookedThrough(took.receipt) : null;
-  const label = [what, took ? duration(took.took) : null].filter(Boolean).join(' · ');
+  const label = [what, count > 0 ? placesOf(state, view) : null, took ? duration(took.took) : null].filter(Boolean).join(' · ');
   const listed = state.sources?.listed.includes(view.id) === true;
   if (label === '' && !again && !copy && !fold) return null;
   return (
@@ -674,16 +699,13 @@ function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) 
 /**
  * A turn in full: the latest, or one asked since Ask was opened. The question
  * as the asker typed it, a message on the right; ECHO's reply on the left: Ask
- * again's "Changed since", then the answer (Reply); the project's own line
- * when nothing in it matched (Ask across everything offered under the thread's
- * latest, `last`); and the one line under it (TurnFoot), with what it looked
- * through when this Ask asked it (`took`) and Ask again on one asked before
- * this Ask (`current` false).
+ * again's "Changed since", then the answer (Reply); and the one line under it
+ * (TurnFoot), with what it looked through when this Ask asked it (`took`) and
+ * Ask again on one asked before this Ask (`current` false).
  */
-function FullTurn({ state, turn, took, current, last }: { state: State; turn: TimelineTurn; took: AskTook | undefined; current: boolean; last: boolean }) {
+function FullTurn({ state, turn, took, current }: { state: State; turn: TimelineTurn; took: AskTook | undefined; current: boolean }) {
   const view = turnView(turn, checksOf(turn, state));
   const omitted = allOmitted(turn, view.checks);
-  const widen = !omitted && !state.ask?.failed && last && canAskEverywhere(turn, state);
   return (
     <div class="turn" data-testid="turn" data-turn={turn.id}>
       <Asked text={originalQuestion(turn)} turn={turn.id} selected={state.ask?.opened === turn.id && state.ask.openedAt === state.ask.asked.length} />
@@ -691,17 +713,8 @@ function FullTurn({ state, turn, took, current, last }: { state: State; turn: Ti
       <EarlierMessages turn={turn} state={state} />
       {!omitted && turn.since && <SinceList state={state} view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply state={state} view={view} empty={foundNothingInProject(turn) ? null : nothingLine(turn, state)} />}
+        : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
-      {(foundNothingInProject(turn) || widen) && (
-        <div class="project-empty" data-testid={foundNothingInProject(turn) ? 'project-empty' : undefined}>
-          {foundNothingInProject(turn) && <span>{nothingLine(turn, state)}</span>}
-          {/* Offered on the thread's latest turn only, as the next step; never under a question that failed. */}
-          {widen && (
-            <button type="button" class="link-button" data-testid="ask-everywhere" disabled={askBusy(state)} onClick={() => askEverywhere(turn.id)}>{turn.recalled === undefined ? 'Ask across everything you can see' : 'Check current facts across everything you can see'}</button>
-          )}
-        </div>
-      )}
       {/* With every sentence left out, its sources go too; a fixed capability or retry explanation can still be copied. */}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={took} again={!current && askAgainOffered(turn)} copy={!omitted || turn.recalled !== undefined} />
     </div>
@@ -729,7 +742,7 @@ function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn;
       <ClarificationMessages turn={turn} />
       {opened ? <OpenedTurn state={state} turn={turn} view={view} omitted={omitted} /> : (
         <button type="button" class="msg echo folded" data-testid="timeline-row" aria-expanded="false" onClick={() => toggleTurn(turn.id)}>
-          <span class="short">{preview ?? (omitted ? UNREADABLE_ANSWER : first ?? nothingLine(turn, state))}</span>
+          <span class="short">{preview ?? (omitted ? UNREADABLE_ANSWER : first ?? nothingMatched(turn.answer))}</span>
         </button>
       )}
     </div>
@@ -747,7 +760,7 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
       <EarlierMessages turn={turn} state={state} />
       {!omitted && turn.since && <SinceList state={state} view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingLine(turn, state)} dimmed />}
+        : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} dimmed />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={turn.recalled === undefined || askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
     </div>
@@ -1032,7 +1045,7 @@ export function AskView({ state }: { state: State }) {
               {askAgainOffered(turn) && <button type="button" class="foot-action" data-testid="ask-again" disabled={askBusy(state)}
                 onClick={() => askAgain(turn.id)}><Refresh />{turn.recalled === undefined ? 'Ask again' : 'Refresh current facts'}</button>}
             </div> : 'answer' in turn ? (shownInFull(turn, turns, full)
-            ? <FullTurn state={state} turn={turn} took={thread.took[turn.id]} current={thread.asked.includes(turn.id)} last={turn.id === turns.at(-1)?.id} />
+            ? <FullTurn state={state} turn={turn} took={thread.took[turn.id]} current={thread.asked.includes(turn.id)} />
             : <FoldedTurn state={state} turn={turn} opened={thread.opened === turn.id} />)
             : <div class="turn" data-turn={turn.id} data-testid={failed?.id === turn.id ? 'ask-failed' : 'pending-turn'}>
               <Asked text={turn.text} />

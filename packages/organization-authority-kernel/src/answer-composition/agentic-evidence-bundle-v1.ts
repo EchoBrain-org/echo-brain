@@ -135,12 +135,16 @@ export function citationOfAgenticEvidenceItemV1(item: EvidenceDeskItemV2, timeZo
 }
 
 /**
- * How the V8 answer cites an item (research tool contract v1): as V7 does, and a workspace item or tool container by its
- * workspace citation. A project and a tool open through their workspace ref; a person and a container carry none, and a
- * container shows its key in its tool beside its label.
+ * How the V8 answer cites an item (research tool contract v1): as V7 does, with where a record or a passage is filed in
+ * the asker's projects (ADR-0058), and a workspace item or tool container by its workspace citation. A project and a tool
+ * open through their workspace ref; a person and a container carry none, and a container shows its key in its tool
+ * beside its label.
  */
 export function citationOfAgenticEvidenceItemV8(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV8 {
-  if (!isPersonWorkspaceCitationV1(item.citation)) return citationOfAgenticEvidenceItemV1(item, timeZone);
+  if (!isPersonWorkspaceCitationV1(item.citation)) {
+    const cited = citationOfAgenticEvidenceItemV1(item, timeZone);
+    return item.projects === undefined ? cited : Object.freeze({ ...cited, projects: item.projects });
+  }
   const citation = item.citation;
   const ref = citation.kind === "project" || citation.kind === "tool" ? personWorkspaceRefV1(citation) : undefined;
   const key = citation.kind === "tool_container" ? item.attributes?.key : undefined;

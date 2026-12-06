@@ -59,6 +59,17 @@ interface CreatePersonEvidenceDeskV1Options {
   readonly originals: PersonOriginalContextEvidenceDeskPortV1;
   readonly records: PersonEvidenceDeskRecordsV1;
   readonly exclude?: PersonEvidenceDeskExclusionsV1;
+  /**
+   * `everything`: an Ask asked on a project page (ADR-0058). The desk reads all the asker may read, as a global desk
+   * does, while its scope still names the project the question was asked on. Without it a project desk reads only that
+   * project, as trigger research needs.
+   */
+  readonly reach?: "everything";
+  /**
+   * The client reads where cited sources are filed (ADR-0058): only then do items carry their `projects`, so an older
+   * client is never sent a citation key its validator refuses.
+   */
+  readonly places?: true;
 }
 
 /**
@@ -162,6 +173,8 @@ function balanced<T>(left: readonly T[], right: readonly T[]): readonly T[] {
  * use `openCitation` below to make a fresh scoped desk release.
  */
 export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Options): PersonEvidenceDeskV1 {
+  // What every records and originals call reads; the desk's scope stays the page the question was asked on.
+  const reads: PersonAskScopeV2 = options.reach === "everything" ? Object.freeze({ kind: "global" }) : options.scope;
   const excludedRecords = new Set<string>(options.exclude?.records ?? []);
   const excludedSources = new Set<string>(options.exclude?.sources ?? []);
   const excludedPrivate = options.exclude?.private === true;
@@ -201,6 +214,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
       id: itemId(sourceCitation(value)), citation: sourceCitation(value), kind: value.kind,
       ...(value.text === undefined ? {} : { text: value.text }), label: value.label,
       visibility: value.visibility, receipt_sha256: release.receipt,
+      ...(value.projects === undefined || options.places !== true ? {} : { projects: value.projects }),
       ...(value.ref === undefined ? {} : { ref: value.ref }),
       ...(value.dates === undefined ? {} : { dates: value.dates }),
     }), { original: release }));
@@ -214,7 +228,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     if (result.desk_items === undefined) throw new AuthorityOperationError("unavailable", "record evidence metadata is unavailable");
     return result.desk_items.filter((value) => !excludedRecords.has(value.record_sha256) && !(excludedPrivate && value.visibility === "approver_only")).map((value) => {
       const citation = recordCitation(value);
-      return save(Object.freeze({ id: itemId(citation), citation, kind: value.item_kind as EvidenceDeskKindV1, ...(includeText ? { text: value.text } : {}), label: value.label, list_label: value.list_label, visibility: value.visibility, ...(value.occurred_at === undefined ? {} : { occurred_at: value.occurred_at, date_kind: "occurred" as const }), ...(value.dates === undefined ? {} : { dates: value.dates }), ...(value.attributes === undefined ? {} : { attributes: value.attributes }), receipt_sha256: result.release.record_read_audit_row_sha256, ref: `meeting:${value.record_sha256}` as PersonItemRefV1 }), { record: result.release, record_anchor: { atom_id: value.atom_id, record_sha256: value.record_sha256, record_position: value.record_position, envelope_sha256: value.envelope_sha256, atom_order: value.atom_order, audience_project_count: value.audience_project_count, item_kind: value.item_kind, text: value.text, policy_id: value.policy_id } });
+      return save(Object.freeze({ id: itemId(citation), citation, kind: value.item_kind as EvidenceDeskKindV1, ...(includeText ? { text: value.text } : {}), label: value.label, list_label: value.list_label, visibility: value.visibility, ...(value.projects === undefined || options.places !== true ? {} : { projects: value.projects }), ...(value.occurred_at === undefined ? {} : { occurred_at: value.occurred_at, date_kind: "occurred" as const }), ...(value.dates === undefined ? {} : { dates: value.dates }), ...(value.attributes === undefined ? {} : { attributes: value.attributes }), receipt_sha256: result.release.record_read_audit_row_sha256, ref: `meeting:${value.record_sha256}` as PersonItemRefV1 }), { record: result.release, record_anchor: { atom_id: value.atom_id, record_sha256: value.record_sha256, record_position: value.record_position, envelope_sha256: value.envelope_sha256, atom_order: value.atom_order, audience_project_count: value.audience_project_count, item_kind: value.item_kind, text: value.text, policy_id: value.policy_id } });
     });
   };
   const searchRecords = (query: string, limit: number | undefined, kinds?: readonly EvidenceDeskKindV1[], dates: EvidenceDateFilterV1 = {}): readonly EvidenceDeskItemV1[] => {
@@ -222,7 +236,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     try {
       const recordKinds = recordKindsOf(kinds);
       if (recordKinds !== undefined && recordKinds.length === 0) return [];
-      return records(options.records.searchBatch({ ...dates, access_token: options.access_token, query, ...(limit === undefined ? {} : { limit }), desk: true, ...(recordKinds === undefined ? {} : { kinds: recordKinds }), ...recordScope(options.scope), ...(pointer === undefined ? {} : { expected_pointer: pointer }), ...recordExclusion }));
+      return records(options.records.searchBatch({ ...dates, access_token: options.access_token, query, ...(limit === undefined ? {} : { limit }), desk: true, ...(recordKinds === undefined ? {} : { kinds: recordKinds }), ...recordScope(reads), ...(pointer === undefined ? {} : { expected_pointer: pointer }), ...recordExclusion }));
     } catch (error) {
       if (pointer === undefined && unavailableAtStart(error)) { recordsUnavailableAtStart = true; return []; }
       // Words the records' query rule refuses leave the originals' results standing; research is told why records were not searched.
@@ -235,12 +249,13 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   };
   const initialize = (): string => {
     if (initializationFailure !== undefined) throw initializationFailure;
+    // Authorized for the page's own scope on every call: asked on a project page, the asker must still belong to it.
     const original = options.originals.deskAuthorize({ access_token: options.access_token, scope: options.scope });
     if (initialized) return original.checked_at;
     // The empty model-facing desk still needs a fixed record-mode decision.
     // This server-owned probe never enters the pad or a provider prompt.
     try {
-      const probe = options.records.initializeDesk({ access_token: options.access_token, ...recordScope(options.scope) });
+      const probe = options.records.initializeDesk({ access_token: options.access_token, ...recordScope(reads) });
       pointer = probe.release.active_pointer;
       recordReleases.push(probe.release);
       initializationReceipts = [probe.release.record_read_audit_row_sha256];
@@ -276,20 +291,20 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
       const sourceKinds = sourceKindsOf(input.kinds);
       const released = options.originals.deskSearch({ ...evidenceDateFilterV1(input), ...(input.source === "meeting" || input.source === "document" ? { source: input.source } : {}),
         access_token: options.access_token,
-        scope: options.scope,
+        scope: reads,
         ...(limit === undefined ? {} : { limit }),
         ...(sourceKinds === undefined ? {} : { kinds: sourceKinds }),
         ...originalExclusion,
       });
       const beforeRecords = recordReleases.length;
       const recordKinds = recordKindsOf(input.kinds);
-      const recordInventory = recordsUnavailableAtStart || input.source === "document" ? [] : records(options.records.listDeskBatch({ ...evidenceDateFilterV1(input), access_token: options.access_token, ...(limit === undefined ? {} : { limit }), ...(recordKinds === undefined ? {} : { kinds: recordKinds }), ...recordScope(options.scope), ...(pointer === undefined ? {} : { expected_pointer: pointer }), ...recordExclusion }), false);
+      const recordInventory = recordsUnavailableAtStart || input.source === "document" ? [] : records(options.records.listDeskBatch({ ...evidenceDateFilterV1(input), access_token: options.access_token, ...(limit === undefined ? {} : { limit }), ...(recordKinds === undefined ? {} : { kinds: recordKinds }), ...recordScope(reads), ...(pointer === undefined ? {} : { expected_pointer: pointer }), ...recordExclusion }), false);
       const items = balanced(originals(released), recordInventory).filter((item) => input.kinds === undefined || input.kinds.includes(item.kind));
       return result(items.slice(0, limit), released.truncated || latestRecordTruncated || (limit !== undefined && items.length > limit), [released.receipt, ...recordReleases.slice(beforeRecords).map((entry) => entry.record_read_audit_row_sha256)]);
     }
     latestRecordTruncated = false;
     const sourceKinds = sourceKindsOf(input.kinds);
-    const released = options.originals.deskSearch({ ...evidenceDateFilterV1(input), ...(input.source === "meeting" || input.source === "document" ? { source: input.source } : {}), access_token: options.access_token, scope: options.scope, query: input.query, ...(limit === undefined ? {} : { limit }), ...(sourceKinds === undefined ? {} : { kinds: sourceKinds }), ...originalExclusion });
+    const released = options.originals.deskSearch({ ...evidenceDateFilterV1(input), ...(input.source === "meeting" || input.source === "document" ? { source: input.source } : {}), access_token: options.access_token, scope: reads, query: input.query, ...(limit === undefined ? {} : { limit }), ...(sourceKinds === undefined ? {} : { kinds: sourceKinds }), ...originalExclusion });
     const beforeRecords = recordReleases.length;
     const echoItems = [originals(released), input.source === "document" ? [] : searchRecords(input.query, limit, input.kinds, evidenceDateFilterV1(input))].map((list) => list.filter((item) => input.kinds === undefined || input.kinds.includes(item.kind)));
     const items = balanced(echoItems[0]!, echoItems[1]!);
@@ -312,7 +327,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     const value = stored.get(input.item);
     if (value === undefined) throw new AuthorityOperationError("not_found", "evidence item is not available");
     if (value.item.citation.kind === "source_revision") {
-      const release = options.originals.deskOpen({ access_token: options.access_token, scope: options.scope, citation: value.item.citation, ...(input.neighbours === undefined ? {} : { neighbours: input.neighbours }) });
+      const release = options.originals.deskOpen({ access_token: options.access_token, scope: reads, citation: value.item.citation, ...(input.neighbours === undefined ? {} : { neighbours: input.neighbours }) });
       return result(originals(release), release.truncated, [release.receipt]);
     }
     if (value.record === undefined || value.record_anchor === undefined) throw new AuthorityOperationError("unavailable", "record evidence open is unavailable");
@@ -328,11 +343,11 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
       throw new AuthorityOperationError("not_found", "evidence item is not available");
     }
     if (input.citation.kind === "approved_record") {
-      const expanded = options.records.openDeskCitation({ access_token: options.access_token, atom_id: input.citation.atom_id, record_sha256: input.citation.record_sha256, policy_id: input.citation.policy_id, ...recordScope(options.scope) });
+      const expanded = options.records.openDeskCitation({ access_token: options.access_token, atom_id: input.citation.atom_id, record_sha256: input.citation.record_sha256, policy_id: input.citation.policy_id, ...recordScope(reads) });
       latestRecordTruncated = false;
       return opened(result(records(expanded), expanded.truncated === true, [expanded.release.record_read_audit_row_sha256]), expanded);
     }
-    const release = options.originals.deskOpen({ access_token: options.access_token, scope: options.scope, citation: input.citation, ...(input.neighbours === undefined ? {} : { neighbours: input.neighbours }) });
+    const release = options.originals.deskOpen({ access_token: options.access_token, scope: reads, citation: input.citation, ...(input.neighbours === undefined ? {} : { neighbours: input.neighbours }) });
     return result(originals(release), release.truncated, [release.receipt]);
   };
   const revalidate = async (input: EvidenceDeskRevalidateInputV1) => {
@@ -353,6 +368,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   };
   return Object.freeze({
     scope: publicScope(options.scope),
+    ...(options.reach === undefined ? {} : { reach: options.reach }),
     search: (input: EvidenceDeskSearchInputV1) => observedDeskCall("evidence_search", () => search(input)),
     open: (input: EvidenceDeskOpenInputV1) => observedDeskCall("evidence_open", () => open(input)),
     list: (input: EvidenceDeskListInputV1) => observedDeskCall("evidence_list", () => list(input)),

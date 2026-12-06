@@ -269,10 +269,6 @@ button.account-row:hover { background: var(--raise); }
 .circle:hover:not(:disabled) { color: var(--text); }
 .circle.primary { color: var(--on-primary); background: var(--primary); }
 .circle.primary:disabled { opacity: 0.32; cursor: default; }
-.chip { display: flex; align-items: center; gap: 4px; height: 28px; max-width: 170px; flex-shrink: 0; padding: 0 4px 0 10px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text); background: var(--selected); }
-.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--faint); background: transparent; }
-.chip button:hover { color: var(--text); background: var(--hover); }
 
 /* Try asking: the empty bar's suggestions, just above it, one lit by the arrow keys. */
 .matches { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: var(--ask-width); max-width: calc(100% - 48px); max-height: min(360px, calc(100vh - 150px)); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px; background: var(--raise); box-shadow: var(--pop-shadow); }
@@ -309,7 +305,6 @@ button.msg.you[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--muted); 
 /* The rest of an answer is a step quieter than its short answer, and takes the reply's whole measure, so a table in it has
    a width to fill. */
 .msg.agentic-answer { align-self: stretch; color: var(--soft); }
-.ask .project-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 13px; color: var(--faint); }
 .answer-empty { margin: 0; font-size: 13px; color: var(--faint); }
 /* An earlier turn's reply: its first message alone, two lines at most. It opens the answer in place. */
 button.msg.folded { padding: 2px 0; border: 0; text-align: left; color: var(--muted); background: none; }
@@ -406,7 +401,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 /* The source pane, beside the answer and the bar, below the title bar. It narrows with the window. */
 .main.with-pane { --pane: min(320px, 45%); }
 .main.with-pane .page, .main.with-pane .bar-wrap { margin-right: var(--pane); }
-.main.with-pane .chip { max-width: 120px; }
 .source-pane { position: absolute; top: 46px; right: 0; bottom: 0; width: var(--pane); overflow-y: auto; padding: 16px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: 12px; background: var(--panel); }
 .app.with-sidebar .source-pane { border-bottom-right-radius: 11px; }
 .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px -6px 8px 0; }
