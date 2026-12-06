@@ -258,6 +258,10 @@ button.account-row:hover { background: var(--raise); }
 
 /* Bottom bar: Capture at the left, Ask on the right. */
 .bar-wrap { position: relative; flex-shrink: 0; display: flex; justify-content: center; padding: 4px 0 20px; }
+/* An Ask over a meeting's page (ADR-0059): what it is doing, or its question, just above the bar and as wide as it. */
+.bar-wrap.with-page-ask { flex-direction: column; align-items: center; }
+.page-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; width: var(--ask-width); max-width: calc(100% - 48px); padding: 0 4px 10px; font-size: 14px; color: var(--muted); }
+.page-ask-question { color: var(--text); }
 .bar { display: flex; align-items: center; gap: 8px; width: var(--ask-width); max-width: calc(100% - 48px); height: 52px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); box-shadow: var(--bar-shadow); }
 .bar input { flex-grow: 1; min-width: 0; height: 40px; padding: 0 4px; border: 0; outline: none; font-size: 15px; background: transparent; }
 .bar input::placeholder, textarea::placeholder, .field::placeholder { color: var(--faint); }
@@ -1141,7 +1145,9 @@ button.items-line:hover { background: var(--raise); }
 /* Not sent yet: it is not with them yet, so the owner steps back like the dashed mark. */
 .follow-up-owner.later { color: var(--faint); }
 .follow-up-owner.later .face { opacity: 0.6; }
-.follow-up-owner-button { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; margin-left: -4px; padding: 2px 8px 2px 4px; border: 0; border-radius: 6px;
+/* Pulled 4px left to line its face up with the rows above; it may be those 4px wider than its slot, so in a column sized
+   to its content ("You", a meeting's card) the name is never cut, and only a slot too narrow for the name shortens it. */
+.follow-up-owner-button { min-width: 0; max-width: calc(100% + 4px); display: inline-flex; align-items: center; margin-left: -4px; padding: 2px 8px 2px 4px; border: 0; border-radius: 6px;
   color: inherit; background: transparent; }
 .follow-up-owner-button:hover:not([aria-disabled="true"]), .follow-up-owner-button[aria-expanded="true"] { background: var(--selected); }
 .follow-up-pick { font-size: 13.5px; font-weight: 500; color: var(--signal-text); }

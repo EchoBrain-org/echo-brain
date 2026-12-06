@@ -3,7 +3,7 @@ import { identity, initial } from '../format.js';
 import { message } from '../messages.js';
 import { useState } from 'preact/hooks';
 import {
-  installUpdate, loadArchivedProjects, loadProjects, needsCount, openCompose, openHome, openNewProject, openOnlyMe, openOrganization, openProject, openTools,
+  askOnScreen, installUpdate, loadArchivedProjects, loadProjects, needsCount, openCompose, openHome, openNewProject, openOnlyMe, openOrganization, openProject, openTools,
   openYourFollowUps, returnToAsk, settleWords, sheetUp, showAccountMenu, type State,
 } from '../store.js';
 
@@ -98,7 +98,7 @@ export function Sidebar({ state }: { state: State }) {
   const account = state.status?.account ?? null;
   const { items, next, loading, failure } = state.projects;
   // Ask open over the page is the place you are: the page under it is not current.
-  const askOpen = !state.concealed && state.ask !== null;
+  const askOpen = !state.concealed && askOnScreen(state);
   const page = !state.concealed && !askOpen ? state.route.page : null;
   const current = page === 'project' && state.route.page === 'project' ? state.route.project.project_id : null;
   const tools = page === 'tools';

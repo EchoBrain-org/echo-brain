@@ -85,6 +85,18 @@ export function MeetingActions({ state, contextId, start, text }: { state: State
     }).catch(() => { if (here && start) setError('Couldn’t load meeting tasks.'); });
     return () => { active.current = false; here = false; };
   }, [contextId, start, retry]);
+  // An answer kept since: a task Ask added may now be filed on this meeting (ADR-0059). Only its cards are read again;
+  // nothing is drafted by it.
+  const answers = state.timeline.turns.length;
+  const seenAnswers = useRef(answers);
+  useEffect(() => {
+    if (seenAnswers.current === answers) return;
+    seenAnswers.current = answers;
+    void meetingCommand({ operation: 'capture_status', context_ids: [contextId] }, 'desktop').then(result => {
+      const found = result.meetings[0];
+      if (found && active.current) setStatus(found);
+    }).catch(() => undefined);
+  }, [answers, contextId]);
   async function share(project_id: string) {
     if (sharing) return;
     setSharing(true); setError('');

@@ -13,10 +13,10 @@ import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  activeTurn, askAgain, askAgainOffered, askBusy, askEverywhere, askNewQuestion, askThread, barSuggestions, cancelAsk, canAskEverywhere, checkingAnswerSources, checksOf, chipName, chooseClarified, chooseSource,
+  activeTurn, askAgain, askAgainOffered, askBusy, askEverywhere, askOnScreen, askNewQuestion, askThread, barSuggestions, cancelAsk, canAskEverywhere, checkingAnswerSources, checksOf, chipName, chooseClarified, chooseSource,
   chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, foundNothingInProject, fullTurns,
-  fullPageOffered, litAtoms, newQuestion, nothingLine, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion,
-  retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, sourceName, submitBar, suggestionsShown, toggleSourceList,
+  fullPageOffered, litAtoms, meetingTitle, newQuestion, nothingLine, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion,
+  retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList,
   toggleTurn, turnOf, widenScope,
   UNTITLED,
   type AskClarify, type AskTook, type PaneTarget, type Read, type State,
@@ -67,7 +67,9 @@ export function Bar({ state }: { state: State }) {
   const covered = pageCovered(state);
   const loading = state.timeline.loading;
   const text = covered || loading ? '' : state.barText;
-  const name = loading ? 'Loading Ask history…' : `Ask ${chip ?? 'ECHO'}`;
+  // On a recorded meeting's page the bar names the meeting: what is typed there starts from it (ADR-0059).
+  const meeting = meetingTitle(state);
+  const name = loading ? 'Loading Ask history…' : meeting !== null ? `Ask about ${meeting}` : `Ask ${chip ?? 'ECHO'}`;
   const [suggesting, setSuggesting] = useState(CLOSED);
   const shown = suggesting.open && suggestionsShown(state) ? barSuggestions(state) : [];
   const active = shown.length === 0 ? -1 : Math.min(suggesting.active, shown.length - 1);
@@ -76,7 +78,7 @@ export function Bar({ state }: { state: State }) {
   useEffect(() => { setSuggesting(CLOSED); }, [where, loading]);
   const pick = (suggestion: Suggestion) => { setSuggesting(CLOSED); pickSuggestion(suggestion); };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (state.ask && text === '' && event.key === 'ArrowUp' && !covered && !sheetUp(state)) { event.preventDefault(); openDoor(); return; }
+    if (askOnScreen(state) && text === '' && event.key === 'ArrowUp' && !covered && !sheetUp(state)) { event.preventDefault(); openDoor(); return; }
     if (text !== '' || !suggestionsShown(state)) return;
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -93,8 +95,9 @@ export function Bar({ state }: { state: State }) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSuggesting(CLOSED); }
   };
   return (
-    <div class={`bar-wrap${state.ask && !covered ? ' with-ask' : ''}`}>
+    <div class={`bar-wrap${askOnScreen(state) && !covered ? ' with-ask' : ''}${state.ask?.onPage !== undefined && !covered ? ' with-page-ask' : ''}`}>
       {shown.length > 0 && <Suggestions suggestions={shown} active={active} onPick={pick} />}
+      {!covered && <PageAsk state={state} />}
       <form class="bar" onSubmit={event => { event.preventDefault(); submitBar(); }}>
         <button type="button" class="circle" aria-label="Capture" data-testid="write-button" onClick={() => openCompose()}><Plus /></button>
         {chip && (
@@ -747,6 +750,35 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
         : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingLine(turn, state)} dimmed />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={turn.recalled === undefined || askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
+    </div>
+  );
+}
+
+/**
+ * An Ask running over a recorded meeting's page (ADR-0059), just above the bar: what it is doing, with Cancel; or the
+ * question it asks, a button for each choice, and Open in Ask. Nothing once it is done.
+ */
+function PageAsk({ state }: { state: State }) {
+  const view = state.ask;
+  if (view?.onPage === undefined) return null;
+  if (view.asking) {
+    return (
+      <div class="page-ask" data-testid="page-asking" role="status">
+        <span>Asking about {meetingTitle(state) ?? 'this meeting'}…</span>
+        <button type="button" class="link-button" onClick={cancelAsk}>Cancel</button>
+      </div>
+    );
+  }
+  if (view.clarify?.kind !== 'choices') return null;
+  return (
+    <div class="page-ask" data-testid="page-question">
+      <span class="page-ask-question">Which one do you mean?</span>
+      <div class="choices">
+        {view.clarify.choices.map(choice => (
+          <button type="button" key={choice.question} class="choice" data-testid="choice" title={choice.question} onClick={() => chooseClarified(choice)}>{choice.label}</button>
+        ))}
+      </div>
+      <button type="button" class="link-button" data-testid="page-open-ask" onClick={showAsk}>Open in Ask</button>
     </div>
   );
 }
