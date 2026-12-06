@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { randomUUID } from 'node:crypto';
-import { validatePersonUpdateSubmitV3, validateCapturedMeeting, type CaptureTaskStatus, type PersonMeetingRequestV2 } from '@echo-brain/organization-api';
+import { validatePersonUpdateSubmitV3, validateCapturedMeeting, type CaptureTaskStatus, type MeetingTask, type PersonMeetingRequestV2 } from '@echo-brain/organization-api';
 import { askFollowUpItemIdV1, type AskFollowUpDraftV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { AnswerCompositionGenerationBindingV1 } from '@echo-brain/organization-authority-kernel/composition/answer-composition-generation-bundle-v1';
@@ -11,11 +11,11 @@ import { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item
 import { personNoteContextIdV1 } from '../adapters/persistence/sqlite/person-upload-custody-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../adapters/persistence/sqlite/project-context-v1.js';
 import { createAskFollowUpSinksV1 } from './ask-follow-up-sink-v1.js';
-import { meetingTaskLine, readMeetingModel, type MeetingTask } from './desktop-meeting-model.js';
+import { meetingTaskLine, readMeetingModel } from './desktop-meeting-model.js';
 
 interface Row { context_id: string; title: string | null; summary: string | null; drafts: string | null; meeting: string }
 
-export function createDesktopMeetingNotes(captures: Database.Database, authority: Database.Database, binding: AnswerCompositionGenerationBindingV1 | undefined) {
+export function createDesktopMeetingNotes(captures: Database.Database, authority: Database.Database, binding: AnswerCompositionGenerationBindingV1 | undefined, stagingReplay: boolean) {
   // The transcript and draft plan belong to the recorder. Only the summary enters normal ECHO notes and Ask.
   captures.exec(`CREATE TABLE IF NOT EXISTS meeting_notes (
     person TEXT NOT NULL, id TEXT NOT NULL, context_id TEXT NOT NULL UNIQUE, title TEXT, summary TEXT, drafts TEXT,
@@ -120,9 +120,20 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
       projects.withWriteTransaction(tx => tx.submitUploadV3(tx.captureAuthorization(actor, { operation: 'upload_submit_v3', request }), request));
       return { status: 'saved', meeting_id: meeting.id, context_id, title: row.title, summary: row.summary };
     }
-    if (input.operation !== 'draft_tasks' && input.operation !== 'share_summary') throw new AuthorityOperationError('invalid_request','Unknown capture command');
+    const replay = input.operation === 'replay_summary' || input.operation === 'replay_tasks';
+    if (replay && !stagingReplay) throw new AuthorityOperationError('not_found','Meeting replay unavailable');
+    if (!replay && input.operation !== 'draft_tasks' && input.operation !== 'share_summary') throw new AuthorityOperationError('invalid_request','Unknown capture command');
     const row = read.get(person, input.context_id) as Row | undefined;
     if (!row?.summary) throw new AuthorityOperationError('not_found','Meeting unavailable');
+    if (replay) {
+      const meeting = validateCapturedMeeting(JSON.parse(row.meeting));
+      if (input.operation === 'replay_summary') {
+        const regenerated = await readMeetingModel(binding, meeting, 'summary', current, signal);
+        return { original: { title: row.title, summary: row.summary }, regenerated };
+      }
+      const regenerated = await readMeetingModel(binding, meeting, 'tasks', current, signal);
+      return { original: row.drafts === null ? null : JSON.parse(row.drafts), regenerated: regenerated.tasks };
+    }
     if (input.operation === 'share_summary') {
       // Filing stays private. The member explicitly publishes a summary copy; no transcript or draft is included.
       if (!authority.prepare('SELECT 1 FROM authority_project_context_associations_v1 WHERE context_id=? AND project_id=?')

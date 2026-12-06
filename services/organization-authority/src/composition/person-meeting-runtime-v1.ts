@@ -515,7 +515,8 @@ export function createPersonMeetingRuntimeV1(options: {
       if (!provider) throw new AuthorityOperationError('not_found', 'Meeting tool unavailable');
       const result = async (): Promise<unknown> => {
         if (provider.capture) return provider.capture(input, options.sessions.authenticateAccess({ access_token: token }), current, request.signal);
-        if (input.operation === 'share_summary' || input.operation === 'draft_tasks' || input.operation === 'capture_status') {
+        if (input.operation === 'share_summary' || input.operation === 'draft_tasks' || input.operation === 'capture_status' ||
+            input.operation === 'replay_summary' || input.operation === 'replay_tasks') {
           throw new AuthorityOperationError('not_found', 'Capture workflow unavailable');
         }
         if (input.operation === 'cancel_import') {
