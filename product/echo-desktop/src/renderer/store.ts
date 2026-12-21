@@ -1,3 +1,4 @@
+import type { DocumentReviewRequestV1 } from '../shared/document-review.js';
 import type {
   PersonImpactStageV1, PersonMeetingOperationV2, PersonMeetingResultsV2, PersonMeetingReviewV2, PersonReviewOperationV1, PersonReviewResultsV1, PersonOpenItemStateV1, PersonRunV1, PersonRunsRequestV1,
 } from '@echo-brain/organization-api';
@@ -1760,6 +1761,12 @@ export async function openCapturedSummary(contextId: string, draft: boolean, own
   if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
   await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
 }
+export function openPrivateNoteFromHome(contextId: string, owner: Expect): Promise<void> {
+  if (state.route.page !== 'home' || !sameExpect(owner, expect())) return Promise.resolve();
+  return openReader({ kind: 'note', id: contextId }, { kind: 'only-me' });
+}
+
+/** Read a row in place and return to its list with Back. */
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });
@@ -4744,6 +4751,18 @@ export function toggleSourceList(turn: string | null): void {
 /** External providers check current access when the person opens a cited link, or a follow-up's; main checks the link again. */
 export async function openExternalSource(source: ExternalAnswerSource): Promise<boolean> {
   return !state.concealed && (await rpc('source.openExternal', { kind: source.kind, permalink: source.permalink })).ok;
+}
+
+export async function reviewNote(request: DocumentReviewRequestV1) {
+  const account = expect();
+  const reader = state.reader;
+  if (!state.status?.document_reviews || state.concealed || account === null || reader?.ref.kind !== 'note'
+    || reader.ref.id !== request.context_id || reader.content?.audience !== 'only-me' || reader.importedNext) return null;
+  const result = await rpc('documents.review', { request, expect: account })
+    .catch(() => ({ ok: false as const, failure: { code: 'unavailable', retryable: true } }));
+  if (!sameExpect(account, expect()) || state.reader?.ref !== reader.ref) return null;
+  if (!result.ok) accountLost(result.failure);
+  return result;
 }
 
 export function closeSources(): void {

@@ -1,5 +1,5 @@
 import { personReviewCommandV1, validatePersonReviewRequestV1, type PersonReviewRequestV1 } from '@echo-brain/organization-api';
-import { validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
+import { validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
 import { DocumentFileError } from './document-file.js';
 import { validatePersonDocumentSearchV2, parseCanonicalAssociationProjectIdsJsonV1, validatePersonUploadAudienceV3 } from '@echo-brain/organization-api';
 import { readUpdateFile } from './update-file.js';
@@ -104,6 +104,7 @@ type Option = string;
 const RULES: Readonly<
   Record<string, { accepts?: readonly Option[]; requires?: readonly Option[] }>
 > = {
+  "document-review": {},
   "documents-upload-v2": { accepts: ["file", "audience", "audience-project-id", "association-project-ids-json", "audience-project-ids-json", "title", "request-id"], requires: ["file", "title", "request-id"] },
   "documents-associate": { accepts: ["request-id", "document-id", "project-id"], requires: ["request-id", "document-id", "project-id"] },
   "documents-dissociate": { accepts: ["request-id", "document-id", "project-id"], requires: ["request-id", "document-id", "project-id"] },
@@ -199,6 +200,7 @@ Commands:
   projects    Create projects, manage members, and browse permitted context.
   updates     Save and search original notes with your chosen visibility.
   documents   Upload, search, and download exact document originals.
+  document-review  Open, draft, correct, approve or undo a private Markdown update.
   employee    List, invite, reissue, or revoke an employee.
   tools       List tools, or set up, connect and disconnect one.
   changes     Check what moved in your own view, with no content.
@@ -259,6 +261,13 @@ notice "meetings_unavailable" means meetings are still being indexed and come on
   open: `usage: echo-brain person open --ref <ref> [--cursor <next_cursor>]
 
 Reads one item under your current access: a note's text, an imported meeting's notes, or a document's extracted text. Each is paged. Refs come from person list and from ask citations; an approved meeting (meeting:sha256:<digest>) is not opened here but read with person records --record-sha256 sha256:<digest> --brief. Anything you cannot read returns not_found. Pass next_cursor as --cursor with the same --ref for the next page.
+`,
+  "document-review": `usage: echo-brain person document-review < request.json
+
+Reads one JSON object from standard input. Supply context_id and op (open, prepare, correct, discard, approve or undo).
+Prepare takes document_id. Correct takes token and replacement. Discard takes token. Approve and undo take token and a UUIDv4 request_id.
+If a save or undo is unconfirmed, resend the identical request, including request_id, or reopen the review.
+Prints {ok:true,result:<document review result>}.
 `,
   reviews: `usage: echo-brain person reviews --request <json>
 
@@ -673,6 +682,19 @@ export async function readSecretLine(
 
 function readBoundedStdinLine(): Promise<string> {
   return readBoundedLine(process.stdin, process.stderr);
+}
+
+async function readDocumentReviewInput(input = process.stdin): Promise<string> {
+  if (input.isTTY) throw new Error('Pipe one JSON request to standard input');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of input) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > MAXIMUM_INPUT_BYTES) throw new Error('Person client input exceeds 64 KiB');
+    chunks.push(bytes);
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
 }
 
 async function readBoundedLine(input: NodeJS.ReadableStream, output: NodeJS.WritableStream | undefined, terminal?: boolean): Promise<string> {
@@ -1179,6 +1201,21 @@ export async function runPersonClientCli(
       return 0;
     }
     switch (action) {
+      case 'document-review': {
+        let request: ReturnType<typeof validateDocumentReviewRequestV1>;
+        try {
+          const json = await (dependencies.read_input?.() ?? readDocumentReviewInput());
+          if (Buffer.byteLength(json, 'utf8') > MAXIMUM_INPUT_BYTES) throw new Error();
+          request = validateDocumentReviewRequestV1(JSON.parse(json));
+        } catch {
+          print(stderr, { ok: false, action, code: 'invalid_request', error: 'Supply a valid document review request on standard input.' });
+          return 2;
+        }
+        const result = await client.documentReview(request, dependencies.abort_signal);
+        assertPinned(client, pin);
+        print(stdout, { ok: true, result });
+        return 0;
+      }
       case 'documents-upload-v2': {
         const requestId = validatePersonUpdateRequestId(requiredText(values, 'request-id'));
         printDocument(stdout, await client.uploadDocumentV2({ file: requiredText(values, 'file'), request_id: requestId,

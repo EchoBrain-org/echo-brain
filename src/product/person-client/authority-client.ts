@@ -37,6 +37,7 @@ import {
   type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolGetRequestV1, type PersonToolJsonRequestV1, type PersonToolTransportV1,
   type PersonUpdateSubmitV3, type ProjectIdV1,
 } from "@echo-brain/organization-api";
+import { PERSON_DOCUMENT_REVIEWS_PATH_V1, validateDocumentReviewRequestV1, validateDocumentReviewResultV1, type DocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type { DocumentSnapshot } from './document-file.js';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -654,6 +655,20 @@ export class PersonAuthorityClient {
 
   submitUpdateV3(accessToken: string, value: PersonUpdateSubmitV3) {
     return this.context(accessToken, 'submitUpdateV3', value);
+  }
+
+  async documentReview(accessToken: string, input: DocumentReviewRequestV1, signal?: AbortSignal) {
+    const request = validateDocumentReviewRequestV1(input);
+    const response = await this.post({ path: PERSON_DOCUMENT_REVIEWS_PATH_V1, body: request, validate_request: validateDocumentReviewRequestV1, access_token: accessToken },
+      requestSignal(request.op === 'prepare' ? CAPTURE_MODEL_TIMEOUT_MS : this.timeoutMs, signal));
+    const result = await closedReply(response, DOCUMENT_FAMILY, 1024 * 1024, validateDocumentReviewResultV1, 200);
+    if (result.kind === 'stopped' || request.op === 'open'
+      || (request.op === 'prepare' && result.kind === 'draft' && result.document.document_id === request.document_id)
+      || (request.op === 'correct' && result.kind === 'draft' && result.token !== request.token && result.replacement === request.replacement)
+      || (request.op === 'discard' && result.kind === 'choose')
+      || (request.op === 'approve' && result.kind === 'saved')
+      || (request.op === 'undo' && result.kind === 'restored')) return result;
+    throw new PersonAuthorityClientError('invalid_response', 200, 'Document review result did not match the request.');
   }
 
   private documentResponse<T>(response: Response, validate: (value: unknown) => T, expectedStatus = 200): Promise<T> {

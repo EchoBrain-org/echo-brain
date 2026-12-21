@@ -15,6 +15,7 @@ export interface Launched {
   userData: string;
   /** Requests the real person client sent to the fixture Authority. */
   calls(): { method: string; path: string; query: string; body?: Record<string, unknown> }[];
+  restart(): Promise<Launched>;
   close(): Promise<void>;
 }
 
@@ -27,16 +28,18 @@ const NO_X_SERVER = 'Missing X server or $DISPLAY';
  * the X server's state attached to the test and annotated, so a repeat can name its cause. Any other launch failure,
  * or a second one, fails the test.
  */
-async function start(mode: string, files: Readonly<Record<string, string>>, env: Readonly<Record<string, string>>):
+type LaunchFolders = { home: string; userData: string };
+
+async function start(mode: string, files: Readonly<Record<string, string>>, env: Readonly<Record<string, string>>, reuse?: LaunchFolders):
   Promise<{ app: ElectronApplication; home: string; userData: string }> {
   for (let attempt = 1; ; attempt += 1) {
     // The session store requires a canonical private folder (macOS /var is a link).
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-desktop-home-')));
+    const home = reuse?.home ?? realpathSync(mkdtempSync(join(tmpdir(), 'echo-desktop-home-')));
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(home, name)), { recursive: true, mode: 0o700 });
       writeFileSync(join(home, name), text);
     }
-    const userData = mkdtempSync(join(tmpdir(), 'echo-desktop-data-'));
+    const userData = reuse?.userData ?? mkdtempSync(join(tmpdir(), 'echo-desktop-data-'));
     try {
       const app = await electron.launch({
         args: [
@@ -58,7 +61,7 @@ async function start(mode: string, files: Readonly<Record<string, string>>, env:
     } catch (error) {
       rmSync(home, { recursive: true, force: true });
       rmSync(userData, { recursive: true, force: true });
-      if (attempt > 1 || process.platform !== 'linux' || !String(error).includes(NO_X_SERVER)) throw error;
+      if (reuse || attempt > 1 || process.platform !== 'linux' || !String(error).includes(NO_X_SERVER)) throw error;
       const state = xServerState();
       await test.info().attach('x-server-state', { body: state, contentType: 'text/plain' });
       test.info().annotations.push({ type: 'x-server-launch-retried', description: state });
@@ -92,8 +95,8 @@ function xServerState(): string {
  * ECHO's own files in their owner-only folders.
  * `env` adds to the app's environment, such as `TZ` for the time zone it and its person client run in.
  */
-export async function launch(mode = '', files: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}): Promise<Launched> {
-  const { app, home, userData } = await start(mode, files, env);
+export async function launch(mode = '', files: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}, reuse?: LaunchFolders): Promise<Launched> {
+  const { app, home, userData } = await start(mode, files, env, reuse);
   const context = app.context();
   let contextClosed = false;
   context.once('close', () => { contextClosed = true; });
@@ -113,6 +116,11 @@ export async function launch(mode = '', files: Readonly<Record<string, string>> 
       const file = join(home, 'calls.jsonl');
       if (!existsSync(file)) return [];
       return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+    },
+    async restart() {
+      await app.close();
+      closed = true;
+      return launch(mode, {}, env, { home, userData });
     },
     async close() {
       if (closed) return;

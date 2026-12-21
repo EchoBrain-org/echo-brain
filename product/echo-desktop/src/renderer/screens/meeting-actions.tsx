@@ -51,7 +51,7 @@ function summaryParagraphs(text: string): string[] {
   });
 }
 
-export function MeetingActions({ state, contextId, start, text }: { state: State; contextId: string; start: boolean; text: string }) {
+export function MeetingActions({ state, contextId, start, text, omitBody }: { state: State; contextId: string; start: boolean; text: string; omitBody?: boolean }) {
   const [status, setStatus] = useState<CaptureTaskStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,7 +107,7 @@ export function MeetingActions({ state, contextId, start, text }: { state: State
     finally { if (active.current) setSharing(false); }
   }
   if (!status) return <>
-    <div class="body selectable" data-testid="reader-text">{text}</div>
+    {!omitBody && <div class="body selectable" data-testid="reader-text">{text}</div>}
     {error && <button class="link-button" onClick={() => { setError(''); setRetry(retry + 1); }}>{error} Try again</button>}
   </>;
   return <>

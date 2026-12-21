@@ -383,6 +383,10 @@ single meetings; both stay private until you approve their items. Home and
 decision content is covered while another app is in front, and is read again,
 unfinished checks included, when ECHO returns.
 
+## Update a document from a note
+
+With the private document pilot enabled in desktop and Authority, open a note from **Private notes** on Home or the **Only me** list and choose **Update document**. Choose a private Markdown upload (up to 16 KiB, with no project associations). Preparing a draft sends the note and the full selected file to Echo's hosted model. Check the change, edit the replacement line if needed, and approve to update your copy in Echo. Use **Check save** for an unconfirmed save. Reopen the review from the note to see the verified version and restore the previous contents while the saved version is current. Set `ECHO_DOCUMENT_REVIEWS=1` in the desktop process environment to enable the pilot.
+
 ## Transcribe a meeting on Mac
 
 On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.

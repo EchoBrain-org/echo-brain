@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
-  PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, isCanonicalPersonEmail, isExpectedPersonEmail, validateOrganizationPersonSession, validatePersonDocumentAssociateV1,
+  CAPTURE_MODEL_TIMEOUT_MS, type DocumentReviewRequestV1, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, isCanonicalPersonEmail, isExpectedPersonEmail, validateOrganizationPersonSession, validatePersonDocumentAssociateV1,
   validatePersonDocumentDissociateV1, validatePersonDocumentIdV1, validatePersonDocumentSearchV2, validatePersonListRequestV1, validatePersonOpenRequestV1,
   personQuestionToSend, validatePersonSourceEvidenceReadRequestV1, validatePersonUpdateRequestId, validateProjectIdV1,
   type OrganizationDirectorySearchV1, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
@@ -384,6 +384,11 @@ export class PersonClient {
       if (!snapshot.reused && (!submitted || (error instanceof PersonContextMutationError && error.mutation_outcome === 'not_submitted'))) snapshot.remove();
       throw error;
     }
+  }
+
+  async documentReview(input: DocumentReviewRequestV1, signal?: AbortSignal) {
+    return this.withReadSession((authority, token) => authority.documentReview(token, input, signal), signal,
+      input.op === 'prepare' ? CAPTURE_MODEL_TIMEOUT_MS + DEFAULT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
   }
 
   async uploadDocumentV2(input: DocumentFileUploadV2) {

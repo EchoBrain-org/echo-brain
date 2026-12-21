@@ -468,6 +468,13 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // What Ari added: notes they saved (the fixture's own among them, except in only-me-empty), documents they uploaded,
   // and meetings they approved.
   const ownNotes = new Set<string>((desktop.notes.map(note => note.context_id)));
+  const phoneNote = join(home, 'phone-note');
+  if (mode === 'document-review' && existsSync(phoneNote)) {
+    const text = readFileSync(phoneNote, 'utf8');
+    const contextId = 'ctx_' + createHash('sha256').update(text).digest('hex');
+    catalog.set(contextId, { received_at: '2026-09-22T00:00:00.000Z', title: text, text, audience: { kind: 'only_me' } });
+    ownNotes.add(contextId);
+  }
   let meetingTasksExtracted = false;
   let meetingDraftFailed = false;
   const MEETING_TASK = 'itm_' + 'e'.repeat(32);
@@ -1051,6 +1058,19 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       check_again_after_seconds: seconds };
   };
 
+  const reviewTarget = (version: number) => ({
+    filename: 'field-schedule.md', title: 'Field schedule', document_id: 'doc_' + String(version).repeat(64), version,
+  });
+  const schedule = '# Field schedule\r\nTraining: Monday\r\nReview: Wednesday\r\nKeep the visitor log.\r\n';
+  type ReviewState = {
+    draft?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'draft' }>;
+    receipt?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'saved' | 'restored' }>;
+    savedRequest?: string;
+  };
+  const reviewStatePath = join(home, 'fixture-document-review.json');
+  let { draft, receipt, savedRequest }: ReviewState = existsSync(reviewStatePath)
+    ? JSON.parse(readFileSync(reviewStatePath, 'utf8')) : {};
+  const persistReview = () => writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, savedRequest }));
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const method = init?.method ?? 'GET';
@@ -1067,6 +1087,42 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       store.install(AUTHORITY, 'oau_00000000-0000-4000-8000-000000000001', { ...session, membership_id: 'mem_55555555-5555-4555-8555-555555555555', display_name: 'Kim' });
     }
 
+    if (method === 'POST' && path === organizationApi.PERSON_DOCUMENT_REVIEWS_PATH_V1 && mode === 'document-review') {
+      const request = organizationApi.validateDocumentReviewRequestV1(body);
+      if (!ownNotes.has(request.context_id) || catalog.get(request.context_id)?.audience.kind !== 'only_me') return failure('not_found', 404);
+      const choose = { kind: 'choose', documents: [reviewTarget(1), { ...reviewTarget(4), version: 1 }] };
+      switch (request.op) {
+        case 'open':
+          return json(receipt ? { ...receipt, current: !elsewhere('superseded') } : draft ?? choose);
+        case 'prepare':
+          if (request.document_id !== reviewTarget(1).document_id) return failure('not_found', 404);
+          draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, expected: 'Review: Wednesday', replacement: 'Review: Thursday' };
+          persistReview();
+          return json(draft);
+        case 'correct':
+          if (request.token !== draft?.token) return failure('conflict', 409);
+          draft = { ...draft, replacement: request.replacement, token: randomUUID() };
+          persistReview();
+          return json(draft);
+        case 'discard':
+          if (request.token !== draft?.token) return failure('conflict', 409);
+          draft = undefined;
+          persistReview();
+          return json(choose);
+        case 'approve':
+          if (savedRequest === JSON.stringify(request)) return json(receipt);
+          if (request.token !== draft?.token || receipt) return failure('conflict', 409);
+          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: schedule.replace(draft.expected, draft.replacement), current: true };
+          savedRequest = JSON.stringify(request);
+          persistReview();
+          throw new TypeError('Fixture lost the first response after commit');
+        case 'undo':
+          if (request.token !== receipt?.token || elsewhere('superseded')) return failure('conflict', 409);
+          receipt = { kind: 'restored', token: randomUUID(), document: reviewTarget(3), text: schedule, current: true };
+          persistReview();
+          return json(receipt);
+      }
+    }
     if (method === 'GET' && path === '/v1/authority-descriptor') return json({ authority_descriptor: descriptor });
     if (method === 'POST' && path === '/v2/session/oidc/begin') {
       const handoff = body?.loopback_handoff as { url: string; token: string } | undefined;

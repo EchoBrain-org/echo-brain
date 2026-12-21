@@ -1,3 +1,4 @@
+import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from './document-review.js';
 import type {
   PersonAnswerBlockV2, PersonAnswerCardEntityV2, PersonAnswerChoiceV1, PersonAnswerCitationV8, PersonAnswerEventV2, PersonAnswerEvidenceCitationV8,
   PersonAnswerFactV2, PersonAnswerGapDetailsV1, PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerTableRowV1, PersonAnswerThreadPlacementV1, PersonAnswerThreadV1,
@@ -6,7 +7,7 @@ import type {
 } from '@echo-brain/organization-api';
 // The only shapes that cross process boundaries. Everything here is
 // token-free: the person host builds these view models from the client's
-// validated output, and the renderer never sees a token, a path or a
+// validated output, and the renderer never sees a session credential, a path or a
 // server-written error message.
 
 export interface Account {
@@ -27,6 +28,7 @@ export interface AppStatus {
   readonly signed_in: boolean;
   readonly account: Account | null;
   readonly client_version: string;
+  readonly document_reviews?: true;
   /** Signed out because a refresh ended the session: until someone signs in again. */
   readonly session_ended?: SessionEnded;
 }
@@ -743,6 +745,7 @@ export interface HostMethods {
   'list.page': { params: { expect: Expect; scope: ListScope; cursor?: string }; result: ListPage };
   /** One item by its ref, under your current access: a note's text, or an imported meeting's or a document's a page at a time. Never a meeting: the reader reads one with `ask.record`. */
   'open.ref': { params: { expect: Expect; ref: ItemRef; cursor?: string }; result: Opened };
+  'documents.review': { params: { expect: Expect; request: DocumentReviewRequestV1 }; result: DocumentReviewResultV1 };
   /** Save original…: the renderer names the file only by a handle main issued; main swaps in the path. */
   'documents.save': { params: { expect: Expect; document_id: string; save_handle: string }; result: null };
   'projects.read': { params: { expect: Expect; project_id: string }; result: ProjectSummary };
@@ -874,7 +877,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   // client. A record read is also the reader's meeting open, which waited 45 s as `open.ref` does.
   'ask.run': ASK_RUN_SILENCE_MS, 'ask.cancel': 5_000, 'ask.source': 45_000, 'ask.record': 45_000, 'writes.status': 45_000, 'documents.retry': 720_000, 'documents.abandon': 15_000,
   'account.signOut': 45_000, 'account.tools': 45_000,
-  'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
+  'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
   'projects.granolaRead': 45_000, 'projects.granolaSet': 90_000, 'projects.granolaFolders': 45_000, 'projects.jiraRead': 45_000, 'projects.jiraSet': 90_000, 'projects.confluenceRead': 45_000, 'projects.confluenceSet': 90_000, 'projects.confluenceSpaces': 45_000,
@@ -890,7 +893,7 @@ export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
   'notes.submit', 'documents.upload', 'documents.retry', 'projects.change', 'projects.create', 'employees.invite', 'employees.reissue',
   'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
-  'reviews',
+  'reviews', 'documents.review',
 ]);
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open', 'capture_status']),
@@ -900,6 +903,7 @@ const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
 /** Whether a call may change what the Authority stores. An operation not known to only read counts as a write. */
 export function isWriteCall(method: string, params: unknown): boolean {
   if (!WRITE_METHODS.has(method)) return false;
+  if (method === 'documents.review') return (params as Partial<HostMethods['documents.review']['params']>)?.request?.op !== 'open';
   const operation = (params as { request?: { operation?: unknown } | null } | null | undefined)?.request?.operation;
   return !(typeof operation === 'string' && READ_OPERATIONS[method]?.has(operation) === true);
 }
