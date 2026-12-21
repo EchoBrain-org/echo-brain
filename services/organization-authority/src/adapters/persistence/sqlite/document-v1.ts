@@ -18,8 +18,15 @@ import { SqlitePersonDocumentAssociationRepositoryV1 } from './document-associat
 import { isUploaderV1, releasedUploadAudienceV3 } from './person-upload-release-v1.js';
 import { storedProjectIdsV1, storedUploadAudienceV3, storedUploadCustodyRefV1 } from './person-upload-custody-v1.js';
 export { PERSON_DOCUMENT_MEMBER_QUOTA_BYTES, PERSON_DOCUMENT_ORGANIZATION_QUOTA_BYTES } from './document-quota-v1.js';
-const SELECT = `SELECT d.*, w.extraction_state,w.extraction_detail,w.extractor,w.extracted_text_bytes FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
+const DOCUMENT_COLUMNS = 'd.*, w.extraction_state,w.extraction_detail,w.extractor,w.extracted_text_bytes';
+const SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
+const CURRENT_SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_current_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
+const REVIEW_MAX_BYTES = 16_384;
+const REVIEW_ELIGIBILITY = `d.organization_id=? AND d.principal_id=? AND d.membership_id=? AND d.membership_type=?
+  AND d.audience_kind='only_me' AND d.detected_media_type='text/markdown' AND d.original_size<=?
+  AND NOT EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id)`;
 type Row = AuthorityPersonMembershipBinding & { document_id: `doc_${string}`; request_id: string; request_version: 1|2; filename: string; title: string; detected_media_type: PersonDocumentMediaTypeV1; original_size: number; original_sha256: `sha256:${string}`; payload_sha256: string; audience_kind: 'only_me'|'team'|'project'|'projects'; audience_project_id: ProjectIdV1|null; submitted_association_project_ids_json: string; audience_project_ids_json: string; project_id: ProjectIdV1|null; received_at: string; extraction_state: PersonDocumentExtractionStateV1; extraction_detail: string|null; extractor: string|null; extracted_text_bytes: number };
+type ReviewRow = Row & { root_document_id: string; version: number; is_current: 0 | 1 };
 type Grant = { project_id: string; project_membership_id: string; role: string };
 type Permissions = { actor: AuthorityPersonMembershipBinding; grants: readonly Grant[]; digest: string };
 function fail(code: 'not_found'|'unauthorized'|'conflict'|'stale_access_state'|'rate_limited'|'invalid_request'|'invalid_output' = 'not_found'): never { throw new AuthorityOperationError(code, 'Document request failed'); }
@@ -119,20 +126,108 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     let value: PersonDocumentUploadMetadataV2; let media: PersonDocumentMediaTypeV1;
     try { value=validatePersonDocumentUploadMetadataV2(input); media=assertPersonDocumentOriginalV1(value,bytes); } catch { return fail('invalid_request'); }
     return this.transaction(() => {
-      const permission=this.permissions(actor); assertPersonRequestNamespaceV1(this.database,actor,value.request_id,'document'); const payload=canonicalSha256(value); const prior=this.priorReceiptV2(actor,value);
-      if (prior) { this.current(actor,permission,reauthenticate); return immutable(this.receiptVisibleV2(permission,value) ? prior : savedV2(prior)); }
-      this.coordinatesV2(permission,value); this.requireActiveCoordinates(permission, this.coordinateProjectsV2(value)); assertPersonDocumentCapacityV1(this.database,actor,bytes.byteLength);
-      const document_id=`doc_${canonicalSha256({kind:'echo-person-document-id-v1',organization_id:actor.organization_id,membership_id:actor.membership_id,request_id:value.request_id}).slice(7)}` as const;
-      const received_at=this.now(); const audienceProjects=value.audience.kind==='projects'?value.audience.project_ids:value.audience.kind==='project'?[value.audience.project_id]:[];
-      const receipt: PersonDocumentReceiptV2={...value,kind:'echo-person-document-receipt-v2',document_id,detected_media_type:media,received_at,state:'saved',extraction_state:'extracting'};
-      this.database.prepare(`INSERT INTO authority_person_documents_v1(document_id,organization_id,principal_id,membership_id,membership_type,request_id,request_version,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(document_id,actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,value.request_id,2,value.filename,value.title,media,value.content_length,value.sha256,payload,value.audience.kind,value.audience.kind==='project'?value.audience.project_id:null,canonicalJson(value.association_project_ids),canonicalJson(audienceProjects),null,received_at);
-      this.database.prepare(`INSERT INTO authority_person_document_originals_v1(document_id,original) VALUES (?,?)`).run(document_id,bytes); this.database.prepare(`INSERT INTO authority_person_document_work_v1(document_id,retry_at) VALUES (?,?)`).run(document_id,received_at);
-      for (const project_id of value.association_project_ids) this.database.prepare(`INSERT INTO authority_person_document_associations_v1(document_id,project_id,organization_id,associated_at) VALUES (?,?,?,?)`).run(document_id,project_id,actor.organization_id,received_at);
-      for (const project_id of audienceProjects) this.database.prepare(`INSERT INTO authority_person_document_audience_projects_v1(document_id,project_id,organization_id) VALUES (?,?,?)`).run(document_id,project_id,actor.organization_id);
-      this.database.prepare(`INSERT INTO authority_person_document_receipts_v1(organization_id,membership_id,request_id,payload_sha256,receipt_json,receipt_sha256,committed_at) VALUES (?,?,?,?,?,?,?)`).run(actor.organization_id,actor.membership_id,value.request_id,payload,canonicalJson(receipt),canonicalSha256(receipt),received_at);
-      this.current(actor,permission,reauthenticate); return immutable(receipt);
+      const permission = this.permissions(actor);
+      assertPersonRequestNamespaceV1(this.database, actor, value.request_id, 'document');
+      const prior = this.priorReceiptV2(actor, value);
+      const receipt = prior ?? this.admitUploadV2(permission, value, media, bytes);
+      this.current(actor, permission, reauthenticate);
+      return immutable(prior && !this.receiptVisibleV2(permission, value) ? savedV2(prior) : receipt);
     });
   }
+  private admitUploadV2(permission: Permissions, value: PersonDocumentUploadMetadataV2, media: PersonDocumentMediaTypeV1, bytes: Uint8Array): PersonDocumentReceiptV2 {
+    const actor = permission.actor;
+    const payload = canonicalSha256(value);
+    this.coordinatesV2(permission,value); this.requireActiveCoordinates(permission, this.coordinateProjectsV2(value)); assertPersonDocumentCapacityV1(this.database,actor,bytes.byteLength);
+    const document_id=`doc_${canonicalSha256({kind:'echo-person-document-id-v1',organization_id:actor.organization_id,membership_id:actor.membership_id,request_id:value.request_id}).slice(7)}` as const;
+    const received_at=this.now(); const audienceProjects=value.audience.kind==='projects'?value.audience.project_ids:value.audience.kind==='project'?[value.audience.project_id]:[];
+    const receipt: PersonDocumentReceiptV2={...value,kind:'echo-person-document-receipt-v2',document_id,detected_media_type:media,received_at,state:'saved',extraction_state:'extracting'};
+    this.database.prepare(`INSERT INTO authority_person_documents_v1(document_id,organization_id,principal_id,membership_id,membership_type,request_id,request_version,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(document_id,actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,value.request_id,2,value.filename,value.title,media,value.content_length,value.sha256,payload,value.audience.kind,value.audience.kind==='project'?value.audience.project_id:null,canonicalJson(value.association_project_ids),canonicalJson(audienceProjects),null,received_at);
+    this.database.prepare(`INSERT INTO authority_person_document_originals_v1(document_id,original) VALUES (?,?)`).run(document_id,bytes); this.database.prepare(`INSERT INTO authority_person_document_work_v1(document_id,retry_at) VALUES (?,?)`).run(document_id,received_at);
+    for (const project_id of value.association_project_ids) this.database.prepare(`INSERT INTO authority_person_document_associations_v1(document_id,project_id,organization_id,associated_at) VALUES (?,?,?,?)`).run(document_id,project_id,actor.organization_id,received_at);
+    for (const project_id of audienceProjects) this.database.prepare(`INSERT INTO authority_person_document_audience_projects_v1(document_id,project_id,organization_id) VALUES (?,?,?)`).run(document_id,project_id,actor.organization_id);
+    this.database.prepare(`INSERT INTO authority_person_document_receipts_v1(organization_id,membership_id,request_id,payload_sha256,receipt_json,receipt_sha256,committed_at) VALUES (?,?,?,?,?,?,?)`).run(actor.organization_id,actor.membership_id,value.request_id,payload,canonicalJson(receipt),canonicalSha256(receipt),received_at);
+    return receipt;
+  }
+
+  reviewTargets(actor: PersonAccessAuthorization): { document_id: string; filename: string; title: string; version: number }[] {
+    this.permissions(actor);
+    return this.database.prepare(`
+      SELECT d.document_id,d.filename,d.title,coalesce(v.version,1) AS version
+      FROM authority_current_person_documents_v1 d
+      JOIN authority_person_document_work_v1 w USING(document_id)
+      LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
+      WHERE ${REVIEW_ELIGIBILITY} AND w.extraction_state='ready'
+      ORDER BY d.received_at DESC,d.document_id`).all(
+        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_MAX_BYTES,
+      ) as { document_id: string; filename: string; title: string; version: number }[];
+  }
+
+  private reviewRow(permission: Permissions, documentId: string): ReviewRow {
+    const actor = permission.actor;
+    const row = this.database.prepare(`
+      SELECT ${DOCUMENT_COLUMNS},coalesce(v.version,1) AS version,coalesce(v.root_document_id,d.document_id) AS root_document_id,
+        EXISTS (SELECT 1 FROM authority_current_person_documents_v1 current WHERE current.document_id=d.document_id) AS is_current
+      FROM authority_person_documents_v1 d
+      JOIN authority_person_document_work_v1 w USING(document_id)
+      LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
+      WHERE ${REVIEW_ELIGIBILITY} AND d.document_id=?`).get(
+        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_MAX_BYTES, documentId,
+      ) as ReviewRow | undefined;
+    if (row === undefined) fail();
+    return row;
+  }
+
+  reviewVersion(actor: PersonAccessAuthorization, documentId: string): { version: number; current: boolean } {
+    const row = this.reviewRow(this.permissions(actor), documentId);
+    return { version: row.version, current: row.is_current === 1 };
+  }
+
+  reviewOriginal(actor: PersonAccessAuthorization, documentId: string): PersonDocumentOriginalV2 & { version: number; current: boolean } {
+    const permission = this.permissions(actor);
+    const row = this.reviewRow(permission, documentId);
+    return Object.freeze({
+      ...this.originalV2(row, metadataV2(row, [], permission)), version: row.version, current: row.is_current === 1,
+    });
+  }
+
+  appendReviewVersion(actor: PersonAccessAuthorization, input: { document_id: string; sha256: string; request_id: string; bytes: Uint8Array }, reauthenticate: () => PersonAccessAuthorization): string {
+    if (!this.database.inTransaction) throw new Error('Appending a document version requires a review transaction');
+    const permission = this.permissions(actor);
+    const revision = this.authorizationRevision(actor.organization_id);
+    const base = this.reviewRow(permission, input.document_id);
+    if (base.is_current !== 1 || base.original_sha256 !== input.sha256 || (base.version === 1 && base.extraction_state !== 'ready')) fail('conflict');
+    if (input.bytes.byteLength > REVIEW_MAX_BYTES) fail('invalid_request');
+
+    let value: PersonDocumentUploadMetadataV2;
+    let media: PersonDocumentMediaTypeV1;
+    try {
+      value = validatePersonDocumentUploadMetadataV2({
+        schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: input.request_id,
+        filename: base.filename, title: base.title, content_length: input.bytes.byteLength,
+        sha256: sha256Digest(input.bytes), audience: { kind: 'only_me' }, association_project_ids: [],
+      });
+      media = assertPersonDocumentOriginalV1(value, input.bytes);
+    } catch { return fail('invalid_request'); }
+    if (media !== 'text/markdown') fail('invalid_request');
+    assertPersonRequestNamespaceV1(this.database, actor, value.request_id, 'document');
+    if (this.database.prepare('SELECT 1 FROM authority_person_documents_v1 WHERE organization_id=? AND membership_id=? AND request_id=?')
+      .get(actor.organization_id, actor.membership_id, value.request_id)) fail('conflict');
+
+    const { document_id } = this.admitUploadV2(permission, value, media, input.bytes);
+    this.database.prepare(`INSERT INTO authority_person_document_versions_v1(document_id,root_document_id,previous_document_id,version)
+      VALUES (?,?,?,?)`).run(document_id, base.root_document_id, base.document_id, base.version + 1);
+    this.current(actor, permission, reauthenticate);
+    if (this.authorizationRevision(actor.organization_id) !== revision) fail('stale_access_state');
+    return document_id;
+  }
+
+  private originalV2(row: Row, metadata: PersonDocumentMetadataV2): PersonDocumentOriginalV2 {
+    const original = this.database.prepare('SELECT original FROM authority_person_document_originals_v1 WHERE document_id=?')
+      .get(row.document_id) as { original: Buffer } | undefined;
+    if (original === undefined || original.original.byteLength !== row.original_size || sha256Digest(original.original) !== row.original_sha256) fail('invalid_output');
+    return Object.freeze({ metadata: immutable(metadata), bytes: original.original });
+  }
+
   private currentAssociations(row: Row, permission: Permissions): readonly ProjectIdV1[] {
     const granted = new Set(permission.grants.map((grant) => grant.project_id));
     return Object.freeze((this.database.prepare(`SELECT project_id FROM authority_person_document_associations_v1 WHERE document_id=? AND organization_id=? ORDER BY project_id`).all(row.document_id,row.organization_id) as {project_id:ProjectIdV1}[]).map(value => value.project_id).filter((project_id) => granted.has(project_id)));
@@ -147,9 +242,9 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
         return immutable(this.auditRead(actor,permission,revision,reauthenticate,request.operation,savedV2(row)));
       }
       const meta=metadataV2(row,request.operation === 'status' ? storedProjectIdsV1(row.submitted_association_project_ids_json) : this.currentAssociations(row,permission),permission);
-      const response=request.operation==='original' ? (() => { const original=this.database.prepare(`SELECT original FROM authority_person_document_originals_v1 WHERE document_id=?`).get(row.document_id) as {original:Buffer}|undefined; if(!original||original.original.byteLength!==row.original_size||sha256Digest(original.original)!==row.original_sha256)fail('invalid_output'); return {metadata:meta,bytes:original.original} as PersonDocumentOriginalV2; })() : meta;
+      const response=request.operation==='original' ? this.originalV2(row, meta) : meta;
       const audited=this.auditRead(actor,permission,revision,reauthenticate,request.operation,response);
-      return 'bytes' in audited?Object.freeze({metadata:immutable(audited.metadata),bytes:audited.bytes}):immutable(audited);
+      return 'bytes' in audited ? audited : immutable(audited);
     });
   }
   private acl(permission: Permissions): {sql:string;args:string[]} {
@@ -167,7 +262,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     return this.transaction(() => {
       const permission=this.permissions(actor); const revision=this.authorizationRevision(actor.organization_id); this.requireProject(permission,request.project_id);
       const scope=canonicalSha256({kind:'document-search-v2',membership_id:permission.actor.membership_id,organization_id:permission.actor.organization_id,project_id:request.project_id,query:request.query,limit:request.limit}); const position=searchCursorDecode(request.cursor,scope); const acl=this.acl(permission); const query=request.query.normalize('NFC').toLowerCase(); const fts='"'+query.replace(/"/g,'""')+'"';
-      const sql=`${SELECT} WHERE ${acl.sql} ${request.project_id===null?'':'AND EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id AND a.organization_id=d.organization_id AND a.project_id=?)'} ${query===''?'':`AND (echo_document_title_contains_v1(d.title, ?)=1 OR EXISTS (SELECT 1 FROM authority_person_document_text_v1 t JOIN authority_person_document_text_fts_v1 f ON f.rowid=t.chunk_id WHERE t.document_id=d.document_id AND authority_person_document_text_fts_v1 MATCH ?))`} ${position===null?'':'AND (d.received_at<? OR (d.received_at=? AND d.document_id>?))'} ORDER BY d.received_at DESC,d.document_id LIMIT ?`;
+      const sql=`${CURRENT_SELECT} WHERE ${acl.sql} ${request.project_id===null?'':'AND EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id AND a.organization_id=d.organization_id AND a.project_id=?)'} ${query===''?'':`AND (echo_document_title_contains_v1(d.title, ?)=1 OR EXISTS (SELECT 1 FROM authority_person_document_text_v1 t JOIN authority_person_document_text_fts_v1 f ON f.rowid=t.chunk_id WHERE t.document_id=d.document_id AND authority_person_document_text_fts_v1 MATCH ?))`} ${position===null?'':'AND (d.received_at<? OR (d.received_at=? AND d.document_id>?))'} ORDER BY d.received_at DESC,d.document_id LIMIT ?`;
       const args:(string|number)[]=[...acl.args]; if(request.project_id!==null)args.push(request.project_id); if(query!=='')args.push(query,fts);if(position!==null)args.push(position.received_at,position.received_at,position.document_id);args.push(request.limit+1); const rows=this.database.prepare(sql).all(...args) as Row[];
       const documents: PersonDocumentSearchResultV2['documents'][number][]=[];
       for(const row of rows.slice(0,request.limit)) { const chunk=this.database.prepare(`SELECT anchor_kind,anchor_start,text FROM authority_person_document_text_v1 WHERE document_id=? ${query===''?'':`AND chunk_id IN (SELECT rowid FROM authority_person_document_text_fts_v1 WHERE authority_person_document_text_fts_v1 MATCH ?)`} ORDER BY ordinal LIMIT 1`).get(...(query===''?[row.document_id]:[row.document_id,fts])) as {anchor_kind:'page'|'paragraph';anchor_start:number;text:string}|undefined; let excerpt:string|null=null; if(chunk){const match=query===''?0:Math.max(0,chunk.text.toLowerCase().indexOf(query));const before=Array.from(chunk.text.slice(0,match)).length;excerpt=Array.from(chunk.text).slice(Math.max(0,before-80),Math.max(0,before-80)+240).join('');} const item={...metadataV2(row,this.currentAssociations(row,permission),permission),excerpt,anchor:chunk?{kind:chunk.anchor_kind,start:chunk.anchor_start}:null}; if(Buffer.byteLength(canonicalJson({documents:[...documents,item]}))>28000)break;documents.push(item); }

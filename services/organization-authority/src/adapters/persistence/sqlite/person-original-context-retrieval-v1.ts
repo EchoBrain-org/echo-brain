@@ -408,7 +408,15 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     // a later desk call cannot mix this caller's project-association
     // snapshots. Not the org-wide revision: anyone's note or rename moves it.
     if (this.grantsSha256(actor) !== input.release.release.grants_sha256) denied();
-    if (input.items_checked === true) return checked;
+    if (input.items_checked === true) {
+      const documents = new Set(input.release.release.released_atoms.map(atom => atom.document_id));
+      documents.delete(undefined);
+      if (documents.size > 0) {
+        const current = this.database.prepare('SELECT 1 FROM authority_current_person_documents_v1 WHERE organization_id=? AND document_id=?');
+        for (const documentId of documents) if (!current.get(actor.organization_id, documentId)) denied();
+      }
+      return checked;
+    }
     // Each source's current row is read once, however many of its packets the release holds.
     const rows = new Map<string, SourceRow | DocumentRow>();
     for (const item of input.release.items) {
@@ -693,7 +701,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);
     return this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,d.document_id,d.filename AS title,t.ordinal,t.anchor_kind,t.anchor_start,t.text,t.extractor,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_text_v1 t ON t.document_id=d.document_id
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial') AND work.extractor=t.extractor
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
@@ -721,7 +729,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const dates = receivedDateSql(query, "d");
     const excluded = excludedSql("d", query.exclude);
     const sql = `SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,d.document_id,d.filename AS title,d.filename,d.original_sha256,d.original_size,d.detected_media_type,t.ordinal,t.anchor_kind,t.anchor_start,t.text,t.extractor,representation.content_json AS representation_json,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_text_v1 t ON t.document_id=d.document_id
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial') AND work.extractor=t.extractor
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
@@ -895,7 +903,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);
     const statement = this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,d.document_id,d.filename AS title,d.filename,d.original_sha256,d.original_size,d.detected_media_type,work.extractor,representation.content_json AS representation_json,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial')
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id AND r.revision_id=d.original_sha256

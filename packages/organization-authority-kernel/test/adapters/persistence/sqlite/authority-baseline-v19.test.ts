@@ -69,9 +69,9 @@ function seededWithSources(): Database.Database {
   return database;
 }
 
-describe("Authority baseline V18", () => {
+describe("Authority baseline V19", () => {
   it("is fresh-only and stamps the Authority application id", () => {
-    expect(authorityBaselineSha256()).toBe("sha256:0a28c3b5ebeab6dd8d35f7b86eb52218bbfbd626a7eea7262f5eb48db14e7a85");
+    expect(authorityBaselineSha256()).toBe("sha256:7ddfb34fe6a5fa3fd4eec0c3a5dce5a53e90a1ab776492f46765b09ae5dceb34");
     const database = seeded();
     expect(() => applyAuthorityBaseline(database)).toThrow("completely empty");
     expect(database.pragma("application_id", { simple: true })).toBe(AUTHORITY_BASELINE_APPLICATION_ID_V1);
@@ -80,12 +80,12 @@ describe("Authority baseline V18", () => {
     expect(database.pragma("foreign_key_check")).toEqual([]);
   });
 
-  it("stamps user_version 18 on a fresh database", () => {
+  it("stamps user_version 19 on a fresh database", () => {
     const database = new Database(":memory:");
     databases.push(database);
     applyAuthorityBaseline(database);
-    expect(database.pragma("user_version", { simple: true })).toBe(18);
-    expect(AUTHORITY_BASELINE_SCHEMA_VERSION).toBe(18);
+    expect(database.pragma("user_version", { simple: true })).toBe(19);
+    expect(AUTHORITY_BASELINE_SCHEMA_VERSION).toBe(19);
   });
 
   it("does not install storage for the removed pasted-meeting input", () => {
