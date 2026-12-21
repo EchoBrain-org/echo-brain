@@ -163,7 +163,6 @@ function runnableBrief(brief: AgenticBriefV1): AgenticBriefV1 | null {
   // Only a question skips a starting item unmentioned: a task's slots name every one of its starting items.
   if (!Array.isArray(starting) || !starting.every(start => object(start.citation) !== null &&
     (start.if_unreadable === "fail" || start.if_unreadable === "report" || (start.if_unreadable === "skip" && goal.kind === "question")))) return null;
-  // A question always has the list tool.
   const { list, starting_only: startingOnly } = object(brief.options) ?? {};
   if (list !== undefined && (typeof list !== "boolean" || (!list && goal.kind === "question"))) return null;
   if (startingOnly !== undefined && (typeof startingOnly !== "boolean" || (startingOnly &&

@@ -1766,7 +1766,6 @@ export function openPrivateNoteFromHome(contextId: string, owner: Expect): Promi
   return openReader({ kind: 'note', id: contextId }, { kind: 'only-me' });
 }
 
-/** Read a row in place and return to its list with Back. */
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });

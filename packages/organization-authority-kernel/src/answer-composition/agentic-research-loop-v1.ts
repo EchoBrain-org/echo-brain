@@ -475,7 +475,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   const { by_id: sourcesById, resolve: readSource } = options.catalog;
   const listAvailable = brief.options.list !== false;
   const startingOnly = brief.options.starting_only === true;
-  /** A question goal (Ask) keeps every list it reads as evidence of which items exist (ADR-0041); a task goal does not. */
   const ask = brief.goal.kind === "question";
   // Only Ask is shown sources' capabilities (research tool contract v1). A task goal's catalog says a connected tool's date
   // fields in its description, as the tool's description did before its capabilities said them; nothing else changes.
@@ -1027,7 +1026,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       ({ id: `N${++ids}`, need, ...(kind === undefined ? {} : { kind }), status, evidence, observations_before: researchObservations.length });
     const newPart = (part: StepPart): PartState => ({
       question: part.question, notes: part.notes,
-      // A part without needs still needs its own answer.
       needs: startingOnly || part.needs.length > 0 ? part.needs.map(need => newNeed(need.need, need.status, need.evidence, need.kind)) : [newNeed(part.question, "open", [], ask ? "content" : undefined)],
     });
     if (parts.length === 0) return next;
