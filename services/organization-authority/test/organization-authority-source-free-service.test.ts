@@ -92,8 +92,6 @@ it('refuses non-V19 Authority state without touching the record log or integrati
   const current = new Database(path, { readonly: true });
   expect((current.prepare('SELECT count(*) FROM authority_person_session_families').pluck().get() as number)).toBeGreaterThan(0);
   expect(current.prepare('SELECT count(*) FROM authority_live_source_admission_v2').pluck().get()).toBe(0);
-  // A current runtime must never accept older state as active state: relabel a
-  // copy of the live V19 file as V18 and exercise the strict V19 pre-open gate.
   const olderPath = join(root(), 'v18.sqlite'); current.exec(`VACUUM INTO '${olderPath}'`); current.close();
   const older = new Database(olderPath);
   const manifest = older.prepare('SELECT manifest_json FROM echo_state_lineage_manifest').pluck().get() as string;
