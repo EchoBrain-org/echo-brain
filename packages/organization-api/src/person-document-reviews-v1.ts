@@ -15,7 +15,7 @@ export type ReviewTargetV1 = { document_id: string; filename: string; title: str
 export type DocumentReviewResultV1 =
   | { kind: 'choose'; documents: ReviewTargetV1[] }
   | { kind: 'draft'; token: string; document: ReviewTargetV1; original: string; expected: string; replacement: string }
-  | { kind: 'saved' | 'restored'; token: string; document: ReviewTargetV1; text: string; current: boolean }
+  | { kind: 'saved' | 'restored'; token: string; document: ReviewTargetV1; text: string; current: boolean; can_undo: boolean }
   | { kind: 'stopped'; message: string };
 
 function line(value: unknown): string {
@@ -88,10 +88,11 @@ export function validateDocumentReviewResultV1(value: unknown): DocumentReviewRe
     }
     case 'saved':
     case 'restored':
-      keys('token', 'document', 'text', 'current');
+      keys('token', 'document', 'text', 'current', 'can_undo');
       assertBoundedText(result.text, 'saved document', REVIEW_DOCUMENT_BYTES_V1, true);
-      if (typeof result.current !== 'boolean') fail('Missing version status');
-      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), text: result.text, current: result.current };
+      if (typeof result.current !== 'boolean' || typeof result.can_undo !== 'boolean' ||
+          (result.can_undo && (!result.current || kind !== 'saved'))) fail('Invalid version status');
+      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), text: result.text, current: result.current, can_undo: result.can_undo };
     default:
       return fail('Invalid review result');
   }

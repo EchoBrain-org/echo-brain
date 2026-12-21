@@ -1093,7 +1093,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       const choose = { kind: 'choose', documents: [reviewTarget(1), { ...reviewTarget(4), version: 1 }] };
       switch (request.op) {
         case 'open':
-          return json(receipt ? { ...receipt, current: !elsewhere('superseded') } : draft ?? choose);
+          return json(receipt ? { ...receipt, current: !elsewhere('superseded'), can_undo: receipt.can_undo && !elsewhere('superseded') } : draft ?? choose);
         case 'prepare':
           if (request.document_id !== reviewTarget(1).document_id) return failure('not_found', 404);
           draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, expected: 'Review: Wednesday', replacement: 'Review: Thursday' };
@@ -1111,14 +1111,15 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           return json(choose);
         case 'approve':
           if (savedRequest === JSON.stringify(request)) return json(receipt);
+          if (elsewhere('full')) return failure('quota_exceeded', 409);
           if (request.token !== draft?.token || receipt) return failure('conflict', 409);
-          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: schedule.replace(draft.expected, draft.replacement), current: true };
+          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: schedule.replace(draft.expected, draft.replacement), current: true, can_undo: true };
           savedRequest = JSON.stringify(request);
           persistReview();
           throw new TypeError('Fixture lost the first response after commit');
         case 'undo':
           if (request.token !== receipt?.token || elsewhere('superseded')) return failure('conflict', 409);
-          receipt = { kind: 'restored', token: randomUUID(), document: reviewTarget(3), text: schedule, current: true };
+          receipt = { kind: 'restored', token: randomUUID(), document: reviewTarget(3), text: schedule, current: true, can_undo: false };
           persistReview();
           return json(receipt);
       }

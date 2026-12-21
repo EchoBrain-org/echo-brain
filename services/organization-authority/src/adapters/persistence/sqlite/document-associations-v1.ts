@@ -72,7 +72,7 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
           if (result.request_id !== request.request_id || result.document_id !== request.document_id || result.project_id !== request.project_id || result.operation !== operation) fail('invalid_output');
         } catch { return fail('invalid_output'); }
       } else {
-        const document = this.database.prepare('SELECT request_version,document_id,principal_id,membership_id,membership_type,audience_kind,audience_project_id FROM authority_person_documents_v1 WHERE organization_id=? AND document_id=?').get(actor.organization_id, request.document_id) as Document | undefined;
+        const document = this.database.prepare('SELECT request_version,document_id,principal_id,membership_id,membership_type,audience_kind,audience_project_id FROM authority_current_person_documents_v1 WHERE organization_id=? AND document_id=?').get(actor.organization_id, request.document_id) as Document | undefined;
         if (!document) fail();
         const uploader = document.principal_id === actor.principal_id && document.membership_id === actor.membership_id && document.membership_type === actor.membership_type;
         const readable = document.audience_kind === 'team' || (document.audience_kind === 'only_me' && uploader) || (document.audience_kind === 'project' && grants.some(grant => grant.project_id === document.audience_project_id)) ||

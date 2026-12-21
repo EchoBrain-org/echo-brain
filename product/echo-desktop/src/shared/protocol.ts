@@ -1,14 +1,10 @@
-import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from './document-review.js';
+import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brain/organization-api';
 import type {
   PersonAnswerBlockV2, PersonAnswerCardEntityV2, PersonAnswerChoiceV1, PersonAnswerCitationV8, PersonAnswerEventV2, PersonAnswerEvidenceCitationV8,
   PersonAnswerFactV2, PersonAnswerGapDetailsV1, PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerTableRowV1, PersonAnswerThreadPlacementV1, PersonAnswerThreadV1,
   PersonAskCheckCitationKindV1, PersonAskCheckItemV1, PersonAskCheckRequestItemV1, PersonAskCheckStateV1, PersonChangesAreaV1, PersonChangesV1, PersonMeetingRequestV2,
   PersonMeetingResultsV2, PersonReviewRequestV1, PersonReviewResultsV1, PersonOpenItemCurrentV1, PersonOpenItemV1, PersonProjectActivityItemV1, PersonRunsRequestV1, PersonRunsResultsV1,
 } from '@echo-brain/organization-api';
-// The only shapes that cross process boundaries. Everything here is
-// token-free: the person host builds these view models from the client's
-// validated output, and the renderer never sees a session credential, a path or a
-// server-written error message.
 
 export interface Account {
   readonly authority: string;

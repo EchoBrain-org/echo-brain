@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  REVIEW_DOCUMENT_BYTES_V1, validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewTargetV1,
+  REVIEW_DOCUMENT_BYTES_V1, detectPersonDocumentMediaTypeV1, validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewTargetV1,
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
@@ -85,13 +85,20 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
     const verify = (receipt: ReviewReceipt) => {
       const saved = read(receipt.document_id);
       if (saved.metadata.sha256 !== receipt.sha256 || receipt.note_sha256 !== note_sha256) conflict();
-      return release({ kind: receipt.kind, token: receipt.token, document: target(saved), text: content(saved), current: saved.current });
+      return release({ kind: receipt.kind, token: receipt.token, document: target(saved), text: content(saved), current: saved.current,
+        can_undo: receipt.kind === 'saved' && saved.current && !saved.filed });
     };
     const preview = (draft: ReviewDraft, original: string, document: ReviewTargetV1) =>
       release({ kind: 'draft', token: draft.token, document, original, expected: draft.expected, replacement: draft.replacement });
     const propose = (revision: Revision, expected: string, replacement: string) => {
       const original = content(revision);
-      const result_sha256 = sha256Digest(changed(original, expected, replacement));
+      const bytes = changed(original, expected, replacement);
+      try {
+        detectPersonDocumentMediaTypeV1(bytes, revision.metadata.filename);
+      } catch {
+        throw new AuthorityOperationError('invalid_request', 'The proposed file must remain valid Markdown');
+      }
+      const result_sha256 = sha256Digest(bytes);
       const draft: ReviewDraft = {
         kind: 'draft', token: randomUUID(), note_sha256, expected, replacement, result_sha256,
         document_id: revision.metadata.document_id, sha256: revision.metadata.sha256,
@@ -103,11 +110,12 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
 
     if (request.op === 'prepare') {
       const base = read(request.document_id);
+      if (base.filed) throw new AuthorityOperationError('not_found', 'Select an unfiled private document');
       if (state.latest() || !base.current || base.metadata.extraction_state !== 'ready') conflict();
       const recheck = () => {
         reauthorize();
         const now = read(request.document_id);
-        if (state.latest() || !now.current || now.metadata.sha256 !== base.metadata.sha256) conflict();
+        if (state.latest() || now.filed || !now.current || now.metadata.sha256 !== base.metadata.sha256) conflict();
       };
       const edit = await proposeDocumentChangeV1(answerOptions, {
         actor, context_id: request.context_id, note: note.text, document_id: request.document_id,
@@ -127,7 +135,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         const latest = state.latest();
         if (!latest || latest.token !== request.token || latest.note_sha256 !== note_sha256) conflict();
         const current = read(latest.document_id);
-        if (!current.current || current.metadata.sha256 !== latest.sha256) conflict();
+        if (current.filed || !current.current || current.metadata.sha256 !== latest.sha256) conflict();
         let bytes: Uint8Array;
         if (request.op === 'approve' && latest.kind === 'draft') {
           bytes = changed(content(current), latest.expected, latest.replacement);
@@ -162,7 +170,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         return choose();
       }
       const revision = read(latest.document_id);
-      if (!revision.current || latest.sha256 !== revision.metadata.sha256 || latest.note_sha256 !== note_sha256) {
+      if (revision.filed || !revision.current || latest.sha256 !== revision.metadata.sha256 || latest.note_sha256 !== note_sha256) {
         state.discard(latest.token);
         return release({ kind: 'stopped', message: 'The document changed. Reopen the note and review its current version.' });
       }

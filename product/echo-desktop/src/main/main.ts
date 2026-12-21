@@ -406,10 +406,7 @@ ipcMain.handle('rpc', async (event, request: unknown): Promise<Result<unknown>> 
   // Only names from the allowlists reach the log; anything else the page sent is '?'.
   const named = (request as { method?: unknown })?.method;
   const method = typeof named === 'string' && (hostMethods.has(named) || mainMethods.has(named)) ? named : '?';
-  if (result.ok && STATUS_METHODS.has(method)) {
-    const status = result.value as AppStatus;
-    accountChanged(status);
-  }
+  if (result.ok && STATUS_METHODS.has(method)) accountChanged(result.value as AppStatus);
   const requestId = (request as { params?: { request_id?: unknown } })?.params?.request_id;
   // A log line the page asked for is its own record: the call that wrote it adds nothing.
   if (method === 'log.changes') return result;

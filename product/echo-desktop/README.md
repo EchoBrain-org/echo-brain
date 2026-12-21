@@ -385,7 +385,7 @@ unfinished checks included, when ECHO returns.
 
 ## Update a document from a note
 
-With the private document pilot enabled in desktop and Authority, open a note from **Private notes** on Home or the **Only me** list and choose **Update document**. Choose a private Markdown upload (up to 16 KiB, with no project associations). Preparing a draft sends the note and the full selected file to Echo's hosted model. Check the change, edit the replacement line if needed, and approve to update your copy in Echo. Use **Check save** for an unconfirmed save. Reopen the review from the note to see the verified version and restore the previous contents while the saved version is current. Set `ECHO_DOCUMENT_REVIEWS=1` in the desktop process environment to enable the pilot.
+With the private document pilot enabled in desktop and Authority, open a note from **Private notes** on Home or the **Only me** list and choose **Update document**. Choose a private Markdown upload (up to 16 KiB, with no project associations). Preparing a draft sends the note and the full selected file to Echo's hosted model. Check the change, edit the replacement line if needed, and approve to update your copy in Echo. Use **Check save** for an unconfirmed save. Reopen the review from the note to see the verified version and restore the previous contents while the saved version is current. Set `ECHO_DOCUMENT_REVIEWS=1` in both the desktop and Authority processes on a fresh pilot instance. Existing Authority databases use a different schema. Keep them on their matching release. Filing a document in a project preserves its receipt and disables Undo.
 
 ## Transcribe a meeting on Mac
 

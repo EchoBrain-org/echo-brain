@@ -82,6 +82,22 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   expect(await review.locator('pre').textContent()).toBe(expected.replace('Friday', 'Wednesday').replaceAll('\n', '\r\n'));
 });
 
+test('a definite refusal keeps the draft editable without retrying the save', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE, full: 'yes' }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await expect(review.getByRole('alert')).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Check save' })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Discard draft' }).click();
+  await expect(review.getByRole('combobox')).toBeVisible();
+  expect(run.calls().filter(call => call.path === REVIEW_PATH && call.body?.op === 'approve')).toHaveLength(1);
+});
+
 test('keeps document review off by default', async () => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '0' });
   const { page } = run;

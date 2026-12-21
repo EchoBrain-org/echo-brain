@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '../../shared/document-review.js';
+import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brain/organization-api';
 import type { Expect } from '../../shared/protocol.js';
 import { retainReviewLink, reviewLink, targetLabel } from '../document-reviews.js';
 import { message } from '../messages.js';
@@ -60,12 +60,17 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
       return;
     }
     if (!result.ok) {
-      if (result.failure.code === 'conflict') {
+      const code = result.failure.code;
+      if (code === 'conflict' || code === 'not_found') {
         saveLink();
         if (mounted.current) setView(null);
       }
+      if ('request_id' in request && (code === 'invalid_request' || code === 'quota_exceeded')) {
+        saveLink({ kind: request.op === 'approve' ? 'draft' : 'receipt' });
+        if (mounted.current) setUndo(false);
+      }
       if (mounted.current) {
-        if (request.op === 'prepare' || request.op === 'correct' || request.op === 'discard') setView(null);
+        if (request.op === 'prepare' || request.op === 'discard' || (request.op === 'correct' && code !== 'invalid_request')) setView(null);
         setError(message(result.failure));
       }
       return;
@@ -158,13 +163,14 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
       </> : isReceipt ? <>
         <p class="review-file" title={view.document.document_id}>{view.document.filename} · {view.document.document_id.slice(-8)} · Only me</p>
         <p class="notice" role="status">{view.current ? 'Verified in Echo · Current version' : 'Verified in Echo · A newer version is current'}</p>
+        {view.kind === 'saved' && view.current && !view.can_undo && <p class="notice">Undo is unavailable while this document is filed in a project.</p>}
         <details class="review-readback">
           <summary>Read verified Markdown</summary>
           <pre class="selectable">{view.text}</pre>
         </details>
         {undo && <p class="notice">This restores the previous contents as a new version if this version is still current.</p>}
         <div class="actions review-actions">
-          {view.kind === 'saved' && view.current && (undo
+          {view.can_undo && (undo
             ? <button type="button" class="primary-button small" onClick={() => void run({ op: 'undo', context_id: contextId, token: view.token, request_id: crypto.randomUUID() })}>Restore previous version</button>
             : <button type="button" class="plain-button small" onClick={() => setUndo(true)}>Undo</button>)}
           <button type="button" class="plain-button small" onClick={() => undo ? setUndo(false) : close()}>{undo ? 'Cancel' : 'Done'}</button>

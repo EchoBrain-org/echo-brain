@@ -21,11 +21,11 @@ export { PERSON_DOCUMENT_MEMBER_QUOTA_BYTES, PERSON_DOCUMENT_ORGANIZATION_QUOTA_
 const DOCUMENT_COLUMNS = 'd.*, w.extraction_state,w.extraction_detail,w.extractor,w.extracted_text_bytes';
 const SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
 const CURRENT_SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_current_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
-const REVIEW_ELIGIBILITY = `d.organization_id=? AND d.principal_id=? AND d.membership_id=? AND d.membership_type=?
-  AND d.audience_kind='only_me' AND d.detected_media_type='text/markdown' AND d.original_size<=?
-  AND NOT EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id)`;
+const REVIEW_OWNER = `d.organization_id=? AND d.principal_id=? AND d.membership_id=? AND d.membership_type=?
+  AND d.audience_kind='only_me' AND d.detected_media_type='text/markdown' AND d.original_size<=?`;
+const UNFILED = `NOT EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id)`;
 type Row = AuthorityPersonMembershipBinding & { document_id: `doc_${string}`; request_id: string; request_version: 1|2; filename: string; title: string; detected_media_type: PersonDocumentMediaTypeV1; original_size: number; original_sha256: `sha256:${string}`; payload_sha256: string; audience_kind: 'only_me'|'team'|'project'|'projects'; audience_project_id: ProjectIdV1|null; submitted_association_project_ids_json: string; audience_project_ids_json: string; project_id: ProjectIdV1|null; received_at: string; extraction_state: PersonDocumentExtractionStateV1; extraction_detail: string|null; extractor: string|null; extracted_text_bytes: number };
-type ReviewRow = Row & { root_document_id: string; version: number; is_current: 0 | 1 };
+type ReviewRow = Row & { root_document_id: string; version: number; is_current: 0 | 1; unfiled: 0 | 1 };
 type Grant = { project_id: string; project_membership_id: string; role: string };
 type Permissions = { actor: AuthorityPersonMembershipBinding; grants: readonly Grant[]; digest: string };
 function fail(code: 'not_found'|'unauthorized'|'conflict'|'stale_access_state'|'rate_limited'|'invalid_request'|'invalid_output' = 'not_found'): never { throw new AuthorityOperationError(code, 'Document request failed'); }
@@ -155,7 +155,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_work_v1 w USING(document_id)
       LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
-      WHERE ${REVIEW_ELIGIBILITY} AND w.extraction_state='ready'
+      WHERE ${REVIEW_OWNER} AND ${UNFILED} AND w.extraction_state='ready'
       ORDER BY d.received_at DESC,d.document_id`).all(
         actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_DOCUMENT_BYTES_V1,
       ) as { document_id: string; filename: string; title: string; version: number }[];
@@ -165,11 +165,11 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const actor = permission.actor;
     const row = this.database.prepare(`
       SELECT ${DOCUMENT_COLUMNS},coalesce(v.version,1) AS version,coalesce(v.root_document_id,d.document_id) AS root_document_id,
-        EXISTS (SELECT 1 FROM authority_current_person_documents_v1 current WHERE current.document_id=d.document_id) AS is_current
+        EXISTS (SELECT 1 FROM authority_current_person_documents_v1 current WHERE current.document_id=d.document_id) AS is_current, ${UNFILED} AS unfiled
       FROM authority_person_documents_v1 d
       JOIN authority_person_document_work_v1 w USING(document_id)
       LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
-      WHERE ${REVIEW_ELIGIBILITY} AND d.document_id=?`).get(
+      WHERE ${REVIEW_OWNER} AND d.document_id=?`).get(
         actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_DOCUMENT_BYTES_V1, documentId,
       ) as ReviewRow | undefined;
     if (row === undefined) fail();
@@ -178,14 +178,16 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
 
   reviewVersion(actor: PersonAccessAuthorization, documentId: string): { version: number; current: boolean } {
     const row = this.reviewRow(this.permissions(actor), documentId);
+    if (!row.unfiled) fail();
     return { version: row.version, current: row.is_current === 1 };
   }
 
-  reviewOriginal(actor: PersonAccessAuthorization, documentId: string): PersonDocumentOriginalV2 & { version: number; current: boolean } {
+  reviewOriginal(actor: PersonAccessAuthorization, documentId: string): PersonDocumentOriginalV2 & { version: number; current: boolean; filed: boolean } {
     const permission = this.permissions(actor);
     const row = this.reviewRow(permission, documentId);
     return Object.freeze({
-      ...this.originalV2(row, metadataV2(row, [], permission)), version: row.version, current: row.is_current === 1,
+      ...this.originalV2(row, metadataV2(row, this.currentAssociations(row, permission), permission)),
+      version: row.version, current: row.is_current === 1, filed: row.unfiled === 0,
     });
   }
 
@@ -194,7 +196,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const permission = this.permissions(actor);
     const revision = this.authorizationRevision(actor.organization_id);
     const base = this.reviewRow(permission, input.document_id);
-    if (base.is_current !== 1 || base.original_sha256 !== input.sha256 || (base.version === 1 && base.extraction_state !== 'ready')) fail('conflict');
+    if (!base.unfiled || base.is_current !== 1 || base.original_sha256 !== input.sha256 || (base.version === 1 && base.extraction_state !== 'ready')) fail('conflict');
     if (input.bytes.byteLength > REVIEW_DOCUMENT_BYTES_V1) fail('invalid_request');
 
     let value: PersonDocumentUploadMetadataV2;

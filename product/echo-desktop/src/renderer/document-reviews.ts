@@ -1,4 +1,4 @@
-import type { DocumentReviewRequestV1, ReviewTargetV1 } from '../shared/document-review.js';
+import type { DocumentReviewRequestV1, ReviewTargetV1 } from '@echo-brain/organization-api';
 import type { Expect } from '../shared/protocol.js';
 
 type Pending = Extract<DocumentReviewRequestV1, { op: 'approve' | 'undo' }>;
@@ -26,7 +26,7 @@ export function retainReviewLink(account: Expect, contextId: string, link?: Revi
   else delete next[contextId];
   const key = keyOf(account);
   memory.set(key, next);
-  try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Reopening the note can still recover from Authority. */ }
+  try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
 }
 
 export function reviewsForHome(account: Expect) {

@@ -13,11 +13,12 @@ import { SqlitePersonAgenticAskAuditV1 } from '../src/adapters/persistence/sqlit
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
+import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
 import { createPersonDocumentReviewsV1 } from '../src/composition/person-document-reviews-v1.js';
 import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
-import { authorization, MEMBER, OWNER, projectContextDatabase } from './fixtures/project-context-sqlite.js';
+import { authorization, MEMBER, OWNER, projectContextDatabase, PROJECT_ALPHA, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const close: (() => void)[] = [];
 afterEach(() => { for (const fn of close.splice(0).reverse()) fn(); });
@@ -27,7 +28,7 @@ const replacement = '- Review: Thursday';
 const corrected = '- Review: Friday $&';
 const access_token = 'A'.repeat(43);
 
-function setup() {
+function setup(editLine = expected) {
   const directory = mkdtempSync(join(tmpdir(), 'echo-review-'));
   const file = join(directory, 'fixture.sqlite');
   let db = projectContextDatabase(file);
@@ -54,7 +55,7 @@ function setup() {
   const evidence = ['E1', 'E2'];
   const generate = vi.fn(async ({ system_prompt }: { system_prompt: string }) => system_prompt.startsWith('Research the task')
     ? { parts: [{ question: 'What changed?', needs: [{ need: 'Review day', status: 'found', evidence }], notes: '' }], actions: [{ tool: 'finish', args: {} }] }
-    : { kind: 'edit', expected, replacement, evidence });
+    : { kind: 'edit', expected: editLine, replacement, evidence });
   const onSaved = vi.fn();
   function service() {
     return createPersonDocumentReviewsV1({
@@ -101,7 +102,7 @@ describe('document review across capture, inference and durable revisions', () =
     await expect(f.run({ ...save, token: draft.token })).rejects.toMatchObject({ code: 'conflict' });
     const undo = { op: 'undo' as const, context_id, token: receipt.token, request_id: randomUUID() };
     expect(await f.run(undo)).toMatchObject({ kind: 'restored', text: original, document: { version: 3 } });
-    expect(await f.run(save)).toEqual({ ...receipt, current: false });
+    expect(await f.run(save)).toEqual({ ...receipt, current: false, can_undo: false });
     expect(await f.run(undo)).toEqual(await f.run({ op: 'open', context_id }));
     expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(3);
     expect(f.db().prepare('SELECT count(*) FROM authority_document_review_receipts_v1').pluck().get()).toBe(2);
@@ -109,6 +110,35 @@ describe('document review across capture, inference and durable revisions', () =
     const audit = f.db().prepare('SELECT body_json FROM authority_person_document_read_audit_v1').pluck().all().join('');
     expect(audit).not.toContain('Friday');
     expect(audit).not.toContain('Calendar');
+  });
+
+  it('rejects a correction that would change the document type and keeps the editable draft', async () => {
+    const f = setup('# Calendar');
+    const draft = await f.prepare();
+    await expect(f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacement: '%PDF-notation' }))
+      .rejects.toMatchObject({ code: 'invalid_request' });
+    expect(await f.run({ op: 'open', context_id: f.context_id })).toEqual(draft);
+  });
+
+  it('keeps a filed private receipt readable but refuses to undo into a different project scope', async () => {
+    const f = setup();
+    const draft = await f.prepare();
+    const save = { op: 'approve' as const, context_id: f.context_id, token: draft.token, request_id: randomUUID() };
+    const saved = await f.run(save);
+    if (saved.kind !== 'saved') throw new Error('missing receipt');
+    expect(saved.can_undo).toBe(true);
+    seedProject(f.db(), PROJECT_ALPHA, OWNER);
+    seedProjectMember(f.db(), PROJECT_ALPHA, OWNER, 'lead');
+    const docs = createPersonDocumentApplicationV1({
+      repository: new SqlitePersonDocumentRepositoryV1(f.db()), authenticate: () => authorization(),
+    });
+    const file = (document_id: string) => docs.associate(access_token, {
+      schema_version: 1, kind: 'echo-person-document-associate-v1', request_id: randomUUID(), document_id, project_id: PROJECT_ALPHA,
+    });
+    expect(() => file(f.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
+    file(saved.document.document_id);
+    expect(await f.run(save)).toEqual({ ...saved, can_undo: false });
+    await expect(f.run({ op: 'undo', context_id: f.context_id, token: saved.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
   });
 
   it('rejects another draft even when Undo made the original bytes current again', async () => {

@@ -1,4 +1,4 @@
-import type { DocumentReviewRequestV1 } from '../shared/document-review.js';
+import type { DocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type {
   PersonImpactStageV1, PersonMeetingOperationV2, PersonMeetingResultsV2, PersonMeetingReviewV2, PersonReviewOperationV1, PersonReviewResultsV1, PersonOpenItemStateV1, PersonRunV1, PersonRunsRequestV1,
 } from '@echo-brain/organization-api';
