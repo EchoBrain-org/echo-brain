@@ -16,7 +16,6 @@ const ofState = (list: Locator, status: 'unsent' | 'open' | 'done' | 'not_releva
 /** A closed status's fold at the end of a list. */
 const fold = (list: Locator, status: 'Done' | 'Dismissed') => list.getByRole('region', { name: status, exact: true });
 const row = (scope: Locator, text: string) => scope.getByTestId('follow-up-row').filter({ hasText: text });
-/** One of these rows, by its text. */
 const rowOf = (rows: Locator, text: string) => rows.filter({ hasText: text });
 
 /** Picks a person under an owner chip that is open. */

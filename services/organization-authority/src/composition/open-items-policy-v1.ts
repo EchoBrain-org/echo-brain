@@ -34,7 +34,6 @@ export interface OpenItemFactsV1 {
   readonly state: 'unsent' | 'open' | 'done' | 'not_relevant';
   /** The viewer passes the exact record check for the item's decision now. */
   readonly reads_decision: boolean;
-  /** The viewer is an active lead of one of the decision's projects. */
   readonly leads_decision_project: boolean;
   /** The viewer opened the item in its tool in this request; absent when no open was tried. */
   readonly opens_item?: boolean;
@@ -47,7 +46,6 @@ export interface OpenItemFactsV1 {
 }
 export interface OpenItemAccessV1 {
   readonly see_row: boolean;
-  /** The viewer may see the decision part (title, first line, approval time, projects). */
   readonly see_decision: boolean;
   readonly see_outside: boolean;
   readonly set_state: boolean;
@@ -69,7 +67,6 @@ export function openItemAccessV1(facts: OpenItemFactsV1): OpenItemAccessV1 {
   const closed = facts.state === 'done' || facts.state === 'not_relevant';
   const waits_on = !unsent && facts.owner_active ? 'owner' as const : facts.approver_active ? 'approver' as const : 'leads' as const;
   const chat = facts.from_chat;
-  // A follow-up from a chat has no decision and no project: nobody reads it as a decision or leads it, whatever the facts say.
   const reads_decision = !chat && facts.reads_decision;
   const leads = !chat && facts.leads_decision_project;
   // Its creator (`approver`) always sees it. `sent_to_owner` is exactly whether Send included it, so a draft its creator
@@ -82,9 +79,7 @@ export function openItemAccessV1(facts: OpenItemFactsV1): OpenItemAccessV1 {
     see_decision: openItemDecisionAccessV1({ reads_decision }).see_decision,
     see_outside: see_row && facts.opens_item === true,
     set_state: see_row && !unsent && !dismissed_draft && (approver || owner),
-    // Before Send only the approver picks an owner, while they see the row: exactly when the send policy lets them send it.
     assign: see_row && !dismissed_draft && (unsent ? approver : approver || owner || leads),
-    // An item from a run keeps its decision's line, and is sent with its run.
     edit: chat && approver && !closed && !dismissed_draft,
     send: chat && approver && unsent,
     dismissed_draft,

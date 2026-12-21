@@ -67,7 +67,6 @@ import {
 import { openOrganizationRecordDatabase } from "../../src/persistence/open-organization-record-database.js";
 import { applyOrganizationRecordLogBaselineV6 } from "../../src/persistence/record-log-baseline.js";
 
-/** The record codecs the Authority appends and reads with: approval decisions only. */
 export const RECORD_INPUT_CODECS = createRecordInputCodecRegistryV4([APPROVAL_DECISION_RECORD_INPUT_CODEC_V2]);
 
 export const COORDINATES = {
@@ -136,7 +135,6 @@ export function database(): ReturnType<typeof openOrganizationRecordDatabase> {
   return value;
 }
 
-/** The project every fixture project record is shared with unless a test names others. */
 export const FIXTURE_PROJECT_ID = "prj_00000000-0000-4000-8000-000000000001";
 export const FIXTURE_REVIEWER = { principal_id: "principal-1", membership_id: "membership-1" } as const;
 
@@ -167,7 +165,6 @@ export function approvalDecisionTestProjector(): RecordPolicyFactProjectorV1 {
 
 export const RECORD_POLICY_PROJECTORS = createRecordPolicyFactProjectorRegistryV1([approvalDecisionTestProjector()]);
 
-/** The record approval id of a proposal's destination: Only me ([]) or its projects. */
 export function recordApprovalId(proposal_approval_id: string, projects: readonly string[] = []): string {
   return approvalRecordIdV2(proposal_approval_id, projects);
 }

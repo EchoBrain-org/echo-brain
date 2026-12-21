@@ -35,7 +35,6 @@ export function substitutePerson(value, name) {
   return value;
 }
 
-/** Loads the world additions and both case splits. */
 export function loadDataset(root = DATASET_ROOT) {
   const additions = readJson(join(root, "world", "additions.json"));
   const splits = ["development", "holdout"].map(split => ({ split, file: readJson(join(root, "cases", `${split}.json`)) }));

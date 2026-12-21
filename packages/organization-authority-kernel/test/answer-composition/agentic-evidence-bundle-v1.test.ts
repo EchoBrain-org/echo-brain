@@ -95,7 +95,6 @@ describe("citations", () => {
   it("say where a record is filed in an answer (ADR-0058), and only there", () => {
     const filed = record("filed", "Approved: ship on Tuesday.", { projects: [apollo, beacon], visibility: "projects" });
     expect(validatePersonAnswerCitationV8(citationOfAgenticEvidenceItemV8(filed)).projects).toEqual([apollo, beacon]);
-    // An impact card's citation says nothing of where it is filed.
     expect(citationOfAgenticEvidenceItemV1(filed)).not.toHaveProperty("projects");
     // Filed in none of the asker's projects, it carries none.
     expect(citationOfAgenticEvidenceItemV8(record("unfiled"))).not.toHaveProperty("projects");

@@ -41,7 +41,6 @@ export function stagingSyntheticCanaryEntryV1(releaseId: string): string {
   return CANARY_ENTRY_PREFIX + releaseId;
 }
 
-/** The release a queued canary entry names, or undefined for any other entry. */
 export function stagingSyntheticCanaryReleaseV1(entry: string): string | undefined {
   const releaseId = entry.startsWith(CANARY_ENTRY_PREFIX) ? entry.slice(CANARY_ENTRY_PREFIX.length) : undefined;
   return releaseId !== undefined && RELEASE_ID.test(releaseId) ? releaseId : undefined;
@@ -97,7 +96,6 @@ export function stagingSyntheticCanaryMeetingTimeV1(releaseId: string): { readon
   const dated = /^clean-v1-(\d{4})(\d{2})(\d{2})(?:-|$)/.exec(releaseId);
   const candidate = dated === null ? undefined : `${dated[1]}-${dated[2]}-${dated[3]}`;
   const parsed = candidate === undefined ? Number.NaN : Date.parse(`${candidate}T00:00:00.000Z`);
-  // Only a real calendar day: 20261332 or 20260230 names none.
   const day = Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === candidate ? candidate! : CANARY_FALLBACK_DAY;
   return { actual_start_at: `${day}T12:00:00.000Z`, actual_end_at: `${day}T12:15:00.000Z`, timezone: "UTC", all_day: false };
 }
@@ -190,7 +188,6 @@ export function createStagingSyntheticPersonalMeetingProviderV1(options: {
   let fixtures: Promise<readonly MeetingDocument[]> | undefined;
   const loadFixtures = () => options.fixtures_directory === undefined ? Promise.resolve([]) :
     (fixtures ??= readStagingSyntheticMeetingFixturesV1(options.fixtures_directory).catch((error: unknown) => { fixtures = undefined; throw error; }));
-  // A queued entry is a canary entry naming its release or a fixture id; the bare canary id is neither.
   const meeting = async (entry: string, sourceInstance: string): Promise<MeetingDocument | undefined> => {
     if (entry.startsWith("synthetic-custom-")) return options.custom_store?.get(sourceInstance, entry);
     const releaseId = stagingSyntheticCanaryReleaseV1(entry);

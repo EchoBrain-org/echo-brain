@@ -30,11 +30,8 @@ const sentSchema = (body: Record<string, unknown>) => (body.response_format as {
 
 describe('Sonnet receives supported schemas for the real Ask protocol', () => {
   it.each([
-    // The writer's blocks (answer layout v2, ADR-0051).
     ['answer', answerBlocksSchema],
-    // Ask again's writer (ADR-0047).
     ['answer asked again', answerBlocksSinceSchema],
-    // The writer of an answer that may draft follow-ups (ADR-0053), asked once or again.
     ['answer with follow-ups', answerBlocksFollowUpsSchema],
     ['answer asked again with follow-ups', answerBlocksSinceFollowUpsSchema],
   ])('%s is too large for Claude\'s strict grammar, so it is sent whole as the StructuredOutput tool', async (_role, schema) => {
@@ -46,7 +43,6 @@ describe('Sonnet receives supported schemas for the real Ask protocol', () => {
 
   it.each([
     ['research', createStepSchema(['meetings', 'pages'], ['E1', 'E2'], true, true, true)],
-    // The follow-up resolver (ADR-0047).
     ['follow-up resolution', followUpResolutionSchema],
     // The thread resolver (ADR-0056), which runs in its place when an Ask carries threads or older turns.
     ['thread resolution', threadPlacementSchema],
@@ -56,7 +52,6 @@ describe('Sonnet receives supported schemas for the real Ask protocol', () => {
     expect(unsupportedBounds(sentSchema(body))).toEqual([]);
     expect(body.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true } });
     expect(sentSchema(body)).toMatchObject({ type: 'object', additionalProperties: false, required: schema.required });
-    // Any bound the schema still states survives as a description.
     if (/"(maxItems|maxLength|maximum)"/u.test(before)) expect(JSON.stringify(sentSchema(body))).toContain('Constraints');
     expect(JSON.stringify(schema)).toBe(before);
   });

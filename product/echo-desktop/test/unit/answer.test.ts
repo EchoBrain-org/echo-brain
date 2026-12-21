@@ -249,7 +249,6 @@ describe('Copy answer\'s Markdown keeps the text as it was written', () => {
 // Answer layout v2 (ADR-0051): the fixture's THERM answer in its blocks, as the host hands it to the page.
 const BLOCKS_QUESTION = 'Can THERM start PVT?';
 const arranged = (): Answer => answerView(askLine(blocksAnswer(BLOCKS_QUESTION, GLOBAL)), GLOBAL);
-/** The fixture's arranged answer with its blocks changed by `change`. */
 const rearranged = (change: (blocks: ArrangedBlock[]) => ArrangedBlock[]): Answer => {
   const base = arranged();
   return { ...base, parts: [{ ...base.parts[0]!, blocks: change([...base.parts[0]!.blocks!]) }] };

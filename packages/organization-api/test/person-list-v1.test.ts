@@ -119,7 +119,6 @@ describe('Person list and open public contracts', () => {
     expect(validatePersonListResponseV1(page({ scope: { kind: 'project', project_id: PROJECT_A } }))).not.toHaveProperty('project');
     expect(() => validatePersonListResponseV1(page({ scope: { kind: 'project', project_id: PROJECT_B }, project }))).toThrow('inconsistent');
     expect(() => validatePersonListResponseV1(page({ scope: { kind: 'only_me' }, project }))).toThrow('header is invalid');
-    // The retired global and mine scopes, and the global page's me, connected and projects header, are refused on every page.
     for (const scope of [{ kind: 'global' }, { kind: 'mine' }, { kind: 'mine', project_id: PROJECT_A }]) {
       expect(() => validatePersonListResponseV1(page({ scope }))).toThrow('Person list scope is invalid');
     }

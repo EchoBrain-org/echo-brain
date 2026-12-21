@@ -126,7 +126,6 @@ async function installFixtureSession(
   expect(store.read().session.membership_id).toBe(session.membership_id);
 }
 
-/** A client signed in as `session` whose Authority serves its descriptor and passes every other request to `handler`. */
 async function signedInClient(
   home: string,
   handler: typeof globalThis.fetch,
@@ -158,12 +157,10 @@ function invitation(home: string, fields: { expires_at?: string; expected_email?
   return path;
 }
 
-/** None of `values` appears in any of `outputs`. */
 function expectAbsent(outputs: readonly string[], values: readonly string[]): void {
   for (const output of outputs) for (const value of values) expect(output).not.toContain(value);
 }
 
-/** The fixture identity provider finishes the CLI's one-use loopback handoff. */
 function deliverHandoff(handoff: Record<string, unknown>, result: { session: OrganizationPersonSessionV2 } | { error: string }): void {
   const fields: Record<string, string> = "session" in result
     ? { session: Buffer.from(canonicalJson(result.session as never), "utf8").toString("base64url") }
@@ -215,7 +212,6 @@ async function login(home: string, argv: readonly string[], onBegin: Parameters<
   return { ...run, opened, lines: run.stdout.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Record<string, unknown>) };
 }
 
-/** A valid Ask (V8) response: one answered statement per citation, or not found. */
 function v8Answer(input: { readonly scope?: unknown; readonly text?: string; readonly citations?: readonly unknown[] } = {}) {
   const citations = input.citations ?? [];
   return {
@@ -240,7 +236,6 @@ const SOURCE_CITATION = {
   anchor_sha256: `sha256:${"e".repeat(64)}`,
 } as const satisfies PersonSourceEvidenceCitationV1;
 
-/** The Authority's Slack DM-code link begin response, and the link result numbered `n`. */
 const slackLinkBegin = (challenge_attempt_id: string, challenge_message_ts: string) => ({
   schema_version: 2, kind: "echo-organization-person-slack-link-begin-response", challenge_attempt_id, provider: "slack",
   provider_tenant_id: "T123ABC", channel_id: "D123ABC", challenge_message_ts, expires_at: "2026-08-18T00:17:00.000Z",
@@ -451,7 +446,6 @@ describe("Person client", () => {
       expect(JSON.parse(stdout)).toMatchObject({
         signed_in: true,
         display_name: "Example Person",
-        // When the weekly sign-in is due, so an app can say so ahead of it.
         hard_reauthentication_at: ROTATED_SESSION.hard_reauthentication_at,
       });
       expect(stdout).not.toContain(ROTATED_SESSION.access_token);
@@ -787,7 +781,6 @@ describe("Person client", () => {
         now: () => NOW,
         fetch: async (input, init) => {
           expect(new URL(String(input)).pathname).toBe("/v2/person/ask/source");
-          // Every imported meeting's packet carries its review state; the client asks for nothing more.
           expect(new Headers(init?.headers).get('x-echo-source-review')).toBeNull();
           expect(JSON.parse(String(init?.body))).toEqual({
             schema_version: 1,
@@ -1162,12 +1155,10 @@ describe("Person client", () => {
           expect(output).not.toContain(SETUP_TOKEN);
           expect(output).not.toContain("private-session");
         }
-        // No option carries a token: an unknown option is refused without echoing its value.
         const flagged = await runTools(home, ["tools", "setup", "--tool", "slack", "--configuration-token", SETUP_TOKEN]);
         expect(flagged.code).toBe(2);
         expect(flagged.paths).toEqual([]);
         expect(flagged.stderr).not.toContain(SETUP_TOKEN);
-        // An employee is told why, under the Authority's own code.
         const employee = await runTools(home, ["tools", "setup", "--tool", "slack"], { employee: true });
         expect(employee.code).toBe(1);
         expect(JSON.parse(employee.stderr)).toEqual({ ok: false, action: "tools-setup",

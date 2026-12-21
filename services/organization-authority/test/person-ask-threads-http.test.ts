@@ -93,12 +93,10 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
       question: 'when does the Halvorsen quote expire?', ...placed,
     });
     expect(terminal.receipt).toMatchObject({ looked_through: 0, rows: [] });
-    // One model call, the thread resolver's, shown the other threads from 1 with the days they were last asked in.
     expect(calls).toHaveLength(1);
     expect(JSON.parse(resolver[0]!.user_prompt).threads).toEqual(THREADS.map((thread, index) => ({ n: index + 1, questions: thread.questions, last_asked_on: thread.asked_at.slice(0, 10) })));
     // The fixture's own setup opened items as Ari; the asker opened nothing.
     expect(f.openCitation.mock.calls.filter(([name]) => name === 'mina')).toEqual([]);
-    // Nothing new in the audit's vocabulary: clarify, one answer-role call.
     expect(auditBodies(f, 'echo-person-agentic-ask-audit-v1')).toEqual([expect.objectContaining({ outcome: 'clarify', rounds: 0, model_calls: 1, citation_count: 0, receipt_digests: [], generations: [expect.objectContaining({ role: 'answer' })] })]);
   });
 
@@ -116,7 +114,6 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
     expect(answer).toMatchObject({ outcome: 'answered', question: 'What are my open tasks?' });
     if (placed) expect(answer).toMatchObject({ thread: { kind: 'new' } });
     else for (const key of ['thread', 'merge']) expect(answer).not.toHaveProperty(key);
-    // The thread resolver ran once, shown the open thread and the other threads sent, if any.
     expect(resolver).toHaveLength(1);
     expect(JSON.parse(resolver[0]!.user_prompt)).toMatchObject({ threads: (threads ?? []).map(() => expect.anything()), open: { turns: previous.earlier === undefined ? [{ question: LAUNCH_QUESTION }] : [{}, {}] } });
     // Research starts from nothing of the open thread (no item opened before its first step), on the question as asked,
@@ -160,7 +157,6 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
     const answer = await streamedAnswer(await ask(base, { body: body({ previous: following(launchTurn, undefined) }) }));
     expect(answer).toMatchObject({ outcome: 'answered', question: RESOLVED });
     for (const key of ['thread', 'merge']) expect(answer).not.toHaveProperty(key);
-    // The follow-up resolver, with its own schema and input, then one research step and the writer: no thread resolver.
     expect(calls.map(input => isThreadResolver(input) ? 'thread' : isFollowUpResolver(input) ? 'follow_up' : properties(input).blocks !== undefined ? 'writer' : 'step')).toEqual(['follow_up', 'step', 'writer']);
     expect(Object.keys(properties(calls[0]!))).toEqual(['resolution', 'question', 'about', 'choices']);
     expect(calls[0]!.system_prompt.startsWith("You work out what a person's new question refers to, from the question they asked just before it and the answer they got.")).toBe(true);
@@ -240,7 +236,6 @@ describe('what a model may read of a thread, and what the audit keeps (ADR-0056,
       run.reset();
       // Whatever the Ask then finds, it ends in an answer.
       await streamedAnswer(await ask(base, { token, body: body({ previous: following({ question: 'and then?', asked_at: '2026-11-22T17:05:00.000Z', statements: [], citations: [] }, [older]), question: 'And who leads it?' }) }));
-      // Older turns alone (no other thread) still take the thread resolver, which read the older turn's question only.
       expect(run.resolver).toHaveLength(1);
       expect(run.seen()).toContain(ROSTER_QUESTION);
       for (const text of [ROSTER, LABEL, MARA]) expect(run.seen(), `${token}: ${text}`).not.toContain(text);
@@ -282,7 +277,6 @@ describe('what a model may read of a thread, and what the audit keeps (ADR-0056,
     const answer = await streamedAnswer(await ask(await v7(f, model), { body: body({ previous: following(latestLaunchTurn, [rosterTurn(f)]), threads: THREADS, question: 'And who leads it?' }) }));
     expect(answer).toMatchObject({ outcome: 'answered', merge: [2] });
     expect(restarted).toBe(true);
-    // Unchanged: the resolution is not paid for twice. Changed: resolved again, from the turns as checked now.
     expect(prompts).toHaveLength(lost ? 2 : 1);
     expect(prompts[0]).toContain(ROSTER);
     if (lost) expect(prompts[1]).not.toContain(ROSTER);
@@ -338,7 +332,6 @@ describe('the turns of a thread as the Authority lets its model read them (ADR-0
     }) };
     const previous = previousOf(f);
     const readable = await readablePreviousV1(previous, { access_token: 'mina', check });
-    // One check for the whole thread; a person is of a kind the check does not read, so it is not sent.
     expect(check.check).toHaveBeenCalledTimes(1);
     expect(requests[0]!.items).toEqual([
       { asked_at: '2026-11-21T17:05:00.000Z', citation: rosterTurn(f).citations[0]!.citation },
@@ -349,7 +342,6 @@ describe('the turns of a thread as the Authority lets its model read them (ADR-0
       purpose: 'follow_up', ...latestLaunchTurn,
       earlier: [{ question: ROSTER_QUESTION, asked_at: '2026-11-21T17:05:00.000Z', statements: [], citations: [] }, previous.earlier![1]],
     });
-    // What it returns is still a previous turn the API takes.
     expect(validatePersonAnswerRequestV3({ schema_version: 3, question: QUESTION, previous: readable }).previous).toEqual(readable);
   });
 
@@ -365,7 +357,6 @@ describe('the turns of a thread as the Authority lets its model read them (ADR-0
     const questionsOnly = { purpose: 'follow_up', question: LAUNCH_QUESTION, asked_at: launchTurn.asked_at, statements: [], citations: [],
       earlier: [{ question: ROSTER_QUESTION, asked_at: older.asked_at, statements: [], citations: [] }] };
     expect(await readablePreviousV1(following(launchTurn, [reordered]), { access_token: 'mina', check: undefined })).toEqual(questionsOnly);
-    // A turn with no older turn is returned as it always was: no `earlier` appears.
     expect(await readablePreviousV1(following(launchTurn, undefined), { access_token: 'mina', check })).toEqual({ purpose: 'follow_up', ...launchTurn });
   });
 });

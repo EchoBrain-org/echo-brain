@@ -16,7 +16,6 @@ export async function chatFollowUpsFixture() {
   const f = await openItemsFixture();
   const sinks = createAskFollowUpSinksV1({ items: f.items, people: f.directory });
   const authorization = (name: FixturePerson) => f.openItemsOptions.sessions.authenticateAccess({ access_token: name });
-  /** The ticket the fixture's Jira opens, as a stored pointer an answer may be about. */
   const ticket = Object.freeze({ kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: '10012', permalink: 'https://echo-fixture.atlassian.net/browse/ECHO-12' });
   let requests = 0;
   /** Saves one Ask answer's drafts as `name`'s; each id is fixed by the answer's request and the draft's place. */

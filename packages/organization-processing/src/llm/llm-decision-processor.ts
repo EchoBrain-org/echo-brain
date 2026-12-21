@@ -39,7 +39,6 @@ export const LLM_DECISION_PROCESSOR_SCHEMA_VERSION =
  * bounded only by what the record store holds (MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES, SQLite's own maximum value size).
  */
 
-/** JSON schema handed to the provider as a structured-output constraint. */
 const EXTRACTION_FORMAT: JsonObject = {
   type: 'object',
   required: ['signals'],
@@ -100,7 +99,6 @@ const SYSTEM_PROMPT = [
   'Return only the structured response.',
 ].join('\n');
 
-/** One model item that passed its own checks, with the code-side corrections applied. */
 interface CheckedSignal {
   readonly index: number;
   readonly kind: ExtractedSignal['kind'];
@@ -110,7 +108,6 @@ interface CheckedSignal {
   readonly owner: string | null;
   readonly dueAt: string | null;
   readonly confidence: number | null;
-  /** Known cited units, de-duplicated, in citation order. */
   readonly units: readonly MeetingEvidenceUnitV1[];
   /** The model's raw decision indexes; only those of surviving decisions are kept. */
   readonly supports: readonly unknown[];
@@ -142,7 +139,6 @@ function oneLine(value: string): string {
   return value.replace(/[\s\u0085]+/gu, ' ');
 }
 
-/** Plain text: the header, then one `[ID] text` line per unit under its section. */
 function renderMeeting({ header, units }: MeetingEvidenceV1): string {
   const lines = [
     `Meeting: ${header.title === null ? '(untitled)' : oneLine(header.title)}`,
@@ -257,7 +253,6 @@ function normalizedDueAt(
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-/** A usable due date that is not before the meeting's local date, else null. */
 function checkedDueAt(
   value: unknown,
   meeting: MeetingDocument,
@@ -410,7 +405,6 @@ function exactFieldsFailureStage(
     : missingStage;
 }
 
-/** Meeting-level checks only: valid JSON with exactly `{ signals: [...] }`. */
 function outputItems(content: string): readonly unknown[] {
   let parsed: unknown;
   try {
@@ -434,7 +428,6 @@ function outputItems(content: string): readonly unknown[] {
   return items;
 }
 
-/** "[T12]", " t12 " and "T12" cite T12. */
 function citedUnitId(value: string): string {
   return value.trim().replace(/^\[(.*)\]$/u, '$1').trim().toUpperCase();
 }
@@ -454,7 +447,6 @@ function citationTargets(units: readonly MeetingEvidenceUnitV1[]): Map<string, M
   return targets;
 }
 
-/** One item on its own: its reason for being set aside, or the item with corrections applied. */
 function checkedSignal(
   item: unknown,
   index: number,
@@ -471,7 +463,6 @@ function checkedSignal(
   const text = record['text'];
   if (kind !== 'decision' && kind !== 'action' && kind !== 'rationale') return 'kind';
   if (!isNonEmptyString(text)) return 'text';
-  // Only a decision's status is used; actions and rationales ignore theirs.
   let status: CheckedSignal['status'] = 'unresolved';
   if (kind === 'decision') {
     const value = record['status'];
@@ -545,7 +536,6 @@ function stableSignalId(
   return `${raw.kind}:sha256:${digest}`;
 }
 
-/** A surviving item, its evidence, and the kept decisions it supports. */
 interface KeptSignal {
   readonly signal: CheckedSignal;
   readonly spans: EvidenceSpan[];
@@ -573,7 +563,6 @@ function groundedSignals(
   });
   // Decisions and actions first, so a rationale can link to any surviving decision.
   candidates.sort((left, right) => Number(left.kind === 'rationale') - Number(right.kind === 'rationale'));
-  /** Dedupe key or signal id of each kept item → that item. */
   const keptBy = new Map<string, KeptSignal>();
   const decisions = new Map<unknown, KeptSignal>();
   const kept: KeptSignal[] = [];
@@ -644,7 +633,6 @@ function groundedSignals(
           return { ...base, kind: 'action', owner: signal.owner, due_at: signal.dueAt };
         case 'rationale': {
           const links = [...new Set(supports.map((decision) => ids.get(decision)!))];
-          // Each of the model's links that is a repeat, or names no kept decision, is dropped.
           if (links.length < signal.supports.length) observeCoreModelCorrectionV1('extraction_rationale_link_dropped', signal.supports.length - links.length);
           return { ...base, kind: 'rationale', supports_signal_ids: links };
         }
@@ -691,7 +679,6 @@ export function llmProcessingVersion(
 
 export interface LlmDecisionProcessorOptions {
   client: LlmProviderClient;
-  /** Provider-owned validation, including supported settings and credentials. */
   validateProviderConfig: (config: AdapterConfig) => readonly string[];
   /** Endpoint identity contributes to the admitted processing hash when applicable. */
   identityEndpoint: string | null;
@@ -880,7 +867,6 @@ export class LlmDecisionProcessor implements DecisionProcessorAdapter {
         throw error;
       });
       observeCoreModelMetadataV1({ provider: this.client.provider, model: this.model, ...(value.requestId === undefined ? {} : { request_id: value.requestId }), ...(value.stopReason === undefined ? {} : { finish_reason: value.stopReason }) });
-      // The reply with the token counts the provider reported, for a selected diagnostic sink only.
       observeCoreRuntimeDiagnosticV1({ kind: 'model_response', call_id: 1, role: 'extraction', value: value.content,
         usage: { input_tokens: value.inputTokens ?? null, output_tokens: value.outputTokens ?? null, total_tokens: value.totalTokens ?? null,
           cached_input_tokens: value.cachedInputTokens ?? null, reasoning_tokens: value.reasoningTokens ?? null },

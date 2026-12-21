@@ -33,7 +33,6 @@ export const REACH_WINDOWS = Object.freeze(["yesterday", "this_week", "last_week
 
 const words = value => String(value ?? "").toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean);
 
-/** The collection a call's `source` names, or null for a source no key names. */
 export function collectionOfSource(source) {
   const normalized = words(source).join("_");
   return Object.entries(COLLECTIONS).find(([, entry]) => entry.sources.includes(normalized))?.[0] ?? null;
@@ -189,13 +188,11 @@ function uncheckedReports(research) {
   return [...seen.values()];
 }
 
-/** Lists research's plan relied on: those a found which_items need cites (ADR-0041). */
 export function reliedLists(research) {
   return new Set((research?.plan ?? []).flatMap(part => part.needs ?? []).filter(need => need.status === "found" && need.kind === "which_items").flatMap(need => need.evidence ?? []));
 }
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-/** Whether the answer's text (its statements and gaps) states a count, in digits or, up to twenty, in words. */
 function statesCount(answer, count) {
   const text = (answer?.parts ?? []).flatMap(part => [...(part.statements ?? []).map(statement => statement.text), part.gap]).filter(value => typeof value === "string").join("\n").toLowerCase();
   if (new RegExp(`(?<![\\d.,])${count}(?![\\d.,]?\\d)`, "u").test(text)) return true;

@@ -50,17 +50,14 @@ export interface CreatePersonAskCheckV1Options {
   readonly originals: Pick<SqlitePersonOriginalContextRetrievalV1, 'checkSourceRevisions'>;
   readonly items: Pick<SqliteImpactItemsV1, 'readMany'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
-  /** Each connected tool's own check, one per tool and kind; none when no live connector is configured. */
   readonly live?: readonly PersonSourceCheckV1[];
   /** Where a live read that failed or ran out of time is reported; one content-free line of JSON on standard error by default. */
   readonly on_live_failure?: (event: PersonAskCheckLiveFailureV1) => void;
-  /** The live reads' deadline: the contract's 15 seconds, unless a test shortens it. */
   readonly deadline_ms?: number;
 }
 /** A live read the check could not finish: which read, and the error's Authority code (`error` otherwise) or `deadline`. Nothing else. */
 export interface PersonAskCheckLiveFailureV1 { readonly kind: 'person_ask_check_live_read'; readonly reason: 'tickets' | 'pages'; readonly code: string }
 
-/** The live reads' deadline (Ask timeline v1, C1): 15 seconds per request. */
 const PERSON_ASK_CHECK_DEADLINE_MS_V1 = 15_000;
 
 const SAME: PersonAskCheckItemV1 = Object.freeze({ state: 'same' });
@@ -70,12 +67,10 @@ const UNKNOWN: PersonAskCheckItemV1 = Object.freeze({ state: 'unknown' });
 type CheckedCitation<K extends PersonAnswerEvidenceCitationV8['kind']> = Extract<PersonAnswerEvidenceCitationV8, { readonly kind: K }>;
 interface Entry<C> { readonly index: number; readonly citation: C }
 
-/** The request's items of one kind, with their places. */
 function entriesOf<K extends PersonAnswerEvidenceCitationV8['kind']>(items: readonly PersonAskCheckRequestItemV1[], kind: K): Entry<CheckedCitation<K>>[] {
   return items.flatMap((item, index) => (item.citation.kind === kind ? [{ index, citation: item.citation as CheckedCitation<K> }] : []));
 }
 
-/** Resolves when the signal aborts. */
 function aborted(signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
     if (signal.aborted) resolve();
@@ -176,7 +171,6 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
           await Promise.race([Promise.all(reads), aborted(signal)]);
         } finally {
           clearTimeout(timer);
-          // Whatever is still reading stops.
           deadline.abort();
         }
       }

@@ -19,7 +19,6 @@ const startOf = run => {
   const at = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/u.test(raw) ? raw : `${raw}Z`);
   return Number.isFinite(at) ? new Date(at).toISOString() : null;
 };
-/** Runs as LangSmith returns them: an array, the MCP's `{ items }` or an API page's `{ runs }`. */
 function runsOf(value) {
   const runs = Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : Array.isArray(value?.runs) ? value.runs : null;
   if (runs === null) throw new Error("the LangSmith export holds no runs: save an array of runs, or the response of a runs query");
@@ -122,7 +121,6 @@ export function releaseCheck(value, questions, { release_sha: releaseSha, person
   return { schema_version: 1, kind: "echo-research-release-check-v1", passed: results.every(result => result.passed), questions: results };
 }
 
-/** One line per question, for the operator's terminal. */
 export function releaseCheckLines(report) {
   return report.questions.map(result => {
     if (!result.found) return `FAIL ${result.case_id}: no trace asked "${result.question}"`;

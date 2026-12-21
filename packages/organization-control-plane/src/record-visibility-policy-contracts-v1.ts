@@ -1,4 +1,3 @@
-/** Provider-neutral record visibility policy public facade. */
 export {
   RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_SHA256,
   RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT,

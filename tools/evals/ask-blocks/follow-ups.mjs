@@ -7,12 +7,10 @@ import { validatePersonQuestionText } from "@echo-brain/organization-api";
 import { ITEM_KINDS, nonEmptyStrings, says } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./follow-ups-cases.json", import.meta.url);
-/** The pre-registered cases, by id: a clear request, an implied task, an ordinary question, an unknown owner, a relative date. */
 export const CASE_IDS = Object.freeze(["clear-request", "implied-task", "ordinary-question", "unknown-owner", "relative-date"]);
 /** The gate passes when at least this share of all trials passes every check of its case. */
 const THRESHOLD = 0.9;
 
-/** Every problem with the cases document; an empty list when it is the pre-registered set. */
 export function caseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-follow-ups-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];

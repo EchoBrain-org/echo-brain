@@ -73,10 +73,8 @@ function excludedRow(row: { readonly source_id: string; readonly visibility?: st
 export function evidenceDateFieldsOfV1(capabilities: EvidenceSourceCapabilitiesV1): readonly EvidenceDateSelectionV1[] {
   return Object.freeze([...EVIDENCE_DATE_FIELDS_V1.filter(field => capabilities.dates[field] !== undefined), ...(capabilities.any_date ? [EVIDENCE_ANY_DATE_V1] : [])]);
 }
-/** What a meetings read takes, in both its halves: approved records and these originals. */
 export const PERSON_MEETING_DATE_FIELDS_V1 = evidenceDateFieldsOfV1(MEETINGS_SOURCE_CAPABILITIES_V1);
 export const PERSON_DOCUMENT_DATE_FIELDS_V1 = evidenceDateFieldsOfV1(DOCUMENTS_SOURCE_CAPABILITIES_V1);
-/** A read across both sources takes either's fields; each item is tested against the dates it records. */
 const ANY_SOURCE_DATE_FIELDS: readonly EvidenceDateSelectionV1[] = Object.freeze([...new Set([...PERSON_MEETING_DATE_FIELDS_V1, ...PERSON_DOCUMENT_DATE_FIELDS_V1])]);
 
 /** Notes and documents record only when ECHO received them: no field, `received` and `any` all read that date. */
@@ -140,7 +138,6 @@ type DocumentRow = {
   readonly received_at: string;
   readonly visibility?: "only_me" | "team" | "project" | "projects";
 };
-/** A document source revision's metadata: its row without a chunk. */
 type DocumentMeta = Omit<DocumentRow, "ordinal" | "anchor_kind" | "anchor_start" | "text">;
 type DeskKind = "note" | "document_passage" | "imported_meeting";
 type DeskEntry = { readonly atom: ReleasedSourceContextAtomV1; readonly item: () => OriginalContextDeskItemV1 };
@@ -259,7 +256,6 @@ function packetTitle(row: { readonly title: string; readonly packet_title?: stri
   return row.packet_title ?? row.title;
 }
 
-/** An inventory row's representative packet: its first. */
 function firstPacket(title: string, body: string): { readonly index: number; readonly text: string } {
   return Object.freeze({ index: 0, text: packets(title, body)[0]! });
 }
@@ -358,14 +354,12 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const accepts = (kind: DeskKind) => input.kinds === undefined || input.kinds.includes(kind);
     const tally = createUncheckedTallyV1();
     const consider = (dates: EvidenceDatesV1, unnamed: EvidenceDateFieldV1) => { tally.tests(dates, input.date_field ?? unnamed); };
-    // Every note and document records when it was received, so only another field leaves one untested.
     const received = input.date_field === undefined || input.date_field === "received" || input.date_field === EVIDENCE_ANY_DATE_V1;
     if (input.source !== "meeting" && !received) {
       if (accepts("note")) for (const row of this.textScanRows(actor, scope)) consider({ received: row.received_at }, "received");
       if (accepts("document_passage")) for (const row of new Map(this.documentScanRows(actor, scope).map(row => [row.document_id, row])).values()) consider({ received: row.received_at }, "received");
     }
     if (input.source !== "document") {
-      // An import with no notes has no passage to list, so it is no member either way.
       if (accepts("imported_meeting")) for (const row of this.imported.rows(actor, scope)) if (row.text.length > 0) consider({ ...row.dates, received: row.received_at }, "occurred");
     }
     return tally.unchecked();
@@ -382,7 +376,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     readonly citation: OriginalContextCitationV1;
     readonly neighbours?: number;
   }): OriginalContextDeskReleaseV1 {
-    // The whole source unless the reader names how many packets around the cited one it wants.
     if (input.neighbours !== undefined && (!Number.isSafeInteger(input.neighbours) || input.neighbours < 0)) {
       throw new AuthorityOperationError("invalid_request", "Evidence open neighbours must be a whole number of zero or more");
     }
@@ -533,7 +526,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       left.row.source_id.localeCompare(right.row.source_id) ||
       ("ordinal" in left.row ? left.row.ordinal : 0) - ("ordinal" in right.row ? right.row.ordinal : 0) ||
       left.packet.index - right.packet.index);
-    // A scanned row is read, verified and labelled once, however many of its packets are returned.
     const verify = (scan: Candidate["row"]) => {
       const row = "document_id" in scan ? this.hydrateDocumentScanRow(actor, scope, scan) : this.textBySource(actor, scope, scan.source_id, scan.revision_id);
       if (row === undefined) denied();

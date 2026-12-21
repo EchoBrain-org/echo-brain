@@ -140,10 +140,8 @@ describe('SQLite open items v1', () => {
     ]) expect(send('cmd-1', choices)).toEqual({ kind: 'stale' });
     expect(f.items.sentBy(f.run.run_id, 'cmd-1', [b!.item_id, c!.item_id])).toEqual({ kind: 'stale' });
     expect(f.db.prepare('SELECT * FROM authority_impact_items_v1 ORDER BY item_id').all()).toEqual(before);
-    // An exact retry replays, whatever it now says to include or whom it picks.
     expect(send('cmd-1', [{ item_id: a!.item_id, include: false, owner_membership_id: f.mina }])).toEqual({ kind: 'replayed', sent: 1, not_relevant: 0 });
     expect(f.items.read(a!.item_id)).toMatchObject({ state: 'open', owner_membership_id: ARI, send_included: true });
-    // A new id sends the rest.
     expect(send('cmd-2', [{ item_id: c!.item_id, include: false }, { item_id: b!.item_id, include: true }])).toEqual({ kind: 'sent', sent: 1, not_relevant: 1 });
     expect(send('cmd-2', [{ item_id: b!.item_id, include: true }, { item_id: c!.item_id, include: false }])).toEqual({ kind: 'replayed', sent: 1, not_relevant: 1 });
   });
@@ -174,7 +172,6 @@ describe('SQLite open items v1', () => {
     expect(f.items.send({ run_id: f.run.run_id, by: ARI, command_id: 'cmd-1', choices: [
       { item_id: fallback.item_id, include: true, owner_membership_id: ARI }, { item_id: matched.item_id, include: true, owner_membership_id: f.mina },
     ] })).toEqual({ kind: 'sent', sent: 2, not_relevant: 0 });
-    // The approver confirmed: no longer an owner ECHO fell back to for want of a match.
     expect(f.items.read(fallback.item_id)).toMatchObject({ state: 'open', owner_membership_id: ARI, owner_match: 'picked', owner_set_by: ARI, owner_set_at: f.clock().toISOString() });
     expect(f.items.read(matched.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'jira_account', owner_set_by: null, owner_set_at: null });
   });
@@ -208,7 +205,6 @@ describe('SQLite open items v1', () => {
     expect(f.items.read(a!.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'picked' });
     expect(f.db.prepare('SELECT owner_set_at FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(a!.item_id)).toBe(picked);
     expect(f.items.read(b!.item_id)).toMatchObject({ owner_membership_id: f.rafael, owner_match: 'picked' });
-    // Once sent, a change of owner is a reassignment.
     expect(f.items.assign(a!.item_id, f.rafael, f.mina)).toMatchObject({ owner_membership_id: f.rafael, owner_match: 'reassigned' });
   });
 
@@ -348,7 +344,6 @@ describe('SQLite open items v1', () => {
     const page = moved(f.mina, { limit: 3 });
     expect(page).toEqual(mina.slice(0, 3));
     expect(moved(f.mina, { limit: 3, after: { moved_at: page[2]![1]!, item_id: page[2]![0]! } })).toEqual(mina.slice(3));
-    // Only the records asked for, of the organization asked for; and the row is the store's own.
     expect(moved(f.mina, { limit: 10 }, [records[0]!])).toEqual(mina.slice(1));
     expect(f.items.movedByOthers(org, f.mina, records, { limit: 1 })[0]!.row).toEqual(f.items.read(other!.item_id));
     expect(f.items.movedByOthers('org_other', f.mina, records, { limit: 10 })).toEqual([]);

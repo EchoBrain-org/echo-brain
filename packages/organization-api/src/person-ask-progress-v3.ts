@@ -32,7 +32,6 @@ import { asEnumerableRecord as object, assertExactKeys, assertToolId, fail, vali
 
 /** The streamed response's media type; a JSON response is an error from before the stream started. */
 export const PERSON_ASK_PROGRESS_CONTENT_TYPE_V1 = 'text/event-stream';
-/** How often the Authority writes the heartbeat comment while nothing else is sent. */
 export const PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 = 10_000;
 export const PERSON_ASK_PROGRESS_HEARTBEAT_V1 = ': keep-alive\n\n';
 /**
@@ -82,7 +81,6 @@ export type PersonAskProgressSourceV3 =
  */
 export type PersonAskProgressItemV3 = PersonAnswerCitationV8;
 
-/** Sent when the stage, or the reading count, changes. */
 export interface PersonAskProgressStageEventV1 {
   readonly type: 'stage';
   readonly stage: PersonAskProgressStageV1;
@@ -94,7 +92,6 @@ export interface PersonAskProgressStageEventV1 {
   readonly pending?: number;
 }
 
-/** One research step's search and list reads. */
 export interface PersonAskProgressSearchedEventV3 {
   readonly type: 'searched';
   /** Distinct, in first-read order; a read with no source names every catalog source it covered. */
@@ -142,7 +139,6 @@ export interface PersonAskReceiptV3 {
 }
 export type PersonAskReceiptRowV3 = PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
 
-/** Terminal: the released V8 answer, exactly as the `/v7` JSON body, with its receipt. */
 export interface PersonAskProgressAnswerEventV3 {
   readonly type: 'answer';
   readonly response: PersonAnswerResponseV8;
@@ -161,17 +157,14 @@ export interface PersonAskProgressErrorEventV1 {
 }
 export type PersonAskProgressErrorStatusV1 = 400 | 401 | 404 | 409 | 429 | 500 | 502 | 503;
 
-/** What the research run emits while it works; the kernel's progress sink receives these. */
 export type PersonAskProgressStepEventV3 = PersonAskProgressStageEventV1 | PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
 export type PersonAskProgressTerminalEventV3 = PersonAskProgressAnswerEventV3 | PersonAskProgressErrorEventV1;
 export type PersonAskProgressEventV3 = PersonAskProgressStepEventV3 | PersonAskProgressTerminalEventV3;
 
-/** `person ask --progress`: one line per step event. */
 export interface PersonAskProgressLineV3 {
   readonly ok: true;
   readonly progress: PersonAskProgressStepEventV3;
 }
-/** The final line: the answer, with its stream's receipt. */
 export interface PersonAskProgressResultLineV3 {
   readonly ok: true;
   readonly result: PersonAnswerResponseV8;
@@ -238,7 +231,6 @@ function bounded<T>(value: T, maximum: number, label: string): T {
   return value;
 }
 
-/** A stage, searched or read event: what the run emits, and what a progress line carries. */
 export function validatePersonAskProgressStepEventV3(value: unknown): PersonAskProgressStepEventV3 {
   return bounded(stepEvent(object(value, 'Ask progress event')), PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1, 'Ask progress event');
 }
@@ -261,7 +253,6 @@ export function validatePersonAskReceiptV3(value: unknown): PersonAskReceiptV3 {
   return bounded(Object.freeze({ looked_through: lookedThrough, elapsed_ms: input.elapsed_ms as number, rows: Object.freeze(rows) }), PERSON_ASK_RECEIPT_MAX_BYTES_V1, 'Ask receipt');
 }
 
-/** Any one stream event, terminal events included. */
 function streamEvent(value: unknown): PersonAskProgressEventV3 {
   const input = object(value, 'Ask progress event');
   if (input.type === 'answer') {

@@ -18,7 +18,6 @@ export interface AgenticRenderInputV1<In> {
   readonly bundle: AgenticEvidenceBundleV1;
   /** The trigger's own input, such as Ask's question. */
   readonly trigger_input: In;
-  /** The request's model gate: access check, fingerprints, one repair. */
   readonly gate: AgenticModelGateV1;
   /** Bytes a user prompt may fill beside `system_prompt` and the reply (the model's own maximum output) in the model's context window. */
   readonly prompt_budget: (system_prompt: string) => number;
@@ -59,7 +58,6 @@ export async function callRendererModelV1<T>(input: AgenticRenderInputV1<unknown
   if (stats.stopped) return null;
   try { return { value: await input.gate.withRepair(call, system, user, schema, parse) }; }
   catch (error) {
-    // The request's signal is aborted exactly when the caller cancelled or the request stalled.
     if (isAbort(error, input.signal) || !(error instanceof AgenticAskOutputErrorV1)) throw error;
     return { value: null };
   }

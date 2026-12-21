@@ -1,4 +1,3 @@
-/** A trace's serialized envelope, events included, stays within this many UTF-8 bytes. */
 export const PERSON_DIAGNOSTIC_TRACE_MAX_BYTES_V1 = 8 * 1024 * 1024;
 export const PERSON_DIAGNOSTIC_TRACE_MAX_EVENTS_V1 = 512;
 /** Includes the envelope itself; nested model JSON schemas need a larger allowance than request inputs. */

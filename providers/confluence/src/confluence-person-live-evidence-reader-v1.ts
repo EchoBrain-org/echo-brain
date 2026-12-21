@@ -36,7 +36,6 @@ type Item = Readonly<{ page: Page; section: string; offset: number; text?: strin
  */
 type ListState = Readonly<{ path: string; query: Readonly<Record<string, string | readonly string[]>>; left_out: boolean; token?: string; group?: number }>;
 
-/** Any positive limit: a page holds as many as are asked for, up to Confluence's page and what one result carries. */
 function limit(value: number): number {
   if (!Number.isInteger(value) || value < 1) confluenceFailure('invalid_request');
   return value;
@@ -118,7 +117,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     inScope(page);
     return page;
   }
-  /** An item as it is released, without its handle. */
   function valueOf(item: Item): Omit<PersonLiveEvidenceValueV1<PersonPageCitationV1>, 'handle'> {
     const citation = validatePersonPageCitationV1({ kind: 'page', tool_id: 'confluence', external_scope_id: cloud,
       page_id: item.page.id, section_id: item.section, version: item.page.version,
@@ -168,7 +166,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     const found = keys.filter((key): key is string => key !== undefined);
     return Object.freeze({ keys: Object.freeze(found), left_out: found.length < keys.length });
   }
-  /** The CQL for a search or dated list, with none when no mapped space was found. */
   async function cql(query: string | undefined, since: string | undefined, until: string | undefined, signal?: AbortSignal, selection: EvidenceDateFilterV1 = {}): Promise<Readonly<{ expression?: string; left_out: boolean }>> {
     // A window on any date is an OR of the same window on each date a page records.
     const fields: readonly string[] = selection.date_field === EVIDENCE_ANY_DATE_V1 ? Object.values(CQL_DATE_FIELDS) : [CQL_DATE_FIELDS[selection.date_field ?? 'updated']!];
@@ -249,7 +246,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       if (returned.size !== expected.size) confluenceFailure('not_found');
     }
   }
-  /** Opens one released item: its page's current body from the item's section on. */
   async function openItem(item: Item, maximum: number, signal?: AbortSignal, cited?: PersonPageCitationV1): Promise<PersonLiveEvidencePageV1<PersonPageCitationV1>> {
     await verify(signal);
     const page = await exact(item.page.id, true, item.page.status, signal);
@@ -275,7 +271,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     const build = (count: number): Item[] => {
       const items: Item[] = [];
       for (let index = offset; index < offset + count; index += 1) {
-        // Empty/whitespace-only pages contain no releasable evidence.
         if (texts[index]!.trim() !== '') items.push(Object.freeze({ page, section: `s${index + 1}`, offset: index, text: texts[index]! }));
       }
       if (!single && offset + count < texts.length) items.push(Object.freeze({ page, section: `continue:${offset + count}`, offset: offset + count }));
@@ -318,7 +313,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       const scoped = await cql(query, input.since, input.until, input.signal, input);
       const result = scoped.expression === undefined ? { pages: [] } : await discover('/rest/api/search', { cql: scoped.expression, limit: String(maximum), includeArchivedSpaces: 'true' }, maximum, input.signal);
       await verify(input.signal);
-      // As many as were asked for and one result carries; the rest are reported with `truncated`.
       const found = result.pages.filter(page => matchesEvidenceDateV1(page.dates, input, "updated")).map(inventory);
       const shown = found.slice(0, fit(found.map(valueOf), wanted));
       return Object.freeze({ items: Object.freeze(shown.map(remember)), truncated: result.token !== undefined || shown.length < found.length, ...leftOut(scoped.left_out) });
@@ -341,7 +335,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       const page = await lists.page({ previous, selection, wanted, value: page => valueOf(inventory(page)), async read(state) {
         let at: ListState;
         if (state?.token !== undefined) at = state;
-        // The last group's pages ended: the next group of mapped spaces starts from its first page.
         else if (state !== undefined) at = { ...state, group: state.group! + 1, query: { ...state.query, 'space-id': group(state.group! + 1) } };
         else if (input.since !== undefined || input.until !== undefined) {
           if (container !== undefined) confluenceFailure('invalid_request');

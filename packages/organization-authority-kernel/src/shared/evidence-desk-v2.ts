@@ -44,9 +44,7 @@ export interface EvidenceSourceCapabilitiesV1 {
   readonly count?: number;
 }
 
-/** A status a list of projects takes. */
 export type ProjectListStatusV1 = 'active' | 'archived';
-/** A role a list of projects takes. */
 export type ProjectListRoleV1 = 'lead' | 'member';
 
 /**
@@ -79,7 +77,6 @@ export interface PersonLiveSourceDescriptorV2 {
  */
 export type EvidenceDeskLiveSourceV2 = PersonLiveSourceDescriptorV2 | FollowUpsSourceDescriptorV1 | WorkspaceSourceDescriptorV1;
 
-/** The source of an item, from its kind. */
 export function evidenceDeskSourceV2(item: { readonly kind: EvidenceDeskKindV2; readonly source_id?: string; readonly ref?: string }): EvidenceDeskSourceV2 {
   if (item.source_id !== undefined) return item.source_id;
   if (item.kind === 'ticket') return 'ticket';

@@ -334,7 +334,6 @@ describe("Organization Authority command rehearsal", () => {
             home_directory: homeDirectory,
             fetch: rewriteFetch,
             read_input: () => `${CONFIGURATION_TOKEN}\n`,
-            // The owner finishes the Connect page ECHO opened.
             open_authorization_url: (url) => { expect(url).toBe(CONNECT_LINK); nango.finishConnect(); return true; },
             sleep: async () => undefined,
           }),

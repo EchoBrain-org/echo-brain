@@ -58,7 +58,6 @@ describe("Person meetings list: collect and commit (ADR-0024)", () => {
 
     const byName = (name: string) => empA.find((row) => row.id === w.digest(name));
     expect(byName("r4")).toEqual({ kind: "meeting", id: w.digest("r4"), title: "Pricing review", added_at: T(4), visibility: "project", association_project_ids: [SHARED], meeting_date: "2026-09-04" });
-    // The audience also names UNJOINED; only the reader's own project leaves.
     expect(byName("r3")).toEqual({ kind: "meeting", id: w.digest("r3"), title: null, added_at: T(3), visibility: "projects", association_project_ids: [SHARED] });
     // r1, shared with EVERYONE: its date is the meeting's own day.
     const r1 = everyone.find((row) => row.id === w.digest("r1"));
@@ -102,7 +101,6 @@ describe("Person meetings list: collect and commit (ADR-0024)", () => {
     for (const token of ["owner", "emp_a", "emp_b", "emp_c"] as const) {
       for (const row of walk(route, token, ONLY_ME)) expect(row.visibility).toBe("approver_only");
     }
-    // The policy alone decides it, so it needs no approver projectors.
     expect(ids(walk(w.route({ record_approver: undefined }), "owner", ONLY_ME))).toEqual([w.digest("r2")]);
 
     // An approval shared with everyone holds EVERYONE for every reader, but no other project and nobody's only_me.
@@ -220,7 +218,6 @@ describe("Person meetings list: collect and commit (ADR-0024)", () => {
     const w = await world();
     const unavailable = { code: "unavailable", message: "an exact-head readable-search generation is not available" };
     expect(failure(() => w.route({ retrieval_contract_sha256: sha256Digest("other-contract") }).collectMeetings({ access_token: "emp_a", scope: inProject(SHARED), after: null, limit: 26 }))).toEqual(unavailable);
-    // The list needs no approver projectors: only an open names the approver.
     expect(walk(w.route({ record_approver: undefined }), "emp_a", inProject(SHARED))).toHaveLength(2);
     const route = w.route();
     for (const input of [
@@ -254,7 +251,6 @@ describe("Person meetings list: collect and commit (ADR-0024)", () => {
     expect(audit!.response_sha256).toBe(canonicalSha256({ schema_version: 1, kind: "echo-person-list-meetings-release-v1", scope: inProject(SHARED), rows: first.rows.slice(0, 2) }));
     expect(release.receipt).toMatch(/^sha256:/);
     route.revalidateMeetingRelease({ access_token: "emp_a", release });
-    // Single use, and only on the instance that collected it.
     expect(failure(() => route.commitMeetings({ access_token: "emp_a", handle: first.handle, count: 1 })).code).toBe("unauthorized");
     expect(failure(() => w.route().commitMeetings({ access_token: "emp_a", handle: collect().handle, count: 1 })).code).toBe("unauthorized");
     expect(failure(() => route.commitMeetings({ access_token: "emp_a", handle: collect().handle, count: 3 })).code).toBe("invalid_request");

@@ -134,7 +134,6 @@ describe('LangSmith projection of the shared observer', () => {
     expect(named('starting_read')).toEqual([expect.objectContaining({ parent_run_id: root!.id, inputs: { index: 1 }, end_time: expect.any(String) })]);
     const [research] = named('research');
     const [checked, failed] = named('access_check');
-    // An access check is a run of its own, inside the stage that asked for it, and so is each source it checked.
     expect(checked).toMatchObject({ parent_run_id: research!.id, inputs: { purpose: 'model', role: 'step', next_call_id: 1 }, outputs: { checked_at: '2026-10-16T21:16:42.000Z' } });
     expect(named('access_check.echo').map(run => parentOf(run).id)).toEqual([checked!.id, failed!.id]);
     expect(named('access_check.ticket').map(run => [parentOf(run).id, run.error])).toEqual([[checked!.id, undefined], [failed!.id, 'unavailable']]);
@@ -143,7 +142,6 @@ describe('LangSmith projection of the shared observer', () => {
     expect(model!.extra.metadata).toMatchObject({ timeout_ms: 1000, provider_latency_ms: 812, http_status: 200, provider_result: null,
       provider_request: coreRuntimeIdentityV1('provider_request', 'gen-1'), upstream_provider: 'DeepInfra', generation_id: 'gen-1760650000-AbCdEfGh12345678', queue_ms: expect.any(Number) });
     expect(named('search')[0]!.parent_run_id).toBe(research!.id);
-    // A failed check fails its run, under the release that asked for it, with the finite error kind only.
     expect(failed).toMatchObject({ parent_run_id: named('release')[0]!.id, inputs: { purpose: 'before_audit' }, error: 'unavailable' });
     expect(named('release')[0]).toMatchObject({ parent_run_id: root!.id, error: 'unavailable' });
     expect(root!.events).toContainEqual({ name: 'revalidation.failed', time: expect.any(String), kwargs: { error_kind: 'unavailable' } });
@@ -413,7 +411,6 @@ describe('LangSmith projection of meeting extraction', () => {
     expect(model!.extra.metadata).toMatchObject({ finish_reason: 'stop', provider: 'other', provider_result: null, provider_latency_ms: expect.any(Number),
       usage: { input_tokens: 1200, output_tokens: 80, total_tokens: 1280, cached_input_tokens: 400, reasoning_tokens: 30 } });
     expect(model!.extra.metadata).not.toHaveProperty('queue_ms');
-    // Why code set an item aside, between the extraction's own start and end, whose data are the root's inputs and outputs.
     expect(root!.events).toEqual([
       { name: 'extraction.started', time: expect.any(String) },
       { name: 'grounding.skipped', time: expect.any(String), kwargs: { data: { signal_index: 1, reason: 'evidence_id', cited_units: ['T9'] } } },
@@ -446,7 +443,6 @@ describe('LangSmith projection of meeting extraction', () => {
 
     const unusable = JSON.stringify({ signals: [decision('Adopt vendor Y', ['T9'])] });
     const [[root, model] = []] = await exportedPass(() => extraction(meetingDocument, extractor({ ...answered, content: unusable }).extract));
-    // The reply and its token counts stay on the model run; the root fails, with what code set aside and why.
     expect(model).toMatchObject({ name: 'model.extraction', outputs: { value: unusable }, prompt_tokens: 1200 });
     expect(model).not.toHaveProperty('error');
     expect(root).toMatchObject({ error: 'failed', extra: { metadata: { complete: true, model_corrections: { extraction_item_set_aside: 1 } } } });

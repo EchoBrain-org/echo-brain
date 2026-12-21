@@ -35,7 +35,6 @@ afterEach(() => {
   }
 });
 
-/** A fresh state directory removed after the test. */
 function tempDirectory(): string {
   const directory = mkdtempSync(join(tmpdir(), "echo-readable-search-generation-"));
   temporaryDirectories.push(directory);
@@ -168,7 +167,6 @@ function atom(
 const SHARED_PROJECT = "prj_shared";
 const SHARED: { readonly project_ids: readonly string[] } = { project_ids: [SHARED_PROJECT] };
 
-/** An atom shared with SHARED_PROJECT's members. */
 function shared(id: string): ReadableSearchAtomV1 {
   return { ...atom(id, PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1), audience_project_ids: [SHARED_PROJECT], association_project_ids: [SHARED_PROJECT] };
 }
@@ -239,7 +237,6 @@ describe("immutable readable-search generation v1", () => {
     expect(read(approver, "prj_alpha")).toEqual(["private roadmap", "shared roadmap"]);
     expect(read(approver, "prj_beta")).toEqual([]);
     expect(listed(approver, "prj_alpha")).toEqual([kept.record_sha256, shared.record_sha256].sort());
-    // Another member of the project reads the shared record there, and never the approver's own.
     for (const project_id of [undefined, "prj_alpha", "prj_beta"]) {
       expect(read(member, project_id)).toEqual(project_id === "prj_beta" ? [] : ["shared roadmap"]);
       expect(listed(member, project_id)).not.toContain(kept.record_sha256);
@@ -472,7 +469,6 @@ describe("immutable readable-search generation v1", () => {
     expect(search(lastTuple, "capacity").items.map((item) => item.atom_order)).toEqual(
       Array.from({ length: 5 }, (_, rank) => [rank * budget.maximum_segments, rank * budget.maximum_segments + lastTuple]).flat(),
     );
-    // The last atom's own term reaches its reviewer and no one else.
     expect(lastAtom % budget.maximum_segments).toBe(lastTuple);
     expect(search(lastTuple, `term0x${lastAtom}`).items.map((item) => item.text)).toEqual([atoms[lastAtom]!.text]);
     expect(search(lastTuple - 1, `term0x${lastAtom}`).items).toEqual([]);
@@ -642,7 +638,6 @@ describe("immutable readable-search generation v1", () => {
     expect(reviewer.items[0]?.text).toBe("alpha beta");
     expect(reviewer.items).toHaveLength(7);
 
-    // A common function word must not outrank the atom that has the rare term.
     const noisy = searchReadableSearchGenerationV1({
       state_directory: directory,
       active_generation,
@@ -824,15 +819,12 @@ describe("immutable readable-search generation v1", () => {
         searchReadableSearchGenerationV1({ ...active, reader: REVIEWER, query: "launch", limit: 2, ...(exclude === undefined ? {} : { exclude }) });
       expect(texts(search().items)).toHaveLength(2);
       expect(texts(search().items).every((text) => text.startsWith("launch launch"))).toBe(true);
-      // Record A left out: the next permitted atoms fill the page, and the page is complete.
       const withoutA = search({ record_sha256s: [many[0]!.record_sha256], policy_ids: [] });
       expect(texts(withoutA.items).sort()).toEqual(["beta launch", "reviewer launch"]);
       expect(withoutA.truncated).toBe(false);
       // The reviewer's own restricted record left out by its policy, as for a shared record's research.
       expect(texts(search({ record_sha256s: [many[0]!.record_sha256], policy_ids: [RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2] }).items)).toEqual(["beta launch"]);
-      // The inventory leaves them out before its limit too.
       expect(texts(listReadableSearchGenerationV1({ ...active, reader: REVIEWER, limit: 1, exclude: { record_sha256s: [many[0]!.record_sha256], policy_ids: [RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2] } }).items)).toEqual(["beta launch"]);
-      // An exclusion never admits: unknown policies and unsorted records are refused.
       expect(() => search({ record_sha256s: [B0.record_sha256, many[0]!.record_sha256].sort().reverse(), policy_ids: [] })).toThrow("record narrowing");
       expect(() => search({ record_sha256s: [], policy_ids: ["team" as never] })).toThrow("known policies");
     });

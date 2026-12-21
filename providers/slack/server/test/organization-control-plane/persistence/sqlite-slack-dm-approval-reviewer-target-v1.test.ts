@@ -51,7 +51,6 @@ describe("a reviewer's Slack DM target", () => {
     ["the linked membership is not an owner", { link: { membership_type: "employee" } }],
     ["the linked subject is not a Slack human", { link: { provider_subject_id: "X012ABC" } }],
     ["the connection is inactive", { state: { connection_status: "revoked" } }],
-    // A body stored under another connection's row is no target.
     ["the connection row holds another connection's body", { contract: { connection_id: "con_00000000-0000-4000-8000-000000000002" } }],
   ])("returns no target when %s", (_label, input) => {
     expect(resolve(seed(input))).toBeNull();

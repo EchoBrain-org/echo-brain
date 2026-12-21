@@ -14,7 +14,6 @@ const transcript = { text: 'Microphone: We ship Friday.\n\nSystem audio: Agreed.
 type Transcript = Parameters<typeof granolaMcpMeetingContentV1>[1];
 const normalize = (value: GranolaMeetingV1 = meeting, text: Transcript = transcript, observedAt = '2026-10-06T00:00:00.000Z') =>
   normalizeGranolaMeetingV1(granolaMcpMeetingContentV1(value, text), source, observedAt);
-/** The revision, and the digest of the whole document but its observation time. */
 function digests(value: GranolaMeetingV1, text: Transcript, observedAt?: string): string[] {
   const document = normalize(value, text, observedAt);
   return [document.provenance.canonical_revision, meetingSourceEnvelopeV1(document).revision.content_sha256];
@@ -35,7 +34,6 @@ describe('Granola meeting normalization of MCP content', () => {
     expect(normalize()).toEqual({
       schema_version: 1, id: `granola:granola-fixture:${id}`, title: 'Beta launch',
       time: { actual_start_at: '2026-10-03T03:08:00.000Z', timezone: 'America/Los_Angeles' },
-      // Reported people get no role, and a repeated name joins its first entry.
       participants: [
         { id: 'email:zhen@acme.com', display_name: 'Zhen Ye', identities: [{ kind: 'email', value: 'zhen@acme.com' }] },
         { id: 'email:pat@y.com', display_name: 'Pat Lee', identities: [{ kind: 'email', value: 'pat@y.com' }] },

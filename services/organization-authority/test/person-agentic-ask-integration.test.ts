@@ -177,7 +177,6 @@ describe("Agentic Ask with stored source evidence", () => {
     for (const access_token of ["owner", "member"]) {
       const answer = await f.ask(access_token);
       expect(answer.outcome).toBe("answered");
-      // The answer names the note by a label it can carry: the start of the title.
       expect(answer.citations).toMatchObject([{ kind: "note", label: `${title.slice(0, 197)}…` }]);
     }
   });

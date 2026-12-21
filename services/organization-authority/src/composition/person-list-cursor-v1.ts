@@ -98,7 +98,6 @@ function listPositions(fields: readonly string[]): PersonListPositionsV1 {
     document: sourcePosition("document", fields[2]!, fields[3]!),
     meeting: sourcePosition("meeting", fields[4]!, fields[5]!),
   });
-  // A finished walk has no cursor; the route sends next_cursor null instead.
   if (SOURCES.every((source) => positions[source].state === "done")) invalid();
   return positions;
 }
@@ -121,7 +120,6 @@ function openPosition(ref: PersonItemRefV1, fields: readonly string[]): PersonOp
   const kind = ref.slice(0, ref.indexOf(":"));
   if (kind === "document" && fields.length === 1) return Object.freeze({ kind, from_ordinal: number(fields[0]!, 1, 65_535) });
   if ((kind === "imported_meeting" || kind === "note") && fields.length === 1) return Object.freeze({ kind, offset: number(fields[0]!, 1, 10_000_000) });
-  // A meeting is never opened; any other shape is another ref's cursor.
   return invalid();
 }
 

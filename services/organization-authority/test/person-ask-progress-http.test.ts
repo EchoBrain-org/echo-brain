@@ -106,7 +106,6 @@ describe('Ask progress over HTTP', () => {
     ]);
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    // The receipt lists what was read.
     expect(terminal.receipt).toMatchObject({ looked_through: 1, rows: [{ type: 'searched', found: 1 }, { type: 'read', items: [expect.objectContaining(named)] }] });
     // While it ran, no body, query, planner note or scratchpad id left the Authority.
     const progress = raw.slice(0, raw.lastIndexOf('data: '));
@@ -178,7 +177,6 @@ describe('Ask progress over HTTP', () => {
     const readItem = seen.find(event => event.type === 'read');
     if (readItem?.type !== 'read') throw new Error('expected a read event');
     expect(f.audits[0]).toMatchObject({ outcome: 'cancelled', named_citation_digests: [canonicalSha256(readItem.items[0]!.citation)], response_sha256: null });
-    // The writer was the last model call; nothing ran after the disconnect.
     expect(f.generate).toHaveBeenCalledTimes(3);
   });
 });
@@ -246,7 +244,6 @@ describe('Ask progress across a restarted Ask on /v7', () => {
     expect(events.at(-2)).toEqual({ type: 'stage', stage: 'checking_access' });
     expect(events.filter(event => event.type === 'read')).toEqual([{ type: 'read', items: [named(f.note)] }, { type: 'read', items: [named(f.later)] }]);
     expect(events.some(event => event.type === 'answer')).toBe(false);
-    // The refused attempt writes no request record; the first attempt's record stands.
     expect(f.audits).toEqual([expect.objectContaining({ outcome: 'answered', named_citation_digests: [digestOf(f.note)] })]);
   });
 

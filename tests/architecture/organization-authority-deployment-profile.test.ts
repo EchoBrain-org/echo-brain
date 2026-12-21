@@ -67,7 +67,6 @@ function releaseRecord({
   }))}\n`;
 }
 
-/** Every entry under root with its mode and bytes (or link target), in a stable order. */
 function directorySnapshot(root: string, relative = ""): string[][] {
   const path = join(root, relative);
   const metadata = lstatSync(path);
@@ -86,7 +85,6 @@ async function waitForFile(path: string): Promise<void> {
   throw new Error(`timed out waiting for test marker ${path}`);
 }
 
-/** Copy the onboarding wrapper, runtime profile files, and release tools under root. */
 function copyDeployment(root: string): string {
   const deploy = join(root, "deploy", "organization-authority");
   mkdirSync(join(deploy, "release"), { recursive: true });
@@ -704,7 +702,6 @@ import json, os, pathlib, sys, tempfile`;
     writeFileSync(join(fixture.root, 'getpass.py'), "class GetPassWarning(Warning): pass\ndef getpass(prompt): return 'private-fixture-langsmith-key'\n");
     const enabled = fixture.run('langsmith-tracing', { PYTHONPATH: fixture.root }, ['--project', 'echo-staging', '--region', 'us', '--until-disabled']);
     expect(enabled.status, enabled.stderr).toBe(0);
-    // The key reaches only the private selection file.
     const selection = join(fixture.privateDir, 'langsmith-tracing.json');
     expect(statSync(selection).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(selection, 'utf8'))).toEqual({ project: 'echo-staging', region: 'us', api_key: 'private-fixture-langsmith-key', expires_at: null });
@@ -970,7 +967,6 @@ import json, os, pathlib, sys, tempfile`;
       expect(result.stdout).toContain(
         '"<release-matched-kit>/Start-ECHO.sh" --install-only, then "$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person login --invitation <transferred-absolute-path> --open-browser.',
       );
-      // The macOS kit installer accepts exactly this one mode.
       expect(
         readFileSync(
           resolve(REPO, "deploy/release/start-person-cli-kit-macos.sh"),
@@ -1109,7 +1105,6 @@ import json, os, pathlib, sys, tempfile`;
         writeFileSync(join(fixture.releaseDir, "runtime-environments/clean-v1-status-test.env"), bytes);
         mkdirSync(join(fixture.deploy, "clean-data/meetings"), { mode: 0o700 });
       }
-      // Finalize needs no human step: resume goes straight on to the ready handoff.
       const waiting = fixture.run("resume", {
         ECHO_FAKE_SETUP_STATUS: '{"next_step":"run_finalize"}',
         ECHO_FAKE_SETUP_STATUS_AFTER_FINALIZE: '{"next_step":"ready_to_start"}',
@@ -1565,7 +1560,6 @@ import json, os, pathlib, sys, tempfile`;
       expect(prepared.stdout).not.toContain(providerSentinel);
       expect(existsSync(join(stage, "input"))).toBe(false);
       expect(readFileSync(join(stage, "stage.json"), "utf8")).toContain('"state":"completed"');
-      // The fresh environment drops the retired content telemetry switch.
       expect(readFileSync(join(fixture.deploy, ".env.clean-v1"), "utf8")).not.toContain("ECHO_STAGING_JOURNEY_CONTENT_TELEMETRY_V1");
       const retry = fixture.run("prepare-rehearsal", {}, ["--operation-id", operationId]);
       expect(retry.status).toBe(0);
@@ -2046,11 +2040,9 @@ import json, os, pathlib, sys, tempfile`;
         next_action:
           "Use exactly the documented current-executor-owned regular files with mode 0600.",
       };
-      // A leftover Slack input is an unexpected file, not an ignored one.
       writeFileSync(join(inputDir, "slack-bot-token"), "xoxb-leftover", { mode: 0o600 });
       expect(JSON.parse(doctorResult())).toEqual(filesInvalid);
       rmSync(join(inputDir, "slack-bot-token"));
-      // The Nango key is a private file like the LLM credential.
       const nangoKey = join(inputDir, "nango-secret-key");
       rmSync(nangoKey);
       expect(JSON.parse(doctorResult())).toEqual(filesInvalid);
@@ -2078,7 +2070,6 @@ import json, os, pathlib, sys, tempfile`;
       for (const [from, to] of [
         ['"aws_region":"us-west-2"', '"aws_region":"not-a-region"'],
         ['"nango_integration_key":"slack"', '"nango_integration_key":"Slack Prod"'],
-        // A manifest that still names a Slack channel predates in-app setup.
         ['"nango_integration_key":"slack"', '"nango_integration_key":"slack","slack_approval_channel_id":"C0123456789"'],
       ] as const) {
         const valid = readFileSync(manifest, "utf8");

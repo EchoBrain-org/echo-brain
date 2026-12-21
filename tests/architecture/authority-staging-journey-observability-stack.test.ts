@@ -82,7 +82,6 @@ describe("staging journey observability overview stack", () => {
     expect(widgets).toHaveLength(12);
     expect(widgets.filter((widget) => widget.type === "alarm")).toHaveLength(1);
     expect(widgets.filter((widget) => widget.type === "log")).toHaveLength(4);
-    // No custom widget: the dashboard invokes no Lambda.
     expect(widgets.filter((widget) => widget.type === "custom")).toEqual([]);
     const regionalWidgets = widgets.filter((widget) => widget.type !== "text");
     expect(regionalWidgets).toHaveLength(11);
@@ -155,7 +154,6 @@ describe("staging journey observability overview stack", () => {
     for (const outcome of HISTORICAL_ASK_TERMINAL_OUTCOMES) {
       expect(metricSerialized).toContain(`"TerminalOutcome","workflow","ask","stage","ask_response","outcome","${outcome}"`);
     }
-    // A follow-up that asked which one ends `clarify` (ADR-0047).
     for (const outcome of ["answered", "partial", "not_found", "clarify", "completed"]) {
       expect(metricSerialized).toContain(`"TerminalOutcome","workflow","core_runtime","stage","research_run","outcome","${outcome}"`);
     }

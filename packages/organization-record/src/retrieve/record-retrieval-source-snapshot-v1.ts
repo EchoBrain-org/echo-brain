@@ -61,7 +61,6 @@ export interface RecordRetrievalSourceHeadV1 {
   readonly record_sha256: Sha256Digest;
 }
 
-/** Every stored record is an approval: a rejection writes none. */
 export interface RecordRetrievalSourceRowV1 {
   readonly position: number;
   readonly envelope_id: string;
@@ -490,7 +489,6 @@ export class RecordRetrievalSourceSnapshotPortV1 {
         body.predecessor_record_sha256,
         "row predecessor digest",
       );
-      // Only an approval writes a record; any other event or action is refused.
       assertEqual(body.event.kind, "approved", "record event kind");
       assertEqual(reference.action, "approve", "record action");
 

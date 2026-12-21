@@ -56,7 +56,6 @@ export interface OrganizationAuthorityRuntimeConfig {
   readonly oidc: PersonSessionOidcConfiguration;
   readonly client_authentication: OrganizationAuthorityApiRuntimeConfig["client_authentication"];
   readonly pkce_key_file: string;
-  /** Staging-only research evaluation endpoint; ignored for any other Authority origin. */
   readonly staging_research_eval_v1?: true;
   readonly staging_claude_research_v1?: true;
   /** Explicit answer-composition bundle. This generic root does not select one. */
@@ -69,11 +68,9 @@ export interface OrganizationAuthorityRuntimeConfig {
   readonly worker_interval_ms?: number;
   /** Observational only: a failed cycle is retried by the serialized worker. */
   readonly on_worker_error?: (error: Error) => void;
-  /** Observational only: bounded, content-free worker lifecycle events. */
   readonly on_worker_telemetry?: (
     event: import("@echo-brain/organization-processing/admitted-meeting-processing/meeting-processing-worker-lifecycle").MeetingProcessingWorkerTelemetryEventV1,
   ) => void;
-  /** Observational only: the search index is close to, or past, its admission ceiling. */
   readonly on_search_capacity?: (event: ReadableSearchCapacityEventV1) => void;
   /**
    * Staging-selected release canary over the owner's synthetic personal source.
@@ -113,7 +110,6 @@ function stagingSyntheticCanaryHook(
  * callers leave this absent.
  */
 interface OrganizationAuthorityRuntimeDependencies {
-  /** Passed straight to the Authority API runtime, for example a local OIDC fake. */
   readonly api?: Partial<OrganizationAuthorityApiRuntimeDependencies>;
 }
 

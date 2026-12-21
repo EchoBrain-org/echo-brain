@@ -3,7 +3,6 @@ import {
   observeCoreRuntimeRootV1, observeCoreRuntimeV1,
 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
 
-/** One observation boundary shared by product requests, queued runs and evaluation. */
 export function observePersonResearchV1<T>(input: {
   readonly trigger: string;
   readonly run_id: string;

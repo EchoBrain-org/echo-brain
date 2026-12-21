@@ -57,7 +57,6 @@ test("loses nothing only when the answer is answered, cited, from the expected s
   const named = "clean-v1-20261020-meeting-routing-b62b11b";
   assert.deepEqual(gradeTrial(release, answer([`It approved ${named}.`], { kinds: ["decision"] })).rules, { no_restating: true, long_ids_once: true, nothing_lost: true });
   assert.equal(gradeTrial(release, answer([`It approved ${named}.`, `${named} waits for one check.`], { kinds: ["decision"] })).rules.long_ids_once, false);
-  // A trial with no answer passes no rule.
   assert.deepEqual(gradeTrial(founder, null).rules, { no_restating: false, long_ids_once: false, nothing_lost: false });
 });
 
@@ -68,7 +67,6 @@ test("takes the lead from the answer block, or else from the first statement", (
     ["You own it.", "It is still open.", "Decision: The follow-up; Status: Open.", "Decision: The follow-up; Owner: You."]);
   assert.equal(leadOf(answered), "You own it. It is still open.");
   assert.deepEqual(gradeTrial(founder, answered).rules, { no_restating: true, long_ids_once: true, nothing_lost: true });
-  // With no answer block, the first statement leads, as it does in an answer without layout; with no part, nothing does.
   assert.equal(leadOf(blocksAnswer([{ kind: "points", ordered: false, statements: [0, 1] }], ["You own it.", "It is still open."])), "You own it.");
   assert.equal(leadOf({ parts: [] }), "");
   // The answer's text is its statements, as the audit reads them: a long identifier that titles a card is written in each of its facts.

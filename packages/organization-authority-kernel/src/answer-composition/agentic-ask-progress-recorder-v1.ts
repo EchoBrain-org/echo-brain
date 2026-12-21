@@ -29,16 +29,13 @@ import { citationOfAgenticEvidenceItemV8 } from "./agentic-evidence-bundle-v1.js
  * `/v5` and `/v6`.
  */
 
-/** What research reports while it runs. The loop calls these; a run without progress passes none. */
 export interface AgenticResearchProgressReporterV1 {
-  /** A batch of reads starts: one research step's reads. */
   reads(searching: boolean): void;
   /**
    * The rows one search or list gives research: a search's hits or a list's page (never the rows fetched behind it).
    * `source_id` is the catalog source it chose; undefined means it read every catalog source.
    */
   returned(tool: "search" | "list", source_id: string | undefined, items: readonly EvidenceDeskItemV2[]): void;
-  /** The batch's results are applied: a batch that searched or listed becomes one `searched` row. */
   reads_done(): void;
   /** A research call is about to be given these items' complete text, perhaps none. Its access check has not run yet. */
   before_check(items: readonly EvidenceDeskItemV2[]): void;
@@ -51,7 +48,6 @@ export interface AgenticResearchProgressReporterV1 {
 
 export interface AgenticAskProgressRecorderV1 {
   readonly research: AgenticResearchProgressReporterV1;
-  /** The runner's own stages: the answer writer, then the final check and audit. */
   stage(stage: "writing" | "checking_access"): void;
   /** `canonicalSha256` of each item this run named, in naming order: its audit record's commitments. */
   named_citation_digests(): readonly Sha256Digest[];
@@ -64,7 +60,6 @@ export interface AgenticAskProgressRecorderV1 {
   settle(): void;
 }
 
-/** One catalog source as research knows it: its server id, the desk kinds behind it and a live source's tool id. */
 export interface AgenticAskProgressCatalogSourceV1 {
   readonly source_id: string;
   readonly kinds: readonly string[];
@@ -115,7 +110,6 @@ function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[]
 }
 
 interface AgenticAskProgressRecorderOptionsV1 {
-  /** The request's catalog, in catalog order. */
   readonly sources: readonly AgenticAskProgressCatalogSourceV1[];
   readonly signal: AbortSignal;
   /**
@@ -138,16 +132,13 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
   const everySource = options.sources.map(source => sourcesById.get(source.source_id)).filter((value): value is PersonAskProgressSourceV3 => value !== undefined);
   let settled = false;
   let lastStage: string | undefined;
-  /** Items a search or list gave research: a later one counts only what none gave before. */
   const returnedKeys = new Set<string>();
-  /** Items research read in full, and the ones it named. */
   const readKeys = new Set<string>();
   /** Items research was shown after an access check, as a row or in full: what the receipt counts as looked through. */
   const shownKeys = new Set<string>();
   const named: PersonAskProgressItemV3[] = [];
   /** Every item the request named, an earlier attempt's included: each is named once. */
   const namedKeys = options.named ?? new Set<string>();
-  /** The searched and read rows sent, in order: the receipt's source. */
   const rows: PersonAskReceiptRowV3[] = [];
   let batch: { readonly sources: Map<string, PersonAskProgressSourceV3>; found: number } | undefined;
 
@@ -229,7 +220,6 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
     named_citation_digests: () => Object.freeze(named.map(item => canonicalSha256(item.citation))),
     receipt(elapsedMs: number): PersonAskReceiptV3 {
       const elapsed = Math.max(0, Math.round(elapsedMs));
-      // Every item research looked through, rows included.
       const lookedThrough = shownKeys.size;
       // Fit the receipt's transport bound by dropping named items from the end; looked_through stays.
       for (let keep = named.length; ; keep -= 1) {

@@ -41,7 +41,6 @@ function setup(input: { now?: () => string; authorization?: () => PersonAccessAu
   /** Returns from Slack to the callback with the state of the latest begin. */
   const callback = (code = "code") =>
     workflow.callback(new URLSearchParams({ state: authorizationUrl.mock.calls.at(-1)![0].state, code }));
-  /** Holds the next callback proof until the returned release is called. */
   const hold = () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });

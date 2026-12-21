@@ -24,7 +24,6 @@ export type PersonFollowUpRefV1 = `follow_up:itm_${string}`;
 /** The follow-up's decision, only for an asker who reads that decision now. */
 export interface PersonFollowUpDecisionV1 {
   readonly title: string;
-  /** The impact card's first decided line, when it has one. */
   readonly first_line?: string;
   /** The approved meeting the decision is in. Server-held, like every desk ref: never shown to a model. */
   readonly ref: PersonMeetingRefV1;
@@ -53,7 +52,6 @@ export interface PersonFollowUpEvidenceV1 {
    * (as before research tool contract v1) still validates, and its desk item then has no created date.
    */
   readonly created_at?: string;
-  /** When Send sent it: the open item's `sent_at`; absent while it is unsent. */
   readonly sent_at?: string;
   /** When its owner was last picked or reassigned: the open item's `owner_set_at`; absent while ECHO's own match stands. */
   readonly reassigned_at?: string;

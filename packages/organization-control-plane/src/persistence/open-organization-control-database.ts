@@ -14,7 +14,6 @@ import Database from "better-sqlite3";
 // leave a small fixed margin for signature verification and serialization.
 const INTERACTION_SAFE_BUSY_TIMEOUT_MS = 2_000;
 
-/** Options for a schema-neutral control-plane database open. */
 export interface OpenOrganizationControlDatabaseOptions {
   fileMustExist?: boolean;
 }

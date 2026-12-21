@@ -12,18 +12,15 @@ import { claimsOf } from "./grade.mjs";
 export const CASES_FILE = new URL("./lists-cases.json", import.meta.url);
 /** The pre-registered cases, by id, covering ADR-0054's six new evaluation cases (its second is two). */
 export const CASE_IDS = Object.freeze(["which-items", "part-by-fact", "part-by-meaning", "one-named-item", "note-not-found", "note-disagrees", "how-many"]);
-/** The pre-registered pass marks: of 21 trials, and of each case's 3. */
 export const PASS = Object.freeze({ trials: 19, per_case: 2 });
 const LISTS = new Set(["whole", "part", "none"]);
 const NEED_KINDS = new Set(["which_items", "which_say", "content"]);
 const NEED_STATUSES = new Set(["open", "found", "not_found"]);
 
-// ---- cases -------------------------------------------------------------------------------------------------------
 const alternatives = (value) => Array.isArray(value) && value.length > 0 && value.every((entry) => nonEmptyStrings(entry) && entry.length > 0);
 /** The E ids of a case's list: its listed items, first in the case, in order. */
 const membersOf = (caseDefinition) => caseDefinition.items.filter((item) => item.listed === true).map((_, at) => `E${at + 1}`);
 
-/** Every problem with the cases document; an empty list when it is the pre-registered set. */
 export function caseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-lists-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
@@ -70,7 +67,6 @@ export function loadCases() {
   return document;
 }
 
-// ---- the writer's reply and the released answer ------------------------------------------------------------------
 const cleanId = (value) => (typeof value === "string" ? value.trim().toUpperCase() : null);
 const narrowing = (entry) => ({
   ...(entry.where === undefined || entry.where === null ? {} : { where: entry.where }),
@@ -113,14 +109,11 @@ export function releasedLists(read) {
 
 /** What the released answer says it did not find: each part's gap and its typed not-found explanation. */
 const releasedNotFound = (response) => (response?.parts ?? []).flatMap((part) => [part.gap, part.gap_details?.not_found].filter((value) => typeof value === "string"));
-/** The reply's own not-found entries, as text. */
 const replyNotFound = (reply) => (Array.isArray(reply?.not_found) ? reply.not_found.filter((value) => typeof value === "string") : []);
 const sameSet = (left, right) => left.length === right.length && left.every((id) => right.includes(id));
 
-/** Numbers written as words, one to twenty, by value. */
 const NUMBER_WORDS = Object.freeze(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
   "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]);
-/** The number a word writes, in digits or as a word from one to twenty; null for any other word. */
 const numberOf = (word) => (/^\d+$/u.test(word) ? Number(word) : NUMBER_WORDS.includes(word) ? NUMBER_WORDS.indexOf(word) + 1 : null);
 
 /** Whether the released statements outside any table write a number other than `count`, in digits or words, directly before `noun` (one word between allowed, as "8 Jira tickets"). */
@@ -134,12 +127,10 @@ function otherCount(blocks, count, noun) {
 
 /** Words that say items were read or checked, which a coverage count ("6 of the 9") must stand beside. */
 const READING_WORDS = Object.freeze(["read", "checked", "looked at", "opened"]);
-/** Whether a set of alternatives is a coverage count: every one is "<number> of the <number>". */
 const coverage = (options) => options.every((phrase) => {
   const said = words(phrase);
   return said.length === 4 && numberOf(said[0]) !== null && said[1] === "of" && said[2] === "the" && numberOf(said[3]) !== null;
 });
-/** The case's items, by evidence id, whose text says one of `options`: those that support it. */
 const supportOf = (caseDefinition, options) => caseDefinition.items.flatMap((item, at) => (typeof item.text === "string" && options.some((phrase) => says(item.text, phrase)) ? [`E${at + 1}`] : []));
 /**
  * Whether one released statement says one of `options` as it must: citing an item whose text says it, when a case item

@@ -21,7 +21,6 @@ function notice(...parts: readonly (string | false)[]): { notice?: string } {
   return text === '' ? {} : { notice: text };
 }
 type Value = PersonLiveEvidenceValueV1<PersonPageCitationV1>;
-/** Where a list stands: the mapped folder it reads, and Granola's cursor in it. */
 type ListState = { readonly folder: number; readonly cursor?: string };
 function metadata(meeting: GranolaMeetingV1) {
   return { id: meeting.id, title: meeting.title, date: meeting.date, occurred: meeting.meeting_at ?? meeting.created_at ?? null };
@@ -37,7 +36,6 @@ async function lagging<T>(read: Promise<T>): Promise<T | undefined> {
     throw error;
   }
 }
-/** Any positive limit: a read releases as many items as are asked for and one result carries. */
 function size(limit: number) {
   if (!Number.isInteger(limit) || limit < 1) fail('invalid_request');
   return limit;
@@ -82,7 +80,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     const citation = validatePersonPageCitationV1({ kind: 'page', tool_id: 'granola', external_scope_id: binding.external_scope_id,
       page_id: meeting.id, section_id: section, version, permalink: meeting.url, text_sha256: sha256Digest(text ?? '') });
     const handle = randomUUID();
-    // The meeting's title within the evidence label bound.
     const value: Value = Object.freeze({ citation, handle, label: boundUtf8V1(meeting.title ?? 'Untitled meeting', PERSON_EVIDENCE_LABEL_MAX_BYTES_V1), visibility: 'only_me',
       ...(text === undefined ? {} : { text }), dates: dates(meeting),
       ...(dates(meeting).occurred === undefined ? {} : { occurred_at: dates(meeting).occurred!.slice(0, 10), date_kind: 'occurred' as const }),
@@ -207,7 +204,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     await verify(signal);
     const found = from === undefined ? 0 : items.findIndex(item => canonicalSha256(item.citation) === canonicalSha256(from));
     const rest = items.slice(Math.max(found, 0));
-    // As many slices as were asked for and one result carries.
     const shown = rest.slice(0, fit(rest, size(limit)));
     if (shown.length < rest.length) continues.set(shown.at(-1)!.handle, { ref, from: rest[shown.length]!.citation });
     const more = shown.length < rest.length;
@@ -293,7 +289,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
       for (let index = 0; index < Math.max(slices.length, items.length); index += 1) {
         for (const value of [slices[index], items[index]]) if (value !== undefined) merged.set(canonicalSha256(value.citation), merged.get(canonicalSha256(value.citation)) ?? value);
       }
-      // As many as were asked for and one result carries; the rest are reported with `truncated`.
       const all = [...merged.values()];
       const released = all.slice(0, fit(all, limit));
       await verify(input.signal);

@@ -11,7 +11,6 @@ import { result } from "./agentic-scenarios.js";
  */
 export const CONFLUENCE: NonNullable<EvidenceDeskPortV2["live_sources"]>[number] = { source_id: "confluence", kind: "page", selector: "pages", description: "Live knowledge pages.", metadata_only_list: true, tool_id: "confluence" };
 export const JIRA: NonNullable<EvidenceDeskPortV2["live_sources"]>[number] = { source_id: "jira", kind: "ticket", selector: "tickets", description: "Live work items.", metadata_only_list: true, tool_id: "jira" };
-/** `count` item ids from E`from`. */
 export const ids = (from: number, count: number) => Array.from({ length: count }, (_, index) => `E${from + index}`);
 
 type PageFacts = readonly [id: string, title: string, created: string, updated: string, version: string];

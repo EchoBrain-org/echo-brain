@@ -24,9 +24,7 @@ const SOURCE_NAMES: Readonly<Record<Exclude<PersonLiveSourceDescriptorV2['kind']
   follow_up: 'Follow-ups',
   project: 'Your projects',
 });
-/** A source that was briefly unavailable (an outage or a rate limit): absence over it is unproven until a retry. */
 const unavailableNotice = (kind: keyof typeof SOURCE_NAMES) => `${SOURCE_NAMES[kind]} could not be searched just now, so these results leave them out.`;
-/** A source whose query rule refused the search's words: which source sat out, and the rule's own content-free reason. */
 const refusedNotice = (kind: keyof typeof SOURCE_NAMES, reason: string) => `${SOURCE_NAMES[kind]} could not be searched with these words, so these results leave them out: ${reason}`;
 /** A provider outage, timeout or rate limit. Authorization, stale access and cancellation are never transient. */
 function transientLiveFailure(error: unknown): boolean {
@@ -41,13 +39,10 @@ export interface RegisteredPersonLiveEvidenceSourceV2 {
   readonly scope: { readonly kind: 'global' } | { readonly kind: 'project'; readonly project_id: string };
 }
 
-/** The workspace source that owns items of a desk kind, for a workspace kind. */
 const WORKSPACE_KIND_SOURCES: Readonly<Record<string, WorkspaceSourceIdV1>> = Object.freeze({ project: 'projects', person: 'people', tool: 'tools' });
 const workspaceKind = (kind: string): boolean => Object.hasOwn(WORKSPACE_KIND_SOURCES, kind);
-/** Kinds only a bound live source serves. */
 const LIVE_ONLY_KINDS: ReadonlySet<string> = new Set(['ticket', 'page', 'tool_container']);
 
-/** Items several reads released beside their rows, each once. */
 function linkedOf(results: readonly EvidenceDeskResultV2[]): readonly EvidenceDeskItemV2[] | undefined {
   const linked = new Map<string, EvidenceDeskItemV2>();
   for (const result of results) for (const item of result.linked ?? []) if (!linked.has(item.id)) linked.set(item.id, item);
@@ -168,7 +163,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
         lookups.push(localSource ? basePage : tolerate('echo', basePage, false));
       }
       const dated = input.since !== undefined || input.until !== undefined || input.date_field !== undefined;
-      /** A window on any date for a source that reads one date only: its own default date (research tool contract v1). */
       const datesFor = (capabilities: PersonLiveSourceDescriptorV2['capabilities']) => {
         const { date_field: field, ...bounds } = evidenceDateFilterV1(input);
         return field === undefined || (field === EVIDENCE_ANY_DATE_V1 && capabilities?.any_date !== true) ? bounds : { ...bounds, date_field: field };
@@ -207,7 +201,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       input.signal?.throwIfAborted();
       const pages = settled.filter((value): value is Page => value.result !== undefined);
       const unavailable = settled.filter((value): value is Unavailable => value.result === undefined);
-      // With nothing that answered, the failure stays the result.
       if (pages.length === 0 && unavailable.length > 0) throw unavailable[0]!.failure;
       if (unavailable.length === 0 && pages.length === 1 && pages[0]!.source === base) return remember(pages[0]!.result, base);
       // Take one item from each nonempty source before taking any second
@@ -337,7 +330,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       }
       await base.revalidate(input);
       input.signal?.throwIfAborted();
-      // With live sources, the tools check is awaited beside the providers', before the second base check.
       if (workspace !== undefined) { await workspace.tools.revalidate(input); input.signal?.throwIfAborted(); }
       const providers = [...sources.values()];
       // Each provider's check runs at once (one per connected tool). Both local fences and the synchronous final grant checks

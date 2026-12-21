@@ -375,7 +375,6 @@ export function validatePersonOpenResponseV1(value: unknown): PersonOpenResponse
     }
     case 'note': {
       const item = openItem(input.item, ref as PersonNoteRefV1) as PersonListNoteRowV1;
-      // One page of the note; next_cursor reads on.
       body(input.text, 'Person open note text', PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1);
       return bounded<PersonOpenNoteV1>({ ...base, ref: ref as PersonNoteRefV1, item, text: input.text, next_cursor }, PERSON_OPEN_RESPONSE_MAX_BYTES_V1, 'Person open response');
     }

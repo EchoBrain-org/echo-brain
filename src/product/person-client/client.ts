@@ -193,7 +193,6 @@ export class PersonClient {
     return value;
   }
 
-  /** The signed-in session, refused unless it is the account this client is pinned to. */
   private readPinned(): StoredPersonClientSessionV1 {
     const stored = this.store.read();
     const pin = this.options.account;
@@ -227,7 +226,6 @@ export class PersonClient {
     return summary(this.store.read());
   }
 
-  /** Signed out by a refresh here: why, and the organization it was for. Null otherwise. */
   sessionEnded(): { readonly reason: PersonSessionEndedCode; readonly authority_origin: string } | null {
     const ended = this.store.readEnded();
     return ended === null ? null : Object.freeze({ reason: ended.reason, authority_origin: ended.authority_origin });
@@ -263,8 +261,6 @@ export class PersonClient {
           ((error.code === "unauthorized" && error.status === 401) ||
             (error.code === "invalid_request" && error.status === 400));
         const unsent = error instanceof PersonAuthorityClientError && error.unsent;
-        // The weekly sign-in passed, or the Authority refused or answered for
-        // another session: status says why until someone signs in or out.
         const ended = refused ? "sign_in_required"
           : error instanceof PersonClientSessionUnavailableError ? error.code : undefined;
         this.store.releaseRefresh(claimed, unsent, ended);
@@ -456,10 +452,6 @@ export class PersonClient {
     }, undefined, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS + 2 * DEFAULT_TIMEOUT_MS);
   }
 
-  /**
-   * One project-context route (CONTEXT_ROUTES): its request is validated before the session is used, and a mutation's
-   * outcome is never left unsaid (PersonContextMutationError).
-   */
   async context<K extends ContextRouteName>(name: K, value: unknown): Promise<ContextReply<K>> {
     const selected = CONTEXT_ROUTES[name];
     const request = selected.request(value);
@@ -478,15 +470,6 @@ export class PersonClient {
       : await this.authority(stored.authority_origin).records(stored.session.access_token, limit, recordSha256));
   }
 
-  /**
-   * The Ask `person ask` asks, `POST /v7/person/ask`, in every scope: all
-   * request-advertised live evidence sources, ECHO's shared follow-ups
-   * (ADR-0040), and the asker's projects, people, tools and tool containers
-   * (research tool contract v1). It may carry the asker's previous turn
-   * (ADR-0047) and other threads (ADR-0056), and say it reads labels
-   * (ADR-0057). It is the one streamed Ask (askWithLiveProgress) with its
-   * steps unread.
-   */
   async askWithLiveSources(question: string, scope?: ProjectIdV1, signal?: AbortSignal, previous?: PersonAnswerPreviousV1,
     threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean): Promise<PersonAnswerV8> {
     return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, labels, researchClarification, researchSubjects, meeting, places)).result;
@@ -527,7 +510,6 @@ export class PersonClient {
     }, signal, ASK_SESSION_HEADROOM_MS);
   }
 
-  /** Staging-only research evaluation (research loop evaluation v1); no CLI command exposes it. */
   async startResearchEval(value: PersonResearchEvalStartRequestV1, signal?: AbortSignal): Promise<PersonResearchEvalStartReceiptV1> {
     return this.withReadSession((authority, token) => authority.startResearchEval(token, value, signal), signal, ASK_SESSION_HEADROOM_MS);
   }
@@ -536,12 +518,10 @@ export class PersonClient {
     return this.withReadSession((authority, token) => authority.readResearchEval(token, runId, signal), signal, ASK_CHECK_TIMEOUT_MS + DEFAULT_TIMEOUT_MS);
   }
 
-  /** What moved in this person's own view, one fingerprint per area (ADR-0036). */
   async changes(signal?: AbortSignal): Promise<PersonChangesV1> {
     return this.withReadSession((authority, token) => authority.changes(token, signal), signal);
   }
 
-  /** When each of this person's active projects last had news from someone else (Ask timeline v1, C2). */
   async projectActivity(signal?: AbortSignal): Promise<PersonProjectActivityV1> {
     return this.withReadSession((authority, token) => authority.projectActivity(token, signal), signal);
   }
@@ -550,18 +530,15 @@ export class PersonClient {
     return this.withReadSession((authority, token) => authority.runs(token, value, signal), signal);
   }
 
-  /** Whether each source old answers cited is the same, changed, unreadable or unknown now (ADR-0047). */
   async askCheck(value: PersonAskCheckRequestV1, signal?: AbortSignal): Promise<PersonAskCheckV1> {
     return this.withReadSession((authority, token) => authority.askCheck(token, value, signal), signal, ASK_CHECK_TIMEOUT_MS);
   }
 
-  /** One model-free list page under a fresh authenticated read (ADR-0024). */
   async list(value: PersonListRequestV1, signal?: AbortSignal): Promise<PersonListV1> {
     const request = validatePersonListRequestV1(value);
     return this.withReadSession((authority, token) => authority.list(token, request, signal), signal);
   }
 
-  /** Opens one ref from a list row or an Ask citation under the caller's current access. */
   async open(value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenV1> {
     const request = validatePersonOpenRequestV1(value);
     return this.withReadSession((authority, token) => authority.open(token, request, signal), signal);

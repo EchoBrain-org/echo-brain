@@ -298,7 +298,6 @@ describe('bounded staging release operator', () => {
     expect(f.state.submissions).toBe(1);
   });
 
-  // The host runner and the local CLI each spell these lists.
   it('keeps the host runner tools, actions and safe codes equal to the local CLI', () => {
     const quoted = (text: string) => [...text.matchAll(/'([^']+)'/g)].map(match => match[1]!).sort();
     const host = readFileSync(join(REPO, 'tools/authority-staging-release-host.py'), 'utf8');

@@ -28,7 +28,6 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const ETAG = /^"[a-f0-9]{32}"$/;
 const STACK_ID = new RegExp(`^arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/${STACK}/[a-f0-9-]{36}$`);
 const INVENTORY = [{ action: 'Add', logical_id: 'FeedBucket', resource_type: 'AWS::S3::Bucket' }, { action: 'Add', logical_id: 'FeedBucketPolicy', resource_type: 'AWS::S3::BucketPolicy' }];
-// A release publishes one artifact per target, then feed.json.
 const MAX_ARTIFACTS = RELEASE_TARGETS.length;
 // Every AWS CLI call and public GET is bounded by a fixed base, and an object
 // transfer adds time at an assumed minimum throughput of 512 KiB/s (about
@@ -120,7 +119,6 @@ function preparedInputs(prepared, authorizationPath, validatePrepared, validatio
   const feed = read(join(prepared, 'feed.json'));
   if (!Buffer.isBuffer(validated.feedBytes) || !feed.equals(validated.feedBytes)) fail('validated_feed_mismatch');
   const objects = manifest.artifacts.map(artifact => {
-    // The target fixes the key, so the URL, and the content type it is served with.
     const key = artifactKey(artifact, 'artifact_binding_mismatch');
     if (artifact.url !== new URL(key, config.feed_url).href) fail('artifact_binding_mismatch');
     const bytes = read(join(prepared, key), UPDATE_ARTIFACT_LIMIT);
@@ -400,7 +398,6 @@ async function recheckPredecessor(receipt, inputs, d) {
 function replacementWindow(receipt, artifactIndex, inputs, d) {
   const later = receipt.artifacts.slice(artifactIndex);
   const pending = [...later.filter(object => !object.reused && !object.attempted), ...(receipt.feed.attempted ? [] : [receipt.feed])];
-  // Reused artifacts still ahead are verified again: a HEAD and a public GET.
   const reverified = later.filter(object => object.reused).reduce((total, object) => total + OPERATION_BASE_MS + operationTimeout(object.bytes), 0);
   const preflight = object => object.key === 'feed.json' ? REPLACEMENT_FEED_PREFLIGHT_CALLS : REPLACEMENT_ARTIFACT_PREFLIGHT_CALLS;
   requireValidity(inputs, d, publicationWindow(pending, preflight) + reverified);

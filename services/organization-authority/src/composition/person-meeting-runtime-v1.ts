@@ -112,7 +112,6 @@ const TOO_LONG: ReadonlyMap<string, { readonly held: string; readonly again: str
   ['input_too_long', { held: 'is held: it is longer than the extraction model\'s context window, so one extraction call cannot read it',
     again: 'Another attempt would be refused the same way; an operator can still authorize one.' }],
 ]);
-/** A value's size as a response carries it and its bound measures it: its JSON in UTF-8. */
 const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 /**
  * What the rows of one `reviews` page may take: the bound the response is held to (the tool transport's, ADR-0055), less
@@ -142,10 +141,8 @@ function cutToJsonBytes(text: string, bytes: number): string {
  * with tens of thousands of projects on one proposal, and the response's own check would say so.
  */
 function fitReviewRow(row: PersonMeetingReviewV2, room: number): PersonMeetingReviewV2 {
-  // A text's JSON bytes inside its quotes. The quotes are counted with the row's other fields.
   const inside = (text: string | null): number => text === null ? 0 : jsonBytes(text) - 2;
   const shared = room - jsonBytes({ ...row, title: '', first_line: row.first_line === null ? null : '' });
-  // The first line is cut to its half, or to all that a shorter title leaves. The title then has whatever the line did not take.
   const first_line = row.first_line === null ? null : cutToJsonBytes(row.first_line, 2 + Math.max(Math.floor(shared / 2), shared - inside(row.title)));
   return { ...row, title: cutToJsonBytes(row.title, 2 + shared - inside(first_line)), first_line };
 }
@@ -155,11 +152,8 @@ export function createPersonMeetingRuntimeV1(options: {
   /** One provider per tool; a stored source belongs to the provider whose cursor policy names its source adapter. */
   readonly providers: readonly PersonMeetingProviderV1[]; readonly processor: DecisionProcessorBundleV1;
   readonly approval: Omit<ApprovalWorkflowContextV1, 'state'>; readonly extraction_attempts: ExtractionAttemptStoreV1;
-  /** Static, core-independent approval core options: the decided_at test seam, the after-record hook and the presenter. */
   readonly approval_core?: Pick<ApprovalCoreOptionsV1, 'now' | 'after_record' | 'presenter'>;
-  /** Provider routes composed around the shared personal Authority runtime. */
   readonly provider_applications?: readonly ProviderHttpApplicationV1[];
-  /** Test seam for MEETING_LANES. */
   readonly meeting_lanes?: number;
   /** The lifecycle's observation scope; each lane pass is a root under it, so staging content capture covers lanes. */
   readonly observation?: CoreRuntimeObservationScopeV1;
@@ -179,7 +173,6 @@ export function createPersonMeetingRuntimeV1(options: {
   const intake = ownerOf(providers[0]!.cursor.policy.source_adapter_id).intake;
   const authenticate = personToolAuthenticationV1(options.sessions);
   const observed = new Map<string, { checked_at: string; error: string | null; next: number }>();
-  // One approval core per runtime: routes, cycles and the publisher all read and decide through it.
   const workflowState = new SqliteApprovalWorkflowStateV1(db, {
     source_cursor_policies: providers.map(p => p.cursor.policy), processor_adapter_id: processor.processor_adapter_id,
   });
@@ -223,10 +216,8 @@ export function createPersonMeetingRuntimeV1(options: {
     return db.prepare(`SELECT external_id, attempt, failure_stage, extraction_admission_sha256, review_lineage_id, review_input_sha256
       FROM authority_live_source_held_extractions_v1 WHERE source_key = ? ORDER BY held_at, review_lineage_id`).all(sourceKey) as HeldRowV1[];
   }
-  /** Whether an operator authorized one more attempt for a parked meeting: one ledger read. */
   const authorized = (row: HeldRowV1) => options.extraction_attempts.inspect({
     admission_sha256: row.extraction_admission_sha256, review_lineage_id: row.review_lineage_id, review_input_sha256: row.review_input_sha256 })?.retry_authorized === true;
-  // After a retry poll, a source's next retry waits a minute, so a retry that cannot reserve never blocks its intake.
   const retryAfter = new Map<string, number>();
   const retryReady = (sourceKey: string) => (retryAfter.get(sourceKey) ?? 0) <= Date.now() && held(sourceKey).some(authorized);
   /** The owner's status for a source: its oldest authorized held meeting, else its oldest held one, then any connection or access error. */
@@ -250,7 +241,6 @@ export function createPersonMeetingRuntimeV1(options: {
   }
   /** One pass over one source: an authorized retry from custody, a freeze retry, or its next meeting. */
   async function runSource(setting: MeetingIntakeSettingV1, signal: AbortSignal): Promise<void> {
-    // An authorized retry re-runs one parked meeting from custody, before this source's next intake.
     const retry = retryReady(setting.source_key);
     if (retry) retryAfter.set(setting.source_key, Date.now() + 60_000);
     try {
@@ -310,7 +300,6 @@ export function createPersonMeetingRuntimeV1(options: {
       signal.throwIfAborted();
       const remaining = ownerOf(setting.source_adapter_id).intake.checkpoint(setting.source_key);
       const watching = intake.list().some(s => s.source_key === setting.source_key && s.watch !== 'off');
-      // Nothing left to retry: no watch, the import queue is empty, every proposal of this source is frozen, and no granted retry is due.
       if (!watching && remaining.manual.length === 0 && !workflowState.listPendingApprovalSourceKeys().includes(setting.source_key)
         && !retryReady(setting.source_key)) { observed.delete(setting.source_key); return; }
       // Fixed, content-free status; one broken grant cannot starve another person's work. A failed retry is already
@@ -347,13 +336,11 @@ export function createPersonMeetingRuntimeV1(options: {
       // Each lane pass is its own trace, so concurrent lanes never annotate one another's spans.
       track(setting, observeCoreRuntimeRootV1('worker_execution', () => runSource(setting, signal), options.observation))
         .catch((failure: unknown) => { if (!signal.aborted) report(failure); });
-      // The entry settles after it is removed, so the top-up sees the freed lane. It waits a macrotask first, so a run
-      // of quick passes never starves timers or requests.
+      // The entry settles after it is removed, so the top-up sees the freed lane.
       void inFlight.get(setting.source_key)!.then(() => new Promise<void>(resolve => { settled?.(); setImmediate(resolve); }))
         .then(() => topUp(signal, report, settled)).catch(report);
     }
   }
-  // Meetings and their approvals; search is the Authority's own processing.
   const processing: OrganizationAuthorityProcessingCycleV1 & Required<Pick<OrganizationAuthorityProcessingCycleV1, 'recoverV4Appends' | 'pollAndStageAdmittedMeetings' | 'appendFinalizedApprovalsToV4'>> = {
     async recoverV4Appends(signal) { await (await approvals()).processing.recoverV4Appends(signal); },
     async appendFinalizedApprovalsToV4(signal) { await (await approvals()).processing.appendFinalizedApprovalsToV4(signal); },
@@ -366,7 +353,6 @@ export function createPersonMeetingRuntimeV1(options: {
       after = setting.source_key;
       await track(setting, runSource(setting, signal));
     },
-    // A settled lane tops up after a macrotask, so always look again after one, even when nothing is in flight now.
     async settle(stop) {
       if (stop === true) stopped = true;
       do { await Promise.all(inFlight.values()); await new Promise(resolve => setImmediate(resolve)); } while (inFlight.size > 0);
@@ -384,7 +370,6 @@ export function createPersonMeetingRuntimeV1(options: {
     if (!setting) throw new AuthorityOperationError('not_found', 'Meeting source unavailable');
     return track(setting, runSource(setting, signal));
   }
-  /** True when the access check passes, false when it refuses; any other failure is rethrown. */
   function allowed(check: () => unknown): boolean {
     try { check(); return true; }
     catch (error) { if (error instanceof AuthorityOperationError) return false; throw error; }
@@ -419,11 +404,9 @@ export function createPersonMeetingRuntimeV1(options: {
       bytes += size; reviews.push(row); places.push(place);
     }
     for (;;) {
-      // With a row left, the page gives the cursor of its last row, and needs room for that too.
       const next_cursor = more ? encodePersonReviewsCursorV1(reviewer, places.at(-1)!) : undefined, room = reviewRowsRoom(next_cursor);
       // Rows that leave their cursor no room give up the last of them: it starts the next page, whole, and is read again there.
       if (bytes > room && reviews.length > 1) { bytes -= jsonBytes(reviews.pop()) + 1; places.pop(); continue; }
-      // A row alone on its page has no other page to go to: it is cut to the room this one has.
       if (bytes > room) reviews[0] = fitReviewRow(reviews[0]!, room);
       return next_cursor === undefined ? { reviews } : { reviews, next_cursor };
     }
@@ -445,7 +428,6 @@ export function createPersonMeetingRuntimeV1(options: {
         project_ids: decided ? route?.project_ids ?? null : view.project_ids, ...(route?.private === true ? { private: true as const } : {}) };
     });
   }
-  /** The person-owned review application behind `/v1/person/reviews`. */
   async function reviewResult(input: PersonReviewOperationV1, token: string, person: MeetingIntakePersonV1, current: () => void): Promise<unknown> {
     // Reviews belong to the person who brought the meeting in, whatever projects it suggests.
     const reviewer = allowed(() => intake.currentPerson(person)) ? person : null;
@@ -618,12 +600,7 @@ export function createPersonMeetingRuntimeV1(options: {
   function connectionRoutes(provider: PersonMeetingProviderV1): ProviderHttpApplicationV1 {
     const connection = provider.connection_http;
     return { ...connection, async accept(request) {
-      // The shared connection application names its four verbs `<tool>-<verb>`.
       if (request.route_id !== `${provider.id}-disconnect`) return connection.accept(request);
-      // A valid session is enough to stop the watch, so every request the provider can accept has stopped it first;
-      // without one nothing is stopped and the provider answers as it always did. The accepted cost: a signed-in person's
-      // Disconnect that the provider then refuses for its shape may already have stopped their watch, which is fine,
-      // because only the person's own client sends this request and they asked to disconnect.
       let person: MeetingIntakePersonV1;
       try { person = meetingIntakePersonV1(authenticate(request.headers.authorization?.slice(7) ?? '')); }
       catch { return connection.accept(request); }
@@ -659,10 +636,8 @@ export function openPersonMeetingRuntimeV1(options: {
   readonly state_directory: string; readonly sessions: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>;
   readonly resources: PersonHttpRuntimeResourcesV1; readonly processor: DecisionProcessorBundleV1;
   readonly projectors: RecordPolicyFactProjectorRegistryV1; readonly providers: readonly PersonMeetingProviderV1[];
-  /** The after-record hook and presenter of the shared approval core. */
   readonly approval_core?: Pick<ApprovalCoreOptionsV1, 'after_record' | 'presenter'>;
   readonly provider_applications?: readonly ProviderHttpApplicationV1[];
-  /** The service's observation scope, for the meeting lanes' roots. */
   readonly observation?: CoreRuntimeObservationScopeV1;
 }) {
   const { coordinates, database, record } = options.resources;

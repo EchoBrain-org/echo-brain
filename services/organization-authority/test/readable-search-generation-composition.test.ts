@@ -170,7 +170,6 @@ describe("readable-search generation composition", () => {
       const restartVerification = verifyAuthorityStateLineage(
         initialized.state_directory,
       );
-      // A log with no approved atom publishes a generation with no segment.
       expect(restartVerification.retrieval).toEqual({
         present: true,
         generation_count: 1,
@@ -202,7 +201,6 @@ describe("readable-search generation composition", () => {
         .resolves.toMatchObject({ status: "published", generation_id: first.generation_id });
       expect(readdirSync(generations)).toEqual([first.generation_id]);
       expect(readdirSync(retrieval)).toEqual(["generations"]);
-      // The empty log's generation has no segment.
       expect(verifyAuthorityStateLineage(initialized.state_directory).retrieval).toEqual({
         present: true,
         generation_count: 1,

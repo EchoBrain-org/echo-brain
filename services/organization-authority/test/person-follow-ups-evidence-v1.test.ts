@@ -88,13 +88,11 @@ describe('follow-ups as an Ask source: what a search finds (ADR-0040)', () => {
       // Its title is the asker's own Jira read, so it is no wider than that read.
       visibility: 'only_me', receipt_sha256: found.receipt_digests[0],
     });
-    // The other decision's action, read live through ECHO's own desk, keeps the decision's audience.
     expect(found.items.find(item => item.label === 'Thermostat rollout plan')).toMatchObject({ attributes: { owner: 'Ari', status: 'open' }, visibility: 'project' });
     expect(titles(await search(desk, 'launch'))).toEqual([`ECHO-12 ${f.outsideText}`]);
     expect(titles(await search(desk, 'mina'))).toEqual([`ECHO-12 ${f.outsideText}`]);
     expect(titles(await search(desk, 'ECHO-12'))).toEqual([`ECHO-12 ${f.outsideText}`]);
     expect(titles(await search(desk, 'ari'))).toEqual(['Thermostat rollout plan']);             // its owner, the approver ECHO fell back to
-    // Each tool item read once in the request, however many searches return it, and their one decision once.
     expect(f.opened.filter(open => open.token === 'mina').map(open => open.kind).sort()).toEqual(['approved_record', 'approved_record', 'ticket']);
   });
 
@@ -104,7 +102,6 @@ describe('follow-ups as an Ask source: what a search finds (ADR-0040)', () => {
     // The ticket's live title and text say "Kestrel cooling fan drift"; ECHO holds none of those words.
     // The rollout's live text says "after the freeze"; that is a tool read too.
     for (const query of ['Kestrel', 'cooling fan drift', '0xC0FFEE', 'freeze', 'Oct 30', 'In Progress']) expect((await search(desk, query)).items).toEqual([]);
-    // A page's pointer is never read for words.
     expect((await search(desk, 'Thermostat PRD')).items).toEqual([]);
   });
 
@@ -180,7 +177,6 @@ describe('follow-ups as an Ask source: what a search finds (ADR-0040)', () => {
     const fits = await search(askDesk(f, 'mina').desk, keys.split(' ').slice(0, 5).join(' '), { limit: 5 });
     expect(fits.items).toHaveLength(5);
     expect(fits.truncated).toBe(false);
-    // A key the asker cannot open is no hit, so it never makes a search look cut.
     expect(await search(askDesk(f, 'rafael').desk, keys, { limit: 5 })).toMatchObject({ items: [], truncated: false });
   });
 
@@ -222,7 +218,6 @@ describe('follow-ups as an Ask source: what a search finds (ADR-0040)', () => {
     expect(found.items).toHaveLength(1);
     expect(found.items[0]).toMatchObject({ label: 'Send the vendor the pilot plan', attributes: { owner: 'Rafael Moreno', status: 'not sent yet' } });
     expect(found.items[0]!.text!.startsWith('On: meeting action\nDecision: Pilot planning')).toBe(true);
-    // Nothing is read live for it: only its decision is opened, through ECHO's own desk, for its link.
     expect(f.opened.slice(opens).map(open => open.kind)).toEqual(['approved_record']);
     expect(found.items[0]!.links).toEqual({ decision: ['desk-decision'] });
   });
@@ -258,7 +253,6 @@ describe('follow-ups as an Ask source: lists, opens and bounds (ADR-0040)', () =
     const second = await list(paged, { limit: 25, cursor: first.next_cursor });
     expect(second.items).toHaveLength(7);
     expect(second).not.toHaveProperty('next_cursor');
-    // This source holds every matching follow-up, so no page leaves its list's end unverified (ADR-0041).
     expect([first.page_full, second.page_full]).toEqual([false, false]);
     expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(32);
     await expect(list(paged, { limit: 25, cursor: first.next_cursor, owner: 'me' })).rejects.toMatchObject({ code: 'invalid_request' });
@@ -314,7 +308,6 @@ describe('follow-ups as an Ask source: lists, opens and bounds (ADR-0040)', () =
       expect((await search(desk, 'launch', dates)).items).toHaveLength(1);
     }
     await expect(list(desk, { owner: ' @ ' })).rejects.toMatchObject({ code: 'invalid_request' });
-    // A time zone alone bounds nothing.
     expect((await list(desk, { time_zone: 'America/Los_Angeles' })).items).toHaveLength(2);
   });
 
@@ -332,7 +325,6 @@ describe('follow-ups as an Ask source: lists, opens and bounds (ADR-0040)', () =
     await search(desk, 'pilot');
     await list(desk);
     expect(f.opened.length - opens).toBe(opened);
-    // A key no follow-up holds says nothing, however many reads came before.
     expect(await search(desk, 'ECHO-999')).not.toHaveProperty('notice');
   });
 
@@ -352,7 +344,6 @@ describe('follow-ups as an Ask source: lists, opens and bounds (ADR-0040)', () =
     const projectA = f.projectA as `prj_${string}`;
     expect(titles(await search(askDesk(f, 'mina', { scope: { kind: 'project', project_id: projectA } }).desk, 'launch'))).toEqual([`ECHO-12 ${f.outsideText}`]);
     expect((await search(askDesk(f, 'mina', { scope: { kind: 'project', project_id: 'prj_00000000-0000-4000-8000-000000000000' } }).desk, 'launch')).items).toEqual([]);
-    // S. Okafor owns the ticket but reads nothing in project A.
     expect((await list(askDesk(f, 'okafor', { scope: { kind: 'project', project_id: projectA } }).desk)).items).toEqual([]);
     expect((await list(askDesk(f, 'okafor').desk)).items).toHaveLength(1);
   });
@@ -436,7 +427,6 @@ describe('follow-ups on the request desk (ADR-0040)', () => {
     const bound = askDesk(f, 'mina');
     expect(bound.desk.live_sources).toEqual([expect.objectContaining({ source_id: 'jira' }), FOLLOW_UPS_SOURCE_DESCRIPTOR_V1]);
     expect(titles(await bound.desk.search({ query: 'launch', limit: 8 }))).toEqual(['launch next week']);
-    // A window on any of its dates finds it; one after all of them does not (research tool contract v1).
     expect(titles(await bound.desk.search({ query: 'launch', limit: 8, since: '2026-10-01', date_field: 'any' }))).toEqual(['launch next week']);
     expect((await bound.desk.search({ query: 'launch', limit: 8, since: '2027-01-01', date_field: 'any' })).items).toEqual([]);
     expect(bound.audits()).toHaveLength(3);
@@ -464,7 +454,6 @@ describe('follow-ups on the request desk (ADR-0040)', () => {
     const across = await desk.search({ query: 'Pilot planning', limit: 8 });
     expect(titles(across)).toEqual(['launch next week', 'pilot starts next week']);
     expect(across.items.every(item => item.attributes?.due_at === undefined && item.visibility === 'project')).toBe(true);
-    // Nothing is opened for a hit the desk may drop, so none links anywhere.
     expect(across.items.every(item => item.links === undefined)).toBe(true);
     expect(across).not.toHaveProperty('notice');
     expect(f.opened.length).toBe(opens);
@@ -475,7 +464,6 @@ describe('follow-ups on the request desk (ADR-0040)', () => {
     }
     expect(f.opened.length).toBe(opens);
     expect(audits().map(row => (row.body.items as unknown[]).length)).toEqual([2, 0, 0]);
-    // On their own, follow-ups read each hit's tool item live, once, and their one decision once for its link.
     expect(titles(await search(desk, 'ECHO-12'))).toEqual([`ECHO-12 ${f.outsideText}`]);
     expect(titles(await search(desk, 'Pilot planning'))).toEqual([`ECHO-12 ${f.outsideText}`, 'Thermostat rollout plan'].sort());
     expect(f.opened.slice(opens).map(open => open.kind).sort()).toEqual(['approved_record', 'approved_record', 'ticket']);
@@ -514,7 +502,6 @@ describe("follow-ups as an Ask source: ECHO's own dates and links (research tool
       [ticketId]: { created: ticket.created_at, sent: ticket.sent_at },
       [actionId]: { created: action.created_at, sent: action.sent_at, reassigned: action.owner_set_at },
     });
-    // The check is no date and no line of the ticket's evidence either.
     expect(listed.items.find(item => item.id === ticketId)!.text).toBe('On: ticket\nExpected: launch next week\nDecision: Pilot planning\nDecided: The pilot starts next week.');
     // Each field reads its own date; what a field cannot test is counted, with the dates those follow-ups record, never listed.
     const reassigned = await list(desk, { ...day(action.owner_set_at!), date_field: 'reassigned' });
@@ -528,7 +515,6 @@ describe("follow-ups as an Ask source: ECHO's own dates and links (research tool
     expect([ids(any), any.unchecked]).toEqual([[actionId], undefined]);
     expect(ids(await list(desk, { since: checkedAt.slice(0, 10) }))).toEqual([actionId]);
     expect(ids(await list(desk, { ...day(checkedAt), date_field: 'any' }))).toEqual([]);
-    // A window applies with owner and status, and counts only what they select.
     expect(await list(desk, { owner: 'Rafael', ...day(action.owner_set_at!), date_field: 'reassigned' })).toMatchObject({ items: [{ id: actionId }] });
     expect(await list(desk, { owner: 'Rafael', ...day(action.owner_set_at!), date_field: 'reassigned' })).not.toHaveProperty('unchecked');
     expect(await list(desk, { status: 'open', ...day(action.owner_set_at!), date_field: 'reassigned' })).toMatchObject({ items: [{ id: actionId }], unchecked: { count: 1 } });
@@ -559,7 +545,6 @@ describe("follow-ups as an Ask source: ECHO's own dates and links (research tool
     const listed = await list(desk);
     const links = { [`follow_up_${f.ticket.item_id}`]: { decision: ['desk-decision'], follows: ['desk-ticket'] }, [`follow_up_${f.action.item_id}`]: { decision: ['desk-decision'], follows: ['desk-rollout'] } };
     expect(Object.fromEntries(listed.items.map(item => [item.id, item.links]))).toEqual(links);
-    // The rows are the follow-ups alone; each linked item comes once, as the desk released it.
     expect(listed.items.every(item => item.kind === 'follow_up')).toBe(true);
     expect(listed.linked!.map(item => item.id).sort()).toEqual(['desk-decision', 'desk-rollout', 'desk-ticket']);
     expect(listed.linked!.find(item => item.id === 'desk-ticket')).toMatchObject({ kind: 'ticket', source_id: 'jira', text: `${f.outsideText} ships on Oct 30.` });
@@ -631,7 +616,6 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     expect(found.items[0]).toMatchObject({ id: `follow_up_${id}`, label: 'Draft the vendor contract', attributes: { owner: 'Mina Patel', status: 'not sent yet' }, visibility: 'only_me' });
     expect(found.items[0]!.links).toBeUndefined();
     expect(found.items[0]!.text).not.toContain('Decision');
-    // Nothing is read live for it.
     expect(f.opened).toHaveLength(before);
     for (const name of ['mina', 'rafael', 'okafor'] as const) expect((await search(askDesk(f, name).desk, 'vendor contract')).items).toEqual([]);
     await sendIt();
@@ -657,11 +641,9 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     // The ticket it is about is due Oct 30; the card itself has no due date, or its own.
     expect(byId(linked!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet' });
     expect(byId(linkedDue!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet', due_at: '2026-11-06' });
-    // Nobody owns it: it is no one's, Ari's included.
     expect((await list(desk, { owner: 'me' })).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
     expect((await list(desk, { owner: 'Ari' })).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
     expect((await search(desk, 'ari')).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
-    // A run item keeps its tool's due date.
     expect(found.items.find(item => item.id === `follow_up_${f.ticket.item_id}`)?.attributes).toMatchObject({ due_at: '2026-10-30' });
   });
 
@@ -669,7 +651,6 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     const f = await sentFixture({ meetingActions: [{ signal_id: 'act-1', text: 'Send the vendor the plan', owner: 'Mina Patel', due_at: '2026-11-20T12:00:00.000Z', due_on: '2026-11-20' }] });
     const found = (await list(askDesk(f, 'ari').desk)).items.find(item => item.label === 'Send the vendor the plan');
     expect(found?.attributes).toMatchObject({ due_at: '2026-11-20' });
-    // The ticket the impact card found still shows its own tool's due date.
     expect((await list(askDesk(f, 'ari').desk)).items.find(item => item.id === `follow_up_${f.ticket.item_id}`)?.attributes).toMatchObject({ due_at: '2026-10-30' });
   });
 
@@ -686,9 +667,7 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     const { desk } = askDesk(f, 'ari');
     expect(titles(await search(desk, '2026-11-20'))).toEqual(['Book the pilot room', 'Send quote']);
     expect(titles(await search(desk, '2026-11-21'))).toEqual(['Book the pilot hall']);
-    // A day a card's own line writes finds it too, whole: no other card's year or month does.
     expect(titles(await search(desk, '2026-11-22'))).toEqual(['Reconcile the 2026-11-22 invoice']);
-    // The ticket's own tool date is read live, never held: it does not find the ticket.
     expect(titles(await search(desk, '2026-10-30'))).toEqual([]);
   });
 

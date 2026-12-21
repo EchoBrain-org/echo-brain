@@ -22,7 +22,6 @@ it('keeps every approved action as a draft when impact research fails', async ()
   await fixture.app.send({ access_token: 'ari', request });
   await fixture.app.send({ access_token: 'ari', request });
   const recipient = await fixture.app.item({ access_token: 'mina', request: { schema_version: 1, operation: 'item', item_id } });
-  // The line is the action's own words; its deadline is the card's due date, a day.
   expect(recipient.item).toMatchObject({ item_id, state: 'open', expected: expect.stringMatching(/^Prepare document \d+$/u), due_on: '2026-11-20' });
   expect(fixture.items.forRun(fixture.runId).filter(row => row.state === 'unsent')).toHaveLength(24);
 });
@@ -69,10 +68,8 @@ it("keeps a meeting action's whole line and gives its card the action's day, and
   ] });
   await fixture.finishImpactRun();
   const actions = fixture.items.forRun(fixture.runId).filter(row => row.pointer.kind === 'meeting_action').sort((left, right) => String(left.pointer.signal_id).localeCompare(String(right.pointer.signal_id)));
-  // The action's line is never cut: it is stored as the meeting worded it.
   expect(long.length).toBeGreaterThan(120);
   expect(actions.map(row => [row.expected, row.due_on])).toEqual([[long, '2026-11-20'], ['Book the pilot room', null]]);
-  // What the impact card found carries no due date of its own.
   expect(fixture.items.forRun(fixture.runId).filter(row => row.pointer.kind !== 'meeting_action').every(row => row.due_on === null)).toBe(true);
 });
 
@@ -123,7 +120,6 @@ it('reads a deadline under a zone that is no time zone exactly as under UTC or n
     expect([meetingActionDueOnV1(due_at, 'UTC'), meetingActionDueOnV1(due_at, undefined), meetingActionDueOnV1(due_at, UNKNOWN), meetingActionDueOnV1(due_at, ''), meetingActionDueOnV1(due_at, ' ')],
       due_at).toEqual([day, day, day, day, day]);
   }
-  // A real zone still reads in its own day: 23:30 UTC is already the 21st in Tokyo.
   expect(meetingActionDueOnV1('2026-11-20T23:30:00.000Z', 'Asia/Tokyo')).toBe('2026-11-21');
   // The same through an approved record whose meeting names the unknown zone: the card's day, and none for year 0999.
   const world = await dueWorld(['0999-11-20T12:00:00.000Z', '2026-11-20T12:00:00.000Z'], UNKNOWN);

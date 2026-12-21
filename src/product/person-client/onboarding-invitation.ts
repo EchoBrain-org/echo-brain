@@ -180,7 +180,6 @@ function validate(value: unknown): PersonOnboardingInvitation {
   );
 }
 
-/** Reads the Authority-neutral, one-time bootstrap artifact without printing it. */
 export function readPersonOnboardingInvitation(
   inputPath: string,
 ): PersonOnboardingInvitation {
@@ -248,7 +247,6 @@ export function readPersonOnboardingInvitation(
   }
 }
 
-/** Writes a new invitation once into an explicitly private, non-replaced file. */
 export function writePersonOnboardingInvitation(
   inputPath: string,
   value: PersonOnboardingInvitation,

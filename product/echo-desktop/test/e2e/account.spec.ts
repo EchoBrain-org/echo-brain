@@ -56,7 +56,6 @@ test('signed out shows "Sign in to use ECHO"; Sign in with Google… asks for th
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('signed-out')).toBeVisible();
 
-  // The same menu from the sidebar.
   await chooseFromAccountMenu(run, page.getByTestId('account-row'), 'Sign in with Google…');
   await page.getByTestId('signin-url').fill('https://authority.example');
   await page.getByTestId('signin-button').click();

@@ -59,7 +59,6 @@ export type WorldApprovalV1 = Omit<SignedApprovalInputV1, "audit_sequence"> & { 
 
 const meeting = (title: string | undefined, time: OrganizationRecordMeetingTimeV1) => (brief: OrganizationRecordDecisionBriefV1): OrganizationRecordDecisionBriefV1 =>
   ({ ...brief, meeting: { ...brief.meeting, ...(title === undefined ? {} : { title }), time } });
-/** r1..r7b of the world table, in append order. */
 export const STANDARD_RECORDS: readonly WorldApprovalV1[] = [
   // 19:00 on Aug 31 in Los Angeles, although Sep 1 in UTC.
   { name: "r1", approval_id: "apr_r1", projects: [EVERYONE], final_approver: APPROVER_X, issued_at: T(1), brief: meeting("Weekly sync", { actual_start_at: "2026-09-01T02:00:00.000Z", timezone: "America/Los_Angeles" }) },
@@ -132,7 +131,6 @@ export async function meetingWorld(options: {
   let sequence = 0;
   const digests = new Map<string, Sha256Digest>();
   const approve = async (input: WorldApprovalV1): Promise<Sha256Digest> => {
-    // An approval decision's record carries its destination's derived approval id, so it is found by what was appended.
     const appended = await appendSignedApprovalV1(app, signer, { ...input, audit_sequence: sequence += 1 });
     const row = record.prepare("SELECT record_sha256 FROM organization_record_log WHERE approval_id = ?").get(appended) as { readonly record_sha256: Sha256Digest };
     digests.set(input.name, row.record_sha256);

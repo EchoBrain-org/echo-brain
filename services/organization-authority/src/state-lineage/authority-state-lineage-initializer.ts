@@ -72,9 +72,7 @@ export interface InitializeAuthorityStateLineageV2Input {
   readonly binding: AuthorityStateBindingV1;
   readonly created_at: string;
   readonly creating_artifact_revision: string;
-  /** Exact schemas for all six roles, including unbuilt retrieval roles. */
   readonly schemas: Readonly<Record<StateLineageRoleV2, AuthorityStateSchemaV1>>;
-  /** Appliers only for the three state-directory peer databases. */
   readonly top_level_appliers: Readonly<
     Record<TopLevelRoleV2, AuthorityStateRoleApplierV1>
   >;

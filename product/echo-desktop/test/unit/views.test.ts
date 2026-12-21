@@ -613,7 +613,6 @@ describe('Ask progress lines and the receipt (ADR-0039)', () => {
   });
 });
 
-// A follow-up as an answer and Ask progress cite it (ADR-0040).
 const followUp = { citation: { kind: 'follow_up', item_id: 'itm_launch-1' }, kind: 'follow_up', label: 'Ship the launch checklist', visibility: 'team', ref: 'follow_up:itm_launch-1' };
 const followUpSource = { kind: 'follow_up', label: 'Ship the launch checklist', item_id: 'itm_launch-1' };
 

@@ -182,7 +182,6 @@ export class PersonEmployeeLifecycleApplication {
       access_token: input.access_token,
       commit: (authorization, transaction, observedAt) => {
         ownerOnly(authorization.membership_type);
-        // The employee's active membership, or else their latest removed one, as it was before this removal.
         const membership = transaction.employeeMembershipByEmailSha256(emailSha256);
         if (membership?.status === "active") {
           transaction.invalidatePendingPersonLoginGrants(membership.membership_id);

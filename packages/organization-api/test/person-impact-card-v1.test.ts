@@ -42,7 +42,6 @@ const refused = (value: Card, label: string) => {
   expect(() => validatePersonImpactCardV1(value), label).toThrow(expect.objectContaining({ name: 'OrganizationApiValidationError' }));
 };
 const affectedWith = (card: Card, index: number, entry: Record<string, unknown>) => ({ ...card, affected: (card.affected as Card[]).map((value, at) => at === index ? entry : value) });
-/** Each card with its first affected row changed. */
 const assessedCard = (row: Card) => affectedWith(assessed, 0, { ...ticket, ...row });
 const notAssessedCard = (row: Card) => affectedWith(notAssessed, 0, { ...(notAssessed.affected[0] as Card), ...row });
 

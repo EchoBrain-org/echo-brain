@@ -140,7 +140,6 @@ function extractWith(output: string, value: MeetingDocument = meeting) {
   return instance.extract(value, extractionContext(instance));
 }
 
-/** The corrections of model output extraction counted on its grounding span, whether or not the meeting failed. */
 async function correctionsWith(output: string, value: MeetingDocument = meeting) {
   const events: CoreRuntimeObservationV1[] = [];
   const instance = processor(new FakeLlmClient(output));
@@ -214,7 +213,6 @@ describe('llm decision processor extraction', () => {
       "[T2] Zhen: I'll send the signed copy tonight.",
     ].join('\n'));
     expect(request.model).toBe('fixture-model');
-    // A configuration without its own allowance gets the extraction model's own maximum output.
     expect(request.maxOutputTokens).toBe(128_000);
     expect(request.systemPrompt).toContain('For each signal, list in evidence_units the IDs of every unit that supports it');
     expect(request.systemPrompt).toContain('Never infer an owner from who spoke');
@@ -298,7 +296,6 @@ describe('llm decision processor extraction', () => {
       evidence: [{ block_id: 'notes-1', quote: 'The team agreed to use vendor X for hosting' }],
     });
     expect(result.signals[0]!.evidence).toHaveLength(1);
-    // The set-aside item's unknown IDs are its reason, not a correction of a kept item.
     expect(await correctionsWith(output)).toEqual({ extraction_item_set_aside: 1, extraction_unit_id_respelled: 1, extraction_unknown_unit_dropped: 1 });
   });
 
@@ -370,7 +367,6 @@ describe('llm decision processor extraction', () => {
       descending(26, 1).map((n) => `Long point ${n}`),
       ['Short point 27', ...descending(26, 2).map((n) => `Long point ${n}`), 'Short point 28'],
     ]);
-    // Nothing is left out, so nothing is counted as trimmed.
     expect(await correctionsWith(output, longUnits)).toEqual({});
   });
 
@@ -455,7 +451,6 @@ describe('llm decision processor extraction', () => {
     expect(result.signals.map((signal) => signal.kind === 'action' ? signal.due_at : undefined)).toEqual([
       '2026-07-24T07:00:00.000Z', '2026-07-24T19:00:00.000Z', '2026-07-17T19:00:00.000Z', null, null, null, null, null, null,
     ]);
-    // Six are cleared; the two kept date-only due dates were turned into the meeting's local noon by code.
     expect(await correctionsWith(output)).toEqual({ extraction_due_cleared: 6, extraction_due_coerced: 2 });
   });
 
@@ -493,7 +488,6 @@ describe('llm decision processor extraction', () => {
       'Zhen', 'Zhen', 'Ada', 'Priya', 'Zhe', null, 'x'.repeat(10_000), null, 'no-owner-field',
     ]);
     expect(result.signals[8]).not.toHaveProperty('owner');
-    // A malformed proposal is no owner; code corrects nothing else about owners.
     expect(await correctionsWith(output)).toEqual({});
   });
 
@@ -512,7 +506,6 @@ describe('llm decision processor extraction', () => {
       'Vendor X was cheaper and faster', 'Use vendor X for hosting', 'Vendor Y was cheaper', 'Vendor X was faster',
     ]);
     expect(result.signals[0]).toMatchObject({ kind: 'rationale', supports_signal_ids: [result.signals[1]!.id] });
-    // A rationale whose decision did not survive, or that names none, is kept unlinked.
     expect(result.signals.slice(2)).toMatchObject([
       { kind: 'rationale', supports_signal_ids: [] }, { kind: 'rationale', supports_signal_ids: [] },
     ]);
@@ -617,7 +610,6 @@ describe('llm decision processor extraction', () => {
     Object.assign(noisy.signals[2]!, { status: 'proposed', owner: 'Zhen', due_at: 'not-used' });
     const [clean, noisyResult] = await Promise.all([extractWith(validModelOutput), extractWith(JSON.stringify(noisy))]);
     expect(noisyResult).toEqual(clean);
-    // Only the action's date-only due date is corrected; a value no kind uses is not a correction.
     expect(await correctionsWith(JSON.stringify(noisy))).toEqual({ extraction_due_coerced: 1 });
 
     const invalid = modelOutput([

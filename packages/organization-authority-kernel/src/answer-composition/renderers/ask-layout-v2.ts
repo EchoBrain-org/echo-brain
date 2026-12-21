@@ -157,7 +157,6 @@ const MONTHS: Readonly<Record<string, number>> = Object.freeze({ jan: 1, feb: 2,
 const ISO_DAY = /\b(\d{4})-(\d{2})-(\d{2})\b/gu;
 const MONTH_NAME = String.raw`(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
 const NAMED_DAY = new RegExp(String.raw`\b${MONTH_NAME}\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?`, "gu");
-/** A day before its month's name: "4 November 2026", "4th of Nov". */
 const DAY_FIRST = new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH_NAME}\b\.?(?:,?\s+(\d{4}))?`, "gu");
 /** A numeric day: year first (2026/11/04, 2026.11.04), or day and month either way round with a year (04/11/2026). */
 const YEAR_FIRST_DAY = /\b(\d{4})[/.](\d{1,2})[/.](\d{1,2})\b/gu;

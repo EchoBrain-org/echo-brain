@@ -131,7 +131,6 @@ describe("V4 organization-record append", () => {
           sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
         },
       });
-      // No record shares a meeting transcript (ADR-0046): one that claims to is refused whole.
       const shared = { ...envelope, body: { ...envelope.body, human_act_resolution_ref: { ...envelope.body.human_act_resolution_ref, share_transcript: true } } } as unknown as V4RecordEnvelopeView & JsonObject;
       await expect(append(shared)).rejects.toThrow("never shares a meeting transcript");
       expect(db.prepare("SELECT count(*) FROM organization_record_log").pluck().get()).toBe(0);
@@ -155,7 +154,6 @@ describe("V4 organization-record append", () => {
       const approver = { principal_id: "principal-approver", membership_id: "membership-approver" };
       const signal = "decision-private-0";
       const restrictedContract = sha256Digest("restricted-policy-contract");
-      /** One approved record under `policy_id`, with these audience and association projects and one decision. */
       const envelopeOf = (name: string, policy_id: string, audience: readonly string[], association: readonly string[]) => ({
         record_sha256: sha256Digest(`${name}-record`),
         body: {
@@ -205,7 +203,6 @@ describe("V4 organization-record append", () => {
           },
         });
       const records = () => db.prepare("SELECT count(*) FROM organization_record_log").pluck().get();
-      // An approver-only record that names an audience project, or one under the retired Team policy filed in a project, is refused whole.
       await expect(append(envelopeOf("audience", RESTRICTED_REVIEWER_PERSON_POLICY_ID, ["prj_alpha"], ["prj_alpha"]))).rejects.toThrow("cannot select projects");
       await expect(append(envelopeOf("member", TEAM_POLICY_ID, [], ["prj_alpha"]), TEAM_POLICY_ID)).rejects.toThrow("policy is unsupported");
       expect(records()).toBe(0);
@@ -507,7 +504,6 @@ describe("V4 organization-record append", () => {
         project_ids: [FIXTURE_PROJECT_ID],
       };
       expect(reader.list({ ...readerInput, limit: 100 }).map((r) => r.position)).not.toContain(1);
-      // The caller's page has no ceiling of its own: a larger page reaches the oldest record.
       expect(reader.list({ ...readerInput, limit: 10_000 }).map((r) => r.position)).toContain(1);
       expect(reader.list({
         ...readerInput,

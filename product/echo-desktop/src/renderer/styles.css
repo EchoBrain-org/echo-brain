@@ -35,7 +35,6 @@
   --field: #0F1013;
   --hover: rgba(255, 255, 255, 0.04);
   --selected: rgba(255, 255, 255, 0.075);
-  /* Your own message in Ask's conversation (ADR-0057): a soft fill, with no line. */
   --bubble: rgba(255, 255, 255, 0.09);
   /* A tag's quiet fill: a word that only says something, never a control. */
   --tag: rgba(255, 255, 255, 0.07);
@@ -43,11 +42,9 @@
   --line-strong: rgba(255, 255, 255, 0.12);
   --control: rgba(255, 255, 255, 0.28);
   --text: #EDEEF0;
-  /* What a reply says under its short answer in Ask (ADR-0057): a step quieter than the text. */
   --soft: #C9CCD1;
   --muted: #A1A5AD;
   --faint: #8A8F98;
-  /* The one main action on a page: solid, in the text's colour. */
   --primary: #EDEEF0;
   --on-primary: #0B0C0E;
   /* The signal: only for what needs you. */
@@ -65,7 +62,6 @@
   /* What an answer cites, lit. */
   --cite: rgba(237, 238, 240, 0.08);
   --cite-line: rgba(237, 238, 240, 0.30);
-  /* Layers over the page. */
   --scrim: rgba(5, 6, 8, 0.62);
   --scrim-soft: rgba(5, 6, 8, 0.4);
   --knob: #2A2D33;
@@ -173,7 +169,6 @@ input[type="checkbox"]:checked { border-color: var(--primary); background: var(-
 input[type="checkbox"]:checked::after { opacity: 1; }
 input[type="checkbox"]:disabled { cursor: default; }
 
-/* Marks that carry a meaning of their own. */
 .mark-ok { color: var(--done); }
 .mark-warn { color: var(--danger); }
 
@@ -181,7 +176,6 @@ input[type="checkbox"]:disabled { cursor: default; }
 .app { height: 100%; display: flex; flex-direction: column; background: var(--frame); }
 .app.shell { flex-direction: row; }
 .main { position: relative; flex-grow: 1; min-width: 0; display: flex; flex-direction: column; background: var(--ink); }
-/* Beside the sidebar the workspace is one panel, inset in the window's frame. */
 .app.with-sidebar .main { margin: 8px 8px 8px 0; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--panel-shadow); }
 
 /* Title bar: drags the window; macOS leaves room for the traffic lights. */
@@ -198,7 +192,6 @@ input[type="checkbox"]:disabled { cursor: default; }
 .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back:hover { color: var(--text); background: var(--hover); }
 
-/* Sidebar: Capture, your projects, and who is signed in, on the window's frame. */
 .sidebar { width: max(232px, 14vw); flex-shrink: 0; display: flex; flex-direction: column; background: var(--frame); }
 .sidebar-drag { height: 10px; flex-shrink: 0; -webkit-app-region: drag; }
 .mac .sidebar-drag { height: 46px; }
@@ -222,7 +215,6 @@ input[type="checkbox"]:disabled { cursor: default; }
 .side-project-row.current .side-project { font-weight: 500; color: var(--text); }
 .side-project-row .project-settings { flex-shrink: 0; color: var(--muted); }
 .side-project .dot { width: 20px; height: 20px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; font-size: 10.5px; font-weight: 600; }
-/* Something new arrived in the project since you last opened it (ADR-0047): a small signal dot at the row's right end. */
 .side-project .news-dot { flex-shrink: 0; width: 6px; height: 6px; margin-right: 2px; border-radius: 3px; background: var(--signal-text); }
 .side-more { align-self: center; margin-top: 4px; font-size: 12.5px; }
 .account-row { height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; margin: 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; text-align: left; background: var(--panel); }
@@ -233,7 +225,6 @@ button.account-row:hover { background: var(--raise); }
 .who .role { font-size: 11.5px; color: var(--faint); text-transform: capitalize; }
 .account-row .avatar.signed-out { color: var(--muted); background: var(--selected); }
 
-/* Every page's content: as wide as Ask's, from the top of the page down to the bar. */
 .page { flex-grow: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; padding: 6px 0 12px; }
 .page:has(> .ask) { padding: 0; }
 .column { width: var(--ask-width); max-width: calc(100% - 48px); height: 100%; display: flex; flex-direction: column; overflow-y: auto; }
@@ -248,7 +239,6 @@ button.account-row:hover { background: var(--raise); }
 .mark { flex-shrink: 0; display: flex; align-items: center; color: var(--faint); }
 .more { align-self: center; margin: 10px 0; flex-shrink: 0; }
 .tag { flex-shrink: 0; font-size: 11.5px; font-weight: 500; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 6px; padding: 1px 7px; }
-/* New, on a project's row since your previous visit (ADR-0047): a quiet word in the signal. */
 .new-tag { flex-shrink: 0; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--signal-text); background: var(--signal-soft); }
 
 .link-button { border: 0; background: transparent; color: var(--muted); padding: 4px 8px; border-radius: 7px; font-weight: 500; }
@@ -256,7 +246,6 @@ button.account-row:hover { background: var(--raise); }
 .notice, .faint { color: var(--faint); }
 .error { color: var(--danger); }
 
-/* Bottom bar: Capture at the left, Ask on the right. */
 .bar-wrap { position: relative; flex-shrink: 0; display: flex; justify-content: center; padding: 4px 0 20px; }
 /* An Ask over a meeting's page (ADR-0059): what it is doing, or its question, just above the bar and as wide as it. */
 .bar-wrap.with-page-ask { flex-direction: column; align-items: center; }
@@ -270,7 +259,6 @@ button.account-row:hover { background: var(--raise); }
 .circle.primary { color: var(--on-primary); background: var(--primary); }
 .circle.primary:disabled { opacity: 0.32; cursor: default; }
 
-/* Try asking: the empty bar's suggestions, just above it, one lit by the arrow keys. */
 .matches { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: var(--ask-width); max-width: calc(100% - 48px); max-height: min(360px, calc(100vh - 150px)); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px; background: var(--raise); box-shadow: var(--pop-shadow); }
 .matches-head { padding: 6px 12px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
 .match-row { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: 8px; font-size: 13.5px; text-align: left; background: transparent; }
@@ -298,22 +286,17 @@ button.account-row:hover { background: var(--raise); }
 button.msg.you[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--muted); }
 .msg.you { text-align: start; border: 0; align-self: flex-end; max-width: 72%; margin-bottom: 4px; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--bubble); white-space: pre-wrap; }
 .msg.echo { align-self: flex-start; max-width: min(100%, 816px); }
-/* What ECHO says first, in a line or two: an answer's short answer, or its question back ("Which one do you mean?"). */
 .msg.lead { font-size: 16px; font-weight: 500; }
-/* A reply: its short answer, then the rest under it. */
 .reply { display: flex; flex-direction: column; gap: 10px; }
 /* The rest of an answer is a step quieter than its short answer, and takes the reply's whole measure, so a table in it has
    a width to fill. */
 .msg.agentic-answer { align-self: stretch; color: var(--soft); }
 .answer-empty { margin: 0; font-size: 13px; color: var(--faint); }
-/* An earlier turn's reply: its first message alone, two lines at most. It opens the answer in place. */
 button.msg.folded { padding: 2px 0; border: 0; text-align: left; color: var(--muted); background: none; }
 button.msg.folded:hover { color: var(--text); }
 .msg.folded .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* An old answer opened: as it was, dimmed, with Show less on the line under it. */
 .opened { display: flex; flex-direction: column; gap: 6px; }
 .reply.dimmed .msg, .reply.dimmed :is(.answer-lead, .answer-card-title) { color: var(--muted); }
-/* The timestamp between turns. */
 .note { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 4px; font-size: 12.5px; color: var(--faint); text-align: center; }
 .note.stamp { font-size: 12px; }
 /* The door (ADR-0057): Ask's title is a button that reads as a title, and its list opens under it, over the page. */
@@ -330,14 +313,12 @@ button.msg.folded:hover { color: var(--text); }
 .door-row[aria-current="true"] { background: var(--selected); }
 .door-new { gap: 8px; }
 .door-new svg { flex-shrink: 0; color: var(--muted); }
-/* "Changed since Oct 14": over Ask again's list of what is different now, each cited. The reply's first message. */
 .since { display: flex; flex-direction: column; gap: 6px; }
 .since-label { font-size: 12.5px; font-weight: 500; color: var(--signal-text); }
 .since-items { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14.5px; line-height: 1.55; color: var(--text); }
 .since-items li { display: flex; gap: 10px; }
 .since-items li::before { content: ""; flex-shrink: 0; width: 5px; height: 5px; margin-top: 9px; border-radius: 3px; background: var(--signal); }
 .since-items li.on { margin: -2px -8px; padding: 2px 8px; border-radius: 8px; background: var(--selected); }
-/* "Which one do you mean?": a quick reply for each thing a follow-up could mean. */
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .choice { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 18px; font-size: 14px; color: var(--text); background: transparent; text-align: left; }
 .choice:hover { background: var(--hover); }
@@ -347,7 +328,6 @@ button.msg.folded:hover { color: var(--text); }
 .turn .actions { flex-wrap: wrap; margin-left: -8px; }
 .turn .actions .link-button { white-space: nowrap; }
 .section-label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
-/* A source's number: after each sentence that cites it, on its row, and atop the pane. The one the pane shows is lit. */
 .marker { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px; border: 0; border-radius: 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; line-height: 1; color: var(--muted); background: var(--selected); vertical-align: 1px; }
 button.marker:hover { color: var(--text); background: var(--line-strong); }
 .marker + .marker { margin-left: 3px; }
@@ -367,14 +347,12 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
    beside it; so the numbers are one run that never wraps, opened by a word joiner, which no line breaks before. */
 .markers { white-space: nowrap; }
 .markers::before { content: "\2060"; }
-/* The sentence under the pointer is lit quietly, as its numbers show. */
 .claim:not(.on):hover > span:first-child, .answer-statement:not(.on):hover > span:first-child,
 .answer-bullets li:not(.on):hover > span > span:first-child, .since-items li:not(.on):hover > span > span:first-child,
 .answer-timeline li:not(.on):hover .event-text > span:first-child, .answer-fact:not(.on):hover dd > span:first-child,
 .answer-quote:not(.on):hover blockquote > span:first-child {
   border-radius: 4px; background: var(--hover); -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
-/* The one line under an answer (ADR-0049): how many sources and how long, then Ask again and Copy on the right. */
 .turn-foot { display: flex; flex-direction: column; gap: 2px; }
 .foot-line { display: flex; align-items: center; gap: 12px; min-height: 28px; font-size: 12.5px; color: var(--faint); }
 .foot-toggle { display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 3px 6px; border: 0; border-radius: 6px; font-size: inherit; color: inherit; background: transparent; }
@@ -385,7 +363,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .foot-action { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 0; border-radius: 6px; font-size: 12.5px; color: var(--muted); background: transparent; white-space: nowrap; }
 .foot-action:hover { color: var(--text); background: var(--hover); }
 .foot-action:disabled { cursor: default; color: var(--faint); background: transparent; }
-/* Copy shows while the pointer is on the turn or focus is in it. */
 .foot-action.copy { opacity: 0; transition: opacity 0.12s ease; }
 :is(.turn, .folded-turn):is(:hover, :focus-within) .foot-action.copy, .foot-action.copy:focus-visible { opacity: 1; }
 .source-rows { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; }
@@ -398,7 +375,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .source-row .meta { flex-shrink: 0; font-size: 12.5px; color: var(--faint); }
 .source-row .row-lock { display: inline-flex; flex-shrink: 0; color: var(--faint); }
 
-/* The source pane, beside the answer and the bar, below the title bar. It narrows with the window. */
 .main.with-pane { --pane: min(320px, 45%); }
 .main.with-pane .page, .main.with-pane .bar-wrap { margin-right: var(--pane); }
 .source-pane { position: absolute; top: 46px; right: 0; bottom: 0; width: var(--pane); overflow-y: auto; padding: 16px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: 12px; background: var(--panel); }
@@ -409,7 +385,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .source-detail { display: flex; flex-direction: column; gap: 8px; }
 .source-detail h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 .source-detail .meta { font-size: 12.5px; color: var(--faint); }
-/* A cited passage, as its document reads. The ones the chosen sentence cites are lit. */
 .passage { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.5; background: var(--field); }
 .passage.on { border-color: var(--cite-line); background: var(--cite); }
 .passage h3 { margin: 4px 0 0; font-size: 13px; font-weight: 600; }
@@ -430,7 +405,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .source-failure { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .source-failure .link-button { margin-left: -8px; }
 .asking { display: flex; gap: 6px; align-items: center; color: var(--faint); }
-/* An answer reads as prose: each sentence ends with its sources' numbers. */
 .agentic-answer, .answer-part { display: flex; flex-direction: column; gap: 12px; }
 .answer-part { gap: 10px; }
 .answer-statement { margin: 0; font-size: 15px; line-height: 1.65; }
@@ -442,12 +416,10 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .answer-layout { display: flex; flex-direction: column; gap: 10px; }
 .answer-layout .marker { min-width: 16px; height: 16px; padding: 0 4px; margin-left: 6px; border-radius: 4px; font-size: 10px; vertical-align: 2px; }
 .answer-layout .marker + .marker { margin-left: 3px; }
-/* What is left of the answer after its first sentence, and a table's caption when it opens the answer: in the short answer's type. */
 .answer-lead { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 500; color: var(--text); }
 /* A block's title: a quiet label close over its block. A reply is a message, not a document with headings. */
 .answer-heading { margin: 6px 0 -4px; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: var(--muted); }
 .answer-paragraph { margin: 0; font-size: 15px; line-height: 1.65; }
-/* A sentence inline with others, lit on its own. */
 .claim > span:first-child { white-space: pre-wrap; }
 .claim.on { border-radius: 4px; background: var(--selected); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .answer-bullets { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.6; }
@@ -520,13 +492,11 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .asking i { width: 6px; height: 6px; border-radius: 3px; background: var(--muted); animation: pulse 1.2s infinite ease-in-out; }
 .asking i:nth-child(2) { animation-delay: 0.15s; } .asking i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
-/* While Ask works: one quiet line (a pulse, the step now, how long). */
 .ask-trail { display: flex; flex-direction: column; gap: 6px; }
 .ask-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--faint); }
 .ask-line-words { display: inline-flex; align-items: center; gap: 7px; min-width: 0; margin-left: -6px; padding: 3px 6px; text-align: left; }
 .ask-line .pulse { flex-shrink: 0; width: 6px; height: 6px; border-radius: 3px; background: var(--muted); animation: pulse 1.2s infinite ease-in-out; }
 .ask-line .headline { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The step now, shimmering while Ask works: a band of brighter text that sweeps across it. */
 .ask-line .headline.working {
   background-image: linear-gradient(90deg, var(--faint) 0%, var(--faint) 38%, var(--text) 50%, var(--faint) 62%, var(--faint) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.2s linear infinite;
@@ -539,15 +509,12 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
   .ask-line .headline.working { animation: none; background: none; color: var(--muted); }
   .ask-line .pulse { animation: none; opacity: 0.85; }
 }
-/* The source pane's own buttons, at the right of its head. */
 .pane-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
-/* The decision, action or rationale an answer cites, lit in its meeting. */
 .record-item.on { border-color: var(--cite-line); background: var(--cite); }
 .reader { position: relative; width: var(--ask-width); max-width: calc(100% - 48px); height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .reader h1 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
 .reader-title .notice { font-size: 13.5px; }
 .reader .body { font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
-/* An approved meeting, read in place: answer-size text, not the source pane's. */
 .reader .items-line { font-size: 14px; }
 .reader .source-detail { gap: 12px; }
 .reader .source-detail .meta { font-size: 13.5px; }
@@ -560,12 +527,10 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .reader .record-item .quote { font-size: 14px; line-height: 1.5; }
 .actions { display: flex; gap: 8px; }
 
-/* Sheets over the window: Capture, and the Account's. */
 .overlay { position: fixed; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; background: var(--scrim); }
 .sheet { width: 560px; max-width: calc(100vw - 32px); height: 420px; padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel); box-shadow: var(--pop-shadow); }
 .sheet:focus { outline: none; }
 
-/* Capture: one page, a note or one file, and who can read it. */
 .sheet.capture { height: auto; max-height: calc(100vh - 48px); gap: 14px; padding: 14px 18px 16px; }
 .sheet.capture .sheet-head h2 { font-size: 13px; font-weight: 500; color: var(--muted); }
 .circle.small { width: 28px; height: 28px; border-radius: 8px; }
@@ -581,7 +546,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .lock-toggle:hover:not(:disabled, [aria-disabled="true"]) { color: var(--text); }
 .lock-toggle[aria-pressed="true"] { border-color: var(--line-strong); color: var(--text); background: var(--knob); box-shadow: var(--knob-shadow); }
 .place-button:disabled, .lock-toggle:disabled, .lock-toggle[aria-disabled="true"] { cursor: default; }
-/* The place list: above the place button, over the note. Its projects, then No project and Organization. */
 .project-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; width: 300px; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; background: var(--raise); box-shadow: var(--pop-shadow); }
 .project-list:focus { outline: none; }
 .project-list .find { flex-shrink: 0; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
@@ -611,13 +575,11 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .notice-line { font-size: 13px; color: var(--faint); }
 .sheet-foot { display: flex; align-items: center; gap: 10px; }
 .sheet-foot .status { flex-grow: 1; font-size: 13px; }
-/* After a confirmed save: where it went. Just above the bar, clear of the page's first rows. */
 .toast { position: absolute; bottom: 88px; left: 50%; z-index: 1; transform: translateX(-50%); max-width: calc(100% - 48px); height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 14px; border-radius: 12px; font-size: 13px; background: var(--raise); box-shadow: var(--pop-shadow); }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plain-button { height: 34px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 13.5px; font-weight: 500; background: transparent; }
 .plain-button:hover:not(:disabled) { background: var(--hover); }
 
-/* Sign-in and the cover shown while another app is in front. */
 .signin { align-self: center; width: 360px; display: flex; flex-direction: column; gap: 14px; }
 .signin h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; text-align: center; }
 .signin p { margin: 0; color: var(--faint); text-align: center; }
@@ -629,7 +591,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .signin .lead { font-size: 15px; color: var(--muted); }
 .signin .cancel { align-self: center; }
 
-/* A confirmation: what cannot be undone is asked first. */
 .sheet.confirm { width: 420px; height: auto; gap: 10px; padding: 20px 20px 16px; }
 .sheet.confirm h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .sheet.confirm p { margin: 0; font-size: 13.5px; color: var(--muted); }
@@ -637,7 +598,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .sheet .choices { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .plain-button.danger { color: var(--danger); }
 
-/* Connected tools: the organization's tools and your link to each. */
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
 .sheet .choices.start { justify-content: flex-start; align-items: center; margin-top: 0; }
@@ -645,11 +605,9 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .cover { width: var(--ask-width); max-width: calc(100% - 48px); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; color: var(--faint); }
 .unresolved { display: flex; flex-direction: column; gap: 8px; }
 
-/* A file hovering over something that takes it. */
 .side-project-row.drop-target { background: var(--selected); box-shadow: inset 0 0 0 1px var(--primary); }
 .sheet.drop-target { box-shadow: 0 0 0 2px var(--primary), var(--pop-shadow); }
 
-/* A project's feed: a document's row names its kind and size under its title. */
 .row .lines { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .row .lines .name { flex-grow: 0; }
 .row .detail { font-size: 12px; color: var(--faint); }
@@ -699,7 +657,6 @@ button.toast:hover { background: var(--panel); }
 .empty-capture:hover { color: var(--text); }
 .empty-capture:hover .ring { border-color: var(--text); }
 
-/* The project's members in the title bar: they open People. */
 .members-button { height: 30px; display: flex; align-items: center; padding: 0 6px 0 14px; border: 0; border-radius: 8px; color: var(--muted); background: none; }
 .members-button:hover { background: var(--hover); }
 .face { width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 12px; font-size: 9.5px; font-weight: 600; }
@@ -715,7 +672,6 @@ button.toast:hover { background: var(--panel); }
 .archived-heading { padding: 8px 10px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
 .face.large { width: 28px; height: 28px; border-radius: 14px; font-size: 11px; }
 
-/* A menu of actions: the reader's ⋯, and a member's. */
 .menu { position: absolute; top: 34px; right: 0; z-index: 2; width: 250px; display: flex; flex-direction: column; padding: 5px; border-radius: 10px; background: var(--raise); box-shadow: var(--pop-shadow); }
 .project-actions-menu { position: fixed; right: auto; z-index: 5; }
 .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 0; border-radius: 6px; font-size: 13px; text-align: left; background: none; }
@@ -724,18 +680,15 @@ button.toast:hover { background: var(--panel); }
 .menu-rule { height: 1px; margin: 4px 0; background: var(--line); }
 .menu-note { padding: 6px 10px; font-size: 13px; color: var(--faint); }
 
-/* The reader: title and ⋯, then the original text, verbatim. */
 .reader-head { position: relative; display: flex; align-items: flex-start; gap: 12px; flex-shrink: 0; }
 .reader-title { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .reader-head .circle.small { margin-top: 2px; }
 .reader .chunk { margin-bottom: 14px; }
 .reader .chunk-label { font-size: 12px; font-weight: 500; color: var(--faint); }
 
-/* Where a project change stands, and the one shown at the top of the page. */
 .change-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; }
 .banner { position: absolute; top: 52px; left: 50%; z-index: 1; transform: translateX(-50%); max-width: calc(100% - 48px); padding: 6px 12px 6px 16px; border-radius: 12px; background: var(--raise); box-shadow: var(--pop-shadow); }
 
-/* People: drops from the title bar. */
 .overlay.top { align-items: flex-start; padding-top: 60px; background: var(--scrim-soft); }
 .sheet.people { width: 480px; height: auto; max-height: calc(100vh - 80px); gap: 10px; padding: 18px 22px; border-radius: 14px; background: var(--panel); }
 .sheet.people .sheet-head h2 { font-size: 17px; }
@@ -757,7 +710,6 @@ button.toast:hover { background: var(--panel); }
 .sheet.new-project .people-list { max-height: 200px; min-height: 40px; }
 .sheet.new-project .section-label { flex-shrink: 0; margin-top: 6px; }
 .sheet.new-project .field:disabled { opacity: 0.5; cursor: default; }
-/* A person picked: where their add stands, and Try again or Skip… when it may not have been sent. */
 .person.pick .standing { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person.pick .standing.error { color: var(--danger); }
 .person.pick .pill { flex-shrink: 0; height: 24px; padding: 0 10px; font-size: 12.5px; }
@@ -771,7 +723,6 @@ button.toast:hover { background: var(--panel); }
 .new-project-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .new-project-foot > span { flex-grow: 1; font-size: 13px; }
 
-/* People & invites: the organization's employees, for owners. */
 .column.organization { overflow: hidden; gap: 10px; padding: 8px 4px 4px; }
 .org-context { flex-shrink: 0; font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .invite-row { flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
@@ -799,7 +750,6 @@ button.toast:hover { background: var(--panel); }
 .update-row svg { flex-shrink: 0; color: var(--muted); }
 .update-note { margin: 0; padding: 2px 10px 0 34px; font-size: 12.5px; }
 
-/* Tools: every tool the organization lists, grouped by your connection. */
 .column.tools-page { gap: 10px; padding: 8px 4px 4px; }
 .tools-intro { flex-shrink: 0; font-size: 12.5px; color: var(--faint); }
 .tools-list { flex-grow: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
@@ -815,7 +765,6 @@ button.toast:hover { background: var(--panel); }
 .tool-mark.off { opacity: 0.45; }
 .sheet.confirm p.context { font-size: 12.5px; color: var(--faint); }
 
-/* Granola: the sheet under Tools. The folder ECHO watches and meetings added by hand. */
 .sheet.meetings { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 16px 0 14px; gap: 0; }
 .sheet.meetings .sheet-head { flex-shrink: 0; padding: 0 22px 10px; }
 .sheet.meetings > .error { padding: 6px 22px 0; }
@@ -860,7 +809,6 @@ button.toast:hover { background: var(--panel); }
 .source-notes:empty { display: none; }
 .source-notes .notice-line .link-button { margin-left: 2px; }
 
-/* Impact: what an approved meeting changes, under its card. */
 .impact { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
 .impact-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .impact-head h4 { margin: 0; }
@@ -885,7 +833,6 @@ button.toast:hover { background: var(--panel); }
 .need-change { font-size: 13.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .need-detail { font-size: 12.5px; color: var(--faint); }
 .need-detail b { font-weight: 500; color: var(--muted); }
-/* Where and when open the second line, in its own colour: the project's mark and name ("+1" for more), then the time. */
 .need-where { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; vertical-align: middle; white-space: nowrap; }
 .need-where-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .need-where-more { flex-shrink: 0; }
@@ -904,14 +851,12 @@ button.need-category:hover { background: var(--hover); }
 .need-category-age { flex-shrink: 0; margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .need-category > svg:last-child { flex-shrink: 0; color: var(--faint); }
 .need-category.checking, .need-category.checking .need-kind, .need-category.checking .need-category-name { color: var(--faint); font-weight: 400; }
-/* One kind's list: its verb, in the signal, and its count. */
 .need-list-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
 .need-list-verb { color: var(--signal-text); }
 /* Nothing needs you: one quiet line, as tall as a kind's, so the projects never move up under the pointer as it fills. */
 .home-clear { display: flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 14px; color: var(--muted); }
 .side-row .badge { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--on-signal); background: var(--signal); }
 
-/* An owner: a chip, a dashed Pick owner, and the people picker that opens under it. */
 .owner-slot { flex-shrink: 0; display: flex; align-items: center; gap: 2px; }
 .owner-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; max-width: 180px; padding: 0 10px 0 3px; border-radius: 8px; font-size: 12.5px; font-weight: 500; background: var(--selected); }
 .owner-chip .face { width: 20px; height: 20px; border-radius: 10px; font-size: 8.5px; }
@@ -928,7 +873,6 @@ button.need-category:hover { background: var(--hover); }
 .picker .notice { padding: 4px 8px; font-size: 13px; }
 .picker-foot { display: flex; justify-content: flex-end; }
 
-/* A meeting's or a project's follow-ups line: under a meeting's title, above a project's feed. */
 .items-line { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; text-align: left; color: inherit; background: var(--panel); }
 .items-line b { font-weight: 500; }
 .items-line-open { flex-grow: 1; min-width: 0; padding: 2px 0; border: 0; font-size: 13px; text-align: left; color: inherit; background: transparent; }
@@ -941,7 +885,6 @@ button.items-line:hover { background: var(--raise); }
 .item-row .open-count { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .item-row .open-count::before { content: ""; width: 6px; height: 6px; border-radius: 3px; background: var(--send); }
 
-/* A project's Tools: on its title bar, above its feed, and its one sheet, a section per tool. */
 .tools-pill { height: 28px; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 12.5px; font-weight: 500; color: var(--muted); background: transparent; }
 .tools-pill:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .tools-pill:disabled { opacity: 0.5; cursor: default; }
@@ -978,7 +921,6 @@ button.items-line:hover { background: var(--raise); }
 .tool-list-failure, .tool-none { margin: 0; padding: 12px 22px; border-top: 1px solid var(--line); font-size: 13px; }
 .tools-sheet-foot { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 14px 22px 16px; border-top: 1px solid var(--line); }
 .tools-sheet-foot .notice-line { flex-grow: 1; min-width: 0; font-size: 12.5px; }
-/* New project, working out of sight after Create. */
 .toast-count { flex-shrink: 0; font-family: var(--mono); font-size: 12px; color: var(--faint); }
 
 /* The decision page and a follow-up's page: what is asked on the left, your decision on the right, using the window. */
@@ -988,7 +930,6 @@ button.items-line:hover { background: var(--raise); }
 .card-rail { flex: 1 1 280px; max-width: 360px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 20px; }
 .card-head { display: flex; flex-direction: column; gap: 8px; }
 .card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--faint); }
-/* The verb, with its shape: a decision to approve is a diamond, what it changed a ring. */
 .card-kind { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px 0 8px; border-radius: 7px; font-size: 12.5px; font-weight: 500; background: var(--selected); }
 .card-kind::before { content: ""; flex-shrink: 0; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
 .card-kind.approve { color: var(--approve); }
@@ -996,7 +937,6 @@ button.items-line:hover { background: var(--raise); }
 .card-kind.done { color: var(--muted); }
 .card-title { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: -0.025em; overflow-wrap: anywhere; user-select: text; }
 .card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13.5px; color: var(--muted); }
-/* See the notes: one quiet button in the head for the meeting's words, in place of one per item; they open full width under it. */
 .notes-toggle { padding: 0; border: 0; font-size: 13.5px; color: var(--text); background: none; text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 3px; }
 .notes-toggle:hover { text-decoration-color: currentColor; }
 .card-notes { display: flex; flex-direction: column; }
@@ -1010,7 +950,6 @@ button.items-line:hover { background: var(--raise); }
 /* A tag only says something (Proposed, Unresolved): a quiet solid chip. Dashed borders are kept for slots to fill and places to drop. */
 .card-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 500; line-height: 20px; color: var(--muted); background: var(--tag); vertical-align: 2px; }
 .card-subject { display: inline-block; margin-left: 8px; font-family: var(--mono); font-size: 12px; color: var(--faint); }
-/* Why: a quiet line that reads as a button, lit on hover, filled while the reasons show. */
 .card-toggle { flex-shrink: 0; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 26px; margin-left: -8px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; color: var(--muted); background: transparent; white-space: nowrap; }
 .card-toggle:hover { color: var(--text); background: var(--hover); }
 .card-toggle.open, .card-toggle.open:hover { color: var(--text); background: var(--selected); }
@@ -1076,7 +1015,6 @@ button.items-line:hover { background: var(--raise); }
 .card-side { display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }
 .card-side-link { align-self: flex-start; margin-left: -8px; }
 .card-person { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--muted); }
-/* An item page's why: what it says now beside what the meeting decided. */
 .card-delta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-size: 14.5px; line-height: 1.45; }
 .card-delta > div { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .card-delta-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--faint); }
@@ -1093,7 +1031,6 @@ button.items-line:hover { background: var(--raise); }
 .follow-ups-head h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
 .follow-ups-head h1:focus, #follow-up-title:focus, #decision-ask:focus { outline: none; }
 .follow-ups-sub { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
-/* How far follow-ups have come: done, then sent and still open, over the not sent track. */
 .progress-bar { flex-shrink: 0; display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: var(--line-strong); }
 .progress-bar span { flex: none; height: 100%; }
 .progress-bar .done { background: var(--done); }
@@ -1102,7 +1039,6 @@ button.items-line:hover { background: var(--raise); }
 .result-line { flex-shrink: 0; font-size: 13.5px; color: var(--muted); }
 .result-line.error { color: var(--danger); }
 .result-line .link-button { padding: 2px 4px; }
-/* The owner line: All, pressed the way the sidebar marks its current row, then a face per owner with what they hold open. */
 .follow-ups-owners { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 4px; }
 .follow-ups-owner { height: 24px; padding: 0 8px 0 2px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px;
   color: var(--text); background: transparent; }
@@ -1111,7 +1047,6 @@ button.items-line:hover { background: var(--raise); }
 .follow-ups-owner[aria-pressed="true"] { background: var(--selected); }
 .follow-ups-owner .face, .follow-up-owner .face { width: 20px; height: 20px; font-size: 8.5px; }
 .follow-ups-n { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--faint); }
-/* No owner: an empty hairline circle where a face would be. */
 .follow-up-none { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.3px solid var(--line-strong); }
 /* One row per follow-up: [tick] | state | title (a faint kind mark when it is not an action) | owner | project | age. The title
    column is fixed, so every owner sits beside its follow-up and all owners line up for scanning down. */
@@ -1136,7 +1071,6 @@ button.items-line:hover { background: var(--raise); }
 .follow-up-row .owner-slot { min-width: 0; }
 .follow-up-owner { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .follow-up-owner-name { overflow: hidden; text-overflow: ellipsis; }
-/* Not sent yet: it is not with them yet, so the owner steps back like the dashed mark. */
 .follow-up-owner.later { color: var(--faint); }
 .follow-up-owner.later .face { opacity: 0.6; }
 /* Pulled 4px left to line its face up with the rows above; it may be those 4px wider than its slot, so in a column sized
@@ -1148,11 +1082,9 @@ button.items-line:hover { background: var(--raise); }
 .follow-up-tile { display: grid; place-items: center; }
 .follow-up-tile .alt-tile { width: 16px; height: 16px; font-size: 9px; border-radius: 5px; }
 .follow-up-age { font-family: var(--mono); font-size: 12.5px; color: var(--faint); text-align: right; white-space: nowrap; }
-/* A row's title while ECHO reads it in its tool: what it is and its meeting, faint, gently pulsing until the read fills it. */
 .reading-title { color: var(--faint); animation: reading 1.6s infinite ease-in-out; }
 @keyframes reading { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .reading-title { animation: none; } }
-/* A closed status, folded at the end ("Done 12"): Home's section label that opens and closes; its rows step back. */
 .follow-ups-fold { flex-shrink: 0; display: flex; flex-direction: column; margin-top: 14px; }
 .follow-ups-fold-head { align-self: flex-start; display: flex; align-items: baseline; gap: 8px; padding: 2px 12px 6px; border: 0; border-radius: 6px;
   font-size: 13px; font-weight: 600; color: var(--text); background: transparent; }
@@ -1171,7 +1103,6 @@ button.items-line:hover { background: var(--raise); }
 .owner-button:hover:not(:disabled) .owner-chip { background: var(--line-strong); }
 .owner-button:disabled { opacity: 0.5; cursor: default; }
 .card-panel .owner-slot { align-self: flex-start; }
-/* A follow-up's status, with its shape: not sent a ring, open half full, done full, dismissed struck through. */
 .stage-pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 7px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 22px; color: var(--text); background: var(--selected); }
 .stage-pill::before { content: ""; flex-shrink: 0; width: 9px; height: 9px; border: 1.5px solid var(--faint); border-radius: 50%; }
 .stage-pill.unsent::before { border-color: var(--send); }

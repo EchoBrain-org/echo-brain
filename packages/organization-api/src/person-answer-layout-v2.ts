@@ -21,7 +21,6 @@ export const PERSON_ANSWER_BLOCKS_ANSWER_MAX_STATEMENTS_V2 = 2;
  */
 /** The blocks a part reads as, in the catalog's order: every kind of PersonAnswerBlockV2. */
 export const PERSON_ANSWER_BLOCK_KINDS_V2 = Object.freeze(['answer', 'text', 'points', 'table', 'timeline', 'card', 'quote'] as const) satisfies readonly PersonAnswerBlockV2['kind'][];
-/** What a card shows: one person, project, ticket or decision. */
 /** Card kinds a client draws with their own word and icon. Any other kind word is accepted too, and drawn plainly. */
 export const PERSON_ANSWER_CARD_ENTITIES_V2 = Object.freeze(['person', 'project', 'ticket', 'decision'] as const);
 export type PersonAnswerCardEntityV2 = (typeof PERSON_ANSWER_CARD_ENTITIES_V2)[number] | (string & {});
@@ -35,7 +34,6 @@ export interface PersonAnswerEventV2 {
   readonly who?: string;
 }
 
-/** One fact of a card, as a label and its value. */
 export interface PersonAnswerFactV2 {
   readonly label: string;
   readonly value: string;

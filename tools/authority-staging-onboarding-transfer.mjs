@@ -179,7 +179,6 @@ function exactPrivateInputLeaves({ sourceDir, names, prefix = "", directoryCode,
   }));
 }
 
-/** Build an exact, deterministic archive from the established input shape. */
 export function createOnboardingInputArchive({ sourceDir, stagingSyntheticMeetingsDir, reuseCurrentProviderInputs, output }) {
   if (reuseCurrentProviderInputs !== undefined && reuseCurrentProviderInputs !== true)
     refuse("reuse_current_provider_inputs_invalid");

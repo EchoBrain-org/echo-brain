@@ -34,7 +34,6 @@ export interface PersonReadableRecordV1 {
   readonly envelope: JsonObject;
 }
 
-/** The page a caller gets when it names none; a caller may ask for any positive number. */
 const DEFAULT_LIMIT = 20;
 
 function requiredText(value: string, label: string): void {

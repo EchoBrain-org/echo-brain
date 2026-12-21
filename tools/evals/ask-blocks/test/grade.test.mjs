@@ -64,7 +64,6 @@ test("finds every required fact, and in a case marked in order, in the listed or
   assert.deepEqual(factsOf(steps, [lead, list(["Flash firmware 2.3.", "Run the soak.", "Sign off the test report.", "Book the courier."])]), { nothing_lost: true, missing: [], in_order: true });
   assert.deepEqual(factsOf(steps, [lead, list(["Run the soak.", "Flash firmware 2.3.", "Sign off the test report.", "Book the courier."])]), { nothing_lost: false, missing: [], in_order: false });
   assert.deepEqual(factsOf(steps, [answer("Flash firmware 2.3, then run the soak.")]).missing, ["test report", "courier"]);
-  // A date fact is found in any spelling of the day.
   assert.equal(factsOf(caseOf("notes-due"), [answer("They are due 2026-11-04.")]).nothing_lost, true);
 });
 

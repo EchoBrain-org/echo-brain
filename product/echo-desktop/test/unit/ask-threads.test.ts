@@ -28,7 +28,6 @@ const inApollo = { kind: 'project' as const, project_id: apollo.project_id };
 const inZephyr = { kind: 'project' as const, project_id: zephyr.project_id };
 const sha = (text: string) => `sha256:${[...text].map(character => character.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)}` as const;
 
-/** A ticket as an answer cites it. */
 function ticket(key: string, id: string): AnswerSource {
   const permalink = `https://example.atlassian.net/browse/${key}`;
   const citation = { kind: 'ticket', tool_id: 'jira', external_scope_id: 'cloud-1', ticket_id: id, permalink, text_sha256: sha(key) } as const;
@@ -37,7 +36,6 @@ function ticket(key: string, id: string): AnswerSource {
 }
 const said = (words: string, citation_indexes: number[]): AnswerStatement => ({ text: words, citation_indexes, private: true });
 
-/** An answer in `scope` of two sentences: one citing THERM-482, one citing THERM-490. */
 function answerOf(question: string, scope: AskScope = GLOBAL, extra: Partial<Answer> = {}): Answer {
   const statements = [said(`THERM-482 answers "${question}".`, [0]), said(`THERM-490 adds to "${question}".`, [1])];
   return { scope, sources: [ticket('THERM-482', '20482'), ticket('THERM-490', '20490')], outcome: 'answered', receipt: { looked_through: 0 },
@@ -45,7 +43,6 @@ function answerOf(question: string, scope: AskScope = GLOBAL, extra: Partial<Ans
 }
 
 let ids = 0;
-/** A turn the person typed, asked `ago` before NOW, as a desktop with threads saves one. */
 function turn(question: string, ago: number, extra: Partial<TimelineTurn> = {}): TimelineTurn {
   ids += 1;
   const id = `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`;
@@ -101,14 +98,12 @@ const calls = (method: string) => rpc.mock.calls.filter(([name]) => name === met
 const asked = () => calls('ask.run');
 const seed = (...turns: TimelineTurn[]) => { timelineFiles.set(fileOf(ACCOUNT), turns); };
 const kept = () => timelineFiles.get(fileOf(ACCOUNT)) ?? [];
-/** Each kept turn's thread, by what was typed for it. */
 type Store = Awaited<ReturnType<typeof startStore>>;
 const screens = () => import('../../src/renderer/screens/ask.js');
 async function page(store: Store) {
   return render((await screens()).AskView({ state: store.getState() }));
 }
 const questions = async (store: Store) => byTestId(await page(store), 'question').map(text);
-/** Ask on the thread `id`, by default the one asked in most recently, picked from the door: the person is in it. */
 async function opened(id?: string) {
   const store = await startStore();
   await store.openThread(id ?? store.getState().timeline.turns.at(-1)!.thread!);
@@ -133,10 +128,8 @@ const answered = (params: Record<string, unknown>, extra: Partial<Answer> = {}) 
   ...(params.previous !== undefined || params.threads !== undefined ? { question: String(params.question) } : {}),
   ...(params.threads !== undefined && params.previous === undefined ? { thread: { kind: 'new' } } : {}), ...extra,
 });
-/** A clarify answer naming the threads at `places` of those sent, as the host hands one to the page. */
 const elsewhere = (params: Record<string, unknown>, places: readonly number[], extra: Partial<Answer> = {}) => ok({ scope: params.scope, sources: [], parts: [], outcome: 'clarify',
   receipt: { looked_through: 0 }, question: String(params.question), thread: { kind: 'other', threads: places }, ...extra });
-/** Where, among the conversations a request sent, the one whose first typed question is `name` is. */
 const placeOf = (params: Record<string, unknown>, name: string) => (params.threads as AskThread[]).findIndex(thread => thread.questions[0] === name);
 
 describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', () => {
@@ -182,7 +175,6 @@ describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', ()
     const stray = turn('Asked at Home, kept in Apollo\'s thread', DAY, { thread: a1!.id });
     const [thread] = threadsOf([a1!, a2!, stray]);
     expect(homeTurns(thread, inApollo).map(each => each.id)).toEqual([a1!.id, a2!.id]);
-    // Anywhere else, and with no thread, there is nothing to build on.
     for (const scope of [GLOBAL, inZephyr]) expect(homeTurns(thread, scope)).toEqual([]);
     expect(homeTurns(undefined, GLOBAL)).toEqual([]);
     // What is sent of the conversation is what was typed in its home: the stray turn's words never ride into Apollo's requests.
@@ -214,7 +206,6 @@ describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', ()
     expect(ownWords(legacy)).toBeUndefined();
     expect(threadsOf([legacy])[0]).toMatchObject({ name: 'What are the details on THERM-490?' });
     expect(chainsOf([legacy])[0]).toMatchObject({ label: 'What are the details on THERM-490?', questions: [] });
-    // Nothing of it is the person's own words, so nothing names it outside the door.
     expect([threadsOf([legacy])[0]!.own, chainsOf([legacy])[0]!.own]).toEqual([undefined, undefined]);
     expect(otherChains(chainsOf([legacy]), GLOBAL, null)).toEqual([]);
     // Behind the door, on this device only, it is listed by that heading (R2's one exception).
@@ -223,7 +214,6 @@ describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', ()
     expect(ownWords({ ...legacy, follows: null })).toBe('What are the details on THERM-490?');
     expect(ownWords({ ...legacy, follows: null, again_of: legacy.id })).toBeUndefined();
     expect(ownWords({ ...legacy, follows: legacy.id })).toBeUndefined();
-    // Once a question is typed in that thread it has words to send: those, and still not the old text.
     const next = turn('and who owns it?', DAY, { follows: legacy.id, thread: legacy.id });
     expect(threadsOf([legacy, next])[0]).toMatchObject({ name: 'and who owns it?', own: 'and who owns it?' });
     expect(chainsOf([legacy, next])[0]).toMatchObject({ own: 'and who owns it?', label: 'and who owns it?', questions: ['and who owns it?'] });
@@ -246,9 +236,7 @@ describe('what an Ask carries of the conversations (R3, R6, R7, R14)', () => {
     const threads = chainsOf(turns);
     const by = named(turns);
     expect(names(otherChains(threads, GLOBAL, by['When does the pilot start?']!.id))).toEqual(['Who owns billing?']);
-    // Asked from a page it continues none: every thread is a candidate.
     expect(names(otherChains(threads, GLOBAL, null))).toEqual(['When does the pilot start?', 'Who owns billing?']);
-    // A project Ask: nothing from outside the project rides on it.
     expect(names(otherChains(threads, inApollo, null))).toEqual(['What is left in Apollo?', 'Which tests fail?']);
     expect(names(otherChains(threads, inApollo, by['What is left in Apollo?']!.id))).toEqual(['Which tests fail?']);
     expect(otherChains(threads, inZephyr, by['What is Zephyr waiting on?']!.id)).toEqual([]);
@@ -263,7 +251,6 @@ describe('what an Ask carries of the conversations (R3, R6, R7, R14)', () => {
     // Before the turn continued, oldest first, each with when it was asked.
     expect(carried({ [first!.id]: all, [second!.id]: all }).map(each => [each.question, each.asked_at, each.statements.length, each.citations.length]))
       .toEqual([['what is open?', first!.asked_at, 2, 2], ['who owns it?', second!.asked_at, 2, 2]]);
-    // Never the question a model wrote for it.
     expect(JSON.stringify(carried({ [first!.id]: all, [second!.id]: all }).map(each => each.question))).not.toContain('THERM-482');
     // A sentence whose source is not known readable stays behind, with its citation; the others go, renumbered.
     const [partly] = carried({ [first!.id]: { 0: 'unreadable', 1: 'same' } });
@@ -296,8 +283,6 @@ describe('what an Ask carries of the conversations (R3, R6, R7, R14)', () => {
       { questions: ['Who owns billing?'], asked_at: turns[2]!.asked_at },
     ]);
     expect(sent).toEqual([turns[0]!.id, turns[2]!.id]);
-    // A question to be placed carries the list even when it is empty, so its answer can still say it starts a thread; one
-    // that is not to be placed carries none at all.
     expect(askCarries('and the budget?', GLOBAL, null, [], [])).toEqual({ threads: [], sent: [] });
     expect(askCarries('and the budget?', GLOBAL, null, [], null)).toEqual({ sent: [] });
     const previous: AskPrevious = { purpose: 'follow_up', question: 'and when?', asked_at: NOW.toISOString(), statements: [], citations: [] };
@@ -338,10 +323,8 @@ describe('what an Ask carries of the conversations (R3, R6, R7, R14)', () => {
     const turns = timeline();
     const chains = chainsOf(turns);
     expect(names(doorChains(chains, ''))).toEqual(['What is Zephyr waiting on?', 'What is left in Apollo?', 'When does the pilot start?', 'Which tests fail?', 'Who owns billing?']);
-    // Any question typed in it, in any case.
     expect(names(doorChains(chains, '  WHO OWNS '))).toEqual(['What is left in Apollo?', 'Who owns billing?']);
     expect(doorChains(chains, 'nothing like it')).toEqual([]);
-    // Its label, matched as a typed question is.
     const labelled = turns.map(each => (each.text === 'and who owns it?' ? { ...each, label: 'Apollo: left, owns' } : each));
     expect(names(doorChains(chainsOf(labelled), 'apollo: left'))).toEqual(['Apollo: left, owns']);
   });
@@ -397,7 +380,6 @@ describe('where a question goes and where its answer lands (ADR-0056)', () => {
     // The open thread is the previous turn's: it is not among the others.
     expect(sent.threads).toEqual([
       { questions: ['Who owns billing?', 'when is it due?'], asked_at: billing[1]!.asked_at }]);
-    // One check, made for this question, covers the turn it continues and every older turn it carries.
     expect(calls('ask.check')).toHaveLength(checked + 1);
     expect(new Set((calls('ask.check').at(-1)!.items as { asked_at: string }[]).map(item => item.asked_at))).toEqual(new Set(pilot.map(each => each.asked_at)));
     expect(kept().at(-1)).toMatchObject({ text: 'and the budget?', thread: pilot[0]!.id, follows: pilot[2]!.id });
@@ -445,7 +427,6 @@ describe('where a question goes and where its answer lands (ADR-0056)', () => {
     expect(store.getState().ask?.clarify).toMatchObject({ kind: 'choices', choices, how: { follows: pilot[2]!.id, question: 'who owns that ticket?' } });
     store.chooseClarified(choices[1]!);
     await flush();
-    // The choice is what is asked, not the typed words again.
     expect(asked()[1]).toMatchObject({ question: 'Who owns THERM-490?', previous: { purpose: 'follow_up', question: 'who decided?' } });
     expect(asked()[1]).not.toHaveProperty('threads');
     expect(asked()[1]!.previous).not.toHaveProperty('earlier');
@@ -472,7 +453,6 @@ describe('opening a thread: the sidebar\'s Ask, a suggestion, the door', () => {
     expect(store.projectPageName()).toBe('Apollo');
     expect(store.getState().ask).toMatchObject({ thread: { id: tests[0]!.id, entered: true }, opened: tests[0]!.id, focus: tests[0]!.id });
     expect(byTestId(await page(store), 'opened-turn')).toHaveLength(1);
-    // The question typed next continues the turn chosen.
     await store.ask('since when?');
     expect(asked()[0]).toMatchObject({ scope: inApollo, previous: { question: 'Which tests fail?' } });
   });
@@ -548,7 +528,6 @@ describe('opening a thread: the sidebar\'s Ask, a suggestion, the door', () => {
       expect(calls('projects.read')).toEqual([expect.objectContaining({ project_id: later.project_id })]);
       expect(store.threadShown()?.id).toBe(far.id);
       expect(store.getState().route).toMatchObject({ page: 'project', project: { project_id: later.project_id } });
-      // A thread that is gone opens nothing.
       expect(await store.openThread('00000000-0000-4000-8000-00000000ffff')).toBe(false);
     });
   });
@@ -563,7 +542,6 @@ describe('a question a model wrote goes only while every turn that could have in
     const statements = [said(`${NAME} leads it.`, [0])];
     return turn(question, 6 * DAY, { answer: { scope: GLOBAL, sources: [ticket('ORION-7', '30007')], outcome: 'answered', parts: [{ question, status: 'answered', statements, blocks: paragraphs(statements) }] } });
   };
-  /** Access to ORION-7 is gone; everything else reads the same. */
   const orionGone = () => { checks = items => ok({ items: items.map(item => ({ state: item.citation.ticket_id === '30007' ? 'unreadable' : 'same' })) }); };
   /**
    * The pilot's thread, continuing the other (R13): one conversation (R14). A follow-up answered there, whose full
@@ -626,7 +604,6 @@ describe('a question a model wrote goes only while every turn that could have in
     // The person's own follow-up is asked again instead of the choice.
     expect(asked().at(-1)).toMatchObject({ question: 'what is left for them?' });
     expect(JSON.stringify(asked().at(-1))).not.toContain(NAME);
-    // Readable again, a choice is asked as its full question.
     checks = items => ok({ items: items.map(() => ({ state: 'same' })) });
     store.chooseClarified(choices[1]!);
     await flush();
@@ -679,7 +656,6 @@ describe('a question a model wrote goes only while every turn that could have in
     await flush();
     const sent = checked === null ? 'and who signs it off?' : rewrite;
     expect(asked()[0]).toMatchObject({ question: sent, previous: { purpose: 'ask_again', question: sent } });
-    // Whole, the check made before asking asks about each turn it was written from once, two sources a turn; otherwise only about its own.
     expect(calls('ask.check')[0]!.items).toHaveLength((checked ?? 1) * 2);
   });
 
@@ -695,7 +671,6 @@ describe('a question a model wrote goes only while every turn that could have in
     store.askAgain(gone.id);
     await flush();
     expect(asked()[0]).toMatchObject({ question: 'and who signs it off?', previous: { purpose: 'ask_again', question: 'and who signs it off?' } });
-    // All it carried still kept and readable, its full question goes.
     store.askAgain(here.id);
     await flush();
     expect(asked()[1]).toMatchObject({ question: rewrite, previous: { purpose: 'ask_again', question: rewrite } });
@@ -764,7 +739,6 @@ describe('a question a model wrote goes only while every turn that could have in
     await flush();
     expect(asked()[0]).toMatchObject({ question: 'question 299?', previous: { purpose: 'ask_again', question: 'question 299?' } });
     expect(JSON.stringify(asked()[0])).not.toContain('Resolved');
-    // Every turn once: both sources of each of the 300.
     expect(calls('ask.check').at(-1)!.items).toHaveLength(600);
   });
 
@@ -791,7 +765,6 @@ describe('every turn of a thread was asked in its home (R9)', () => {
   /** The turns kept in a thread that lives somewhere other than where they were asked, in memory and in the file. */
   const strays = (store: Store) => [store.getState().timeline.turns, kept()].map(turns =>
     threadsOf(turns).flatMap(thread => thread.turns.filter(each => !sameScope(each.scope, thread.home)).map(each => each.text)));
-  /** A question Apollo had nothing on. */
 
   it('builds nothing on a turn a file keeps in a thread of another home: a follow-up continues the thread\'s own latest, and Ask again of that turn starts a thread where it was asked', async () => {
     const tests = threadIn(inApollo, ['Which tests fail?', 4 * DAY], ['and who fixes them?', 3 * DAY]);
@@ -802,13 +775,11 @@ describe('every turn of a thread was asked in its home (R9)', () => {
     expect(store.getState().barScope).toEqual(inApollo);
     await store.ask('since when?');
     await flush();
-    // The stray turn is the thread's newest, and nothing of it goes into Apollo's request.
     const previous = asked()[0]!.previous as AskPrevious;
     expect(previous).toMatchObject({ purpose: 'follow_up', question: 'and who fixes them?' });
     expect(previous.earlier!.map(each => each.question)).toEqual(['Which tests fail?']);
     expect(JSON.stringify(asked()[0])).not.toContain('board');
     expect(kept().at(-1)).toMatchObject({ text: 'since when?', scope: inApollo, thread: tests[0]!.id, follows: tests[1]!.id });
-    // Ask again of it asks with no project, carrying the turn itself, and its answer starts a thread there.
     store.askAgain(stray.id);
     await flush();
     expect(asked()[1]).toMatchObject({ scope: GLOBAL, previous: { purpose: 'ask_again', question: 'What did the board decide?' } });
@@ -977,7 +948,6 @@ describe('conversations: a thread and every thread it continues (ADR-0057, R2, R
     const newest = Date.parse(thread!.asked_at);
     expect(threadActive(thread!, newest + THREAD_ACTIVE_MS - 1)).toBe(true);
     expect(threadActive(thread!, newest + THREAD_ACTIVE_MS)).toBe(false);
-    // Each new turn starts the 7 days again: the newest turn counts, not the first.
     expect(threadActive(thread!, Date.parse(thread!.turns[0]!.asked_at) + THREAD_ACTIVE_MS)).toBe(true);
   });
 
@@ -1084,7 +1054,6 @@ describe('the door: the title opens every conversation (ADR-0057)', () => {
   };
   const title = async (store: Store) => byTestId(render((await screens()).AskTitle({ state: store.getState() })), 'ask-title')[0]!;
   const door = async (store: Store) => render((await screens()).Door({ state: store.getState() }));
-  /** The up arrow in the bar's field. */
   const up = async (store: Store) => {
     const field = byTestId(render((await screens()).Bar({ state: store.getState() })), 'ask-field')[0]!;
     (field.props.onKeyDown as (event: unknown) => void)({ key: 'ArrowUp', preventDefault: vi.fn(), stopPropagation: vi.fn() });
@@ -1174,7 +1143,6 @@ describe('the door: the title opens every conversation (ADR-0057)', () => {
     const saved = kept().at(-1)!;
     expect(saved).toMatchObject({ thread: saved.id, follows: null });
     expect(store.getState().ask?.fresh).toBe(false);
-    // The chat it started goes on as any.
     await store.ask('and since when?');
     expect(asked().at(-1)).toMatchObject({ previous: { question: 'who owns it?' } });
     store.newQuestion();

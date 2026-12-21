@@ -56,10 +56,8 @@ import {
   type AgenticResearchResultV1,
 } from "./agentic-research-v1.js";
 
-// Other workspaces reach these through this entry point.
 export { AGENTIC_RESEARCH_BUDGETS_V1, type AgenticResearchResultV1 } from "./agentic-research-v1.js";
 export { AgenticAskStalledErrorV1, AgenticAskGenerationFailureV1 } from "./agentic-model-gate-v1.js";
-// The SDK research driver describes the list tool by the same page bound.
 export { AGENTIC_ASK_LIST_PAGE_ROWS_V1, AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1 } from "./agentic-ask-v1-model-protocol.js";
 export type { AgenticResearchDriverV1, AgenticResearchDriverSessionV1 } from './agentic-research-driver-v1.js';
 export { ASK_FOLLOW_UP_ABOUT_KINDS_V1, askFollowUpItemIdV1, askFollowUpPointerV1, type AskFollowUpDraftV1, type AskFollowUpSinkV1 } from "./ask-follow-ups-v1.js";
@@ -103,14 +101,12 @@ export interface CreateAgenticAskOptions {
   readonly research_driver?: AgenticResearchDriverV1;
   readonly desk: EvidenceDeskPortV2;
   readonly model: StructuredGenerationPort;
-  /** The existing provider binding; every role uses answer_model. */
   readonly generation: AnswerCompositionGenerationProfileV1;
   readonly audit: AgenticAskAuditPortV1;
   /** Monotonic milliseconds, supplied by tests or the route telemetry clock. */
   readonly now_ms?: () => number;
   /** Wall-clock epoch milliseconds, for when each list was read (ADR-0041). Defaults to `Date.now`; tests pin it. */
   readonly wall_ms?: () => number;
-  /** Today's date (YYYY-MM-DD) for relative `list` dates; tests pin it. */
   readonly today?: () => string;
   /** Captured once by the calling client, used only to interpret temporal questions. */
   readonly time_context?: PersonAskTimeContextV1;
@@ -134,7 +130,6 @@ export interface CreateAgenticAskOptions {
   readonly follow_ups?: { readonly request_id: string; readonly sink: AskFollowUpSinkV1 };
 }
 
-/** One run: the brief, and the trigger definition's name as a label for the audit and the evaluation. */
 export interface AgenticResearchInputV1 {
   readonly trigger: string;
   readonly brief: AgenticBriefV1;
@@ -145,14 +140,12 @@ export interface AgenticResearchInputV1 {
   readonly progress_request?: AgenticAskProgressRequestV1;
 }
 
-/** A task brief's run with its trigger definition's renderer, which receives the trigger's own input. */
 export interface AgenticRenderedResearchInputV1<In, Out> extends AgenticResearchInputV1 {
   readonly renderer: AgenticRendererV1<In, Out>;
   readonly trigger_input: In;
 }
 
 
-/** A directory name the prompts may carry: one trimmed line of 1 to 200 characters, or none. */
 function askerName(value: { readonly display_name: string } | undefined): string | undefined {
   const name = typeof value?.display_name === "string" ? value.display_name.trim() : "";
   return name.length === 0 || name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(name) ? undefined : name;
@@ -161,7 +154,6 @@ function askerName(value: { readonly display_name: string } | undefined): string
 /** What only an Ask carries: its previous turn, other threads, whether it reads labels, and their resolution kept between attempts. */
 type AskedWithV1 = Pick<AgenticAskProgressInputV3, "previous" | "threads" | "labels" | "follow_up" | "research_clarification" | "research_subjects">;
 
-/** Ask's question as the API takes it (validatePersonQuestionText), checked by that one rule, or null. */
 function questionText(value: unknown): string | null {
   try { return validatePersonQuestionText(value); } catch { return null; }
 }
@@ -171,7 +163,6 @@ function runnableBrief(brief: AgenticBriefV1): AgenticBriefV1 | null {
   // Only a question skips a starting item unmentioned: a task's slots name every one of its starting items.
   if (!Array.isArray(starting) || !starting.every(start => object(start.citation) !== null &&
     (start.if_unreadable === "fail" || start.if_unreadable === "report" || (start.if_unreadable === "skip" && goal.kind === "question")))) return null;
-  // A question always has the list tool.
   const { list } = object(brief.options) ?? {};
   if (list !== undefined && (typeof list !== "boolean" || (!list && goal.kind === "question"))) return null;
   if (goal.kind === "question") return questionText(goal.question) === null ? null : brief;
@@ -179,7 +170,6 @@ function runnableBrief(brief: AgenticBriefV1): AgenticBriefV1 | null {
   // A task slot with nothing to fill it is a definition bug, refused before any audited read.
   return agenticTaskSlotsFitV1(goal.task, starting.length) ? brief : null;
 }
-/** A research-only run releases its trimmed bundle; the outcome counts the checklist's found needs. */
 function researchOnlyOutput(bundle: AgenticEvidenceBundleV1, researched: AgenticResearchResultV1): AgenticRenderOutputV1<AgenticResearchResultV1> {
   const incomplete = !bundle.stop.completed;
   const needs = bundle.plan.flatMap(part => part.needs);
@@ -190,7 +180,6 @@ function researchOnlyOutput(bundle: AgenticEvidenceBundleV1, researched: Agentic
     answer_sha256: canonicalSha256({ trigger: bundle.trigger, plan: researched.plan }),
   };
 }
-/** Ask's brief: the person's question as asked, with no starting evidence. */
 function questionBrief(question: string, budget: AgenticResearchBudgetV1): AgenticBriefV1 {
   return { goal: { kind: "question", question }, starting: [], budget, options: {} };
 }
@@ -199,7 +188,6 @@ const NO_RESEARCH: AgenticResearchProgressV1 = Object.freeze({
   receipts: Object.freeze([]), rounds: 0, fallbacks: 0, searches: 0, search_hits: 0, retrieved_tickets: 0,
   refused_reads: 0, repeated_refusals: 0, unchecked_items: 0, sources_looked_at: 0, most_reads_in_a_step: 0,
 });
-/** The earlier answer an Ask again's writer compares with (ADR-0047): its day where the asker is, and its sentences with their sources' labels. */
 function earlierAnswer(previous: PersonAnswerPreviousV1, timeZone: string): AskEarlierAnswerV1 {
   return Object.freeze({
     asked_on: agenticPreviousAskedOnV1(previous, timeZone),
@@ -246,7 +234,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
   // The HTTP boundary validates the time context, so its day always parses.
   const today = options.today ?? (() => temporal === undefined ? new Date().toISOString().slice(0, 10) : evidenceDayV1(temporal.now, temporal.time_zone)!);
   const askedBy = askerName(options.asker);
-  // Every scope reads each live source the desk offers.
   const liveCatalog: AgenticResearchSourceV1[] = (options.desk.live_sources ?? []).map(descriptor => ({ ...descriptor, kinds: [descriptor.kind] }));
   const researchSources: readonly AgenticResearchSourceV1[] = Object.freeze([
     { source_id: 'meeting', selector: 'meetings', kinds: LOCAL_SOURCE_KINDS_V1.meeting, description: 'Imported meeting notes (unapproved), approved meeting decisions, and explicitly shared transcripts. Keep imported notes distinct from approved decisions.', capabilities: MEETINGS_SOURCE_CAPABILITIES_V1 },
@@ -268,7 +255,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     return compatible.length === 1 ? compatible[0]!.source_id : undefined;
   };
   const catalog: AgenticResearchCatalogV1 = Object.freeze({ entries: sourceCatalog, by_id: sourcesById, resolve: readSource });
-  /** Who is asking and today's date: context for "my", "this week" and "overdue". */
   const context = (day: string) => ({ ...(askedBy === undefined ? {} : { asked_by: askedBy }), today: day, ...(temporal === undefined ? { time_zone: "UTC", time_reference: "server" } : { now: temporal.now, time_zone: temporal.time_zone, time_reference: "client" }) });
   const liveGuidance = (list: boolean) => `Live sources report current tool context under the asker's connection. They are not approved meeting records. Use each source's selector and capabilities from source_catalog. Metadata-only ${list ? "search/list" : "search"} discovers items; open their request-owned ids before relying on their bodies. The server already applies scope and permissions. Never choose a tenant, account, connection or project mapping.`;
   // Follow-ups are ECHO's own items with their own guidance; the live guidance is for connected tools (ADR-0040).
@@ -277,7 +263,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
   const followUps = liveCatalog.some(source => source.kinds.includes(FOLLOW_UP_EVIDENCE_KIND_V1));
   const guided = (base: string, live: string, followUp: string) => [base, ...(toolSources.length === 0 ? [] : [live]), ...(followUps ? [followUp] : [])].join("\n\n");
   const answerPrompt = guided(ANSWER_PROMPT, liveGuidance(true), FOLLOW_UPS_ANSWER_GUIDANCE);
-  /** A research step's system prompt, and the scratchpad bytes that fit beside it. */
   const stepPrompt = (prompt: string) => Object.freeze({ prompt, prompt_budget: agenticAskContextBudgetBytesV1(options.generation.context_tokens, prompt, options.generation.max_output_tokens) });
   /**
    * The research step's prompts: Ask's question has its own, with list evidence (ADR-0041); every task-form goal keeps the
@@ -285,7 +270,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
    */
   const taskPrompt = (list: boolean) => stepPrompt(`${guided(list ? STEP_PROMPT : SEARCH_ONLY_STEP_PROMPT, liveGuidance(list), FOLLOW_UPS_STEP_GUIDANCE)}\n\n${TASK_RULE_PROMPT}`);
   const prompts = Object.freeze({ ask: stepPrompt(guided(ASK_STEP_PROMPT, liveGuidance(true), FOLLOW_UPS_STEP_GUIDANCE)), task: taskPrompt(true), search_only_task: taskPrompt(false) });
-  /** What a renderer's user prompt may fill beside its system prompt. */
   const promptBudget = (system: string) => agenticAskContextBudgetBytesV1(options.generation.context_tokens, system, options.generation.max_output_tokens);
   /**
    * One agentic request: shared session state (deadline, model-call budget,
@@ -295,7 +279,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
   /** Every request researches, except an answer that asks instead of answering (ADR-0047, ADR-0056). */
   type RequestOutput = {
     readonly response?: PersonAnswerResponseV8; readonly rendered?: unknown; readonly research?: AgenticResearchResultV1; readonly writer_evidence: readonly string[]; readonly receipt?: PersonAskReceiptV3;
-    /** The follow-ups an Ask answer drafted and its release saved (ADR-0053); absent for none. */
     readonly follow_ups?: readonly AskFollowUpDraftV1[];
   };
   const request = async (input: AgenticResearchInputV1, render?: Pick<AgenticRenderedResearchInputV1<unknown, unknown>, "renderer" | "trigger_input">,
@@ -304,7 +287,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
       const brief = await observeAgenticLifecycleV1('brief', 'research_brief', { trigger: input.trigger, brief: input.brief, scope: options.desk.scope }, async () => {
         const selected = runnableBrief(input.brief);
         if (selected === null) throw new AgenticAskOutputErrorV1(input.brief.goal.kind === "question" ? "question is invalid" : "research goal is invalid");
-        // Ask's question has Ask's writer; only a task brief takes its trigger's renderer.
         if (render !== undefined && selected.goal.kind === "question") throw new AgenticAskOutputErrorV1("research goal is invalid");
         return selected;
       }, value => ({ brief: value, output_kind: value.goal.kind === 'question' ? 'answer' : render === undefined ? 'research' : 'rendered' }));
@@ -316,7 +298,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
       const terminalAbort = new AbortController();
       const activeSignal = input.signal === undefined ? terminalAbort.signal : AbortSignal.any([input.signal, terminalAbort.signal]);
       let writerFallbacks = 0; let checkedAt: string | null = null;
-      // ---- research cost accounting; shared core spans own runtime observation ----
       let phase: "research" | "answer" | "final" = "research";
       let deskMs = 0; let stepModelMs = 0;
       /** Research desk time is wall time: overlapping reads occupy one interval. */
@@ -366,7 +347,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         if (activeSignal.aborted) throw new DOMException("Ask stopped", "AbortError");
       };
 
-      // ---- the model gate: research's hooks bind once research starts, after a follow-up is resolved (ADR-0047) ----
       let loop: AgenticResearchLoopV1 | undefined;
       const gate = createAgenticModelGateV1({
         generation: options.generation, model: options.model,
@@ -378,12 +358,9 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           if (event.phase === "enter") { if (event.role === "answer") ticketContextCount = selectedTicketCount; return; }
           if (event.role === "step") stepModelMs += event.elapsed_ms;
         },
-        // Only a research step has a hook: the loop's, once it exists.
         before_call: role => loop?.gate_hooks.before_call?.(role),
       });
-      /** What research has done: nothing before it starts, and nothing for an answer that asks instead of answering. */
       const researchProgress = (): AgenticResearchProgressV1 => loop?.progress() ?? NO_RESEARCH;
-      /** What every audit record of this request carries, taken when its release or terminal witness starts. */
       const auditContext = (): AgenticAuditContextV1 => {
         const { receipts, rounds, fallbacks } = researchProgress();
         return {
@@ -393,11 +370,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           ...(progress === undefined ? {} : { named_citation_digests: progress.named_citation_digests() }),
         };
       };
-      /**
-       * How every output leaves the request: the shared release step and its summary. An Ask also
-       * streams the access check and gets its receipt, rebuilt from the run's own record after every check passed, timed
-       * from the request's start, before its first attempt, when the run is one attempt of a request.
-       */
       const release = async <Result>(outcome: PersonAnswerResponseV8["outcome"], citationCount: number, result: Result, answerSha256: Sha256Digest, onReleased?: () => void) => {
         const asked = researchOnly ? undefined : progress;
         asked?.stage("checking_access");
@@ -437,7 +409,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         let resolvedQuestion: string | undefined;
         let recalled: readonly number[] | undefined;
         let placed: Pick<PersonAnswerResponseV8, "thread" | "merge" | "label"> = {};
-        // An Ask again asks one earlier question again where it was asked: nothing resolves or places it.
         if (goal.kind === "question" && (previous?.purpose === "follow_up" || (previous === undefined && threads !== undefined))) {
           // A resolution an earlier attempt already paid for is reused only when made from exactly this (agenticResolutionKeyV1).
           const asking = {
@@ -451,7 +422,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           if (kept === undefined) followUp?.on_resolved?.(Object.freeze({ key, value: resolved }));
           const { placement } = resolved;
           placed = agenticThreadFieldsV1(placement, asked.labels === true);
-          /** A resolver result released before research, through the normal access check and audit. */
           const ask = async (response: PersonAnswerResponseV8): Promise<RequestOutput> => {
             phase = "final";
             const { released, ...receipt } = await release(response.outcome, 0, response, agenticAskAnswerSha256V1(response));
@@ -459,12 +429,10 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           };
           switch (placement.thread) {
             case "other": return await ask(agenticElsewhereResponseV1(options.desk.scope, goal.question, placement));
-            // A new subject: researched as asked, starting from nothing of the open thread.
             case "new": break;
             case "open": {
               const { resolution } = placement;
               switch (resolution.resolution) {
-                // Several things fit: the answer asks which one, with no merge until the chosen question's answer.
                 case "clarify": {
                   // A selected research subject can settle the same resolver choice, but cannot settle a different ambiguity.
                   const matching = resolution.choices.filter(choice => selectedSubjects.some(subject => subject.label.toLowerCase() === choice.label.toLowerCase()));
@@ -490,7 +458,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
                   if (runnableBrief(researchBrief) === null) throw new AgenticAskOutputErrorV1("question is invalid");
                   break;
                 }
-                // It stands alone: research answers it as asked.
                 case "same": break;
                 default: unhandledCaseV1(resolution);
               }
@@ -500,20 +467,16 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           }
         }
 
-        // ---- research: the loop owns its state; the runner reads its progress and its bundle ----
         if (!resolveSelected && selectedStarting.length) researchBrief = { ...researchBrief, starting: [...researchBrief.starting, ...selectedStarting] };
-        // The loop never sees the trigger; its name is a label for the audit and the evaluation.
         const { schema_version, kind, ...gathered } = await observeAgenticLifecycleV1('research', 'research_loop', {}, () => researching.run(gate, researchBrief), value => {
           annotateCoreRuntimeV1({ research_stop_reason: value.stop.reason });
           return { research: trimAgenticEvidenceBundleV1({ ...value, trigger: input.trigger }) };
         });
         const bundle: AgenticEvidenceBundleV1 = Object.freeze({ schema_version, kind, trigger: input.trigger, ...gathered });
         const researched = trimAgenticEvidenceBundleV1(bundle);
-        // Back in the enclosing run span: one summary for every trigger.
         annotateCoreRuntimeV1({ research_stop_reason: bundle.stop.reason,
           counts: { released_atom_count: bundle.items.length },
         });
-        /** Ticket items among short ids: what a renderer was shown, and what its result cites. */
         const ticketsAmong = (shorts: readonly string[]) => shorts.filter(short => bundle.items.find(item => item.short === short)?.item.citation.kind === "ticket").length;
         if (researchOnly) {
           // A task brief: its trigger's renderer, which reads only the bundle, or research only.
@@ -523,7 +486,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           if (render === undefined) observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'renderer', event: 'skipped', data: { output_kind: 'research' } });
           const output = render === undefined ? researchOnlyOutput(bundle, researched) : await observeAgenticLifecycleV1('renderer', 'research_output', { output_kind: 'rendered' }, () => render.renderer.render({
             bundle, trigger_input: render.trigger_input, gate, signal: activeSignal, prompt_budget: promptBudget,
-            // Counted as renderer context only once its model call starts (its span), as Ask's writer is.
             on_context: ids => { selectedEvidence = ids; selectedTicketCount = ticketsAmong(ids); },
           }), value => ({ output_kind: 'rendered', selected_evidence: selectedEvidence, fallback_count: value.fallbacks, outcome: value.outcome, result: value.result }));
           writerFallbacks += output.fallbacks;
@@ -543,7 +505,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         // Research is over; its cost bundle excludes renderer and finalization work.
         phase = "answer";
 
-        // ---- Ask's renderer: the writer and the layout read only the bundle ----
         const writer = createAskRendererV1({
           answer_prompt: selectedSubjects.length ? answerPrompt + "\n\n" + SELECTED_SUBJECTS_GUIDANCE : answerPrompt,
           ...(selectedSubjects.length ? { selected_subjects: selectedSubjects.map(subject => subject.label) } : {}),
@@ -553,7 +514,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           ...(previous === undefined && threads === undefined ? {} : { answers: resolvedQuestion ?? goal.question, placed }),
           ...(recalled === undefined ? {} : { recalled }),
           ...(previous?.purpose === "ask_again" && previous.statements.length > 0 ? { earlier: earlierAnswer(previous, temporal?.time_zone ?? "UTC") } : {}),
-          // Only a request that saves follow-ups drafts them (ADR-0053).
           ...(options.follow_ups === undefined ? {} : { follow_ups: { request_id: options.follow_ups.request_id } }),
         });
         let selectedEvidence: readonly string[] = [];
@@ -563,7 +523,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           bundle, trigger_input: { question: bundle.goal.kind === "question" ? bundle.goal.question : goal.question, typed_question: goal.question }, gate, signal: activeSignal, prompt_budget: promptBudget,
           on_context: selected => {
             selectedEvidence = selected;
-            // Counted as answer context only once the writer call starts (its span).
             selectedTicketCount = ticketsAmong(selected);
           },
         }), value => ({ output_kind: 'answer', selected_evidence: selectedEvidence, fallback_count: value.fallbacks, outcome: value.outcome, result: value.result.response }));
@@ -579,7 +538,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         ticketCitationCount = response.citations.filter(value => value.citation.kind === "ticket").length;
         return Object.freeze({ response, research: researched, writer_evidence: rendered.result.writer_evidence, ...receipt, ...(save === undefined ? {} : { follow_ups: drafts }) });
       } catch (error) {
-        // A stall stops the request with its reason; the audit records it as timed out.
         const stall = error instanceof AgenticAskStalledErrorV1 ? error
           : activeSignal.aborted && activeSignal.reason instanceof AgenticAskStalledErrorV1 ? activeSignal.reason : undefined;
         if (stall !== undefined && input.signal?.aborted !== true) {
@@ -609,23 +567,19 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     async answer(input: { readonly question: string; readonly signal?: AbortSignal } & AskedWithV1): Promise<PersonAnswerResponseV8> {
       return (await request({ trigger: "ask", brief: questionBrief(input.question, AGENTIC_RESEARCH_LIVE_BUDGET_V1), ...signalOf(input.signal) }, undefined, input)).response!;
     },
-    /** Ask with its progress sent to `on_progress` while it runs, in V3, and the receipt built after release (ADR-0039). */
     async answerWithReceipt(input: AgenticAskProgressInputV3): Promise<AgenticAskAnswerWithReceiptV3> {
       if (typeof input.on_progress !== "function") throw new AgenticAskOutputErrorV1("Ask progress is unavailable");
       const output = await request({ trigger: "ask", brief: questionBrief(input.question, AGENTIC_RESEARCH_LIVE_BUDGET_V1), ...signalOf(input.signal), on_progress: input.on_progress,
         ...(input.request === undefined ? {} : { progress_request: input.request }) }, undefined, input);
       return Object.freeze({ response: output.response!, receipt: output.receipt! });
     },
-    /** Ask plus its research result and writer input, for the research evaluation. */
     async answerWithResearch(input: { readonly question: string; readonly signal?: AbortSignal; readonly budget?: AgenticResearchBudgetV1 }): Promise<AgenticAskWithResearchV1<PersonAnswerResponseV8>> {
       const output = await request({ trigger: "ask", brief: questionBrief(input.question, input.budget ?? AGENTIC_RESEARCH_LIVE_BUDGET_V1), ...signalOf(input.signal) });
       return Object.freeze({ response: output.response!, research: output.research!, writer_evidence: output.writer_evidence, ...(output.follow_ups === undefined ? {} : { follow_ups: output.follow_ups }) });
     },
-    /** One trigger's brief: a task brief runs research only and its trimmed result is audited and returned. */
     async research(input: AgenticResearchInputV1): Promise<AgenticResearchResultV1> {
       return (await request(input)).research!;
     },
-    /** A task brief with its trigger's renderer: the released result, and the research it read (for the evaluation). */
     async renderWithResearch<In, Out>(input: AgenticRenderedResearchInputV1<In, Out>): Promise<{ readonly rendered: Out; readonly research: AgenticResearchResultV1 }> {
       const { renderer, trigger_input: triggerInput, ...run } = input;
       const output = await request(run, { renderer: renderer as AgenticRendererV1<unknown, unknown>, trigger_input: triggerInput });
@@ -633,5 +587,4 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     },
   });
 }
-/** The same factory, under the name the trigger runs and the research evaluation call it by. */
 export const createAgenticResearchV1 = createAgenticAskV5;

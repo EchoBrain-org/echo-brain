@@ -25,16 +25,13 @@ import { observeCoreModelCorrectionV1 } from "../../shared/core-runtime-observat
  */
 
 type Entry = AgenticEvidenceBundleItemV1;
-/** The approved-record event: the card's record is the one this citation names. */
 export interface ImpactCardTriggerInputV1 { readonly record: unknown }
 type Draft = {
   readonly decided: readonly { readonly id: string; readonly text: string }[];
   readonly affected: readonly { readonly id: string; readonly says_now: string; readonly relation: PersonImpactRelationV1; readonly expected?: string; readonly date_at_risk?: { readonly date: string; readonly milestone: string } }[];
 };
 
-/** The card's call runs in its own span; the audit records it as an `answer` call. */
 const RENDER_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "research_render" });
-/** Relations in card order: what conflicts first. */
 const RELATIONS: readonly PersonImpactRelationV1[] = ["conflicts", "needs_updating", "confirms"];
 /**
  * A suggested edit: an instruction, a change made in a tool, or a change something
@@ -80,7 +77,6 @@ export const IMPACT_CARD_PROMPT = [
   "{\"decided\":[{\"id\":\"E1\",\"text\":\"<one line>\"}],\"affected\":[{\"id\":\"E5\",\"says_now\":\"<one line>\",\"relation\":\"conflicts\",\"expected\":\"<short phrase>\",\"date_at_risk\":\"\",\"milestone\":\"\"}]}",
 ].join("\n");
 
-/** No count or length of its own: the model's own maximum output bounds the reply. */
 const TEXT = { type: "string" } as const;
 const IMPACT_CARD_SCHEMA: StructuredGenerationJsonSchema = Object.freeze({
   type: "object", additionalProperties: false, required: ["decided", "affected"], properties: {
@@ -96,15 +92,12 @@ const IMPACT_CARD_SCHEMA: StructuredGenerationJsonSchema = Object.freeze({
 });
 
 function bytes(value: string): number { return Buffer.byteLength(value, "utf8"); }
-/** A line as one line, whole: a model line has no length of its own. */
 const WHOLE = Number.POSITIVE_INFINITY;
 const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value, WHOLE));
 
 /** A screen a line fails: an edit or an ownership claim, and the words of the line it matched. */
 export interface ImpactLineScreenFailureV1 { readonly screen: "edit" | "ownership"; readonly words: string }
-/** Text as a quote is compared: NFC, lower case, whitespace runs as one space, trimmed. */
 const folded = (value: string): string => value.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
-/** A quote without the punctuation around it. */
 const bare = (value: string): string => value.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 /** Where a sentence ends: a stop, colon or semicolon before a space or the end, a line break, or a bullet. "0.01" stays whole. */
 const SENTENCE_END = /[.!?;:]+(?=\s|$)|[\n•]+/u;
@@ -118,7 +111,6 @@ const FUNCTION_WORDS: ReadonlySet<string> = new Set([
   "to", "of", "for", "in", "on", "at", "by", "with", "from", "as", "into", "onto", "about", "and", "or", "but", "nor", "not", "no", "so", "if", "then", "than",
   "who", "whom", "whose", "which", "what",
 ]);
-/** Whether `phrase` occurs in `source` as whole words, whatever their case. */
 function occursIn(source: string, phrase: string): boolean {
   const text = folded(source);
   const edge = (at: number) => !/[\p{L}\p{N}]/u.test(text.charAt(at));
@@ -197,7 +189,6 @@ function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
     const relation = RELATIONS.find(value => value === cleanLine(entry?.relation, WHOLE).toLowerCase().replace(/[\s-]+/gu, "_"));
     if (id === null || saysNow.length === 0 || relation === undefined) { observeCoreModelCorrectionV1("model_entry_dropped"); return []; }
     if (relation !== entry?.relation) observeCoreModelCorrectionV1("model_enum_respelled");
-    // What the record requires is kept only for an item it conflicts with or changes.
     const expected = relation === "confirms" ? "" : line(entry?.expected);
     const date = cleanLine(entry?.date_at_risk, WHOLE); const milestone = line(entry?.milestone);
     const atRisk = isPersonImpactCardDateV1(date) && milestone.length > 0;
@@ -222,11 +213,6 @@ function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   return { decided, affected };
 }
 
-/**
- * What the card reads off an item: its title, its text when research read it,
- * and its details. A released desk item has this shape, and so does an item
- * opened again when a stored card is viewed.
- */
 export interface ImpactItemFactsV1 {
   readonly label: string;
   readonly text?: string;
@@ -241,7 +227,6 @@ export function ownerOfImpactItemV1(item: ImpactItemFactsV1): string | undefined
 export function statesImpactDateV1(item: ImpactItemFactsV1, date: string): boolean {
   return [item.attributes?.due_at, item.label, item.text].some(value => value?.includes(date) === true);
 }
-/** What a not-yet-assessed item says: its title and details. */
 export function detailsOfImpactItemV1(item: ImpactItemFactsV1): string {
   const { status, due_at: due } = item.attributes ?? {};
   return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "), WHOLE);
@@ -293,7 +278,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
     const others = bundle.items.filter(entry => !inRecord(entry));
     const recent = (entries: readonly Entry[]) => [...entries].sort((left, right) => right.touched - left.touched);
 
-    // ---- what the model is shown: the record, then cited, read, previewed and listed items, while they fit ----
     const task = bundle.goal.kind === "task" ? bundle.goal.task : bundle.goal.question;
     const view = (entry: Entry) => ({ ...describeAgenticEvidenceItemV1(entry), ...(entry.item.text === undefined ? {} : { text: entry.item.text }) });
     let room = input.prompt_budget(IMPACT_CARD_PROMPT) - bytes(JSON.stringify({ task, record: [], items: [] }));
@@ -322,7 +306,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
     const draft = written?.value ?? null;
     if (written?.value === null) observeCoreModelCorrectionV1("card_fallback");
 
-    // ---- layout (code, not model) ---------------------------------------
     const used: Entry[] = [];
     const cite = (entry: Entry): number => {
       if (!used.includes(entry)) used.push(entry);
@@ -342,7 +325,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
         else if (kept.has(value.id)) observeCoreModelCorrectionV1("model_repeat_dropped");
         else kept.set(value.id, value);
       }
-      // A date the item does not state is dropped; the item stays.
       rows = [...kept.values()].sort((left, right) => RELATIONS.indexOf(left.relation) - RELATIONS.indexOf(right.relation)).map(({ id, date_at_risk: risk, ...value }) => {
         const entry = shown.get(id)!;
         const stated = risk !== undefined && statesImpactDateV1(entry.item, risk.date);
@@ -361,7 +343,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
     });
     const people = new Map<string, number[]>();
     for (const row of affected) if (row.owner !== undefined) people.set(row.owner, [...(people.get(row.owner) ?? []), row.citation_index]);
-    // The validator returns the card in its fixed shape, or throws on a bug here.
     const card = validatePersonImpactCardV1({
       decided, affected, unconfirmed: unconfirmedOf(bundle), people: [...people].map(([name, owned]) => ({ name, items: owned })),
       status: draft === null ? "not_assessed" : "assessed", citations: used.map(entry => citationOfAgenticEvidenceItemV1(entry.item)),

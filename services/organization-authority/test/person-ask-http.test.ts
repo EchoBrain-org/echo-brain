@@ -62,7 +62,6 @@ describe("Agentic Ask HTTP capability gate", () => {
       expect(question.length).toBeGreaterThan(240);
       expect((await post({ schema_version: 3, question })).status).toBe(404);
       expect(ask).toHaveBeenCalledWith(expect.objectContaining({ request: { schema_version: 3, question } }));
-      // A question has no length of its own: 100 KiB is asked.
       expect((await post({ schema_version: 3, question: 'x'.repeat(100 * 1024) })).status).toBe(404);
       // Past the server's 1 MiB Person body, the body bound refuses it and says so.
       const over = await post({ schema_version: 3, question: 'x'.repeat(1024 * 1024) });

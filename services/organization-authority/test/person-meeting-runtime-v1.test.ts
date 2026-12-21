@@ -376,13 +376,11 @@ describe('personal meeting intake uses the shared processing path', () => {
       const alone = askCard(c, 'other', 1, 'Book the room');
       expect((await c.status())[0]).toEqual({ context_id: c.context_id, extracted: true, items: [...drafted, slides].map(id => ({ id, state: 'draft' })) });
       expect(c.capture.meetingOrigin(slides)).toBe(c.context_id);
-      // A card about nothing stays in Follow-ups.
       expect(c.capture.meetingOrigin(alone)).toBeUndefined();
       // Someone else's card about this meeting is never filed on it: the meeting is not theirs.
       const theirs = askCard(c, 'owner', 0, 'Ask Maya to send the slides', meetingNote(c));
       expect(c.capture.meetingOrigin(theirs)).toBeUndefined();
       expect((await c.status())[0]!.items.map(item => item.id)).toEqual([...drafted, slides]);
-      // Its page is named to Ask by its title, only for the person who recorded it.
       expect(c.capture.meetingTitle(c.f.sessions.authenticateAccess({ access_token: 'other' }), c.context_id)).toBe('Presentation prep');
       expect(c.capture.meetingTitle(c.f.sessions.authenticateAccess({ access_token: 'owner' }), c.context_id)).toBeUndefined();
       // A task about the summary copy the owner shared with a project is filed on the meeting the copy came from.
@@ -419,7 +417,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       const drafted = await c.draft();
       const lines = drafted.items.map(item => c.f.db.prepare('SELECT expected FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(item.id));
       const withContext = 'Leave a few short videos for the presentation. About twenty seconds per clip was suggested. Recording them by hand is fine for the café demo.';
-      // A task nothing more was said about stays its own short line.
       expect(lines).toEqual([withContext, 'Book the room']);
       // A structured answer holds only what its schema names, so the context is asked for there.
       expect(c.schemas[0]).toMatchObject({ properties: { tasks: { items: { required: expect.arrayContaining(['context']) } } } });
@@ -429,7 +426,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const c = await capturedMeeting(VIDEOS, [[videoTask]], { admits: true });
     try {
       expect((await c.draft()).items).toEqual([{ id: expect.any(String), state: 'draft' }]);
-      // One admitted request for the summary and one for the draft.
       expect(c.admitted()).toBe(2);
     } finally { c.close(); }
   });
@@ -686,7 +682,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toEqual([{ ...pending, project_ids: [] }]);
     const opened = await f.reviewCall(runtime, { operation: 'review_open', approval_id: pending!.approval_id });
     expect(opened.suggested_projects).toEqual([]);
-    // The left project is no longer a suggestion: every item starts Only me.
     expect(opened.items.map(item => item.project_ids)).toEqual(opened.items.map(() => []));
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'approve-left-project', action: 'approve', routes: f.routes(opened, [project]), owners: [] })).rejects.toMatchObject({ code: 'unauthorized' });
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'approve-only-me', action: 'approve', routes: f.routes(opened, []), owners: [] })).resolves.toEqual({ status: 'publishing', decided_on: 'desktop' });
@@ -780,7 +775,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     // Only me lists it (ADR-0049), filed in no project.
     const page = await list.list({ access_token: 'owner', request: { schema_version: 1, only_me: true } });
     expect(page.items).toHaveLength(1); expect(page.items[0]).toMatchObject({ kind: 'imported_meeting', title: 'Imported meeting: Test meeting', visibility: 'only_me', projects: [] });
-    // A suggested project's list holds no unapproved note either.
     expect((await list.list({ access_token: 'owner', request: { schema_version: 1, project_id: project } })).items).toEqual([]);
     const opened = await list.open({ access_token: 'owner', request: { schema_version: 1, ref: page.items[0]!.ref as PersonOpenRefV1 } });
     expect(JSON.stringify(opened)).toContain('Ship the cohort'); expect(JSON.stringify(opened)).not.toContain('TRANSCRIPT_SECRET');
@@ -832,7 +826,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect(read(day('2026-10-02'))).toEqual({ items: 1, unchecked: undefined });
       expect(read({ ...day('2026-10-02'), date_field: 'any' })).toEqual({ items: 1, unchecked: undefined });
     }
-    // Someone who cannot read the import never has it counted.
     expect(originals.deskSearch({ access_token: 'other', scope, source: 'meeting', ...day(arrived), date_field: 'approved' })).not.toHaveProperty('unchecked');
   });
   it.each([false, true])('never shares the transcript from an approval, and keeps the importer\'s notes readable (project audience: %s)', async (sharedWithProject) => {
@@ -999,7 +992,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect(f.extracted()).toBe(1);
     expect(await reviews()).toBe(fails ? 0 : 1);
     expect(f.held()).toEqual(fails ? [expect.objectContaining({ external_id: id, failure_stage: 'unknown' })] : []);
-    // The advance consumed A's import only: B's project choice waits for B.
     expect(f.intake.suggestions(source.source_key, id)).toEqual([project]);
     expect(f.count('authority_person_meeting_pending_suggestions_v1')).toBe(1);
     expect((await poll()).pending_imports).toEqual([]);
@@ -1016,7 +1008,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect(f.intake.checkpoint(queued!.source_key).manual).toEqual([]);
     expect(f.extracted()).toBe(1);
     expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toHaveLength(fails ? 0 : 1);
-    // A failure parks with its own stage, not the blocked path's not_recorded.
     expect(f.held()).toEqual(fails ? [expect.objectContaining({ external_id: id, failure_stage: 'unknown' })] : []);
   });
   it('advances past a re-staged meeting whose first advance never ran, after another import is cancelled', async () => {
@@ -1101,7 +1092,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       // Two sources extract at once; the failed lane's free slot never starts the owner's second import beside its first.
       expect([f.extracted(), f.pulls(), failures, settles]).toEqual([2, 2, ['boom'], 1]);
       release(); await runtime.processing.settle?.();
-      // The owner's lane topped up with its second import as it settled; every settled lane said so.
       expect([f.extracted(), failures, settles]).toEqual([3, ['boom'], 4]);
     } finally { release(); await runtime.processing.settle?.(true); }
   });
@@ -1154,7 +1144,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const poll = async () => { await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal); return (await f.call(runtime, { operation: 'home' })).sources[0]!; };
     await f.call(runtime, { operation: 'import', meeting_id: id, project_id: null, retain: true });
     f.failNextExtraction(providerStatusError('OpenRouter', 429, true));
-    // Not parked, still queued, no operator wording: one grant for the exact key.
     expect(await poll()).toMatchObject({ pending_imports: [id], error: null });
     const [attempt] = f.ledger.listLatest();
     expect([f.held(), attempt]).toEqual([[], expect.objectContaining({ attempt: 1, outcome: 'failed', failure_code: 'rate_limited', retry_authorized: true })]);
@@ -1163,7 +1152,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
     try {
       if (failsAgain) f.failNextExtraction(providerStatusError('OpenRouter', 503, true));
-      // The next poll re-runs it and consumes the grant; a second unbilled failure parks it.
       expect((await poll()).pending_imports).toEqual([]);
       expect(f.extracted()).toBe(2);
       expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toHaveLength(failsAgain ? 0 : 1);
@@ -1176,7 +1164,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const poll = async () => { await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal); return (await f.call(runtime, { operation: 'home' })).sources[0]!; };
     await f.call(runtime, { operation: 'import', meeting_id: id, project_id: null, retain: true });
     f.failNextExtraction(new ExtractionInputTooLongError('OpenRouter'));
-    // The same meeting would be refused again: parked now, with no retry grant and no second model call.
     expect((await poll()).pending_imports).toEqual([]);
     const [attempt] = f.ledger.listLatest();
     expect([f.held(), attempt]).toEqual([[expect.objectContaining({ external_id: id, failure_stage: 'input_too_long' })],
@@ -1206,7 +1193,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       }
       const poll = async () => { await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal); return (await f.call(runtime, { operation: 'home' }, 'owner', tool)).sources[0]; };
       f.failNextExtraction();
-      // No backoff: the held meeting's source stays eligible for the next queued meeting.
       expect(await poll()).toMatchObject({ pending_imports: [b], error: heldError(a) });
       expect(f.held()).toEqual([expect.objectContaining({ external_id: a, failure_stage: 'unknown' })]);
       expect(await poll()).toMatchObject({ pending_imports: [], error: heldError(a) });
@@ -1286,7 +1272,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect(f.held()).toEqual([heldB]);
     expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toHaveLength(1);
     expect(await error()).toBe(heldError(b));
-    // The grant is spent.
     expect(f.ledger.inspect(key)).toMatchObject({ attempt: 2, outcome: 'succeeded', retry_authorized: false });
     await poll();
     expect(f.extracted()).toBe(3);
@@ -1522,7 +1507,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       const before = await kept();
       expect(before).toMatchObject({ originals: [expect.anything()], records: [expect.anything()], reviews: { reviews: [expect.objectContaining({ status: 'approved' })] }, listed: [expect.objectContaining({ kind: 'imported_meeting' })] });
 
-      // The person disconnects, then connects account B.
       expect(await tool('disconnect')).toEqual({ schema_version: 1, connected: false });
       expect(await runtime.tools('owner')).toMatchObject([{ tool_id: 'granola', personal_status: 'unlinked' }]);
       expect(await connectAs(accounts.b)).toMatchObject({ status: 'complete' });
@@ -1543,7 +1527,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       expect(sources.find(source => source.source_key === former!.source_key)).toMatchObject({ watch: 'off', error: null });
       const fresh = sources.find(source => source.source_key !== former!.source_key)!;
       expect(fresh).toMatchObject({ watch: 'mine', baseline: true, pending_imports: [], error: null });
-      // Its baseline marked the meeting B already held as seen, and read none of it.
       expect(f.intake.checkpoint(fresh.source_key)).toMatchObject({ seen: { [accounts.b.meeting]: expect.any(String) } });
       expect(mcp.filter(name => name === 'get_meetings' || name === 'get_meeting_transcript')).toEqual([]);
       expect(await kept()).toEqual(before);
@@ -1571,7 +1554,6 @@ describe('personal meeting intake uses the shared processing path', () => {
       release();
       await expect(disconnecting).rejects.toMatchObject({ code: 'unauthorized' });
       ended.mockRestore();
-      // Signed in again, the person finds the watch off and the connection stopped, still pinned, for a Disconnect to finish.
       expect(await sources()).toMatchObject([{ watch: 'off' }]);
       expect(await status()).toBe('revoked');
     } finally { close(); }
@@ -1594,7 +1576,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const { f, accounts, tool, connectAs, watchMine, status, sources, close } = await granolaRuntime();
     try {
       await connectAs(accounts.a); await watchMine();
-      // No session at all.
       await expect(tool('disconnect', {}, {})).rejects.toMatchObject({ code: 'unauthorized', message: 'person authentication failed' });
       // A session the Authority refuses. The answer is still Granola's own: its routes check the body before the session.
       const refused = vi.spyOn(f.sessions, 'authenticateAccess').mockImplementation(() => { throw new AuthorityOperationError('unauthorized', 'synthetic refused session'); });
@@ -1689,7 +1670,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     const read = () => evidence.readSource({ access_token: 'owner', request: { schema_version: 1, scope, citation } as never });
     const before = read();
     expect(before).toMatchObject({ citation: { label: 'Imported meeting: Test meeting' }, imported_meeting_review: 'not_reviewed' });
-    // A partial item selection is not a completed review; the core refuses it atomically.
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256,
       command_id: 'partial-b', action: 'approve', routes: f.routes(opened, [projectB]).slice(1), owners: [] })).rejects.toMatchObject({ code: 'invalid_request' });
     expect(read()).toEqual(before);
@@ -1705,7 +1685,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect(envelope.body.human_act_resolution_ref.audience_project_ids).toEqual([projectB]);
     expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews[0]).toMatchObject({ status: 'approved', project_ids: [projectB], decided_on: 'desktop',
       records: [{ approval_id: approvalRecordIdV2(pending!.approval_id, [projectB]), project_ids: [projectB] }] });
-    // Approval publishes a separate record; the source keeps its neutral provenance label and private audience.
     expect((await list.list({ access_token: 'owner', request: { schema_version: 1, only_me: true } })).items).toEqual(imported);
     const source = await list.open({ access_token: 'owner', request: { schema_version: 1, ref: imported[0]!.ref as PersonOpenRefV1 } });
     expect(source).toMatchObject({ item: imported[0] });
@@ -1775,7 +1754,6 @@ describe('personal meeting intake uses the shared processing path', () => {
   it('keeps an item for the reviewer alone inside a project: the decided item and its record say private, and a private route needs a project', async () => {
     const f = await fixture({ ownedAction: true, actions: 1 }), runtime = f.create(); f.grantProject(); f.grantProject(projectB);
     const { pending, opened } = await f.pendingReview(runtime, project);
-    // No suggestion is private: a pending item names projects only.
     expect(opened.items.every(item => !('private' in item))).toBe(true);
     const review = { operation: 'review' as const, approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, action: 'approve' as const, owners: [] };
     for (const [command_id, to] of [['private-only-me', []], ['private-not-kept', null]] as const) {
@@ -1801,14 +1779,12 @@ describe('personal meeting intake uses the shared processing path', () => {
     const routes = f.routes(opened, item => ({ 'decision-1': [projectB], 'act-1': [], 'act-2': null })[item.signal_id] ?? null);
     await f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'approve-split', action: 'approve', routes, owners: [] });
     const recordIds = [approvalRecordIdV2(pending!.approval_id, [projectB]), approvalRecordIdV2(pending!.approval_id, [])];
-    // While the approval publishes, no record exists yet to name it.
     await expect(f.reviewCall(runtime, { operation: 'review_open', approval_id: recordIds[0]! })).rejects.toMatchObject({ code: 'not_found' });
     await runtime.processing.recoverV4Appends(new AbortController().signal);
     const byProposal = await f.reviewCall(runtime, { operation: 'review_open', approval_id: pending!.approval_id });
     expect(byProposal.records.map(record => record.approval_id)).toEqual(recordIds);
     for (const id of recordIds) {
       const byRecord = await f.reviewCall(runtime, { operation: 'review_open', approval_id: id });
-      // The proposal's own review, under its approval id: the desktop decides and links by that.
       expect(byRecord).toEqual(byProposal);
       expect(byRecord.review.approval_id).toBe(pending!.approval_id);
     }
@@ -1816,7 +1792,6 @@ describe('personal meeting intake uses the shared processing path', () => {
     for (const id of [pending!.approval_id, ...recordIds]) {
       await expect(f.reviewCall(runtime, { operation: 'review_open', approval_id: id }, 'other')).rejects.toMatchObject({ code: 'not_found' });
     }
-    // A decision never takes a record id, and an id that names no record of theirs opens nothing.
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: recordIds[1]!, snapshot_sha256: opened.snapshot_sha256, command_id: 'reject-record', action: 'reject', routes: [], owners: [] }))
       .rejects.toMatchObject({ code: 'not_found' });
     await expect(f.reviewCall(runtime, { operation: 'review_open', approval_id: `apr_${'e'.repeat(64)}` })).rejects.toMatchObject({ code: 'not_found' });
@@ -1997,14 +1972,11 @@ describe('the reviews list pages at its transport bound', () => {
       expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
     }
     expect(pages.map(page => page.reviews.length)).toEqual([10, 10, 4]);
-    // The first page has a cursor and holds undecided proposals only; the last page has no cursor key at all.
     expect(pages[0]!.next_cursor).toMatch(/^[A-Za-z0-9_-]{1,512}$/);
     expect(pages[0]!.reviews.every(row => row.status === 'pending')).toBe(true);
     expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews', 'next_cursor'], ['reviews']]);
-    // Every proposal exactly once, in the order one unbounded read gives.
     expect(rows.map(row => ({ approval_id: row.approval_id, status: row.status }))).toEqual(whole);
     expect(new Set(rows.map(row => row.approval_id)).size).toBe(24);
-    // The cursor is this reviewer's: nobody else can read on with it.
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: pages[0]!.next_cursor! }, 'other')).rejects.toMatchObject({ code: 'invalid_request' });
   });
 
@@ -2018,7 +1990,6 @@ describe('the reviews list pages at its transport bound', () => {
     const [seen, unseen] = [whole[2]!, whole[11]!];
     await reject(f, runtime, seen); await reject(f, runtime, unseen);
     const rest = (await walk(f, runtime, first.next_cursor)).flatMap(page => page.reviews);
-    // The undecided ones left, then the two decided ones: nothing is skipped, and only the one already given comes twice.
     expect(rest.map(row => [row.approval_id, row.status])).toEqual([[whole[10], 'pending'], [whole[12], 'pending'], [whole[13], 'pending'],
       ...[seen, unseen].sort().map(approval_id => [approval_id, 'rejected'])]);
     expect(new Set([...first.reviews, ...rest].map(row => row.approval_id))).toEqual(new Set(whole));
@@ -2054,7 +2025,6 @@ describe('the reviews list pages at its transport bound', () => {
   it('keeps room for the cursor on a page with a row left: two rows that fill a last page are not one page when a third follows', async () => {
     const padding = await filling(2), { f, runtime } = await listed(500_000, padding - 500_000, 0);
     const pages = await walk(f, runtime), rows = pages.flatMap(page => page.reviews);
-    // The second row has no room beside the first page's cursor, so it starts the next page, whole. No row is cut.
     expect(pages.map(page => page.reviews.length)).toEqual([1, 2]);
     expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews']]);
     for (const page of pages) expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
@@ -2076,7 +2046,6 @@ describe('the reviews list pages at its transport bound', () => {
     expect(await f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(other, place) }, 'other')).toEqual({ reviews: [] });
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonListCursorV1({ scope: { kind: 'only_me' }, organization_id: f.person.organization_id, membership_id: f.person.membership_id },
       PERSON_LIST_START_V1) })).rejects.toMatchObject(refused);
-    // A cursor that is no text at all is no review request.
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: 5 } as never)).rejects.toMatchObject({ code: 'invalid_request', message: 'Invalid review request' });
   });
 
@@ -2092,7 +2061,6 @@ describe('the reviews list pages at its transport bound', () => {
     const pad = await filling(1), { f, runtime } = await listed(pad, 0);
     const [large, small] = (await runtime.approvals()).proposals(f.person);
     const pages = await walk(f, runtime);
-    // Both proposals are listed, once each and in the list's order: the first page is the large row and the cursor.
     expect(pages.map(page => page.reviews.map(row => row.approval_id))).toEqual([[large!.approval_id], [small!.approval_id]]);
     expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews']]);
     // The row gave up what the cursor takes and no more: its page ends within a character of the bound, and never past it.
@@ -2120,8 +2088,6 @@ describe('the reviews list pages at its transport bound', () => {
       expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
       expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
     }
-    // Both proposals are listed, once each: the large one is never dropped. It does not fit after the small one, so it
-    // starts the next page, and there it is cut.
     expect(pages.map(page => page.reviews.map(row => row.approval_id))).toEqual([[small!.approval_id], [large!.approval_id]]);
     // Its title is the start of the whole one, cut between characters and marked as cut. The first line is short, so the
     // title has the room it leaves: the page ends within a character of the bound. The rest of the row is whole.
@@ -2131,7 +2097,6 @@ describe('the reviews list pages at its transport bound', () => {
     expect(bytes(pages[1])).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 8);
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut.title)).toBe(false);
     expect(cut).toMatchObject({ status: 'pending', first_line: 'Ship the cohort onboarding.', action_count: 0 });
-    // Only the list's row is cut: the proposal an opened review reads keeps its whole title.
     expect(core.proposal(large!.approval_id)!.title).toBe(title);
   });
 
@@ -2146,7 +2111,6 @@ describe('the reviews list pages at its transport bound', () => {
     const [page, ...more] = await walk(f, runtime);
     expect(more).toEqual([]);
     expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
-    // Each text keeps half the room of a page: together they fill it, and never pass it.
     expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
     expect(bytes(page)).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 1024);
     const [cut] = page!.reviews;

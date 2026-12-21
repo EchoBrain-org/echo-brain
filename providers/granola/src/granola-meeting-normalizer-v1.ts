@@ -22,11 +22,9 @@ export interface GranolaMeetingContentInputV1 {
   summary_markdown?: string | null;
   /** The person's own notes; kept apart from Granola's AI summary. */
   private_notes_markdown?: string | null;
-  /** Actual start, ISO with offset. */
   started_at?: string | null;
   scheduled_start_at?: string;
   transcript_truncated?: true;
-  /** IANA zone of `started_at`. */
   timezone?: string | null;
   /** Transcript turns without speaker metadata: audio labels stay in the text. */
   transcript?: readonly { readonly text: string }[] | null;

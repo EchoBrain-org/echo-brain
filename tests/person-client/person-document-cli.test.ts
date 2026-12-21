@@ -43,7 +43,6 @@ async function run(home: string, args: string[], fetch: typeof globalThis.fetch)
     stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } } });
   return { code, stdout, stderr, result: stdout ? JSON.parse(stdout) as Record<string, unknown> : null, failure: stderr ? JSON.parse(stderr) as Record<string, unknown> : null };
 }
-/** The one account directory that holds a home's retained document snapshots. */
 function snapshotDir(home: string): string {
   const root = join(home, '.local/share/echo-brain/person/document-snapshots');
   return join(root, readdirSync(root)[0]!);
@@ -182,7 +181,6 @@ describe('document CLI custody and bounded transport', () => {
   it('lists a retained snapshot whose manifest is damaged as unreadable, never resends it, and abandons it', async () => {
     const f = setup();
     await run(f.home, uploadArgs(f.file), async (_url, init) => { await consume(init); throw new Error('lost'); });
-    // A manifest that is not one an upload writes.
     const damaged = { request_id: requestId, filename: 'SCOUT.md', sha256: f.upload.sha256 };
     writeFileSync(join(snapshotDir(f.home), requestId, 'metadata.json'), canonicalJson({ metadata: damaged }), { mode: 0o600 });
     const offline = vi.fn();

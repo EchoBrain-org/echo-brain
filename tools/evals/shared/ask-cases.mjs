@@ -16,7 +16,6 @@ const TICKETS_SOURCE = Object.freeze({
   source_id: "jira", kind: "ticket", selector: "tickets", description: "Jira issues the asker can read through their own connection.", metadata_only_list: true, tool_id: "jira",
 });
 
-// ---- the desk ------------------------------------------------------------------------------------------------------
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const fields = (item, names) => Object.fromEntries(names.filter((name) => Object.hasOwn(item, name)).map((name) => [name, item[name]]));
 
@@ -80,7 +79,6 @@ function caseDesk(items, askedAt, listed = []) {
   });
 }
 
-// ---- Ask -----------------------------------------------------------------------------------------------------------
 /**
  * The scripted research step for `round` (from 1). A case that gives `research.steps` is answered step by step, each
  * step's needs written as the kernel's corpus writes them (research's own wording from `research.needs`, an id from the

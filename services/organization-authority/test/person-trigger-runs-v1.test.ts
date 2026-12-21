@@ -175,7 +175,6 @@ describe('durable approved-record trigger runs', () => {
     expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'pending', attempts: 0, lease_token: null, error_code: null });
     expect(f.bindDesk).not.toHaveBeenCalled(); expect(f.research).not.toHaveBeenCalled();
     expect(events.some(event => event.phase === 'research_run')).toBe(false);
-    // Another person's start is refused as before, telling them nothing of the index.
     await expect(f.app.start({ access_token: 'other', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } })).rejects.toMatchObject({ code: 'not_found' });
     lags = false;
     await expect(start()).resolves.toEqual({ state: 'running' });
@@ -214,7 +213,6 @@ describe('durable approved-record trigger runs', () => {
     expect(single.bindDesk.mock.calls[0]![2]).toMatchObject({ exclude: { records: [], sources: [sourceOf(single)] } });
     await single.app.view({ access_token: 'approver', request: { schema_version: 1, operation: 'view', run_id: single.row.run_id } });
     expect(single.bindDesk.mock.calls.at(-1)![2]).not.toHaveProperty('exclude');
-    // A digest that is not one of the approver's records has neither.
     expect([f.runs.siblingRecords(f.person, canonicalSha256('another record')), f.runs.meetingSource(f.person, canonicalSha256('another record'))]).toEqual([[], undefined]);
     expect(f.runs.meetingSource({ ...f.person, membership_id: 'mem_00000000-0000-4000-8000-0000000000f2' }, f.row.record_sha256!)).toBeUndefined();
   });
@@ -312,7 +310,6 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     const f = await fixture();
     const newer = await queueNewer(f);
     await expect(checkIn(f.app, 'unknown')).rejects.toMatchObject({ code: 'unauthorized' });
-    // Another person has nothing queued, and never starts the approver's check.
     await expect(checkIn(f.app, 'other')).resolves.toEqual({ state: 'idle' });
     expect(f.research).not.toHaveBeenCalled();
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'running' });
@@ -370,7 +367,6 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     stopped.close();
     await vi.waitFor(() => expect(f.runs.read(f.person, f.row.run_id)!.state).toBe('running'), { interval: 1 });
     const restarted = f.create();
-    // Its lease still holds: nothing is queued to start.
     await expect(checkIn(restarted, 'approver')).resolves.toEqual({ state: 'idle' });
     f.advance(1_001);
     // While the index lags, the lapsed attempt is held as any queued check is: no claim, attempt or trace.
@@ -425,7 +421,6 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     vi.spyOn(f.runs, 'claim').mockImplementationOnce(() => { throw new Error('database is locked'); });
     await expect(checkIn(f.app, 'approver')).rejects.toThrow('database is locked');
     expect(f.research).toHaveBeenCalledTimes(2);
-    // The failed check waits for Try again; the next check-in then starts it.
     await expect(f.app.retry({ access_token: 'approver', request: { schema_version: 1, operation: 'retry', run_id: failed.run_id } })).resolves.toEqual({ state: 'pending' });
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'running' }); await f.settled();
     expect(f.runs.read(f.person, failed.run_id)).toMatchObject({ state: 'done', attempts: 0, error_code: null });
@@ -446,7 +441,6 @@ describe('open items written when an impact check finishes', () => {
     const items = f.items.forRun(f.runId);
     expect(items.find(item => item.pointer.kind === 'ticket')).toMatchObject({ state: 'unsent', relation: 'needs_updating', expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account', record_sha256: f.record });
     expect(items.find(item => item.pointer.kind === 'approved_record')).toMatchObject({ state: 'unsent', relation: 'conflicts', expected: 'pilot starts next week', owner_membership_id: f.membership('ari'), owner_match: 'approver' });
-    // One bulk assignee read, with the approver's own session.
     expect(f.owners.assignees).toHaveBeenCalledTimes(1);
     expect(f.owners.assignees).toHaveBeenCalledWith(expect.objectContaining({ access_token: 'ari', ticket_ids: ['10012'] }));
   });
@@ -491,7 +485,6 @@ describe('open items written when an impact check finishes', () => {
     expect(f.runs.siblingRecords(f.person, f.row.record_sha256!)).toEqual([sibling]);
     await f.app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } }); await f.settled();
     expect(f.runs.read(f.person, f.row.run_id)!.state).toBe('done');
-    // The card itself keeps the row; only the outside ticket becomes a follow-up.
     expect(readStoredImpactCardV1(f.runs.read(f.person, f.row.run_id)!.result_json!).affected).toHaveLength(2);
     const pointers = (f.db.prepare('SELECT pointer_json FROM authority_impact_items_v1 WHERE run_id=?').pluck().all(f.row.run_id) as string[]).map(value => JSON.parse(value) as { kind: string });
     expect(pointers.map(pointer => pointer.kind)).toEqual(['ticket']);
@@ -514,7 +507,6 @@ describe('open items written when an impact check finishes', () => {
     ] });
     await f.finishImpactRun();
     const items = f.items.forRun(f.runId);
-    // The card's two items and three actions: an action with no printable text makes none.
     expect(items).toHaveLength(5);
     const actions = new Map(items.filter(item => item.pointer.kind === 'meeting_action').map(item => [item.pointer.signal_id, item]));
     expect([...actions.keys()].sort()).toEqual(['act-1', 'act-2', 'act-4']);
@@ -548,7 +540,6 @@ describe('open items written when an impact check finishes', () => {
     expect(own).toMatchObject([{ relation: 'needs_updating', expected: 'vendor gets the plan' }]);
     expect(cited(own[0]!).atom_id).not.toBe(f.decisionCitation.atom_id);
     const records = f.items.forRun(f.runId).filter(item => item.pointer.kind === 'approved_record');
-    // Only the other decision's action: the card's row on the meeting's own record makes none.
     expect(records.map(item => item.pointer.record_sha256)).toEqual([f.card.pointers.rollout.record_sha256]);
     expect(records[0]!.pointer.record_sha256).not.toBe(f.record);
   });
@@ -560,7 +551,6 @@ describe('open items written when an impact check finishes', () => {
     await expect(view('ari')).resolves.toMatchObject({ card: { decided: [{ text: 'The pilot starts next week.' }] } });
     const mina = await view('mina');
     expect(mina.card.affected).toHaveLength(3);
-    // The card is rebuilt with Mina's own access, on a desk bound to her session.
     expect(f.bindDesk.mock.calls.at(-1)![2]).toMatchObject({ access_token: 'mina' });
     await expect(view('okafor')).rejects.toMatchObject({ code: 'not_found' });
     await expect(f.app.view({ access_token: 'okafor', request: { schema_version: 1, operation: 'view', run_id: 'run_missing-run' } })).rejects.toMatchObject({ code: 'not_found' });

@@ -55,7 +55,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
       await expect(call()).rejects.toMatchObject({ code: 'invalid_request' });
     }
     expect(f.provider.verify).toHaveBeenCalledTimes(1);
-    // A project scope reads only its mapped channels, exactly: one hidden is left out unsaid, one it cannot show is left out and said.
     f.state.hidden.add('3'); f.state.malformed.add('4');
     const first = await f.source.list({ limit: 1 });
     expect(first.items.map(item => [item.label, item.text])).toEqual([['Channel 1', 'Fixture channel C1: Channel 1']]);
@@ -127,7 +126,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     const [listed] = (await f.source.list({ limit: 1 })).items;
     f.state.containers.set('1', { id: '1', key: 'C1', name: 'Channel One' });
     expect((await f.source.open({ item: listed!.id })).items[0]!.label).toBe('Channel One');
-    // The list released the old name too, and it is no longer what the asker sees.
     await expect(f.source.revalidate({})).rejects.toMatchObject({ code: 'stale_access_state' });
   });
 
@@ -156,7 +154,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     const exact = await f.source.search({ query: 'channel 2' });
     expect(exact.items.map(item => item.label)).toEqual(['Channel 2']);
     expect(exact.notice).toBeUndefined();
-    // Containers matching more words come first.
     const ranked = await f.source.search({ query: '1 launchscope 2' });
     expect(ranked.items.map(item => item.label)).toEqual(['Channel 2', 'Channel 1']);
   });

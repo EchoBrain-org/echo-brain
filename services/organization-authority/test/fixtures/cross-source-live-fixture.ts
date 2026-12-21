@@ -5,7 +5,6 @@ import { fakeJiraCloudFetchV1, fakeJiraNangoV1 } from './fake-jira-v1.js';
 export const CONFLUENCE_TEXT = 'Launchscope Confluence page: customer support is ready.';
 export const JIRA_TEXT = 'Launchscope Jira ticket: ship after the security review.';
 
-/** Fake Jira and Confluence wire responses, each exercised through its real reader. */
 export function crossSourceLiveFixture() {
   let jiraPermitted = true;
   let confluencePermitted = true;

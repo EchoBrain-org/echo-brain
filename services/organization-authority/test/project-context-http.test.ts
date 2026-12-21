@@ -61,7 +61,6 @@ async function send(origin: string, row: Fixture, override: RequestInit = {}) {
 async function failure(response: Response, status = 400, code = 'invalid_request', message: unknown = code === 'invalid_request' ? expect.any(String) : 'request failed') {
   expect(response.status).toBe(status);
   expect(response.headers.get('cache-control')).toBe('no-store');
-  // A refused request names the rule it broke; any other failure stays generic.
   expect(await response.json()).toEqual({ error: { code, message } });
 }
 

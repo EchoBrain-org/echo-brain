@@ -22,9 +22,6 @@ import { PersonClient } from '../../src/product/person-client/client.js';
 import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
 
-// Ask progress (ADR-0039) on the Person client: V3 on /v7 (research tool contract v1), the one Ask route, which always
-// streams, and `person ask --progress`.
-
 const ORIGIN = 'https://authority.example.test';
 const NOW = '2026-10-16T10:00:00.000Z';
 const SESSION: OrganizationPersonSessionV2 = {
@@ -49,14 +46,10 @@ const STEPS: readonly PersonAskProgressStepEventV3[] = [
 ];
 const ANSWERED: PersonAskProgressEventV3 = { type: 'answer', response: answer(), receipt: receipt() };
 const frames = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
-/** Every step with heartbeats between some of them, then the answer. */
 const STREAM = `${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames([ANSWERED])}`;
 
-// A follow-up (ADR-0040), as an answer cites it.
 const followUp = { citation: { kind: 'follow_up' as const, item_id: 'itm_launch-1' }, kind: 'follow_up' as const, label: 'Ship the launch checklist', visibility: 'team' as const, ref: 'follow_up:itm_launch-1' as const };
 
-// A workspace stream: the V8 answer, whose search names the asker's projects and Jira's containers, and whose read names a
-// project and a Jira project with its key.
 const projectId = 'prj_00000000-0000-4000-8000-000000000021' as const;
 const project = { citation: { kind: 'project' as const, project_id: projectId }, kind: 'project' as const, label: 'Thermal recovery', visibility: 'project' as const, ref: `project:${projectId}` as const };
 const container = {
@@ -78,7 +71,6 @@ const ANSWERED_V3: PersonAskProgressEventV3 = { type: 'answer', response: answer
 const framesV3 = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
 const STREAM_V3 = `${framesV3(STEPS_V3.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${framesV3(STEPS_V3.slice(2))}${framesV3([ANSWERED_V3])}`;
 
-// A project Ask's stream: here only the project's meetings and documents.
 const SEARCHED_PROJECT = { type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'documents' as const }], found: 1 };
 const READ_PROJECT = { type: 'read' as const, items: [decision] };
 const STEPS_PROJECT: readonly PersonAskProgressStepEventV3[] = [
@@ -92,7 +84,6 @@ const encoder = new TextEncoder();
 const STREAM_HEADERS = { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' };
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-/** A finished stream delivered in chunks of `size` bytes. */
 function sse(body: string | Uint8Array, size = Number.MAX_SAFE_INTEGER, init: { status?: number; headers?: Record<string, string> } = {}): Response {
   const bytes = typeof body === 'string' ? encoder.encode(body) : body;
   return new Response(new ReadableStream<Uint8Array>({
@@ -157,13 +148,11 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
       expect(init?.method).toBe('POST');
       expect(JSON.parse(String(init?.body))).toEqual({ schema_version: 3, question: 'What did we decide?' });
       const headers = headersOf(init);
-      // No opt-in: every Ask streams.
       expect(headers.get('x-echo-ask-progress')).toBeNull();
       expect(headers.get('accept')).toBe('text/event-stream, application/json');
       expect(headers.get('authorization')).toBe('Bearer bearer');
       expect(headers.get('x-echo-time-zone')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
       expect(Math.abs(Date.now() - Date.parse(headers.get('x-echo-client-now')!))).toBeLessThan(5_000);
-      // No opt-in: every answer comes in blocks (ADR-0051) and carries its typed gaps.
       expect(headers.get('x-echo-answer-layout')).toBeNull();
       expect(headers.get('x-echo-ask-gap-details')).toBeNull();
     }
@@ -452,7 +441,6 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
       .askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event));
     stream.write(frames(STEPS.slice(0, 1)));
     await vi.waitFor(() => expect(progress).toHaveLength(1));
-    // A refresh sets the live session aside until it completes.
     const claim = store.claimRefresh();
     const read = vi.spyOn(PersonSessionStore.prototype, 'read');
     stream.write(frames(STEPS.slice(1, 2)));
@@ -472,7 +460,6 @@ describe('person ask --progress', () => {
     await expect(run(['ask', '--question', 'Where is Thermal recovery tracked?', '--progress'])).resolves.toBe(0);
     expect(output.stderr).toBe('');
     const all = lines(output.stdout);
-    // The stream's one heartbeat, between its second and third step, prints one alive line there.
     expect(all[2]).toEqual({ ok: true, alive: true });
     const printed = all.filter(line => !(line as { alive?: unknown }).alive);
     expect(printed).toHaveLength(all.length - 1);
@@ -517,7 +504,6 @@ describe('person ask --progress', () => {
     }
   });
 
-  // A project Ask streams its steps as every scope does, in progress V3 on /v7.
   it('streams a project Ask with --progress, step by step', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([...STEPS_PROJECT, { type: 'answer', response: answerProjectV8(), receipt: receiptProject() }]), 7));
     const { output, run } = cli(sessionHome(), fetch);
@@ -540,7 +526,6 @@ describe('person ask --progress', () => {
     fetch.mockResolvedValueOnce(sse(STREAM_V3));
     const pinned = cli(sessionHome(), fetch);
     await expect(pinned.run(['ask', '--question', 'What did we decide?', '--progress', ...pin(SESSION.membership_id)])).resolves.toBe(0);
-    // Each step, the one heartbeat's alive line, and the answer.
     expect(lines(pinned.output.stdout)).toHaveLength(STEPS_V3.length + 2);
 
     // Only a streamed Ask takes a pin: a plain Ask never checks it.

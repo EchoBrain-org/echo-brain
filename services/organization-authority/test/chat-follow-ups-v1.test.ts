@@ -81,10 +81,8 @@ describe('follow-ups from a chat: the sink and the store', () => {
     expect(() => update('run_id = NULL')).toThrow(/CHECK|immutable/u);
     expect(() => update('run_id = NULL, record_sha256 = NULL')).toThrow(/CHECK|identity is immutable/u);
     expect(() => update('record_sha256 = NULL')).toThrow(/CHECK|immutable/u);
-    // The store never edits a run item's line or due date.
     expect(f.items.edit(row.item_id, { expected: 'other words' })).toBeUndefined();
     expect(f.items.read(row.item_id)).toEqual(row);
-    // The store's send of one item ignores it, and the run's own Send ignores chat rows.
     expect(f.items.sendItem({ item_id: row.item_id, by: f.membership('ari'), command_id: 'c1', include: true })).toEqual({ kind: 'missing' });
   });
 });
@@ -119,11 +117,8 @@ describe('follow-ups from a chat: Home and who sees them', () => {
       waits_on: 'approver', send_included: null, can: { set_state: false, assign: true, edit: true, send: true }, reach: 'not_read',
     });
     expect(home.drafts[1]).not.toHaveProperty('decision');
-    // The draft about a ticket reads that ticket live, as the creator.
     expect(home.drafts[0]).toMatchObject({ kind: 'ticket', reach: 'opened', current: { assignee: 'Mina Patel' } });
-    // Rows only: no live read.
     expect((await f.app.home({ access_token: 'ari', request: { schema_version: 1, operation: 'home', read: 'rows' } })).drafts.map(entry => entry.reach)).toEqual(['not_read', 'not_read']);
-    // Nobody else sees them, the matched owner included.
     expect((await f.app.home({ access_token: 'mina' })).drafts.map(entry => entry.expected)).toEqual(['Mina\'s own']);
     expect((await f.app.home({ access_token: 'rafael' })).drafts).toEqual([]);
   });
@@ -151,7 +146,6 @@ describe('follow-ups from a chat: Home and who sees them', () => {
     expect(seen).toMatchObject({ state: 'open', waits_on: 'owner', send_included: true, can: { set_state: true, assign: true, edit: false, send: false } });
     expect(seen).not.toHaveProperty('decision');
     expect((await f.app.home({ access_token: 'mina' })).items.map(entry => entry.item_id)).toEqual([id]);
-    // The creator still sees it, and it waits on someone else for them.
     expect(await f.item('ari', id!)).toMatchObject({ can: { set_state: true, assign: true, edit: true, send: false } });
     expect((await f.app.home({ access_token: 'ari' })).waiting).toBe(1);
     // A project lead, a decision reader or anyone else never sees it.
@@ -174,7 +168,6 @@ describe('follow-ups from a chat: Home and who sees them', () => {
     expect(mine.summary.decisions).toBe(1);
     expect(mine.summary.by_decision).toEqual([{ record_sha256: f.record, unsent: runItems.length, open: 0 }]);
     expect(mine.stages.map(stage => stage.record_sha256)).toEqual([f.record]);
-    // The run's Send row counts its own items only.
     expect((await f.app.home({ access_token: 'ari' })).send).toMatchObject([{ run_id: f.runId, items: runItems.length }]);
     // With only chat rows, a summary names no decision and no stage.
     const g = await chatFollowUpsFixture();
@@ -189,7 +182,6 @@ describe('follow-ups from a chat: Send, edit, close and hand on', () => {
     const [owned, unowned] = f.draft('ari', [SEND_THE_PLAN, { task: 'Book the pilot room' }]);
     // Its matched owner, or anyone else, cannot send it: to them it is not there.
     for (const name of ['mina', 'rafael', 'okafor'] as const) await expect(f.sendItem(name, owned!, true)).rejects.toMatchObject({ code: 'not_found' });
-    // Nobody owns it yet: pick one first.
     await expect(f.sendItem('ari', unowned!, true)).rejects.toMatchObject({ code: 'invalid_request' });
     expect(f.items.read(unowned!)!.state).toBe('unsent');
     // A pick must be an active member.
@@ -209,7 +201,6 @@ describe('follow-ups from a chat: Send, edit, close and hand on', () => {
     await expect(f.sendItem('ari', id!, false, { command_id: 'dismiss-1' })).resolves.toEqual({ state: 'not_relevant' });
     await expect(f.item('mina', id!)).rejects.toMatchObject({ code: 'not_found' });
     expect(await f.item('ari', id!)).toMatchObject({ state: 'not_relevant', send_included: false, can: { set_state: false, assign: false, edit: false, send: false } });
-    // The same command again answers what it did; another one, or the other choice under it, is a conflict.
     await expect(f.sendItem('ari', id!, false, { command_id: 'dismiss-1' })).resolves.toEqual({ state: 'not_relevant' });
     await expect(f.sendItem('ari', id!, true, { command_id: 'dismiss-1' })).rejects.toMatchObject({ code: 'conflict' });
     await expect(f.sendItem('ari', id!, true, { command_id: 'send-2' })).rejects.toMatchObject({ code: 'conflict' });
@@ -246,13 +237,11 @@ describe('follow-ups from a chat: Send, edit, close and hand on', () => {
   it('is closed, reopened and handed on like any follow-up once sent, and never before', async () => {
     const f = await chatFollowUpsFixture();
     const [id] = f.draft('ari', [SEND_THE_PLAN]);
-    // Before Send its creator picks its owner and sets no state.
     await expect(setState(f, 'ari', id!, 'done')).rejects.toMatchObject({ code: 'invalid_request' });
     await expect(assign(f, 'mina', id!, 'rafael')).rejects.toMatchObject({ code: 'not_found' });
     await expect(assign(f, 'ari', id!, 'rafael')).resolves.toMatchObject({ owner: { membership_id: f.membership('rafael') } });
     expect(f.items.read(id!)).toMatchObject({ owner_match: 'picked', state: 'unsent' });
     await f.sendItem('ari', id!, true);
-    // Its owner hands it on: the new owner sees it, the old one no longer does.
     await expect(assign(f, 'rafael', id!, 'okafor')).resolves.toMatchObject({ owner: { membership_id: f.membership('okafor') } });
     await expect(f.item('rafael', id!)).rejects.toMatchObject({ code: 'not_found' });
     expect(await f.item('okafor', id!)).toMatchObject({ owner: { match: 'reassigned' }, can: { set_state: true, assign: true, edit: false, send: false } });
@@ -305,7 +294,6 @@ describe('follow-ups from a chat: review fixes', () => {
     f.revoke('rafael');
     await expect(f.sendItem('ari', id!, true)).rejects.toMatchObject({ code: 'invalid_request' });
     expect(f.items.read(id!)!.state).toBe('unsent');
-    // Dismissing needs no owner; picking an active one sends it.
     await expect(f.sendItem('ari', id!, true, { owner: 'mina' })).resolves.toEqual({ state: 'open' });
     const [other] = f.draft('ari', [{ task: 'Another', owner_name: 'Rafael Moreno' }]);
     await expect(f.sendItem('ari', other!, false)).resolves.toEqual({ state: 'not_relevant' });

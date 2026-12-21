@@ -104,7 +104,6 @@ export function Sidebar({ state }: { state: State }) {
   const tools = page === 'tools';
   const followUps = page === 'follow-ups';
   const onlyMe = page === 'only-me';
-  // Home, and a decision opened from it.
   const home = page === 'home' || page === 'decision';
   const needs = needsCount(state);
   // What others still owe you, as Home's last read said it: grey, since none of it waits on you.

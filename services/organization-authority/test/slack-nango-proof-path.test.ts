@@ -273,7 +273,6 @@ function fakeNango(slack: ReturnType<typeof fakeSlack>) {
         connection_id?: string;
         integrations_config_defaults: unknown;
       };
-      // Each organization's private app keeps its own OAuth client and the four scopes.
       expect(body.integrations_config_defaults).toEqual({
         slack: {
           authorization_params: { client_id: APP.client_id },

@@ -35,15 +35,12 @@ const START = '2026-10-08T09:00:00.000Z';
 const signal = () => new AbortController().signal;
 
 interface OpenItemsFixtureOptionsV1 {
-  /** Words read from outside ECHO: in the ticket's and the page's titles and text. */
   readonly outsideText?: string;
   /** Whose Jira account the ticket's assignee is; `none` leaves it unassigned. */
   readonly ticketOwner?: 'mina' | 'okafor' | 'none';
-  /** The owner on the other decision's action. */
   readonly actionOwner?: string;
   /** A not-assessed card lists what research cited, with no relation. */
   readonly assessed?: boolean;
-  /** A failed bulk assignee read. */
   readonly jiraFails?: boolean;
   /** The card also cites the ticket at a later text hash. */
   readonly duplicateTicket?: boolean;
@@ -56,7 +53,6 @@ interface OpenItemsFixtureOptionsV1 {
   readonly on_live_failure?: (event: OpenItemsLiveFailureV1) => void;
   /** The approved meeting's own actions, with their confirmed owners; none by default. */
   readonly meetingActions?: readonly PersonRecordActionV1[];
-  /** The card also lists another atom of the approved meeting's own record as affected. */
   readonly ownRecordAffected?: boolean;
   /** A temp-file database, so a peer handle (`peer()`) can hold a lock on the same Authority. */
   readonly file?: boolean;
@@ -74,7 +70,6 @@ function fixtureCard(input: { readonly record: unknown; readonly outsideText: st
     rollout: { citation: rollout, kind: 'action', label: 'Thermostat rollout plan', visibility: 'project' },
     page: { citation: page, kind: 'page', label: `Thermostat PRD ${input.outsideText}`, visibility: 'only_me' },
     later: { citation: { ...ticket, text_sha256: canonicalSha256('ECHO-12 later text') }, kind: 'ticket', label: `ECHO-12 ${input.outsideText}`, visibility: 'only_me' },
-    // Another atom of the approved meeting's own record.
     own: { citation: { ...(input.record as Record<string, unknown>), atom_id: canonicalSha256('pilot planning action atom') }, kind: 'action', label: 'Pilot planning', visibility: 'project' },
   };
   const pointers = { ticket, rollout, page };
@@ -235,7 +230,6 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
   const runsApp = createPersonTriggerRunsV1({ runs, sessions, records, bindDesk: bindDesk as never, bind_options, research: research as never,
     items, people: directory, owners, lease_ms: 60_000, now: clock, live_sources });
   const liveFailures: OpenItemsLiveFailureV1[] = [];
-  /** The open-items service's options, so a test can build it again with one of them changed. */
   const openItemsOptions = { sessions, runs, items, people: directory, records, bindDesk: bindDesk as never, bind_options, now: clock, live_sources,
     on_live_failure: options.on_live_failure ?? ((event: OpenItemsLiveFailureV1) => { liveFailures.push(event); }) };
   const openItemsApp = createPersonOpenItemsV1(openItemsOptions);
@@ -249,7 +243,6 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
     next: (input: Parameters<typeof runsApp.next>[0]) => runsApp.next(input).then(value => validatePersonRunsResultV1('next', value)),
     retry: (input: Parameters<typeof runsApp.retry>[0]) => runsApp.retry(input).then(value => validatePersonRunsResultV1('retry', value)),
     view: (input: Parameters<typeof runsApp.view>[0]) => runsApp.view(input).then(value => validatePersonRunsResultV1('view', value)),
-    // Home's request is optional here: a plain Home read unless a test asks for rows only.
     home: (input: { readonly access_token: string; readonly request?: Request<'home'>['request'] }) =>
       checked('home', openItemsApp.home)({ request: { schema_version: 1, operation: 'home' }, ...input }),
     items: checked('items', openItemsApp.items) as (input: Request<'items'>) => Promise<PersonRunsResultsV1['items']>,
@@ -314,10 +307,8 @@ export async function sentFixture(options: OpenItemsFixtureOptionsV1 & { readonl
   return { ...f, ticket: after.find(item => item.kind === 'ticket')!, action: after.find(item => item.kind === 'record')! };
 }
 
-/** Sets an item's state as `access_token`. */
 export const setState = (f: OpenItemsFixtureV1, access_token: FixturePerson, item_id: string, state: 'open' | 'done' | 'not_relevant') =>
   f.app.set_state({ access_token, request: { schema_version: 1, operation: 'set_state', item_id, state } });
-/** Hands an item to `owner` as `access_token`. */
 export const assign = (f: OpenItemsFixtureV1, access_token: FixturePerson, item_id: string, owner: FixturePerson) =>
   f.app.assign({ access_token, request: { schema_version: 1, operation: 'assign', item_id, owner_membership_id: f.membership(owner) } });
 /** Ari sends these items of the run: each ticked to its owner unless `choose` says otherwise. */

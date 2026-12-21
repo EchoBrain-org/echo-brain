@@ -239,7 +239,6 @@ it('never admits the SDK\'s retry after a provider error that is not rate-limit 
     run: async input => {
       const send = () => fetch(`${input.base_url}/v1/messages`, { method: 'POST', body: JSON.stringify({ model, messages: [] }) });
       expect((await send()).status).toBe(500);
-      // The SDK's one retry of the same generation.
       expect((await send()).status).toBe(403);
     },
   });
@@ -301,7 +300,6 @@ it('fails a 200 stream that ends cleanly without the message\'s terminal event a
       const send = () => fetch(`${input.base_url}/v1/messages`, { method: 'POST', body: JSON.stringify({ model, messages: [] }) });
       // The SDK receives the cut stream as a broken connection, never a clean end it could read as complete.
       const first = await send(); expect(first.status).toBe(200); await expect(first.text()).rejects.toThrow();
-      // The SDK's retry of the incomplete message.
       expect((await send()).status).toBe(403);
     },
   });

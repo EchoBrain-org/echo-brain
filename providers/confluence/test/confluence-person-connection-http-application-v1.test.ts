@@ -6,7 +6,6 @@ import {
 import { createConfluencePersonConnectionHttpApplicationV1, type ConfluencePersonConnectionHttpPortV1 } from '../src/confluence-person-connection-http-application-v1.js';
 
 const attempt = '00000000-0000-4000-8000-000000000001';
-// The four routes the shared person connection application builds for every tool.
 const PERSON_CONFLUENCE_CONNECT_PATH_V1 = '/v1/person/tools/confluence/connect';
 const PERSON_CONFLUENCE_STATUS_PATH_V1 = '/v1/person/tools/confluence/status';
 const PERSON_CONFLUENCE_CANCEL_PATH_V1 = '/v1/person/tools/confluence/cancel';

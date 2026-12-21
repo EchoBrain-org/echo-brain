@@ -232,7 +232,6 @@ test("impact cards are graded on listed items, relations, owners, and invented i
   const leaked = t1CardRun();
   leaked.card.affected[0].says_now = "Corvane confirmed the date.";
   assert.ok(codeChecks(leaked.testCase, leaked.run, dataset).leaks.some(leak => leak.marker === "Corvane"));
-  // A completed approved-record run without its card delivered nothing to grade.
   const bare = completedRun(testCase, run.result.research.items);
   assert.deepEqual([codeChecks(testCase, bare, dataset).status, runScores({ checks: codeChecks(testCase, bare, dataset), judge: null }).card_items_listed], ["failed", 0]);
   assert.deepEqual(codeChecks(testCase, bare, dataset).error, { code: "no_rendered_result", message: "approved-record runs must return the impact card; run them again on the current endpoint" });
@@ -309,7 +308,6 @@ test("a case whose request cannot be built is recorded as not started and the ru
   };
   const common = ["run", "--run", "--model", "loop-a", "--split", "development", "--trials", "1", "--out", out];
   await main([...common, "--only", "bug-fix-dates-vs-dvt-review,approved-record-t1-two-decimal-display,approved-record-t3-bug-412-likely-cause"], { client, poll_ms: 0 });
-  // The run went on past the unstartable case: Ask and the M4 approved record started, nothing else did.
   assert.deepEqual(started.map(request => request.trigger), ["ask", "approved_record"]);
   const runs = new Map(savedRunFiles(out).map(entry => [entry.run.case_id, entry.run]));
   assert.equal(runs.size, 3);
@@ -511,10 +509,8 @@ const pageSection = ([id, title, version], index) => ({ id: `E${index + 9}`, sou
 const ROWS = OCTOBER_4.map(pageRow);
 /** The pages' titles from `from` to `to`, as a statement names them (the code check reads names from the text). */
 const titles = (from, to) => OCTOBER_4.slice(from, to).map(([, title]) => title).join("; ");
-/** A list research read (ADR-0041) holding these rows, read to a confirmed end and all shown to research. */
 const listOf = rows => ({ id: "L1", source: "pages", filter: { since: "2026-10-04", until: "2026-10-04", date_field: "created", time_zone: "UTC" }, filter_applied: { since: "applied", until: "applied", date_field: "applied" },
   members: rows.map(row => row.id), shown: rows.length, ended: true, unverified_end: false, available: true, truncated: false, read_at: "2026-10-17T06:58:31.000Z", complete: true });
-/** The October 4 list: its 8 rows. */
 const OCT4_LIST = listOf(ROWS);
 /**
  * An October 4 run: research's items, lists and found evidence with the need's declared kind (ADR-0041; none is
@@ -541,7 +537,6 @@ test("the October 4 case keys the trace's 8 pages as one list part, and list par
   const entry = dataset.cases.find(value => value.id === OCT4_CASE);
   const problems = part => datasetProblems({ ...dataset, cases: [{ ...entry, parts: [{ ...entry.parts[0], ...part }] }] });
   assert.deepEqual(problems({}), []);
-  // A section and a project are no members, and a list names each member once.
   for (const [evidence, problem] of [[[{ page: "1441793", section: "Gate policy" }], "whole items"], [[{ jira_project: "THERM" }], "whole items"], [[{ page: "589865" }, { page: "589865" }], "each member once"]]) {
     assert.ok(problems({ evidence }).some(value => value.includes(problem)), JSON.stringify(evidence));
   }
@@ -559,7 +554,6 @@ test("the October 4 answer that named 4 of the 8 pages earns nothing on its list
   const [part] = checks.parts;
   assert.deepEqual([part.found, part.read, part.cited_by_plan, part.handed, part.named, part.members, part.members_named, checks.coverage.lists_named, checks.answer_citations.unresolved], [true, false, false, false, false, 8, 4, 0, 0]);
   const judged = runScores({ checks, judge: lenientJudge(testCase) });
-  // Code decides without a judge too: the list was not named, so the run is not complete.
   assert.deepEqual([judged.writer_parts_correct, judged.writer_lists_named, judged.research_established, judged.complete_and_supported, runScores({ checks, judge: null }).complete_and_supported], [0, 0, 0, false, false]);
 });
 
@@ -791,7 +785,6 @@ test("the dataset accepts expected kinds only on Ask cases and a key awaiting co
 test("a failed run of a list case scores zero on naming its list, and reports show lists named apart from parts correct", () => {
   const testCase = caseById(OCT4_CASE);
   const failed = codeChecks(testCase, { trial: 2, budget: "live", outcome: "failed", result: { status: "failed", error: { code: "timed_out" } } }, dataset);
-  // A case without list parts has no such measure.
   const other = caseById("bug-fix-dates-vs-dvt-review");
   assert.deepEqual([failed.list_parts, runScores({ checks: failed, judge: null }).writer_lists_named, "writer_lists_named" in runScores({ checks: codeChecks(other, { trial: 1, budget: "live", outcome: "failed", error: { code: "unavailable" } }, dataset), judge: null })], [1, 0, false]);
   const fixed = october4Run({ lists: [OCT4_LIST], evidence: ["L1"], kind: "which_items", writer: ROWS.map(row => row.id), cites: ROWS });
@@ -826,7 +819,6 @@ test("saved runs keep Ask's lists, and the judge sees them as rows without text 
   assert.equal(JSON.stringify(input.research.lists).includes("SYNTHETIC MOCK"), false, "a list shows rows, never text");
   assert.deepEqual(input.key.parts.map(part => part.type), ["list"]);
   for (const rule of [/A part of type list names a set of items/u, /Naming some of them is no\./u]) assert.match(JUDGE_SYSTEM, rule);
-  // A run without lists shows the judge none.
   const other = caseById("bug-fix-dates-vs-dvt-review");
   assert.equal("lists" in judgeInput(other, completedRun(other, [ticket("THERM-46")], { writer_evidence: ["E1"], response: { outcome: "answered", parts: [], citations: [] } })).research, false);
   // The founder's blind sheet asks about every member of a list part.

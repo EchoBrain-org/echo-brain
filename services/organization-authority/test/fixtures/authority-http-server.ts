@@ -1,6 +1,5 @@
 import type { OrganizationAuthorityHttpServerOptions } from '../../src/presentation/organization-authority-http-server.js';
 
-/** A route the test does not exercise. */
 const unused = {} as never;
 
 /**

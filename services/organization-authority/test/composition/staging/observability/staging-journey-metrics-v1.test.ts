@@ -172,7 +172,6 @@ describe("journey EMF metrics v1", () => {
     const outcome = (result: string) => formatJourneyTelemetryMetricsV1(journey({ diagnostic: detail({ phase: "research_run", purpose: "research_run", result: result as never, counts: { citation_count: 0 } }) }))
       .filter(record => record.TerminalOutcome === 1);
     expect(outcome("clarify")).toEqual([expect.objectContaining({ outcome: "clarify", stage: "research_run" })]);
-    // The closed vocabulary no longer has it, so no span can carry it.
     expect(() => outcome("off_scope")).toThrow();
   });
 
@@ -206,7 +205,6 @@ describe("journey EMF metrics v1", () => {
       expect(record._aws.CloudWatchMetrics[0].Metrics).toEqual([{ Name: "ModelCorrections", Unit: "Count" }]);
     }
     expect(corrected({ event: "failed", elapsed_ms: 4, failure_class: "unknown", retryable: false })).toHaveLength(2);
-    // A span that made no correction adds no record.
     expect(formatJourneyTelemetryMetricsV1(journey()).filter(record => "ModelCorrections" in record)).toEqual([]);
   });
 

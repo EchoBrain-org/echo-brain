@@ -160,7 +160,6 @@ test('a task asked for on the meeting page lands under its Follow-ups without le
     const added = cards.nth(1);
     await expect(added.getByTestId('ask-follow-up-title')).toContainText('Send the agenda slides.');
     await expect(added.getByTestId('ask-follow-up-line')).toContainText('Added by ECHO');
-    // Its answer is a click away.
     await added.getByTestId('see-answer').click();
     await expect(page.getByTestId('ask-view')).toBeVisible();
   } finally { await run.close(); }

@@ -47,7 +47,6 @@ async function containersOf(definitions: readonly PersonLiveConnectorDefinitionV
   const registered = personLiveConnectorDefinitionsV1({ live_connectors: definitions });
   const [items, containers] = registered.map(definition => definition.open(sessions, authorize, names));
   expect(counts.opened).toBe(1);
-  // The tool, its connection routes and its owner accounts are the item connector's alone, so each is listed once.
   expect(Object.keys(containers!).sort()).toEqual(['application', 'close']);
   expect(items).toHaveProperty('connection_http');
   const source = await containers!.application.source({ access_token: 'session', audit });

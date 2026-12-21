@@ -27,10 +27,9 @@ import type { PersonProjectRecordActivityV1, PersonReadableDecisionProjectsV1, P
  * - a note filed into the project by someone else (`associated_at`), under the person list's ACL;
  * - a document filed into it by someone else (`associated_at`), under the same ACL;
  * - a meeting record filed into it that the caller reads (the exact Layer 1 check) and did not approve (its receipt time);
- * - a follow-up of the project's newest 500 records (the records its follow-ups list reads) that someone else sent, or whose
- *   owner or state someone else set last (`sent_at`, `owner_set_at`, `state_set_at`), of the rows the open-items policy shows
- *   the caller with their decision. The store returns only rows someone else moved, with when, newest move first, a page at a
- *   time, so the first row the policy pass shows is the newest.
+ * - a follow-up to a record filed in the project, among the rows the open-items policy shows the caller with their
+ *   decision. Someone else must have sent it or last set its owner or state (`sent_at`, `owner_set_at`, `state_set_at`).
+ *   The store pages these rows newest move first, so the first row the policy pass shows is the newest.
  * Every filed record counts, however old. The filed history is read a page at a time and each page's follow-ups looked up
  * on their own, so one read holds one page of records, never a project's whole history; the meeting lookup stops at the
  * newest it needs.
@@ -45,16 +44,13 @@ export interface CreatePersonProjectActivityV1Options {
   readonly database: Database.Database;
   readonly sessions: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
   readonly projects: Pick<SqliteProjectContextRepositoryV1, 'personChangeView'>;
-  /** Notes and documents filed into the projects. */
   readonly originals: Pick<SqlitePersonProjectActivityV1, 'originals'>;
-  /** The records the caller's own published approvals name. */
   readonly approvals: Pick<SqlitePersonProjectActivityV1, 'approvedRecords'>;
   readonly items: Pick<SqliteImpactItemsV1, 'movedByOthers'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly records: PersonProjectRecordActivityV1 & PersonReadableDecisionProjectsV1;
 }
 
-/** The follow-ups someone else moved, read a page at a time, newest move first. */
 const MOVES_PAGE = 50;
 
 export function createPersonProjectActivityV1(options: CreatePersonProjectActivityV1Options): PersonProjectActivityHttpApplicationV1 {

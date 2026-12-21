@@ -141,7 +141,6 @@ describe('workspace projects as an Ask source (research tool contract v1)', () =
       links: { members: [person(ARI), person(MINA), person(RAFAEL)] }, visibility: 'project', receipt_sha256: RECEIPT,
     });
     expect(result.items[2]!.text).toBe('Members: Ari (lead), Mina Patel (lead)');
-    // Each member once, released beside the page, without links of their own.
     expect(labels(result.linked)).toEqual(['Ari', 'Mina Patel', 'Rafael Moreno']);
     expect(result.linked!.find(item => item.label === 'Rafael Moreno')).toEqual({
       id: person(RAFAEL), kind: 'person', citation: { kind: 'person', membership_id: RAFAEL.membership_id },
@@ -149,7 +148,6 @@ describe('workspace projects as an Ask source (research tool contract v1)', () =
     });
     expect(result).toMatchObject({ truncated: false, page_full: false });
     expect(result.next_cursor).toBeUndefined();
-    // Nothing of Delta, which is not Ari's.
     expect(JSON.stringify(result)).not.toMatch(/Delta|Okafor/);
   });
 
@@ -241,7 +239,6 @@ describe('workspace projects as an Ask source (research tool contract v1)', () =
     }]);
     expect(labels(rafael.linked)).toEqual(['Atlas']);
     expect(rafael.linked![0]!.links).toBeUndefined();
-    // Each source opens only its own kind, and only what this request released.
     await expect(projects.open({ item: person(RAFAEL) })).rejects.toThrow(NOT_FOUND);
     await expect(people.open({ item: person(OKAFOR) })).rejects.toThrow(NOT_FOUND);
   });
@@ -259,7 +256,6 @@ describe('workspace projects as an Ask source (research tool contract v1)', () =
     expect(labels(result.items)).toEqual(['West', 'South', 'North', 'Echo', 'Comet', 'Beacon', 'Atlas']);
     const north = result.items[2]!;
     expect(north.text!.split('\n')[0]).toMatch(/^Members: Ari \(lead\), (?:Zed Hire \d+ \(member\), ){58}Zed Hire \d+ \(member\)$/);
-    // Every member of every listed project, each released once beside the page.
     expect(result.linked!.length).toBeGreaterThan(177);
     const released = new Set([...result.items, ...result.linked!].map(item => item.id));
     for (const item of result.items) for (const id of item.links!.members!) expect(released.has(id)).toBe(true);
@@ -309,7 +305,6 @@ describe('workspace people and tools as Ask sources (research tool contract v1)'
     const w = world();
     w.hire(21);
     const { people } = w.sources();
-    // Every person when no page is named; a named page pages on with its cursor.
     expect(labels((await people.list({ source: 'people' })).items)).toHaveLength(25);
     const first = await people.list({ source: 'people', limit: 20 });
     expect(first.items).toHaveLength(20);

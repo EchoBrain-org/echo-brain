@@ -81,7 +81,6 @@ const FAILURE_REASONS: readonly string[] = [
 ];
 const STATUSES: readonly string[] = ['pending', 'complete', 'cancelled', 'expired', 'failed'];
 const RESULT_KINDS: readonly string[] = ['created', 'reconnected'];
-// Bounded, visible, printable ASCII: no whitespace and no control bytes.
 const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
 const APP_ID = /^A[A-Z0-9]{2,63}$/;
 const CLIENT_ID = /^[0-9]{1,32}\.[0-9]{1,32}$/;

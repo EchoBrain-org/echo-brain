@@ -72,7 +72,6 @@ export interface SetupOwnerInvitationInput {
   readonly output_path: string;
 }
 
-/** Issues the owner's one-time invitation from setup's private file paths. */
 export function issueSetupOwnerInvitation(input: SetupOwnerInvitationInput): void {
   const configured = readPersonOidcConfiguration(input.oidc_config_path);
   assertPersonAuthorityCallback(input.authority_url, configured.configuration);

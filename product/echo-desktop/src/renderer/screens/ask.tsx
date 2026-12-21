@@ -67,7 +67,6 @@ export function Bar({ state }: { state: State }) {
   const covered = pageCovered(state);
   const loading = state.timeline.loading;
   const text = covered || loading ? '' : state.barText;
-  // On a recorded meeting's page the bar names the meeting (ADR-0059); on a project's page, the project (ADR-0058).
   const meeting = meetingTitle(state);
   const name = loading ? 'Loading Ask history…' : meeting !== null ? `Ask about ${meeting}` : page === null ? 'Ask ECHO' : `Ask about ${page}`;
   const [suggesting, setSuggesting] = useState(CLOSED);
@@ -128,7 +127,6 @@ interface TurnView {
   readonly groups: readonly SourceGroup[];
   readonly checks: TurnChecks | undefined;
   readonly shows: Shows;
-  /** The statement the answer opens with, shown first as its short answer; null when it opens with anything else. */
   readonly lead: AnswerLead | null;
 }
 
@@ -137,17 +135,14 @@ function turnView(turn: TimelineTurn, checks: TurnChecks | undefined): TurnView 
   return { id: turn.id, answer: turn.answer, groups: turnGroups(turn.answer, checks), checks, shows, lead: answerLead(turn.answer, shows) };
 }
 
-/** A source's first citation stands for it: its kind, its label, its record or its link. */
 function firstSource(view: TurnView, group: SourceGroup): AnswerSource {
   return view.answer.sources[group.indexes[0]!]!;
 }
 
-/** Whether the pane shows a source of this turn. */
 function paneOn(state: State, view: TurnView): boolean {
   return state.sources?.turn === view.id;
 }
 
-/** A source's number after a sentence: it opens the pane on that source, for that sentence. */
 function Marker({ state, view, group, focus }: { state: State; view: TurnView; group: number; focus: string }) {
   const on = paneOn(state, view) && state.sources?.open === group && state.sources.focus === focus;
   const name = sourceName(firstSource(view, view.groups[group]!), state.sources);
@@ -169,25 +164,18 @@ function Markers({ state, view, statement, id }: { state: State; view: TurnView;
   return <span class="markers">{groups.map(group => <Marker key={group} state={state} view={view} group={group} focus={id} />)}</span>;
 }
 
-/** Whether the sentence or row `id` of a turn is lit: its number opened the pane. */
 function lit(state: State, view: TurnView, id: string): boolean {
   return paneOn(state, view) && state.sources?.open != null && state.sources.focus === id;
 }
 
-/**
- * What a sentence's element carries, whichever item it reads as: its classes
- * after `base`, if any (lit by its number), and its test id.
- */
 function statementProps(state: State, view: TurnView, id: string, base = '') {
   return { class: [base, lit(state, view, id) ? 'on' : ''].filter(Boolean).join(' ') || undefined, 'data-testid': 'statement', 'data-reading-anchor': id };
 }
 
-/** A sentence's words as its item reads them (`text`), then the numbers of its sources. */
 function Said({ state, view, statement, id, text }: { state: State; view: TurnView; statement: AnswerStatement; id: string; text: string }) {
   return <><span data-testid="statement-text">{text}</span><Markers state={state} view={view} statement={statement} id={id} /></>;
 }
 
-/** A sentence and the numbers of its sources. The one whose number opened the pane is lit. One a check left out is not shown. */
 function Statement({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
   if (!view.shows(statement.citation_indexes)) return null;
   return (
@@ -197,7 +185,6 @@ function Statement({ state, view, statement, id }: { state: State; view: TurnVie
   );
 }
 
-/** No sentence could be written: what research found, as its passages read, with their sources' numbers. */
 function Found({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
   if (!view.shows(statement.citation_indexes)) return null;
   const source = view.answer.sources[statement.citation_indexes[0]!];
@@ -209,7 +196,6 @@ function Found({ state, view, statement, id }: { state: State; view: TurnView; s
   );
 }
 
-/** A sentence of the lead or a paragraph, inline with the others: its text and its numbers, lit on its own. */
 function Claim({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
   return <span {...statementProps(state, view, id, 'claim')}><Said state={state} view={view} statement={statement} id={id} text={statement.text} /></span>;
 }
@@ -219,18 +205,15 @@ function shownPlaces(view: TurnView, part: AnswerPart, index: number, places: re
   return places.filter(place => view.shows(part.statements[place]!.citation_indexes) && view.lead?.id !== `${index}.${place}`);
 }
 
-/** A bullet, or a numbered step: its sentence and its numbers, lit on its own. */
 function Point({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
   return <li {...statementProps(state, view, id)}><span><Said state={state} view={view} statement={statement} id={id} text={statement.text} /></span></li>;
 }
 
-/** The sentences of a lead or a paragraph, one after another, each with its own numbers. */
 function Claims({ state, view, part, index, statements }: { state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[] }) {
   return <>{statements.map((place, at) => <Fragment key={place}>{at > 0 && ' '}
     <Claim state={state} view={view} statement={part.statements[place]!} id={`${index}.${place}`} /></Fragment>)}</>;
 }
 
-/** A lead (`lead`) or a paragraph: the sentences of `statements` Ask shows there (shownPlaces), one after another; nothing when none is left. */
 function Prose({ state, view, part, index, statements, lead }: {
   state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; lead: boolean;
 }) {
@@ -243,7 +226,6 @@ function Prose({ state, view, part, index, statements, lead }: {
   );
 }
 
-/** Bullets, or numbered steps when their order matters (`ordered`): a point for each sentence of `statements` a check leaves to show. */
 function Points({ state, view, part, index, statements, ordered }: {
   state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; ordered: boolean;
 }) {
@@ -255,7 +237,6 @@ function Points({ state, view, part, index, statements, ordered }: {
   );
 }
 
-/** One cell of a table that is not its first: an ISO date as "Oct 14" in mono. */
 function Cell({ cell }: { cell: string }) {
   const day = tableDay(cell);
   if (day !== null) return <td class="day"><time dateTime={cell}>{day}</time></td>;
@@ -297,7 +278,6 @@ function Table({ state, view, index, block, place, opens, label }: {
   </>;
 }
 
-/** A card's kind, as its icon: a person, a project's folder, a ticket's stub, or a decision's diamond, as Home marks one; another kind has none. */
 function EntityIcon({ entity }: { entity: CardEntity }) {
   if (entity === 'person') return <OnePerson />;
   if (entity === 'project') return <Folder />;
@@ -322,7 +302,6 @@ function EventItem({ state, view, statement, event, id }: { state: State; view: 
   );
 }
 
-/** One fact of a card: its label, then its value with its sentence's numbers. Lit on its own. */
 function FactRow({ state, view, statement, fact, id }: { state: State; view: TurnView; statement: AnswerStatement; fact: AnswerFact; id: string }) {
   return (
     <div {...statementProps(state, view, id, 'answer-fact')}>
@@ -332,7 +311,6 @@ function FactRow({ state, view, statement, fact, id }: { state: State; view: Tur
   );
 }
 
-/** A quote, set apart by a rule: the words with their sentence's numbers, then where they come from. Lit on its own. */
 function Quote({ state, view, statement, text, from, id }: { state: State; view: TurnView; statement: AnswerStatement; text: string; from?: string; id: string }) {
   return (
     <figure {...statementProps(state, view, id, 'answer-quote selectable')}>
@@ -342,15 +320,6 @@ function Quote({ state, view, statement, text, from, id }: { state: State; view:
   );
 }
 
-/**
- * One block of an arranged part, as its kind reads: the answer in the lead's
- * type; text as a paragraph; points as bullets, or numbered steps when their
- * order matters; a table in its own box (`opens`: it opens the answer, so its
- * caption shows above it); a timeline, its days down the side; a card,
- * headed by its kind's icon, its kind and its title, its facts as label and
- * value rows; and a quote. Each item is a sentence, by its place in the part
- * (`${index}.${place}`), or a table's row.
- */
 function ArrangedItems({ state, view, part, index, block, place, opens }: {
   state: State; view: TurnView; part: AnswerPart; index: number; block: ArrangedBlock; place: number; opens: boolean;
 }) {
@@ -438,11 +407,9 @@ function Arranged({ state, view, part, index, blocks, opening }: {
 function Reply({ state, view, empty, dimmed = false }: { state: State; view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
-  // A part opens the answer when it is the first and no direct answer is above it.
   const parts = answer.parts.map((part, index) => ({ part, index, opening: index === 0 && !answer.direct })).filter(({ part }) => partShows(part, view.shows));
   const said = answerSays(answer, view.shows);
   const opens = view.lead;
-  // The message after the lead: anything else the answer shows, or, with no lead, all of it and the line that stands for nothing.
   const rest = opens ? opens.more : said || gaps.length > 0 || empty !== null;
   return (
     <div class={`reply${dimmed ? ' dimmed' : ''}`} data-testid="answer">
@@ -500,18 +467,12 @@ function SinceList({ state, view, since, at }: { state: State; view: TurnView; s
   );
 }
 
-/** An original's version, and how many of its passages the answer cites when more than one: "v0.1 · 3 passages". */
 function originalMeta(source: Extract<AnswerSource, { kind: 'original' }>, group: SourceGroup, passages: string): string {
   const { version } = documentName(source.label);
   const count = group.indexes.length;
   return [version, count > 1 ? `${count} ${passages}` : undefined].filter(Boolean).join(' · ');
 }
 
-/**
- * A source's mark: a meeting, a follow-up, a project (yours in ECHO, a Jira
- * project or a Confluence space), a person, a tool, or a document, ticket or
- * page.
- */
 function KindIcon({ source }: { source: AnswerSource }) {
   if (source.kind === 'record') return <Meeting />;
   if (source.kind === 'follow_up') return <Ticks />;
@@ -520,13 +481,11 @@ function KindIcon({ source }: { source: AnswerSource }) {
   return source.kind === 'tool' ? <Plug /> : <Doc />;
 }
 
-/** A follow-up's row as read now, once it is: its owner and status ("Mara · Open"), nothing while it is read or when it could not be. */
 function followUpRow(state: State, source: Extract<AnswerSource, { kind: 'follow_up' }>): OpenItemView | null {
   const read = state.sources?.followUps[source.item_id];
   return read !== undefined && !read.loading && 'value' in read ? read.value : null;
 }
 
-/** A Jira project's or Confluence space's tool, and its key there when it has one: "Jira · THERM", "Confluence". */
 function containerMeta(source: Extract<AnswerSource, { kind: 'container' }>, provider: string): string {
   return source.key === undefined ? provider : `${provider} · ${source.key}`;
 }
@@ -546,8 +505,6 @@ function SourceRows({ state, view }: { state: State; view: TurnView }) {
   return (
     <div class="source-rows">{view.groups.map((group, index) => {
       const source = firstSource(view, group);
-      // One short qualifier only where it helps: a document's version and passages, a follow-up's owner and status, a
-      // container's tool and key. A project, a person and a tool are named by their label alone.
       const row = source.kind === 'follow_up' ? followUpRow(state, source) : null;
       const meta = source.kind === 'original' ? originalMeta(source, group, 'passages')
         : source.kind === 'container' ? containerMeta(source, externalSourceProvider(source, state.tools?.items))
@@ -568,10 +525,8 @@ function SourceRows({ state, view }: { state: State; view: TurnView }) {
   );
 }
 
-/** How long Copy answer says Copied. */
 const COPIED_MS = 1_600;
 
-/** Copy answer, on the line under a turn's answer: Copied, for a moment, once it is on the clipboard. */
 function CopyAnswer({ turn }: { turn: TimelineTurn }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -587,7 +542,6 @@ function CopyAnswer({ turn }: { turn: TimelineTurn }) {
 
 /** Kinds ECHO keeps, and so files: a meeting record, and a note's, document's or imported meeting's passage. */
 const KEPT_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['record', 'original']);
-/** How many places the line under an answer names; past it, the first two and how many more. */
 const PLACES_NAMED = 3;
 
 /**
@@ -656,12 +610,10 @@ function TurnFoot({ state, turn, view, took, again, copy, fold = false }: {
   );
 }
 
-/** When the turn a turn asked again was asked, while the timeline still has it. */
 function againAt(state: State, turn: TimelineTurn): string | null {
   return turn.again_of === undefined ? null : turnOf(turn.again_of, state)?.asked_at ?? null;
 }
 
-/** A question as the person asked it: a message on the right. */
 function Asked({ text, testid = 'question', turn, selected, clarificationOf }: { text: string; testid?: string; turn?: string; selected?: boolean; clarificationOf?: string }) {
   return turn ? <button id={`ask-original-${turn}`} type="button" class="msg you selectable" data-testid={testid} aria-label={`Follow up on: ${text}`}
     aria-pressed={selected} onClick={() => toggleTurn(turn, true)}>{text}</button>
@@ -822,7 +774,6 @@ function Clarify({ state, clarify }: { state: State; clarify: AskClarify }) {
   );
 }
 
-/** The door's id on the page, for the title that opens it to say what it controls. */
 const DOOR_ID = 'ask-door';
 
 /**
@@ -866,7 +817,6 @@ export function Door({ state }: { state: State }) {
       const next = event.key === 'ArrowDown' ? all[Math.min(at + 1, all.length - 1)] : at <= 0 ? field.current : all[at - 1];
       next?.focus();
     } else if (event.key === 'Enter' && event.target === field.current) {
-      // Return in "Find" picks the first conversation it found.
       event.preventDefault();
       list.current?.querySelector<HTMLButtonElement>('[data-testid="door-row"]:not(:disabled)')?.click();
     }
@@ -895,12 +845,10 @@ export function Door({ state }: { state: State }) {
   );
 }
 
-/** When a turn was asked, in the middle between messages, as a texting app says it. */
 function Stamp({ at }: { at: string }) {
   return <div class="note stamp" role="separator" data-testid="stamp">{askedStamp(at)}</div>;
 }
 
-/** How near its bottom the timeline counts as read to the end. */
 const FOLLOW_PX = 40;
 
 /** A chronological transcript of the composer's scope, with a stable reading position when the viewport changes. */
@@ -949,10 +897,6 @@ export function AskView({ state }: { state: State }) {
     const element = next && next.getBoundingClientRect().top < bounds.bottom ? next : items[low - 1];
     if (element) savePosition(anchorPosition(element));
   };
-  // Where a held sentence puts the view once the view changes. One that prefers the end goes there while the end keeps
-  // the sentence wholly in view, and reads from where it is then; a long answer can push it out of view there, and then
-  // the sentence stays where it was, as any other held one does. Held with nothing left below the view, it prefers the
-  // end again; one the end cuts short keeps its place for when there is room.
   const hold = (position: Anchor): Anchor => {
     const view = scroller.current!;
     const bounds = position.element.getBoundingClientRect();
@@ -1066,7 +1010,6 @@ export function AskView({ state }: { state: State }) {
   );
 }
 
-/** How often the live line's timer moves. */
 const TICK_MS = 250;
 
 /** `text`, said to a screen reader at most every few seconds: the latest text once the wait is over. */

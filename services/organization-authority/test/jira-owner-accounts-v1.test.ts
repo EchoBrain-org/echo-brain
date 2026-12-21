@@ -99,7 +99,6 @@ describe('Jira owner accounts', () => {
       expect(f.requests).toHaveLength(1);
     }
     const f = await jiraRuntimeFixture({ bulk: issue('acct-mina') });
-    // An unknown session or a person with no Jira connection reads nothing.
     expect(await f.runtime.owners.assignees({ access_token: 'synthetic-unknown', ticket_ids: ['10046'] })).toEqual(new Map());
     f.store.revoke(ARI);
     expect(await f.runtime.owners.assignees({ access_token: f.token, ticket_ids: ['10046'] })).toEqual(new Map());

@@ -1,4 +1,3 @@
-/** Fresh Organization control-plane database initialization and access. */
 export {
   applyOrganizationControlBaselineV4,
   ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,

@@ -87,7 +87,6 @@ describe("a meeting item kept private inside a project (ADR-0049)", () => {
       expect(JSON.stringify(searched)).not.toContain("VIOLET-62");
       expect(records(route.listDeskBatch({ access_token: "emp_a", ...scoped }))).not.toContain(kept);
     }
-    // A guessed digest opens nothing and names nothing, as a record that does not exist.
     expect(route.readableDecisions({ access_token: "emp_a", record_sha256s: [kept] }).size).toBe(0);
     expect(route.projectRecords({ access_token: "emp_a", project_id: SHARED, limit: 500 })).not.toContain(kept);
     expect(() => route.recordProjects({ access_token: "emp_a", record_sha256: kept })).toThrow(expect.objectContaining({ code: "not_found" }));
@@ -123,7 +122,6 @@ describe("a meeting item kept private inside a project (ADR-0049)", () => {
       expect(reads).toHaveBeenCalledTimes(2);
     } finally { reads.mockRestore(); }
     expect(route.projectRecords({ access_token: "owner", project_id: SHARED, limit: 500 })).toEqual(kept);
-    // With no count named, every record OWNER reads in SHARED.
     expect(route.projectRecords({ access_token: "owner", project_id: SHARED })).toEqual([...kept, w.digest("r4"), w.digest("r3")]);
   });
 

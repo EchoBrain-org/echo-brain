@@ -137,11 +137,8 @@ describe('Slack approval presenter V1', () => {
         .publish({ approval_id: 'apr_live', dm_channel_id: 'D0A', provider_message_ts: '1.000001', card: buildClosedApprovalCardV4({ title: 'Roadmap', outcome: 'superseded' }) });
       return { answer, requests: sent.splice(0) };
     };
-    // An active reviewer's card goes out as before.
     expect(await publish()).toEqual({ answer: { kind: 'done' }, requests: ['chat.update'] });
-    // Removed while the token read is pending: the answer a target that changed during token selection gets.
     expect(await publish(() => { removed = true; })).toEqual({ answer: { kind: 'uncertain' }, requests: [] });
-    // Already removed: the poster does not ask for a token at all.
     expect(await publish()).toEqual({ answer: { kind: 'uncertain' }, requests: [] }); expect(tokenReads).toBe(2);
   });
 
@@ -153,7 +150,6 @@ describe('Slack approval presenter V1', () => {
       const { f, opens } = rateLimitedSlack('30');
       await f.presenter.reconcile(signal()); await f.presenter.reconcile(signal());
       expect(row(f, 'apr_a')).toMatchObject({ delivery: 'opening', attempts: 1, retry_at: new Date(start + 30_000).toISOString() });
-      // The other target is unaffected: its card is delivered at once.
       expect(row(f, 'apr_b')).toMatchObject({ delivery: 'posted', shows: 'open', attempts: 0, dm_channel_id: 'D0B' });
       // The presenter's own backoff alone would have retried after 2 s.
       for (const at of [2_001, 16_001, 29_999]) { vi.setSystemTime(start + at); await f.presenter.reconcile(signal()); }
@@ -237,7 +233,6 @@ describe('Slack approval presenter V1', () => {
     markInFlight(f);
     f.proposal = { ...proposal(id), reviewer_active: false };
     await f.presenter.reconcile(signal()); await f.presenter.reconcile(signal());
-    // The row ends as one whose target is no longer current does.
     expect(f.calls).toEqual(['open']); expect(row(f)).toMatchObject({ delivery: 'failed', attempts: 5, retry_at: null, message_ts: null, card_sha256: null });
   });
 
@@ -265,7 +260,6 @@ describe('Slack approval presenter V1', () => {
     const state = marker === 'posted' ? "'posted',NULL,NULL,'1.000001'" : "'posting','in_flight','2026-10-07T00:00:00.000Z',NULL";
     f.db.prepare(`INSERT INTO authority_approval_presentations_v1 VALUES (?,'slack',?,'D0A',${state},NULL,'open',0,NULL,'2026-10-07T00:00:00.000Z','2026-10-07T00:00:00.000Z')`).run(f.stage(), JSON.stringify(target));
     await f.presenter.reconcile(signal());
-    // The call fails as it does when a target stops being current during it, and the row waits for its retry.
     expect(sent).toEqual([]); expect(row(f)).toMatchObject({ delivery: marker === 'posted' ? 'posted' : 'posting', attempts: 1 });
     f.advance(2_001); await f.presenter.reconcile(signal()); await f.presenter.reconcile(signal());
     expect(sent).toEqual([]); expect(row(f)).toMatchObject({ delivery: 'failed', attempts: 5, retry_at: null, card_sha256: null });

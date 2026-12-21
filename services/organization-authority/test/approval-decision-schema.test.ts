@@ -201,7 +201,6 @@ describe("Authority approval decision schema", () => {
     ] as const) {
       expect(() => decide(database, { request: { routes: value } }), label).toThrow(/approval decision routes are invalid|audience needs active project membership/);
     }
-    // 21 projects are judged by membership alone: the routes rule counts none of them.
     expect(() => decide(database, { request: { routes: routes(many) } })).toThrow(/audience needs active project membership/);
     expect(database.prepare("SELECT count(*) FROM authority_approval_decisions_v1").pluck().get()).toBe(0);
   });
@@ -215,7 +214,6 @@ describe("Authority approval decision schema", () => {
     expect(() => decide(database, { actor: { organization_id: "org_2" } })).toThrow(/needs the active reviewer/);
     for (const projects of [[PROJECT_C, PROJECT_A], [PROJECT_A, PROJECT_A], [PROJECT_B], [PROJECT_C], [7]]) {
       expect(() => decide(database, { request: { routes: routes(projects) } }), JSON.stringify(projects)).toThrow(/audience needs active project membership/);
-      // Every route is checked, wherever it is.
       expect(() => decide(database, { request: { routes: routes([PROJECT_A], null, [], projects) } }), JSON.stringify(projects)).toThrow(/audience needs active project membership/);
     }
     database.prepare("UPDATE authority_memberships SET status = 'revoked', revoked_at = ?, revocation_reason = 'fixture' WHERE membership_id = 'mem_1'").run(NOW);
@@ -265,12 +263,10 @@ describe("Authority approval decision schema", () => {
     update(receipt(...records));
     expect(JSON.parse(database.prepare("SELECT receipt_json FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_1'").pluck().get() as string)).toEqual({ records });
     expect(() => update(receipt(published(`sha256:${"e".repeat(64)}`)))).toThrow(/approval decision is immutable/);
-    // A decision starts unpublished: its receipt is never inserted with it.
     expect(() => database.prepare("INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json, receipt_json) VALUES (?, ?, ?, ?, ?, ?)")
       .run("apr_3", "desk-3", "desktop", "approve", JSON.stringify(body({ approval: "apr_3", command: "desk-3" })), receipt(published(record))))
       .toThrow(/starts unpublished/);
     expect(() => database.prepare("DELETE FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_2'").run()).toThrow(/approval decision deletion is denied/);
-    // A decided proposal is final: never superseded, frozen fields never change.
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_3', superseded_at = ? WHERE candidate_id = 'cnd_1'").run(NOW))
       .toThrow(/a decided approval proposal is final/);
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_3', superseded_at = ? WHERE candidate_id = 'cnd_2'").run(NOW))

@@ -11,7 +11,6 @@ import { PERSON_QUERY_FUNCTION_WORDS_V1 } from '../adapters/persistence/sqlite/p
 export function evidenceInvalidV1(message: string): never { throw new AuthorityOperationError('invalid_request', message); }
 export function evidenceNotFoundV1(): never { throw new AuthorityOperationError('not_found', 'Evidence item is not available in this request'); }
 
-/** A call's page: the count the caller names, any size, or every item when it names none. Only a non-count is refused. */
 export function evidencePageSizeV1(limit: number | undefined): number {
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) evidenceInvalidV1('Evidence limit must be a positive whole number');
   return limit ?? Number.POSITIVE_INFINITY;
@@ -27,12 +26,10 @@ export function evidenceTermsV1(text: string): readonly string[] {
   return [...terms];
 }
 
-/** Every whole word of ECHO-held text, lower case: what a search's terms match. */
 export function evidenceWordsV1(values: readonly (string | null | undefined)[]): ReadonlySet<string> {
   return new Set(values.flatMap(value => (value ?? '').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
 }
 
-/** Every page of one of the project application's lists, at its largest page size. */
 export function everyProjectPageV1<T>(read: (paging: { readonly limit: number; readonly cursor?: string }) => { readonly items: readonly T[]; readonly next_cursor: string | null }, signal?: AbortSignal): T[] {
   const all: T[] = [];
   for (let cursor: string | undefined; ;) {
@@ -44,7 +41,6 @@ export function everyProjectPageV1<T>(read: (paging: { readonly limit: number; r
   }
 }
 
-/** Newest first, then by id: the order a source that knows when its items were created lists them in. */
 export function newestFirstV1<T extends { readonly created_at: string }>(idOf: (value: T) => string): (left: T, right: T) => number {
   return (left, right) => {
     if (left.created_at !== right.created_at) return left.created_at < right.created_at ? 1 : -1;

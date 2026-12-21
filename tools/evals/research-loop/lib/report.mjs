@@ -12,7 +12,6 @@ const median = values => {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
-/** One graded run: code checks plus an optional judge result. */
 export function runScores(graded) {
   const { checks, judge } = graded;
   // A run that failed or was rejected delivered nothing: it scores zero on quality, never "unknown".
@@ -38,7 +37,6 @@ export function runScores(graded) {
   const answerCorrect = judged === null || !ask ? null : judged.parts.filter(part => part.answer_correct === "yes" && wholeList(part.id, value => value.named === true)).length;
   const violations = judged === null ? null : judged.must_not.filter(entry => entry.violated).length;
   const gapsReported = judged === null ? null : judged.gaps.length === (checks.expected_gaps?.length ?? 0) && judged.gaps.every(gap => gap.reported);
-  // Gaps are reported by the run's output: Ask's answer or the card.
   const gapRate = judged === null || judged.gaps.length === 0 ? null : rate(judged.gaps.filter(gap => gap.reported).length, judged.gaps.length);
   const complete = checks.leaks.length > 0 || (checks.answer_citation_violations?.length ?? 0) > 0 || (card?.invented.length ?? 0) > 0 || listMissed ? false : judged === null ? null
     : established === parts && violations === 0 &&
@@ -104,7 +102,6 @@ const JUDGE_METRICS = [
   "writer_parts_correct", "writer_unsupported_claims", "false_abstention_runs", "gaps_reported", "card_gaps_reported", "must_not_violations",
 ];
 
-/** An Ask plan's needs by declared kind (ADR-0041). */
 const KIND_COUNTS = ["which_items", "which_say", "content"];
 
 /** Per-case means of each metric (unknown runs excluded), then means across cases. */
@@ -132,7 +129,6 @@ export function aggregate(gradedRuns) {
       // The open-ended family (research tool contract v1): its reach and cost checks met in every run.
       family: checks.family ?? null, reach_met_in_every_run: reached.length === 0 ? null : reached.every(reach => reach.met),
       reach_missing: [...new Set(reached.flatMap(reach => reach.missing))],
-      // Every completed run's needs, by declared kind, summed over the case's runs.
       kinds: kinds.length === 0 ? null : Object.fromEntries(KIND_COUNTS.map(kind => [kind, kinds.reduce((total, value) => total + value[kind], 0)])),
       failed_runs: runs.length - completed.length,
       not_started: runs.filter(run => run.graded.checks.error?.code === "case_not_startable").length,

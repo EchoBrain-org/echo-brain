@@ -71,7 +71,6 @@ export function startPersonAskProgressStreamV1(response: ServerResponse, options
       let frame: string;
       try { frame = formatPersonAskProgressEventV3(event); } catch { return; }
       const bytes = payloadBytes(frame);
-      // The first step that would reach into the terminal frame's room stops progress for good, and says so once.
       if (written + bytes > STEPS_MAX_BYTES) { shortened = true; response.write(PERSON_ASK_PROGRESS_SHORTENED_V1); }
       else { response.write(frame); written += bytes; }
       arm();

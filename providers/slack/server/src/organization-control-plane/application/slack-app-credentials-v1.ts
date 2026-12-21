@@ -25,7 +25,6 @@ export interface SlackAppCredentialsV1 {
 const APP_ID_PATTERN = /^A[A-Z0-9]{2,63}$/;
 const CLIENT_ID_PATTERN = /^[0-9]{1,32}\.[0-9]{1,32}$/;
 const NANGO_CONNECTION_ID_PATTERN = /^[A-Za-z0-9._:-]{1,255}$/;
-// Bounded, visible, printable ASCII: no whitespace and no control bytes.
 const VISIBLE_ASCII_PATTERN = /^[\x21-\x7e]+$/;
 const EXACT_KEYS = Object.freeze(
   ["kind", "app_id", "client_id", "client_secret", "signing_secret", "nango_connection_id"].sort(),

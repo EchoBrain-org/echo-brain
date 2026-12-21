@@ -579,7 +579,6 @@ describe('the timeline file (C5)', () => {
     const blocks = part.blocks! as unknown as Record<string, unknown>[];
     const timeline = blocks[2] as { events: Record<string, unknown>[] };
     const card = blocks[3] as { facts: Record<string, unknown>[] };
-    /** The arranged turn with `fields` in its blocks' place `at`. */
     const changed = (at: number, fields: Record<string, unknown>) => ({ ...arranged, answer: { ...arranged.answer, parts: [{ ...part,
       blocks: blocks.map((block, place) => place === at ? { ...block, ...fields } : block) }] } });
     expect(timelineTurn(changed(4, { ordered: false }))).not.toBeNull();
@@ -630,7 +629,6 @@ describe('what the page sends with an Ask and a check', () => {
     const asked = (value: unknown) => askPrevious(value, 'Who owns it?', global);
     expect(asked(previous)).toEqual(previous);
     expect(askPrevious({ ...previous, purpose: 'ask_again', statements: [], citations: [] }, previous.question, global)).not.toBeNull();
-    // Ask again asks the earlier question itself.
     expect(askPrevious({ ...previous, purpose: 'ask_again' }, 'Who owns it?', global)).toBeNull();
     // The question is the Authority's to judge: any question carries the earlier turn, a long one on two lines too.
     expect(askPrevious(previous, '?', global)).toEqual(previous);

@@ -45,7 +45,6 @@ const INVITATION_V1 = {
   expires_at: "2026-08-21T00:15:00.000Z",
 } as const;
 
-/** The rotation a refresh of SESSION installs. */
 const NEXT = {
   ...SESSION,
   access_token: "B".repeat(43),
@@ -210,7 +209,6 @@ describe("Person session store", () => {
       store.install("https://authority.example", AUTHORITY_ID, installed);
 
       expect(() => store.completeRefresh(claimed, NEXT)).toThrow(/stale completion/);
-      // A stale release leaves a newer claim alone; the newer one restores.
       const newer = store.claimRefresh();
       store.releaseRefresh(claimed, false);
       store.releaseRefresh(newer, true);

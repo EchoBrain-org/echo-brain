@@ -286,7 +286,6 @@ function readReceipt(path, readSource) {
   return receipt;
 }
 
-/** Validate saved evidence without contacting AWS or changing an operation. */
 export function readStagingReleaseReceipt(path, readSource = sourceFile) {
   return readReceipt(path, readSource);
 }

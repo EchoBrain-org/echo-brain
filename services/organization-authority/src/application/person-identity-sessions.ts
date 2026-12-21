@@ -596,7 +596,6 @@ export class PersonIdentitySessionApplication {
           );
         }
 
-        // The new attempt's fields, which the seal's authenticated data and its row share.
         const attempt = {
           login_attempt_id: loginAttemptId,
           issuer: this.configuration.issuer,
@@ -636,7 +635,6 @@ export class PersonIdentitySessionApplication {
         ) {
           throw new Error("PKCE sealer returned invalid sealed bytes");
         }
-        // The row takes its created_at from the write itself.
         const { created_at: _createdAt, ...fields } = attempt;
         const stored = transaction.insertOidcLoginAttempt({
           ...fields,
@@ -774,7 +772,6 @@ export class PersonIdentitySessionApplication {
       const outcome = this.repository.writeAtLinearization(
         () => this.runtime.clock.now(),
         (transaction, observedAt): CallbackWriteResult => {
-          // A denial terminalizes this claimed attempt (and consumes its grant); a success resolves its binding.
           const deny = (reason: PersonSessionOidcFailureReason): CallbackWriteResult => {
             this.completeDeniedAttempt(transaction, stateSha256, redemptionClaimId);
             return { kind: "denied", reason };

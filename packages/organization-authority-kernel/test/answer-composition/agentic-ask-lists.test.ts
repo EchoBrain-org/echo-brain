@@ -40,13 +40,11 @@ interface Row {
 
 const WI = "which_items", WS = "which_say", C = "content";
 const FINISH = { tool: "finish", args: {} } as const;
-/** A research step: its actions, and each need's state in the row's need order. */
 const step = (actions: readonly unknown[], ...needs: NeedState[]): Step => ({ actions, needs });
 const read = (actions: readonly unknown[], kind?: Kind, status: NeedState[0] = "open", evidence: readonly string[] = []) => step(actions, [status, evidence, kind]);
 const fin = (kind: Kind | undefined, ...evidence: string[]) => step([FINISH], ["found", evidence, kind]);
 const none = (kind?: Kind, ...evidence: string[]) => step([FINISH], ["not_found", evidence, kind]);
 const opens = (values: readonly string[]) => values.map(id => ({ tool: "open", args: { id } }));
-/** An unusable step and an unusable repair: research stops, its plan the last accepted step's. */
 const UNUSABLE = [{ wrong: true }, { still: "wrong" }];
 const BAD = ['"parts" must be an array (got keys "wrong")', '"parts" must be an array (got keys "still")'];
 const use = (...lists: readonly unknown[]) => writerReply([], { lists });
@@ -69,8 +67,6 @@ const ABSENT = "is not_found before any completed search or list";
 const leg = (noun: string) => `The list of ${noun} could not be read to its end, so more may exist.`;
 const ownerNotice = (noun: string) => `${noun} could not be filtered by owner, so this list is not limited to that owner.`;
 const partialNotice = (noun: string) => `${noun} were filtered by status only where they record one the filter can match, so this list also includes items it could not filter.`;
-
-// ---- desks ----------------------------------------------------------------------------------------------------
 
 /** The October 4 desk: its Confluence list returns the 8 rows, read to their end; opening a row releases one section. */
 function oct4({ team = false, more = false, ...desk }: { readonly team?: boolean; readonly more?: boolean } & Partial<EvidenceDeskPortV2> = {}): Partial<EvidenceDeskPortV2> {
@@ -98,7 +94,6 @@ const followUps = (items: readonly EvidenceDeskItemV2[], size = 10, desk: Partia
   scope: { kind: "global" }, live_sources: [FOLLOW_UPS_SOURCE_DESCRIPTOR_V1], list: pager(items, size, { page_full: false }, { page_full: false }),
   search: vi.fn(async () => result([]) as EvidenceDeskResultV2), open: vi.fn(async () => result([]) as EvidenceDeskResultV2), revalidate: vi.fn(async () => checked), ...desk,
 });
-/** Ask's core over the row's own desk, asked by Mara Lind, at `now` in `time_zone` when the row gives one. */
 function askedByMara(replies: (input: StructuredGenerationInput) => unknown, desk: EvidenceDeskPortV2, { now = LIST_READ_AT, time_zone }: NonNullable<Row["asked"]>) {
   const inputs: StructuredGenerationInput[] = [];
   const research = createAgenticAskV5({
@@ -107,8 +102,6 @@ function askedByMara(replies: (input: StructuredGenerationInput) => unknown, des
   });
   return { research, inputs, port: desk };
 }
-
-// ---- the runner ---------------------------------------------------------------------------------------------
 
 const prompts = (inputs: readonly StructuredGenerationInput[], writer: boolean) =>
   inputs.filter(input => input.system_prompt.startsWith(ANSWER_PROMPT) === writer).map(input => JSON.parse(input.user_prompt) as Prompt);
@@ -140,10 +133,7 @@ async function run(row: Row) {
   row.check?.(ran);
 }
 
-/** One test per row, named by its id. */
 const scenarios = (rows: readonly Row[]) => { for (const row of rows) it(`${row.id}: ${row.name}`, () => run(row)); };
-
-// ---- shared scenario facts ----------------------------------------------------------------------------------
 
 const OCT4 = "Which Confluence pages were created on October 4, 2026?";
 const OCT4_NEED = "list of Confluence pages created on 2026-10-04";
@@ -217,7 +207,6 @@ describe("Ask research reads a list to its end, says its filters, and gives no i
       steps: [read([{ tool: "list", args: { source: "tickets", owner: "Dana" } }]), fin(WI, "L1")], w: [useL1], out: "answered", says: [`3 Jira tickets: ${names(1, 3)}.`], notice: ownerNotice("Jira tickets"),
       step: [1, { last_results: [{ list: "L1", note: "owner applies to meeting actions only; ignored" }], lists: [{ id: "L1", notes: ["owner applies to meeting actions only; ignored"] }] }],
       lists: [{ id: "L1", filter: { time_zone: "UTC" }, filter_applied: { owner: "ignored" }, complete: true }],
-      // Research builds no filter notice; the answer that states the list tells the person.
       check: ({ h, research }) => { expect(h.port.list.mock.calls[0]![0]).not.toHaveProperty("owner"); expect(research.coverage.notices).toEqual([]); } },
     ...([[WS, "answered"], [C, "answered"]] as const).map(([kind, out]): Row => ({
       // The sentence cites L1, so the answer uses it and its filter notice follows, whatever kind of need cites it (ADR-0054).
@@ -295,7 +284,6 @@ function daily(days: number, kind: Kind, writer: unknown, { owner, pages = n => 
       open: vi.fn(async (input: { readonly item: string }) => result([section(dayPage(Number(/\d+/u.exec(input.item)![0]) - 2_000_000), "It traces BUG-412 to TC-D-03.")]) as EvidenceDeskResultV2),
     }),
     steps: [...reads.map(actions => read(actions, kind)), ...(opened === undefined ? [] : [read(opens(opened), kind, "open", lists)]), fin(kind, ...lists, ...cited)],
-    // The writer sees every list code reads.
     check: ({ research, writer }: Run) => { expect(research.lists).toHaveLength(days); expect(writer[0]!.lists.map((list: { id: string }) => list.id)).toEqual(lists); },
   };
 }
@@ -308,7 +296,6 @@ const gateOpen = (defect: string) => vi.fn(async (input: { readonly item: string
   if (!row.label.startsWith("Gate reviews")) return result([section(row, "No defects are discussed.")]) as EvidenceDeskResultV2;
   return result(Array.from({ length: 10 }, (_, index) => section(row, `Section ${index + 1}. ${"Gate review narrative. ".repeat(520).slice(0, 11_840)}${index === 9 ? ` ${defect} holds the DVT gate.` : ""}`, index + 1))) as EvidenceDeskResultV2;
 });
-/** The loop cuts no open: every section the desk returned is admitted, and the open is whole. */
 const GATE_WHOLE = { opened: ids(11, 10) };
 /** THERM-3 links four tickets: its open returns its whole text and the linked rows, truncated, and says whether its own text was cut. */
 const anchorJira = (own: { readonly anchor_truncated?: boolean }) => jira(tickets(1, 4), { open: vi.fn(async (input: { readonly item: string }) => {
@@ -354,7 +341,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
         // The second step saw the list by id, with every member, and no inventories; the impact card's coverage view is unchanged.
         expect(steps[1]).not.toHaveProperty("inventories");
         expect(steps[1]!.lists).toEqual([{ id: "L1", args: OCT4_LIST.args, members: ids(1, 8), shown_count: 8, more: false, complete: true, available: true, truncated: false, unverified_end: false }]);
-        // Each requested filter comes back applied (research tool contract v1).
         expect(steps[1]!.last_results).toEqual([{ tool: "list", args: OCT4_LIST.args, list: "L1", items: ids(1, 8), more: false, filters: { date_field: "applied", since: "applied", until: "applied" } }]);
         expect(research.coverage.inventories).toEqual([{ source: "pages", shown_count: 8, more: false, available: true, truncated: false }]);
         // Code names each page, citing its row; the writer saw the rows and no text, never a desk id, receipt or permalink.
@@ -370,7 +356,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
     ...[EMPTY, useL1].map((writer): Row => ({
       id: "C1", name: `states all 8 October 4 pages after the trace's own step 2 is refused once, ${writer === useL1 ? "the writer placing L1" : "the fallback stating it when the writer replies with nothing"}`, ...O4,
       steps: [read([OCT4_LIST]), fin(WI, ...ids(1, 8)), fin(WI, "L1")], w: [writer], rejected: [`${UNLISTED} (L1). `], says: [cite(FULL8, 8)],
-      // A reply with nothing in it takes the fallback, which states the list research found (ADR-0054).
       ...(writer === useL1 ? { out: "answered" } : { out: "partial", gap: FALLBACK }),
     })),
     { id: "C2", name: "keeps a which_say need's sentence as written and states no list: code says nothing of how many were checked (ADR-0054)", ...B4, steps: [...READ4, fin(WS, "L1", "E12")], w: [say(TRACE, ["E12"])],
@@ -427,7 +412,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       ...(kind === WS ? { q: "Which of Mara's actions name a numbered task?" } : {}), desk: tasks, steps: [read([MARA_LIST]), read(opens(ids(1, 4))), kind === WI ? fin(WI, "L1") : fin(WS, "L1", ...ids(1, 4))],
       w: [say("Mara owns tasks 1, 2, 3 and 4.", ["L1", ...ids(1, 4)])], wl: { complete: true, count: 8, checked: 4 },
       ...(kind === WI ? { out: "answered", says: ["Mara owns tasks 1, 2, 3 and 4."] } : { out: "answered", says: [`Mara owns tasks 1, 2, 3 and 4.`] }),
-      // An opened meeting record keeps its row's id: research read the four members in full.
       check: ({ research }) => expect(research.items.filter((item: any) => item.read_in_full).map((item: any) => item.id)).toEqual(ids(1, 4)),
     })),
     { id: "C7c", name: "answers which of Mara's actions mention the vendor once all 8 were opened: no note", ...VENDOR_ACTIONS, desk: () => meetings(VENDOR_ROWS, vendorBodies),
@@ -493,7 +477,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       stop: "finished", out: "answered", says: ["The PRD requires readings within 0.1 C."], listed: 1, lists: [{ id: "L1", ended: false }] },
     ...[[{ id: "L1", members: ["E5"] }, { id: "L1" }], [{ id: "L1" }, { id: "L1", members: ["E5"] }]].map((lists, index): Row => ({
       id: index === 0 ? "R4a, X2" : "R4c", name: "states a list in full and a member selected by id, in either order, the member one name, beside a content need's sentence", ...R4,
-      // Each list block is released where the writer placed it (ADR-0054).
       w: [say(UPDATED, ["E9"], lists)], out: "answered", says: index === 0 ? [UPDATED, PRD_FACTS, FULL8] : [UPDATED, FULL8, PRD_FACTS], citations: 9,
     })),
     { id: "R4b", name: "states the four pages explicitly selected by id without expanding to the inventory", ...R4, w: [use({ id: "L1", members: ids(1, 4) })], out: "answered", citations: 4,
@@ -612,7 +595,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
     ] as const).map(([id, name, page, list]): Row => ({
       id, name: `states a which_items need's list by its completeness, with no writer call: ${name}`, ...MARA, desk: () => ({ list: vi.fn(async () => page as EvidenceDeskResultV2) }), steps: [read([MARA_LIST]), fin(WI, "L1")], w: [],
       stop: "finished", says: [], citations: 0, lists: [{ id: "L1", ...list }], status: "not_found",
-      // A list with no member is named by its kind filter: Mara's list is of actions (research tool contract v1).
       ...(id === "X23c" ? { out: "not_found", gap: MISSING } : { out: "partial", gap: `${MISSING} ${leg("actions")}`, ...(id === "X23b" ? { notice: "Meetings are temporarily unavailable." } : {}) }),
     })),
     { id: "X26a", name: "with nothing from the writer, the fallback states every list a which_items need reads, six of them, and the sixth list's filter notice", ...daily(6, WI, EMPTY, { owner: 6 }), out: "partial", gap: FALLBACK, notice: ownerNotice("Confluence pages"), says: [1, 2, 3, 4, 5, 6].map(dayStatement) },
@@ -740,13 +722,11 @@ describe("a task goal keeps the rules before ADR-0041", () => {
     const view = await h.research.research({ trigger: "approved_record", brief: task });
     expect(h.prompt(1)).not.toHaveProperty("lists");
     expect(h.prompt(1).inventories).toEqual([{ args: { source: "tickets" }, shown_count: 3, more: false, available: true, truncated: false }]);
-    // Its step schema and plan declare no kind.
     const needSchema = (h.inputs[0]!.schema as { properties: { parts: { items: { properties: { needs: { items: { required: readonly string[]; properties: object } } } } } } }).properties.parts.items.properties.needs.items;
     expect(needSchema.required).toEqual(["need", "status", "evidence"]);
     expect(needSchema.properties).not.toHaveProperty("kind");
     expect((h.prompt(1).plan as { needs: object[] }[])[0]!.needs[0]).not.toHaveProperty("kind");
     expect(h.prompt(1).last_results).toEqual([{ tool: "list", args: { source: "tickets" }, items: ["E2", "E3", "E4"], more: false }]);
-    // A task's need still needs an item read in full; L1 is no id there, so it is dropped.
     expect(view.rounds[1]!.rejected).toEqual(Array.from({ length: 2 }, () => expect.stringContaining("is found but cites no item whose full text you have read")));
     expect([view.stop, view.plan[0]!.needs[0]!.evidence, "lists" in view]).toEqual([{ reason: "unusable_step", completed: false }, [], false]);
   });

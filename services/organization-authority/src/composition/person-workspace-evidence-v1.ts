@@ -41,13 +41,11 @@ import {
  * list. A request reads what its scope shows once, at its first call, and audits every release before it leaves.
  */
 
-/** Where the workspace sources read. */
 export interface PersonWorkspaceSourcesV1 {
   /** The asker's project list (V2), each project's roster and the organization directory: each read authorized and audited there. */
   readonly projects: Pick<ProjectContextApplicationV1, 'listProjectsV2' | 'listMembers' | 'searchOrganizationDirectory'>;
   /** The asker's project grants now, read without a release (`personWorkspaceGrantsV1`). The checks read them. */
   readonly grants: (person: PersonAccessAuthorization) => readonly Pick<ProjectMembershipGrantV1, 'project_id' | 'project_membership_id'>[];
-  /** Whether each released person is still an active member of the organization. The checks read it. */
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people'>;
   /** The asker's tools, as the person tools list (`/v4/person/tools`) lists them, read locally with no provider call. */
   readonly tools: (access_token: string) => Promise<readonly OrganizationPersonToolV4[]>;
@@ -55,11 +53,9 @@ export interface PersonWorkspaceSourcesV1 {
 
 interface CreatePersonWorkspaceEvidenceSourcesV1Options {
   readonly sources: PersonWorkspaceSourcesV1;
-  /** The asker's access token: every read is made as them. */
   readonly access_token: string;
   /** The asker's session now. The sources are bound to the person it names at creation; every call and check reads it again. */
   readonly authenticate: () => PersonAccessAuthorization;
-  /** In a project, only that project and its members. */
   readonly scope: { readonly kind: 'global' } | { readonly kind: 'project'; readonly project_id: string };
   /** One audit for the request, shared by the three sources (`SqlitePersonAgenticAskAuditV1.forWorkspaceRequest`). */
   readonly audit: PersonWorkspaceReleaseAuditV1;
@@ -111,7 +107,6 @@ type Person = Pick<OrganizationDirectoryEntryV1, 'membership_id' | 'display_name
 /** What the request read once, at its first call: the asker's projects in scope, newest first, and what each names. */
 interface View {
   readonly projects: readonly ProjectSummaryV2[];
-  /** The asker's grant for each project when it was read. */
   readonly grants: ReadonlyMap<string, string>;
   readonly members: ReadonlyMap<string, readonly ProjectMemberV1[]>;
   /** Each member's projects in scope, in the projects' order, with their role in each. */
@@ -139,16 +134,13 @@ interface Reads<C, T> {
   readonly read: (signal?: AbortSignal) => C;
   readonly all: (read: C, signal?: AbortSignal) => readonly T[];
   readonly keyOf: (value: T) => string;
-  /** The items a search's words find, best first. */
   readonly find: (read: C, terms: readonly string[], dates: EvidenceDateFilterV1, signal?: AbortSignal) => readonly T[];
   readonly keeps?: (value: T, input: EvidenceDeskListInputV2) => boolean;
   readonly selection?: (input: EvidenceDeskListInputV2) => string;
-  /** The chosen items as rows, with the items they link to released beside them. */
   readonly shape: (read: C, chosen: readonly T[]) => { readonly rows: readonly Shaped[]; readonly linked: readonly Shaped[] };
 }
 
 const PROJECT_DATES: readonly EvidenceDateSelectionV1[] = Object.freeze(['created', 'any']);
-/** The field each item kind's workspace citation names its item by. */
 const CITATION_IDS = Object.freeze({ project: 'project_id', person: 'membership_id', tool: 'tool_id' } as const satisfies Record<WorkspaceItemKind, string>);
 const TOOL_STATUS: Readonly<Record<OrganizationPersonToolV4['personal_status'], string>> = Object.freeze({ linked: 'connected', unlinked: 'not connected', revoked: 'connection revoked', unavailable: 'not available' });
 const TOOL_SETUP: Readonly<Record<OrganizationToolSetupStatusV4, string>> = Object.freeze({ not_set_up: 'not set up', app_created: 'app created', connected: 'connected', needs_reinstall: 'needs reinstall' });
@@ -167,22 +159,18 @@ function otherFilters(input: EvidenceDeskListInputV2, source: WorkspaceSourceIdV
     invalid(takes.length === 0 ? `${source} take no filters` : `${source} take only ${takes.join(' and ')}`);
   }
 }
-/** Newest first, as the project list orders them; then by id. */
 const newestFirst = newestFirstV1<ProjectSummaryV2>(project => project.project_id);
 /** The connection a tool's release reflects: whether it is set up and linked, and to which site and account. */
 function connectionOf(tool: OrganizationPersonToolV4): string {
   return canonicalJson({ availability: tool.availability, personal_status: tool.personal_status, external_scope_id: tool.external_scope_id, external_subject_id: tool.external_subject_id });
 }
-/** A citation the answer contract refuses leaves its item out: the asker sees less, never more. */
 function cited(value: unknown): PersonWorkspaceCitationV1 | undefined {
   try { return validatePersonWorkspaceCitationV1(value); } catch { return undefined; }
 }
-/** An item by its kind and key: its citation, then `fields`; none when its citation is refused. */
 function item(kind: WorkspaceItemKind, key: string, release: Release, fields: Omit<Fields, 'kind' | 'citation'>): Shaped | undefined {
   const citation = cited({ kind, [CITATION_IDS[kind]]: key });
   return citation === undefined ? undefined : Object.freeze({ id: `${kind}_${key}`, kind, key, fields: Object.freeze({ kind, citation, ...fields }), release: Object.freeze(release) });
 }
-/** People or tools ranked by the query's words in their names, in their list's order. */
 function findNamed<T>(values: readonly T[], terms: readonly string[], names: (value: T) => readonly string[]): readonly T[] {
   return values.map(value => { const words = evidenceWordsV1(names(value)); return { value, score: terms.filter(term => words.has(term)).length }; })
     .filter(entry => entry.score > 0).sort((left, right) => right.score - left.score).map(entry => entry.value);
@@ -214,7 +202,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     const authorization = current(signal);
     if (view !== undefined) return view;
     const read = (['active', 'archived'] as const).flatMap(status => everyProjectPageV1(paging => sources.projects.listProjectsV2(token, { status, ...paging }), signal));
-    // A project left between the two reads is not the asker's; one joined between them appears in the next request.
     const grants = grantsOf(authorization);
     const projects = Object.freeze(read.filter(project => grants.has(project.project_id) && inScope(project.project_id)).sort(newestFirst));
     const members = new Map(projects.map(project => [project.project_id, Object.freeze(everyProjectPageV1(paging => sources.projects.listMembers(token, { project_id: project.project_id, ...paging }), signal))]));
@@ -266,7 +253,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     const text = value.membership_id === bound.membership_id
       ? `This is you.\n${shared.length === 0 ? 'You belong to no project.' : `Your projects: ${roles}`}`
       : shared.length === 0 ? 'Shares no project with you.' : `Projects shared with you: ${roles}`;
-    // The directory is the organization's; each shared project's roster is that project's.
     const visibility: EvidenceDeskVisibilityV1 = shared.length === 0 ? 'team' : shared.length === 1 ? 'project' : 'projects';
     return item('person', value.membership_id, { kind: 'person', membership_id: value.membership_id, projects: new Map(shared.map(entry => [entry.project.project_id, shown.grants.get(entry.project.project_id)!])) }, {
       label: value.display_name, text, ...(projects === undefined ? {} : { links: Object.freeze({ projects: Object.freeze([...projects]) }) }), visibility,
@@ -328,7 +314,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
       ...(page.page_full === undefined ? {} : { page_full: page.page_full }),
     });
   };
-  /** One page of a list, after its cursor; the next cursor only when more match. A cursor continues only its own list. */
   const paged = <T>(source: WorkspaceSourceIdV1, matching: readonly T[], keyOf: (value: T) => string, size: number, selection: string, cursor: string | undefined) => {
     const listed = `${source}:${selection}`;
     const after = cursor === undefined ? undefined : cursors.after(cursor, listed);
@@ -365,7 +350,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         const size = evidencePageSizeV1(input.limit);
         if (reads.load !== undefined) await reads.load(input.signal);
         const shown = reads.read(input.signal);
-        // Filters apply before anything is released.
         const matching = reads.all(shown, input.signal).filter(value => reads.keeps?.(value, input) ?? true);
         const { page, next_cursor } = paged(source, matching, reads.keyOf, size, reads.selection?.(input) ?? '{}', input.cursor);
         const { rows, linked } = reads.shape(shown, page);
@@ -387,7 +371,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     };
   };
 
-  /** Projects ranked by the query's words in their names, then in their members' names; active, then newest, first. */
   const findProjects = (shown: View, terms: readonly string[], dated: EvidenceDateFilterV1) => shown.projects.flatMap(value => {
     if (!matchesEvidenceDateV1({ created: value.created_at }, dated, 'created')) return [];
     const own = evidenceWordsV1([value.name]);
@@ -408,7 +391,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         if (input.role !== undefined && input.role !== 'lead' && input.role !== 'member') invalid('role must be "lead" or "member"');
       },
       read: readView, all: shown => shown.projects, keyOf: value => value.project_id, find: findProjects,
-      // The asker's role is their own in each project.
       keeps: (value, input) => (input.status === undefined || value.status === input.status) && (input.role === undefined || value.role === input.role) &&
         matchesEvidenceDateV1({ created: value.created_at }, input, 'created'),
       selection: input => JSON.stringify({ status: input.status ?? null, role: input.role ?? null, since: input.since ?? null, until: input.until ?? null, date_field: input.date_field ?? null, time_zone: input.time_zone ?? null }),
@@ -449,7 +431,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     },
   });
 
-  /** What a check of `source` rereads: what it released since its last successful check (`incremental`), or everything. */
   function pending(source: WorkspaceSourceIdV1, input: CheckInput) {
     input.signal?.throwIfAborted();
     const ledger = ledgers[source];

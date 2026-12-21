@@ -4,7 +4,6 @@ import type {
   PersonPolicyIdV2,
 } from "./person-policy-fact-contracts-v2.js";
 
-/** Only an approval writes a record; a rejection writes none. */
 export type RecordResolutionActionV1 = "approve";
 export type RecordResolutionEventKindV1 = "approved";
 
@@ -74,7 +73,6 @@ export type RecordPolicyFactProjectorRegistryV1 = Pick<
   "project" | "policyBinding"
 >;
 
-/** The one projector (approval-decision V2); a record it does not match is refused. */
 export function createRecordPolicyFactProjectorRegistryV1(
   [projector]: readonly [RecordPolicyFactProjectorV1],
 ): RecordPolicyFactProjectorRegistryV1 {

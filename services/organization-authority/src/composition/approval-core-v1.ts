@@ -19,7 +19,6 @@ export {
   type ApprovalDecisionReceiptV1, type ApprovalDecisionReceiptRecordV1, type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1,
 } from './approval-publisher-v1.js';
 
-/** approved_payload.surface of every snapshot the core freezes, whichever screen draws it (the approval-decision codec checks it). */
 export const APPROVAL_SNAPSHOT_SURFACE_V1 = APPROVAL_DECISION_SNAPSHOT_SURFACE_V1;
 
 export type ApprovalSurfaceV1 = 'desktop' | 'slack';
@@ -65,18 +64,14 @@ export interface ApprovalProposalViewV1 {
   readonly reviewer: ApprovalActorV1;
   /** False once the reviewer's membership is no longer active: nobody can decide it and presenters must not offer it. */
   readonly reviewer_active: boolean;
-  /** Meeting title or 'Untitled meeting', whole. */
   readonly title: string;
   readonly status: ApprovalStatusV1;
   readonly decided_on: ApprovalSurfaceV1 | null;
-  /** The decision body's decided_at. */
   readonly decided_at: string | null;
   /** Decided: the sorted union of the routed projects (a reject: []). Undecided (pending or superseded): the frozen
    *  suggestions filtered to projects the reviewer can read now (active project, active membership). */
   readonly project_ids: readonly string[];
-  /** The decision's routes verbatim (a reject routes nothing); null while undecided. */
   readonly routes: readonly ApprovalRouteV1[] | null;
-  /** The decision's confirmed owners verbatim; null while undecided. */
   readonly confirmed_owners: readonly ApprovalOwnerChoiceV1[] | null;
   /** The published records, in group order: [] until the receipt is written. */
   readonly records: readonly ApprovalRecordRefV1[];
@@ -86,7 +81,6 @@ export interface ApprovalProposalViewV1 {
 /** A proposal's place in its reviewer's list, by what the list orders on: undecided staged ones lead (rank 0) and every
  *  other one follows (rank 1), each part newest first, then by approval id. A page of the list is read after one. */
 export interface ApprovalProposalPlaceV1 { readonly rank: 0 | 1; readonly created_at: string; readonly approval_id: string }
-/** The exact retained revision of a reviewed meeting's source. */
 type ApprovalMeetingSourceV1 = NonNullable<ReturnType<typeof retainedMeetingSourceCoordinateV1>>;
 /** Exact canonical JSON stored in authority_approval_decisions_v1.body_json; Task 8's publisher reads it. */
 export interface ApprovalDecisionBodyV1 {
@@ -167,7 +161,6 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
   return actual.length === keys.length && [...keys].sort().every((key, index) => key === actual[index]);
 }
 
-/** One route's destination: null, or valid project ids, strictly ascending (sorted, unique), with no count of their own. */
 function destination(value: unknown): readonly string[] | null {
   if (value === null) return null;
   if (!Array.isArray(value)) invalid();
@@ -190,30 +183,25 @@ export function validateApprovalDecisionRequestV1(surface: ApprovalSurfaceV1, va
   if (surface === 'slack' ? !SLACK_COMMAND_ID.test(command_id) : command_id.startsWith('slack:')) invalid();
   if (typeof snapshot_sha256 !== 'string' || !DIGEST.test(snapshot_sha256)) invalid();
   if (action !== 'approve' && action !== 'reject') invalid();
-  // No count of its own: decide() accepts a route only for a decision or action of the frozen snapshot, once each.
   if (!Array.isArray(routes)) invalid();
   const routed = routes.map((route: unknown): ApprovalRouteV1 => {
     if (!plain(route) || !(hasExactKeys(route, ['project_ids', 'signal_id']) || hasExactKeys(route, ['private', 'project_ids', 'signal_id']))
       || !isApprovalSignalIdV1(route.signal_id)) invalid();
     const project_ids = destination(route.project_ids);
-    // Kept for the reviewer alone inside projects: said only when true, and only of a route that names a project.
     if (Object.hasOwn(route, 'private') && (route.private !== true || project_ids === null || project_ids.length === 0)) invalid();
     return Object.freeze({ signal_id: route.signal_id, project_ids, ...(route.private === true ? { private: true as const } : {}) });
   });
   if (new Set(routed.map(route => route.signal_id)).size !== routed.length) invalid();
-  // No count of its own: an owner is accepted only for an offered proposal, once each.
   if (!Array.isArray(owners)) invalid();
   const chosen = owners.map((owner: unknown) => {
     if (!plain(owner) || !hasExactKeys(owner, ['owner', 'signal_id']) || !isApprovalSignalIdV1(owner.signal_id) || !isApprovalOwnerTextV1(owner.owner)) invalid();
     return Object.freeze({ signal_id: owner.signal_id, owner: owner.owner });
   });
   if (new Set(chosen.map(owner => owner.signal_id)).size !== chosen.length) invalid();
-  // An approval keeps something; a rejection routes and owns nothing.
   if (action === 'approve' ? !routed.some(route => route.project_ids !== null) : routed.length > 0 || chosen.length > 0) invalid();
   return Object.freeze({ approval_id, command_id, snapshot_sha256: snapshot_sha256 as Sha256Digest, action, routes: Object.freeze(routed), owners: Object.freeze(chosen) });
 }
 
-/** The sorted, unique projects a decision's routes name. */
 function approvalRoutedProjectsV1(routes: readonly ApprovalRouteV1[]): readonly string[] {
   return Object.freeze([...new Set(routes.flatMap(route => route.project_ids ?? []))].sort());
 }
@@ -236,7 +224,6 @@ function checkAuthorization(surface: ApprovalSurfaceV1, organizationId: string, 
 /** One decision or action as its reviewer reads it, in the routes' order. */
 interface ApprovalReviewItemV1 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
-  /** A decision's; null for an action. */
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
   /** An action's, as the meeting set it; null for a decision or when it set none. */
   readonly due_at: string | null;
@@ -301,13 +288,11 @@ type DecidedStatusV1 = 'publishing' | 'approved' | 'rejected';
 function classify(row: { readonly action: 'approve' | 'reject'; readonly receipt_json: string | null }): DecidedStatusV1 {
   return row.action === 'reject' ? 'rejected' : row.receipt_json === null ? 'publishing' : 'approved';
 }
-/** A proposal's status: its decision's, else superseded or pending. */
 function statusOf(row: Pick<ProposalRow, 'action' | 'receipt_json' | 'state'>): ApprovalStatusV1 {
   return row.action !== null ? classify({ action: row.action, receipt_json: row.receipt_json }) : row.state === 'superseded' ? 'superseded' : 'pending';
 }
 
 export async function createApprovalCoreV1(database: Database.Database, context: ApprovalWorkflowContextV1, options: ApprovalCoreOptionsV1): Promise<ApprovalCoreV1> {
-  // Throws TypeError on a non-function or async hook, so a bad registration fails core creation.
   const processing = createApprovalPublisherV1(database, context, options.after_record);
   const organizationId = context.coordinates.organization_id;
   const now = options.now ?? (() => new Date().toISOString());
@@ -340,7 +325,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       .filter(item => isApprovalSignalIdV1(item.signal_id));
   }
 
-  // ---- freeze ----
   async function stage(input: ApprovalWorkflowStageInputV1): Promise<ApprovalWorkflowStageResultV1> {
     const approval_id = input.candidate.approval_id;
     const row = proposalRow(approval_id);
@@ -386,7 +370,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     stage, reconcilePendingDeliveries: (ctx?: { readonly signal: AbortSignal }) => reconcile(ctx, sourceKey),
   });
 
-  // ---- decide ----
   function existing(approvalId: string, commandId: string): readonly DecisionRow[] {
     return database.prepare('SELECT approval_id, command_id, surface, action, body_json, receipt_json FROM authority_approval_decisions_v1 WHERE approval_id=? OR command_id=?')
       .all(approvalId, commandId) as DecisionRow[];
@@ -418,7 +401,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         let retained: ApprovalMeetingSourceV1 | undefined;
         if (req.action === 'approve') {
           const { meeting, decisions } = extractionOf(row);
-          // The routes name what the reviewer saw: every decision and action of the frozen snapshot, once, in its order.
           const brief = briefOf(row.approved_snapshot_json!);
           const items = [...brief.decisions, ...brief.actions].map(signal => signal.id);
           if (req.routes.length !== items.length || req.routes.some((route, index) => route.signal_id !== items[index])) {
@@ -476,7 +458,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     return result;
   }
 
-  // ---- views ----
   function view(row: ProposalRow, readable: (reviewer: ApprovalActorV1, projectId: string) => boolean): ApprovalProposalViewV1 | undefined {
     if (row.approved_snapshot_json === null || row.approved_snapshot_sha256 === null) return undefined;
     const reviewer = Object.freeze({ organization_id: row.organization_id, principal_id: row.principal_id, membership_id: row.membership_id });
@@ -514,7 +495,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     const row = proposalRow(approvalId);
     return row === undefined ? undefined : view(row, readableCheck());
   }
-  /** A proposal's rank in its reviewer's list (ApprovalProposalPlaceV1): 0 while it is undecided and staged, else 1. */
   const RANK = "CASE WHEN d.approval_id IS NULL AND o.state='staged' THEN 0 ELSE 1 END";
   /**
    * The reviewer's frozen proposals, undecided staged first, then newest: every one, the first `limit` a caller names, or
@@ -535,7 +515,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       LIMIT ?`).all(reviewer.organization_id, reviewer.principal_id, reviewer.membership_id, ...from.args, bounded) as T[];
   }
   function proposalStatuses(reviewer: ApprovalActorV1, limit?: number): readonly { readonly approval_id: string; readonly status: ApprovalStatusV1 }[] {
-    // As `view` reads a proposal: only a frozen one, with its decision's status.
     return Object.freeze(reviewerProposals<Pick<ProposalRow, 'approval_id' | 'state' | 'approved_snapshot_sha256' | 'action' | 'receipt_json'>>(
       'o.approval_id, o.state, o.approved_snapshot_sha256, d.action, d.receipt_json', reviewer, limit)
       .flatMap(row => (row.approved_snapshot_sha256 === null ? [] : [Object.freeze({ approval_id: row.approval_id, status: statusOf(row) })])));

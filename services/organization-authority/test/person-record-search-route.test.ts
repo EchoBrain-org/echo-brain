@@ -523,7 +523,6 @@ describe("Person Layer 2 route", () => {
         access_token: "owner-bearer",
         query: "benchmark0 benchmark1 benchmark2 benchmark3",
       });
-      // No limit named: every matching item, past the ten one page used to hold.
       expect(benchmark.response.items).toHaveLength(12);
       expect(benchmark.truncated).toBe(false);
       expect(route.searchBatch({ access_token: "owner-bearer", query: "benchmark0 benchmark1 benchmark2 benchmark3", limit: 5 })).toMatchObject({ truncated: true });
@@ -559,7 +558,6 @@ describe("Person Layer 2 route", () => {
         access_token: "owner-bearer",
         query: `decision ${Array.from({ length: 31 }, (_, index) => `term${index}`).join(" ")}`,
       });
-      // Every readable decision, with no page named.
       expect(maximumCallerTermDecisionQuery.items).toHaveLength(14);
 
       const employee = route.search({
@@ -914,7 +912,6 @@ describe("Person Layer 2 route: a project narrows the desk to its own records (A
       expect(shared.release.project_id).toBe(SHARED);
       expect(global.release).not.toHaveProperty("project_id");
       expect(records(route.searchBatch({ access_token: "owner", query: "Decision", project_id: SHARED }))).toEqual(filed);
-      // A project the reader does not hold is the Ask denial, before any read.
       expect(() => route.searchBatch({ access_token: "emp_c", query: "Decision", project_id: SHARED })).toThrow(expect.objectContaining({ code: "unauthorized" }));
       const listed = route.listDeskBatch({ access_token: "emp_a", project_id: SHARED });
       expect(records(listed)).toEqual(filed);
@@ -931,7 +928,6 @@ describe("Person Layer 2 route: a project narrows the desk to its own records (A
       const opened = route.openDeskCitation({ ...cite(own), project_id: SHARED });
       expect(records(opened)).toEqual([w.digest("r4")]);
       expect(opened.release.project_id).toBe(SHARED);
-      // A project release cannot open, or expand into, a record outside the project.
       expect(() => route.openDeskBatch({ access_token: "emp_a", release: shared.release, anchor: other })).toThrow(expect.objectContaining({ code: "unavailable" }));
       expect(records(route.openDeskBatch({ access_token: "emp_a", release: shared.release, anchor: own }))).toEqual([w.digest("r4")]);
     } finally { w.close(); }
@@ -960,7 +956,6 @@ describe("Person Layer 2 route: a desk open reads the anchor's own record", () =
         const opened = open(big[anchor]!);
         expect(ids(opened.response.items)).toEqual(ids([big[anchor]!, ...big.filter((_, index) => index !== anchor)]));
         expect(ids(opened.desk_items!)).toEqual(ids(opened.response.items));
-        // All twelve items fit one open; the anchor itself is whole.
         expect(opened).toMatchObject({ truncated: false, anchor_truncated: false });
       }
       const pair = of("pair");
@@ -1013,14 +1008,11 @@ describe("Person Layer 2 route: an approved record's projects (research trigger 
       const before = auditCount(w.authority);
       expect(projects("owner", "r4")).toEqual([SHARED]);
       expect(projects("emp_a", "r4")).toEqual([SHARED]);
-      // r3 is also in a project the owner never joined; that project's id never leaves the route.
       expect(projects("owner", "r3")).toEqual([SHARED]);
-      // A record shared with everyone is in their project.
       expect(projects("owner", "r1")).toEqual([EVERYONE]);
       w.grant(UNJOINED, OWNER);
       expect(projects("owner", "r3")).toEqual([SHARED, UNJOINED]);
       const notFound = expect.objectContaining({ code: "not_found" });
-      // No grant on r4's project, and no such record, are the same miss.
       expect(() => projects("emp_c", "r4")).toThrow(notFound);
       expect(() => route.recordProjects({ access_token: "owner", record_sha256: "sha256:nope" as Sha256Digest })).toThrow(notFound);
       expect(() => route.recordProjects({ access_token: "owner", record_sha256: canonicalSha256("missing") })).toThrow(notFound);
@@ -1041,9 +1033,7 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
       expect([...found.keys()].sort()).toEqual([w.digest("r1"), w.digest("r3"), w.digest("r4")].sort());
       expect(found.get(w.digest("r4"))).toEqual({ approval_id: approvalRecordIdV2("apr_r4", [SHARED]), record_sha256: w.digest("r4"), title: "Pricing review", approved_at: expect.any(String), project_ids: [SHARED], visibility: "project" });
       expect(found.get(w.digest("r1"))).toMatchObject({ approval_id: approvalRecordIdV2("apr_r1", [EVERYONE]), title: "Weekly sync", project_ids: [EVERYONE], visibility: "project" });
-      // r3 is also in a project emp_a never joined; that project's id never leaves the route, though its audience counts both.
       expect(found.get(w.digest("r3"))).toMatchObject({ project_ids: [SHARED], visibility: "projects" });
-      // A meeting with no title reads as the person list names it.
       expect(route.readableDecisions({ access_token: "owner", record_sha256s: [w.digest("r2")] }).get(w.digest("r2"))).toMatchObject({ title: "Approved meeting", project_ids: [], visibility: "approver_only" });
       expect(route.readableDecisions({ access_token: "emp_c", record_sha256s: [w.digest("r4"), w.digest("r2")] }).size).toBe(0);
       expect(route.readableDecisions({ access_token: "emp_a", record_sha256s: [] }).size).toBe(0);
@@ -1068,7 +1058,6 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
         const outside = route.readableDecisions({ access_token: token, record_sha256s: records });
         const captured = createRecordProjectAuthorizationV1(repository)(w.sessions.authenticateAccess({ access_token: token }));
         const before = auditCount(w.authority);
-        // Outside a transaction of its own the change view refuses to read.
         expect(() => repository.personChangeView(w.sessions.authenticateAccess({ access_token: token }))).toThrow("inside its own read transaction");
         const inside = w.authority.transaction(() => {
           const view = repository.personChangeView(w.sessions.authenticateAccess({ access_token: token }));
@@ -1078,7 +1067,6 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
           expect(() => route.readableDecisions({ access_token: token, record_sha256s: records })).toThrow("not reentrant");
           return route.readableDecisionProjects({ access_token: token, record_sha256s: records, projects });
         }).deferred();
-        // The same readers and projects as readableDecisions, with no record read beyond the check.
         expect([...inside.entries()]).toEqual([...outside.entries()].map(([record, decision]) => [record, { project_ids: decision.project_ids }]));
         expect(auditCount(w.authority)).toBe(before);
       }
@@ -1111,7 +1099,6 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
       expect(route.projectRecords({ access_token: "emp_a", project_id: SHARED, limit: 500 })).toEqual([w.digest("r4"), w.digest("r3")]);
       expect(route.projectRecords({ access_token: "emp_a", project_id: SHARED, limit: 1 })).toEqual([w.digest("r4")]);
       expect(route.projectRecords({ access_token: "owner", project_id: SHARED, limit: 500 })).toEqual([w.digest("r4"), w.digest("r3")]);
-      // A project the reader does not hold lists nothing, whatever it holds.
       expect(route.projectRecords({ access_token: "emp_c", project_id: SHARED, limit: 500 })).toEqual([]);
       expect(route.projectRecords({ access_token: "owner", project_id: UNJOINED, limit: 500 })).toEqual([]);
       expect(route.projectRecords({ access_token: "emp_a", project_id: PROJ_X, limit: 500 })).toEqual([]);
@@ -1140,10 +1127,8 @@ describe("Person Layer 2 route: an approved meeting's actions (follow-ups thread
       expect(route.recordActions({ access_token: "emp_a", record_sha256: w.digest("r9") })).toEqual(expected);
       expect(route.recordActions({ access_token: "owner", record_sha256: w.digest("r9") })).toEqual(expected);
       expect(Object.isFrozen(route.recordActions({ access_token: "emp_a", record_sha256: w.digest("r9") })[0])).toBe(true);
-      // A meeting that decided no action has none.
       expect(route.recordActions({ access_token: "emp_a", record_sha256: w.digest("r4") })).toEqual([]);
       const notFound = expect.objectContaining({ code: "not_found" });
-      // No grant on its project, no such record and a malformed digest are the same miss.
       expect(() => route.recordActions({ access_token: "emp_c", record_sha256: w.digest("r9") })).toThrow(notFound);
       expect(() => route.recordActions({ access_token: "owner", record_sha256: canonicalSha256("missing") })).toThrow(notFound);
       expect(() => route.recordActions({ access_token: "owner", record_sha256: "sha256:nope" as Sha256Digest })).toThrow(notFound);
@@ -1181,7 +1166,6 @@ describe("Person Layer 2 route: an approved record's anchor (runs store v1)", ()
       expect([...new Set(opened.response.items.map((item) => item.record_sha256))]).toEqual([w.digest("r4")]);
       expect(trigger.parseEvent({ record: anchor })).toEqual({ record: anchor });
 
-      // The same record anchors the same way for another reader who can read it, and a record shared with everyone anchors too.
       expect(route.recordAnchor({ access_token: "owner", record_sha256: w.digest("r4") })).toEqual(anchor);
       expect(route.recordAnchor({ access_token: "emp_c", record_sha256: w.digest("r1") })).toMatchObject({ kind: "approved_record", record_sha256: w.digest("r1"), policy_id: "project-members-readable-person-v1" });
     } finally { w.close(); }
@@ -1223,7 +1207,6 @@ describe("Person Layer 2 route: an approved record's anchor (runs store v1)", ()
       w.rebuild();
       expect(route.recordIndexLags()).toBe(false);
       expect(route.recordAnchor({ access_token: "emp_a", record_sha256: digest })).toMatchObject({ kind: "approved_record", record_sha256: digest });
-      // A generation of another retrieval contract is unavailable, not lag: the run's own anchor answers that.
       expect(w.route({ retrieval_contract_sha256: canonicalSha256("another contract") }).recordIndexLags()).toBe(false);
     } finally { w.close(); }
   });
@@ -1236,7 +1219,6 @@ describe("Person Layer 2 route: an approved record's anchor (runs store v1)", ()
       // r4 is in SHARED only; emp_c holds nothing. r3 is also in a project nobody reading holds.
       expect(() => route.recordAnchor({ access_token: "emp_c", record_sha256: w.digest("r4") })).toThrow(notFound);
       expect(() => route.recordAnchor({ access_token: "emp_b", record_sha256: w.digest("r4") })).toThrow(notFound);
-      // A record that does not exist, and a malformed digest, are the same miss.
       expect(() => route.recordAnchor({ access_token: "owner", record_sha256: canonicalSha256("missing") })).toThrow(notFound);
       expect(() => route.recordAnchor({ access_token: "owner", record_sha256: "sha256:nope" as Sha256Digest })).toThrow(notFound);
       expect(() => route.recordAnchor({ access_token: "nobody", record_sha256: w.digest("r4") })).toThrow(expect.objectContaining({ code: "unauthorized" }));
@@ -1255,7 +1237,6 @@ describe("Person Layer 2 route: an approved record's anchor (runs store v1)", ()
       expect(route.recordAnchor({ access_token: "emp_a", record_sha256: w.digest("r4") })).toMatchObject({ kind: "approved_record" });
       w.leave(SHARED, EMP_A);
       expect(() => route.recordAnchor({ access_token: "emp_a", record_sha256: w.digest("r4") })).toThrow(expect.objectContaining({ code: "not_found" }));
-      // The owner still holds the project.
       expect(route.recordAnchor({ access_token: "owner", record_sha256: w.digest("r4") })).toMatchObject({ kind: "approved_record" });
     } finally { w.close(); }
   });
@@ -1328,7 +1309,6 @@ describe("Person Layer 2 route: approved records carry their dates and their mee
         // An action's due date is its day in the meeting's own time zone (UTC here: the meeting names none), never the instant (ADR-0053).
         ["action", { occurred: "2026-10-04T16:00:00.000Z", approved: "2026-10-05T23:30:00.000Z", due: "2026-10-09" }, { due_at: "2026-10-09", participants: "Ari Employee, Maya Chen", approved_by: "Olive Owner" }],
       ]);
-      // Every participant's name, and no approver a record does not name.
       expect(of("crowd")[0]!.attributes).toEqual({ status: "decided", participants: people(40).map((person) => person.display_name).join(", ") });
       expect(of("r1")[0]).toMatchObject({ dates: { occurred: "2026-09-01T02:00:00.000Z", approved: T(1) }, attributes: { status: "decided" } });
       expect(of("r3")[0]!.dates).toEqual({ approved: T(3) });
@@ -1343,7 +1323,6 @@ describe("Person Layer 2 route: approved records carry their dates and their mee
       const digest = (desk_items: readonly unknown[]) => canonicalSha256(JSON.parse(canonicalJson({ response: listed.response, desk_items })) as never);
       expect(w.audits("layer2").map((body) => body.response_sha256)).toContain(digest(listed.desk_items!));
       expect(w.audits("layer2").map((body) => body.response_sha256)).not.toContain(digest(listed.desk_items!.map(({ attributes: _attributes, ...item }) => item)));
-      // The approver's name is the directory's current label; without a directory it is left out, and the participants stay.
       expect(w.route({ memberships: undefined }).listDeskBatch({ access_token: "emp_a" }).desk_items!.find((item) => item.record_sha256 === w.digest("r9"))!.attributes)
         .toEqual({ status: "decided", participants: "Ari Employee, Maya Chen" });
       // A reader who cannot read r9 gets neither its people nor its approver.
@@ -1370,20 +1349,15 @@ describe("Person Layer 2 route: approved records carry their dates and their mee
       expect(read({ ...day("2026-09-07"), date_field: "approved" })).toEqual({ atoms: ["r7a:decision", "r7b:decision"], unchecked: undefined });
       expect(read({ ...day("2026-10-05"), date_field: "approved", time_zone: "America/Los_Angeles" }).atoms).toEqual(["r9:action", "r9:action", "r9:decision"]);
       expect(read({ ...day("2026-10-05"), date_field: "approved", time_zone: "Asia/Tokyo" }).atoms).toEqual([]);
-      // No field is the meeting's time, as before: the undated meetings are counted, with the date they do record.
       expect(read(day("2026-10-16"))).toEqual({ atoms: [], unchecked: { count: 3, dates: ["approved"] } });
       expect(read({ ...day("2026-10-04"), date_field: "occurred" })).toEqual({ atoms: ["r9:action", "r9:action", "r9:decision"], unchecked: { count: 3, dates: ["approved"] } });
-      // The count is of the requested kinds: no undated meeting has an action.
       expect(read({ ...day("2026-10-16"), kinds: ["action"] })).toEqual({ atoms: [], unchecked: undefined });
       expect(read({ ...day("2026-10-09"), date_field: "due" })).toEqual({ atoms: ["r9:action"], unchecked: { count: 7, dates: ["occurred", "approved"] } });
-      // No approved record records when ECHO received it: every atom is untested.
       expect(read({ ...day("2026-10-09"), date_field: "received" })).toEqual({ atoms: [], unchecked: { count: 8, dates: ["occurred", "due", "approved"] } });
-      // Any of an atom's dates: an approval, a due date, or a meeting's day in its own time zone.
       expect(read({ ...day("2026-09-03"), date_field: "any" })).toEqual({ atoms: ["r3:decision"], unchecked: undefined });
       expect(read({ ...day("2026-10-09"), date_field: "any" }).atoms).toEqual(["r9:action"]);
       expect(read({ ...day("2026-08-31"), date_field: "any" }).atoms).toEqual(["r1:decision"]);
       expect(read({ until: "2026-09-03", date_field: "any" }).atoms).toEqual(["r1:decision", "r3:decision"]);
-      // Selected before the limit: the newest atoms are r9's, which that day does not hold.
       expect(route.listDeskBatch({ access_token: "emp_a", ...day("2026-09-07"), date_field: "approved", limit: 2 })).toMatchObject({
         truncated: false, desk_items: [expect.objectContaining({ record_sha256: w.digest("r7b") }), expect.objectContaining({ record_sha256: w.digest("r7a") })] });
       // A search selects the same atoms, and says the same of its selection whatever its words match.
@@ -1395,7 +1369,6 @@ describe("Person Layer 2 route: approved records carry their dates and their mee
       // The count is the release's: audited with it.
       const listed = route.listDeskBatch({ access_token: "emp_a", ...day("2026-10-16") });
       expect(w.audits("layer2").at(-1)!.response_sha256).toBe(canonicalSha256(JSON.parse(canonicalJson({ response: listed.response, desk_items: listed.desk_items, unchecked: listed.unchecked })) as never));
-      // A project counts only its own records: SHARED's undated r3, never the team's r7a and r7b.
       expect(route.listDeskBatch({ access_token: "emp_a", project_id: SHARED, ...day("2026-10-16") })).toMatchObject({ desk_items: [], unchecked: { count: 1, dates: ["approved"] } });
       // A field no meetings item records is refused, naming those it records.
       for (const date_field of ["created", "updated", "sent", "checked"]) {

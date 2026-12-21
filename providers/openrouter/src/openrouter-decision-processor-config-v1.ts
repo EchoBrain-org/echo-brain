@@ -38,7 +38,6 @@ export function fixedOpenRouterDecisionProcessorConfigV1(
   };
 }
 
-/** Exact runtime identity emitted by the fixed OpenRouter adapter configuration. */
 export const OPENROUTER_DECISION_PROCESSOR_RUNTIME_VERSION_V1 =
   openrouterProcessingVersion(
     fixedOpenRouterDecisionProcessorConfigV1("clean-fixed-llm"),

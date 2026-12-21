@@ -132,7 +132,6 @@ describe('approval decision projection', () => {
       await expect(appendRaw(f, input, built.authorization_witness, key)).rejects.toThrow();
     }
     expect(f.recordCount()).toBe(0);
-    // The private record as built appends.
     await expect(appendRaw(f, clone(kept!.human_act_record_input) as never, kept!.authorization_witness, kept!.semantic_idempotency_key)).resolves.toMatchObject({ outcome: 'appended' });
   });
   it.each<[string, (w: { decision: Mutable; evidence: Mutable; audit: Mutable } & Mutable) => void]>([
@@ -232,7 +231,6 @@ describe('approval decision projection', () => {
     expect(() => validateApprovalDecisionRecordInputV2(input)).not.toThrow();
     await expect(appendRaw(f, input, project.authorization_witness, key)).rejects.toThrow('Approval decision witness differs from its record');
     expect(f.recordCount()).toBe(0);
-    // The record as built appends.
     await expect(appendRaw(f, clone(project.human_act_record_input) as never, project.authorization_witness, project.semantic_idempotency_key)).resolves.toMatchObject({ outcome: 'appended' });
   });
   it('approver projector returns the final approver under the record approval id and nothing for another kind or coordinates; policyBinding names the selected policy', async () => {
@@ -311,10 +309,8 @@ describe('approval decision projection', () => {
   it('gives the reasons that support no item to the Only-me group, else to the first private group alone', () => {
     const A = 'prj_00000000-0000-4000-8000-0000000000a1', B = 'prj_00000000-0000-4000-8000-0000000000b1', approval_id = `apr_${'c'.repeat(64)}`;
     const marks = (routes: readonly ApprovalRouteV1[]) => approvalDecisionGroupsV1({ approval_id, routes }).map(group => [group.project_ids, group.private === true, group.unsupported_reasons === true]);
-    // Nothing kept for Only me: the first private group in group order takes them, and no other.
     expect(marks([{ signal_id: 'd1', project_ids: [B] }, { signal_id: 'd2', project_ids: [A], private: true }, { signal_id: 'a1', project_ids: [B], private: true },
       { signal_id: 'a2', project_ids: [A], private: true }])).toEqual([[[B], false, false], [[A], true, true], [[B], true, false]]);
-    // With an item kept for Only me, that group takes them, unmarked as ever.
     expect(marks([{ signal_id: 'd1', project_ids: [A], private: true }, { signal_id: 'd2', project_ids: [] }])).toEqual([[[A], true, false], [[], false, false]]);
   });
   it('refuses at append a reason that supports no item in any record but the one the grouping gives it', async () => {

@@ -165,7 +165,6 @@ describe('Organization Authority runtime without an organization source lane', (
     });
     const database = openAuthorityDatabase(join(initialized.state_directory, 'authority.sqlite'), { fileMustExist: true });
     try {
-      // The personal meeting runtime is composed and idle until a person connects a source.
       expect(runtime.processing).toBe('active');
       expect(runtime.run_staging_synthetic_canary).toBeUndefined();
       expect((await fetch(`http://127.0.0.1:${String(runtime.address.port)}/v1/authority-descriptor`)).status).toBe(200);

@@ -73,7 +73,6 @@ describe('the review badge on imported meeting notes', () => {
     const before = f.read(pending.citation).atom;
     expect(f.decide('approve')).toMatchObject({ kind: 'decided' });
     expect([f.review(f.first), f.review(pending.citation)]).toEqual(['reviewed', 'reviewed']);
-    // Approval changes neither the label nor the cited packet.
     expect(f.read(pending.citation).atom).toEqual(before);
     // After the review, an unchanged revision has no card left to wait for: it is reviewed at once.
     const later = await f.revise('provider update after the review');
@@ -117,7 +116,6 @@ describe('the review badge on imported meeting notes', () => {
     const emptied = await f.revise('items removed', { signals: [] });
     expect(emptied.candidate.disposition).toBe('no_signals');
     expect([f.review(f.first), f.review(emptied.citation)]).toEqual(['reviewed', 'nothing_to_review']);
-    // The cited original's read carries the state.
     expect(f.route.readSource({ access_token: 'ari', request: f.request(again.citation) }))
       .toMatchObject({ citation: { ...again.citation, label: 'Imported meeting: Untitled' }, imported_meeting_review: 'nothing_to_review' });
     // Another person's read is refused before any review lookup, and the lookup itself is bound to the importer.
@@ -147,12 +145,10 @@ describe('an imported meeting title of any length', () => {
     // by a label it can carry.
     const found = search('closingword');
     expect(found).toHaveLength(1);
-    // An imported meeting is its importer's alone, filed in no project (ADR-0046, ADR-0058).
     expect(found[0]).toMatchObject({ visibility: 'only_me' });
     expect(found[0]).not.toHaveProperty('projects');
     expect(found[0]!.text!.startsWith(`${`Imported meeting (unapproved): ${title}`.slice(0, 1_024)}\n`)).toBe(true);
     expect(f.route.readSource({ access_token: 'ari', request: f.request(found[0]!.citation) }).citation.label).toBe(`${`Imported meeting: ${title}`.slice(0, 197)}…`);
-    // A meeting with only a transcript still has no passage, whatever its title, and the fixture's own notes are still found.
     expect(search('transcriptonly')).toEqual([]);
     expect(search('cohort')).not.toHaveLength(0);
   });

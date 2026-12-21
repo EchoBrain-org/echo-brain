@@ -98,10 +98,8 @@ export async function serveAsk(routes: Partial<OrganizationAuthorityHttpServerOp
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** The live `/v7` Ask over `model`, served behind the real server; its origin. */
 export const v7 = (f: OpenItemsFixtureV1, model: StructuredGenerationPort) => serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
 
-/** The fixture's Jira ticket ECHO-12, as an earlier answer cites it. */
 export const ticket = {
   citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: CLOUD, ticket_id: '10012', permalink: 'https://echo-fixture.atlassian.net/browse/ECHO-12', text_sha256: canonicalSha256('ECHO-12 text') },
   kind: 'ticket' as const, label: 'ECHO-12: Launch checklist', visibility: 'only_me' as const,
@@ -168,13 +166,11 @@ export async function expectJsonAskError(ask: ReturnType<typeof askClient>, base
   await expect(unauthenticated.json()).resolves.toEqual({ error: { code: 'unauthorized', message: 'request failed' } });
 }
 
-/** Every event of a whole progress stream. */
 export function decodeAll<E>(decoder: { push(text: string): Iterable<E>; end(): unknown }, text: string): readonly E[] {
   const events = [...decoder.push(text)];
   decoder.end();
   return events;
 }
 
-/** The bodies of the Ask's audit rows of one kind, in the order they were written. */
 export const auditBodies = (f: OpenItemsFixtureV1, kind: string) => (f.db.prepare("SELECT body_json FROM authority_person_read_decision_audit_v2 WHERE context_kind = 'answer_composition'").all() as { body_json: string }[])
   .map(row => JSON.parse(row.body_json) as Record<string, unknown>).filter(body => body.kind === kind);

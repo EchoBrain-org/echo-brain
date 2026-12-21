@@ -250,8 +250,6 @@ export function deleteOtherTimelines(personDirectory: string, account: Expect): 
   }
 }
 
-// ---- what a kept turn is ----------------------------------------------------------
-
 type Json = Record<string, unknown>;
 const record = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value);
 // No length or count of its own: the file's size bounds a turn, and the answer's contract was checked when it came.

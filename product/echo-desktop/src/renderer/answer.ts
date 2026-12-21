@@ -26,7 +26,6 @@ export function groupKey(source: AnswerSource): string {
   return sourceKey(source);
 }
 
-/** A table block of a part the writer arranged. */
 export type AnswerTable = Extract<ArrangedBlock, { kind: 'table' }>;
 
 /** A table row's id, as the pane knows it: its part, its table's place among the part's blocks, and its own ("0.t4.1"). */
@@ -264,7 +263,6 @@ export function drawnBlocks(blocks: readonly ArrangedBlock[]): ArrangedBlock[] {
   });
 }
 
-/** Text, then the numbers of what it cites: as Copy answer writes a claim. */
 type Cited = (text: string, citations: readonly number[]) => string;
 
 /** A table as Copy answer writes it: its caption, then its columns and the rows the page shows, each row's numbers in its first cell. */

@@ -39,10 +39,6 @@ import {
 } from "@echo-brain/organization-api";
 import type { DocumentSnapshot } from './document-file.js';
 
-/**
- * How long one unstreamed request may say nothing before it is treated as stalled (a cited passage's read included).
- * Such a request sends nothing until it answers, so its whole wait is its silence.
- */
 export const DEFAULT_TIMEOUT_MS = 15_000;
 /**
  * An Ask is stalled once this long passes with no byte from the Authority: four of its 10 s heartbeats
@@ -59,25 +55,15 @@ const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
 export type { EmployeeRosterV1, PersonRecordListItemV1, PersonRecordListV1, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
-/**
- * The Ask's answer, on `/v7`: it may cite live tickets and pages, follow-ups (ADR-0040), and projects, people, tools and
- * tool containers (research tool contract v1).
- */
 export type PersonAnswerV8 = OrganizationPersonAnswerV8;
 export type PersonAskSourceEvidenceV1 = PersonSourceEvidenceV1;
 export type PersonListV1 = PersonListResponseV1;
 export type PersonOpenV1 = PersonOpenResponseV1;
 
-/** A streamed Ask's answer (ADR-0039): the V8 answer, with its V3 receipt. */
 export interface PersonLiveAnswerV3 {
   readonly result: PersonAnswerV8;
   readonly receipt: PersonAskReceiptV3;
 }
-/**
- * Receives each step of a streamed Ask in progress V3, as it arrives,
- * synchronously and in order: its reads may name follow-ups, projects, people,
- * tools and tool containers.
- */
 export type PersonAskProgressSinkV3 = (event: PersonAskProgressStepEventV3) => void;
 
 export class PersonAuthorityClientError extends Error {
@@ -113,7 +99,6 @@ function neverSent(error: unknown, depth = 0): boolean {
   return neverSent(cause, depth + 1);
 }
 
-/** The one mutation-outcome error of project context, updates and documents: whether the change was submitted. */
 export class PersonContextMutationError extends PersonAuthorityClientError {
   constructor(
     code: string,
@@ -160,7 +145,6 @@ function normalizeOrigin(value: string, allowInsecureLoopback: boolean): URL {
   return url;
 }
 
-/** At most `maximumBytes` of a JSON reply's body, as UTF-8 text (a streamed Ask is read by readAskProgressStream). */
 async function readBoundedBody(response: Response, maximumBytes: number): Promise<string> {
   if (response.body === null) return "";
   const reader = response.body.getReader();
@@ -223,7 +207,6 @@ function isJsonResponse(response: Response): boolean {
   return /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get("content-type") ?? "");
 }
 
-/** `PERSON_ASK_PROGRESS_CONTENT_TYPE_V1`; any other reply to an Ask is an error from before its stream started. */
 function isAskProgressStream(response: Response): boolean {
   return /^text\/event-stream(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get("content-type") ?? "");
 }
@@ -232,7 +215,6 @@ function requestSignal(timeoutMs: number, signal: AbortSignal | undefined): Abor
   return signal === undefined ? AbortSignal.timeout(timeoutMs) : AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]);
 }
 
-/** A cancellation, timeout or lost connection mid-stream fails as it would before the headers. */
 function lostAskStream(): PersonAuthorityClientError {
   return new PersonAuthorityClientError("transport_failed", null, "Person Authority request failed");
 }
@@ -271,7 +253,6 @@ function readableBlock(block: unknown): unknown {
   return { kind: "text", ...(typeof block.title === "string" ? { title: block.title } : {}), statements: block.statements };
 }
 
-/** An answer whose blocks this client can show (readableBlock); the answer is validated as usual afterwards. */
 function readableAnswer(response: unknown): unknown {
   if (!isRecord(response) || !Array.isArray(response.parts)) return response;
   return { ...response, parts: response.parts.map(part => isRecord(part) && Array.isArray(part.blocks) ? { ...part, blocks: part.blocks.map(readableBlock) } : part) };
@@ -304,7 +285,6 @@ function tolerantAskFrames(onComment: () => void, onLine: (bytes: number) => voi
       const kept = data(line.slice("data: ".length));
       return kept === null ? "" : `data: ${kept}\n`;
     }).join("");
-    // At the end, or past the line bound, the unfinished line goes to the decoder, which refuses it.
     if (!end && partial.length <= PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1) return read;
     const rest = partial;
     partial = "";
@@ -356,7 +336,6 @@ async function readAskProgressStream(response: Response, signal: AbortSignal, on
   };
   let terminal: PersonAskProgressTerminalEventV3 | undefined;
   try {
-    // Nothing is handed on once the request is cancelled, even from bytes already received.
     if (signal.aborted) throw lostAskStream();
     for (;;) {
       const next = await reader.read().catch(() => { throw lostAskStream(); });
@@ -381,10 +360,6 @@ async function readAskProgressStream(response: Response, signal: AbortSignal, on
 
 type AskScope = ProjectIdV1 | undefined;
 
-/**
- * The Ask's V3 request, with any previous turn and threads, and whether it reads labels (ADR-0057): the Authority alone
- * applies the question rule and says which rule a question breaks.
- */
 function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean) {
   return { schema_version: 3, question: personQuestionToSend(question),
     ...(scope === undefined ? {} : { project_id: scope }),
@@ -397,14 +372,10 @@ function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPr
     ...(researchSubjects === undefined ? {} : { research_subjects: researchSubjects }) };
 }
 
-/** Every Ask sends the client's clock and time zone. */
 function askHeaders(): Readonly<Record<string, string>> {
   return { [PERSON_ASK_CLIENT_NOW_HEADER_V1]: new Date().toISOString(), [PERSON_ASK_TIME_ZONE_HEADER_V1]: Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
-/**
- * An answer echoes the requested scope. A first Ask can receive research choices when the client opted in.
- */
 function inAskScope(response: PersonAnswerV8, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[],
   labels = false, researchClarification = false): PersonAnswerV8 {
   const expectedScope = scope === undefined ? { kind: 'global' } : { kind: 'project', project_id: scope };
@@ -426,7 +397,6 @@ function inAskScope(response: PersonAnswerV8, scope: AskScope, previous?: Person
   return response;
 }
 
-/** Error codes of the closed project/V2 and document families. */
 const CLOSED_CONTEXT_ERROR_CODES: ReadonlySet<string> = new Set([
   'invalid_request', 'conflict', 'invalid_output', 'not_found', 'stale_access_state', 'unauthorized', 'rate_limited', 'quota_exceeded', 'unavailable',
 ]);
@@ -440,13 +410,11 @@ function validateSuccess<T>(value: unknown, status: number, validate: (input: un
   }
 }
 
-/** What a closed family (project context, documents) says when its reply is not one of its own. */
 interface ClosedFamily {
   readonly not_json: string;
   readonly noncanonical: string;
   readonly rejected: string;
   readonly unexpected_status: string;
-  /** A document reply that is not JSON is dropped unread. */
   readonly cancel: boolean;
 }
 const CONTEXT_FAMILY: ClosedFamily = Object.freeze({ not_json: 'Person Authority returned a non-JSON response', noncanonical: 'Person Authority returned a noncanonical error',
@@ -486,18 +454,15 @@ interface ContextRoute<Q, R> {
   readonly get?: true;
   readonly status?: number;
   readonly mutation?: 'change' | 'upload';
-  /** The route's own request body bound at the Authority, when it is not MAX_ORGANIZATION_API_BODY_BYTES. */
   readonly maximum_request_bytes?: number;
   readonly response: (value: unknown) => R;
   readonly matches: (response: R, request: Q) => boolean;
 }
 const route = <Q, R>(value: ContextRoute<Q, R>): ContextRoute<Q, R> => Object.freeze(value);
 const fits = (items: readonly unknown[], request: { readonly limit?: number }) => items.length <= (request.limit ?? 10);
-/** A change's receipt is for its request, in its project. */
 const applied = (result: { readonly request_id: string; readonly project_id: string }, request: { readonly request_id: string; readonly project_id: string }) =>
   result.request_id === request.request_id && result.project_id === request.project_id;
 
-/** Every project-context route, by the name callers ask for it with. */
 export const CONTEXT_ROUTES = Object.freeze({
   projectsV2: route({ request: validateProjectPageRequestV2, get: true, response: validateProjectListV2,
     path: request => `${PERSON_PROJECTS_PATH_V2}?${new URLSearchParams({ limit: String(request.limit), status: request.status ?? 'active', ...(request.cursor === undefined ? {} : { cursor: request.cursor }) })}`,
@@ -516,7 +481,6 @@ export const CONTEXT_ROUTES = Object.freeze({
     matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
   projectDirectory: route({ request: validateProjectDirectorySearchV1, path: () => `${PERSON_PROJECTS_PATH_V1}/directory`, response: validateProjectDirectoryV1,
     matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
-  /** Active people in the signed-in person's own organization; no project needed. */
   organizationDirectory: route({ request: validateOrganizationDirectorySearchV1, path: () => PERSON_DIRECTORY_PATH_V1, response: validateOrganizationDirectoryV1,
     matches: (result, request) => fits(result.items, request) }),
   addProjectMember: route({ request: validateProjectMemberAddV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members/add`, mutation: 'change', response: validateProjectMutationReceiptV1,
@@ -547,19 +511,15 @@ interface JsonRequest {
   readonly access_token?: string;
   readonly method?: "POST" | "PUT";
   readonly headers?: Readonly<Record<string, string>>;
-  /** Only a tool's bounded request (a custom staging meeting) passes the ordinary body bound. */
   readonly maximum_request_bytes?: number;
 }
 
-/** A request past its transport bound: not sent. */
 function requestTooLarge(): PersonAuthorityClientError {
   return new PersonAuthorityClientError("request_too_large", null, "Person Authority request exceeds its body bound", { unsent: true });
 }
 
-/** A bodied request's validated canonical JSON, within its bound. */
 function requestBody(input: Pick<JsonRequest, 'body' | 'validate_request' | 'maximum_request_bytes'>): string {
   const body = canonicalJson(input.validate_request(input.body));
-  // The request's transport bound, the Authority's own: past it the request is never sent, and says why.
   if (Buffer.byteLength(body) > (input.maximum_request_bytes ?? MAX_ORGANIZATION_API_BODY_BYTES)) throw requestTooLarge();
   return body;
 }
@@ -594,7 +554,6 @@ export class PersonAuthorityClient {
     readonly maximum_response_bytes?: number;
     readonly expected_status?: number;
     readonly timeout_ms?: number;
-    /** A caller cancellation disconnects the request; the timeout still applies. */
     readonly signal?: AbortSignal;
   }): Promise<T> {
     const response = await this.post(input, requestSignal(input.timeout_ms ?? this.timeoutMs, input.signal));
@@ -602,7 +561,6 @@ export class PersonAuthorityClient {
     return validateSuccess(value, response.status, input.validate_response);
   }
 
-  /** Sends one validated, bounded JSON request; reading the reply is the caller's. */
   private async post(input: JsonRequest, deadline: AbortSignal): Promise<Response> {
     const body = requestBody(input);
     return this.sendUntil(input.path, { method: input.method ?? "POST", headers: { accept: "application/json", "content-type": "application/json",
@@ -655,7 +613,6 @@ export class PersonAuthorityClient {
     maximum_request_bytes?: number;
   }): Promise<T> {
     const body = input.body === undefined ? undefined : canonicalJson(input.body);
-    // The route's transport bound, the Authority's own for that route: past it nothing is sent.
     if (body !== undefined && Buffer.byteLength(body) > (input.maximum_request_bytes ?? MAX_ORGANIZATION_API_BODY_BYTES)) {
       const tooLarge = requestTooLarge();
       if (input.request_id !== undefined) throw new PersonContextMutationError(tooLarge.code, null, tooLarge.message, input.request_id, 'not_submitted');
@@ -685,7 +642,6 @@ export class PersonAuthorityClient {
     }
   }
 
-  /** One project-context route (CONTEXT_ROUTES), its request validated before it is sent. */
   async context<K extends ContextRouteName>(accessToken: string, name: K, value: unknown): Promise<ContextReply<K>> {
     const selected = CONTEXT_ROUTES[name] as unknown as ContextRoute<unknown, ContextReply<K>>;
     const request = selected.request(value);
@@ -879,7 +835,6 @@ export class PersonAuthorityClient {
     const watch = silenceWatch(ASK_SILENCE_MS, signal);
     let terminal: PersonAskProgressTerminalEventV3;
     try {
-      // Sent as built, within the Ask's own body bound: the Authority validates the request once (askRequest).
       const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects, meeting, places), validate_request: request => request,
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
@@ -890,7 +845,6 @@ export class PersonAuthorityClient {
       }
       terminal = await readAskProgressStream(response, watch.signal, onProgress, watch.alive, onHeartbeat ?? (() => undefined));
     } catch (error) {
-      // Its own reason, so a stall reads as neither a refusal nor a lost connection.
       if (watch.stalled()) throw new PersonAuthorityClientError("stalled", null, `Person Authority sent nothing for ${ASK_SILENCE_MS / 1000} seconds`);
       throw error;
     } finally {
@@ -902,7 +856,6 @@ export class PersonAuthorityClient {
     return Object.freeze({ result: inAskScope(terminal.response, scope, previous, threads, labels, researchClarification), receipt: terminal.receipt });
   }
 
-  /** Staging-only research evaluation: starts one research run (research loop evaluation v1). */
   async startResearchEval(accessToken: string, value: PersonResearchEvalStartRequestV1, signal?: AbortSignal): Promise<PersonResearchEvalStartReceiptV1> {
     return this.json({ path: PERSON_RESEARCH_EVAL_START_PATH_V1, body: value,
       validate_request: validatePersonResearchEvalStartRequestV1, validate_response: validatePersonResearchEvalStartReceiptV1,
@@ -932,7 +885,6 @@ export class PersonAuthorityClient {
     return this.json({
       path: PERSON_ASK_CHECK_PATH_V1, body: request, validate_request: validatePersonAskCheckRequestV1,
       validate_response: response => validatePersonAskCheckV1(response, request), access_token: accessToken,
-      // A check's reply names one state per item it was asked, less than each item's request: its request bound holds it.
       maximum_request_bytes: PERSON_ASK_CHECK_LIMITS_V1.body_bytes, maximum_response_bytes: PERSON_ASK_CHECK_LIMITS_V1.body_bytes, timeout_ms: ASK_CHECK_TIMEOUT_MS, signal,
     });
   }
@@ -945,14 +897,12 @@ export class PersonAuthorityClient {
       access_token: accessToken, maximum_response_bytes: PERSON_LIST_RESPONSE_MAX_BYTES_V1, timeout_ms: DEFAULT_TIMEOUT_MS, signal });
     const expectedScope = request.project_id !== undefined ? { kind: 'project', project_id: request.project_id } : { kind: 'only_me' };
     if (canonicalJson(response.scope) !== canonicalJson(expectedScope)) throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned different list scope');
-    // Project page 1 carries project; only_me and cursor pages carry no header.
     if ((response.project !== undefined) !== (request.cursor === undefined && expectedScope.kind === 'project')) {
       throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned a list header on the wrong page');
     }
     return response;
   }
 
-  /** Opens one note, imported meeting or document under the caller's current access; a meeting is read as its record. */
   async open(accessToken: string, value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenV1> {
     const request = validatePersonOpenRequestV1(value);
     const response = await this.json({ path: PERSON_OPEN_PATH_V1, body: request,
@@ -983,7 +933,6 @@ export class PersonAuthorityClient {
         throw new Error('Person tool request must remain on its Authority');
       }
     };
-    // The meetings route also carries a captured transcript. Other provider routes keep their ordinary bound.
     const assertBounds = (bytes: number, timeout = this.timeoutMs, request = PERSON_TOOL_REQUEST_MAX_BYTES_V1, path?: string): void => {
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 ||
           !Number.isSafeInteger(timeout) || timeout < 1 || timeout > (path === PERSON_MEETINGS_PATH_V2 ? CAPTURE_MODEL_TIMEOUT_MS : 75_000) ||

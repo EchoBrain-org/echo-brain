@@ -207,7 +207,6 @@ describe('Ask source check through the Confluence connection', () => {
     expect(inventory!.text_sha256).toBe(sha256Digest(''));
     f.calls.length = 0;
     expect(await f.check([item(inventory), item(first), item(second)])).toEqual([{ state: 'same' }, { state: 'same' }, { state: 'same' }]);
-    // One metadata call by id, of current and archived pages, and no body.
     expect(f.reads()).toEqual({ metadata: [['200']], bodies: [], statuses: [['current', 'archived']] });
     // Version 4 adds a section and edits the second gate: the page still reads, so each citation of it is the same.
     pages.set('200', { ...pages.get('200')!, version: 4, paragraphs: [long('A new first gate.'), long('Gate one.'), long('Gate two, moved to Monday.')] });

@@ -43,7 +43,6 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
   const metadata = captures.prepare('SELECT context_id,drafts FROM meeting_notes WHERE person=? AND context_id=?');
   // Every card filed on a meeting, in the order it was filed: Draft tasks' first, then those Ask filed (ADR-0059).
   const filed = captures.prepare('SELECT item_id FROM meeting_task_origins WHERE context_id=? ORDER BY rowid');
-  /** A saved card as the meeting shows it; null when no card has that id. */
   function card(id: string) {
     const item = items.read(id);
     if (!item) return null;
@@ -61,7 +60,6 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
   /** The recorder a capture belongs to: one per organization membership. */
   const personOf = (actor: PersonAccessAuthorization) =>
     'desktop-' + canonicalSha256({ organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id }).slice(7);
-  // A person's note by its Authority source: the context it holds.
   const sourceContext = authority.prepare("SELECT external_id FROM authority_sources_v1 WHERE organization_id=? AND source_id=? AND adapter_id='person' AND instance_id='authority-inbox'");
   const owned = captures.prepare('SELECT 1 FROM meeting_notes WHERE person=? AND context_id=?');
   const shares = captures.prepare('SELECT s.context_id,s.request_id FROM summary_shares s JOIN meeting_notes n USING(context_id) WHERE n.person=?');

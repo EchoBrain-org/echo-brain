@@ -21,7 +21,6 @@ function stagingSyntheticOwnerV1(database: Database.Database): MeetingIntakePers
   return owners[0]!;
 }
 
-/** Setup finalize: ensures the owner's synthetic source and queues the fixture meetings into it. */
 export function queueStagingSyntheticMeetingsV1(
   input: Omit<Parameters<typeof queuePersonMeetingsV1>[0], 'person'>,
 ): Promise<MeetingIntakeSettingV1> {

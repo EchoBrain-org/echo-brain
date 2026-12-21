@@ -65,7 +65,6 @@ export function meetingActionDueOnV1(dueAt: string | null, timeZone: string | un
   return isCalendarDay(day) ? day : null;
 }
 
-/** The zone when Intl takes it as a time zone, else none. */
 function knownTimeZone(timeZone: string | undefined): string | undefined {
   if (timeZone === undefined) return undefined;
   try {

@@ -31,7 +31,6 @@ export async function readablePreviousV1(previous: PersonAnswerPreviousV1, input
     checkable.forEach(({ of, at }, place) => { const state = answered.items[place]?.state; if (state !== undefined) states[of]!.set(at, state); });
   }
   const readable = (turn: PersonAnswerEarlierTurnV1, of: number) => {
-    // A sentence that rests on no citation has nothing a check could vouch for, so it is never known readable.
     const kept = turn.statements.filter(statement => statement.citation_indexes.length > 0 && statement.citation_indexes.every(at => states[of]!.get(at) === 'same'));
     const order: number[] = [];
     const statements = kept.map(statement => Object.freeze({

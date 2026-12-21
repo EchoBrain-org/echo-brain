@@ -85,7 +85,6 @@ test("runs the kernel's thread resolver once per trial, through the product's pr
   const kept = await runThreadTrial(twice, 1, merged, generation, document, { timeoutMs: 15_000 });
   assert.deepEqual([kept.thread, kept.resolution, kept.merge, kept.passed, kept.merged], ["open", "same", [2], true, true]);
   assert.deepEqual(JSON.parse(merged.prompts[0].user_prompt).open.turns.map((turn) => turn.question), ["Why did the drop test fail on MECH-214?", "who owns the retest?"]);
-  // A case asked with no thread open shows none.
   const alone = byId("other-therm-482-fix-with-no-thread-open");
   const none = oracle();
   assert.deepEqual([(await runThreadTrial(alone, 1, none, generation, document, { timeoutMs: 15_000 })).threads, "open" in JSON.parse(none.prompts[0].user_prompt)], [[2], false]);
@@ -93,10 +92,8 @@ test("runs the kernel's thread resolver once per trial, through the product's pr
 
 test("grades a guess, a wrong merge and a fallback as the product would have acted on them", async () => {
   const several = byId("several-tooling-quotes");
-  // Naming one of two candidates is a guess.
   const guessed = await runThreadTrial(several, 1, oracle(() => ({ thread: "other", threads: [1] })), generation, document, { timeoutMs: 15_000 });
   assert.deepEqual([guessed.threads, guessed.passed, guessed.named_all], [[1], false, false]);
-  // A merge beside several candidates is dropped by the product, so the trial names none.
   const dropped = await runThreadTrial(several, 2, oracle(() => ({ thread: "other", threads: [1, 2], merge: [3] })), generation, document, { timeoutMs: 15_000 });
   assert.deepEqual([dropped.passed, dropped.merged, "merge" in dropped], [true, false, false]);
   // A merge where one other thread is named is the product's to act on: rule 4 sees it.
@@ -150,7 +147,6 @@ test("writes a private report outside the repository that applies the five pre-r
   assert.deepEqual(JSON.parse(progress[0]), { kind: "echo-ask-thread-evaluation-progress-v1", case_id: document.cases[0].id, trial: 1, thread: "open", passed: true });
   assert.ok(!("follow_ups_ship" in report));
 
-  // One guess on a case with several candidates, and ECHO does not pick threads.
   const guessing = await run(options({ caseIds: ["several-tooling-quotes", "other-kestrel-quote-expiry"], trials: 1 }),
     { loaded: { structured_output: oracle((entry) => entry.group === "several_others" ? { thread: "other", threads: [2] } : undefined), generation }, progress: () => undefined });
   assert.deepEqual([guessing.report.complete, guessing.report.rules.never_guess.passed, guessing.report.echo_picks_threads], [false, false, false]);
@@ -174,7 +170,6 @@ test("reports the open thread's labels beside the rules: how many came back past
   const out = parseArgs(args(credential, join(root, "report"))).out;
   const options = { set: "threads", caseIds: null, trials: 3, timeoutMs: 15_000, out, credentialFile: "/unused" };
   const openTrials = document.cases.filter((entry) => entry.expect.thread === "open").length * 3;
-  /** The expected reply, with a label beside every open one: `words` picks it from the case. */
   const labelling = (words) => oracle((entry) => (entry.expect.thread === "open" ? { ...expected(entry), label: words(entry) } : undefined));
   // The new question's first two words are the person's own: the kernel keeps them.
   const own = (entry) => entry.question.split(" ").slice(0, 2).join(" ");
@@ -215,9 +210,7 @@ test("partial_or_repeated_cases_cannot_qualify_threads", async (t) => {
   assert.deepEqual(await judged({ caseIds: ["several-tooling-quotes"], trials: 1 }), { complete: false, picks: false, exits_passing: false, trials: 1 });
   // The same case 28 times with three trials: as many trials as the whole set, of one case.
   assert.deepEqual(await judged({ caseIds: ids.map(() => "several-tooling-quotes") }), { complete: false, picks: false, exits_passing: false, trials: 84 });
-  // Every case but one, with another run twice in its place.
   assert.deepEqual(await judged({ caseIds: [...ids.slice(1), ids[1]] }), { complete: false, picks: false, exits_passing: false, trials: 84 });
-  // Every case, and one of them twice.
   assert.deepEqual(await judged({ caseIds: [...ids, ids[0]] }), { complete: false, picks: false, exits_passing: false, trials: 87 });
   // One group whole, every case but one, and the whole set with fewer trials.
   const several = document.cases.filter((entry) => entry.group === "several_others").map((entry) => entry.id);
@@ -228,7 +221,6 @@ test("partial_or_repeated_cases_cannot_qualify_threads", async (t) => {
   assert.throws(() => parseArgs(args(credential, join(root, "report"), "--cases", "several-tooling-quotes,several-tooling-quotes")), /--cases must select known cases, each once/u);
   assert.throws(() => parseArgs(args(credential, join(root, "report"), "--cases", [...ids, ids[0]].join(","))), /each once/u);
   assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "report"), "--cases", "one-dvt-gate-ticket,one-dvt-gate-ticket"]), /each once/u);
-  // Every case once, in any order, is still the whole set.
   assert.deepEqual(parseArgs(args(credential, join(root, "report"), "--cases", [...ids].reverse().join(","))).caseIds, [...ids].reverse());
   assert.deepEqual(await judged({ caseIds: [...ids].reverse() }), { complete: true, picks: true, exits_passing: true, trials: 84 });
 });

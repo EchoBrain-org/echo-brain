@@ -35,17 +35,14 @@ export interface PersonClientCliDependencies {
   readonly tool_providers?: readonly PersonToolProviderV1[];
   readonly stdout?: Output;
   readonly stderr?: Output;
-  /** The folder holding this person's store; only the shipped CLI entry passes the real home. */
   readonly home_directory: string;
   readonly fetch?: typeof fetch;
   readonly allow_insecure_loopback?: boolean;
   readonly now?: () => string;
   readonly random_bytes?: (size: number) => Uint8Array;
   readonly random_uuid?: () => string;
-  /** Replaces standard input; a secret read passes its terminal prompt. */
   readonly read_input?: (secret_prompt?: string) => string | Promise<string>;
   readonly open_authorization_url?: (url: string) => boolean | Promise<boolean>;
-  /** Waits between a tool step's status reads. */
   readonly sleep?: (ms: number) => Promise<void>;
   /** Desktop cancellation aborts the underlying fetch rather than hiding a late reply. */
   readonly abort_signal?: AbortSignal;
@@ -496,7 +493,6 @@ function registerToolProviders(list: readonly PersonToolProviderV1[]) {
   return { providers, options };
 }
 
-/** Returns supported human CLI help without constructing a client or session. */
 function personClientCliHelp(argv: readonly string[], providers: readonly PersonToolProviderV1[]): string | undefined {
   if (argv.length === 3 && (argv[0] === 'updates' || argv[0] === 'projects' || argv[0] === 'documents') && argv[2] === '--help') return HELP[`${argv[0]}-${argv[1]}`];
   if (argv.length === 3 && argv[0] === 'tools' && argv[2] === '--help') return toolVerbHelp(argv[1], providers);
@@ -572,7 +568,6 @@ function contextCliFailure(action: string, error: unknown, values: Record<Option
 const SESSION_ACTIONS: ReadonlySet<string> = new Set(["login", "status", "session-refresh", "logout"]);
 const PIN_OPTIONS: readonly Option[] = ["expected-membership-id", "expected-authority"];
 
-/** The account a pinned run is for: paired --expected-membership-id and --expected-authority. */
 interface AccountPin { readonly membership_id: string; readonly authority: string }
 
 function accountPin(values: Record<Option, string | boolean | undefined>): AccountPin | undefined {
@@ -583,7 +578,6 @@ function accountPin(values: Record<Option, string | boolean | undefined>): Accou
   return { membership_id: membership, authority };
 }
 
-/** Why a pinned run cannot run, or stand, as its account: no one is signed in (and why, when a refresh ended the session), or someone else is. */
 type PinRefusal = "account_changed" | "signed_out" | PersonSessionEndedCode;
 
 function pinRefusal(client: PersonClient, pin: AccountPin): PinRefusal | null {
@@ -605,7 +599,6 @@ class AccountPinError extends Error {
   }
 }
 
-/** Throws when the pin no longer holds. */
 function assertPinned(client: PersonClient, pin: AccountPin | undefined): void {
   const refused = pin === undefined ? null : pinRefusal(client, pin);
   if (refused !== null) throw new AccountPinError(refused);
@@ -634,12 +627,10 @@ function contextPaging(values: Record<Option, string | boolean | undefined>) {
   };
 }
 
-/** A project change's kind, request ID and project. */
 function projectChange(values: Record<Option, string | boolean | undefined>, kind: string) {
   return { schema_version: 1, kind, request_id: requiredText(values, 'request-id'), project_id: requiredText(values, 'project-id') };
 }
 
-/** Each project-context command: its route (CONTEXT_ROUTES) and the request its options make, validated by the route. */
 const CONTEXT_COMMANDS: Readonly<Record<string, (values: Record<Option, string | boolean | undefined>) => readonly [ContextRouteName, unknown]>> = {
   'projects-list-v2': values => ['projectsV2', { ...contextPaging(values), ...(values.status === undefined ? {} : { status: requiredText(values, 'status') }) }],
   'projects-create': values => ['createProject', { schema_version: 1, kind: 'echo-project-create-v1', request_id: requiredText(values, 'request-id'), name: requiredText(values, 'name') }],
@@ -680,7 +671,6 @@ export async function readSecretLine(
   return await readBoundedLine(input, undefined, terminal);
 }
 
-/** Shown as typed, for an acknowledgement such as a DM code's Enter. */
 function readBoundedStdinLine(): Promise<string> {
   return readBoundedLine(process.stdin, process.stderr);
 }
@@ -731,7 +721,6 @@ function askThreadsOf(values: Record<Option, string | boolean | undefined>, prev
   }
 }
 
-/** `--labels` (ADR-0057): beside an Ask again it is refused by the request's own rule. */
 function askLabelsOf(previous: PersonAnswerPreviousV1 | undefined): true {
   try {
     if (previous?.purpose === "ask_again") validatePersonAnswerRequestV3({ schema_version: 3, question: previous.question, previous, labels: true });
@@ -750,7 +739,6 @@ function requiredText(
   return value;
 }
 
-/** `--request` as JSON, validated; JSON that does not parse is "<name> request JSON is invalid". */
 function requestOf<T>(values: Record<Option, string | boolean | undefined>, validate: (value: unknown) => T, name: string): T {
   try { return validate(JSON.parse(requiredText(values, 'request'))); }
   catch (error) { if (error instanceof SyntaxError) throw new Error(`${name} request JSON is invalid`); throw error; }
@@ -790,7 +778,6 @@ interface BrowserOpenerOptions {
   readonly spawn_sync?: typeof spawnSync;
 }
 
-/** Opens a browser only when the host supplies the platform's standard opener. */
 export function openAuthorizationUrl(
   url: string,
   options: BrowserOpenerOptions = {},
@@ -983,7 +970,6 @@ export async function runPersonClientCli(
   const documentAction = argv[0] === 'documents' ? `documents-${argv[1] ?? ''}` : undefined;
   const updateAction = argv[0] === 'updates' && ['submit-v3', 'status-v3'].includes(argv[1] ?? '') ? `updates-${argv[1]}` : undefined;
   const projectAction = argv[0] === 'projects' ? `projects-${argv[1] ?? ''}` : undefined;
-  // `tools` alone lists tools; `tools <verb>` is a tool verb, refused unless it is one of TOOL_VERBS.
   const toolAction = argv[0] === 'tools' && argv[1] !== undefined && !argv[1].startsWith('-') ? `tools-${argv[1]}` : undefined;
   const verbName = toolAction === undefined ? undefined : toolVerb(argv[1]);
   const subcommandAction = documentAction ?? projectAction ?? updateAction ?? employeeAction ?? toolAction;
@@ -1054,7 +1040,6 @@ export async function runPersonClientCli(
     if (verbName !== undefined) {
       const tool = String(values.tool);
       toolVerbDefinition = providers.get(tool)?.verbs[verbName];
-      // An unknown tool is a usage error that never repeats the caller's value.
       if (toolVerbDefinition === undefined) throw new Error(usage());
       const command = `echo-brain person tools ${verbName} --tool ${tool}`;
       for (const [name, value] of Object.entries(values)) {
@@ -1089,7 +1074,6 @@ export async function runPersonClientCli(
       }
       if (values.brief === true && values["record-sha256"] === undefined) throw new Error("--brief requires --record-sha256");
     }
-    // A list takes exactly one scope: a project or --only-me.
     const scopeFlags = ["project", "only-me"].filter((name) => values[name] !== undefined && values[name] !== false).map((name) => `--${name}`);
     if (action === "list" && scopeFlags.length !== 1) {
       throw new Error(scopeFlags.length === 0 ? "`echo-brain person list` needs --project or --only-me" : "--project and --only-me cannot be combined with `echo-brain person list`");
@@ -1100,7 +1084,6 @@ export async function runPersonClientCli(
       throw new Error("--expected-membership-id and --expected-authority require --progress with `echo-brain person ask`");
     }
     pin = accountPin(values);
-    // The previous turn (ADR-0047), the other threads (ADR-0056) and labels (ADR-0057) are validated before any network or session use.
     if (action === "ask" && values.previous !== undefined) askPrevious = askPreviousOf(values);
     if (action === "ask" && values.threads !== undefined) askThreads = askThreadsOf(values, askPrevious);
     if (action === "ask" && values.labels === true) askLabels = askLabelsOf(askPrevious);
@@ -1114,7 +1097,6 @@ export async function runPersonClientCli(
           research_subjects: subjects }).research_subjects;
       } catch (error) { throw new AskPreviousError(`Ask research subjects are invalid: ${(error as Error).message}`); }
     }
-    // List and open requests are complete and validated before any network or session use.
     if (action === "list") {
       listRequest = validatePersonListRequestV1({
         schema_version: 1,
@@ -1145,7 +1127,6 @@ export async function runPersonClientCli(
     print(stderr, {
       ok: false,
       error: (error as Error).message,
-      // Refused here as an Authority would refuse it (ADR-0047), so a caller can ask without it.
       ...(error instanceof AskPreviousError ? { action, code: "invalid_request" } : {}),
       ...(error instanceof PersonQueryInputError ? { action, code: error.code } : {}),
       ...(employeeMutation
@@ -1175,7 +1156,6 @@ export async function runPersonClientCli(
       : { random_uuid: dependencies.random_uuid }),
   });
   const readInteractiveLine = dependencies.read_input ?? readBoundedStdinLine;
-  // A pinned run is for its account alone: signed out, or as anyone else, it sends nothing.
   const refusedBefore = pin === undefined ? null : pinRefusal(client, pin);
   if (refusedBefore !== null) {
     print(stderr, pinRefused(action, refusedBefore, false));
@@ -1279,7 +1259,6 @@ export async function runPersonClientCli(
             membership_id: session.membership_id,
             membership_type: session.membership_type,
             connected_authority: session.authority_origin,
-            // The weekly sign-in: past it, the session cannot be refreshed.
             hard_reauthentication_at: session.hard_reauthentication_at,
           });
         } catch (error) {
@@ -1296,7 +1275,6 @@ export async function runPersonClientCli(
             display_name: null,
             membership_type: null,
             connected_authority: null,
-            // Signed out by a refresh: the weekly sign-in, or a refused refresh.
             session_ended: ended === null ? null : { reason: ended.reason, connected_authority: ended.authority_origin },
           });
         }
@@ -1310,7 +1288,6 @@ export async function runPersonClientCli(
         print(stdout, { ok: true });
         break;
       case "ask": {
-        // Not empty is the client's only check: the Authority says which question rule a question breaks.
         const question = personQuestionToSend(requiredText(values, "question"));
         const scope = values.project === undefined ? undefined : validateProjectIdV1(requiredText(values, "project"));
         const researchClarification = values["research-clarification"] === true;
@@ -1420,7 +1397,6 @@ export async function runPersonClientCli(
         print(stdout, await client.context(route, request));
       }
     }
-    // A pinned run ends as it began, for its account; otherwise what it printed is not for it.
     assertPinned(client, pin);
     return 0;
   } catch (error) {

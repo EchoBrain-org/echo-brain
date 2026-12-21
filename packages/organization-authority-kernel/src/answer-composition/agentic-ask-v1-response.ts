@@ -14,7 +14,6 @@ type AnswerItem = PersonAnswerStatementV4 | PersonAnswerEvidenceFallbackV4;
 type Block = NonNullable<PersonAnswerResponseV8["parts"][number]["blocks"]>[number];
 type Part = { question: string; status: PersonAnswerResponseV8["parts"][number]["status"]; statements: PersonAnswerStatementV4[]; gap?: string; gap_details?: PersonAnswerResponseV8["parts"][number]["gap_details"]; records?: PersonAnswerEvidenceFallbackV4[]; blocks?: readonly Block[] };
 
-/** Whether an Ask response fits its JSON byte bound. */
 export function agenticAskResponseFitsV1(response: unknown): boolean {
   return canonicalJsonBytes(response).byteLength <= PERSON_ANSWER_RESPONSE_MAX_BYTES_V4;
 }

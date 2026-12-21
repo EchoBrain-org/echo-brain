@@ -171,7 +171,6 @@ describe('the previous turn as the Authority lets its model read it (ADR-0047)',
     expect((await streamedAnswer(await send())).outcome).toBe('answered');
     expect(run.seen()).not.toContain(ROSTER);
     expect(run.seen()).not.toContain(LABEL);
-    // The person's own earlier question still reaches the resolver.
     expect(run.seen()).toContain(EARLIER);
   });
 
@@ -191,7 +190,6 @@ describe('the previous turn as the Authority lets its model read it (ADR-0047)',
     } };
     expect((await streamedAnswer(await ask(await v7Checked(f, model), { body: body(previousOf(f), 'And who leads it?') }))).outcome).toBe('answered');
     expect(restarted).toBe(true);
-    // Unchanged: the resolution is not paid for twice. Changed: resolved again, from the turn as checked now.
     expect(prompts).toHaveLength(lost ? 2 : 1);
     if (lost) expect(prompts[1]).not.toContain(ROSTER);
   });

@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fast, no-write Echo extraction gate. Build workspaces first so this
- * wrapper runs the compiled production decision processor.
- */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 

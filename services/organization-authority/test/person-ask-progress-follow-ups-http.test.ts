@@ -48,7 +48,6 @@ describe('follow-ups in an Ask streamed on /v7 (ADR-0039, ADR-0040)', () => {
     expect(events.slice(-3, -1)).toEqual([{ type: 'stage', stage: 'writing' }, { type: 'stage', stage: 'checking_access' }]);
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    // The answer cites the follow-up, and the receipt names the follow-up it read.
     expect(terminal.response.citations).toEqual([followUp]);
     expect(terminal.receipt).toMatchObject({ looked_through: 1, rows: [{ type: 'searched', sources: [{ kind: 'follow_ups' }], found: 1 }, { type: 'read', items: [followUp] }] });
     // While it ran, nothing of what the follow-up says left the Authority: not its owner, decision, due date or the planner's words.

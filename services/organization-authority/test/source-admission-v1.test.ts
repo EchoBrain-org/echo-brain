@@ -102,7 +102,6 @@ describe('durable common source admission',()=>{
     db.prepare('UPDATE authority_person_updates_v2 SET request_version=2 WHERE context_id=?').run(id);
     const v2={...pulled.source,content:{...pulled.source.content,original_api_version:2}} as unknown as typeof pulled.source;
     expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,v2,pulled.scope))()).toThrow('Person text source version is invalid');
-    // The inbox selects no V2 row at all.
     expect(new SqlitePersonTextSourceInboxV1(db).next()).toBeUndefined();
   });
   it('durably skips a malformed retained text row and admits the next shared note without retaining corrupt content',async()=>{

@@ -103,7 +103,6 @@ describe("Agentic Ask stall at the Person route boundary", () => {
     const error = await settled;
     expect(error).toBeInstanceOf(AuthorityOperationError);
     expect(error).toMatchObject({ code: "unavailable", message: "Ask stopped: an evidence read sent nothing for 120 s" });
-    // The stalled verification is told to stop, and research never started.
     expect(bindingSignal?.aborted).toBe(true);
     expect(createPersonEvidenceDeskV1).not.toHaveBeenCalled();
     expect(f.generate).not.toHaveBeenCalled();

@@ -136,7 +136,6 @@ it('disconnects through the Person HTTP routes after a reconnect deleted the Nan
     const begun = await reconnect.json() as { attempt: string; connect_link: string };
     expect(begun.connect_link).toBe('https://connect.nango.dev/fixture-reconnect');
     expect(begun.attempt).not.toBe(initial.attempt);
-    // Nothing is left to delete before this consent.
     expect(deletionStatuses).toEqual([200, 400]);
     expect(await (await post('status', { attempt: begun.attempt })).json()).toMatchObject({ status: 'pending' });
     consent = true;

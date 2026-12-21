@@ -28,7 +28,6 @@ it('answers the largest review a reviewer could open before items carried a day,
   const largest = largestReviewV1();
   const { status, bytes } = await answered({ operation: 'review_open', approval_id: largest.review.approval_id }, largest);
   expect(status).toBe(200);
-  // On the wire it is the bytes the typed bound measured, within what the client reads.
   expect(bytes.byteLength).toBe(PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1);
   expect(bytes.byteLength).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
   expect(validatePersonReviewResultV1('review_open', JSON.parse(new TextDecoder().decode(bytes))).items).toHaveLength(500);

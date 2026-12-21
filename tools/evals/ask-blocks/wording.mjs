@@ -7,7 +7,6 @@ import { validatePersonQuestionText } from "@echo-brain/organization-api";
 import { ITEM_KINDS, nonEmptyStrings, says, words } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./wording-cases.json", import.meta.url);
-/** Each group's number of cases, as pre-registered. */
 export const GROUPS = Object.freeze({ names_long_id: 6, plain: 4 });
 /** A lead may share at most this many consecutive words with the question (rule 1). */
 const MAX_SHARED_WORDS = 4;
@@ -17,7 +16,6 @@ const THRESHOLD = 0.9;
 // A text's words, and whether a phrase is a run of them (shared/grading.mjs): an identifier is one word, quotes and punctuation are none.
 export { says, words };
 
-/** The longest run of consecutive words two texts share. */
 export function sharedRun(left, right) {
   const [a, b] = [words(left), words(right)];
   const run = new Array(b.length + 1).fill(0);
@@ -31,7 +29,6 @@ export function sharedRun(left, right) {
   return longest;
 }
 
-/** How many times `id` is written in `text`, as a whole word. */
 export function mentions(text, id) {
   const wanted = id.toLocaleLowerCase("en-US");
   return words(text).filter((word) => word === wanted).length;
@@ -39,7 +36,6 @@ export function mentions(text, id) {
 
 const itemText = (item) => [item.title, item.label, item.text, item.owner, item.status, item.due_at, item.key, item.decision?.title, item.decision?.first_line].filter((value) => typeof value === "string").join("\n");
 
-/** Every problem with the cases document; an empty list when it is the pre-registered set. */
 export function caseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-wording-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];

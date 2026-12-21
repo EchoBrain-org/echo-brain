@@ -22,7 +22,6 @@ export async function approvedRunFixture(options: { readonly runs?: number; read
     ...f, runs, approvals,
     /** The first approval's one record: its own approval id, the run's event_ref. */
     recordApprovalId: approvalRecordIdV2(f.approvalId, []),
-    /** The first approval's published record. */
     recordSha256: f.db.prepare('SELECT record_sha256 FROM authority_trigger_runs_v1 WHERE event_ref=?').pluck().get(approvalRecordIdV2(f.approvalId, [])) as Sha256Digest,
     owner: f.person,
     stranger: { ...f.person, principal_id: 'prn_00000000-0000-4000-8000-0000000000f1', membership_id: 'mem_00000000-0000-4000-8000-0000000000f2' },

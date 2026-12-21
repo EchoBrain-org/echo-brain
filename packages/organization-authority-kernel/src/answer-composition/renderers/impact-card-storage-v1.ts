@@ -42,20 +42,17 @@ const UNCONFIRMED_NOTES: readonly RegExp[] = Object.freeze([
 /** An ECHO record or document: the only items whose text a stored card may keep. */
 const isLocal = (citation: PersonAnswerCitationV6["citation"]): boolean => citation.kind === "approved_record" || citation.kind === "source_revision";
 
-/** Where each citation lands once the others are dropped: its new index, or -1 for a dropped one. */
 function positions(keep: readonly boolean[]): readonly number[] {
   let next = 0;
   return keep.map(kept => (kept ? next++ : -1));
 }
 
-/** What a stored line says in place of an outside item's title. */
 const CITED_ITEM = "a cited item";
 /** A renderer note cut short by `cleanLine` still carries this many leading characters of the title it names. */
 const LABEL_PREFIX_CHARS = 200;
 
 /** Finds, and removes, the titles of outside items in a line of ECHO's own writing. */
 export interface OutsideLabelScreenV1 {
-  /** The line names an outside item. */
   readonly names: (line: string) => boolean;
   /** The line with each named title replaced by "a cited item", whole unless a caller passes `maximum` characters. */
   readonly scrub: (line: string, maximum?: number) => string;
@@ -154,7 +151,6 @@ const PRIMARY_ID: Readonly<Record<string, readonly string[]>> = Object.freeze({
   chat_action: ["id"],
 });
 
-/** The item a citation names: its kind and primary id, or undefined for a pointer that names none. */
 function itemOf(citation: unknown): string | undefined {
   if (typeof citation !== "object" || citation === null) return undefined;
   const pointer = citation as Readonly<Record<string, unknown>>;
@@ -173,13 +169,6 @@ export function impactItemKeyV1(pointer: unknown): Sha256Digest | undefined {
   return item === undefined ? undefined : canonicalSha256(item);
 }
 
-/**
- * A value as one line in the card's own form: NFC, control and line-break
- * characters as spaces, whitespace runs as one space, trimmed, and whole
- * unless a caller passes `maximum` characters. Empty when nothing printable remains. Open
- * items shape names and an item's live details with it, so one odd value
- * never fails a response's line checks.
- */
 export function impactCardLineV1(value: unknown, maximum = Number.POSITIVE_INFINITY): string {
   return cleanLine(value, maximum);
 }
@@ -228,14 +217,12 @@ export function refreshImpactCardV1(stored: StoredImpactCardV1, fresh: readonly 
       says_now: isLocal(current.citation.citation) && entry.says_now !== undefined ? entry.says_now : currentImpactLineV1(current),
       ...(entry.relation === undefined ? {} : { relation: entry.relation }),
       ...(owner === undefined ? {} : { owner }),
-      // A date the item no longer states is dropped; the row stays.
       ...(entry.date_at_risk !== undefined && statesImpactDateV1(current, entry.date_at_risk.date) ? { date_at_risk: entry.date_at_risk } : {}),
     };
   });
   const people = new Map<string, number[]>();
   for (const row of affected) if (row.owner !== undefined) people.set(row.owner, [...(people.get(row.owner) ?? []), row.citation_index]);
 
-  // The validator returns the card in its fixed shape, or throws on a bug here.
   const card = validatePersonImpactCardV1({
     decided, affected, unconfirmed: stored.unconfirmed, people: [...people].map(([name, owned]) => ({ name, items: owned })),
     status: stored.status, citations: fresh.flatMap((current, index) => (opened[index] ? [current!.citation] : [])),

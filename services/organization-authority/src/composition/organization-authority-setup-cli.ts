@@ -147,11 +147,9 @@ export interface OrganizationAuthoritySetupCliDependencies {
   readonly initialize_state: typeof bootstrapOrganizationAuthorityState;
   readonly initialize_credentials: (stateDirectory: string) => Promise<void>;
   readonly issue_invitation: (input: SetupOwnerInvitationInput) => Promise<void>;
-  /** Test seam only; production queues into the owner's staging synthetic source. */
   readonly queue_staging_synthetic_meetings?: (input: {
     readonly state_directory: string;
     readonly authority_url: string;
-    /** Absent for the release canary alone. */
     readonly meetings_directory?: string;
     readonly llm_credential_file: string;
   }) => Promise<void>;
@@ -159,7 +157,6 @@ export interface OrganizationAuthoritySetupCliDependencies {
   readonly read_initial_owner_setup_status?: (
     manifest: OrganizationAuthoritySetupManifestV3,
   ) => InitialOwnerSetupStatus;
-  /** Test seam only; production derives this from immutable state. */
   readonly read_setup_canary_evidence?: (
     manifest: OrganizationAuthoritySetupManifestV3,
   ) => SetupCanaryEvidence;
@@ -246,7 +243,6 @@ function absolutePath(value: string, label: string): string {
   return value;
 }
 
-/** The setup commands accept closed, nonempty flag/value pairs and reject duplicate flags. */
 function parseSetupFlags(arguments_: readonly string[], accepted: readonly string[]): ReadonlyMap<string, string> {
   const values = new Map<string, string>();
   for (let index = 0; index < arguments_.length; index += 2) {
@@ -404,7 +400,6 @@ function validateManifest(value: unknown): OrganizationAuthoritySetupManifestV3 
   }
   const record = value as Record<string, unknown>;
   if (record.kind === "echo-clean-founder-onboarding-manifest-v1") {
-    // Its Slack connection was set up before the ECHO app could; staging moves to a fresh lineage.
     throw new Error("organization setup manifest predates in-app Slack setup; install this release's host tooling, then run replace-rehearsal");
   }
   const keys = [
@@ -695,7 +690,6 @@ function usableInitialOwnerInvitation(
       parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
         ? Object.keys(parsed).sort().join(",")
         : undefined;
-    // `keys` is undefined unless the invitation is a plain object.
     if (
       keys !==
         "authority_url,expected_email,expires_at,kind,login_grant,schema_version" ||
@@ -1056,7 +1050,6 @@ function ownerReadAfter(
 }
 
 interface StagingSyntheticSourceState {
-  /** Fixture meetings queued into the owner's synthetic source, still pending or already proposed. */
   readonly fixtures: ReadonlySet<string>;
   readonly fixture_pending: boolean;
   readonly proposals: readonly { readonly meeting_id: string; readonly revision: unknown; readonly approval_id: string }[];

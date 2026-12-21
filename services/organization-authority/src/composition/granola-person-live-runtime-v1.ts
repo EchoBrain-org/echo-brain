@@ -16,7 +16,6 @@ import { bindPersonProviderStateV1, openPersonProviderDatabaseV1 } from './perso
 import type { PersonHttpRuntimeResourcesV1 } from './organization-authority-api-runtime.js';
 import type { PersonIdentitySessionApplication } from '../application/person-identity-sessions.js';
 
-/** How browsing names a note Granola keeps untitled. */
 const UNTITLED = 'Untitled meeting';
 /** Only this selecting bootstrap knows Granola; it opens the Granola connections and returns one meeting provider. */
 export function openGranolaPersonMeetingProviderV1(options: {

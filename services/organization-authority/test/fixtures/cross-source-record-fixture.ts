@@ -34,7 +34,6 @@ export interface SeededCrossSourceRecordsV1 {
   readonly hidden_text: string;
   readonly unapproved_text: string;
   readonly approved_record_sha256: Sha256Digest;
-  /** The approved record's own approval id (its destination's, derived from its proposal). */
   readonly approved_approval_id: string;
   readonly hidden_actor: {
     readonly organization_id: string;

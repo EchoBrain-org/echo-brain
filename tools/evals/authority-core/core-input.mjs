@@ -137,10 +137,8 @@ export function createCoreInput({ authority, coordinates: { organization_id }, o
     source,
     processor,
     source_cursor_policy,
-    /** The admitted personal source; the processing state and review are bound to this key. */
     source_key: setting.source_key,
     setting,
-    /** The personal intake that admitted the source; the review uses it for the current-person fence. */
     intake,
     /** The personal intake's own fence: the owner is active and the source settings are unchanged. */
     requireCurrent() { intake.requireCurrent(setting); },

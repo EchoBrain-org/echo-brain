@@ -1424,12 +1424,10 @@ describe("Organization Authority setup coordinator", () => {
       synthetic_staging_canary_observed: true,
       next_step: "complete",
     });
-    // An approved canary from an earlier release is not evidence for the running one.
     expect(await statusOf(await installed(STAGING_ORIGIN, "clean-v1-staging-earlier-release"))).toMatchObject({
       synthetic_staging_canary_observed: false,
       next_step: "ready_to_start",
     });
-    // Outside staging the synthetic source is not evidence, and none is required.
     expect(await statusOf(await installed("https://authority.example"))).toMatchObject({
       synthetic_staging_canary_observed: false,
       canary_status: "not_required",

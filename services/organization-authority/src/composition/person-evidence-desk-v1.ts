@@ -98,7 +98,6 @@ function deskCounts(items: readonly EvidenceDeskItemV1[]): CoreRuntimeCountsV1 {
   return { included_count: items.length, meeting_items: meeting, document_items: document };
 }
 
-/** Each desk call is one span under the current request, Ask step or evidence door. */
 function observedDeskCall<T extends EvidenceDeskResultV1>(phase: CoreRuntimePhaseV1, operation: () => Promise<T>): Promise<T> {
   return observeCoreRuntimeV1(phase, async () => {
     const result = await operation();
@@ -140,12 +139,10 @@ function recordCitation(item: { readonly atom_id: Sha256Digest; readonly record_
   return Object.freeze({ kind: "approved_record", atom_id: item.atom_id, record_sha256: item.record_sha256, policy_id: item.policy_id });
 }
 
-/** The requested kinds the records route serves; undefined when the request names none. */
 function recordKindsOf(kinds: readonly EvidenceDeskKindV1[] | undefined) {
   return kinds?.filter((kind): kind is "decision" | "action" | "rationale" => kind === "decision" || kind === "action" || kind === "rationale");
 }
 
-/** The requested kinds the originals port serves; undefined when the request names none. */
 function sourceKindsOf(kinds: readonly EvidenceDeskKindV1[] | undefined) {
   return kinds?.filter((kind): kind is "note" | "document_passage" | "imported_meeting" => kind === "note" || kind === "document_passage" || kind === "imported_meeting");
 }
@@ -284,7 +281,6 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   const search = async (input: EvidenceDeskSearchInputV1): Promise<PersonEvidenceDeskResultV1> => {
     input.signal?.throwIfAborted();
     initialize();
-    // A named limit is research's page, any size; with none, every match from each half.
     const limit = input.limit;
     if (input.query === undefined) {
       latestRecordTruncated = false;
@@ -338,7 +334,6 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   const openCitation = async (input: { readonly citation: PersonAnswerCitationV3; readonly neighbours?: number; readonly signal?: AbortSignal }): Promise<PersonEvidenceDeskResultV1> => {
     input.signal?.throwIfAborted();
     initialize();
-    // An excluded record or source is not read at all, as if it did not exist.
     if (input.citation.kind === "approved_record" ? excludedRecords.has(input.citation.record_sha256) : excludedSources.has(input.citation.source_id)) {
       throw new AuthorityOperationError("not_found", "evidence item is not available");
     }

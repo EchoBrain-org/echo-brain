@@ -3,7 +3,6 @@ import type { ProviderHttpRequestV1 } from '@echo-brain/organization-authority-k
 import { createJiraPersonConnectionHttpApplicationV1, type JiraPersonConnectionHttpPortV1 } from '../src/jira-person-connection-http-application-v1.js';
 
 const attempt = '00000000-0000-4000-8000-000000000001';
-// The four routes the shared person connection application builds for every tool.
 const PERSON_JIRA_CONNECT_PATH_V1 = '/v1/person/tools/jira/connect';
 const PERSON_JIRA_STATUS_PATH_V1 = '/v1/person/tools/jira/status';
 const PERSON_JIRA_CANCEL_PATH_V1 = '/v1/person/tools/jira/cancel';

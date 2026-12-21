@@ -31,7 +31,6 @@ function item(id: string, text: string | undefined = `Released body for ${id}.`,
   });
 }
 
-/** An inventory (list) entry: released metadata without text. */
 function listedItem(id: string, options: Partial<EvidenceDeskItemV1> = {}): EvidenceDeskItemV1 {
   const { text: _text, ...listed } = item(id, "unused", options);
   return Object.freeze(listed);
@@ -152,7 +151,6 @@ describe("agentic Ask: research loop", () => {
       (input: StructuredGenerationInput) => {
         const prompt = JSON.parse(input.user_prompt);
         expect(prompt.seen).toEqual([expect.objectContaining({ id: 'E1', text, full: true })]);
-        // The result names the hit by id; its body is only in seen.
         expect(prompt.last_results[0].results).toEqual(['E1']);
         expect(input.user_prompt.split(JSON.stringify(text)).length - 1).toBe(1);
         return finish([found(['E1'])]);
@@ -309,7 +307,6 @@ describe("agentic Ask: research loop", () => {
     ]);
     const result = await ask({ desk: evidence, model: script.model }).answer({ question: "Summarize this project" });
     expect(evidence.list).toHaveBeenCalledWith(expect.objectContaining({ source: "document", limit: 50 }));
-    // Ask's list result names the list it read (ADR-0041).
     expect(script.prompt(1).last_results[0]).toEqual({ tool: "list", args: { source: "documents" }, list: "L1", items: ["E1"], more: false });
     expect(script.prompt(1).seen[0]).toMatchObject({ id: "E1", source: "document", title: "Atlas plan.md" });
     expect(script.prompt(2).opened[0]).toMatchObject({ id: "E1", text: passage.text });
@@ -337,7 +334,6 @@ describe("agentic Ask: research loop", () => {
     const first = script.prompt(1).last_results[0];
     expect(first.items).toHaveLength(25);
     expect(first.more).toBe(true);
-    // The second call pages past the 25 open actions of the first fetch using the desk cursor.
     expect(evidence.list).toHaveBeenNthCalledWith(2, expect.objectContaining({ cursor: "page-2" }));
   });
 
@@ -359,7 +355,6 @@ describe("agentic Ask: research loop", () => {
     const [byStatus, byOwner] = script.prompt(1).last_results;
     const seen = new Map(script.prompt(1).seen.map((entry: { id: string }) => [entry.id, entry]));
     const owners = (ids: readonly string[]) => ids.map(id => (seen.get(id) as { attributes: { owner: string } }).attributes.owner);
-    // An action with no confirmed owner says so; it is never filled in from what it mentions.
     expect(owners(byStatus.items)).toEqual(["Jules", "Colin", "none recorded"]);
     expect(byStatus.note).toContain("do not record open or done");
     expect(owners(byOwner.items)).toEqual(["Jules", "Jules"]);
@@ -381,7 +376,6 @@ describe("agentic Ask: research loop", () => {
     const evidence = desk();
     const withTickets = { ...evidence, live_sources: [{ source_id: "jira", kind: "ticket", selector: "tickets", description: "Live work items.", metadata_only_list: true, tool_id: "jira" }] } as unknown as EvidenceDeskPortV2;
     await createAgenticAskV5({ desk: withTickets, model: script.model, generation, audit: { append: () => undefined }, today: () => "2026-09-28" }).answer({ question: "When is launch?" });
-    // No source takes a channel: each list ignores it, says so, and never sends it to the desk.
     expect(evidence.list).toHaveBeenCalledTimes(2);
     expect(evidence.list).toHaveBeenNthCalledWith(1, expect.objectContaining({ source: "jira", since: "2026-09-21" }));
     expect(evidence.list.mock.calls.map(([request]) => Object.hasOwn(request as object, "channel"))).toEqual([false, false]);
@@ -461,7 +455,6 @@ describe("agentic Ask: research loop", () => {
     const audit: AgenticAskAuditEntryV1[] = [];
     const script = scripted([
       step([{ question, needs: [{ need: "release decision" }] }], [search("synthetic staging release")]),
-      // The writer can reject a research-selected citation after reading its text.
       finish([{ question, needs: [{ need: "release decision", status: "found", evidence: ["E1"] }] }]),
       answer([], ["a decision about the requested staging release within this scope"]),
     ]);
@@ -535,14 +528,11 @@ describe("agentic Ask: research loop", () => {
     await ask({ desk: desk({ search: () => [transcript, unmatched] }), model: script.model }).answer({ question: "What is Jules working on?" });
     const [hit, other] = script.prompt(1).seen;
     expect(hit.full).toBe(false);
-    // It starts at a whole word, with some lead before the match.
     expect(transcript.text).toContain(` ${hit.preview.slice(1, 30)}`);
     expect(hit.preview.indexOf("Jules")).toBeGreaterThan(20);
     expect(hit.preview).toContain("Jules: I will publish the dashboard by September 11.");
     expect([...hit.preview].length).toBeLessThanOrEqual(240);
-    // No query word: the head, as before.
     expect(other.preview.startsWith("Nothing relevant here")).toBe(true);
-    // Later steps keep the matched window for items not yet opened.
     expect(script.prompt(2).seen.find((entry: { id: string }) => entry.id === hit.id).preview).toBe(hit.preview);
   });
 
@@ -572,7 +562,6 @@ describe("agentic Ask: research loop", () => {
     const result = await ask({ desk: desk({ search: () => [launch] }), model: script.model }).answer({ question: "When is launch and who owns it?" });
     expect(script.prompt(2).validation_error).toContain("need N2 \"launch owner\" is still open");
     expect(script.prompt(2).plan[0].needs.map((need: { need: string }) => need.need)).toEqual(["launch date", "launch owner"]);
-    // One completed search establishes that the owner was not found.
     expect(result).toMatchObject({ outcome: "partial", parts: [{ status: "partial", gap: "Not found: launch owner." }] });
   });
 
@@ -809,7 +798,6 @@ describe("agentic Ask: research loop", () => {
     const evidence = desk({ list: () => ({ items: [], truncated: false, receipt_digests: [], next_cursor: 'page-2' }) });
     const result = await ask({ desk: evidence, model: script.model }).answer({ question: 'When is launch?' });
     expect(result.outcome).toBe('partial');
-    // Ask sees each list by id, with its members (ADR-0041).
     expect(script.prompt(2)).not.toHaveProperty('inventories');
     expect(script.prompt(2).lists).toEqual([{
       id: 'L1', args: { source: 'meetings' }, members: [], shown_count: 0, more: true, complete: false, available: true, truncated: false, unverified_end: false,
@@ -853,7 +841,6 @@ describe("agentic Ask: research loop", () => {
     ]);
     const evidence = desk({ search: () => [launch] });
     const result = await ask({ desk: evidence, model: script.model }).answer({ question: 'When is launch and who owns it?' });
-    // A repeated search is answered from what research already holds: the desk is read once.
     expect(evidence.search).toHaveBeenCalledTimes(1);
     expect(script.inputs).toHaveLength(4);
     expect(result).toMatchObject({ outcome: 'partial', parts: [{ status: 'partial', gap: expect.stringContaining('launch owner') }] });
@@ -901,7 +888,6 @@ describe("agentic Ask: research loop", () => {
     ]);
     const audit: AgenticAskAuditEntryV1[] = [];
     await ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" });
-    // The system prompt is unchanged; the reason and the shape request end the user prompt.
     expect(script.inputs[1]!.system_prompt).toBe(script.inputs[0]!.system_prompt);
     const repair = JSON.parse(script.inputs[1]!.user_prompt) as Record<string, unknown>;
     expect(Object.keys(repair).at(-1)).toBe("validation_error");
@@ -1063,7 +1049,6 @@ describe("agentic Ask: research loop", () => {
     expect(script.prompt(4).seen.length).toBeLessThanOrEqual(12 - shown);
     const shownIds = script.prompt(4).opened.map((entry: { id: string }) => entry.id);
     expect(script.prompt(4).seen.every((entry: { id: string }) => !shownIds.includes(entry.id))).toBe(true);
-    // Nothing read is dropped silently: whatever the window could not hold is named, with how to read it.
     const listed = [...shownIds, ...script.prompt(4).seen.map((entry: { id: string }) => entry.id), ...(script.prompt(4).left_out?.ids ?? [])];
     expect(new Set(listed).size).toBe(12);
     if (shown + script.prompt(4).seen.length < 12) expect(script.prompt(4).left_out.note).toContain("Open one by its id");
@@ -1122,7 +1107,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     const result = await ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" });
     expect(result).toMatchObject({ outcome: "partial", parts: [{ statements: [{ text: "Tuesday." }] }] });
     expect(script.inputs[2]!.system_prompt).toBe(script.inputs[1]!.system_prompt);
-    // A stall is not an unusable step: no fallback is counted.
     expect(audit[0]).toMatchObject({ outcome: "partial", fallbacks: 0, repairs: 1, model_calls: 4 });
   });
 
@@ -1216,7 +1200,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     const result = await ask({ desk: evidence, model }).answer({ question: "When is launch?" });
     expect(result.parts[0]!.gap).toContain("couldn't complete the search");
     expect(result.citations).toEqual([]);
-    // The first search is new work; the two that repeat it add nothing and stop research.
     expect(queries).toBe(3);
   });
 
@@ -1264,7 +1247,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
   it("ends under repeated invalid output after each call's one repair, with no call budget", async () => {
     const model: StructuredGenerationPort = { generate: vi.fn(async () => ({ nonsense: true })) };
     const result = await ask({ desk: desk(), model }).answer({ question: "When is launch?" });
-    // The step and its repair are unusable, so research stops with nothing found and no writer call.
     expect((model.generate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
     expect(result.outcome).toBe("partial");
   });
@@ -1318,7 +1300,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     await started;
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-    // The witness binds the access check before the cancelled step call.
     expect(audit.at(-1)).toMatchObject({ outcome: "cancelled", model_calls: 1, checked_at: checked, generations: [{ role: "step", finish_reason: null, usage: null }] });
   });
 });
@@ -1330,7 +1311,6 @@ describe("agentic Ask: architecture", () => {
     return statSync(path).isDirectory() ? sources(path) : path.endsWith(".ts") ? [path] : [];
   });
   const named = (path: string) => relative(root, path).split("\\").join("/");
-  /** Every module a source names: `from "…"`, `import("…")` and side-effect `import "…"`. */
   const imported = (source: string) => [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'`]([^"'`]+)["'`]/gu)].map(match => match[1]!);
 
   it("finds every import form", () => {
@@ -1352,7 +1332,6 @@ describe("agentic Ask: architecture", () => {
     const imports = imported(source);
     expect(imports.length).toBeGreaterThan(0);
     for (const specifier of imports) {
-      // The runner imports the Ask renderer, so the loop never imports the runner either.
       expect(specifier).not.toMatch(/renderer|\/agentic-trigger-definitions-v1\.js$|\/agentic-ask-v1\.js$|structured-generation/u);
     }
     // Every defined trigger, the Check trigger the approved record replaced, and the retired Sweep.

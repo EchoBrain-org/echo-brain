@@ -125,7 +125,6 @@ describe("Slack approval click V1", () => {
     const body = JSON.parse(f.db.prepare("SELECT body_json FROM authority_approval_decisions_v1").pluck().get() as string);
     expect(body.request.routes).toEqual(f.routes([PROJECT_A]));
     expect(body.request.routes.map((route: { signal_id: string }) => route.signal_id)).toEqual(["decision-1", "act-1", "act-2"]);
-    // A suggestion is never private (ADR-0049): Slack keeps nothing for the reviewer alone inside a project.
     expect(body.request.routes.every((route: object) => Object.keys(route).sort().join() === "project_ids,signal_id")).toBe(true);
     expect(body.request.owners).toEqual([{ signal_id: "act-1", owner: "Rafael M." }]);
     await f.core.processing.appendFinalizedApprovalsToV4(new AbortController().signal);
@@ -141,7 +140,6 @@ describe("Slack approval click V1", () => {
     expect(g.decide(click(g.approvalId, g.snapshotOf(g.approvalId)!))).toEqual({ outcome: "stale" });
     expect([g.decisionCount(), g.drawn()]).toEqual([0, null]);
     expect(g.redraw).toHaveBeenCalledWith(g.approvalId);
-    // The redrawn card says Only you.
     expect(g.decide(click(g.approvalId, g.snapshotOf(g.approvalId)!, { destination_sha256: slackApprovalDestinationSha256V4([]) }))).toEqual({ outcome: "decided" });
     expect(JSON.parse(g.db.prepare("SELECT body_json FROM authority_approval_decisions_v1").pluck().get() as string).request.routes).toEqual(g.routes([]));
   });

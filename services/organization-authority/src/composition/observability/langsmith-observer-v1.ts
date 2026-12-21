@@ -51,7 +51,6 @@ interface Capture {
   collector: PersonDiagnosticTraceCollectorV1;
   spans: Map<string, Span>;
   dropped_spans: number;
-  /** Corrections of model output the run's spans made, summed by name as each span ends. */
   corrections: Partial<Record<CoreRuntimeModelCorrectionV1, number>>;
 }
 type Recorded = CoreRuntimeDiagnosticObservationV1 & { observed_at: string; sequence: number };
@@ -85,7 +84,6 @@ function providerLeg(span: Span, run: LangSmithRunV1, askedBefore: boolean): Rec
   const queued = Date.parse(span.started_at) - Date.parse(run.start_time);
   return { provider_latency_ms: done.counts.provider_latency_ms ?? null, http_status: done.counts.http_status ?? null,
     active_models: done.counts.active_models ?? null, provider: done.provider, provider_result: done.result,
-    // The runtime's opaque identity of the provider's request id, as operational telemetry records it.
     provider_request: done.provider_request, ...(askedBefore && Number.isFinite(queued) ? { queue_ms: Math.max(0, queued) } : {}) };
 }
 
@@ -138,7 +136,6 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
   };
   const pending = new Map<string, LangSmithRunV1>();
   const tools = new Map<number, LangSmithRunV1>();
-  /** Each model call's run by the call's own span, where its provider span reports. */
   const models = new Map<string, LangSmithRunV1>();
   for (const event of events) {
     const model = event.kind === 'model_request' || event.kind === 'model_response' || event.kind === 'model_error';
@@ -180,7 +177,6 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
     } else if (event.kind === 'provider_query') {
       const parent = event.tool_context === undefined ? root : tools.get(event.tool_context.tool_call_id);
       if (parent === undefined) { root.extra.metadata.complete = false; continue; }
-      // LangSmith keeps an event's name, time and kwargs only.
       (parent.events ??= []).push({ name: `${event.provider}.${event.operation}`, time: event.observed_at,
         kwargs: { query: event.query, max_results: event.max_results, echo_span_id: event.span_id } });
     } else if (event.kind === 'lifecycle') {
@@ -208,7 +204,6 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
           else run.error = event.error_kind ?? 'failed';
         }
       }
-      // LangSmith keeps an event's name, time and kwargs only.
       const kwargs = { ...(spanned || event.data === undefined ? {} : { data: event.data }), ...(event.error_kind === undefined ? {} : { error_kind: event.error_kind }) };
       root.events!.push({ name: `${event.stage}.${event.event}`, time: event.observed_at, ...(Object.keys(kwargs).length === 0 ? {} : { kwargs }) });
     }
@@ -221,7 +216,6 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
       // provider time includes any wait for a model slot.
       const asked = span.parent_span_id === null ? undefined : models.get(span.parent_span_id);
       const run = asked ?? (extraction ? models.get(span.span_id) : undefined);
-      // What the model event itself says wins over the runtime span's copy.
       if (run !== undefined) run.extra.metadata = { ...providerLeg(span, run, asked !== undefined), ...run.extra.metadata };
       continue;
     }
@@ -319,7 +313,6 @@ export function createLangSmithObserverV1(options: {
       }
       if (event.event === 'started') {
         if (options.expires_at !== undefined && now() >= options.expires_at) return;
-        // An operation holds one capture at a time; meetings it extracts one after another each get their own.
         if (capture !== undefined) return;
         if (active.size >= (options.max_active ?? 4)) { counts.dropped++; return; }
         active.set(event.operation_id, { start: event, collector: createPersonDiagnosticTraceV1(now), spans: new Map(), dropped_spans: 0, corrections: {} });

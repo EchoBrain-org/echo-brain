@@ -21,7 +21,6 @@ interface Review {
 }
 
 const DIGEST = `sha256:${'0'.repeat(64)}`, AT = '2026-10-13T09:00:00.000Z';
-/** The review of this brief once the record codec accepts it as an approved snapshot's, as the Authority sends it. */
 function approvedReview(brief: Brief, id: string): Review {
   const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id: `approval-${id}`, staged_content_sha256: DIGEST, final_content_sha256: DIGEST,
     payload_contract_id: 'organization-record-approval-payload-v1', approved_payload: { brief, alternatives: [], links: null, reviewed_at: AT, surface: 'echo-approval-core',
@@ -45,7 +44,6 @@ describe('approvalReviewV1', () => {
       artifacts: [],
       provenance: { source: { kind: 'meeting-source', adapter_id: 'fixture-source', instance_id: 'local', version: '1.0.0' }, external_id: 'therm-1',
         canonical_revision: 'sha256:therm-revision', observed_at: AT, normalizer_version: '1.0.0', source_updated_at: AT } };
-    // A model that cites both turns for one proposed decision.
     const output = JSON.stringify({ signals: [{ kind: 'decision', text: 'Treat the buffer change as an experiment, not the fix.', status: 'proposed', owner: null,
       due_at: null, confidence: null, evidence_units: ['T1', 'T2'], supports_decision_indexes: [] }] });
     const processor = new LlmDecisionProcessor({ adapter_id: 'llm', instance_id: 'local', settings: { model: 'fixture-model' } }, {

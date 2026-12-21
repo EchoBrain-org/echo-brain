@@ -185,7 +185,6 @@ const CAPTURE: Readonly<Record<string, Check>> = {
 
 const TIMES = ['scheduled_start_at', 'scheduled_end_at', 'actual_start_at', 'actual_end_at'] as const;
 
-/** The four times, then both orders, then the timezone and the all-day flag. */
 function meetingTime(value: unknown, label: string): void {
   const time = object(value, label);
   onlyKeys(time, [...TIMES, 'timezone', 'all_day'], label);
@@ -205,7 +204,6 @@ const NON_NEGATIVE_INTEGER: Check = (value, label) => {
   }
 };
 
-/** A content block, against the meeting's participant ids. */
 function contentBlock(participants: ReadonlyMap<string, MeetingParticipant>, blockIds: Set<string>): Readonly<Record<string, Check>> {
   const block = (label: string) => label.slice(0, label.lastIndexOf('.'));
   return {

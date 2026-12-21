@@ -173,7 +173,6 @@ fi
       expect(run()).toMatchObject({ status: 0, stdout: "enabled\n" });
       writeFileSync(setup, `staging_connector_rehearsal_profile_sha256=sha256:${"0".repeat(64)}\n`);
       expect(run().status).toBe(1);
-      // No selection refuses a leftover profile.
       writeFileSync(environment, "ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE=\n");
       writeFileSync(setup, "");
       expect(run().status).toBe(1);

@@ -8,7 +8,6 @@ export interface PersonTextSourceContentV1 {
   readonly title:string;
   readonly text:string;
 }
-/** Content-free terminal disposition for a malformed retained note. */
 export interface PersonTextSourceFailureObservationV1 {
   readonly stage: 'text_source_admission';
   readonly error_code: 'invalid_retained_text';

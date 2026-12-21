@@ -119,7 +119,6 @@ describe('person-owned review contract', () => {
     for (const due of [{ due_at: null, due_on: null }, { due_at: '0999-11-20T12:00:00.000Z', due_on: null }, { due_at: '2026-11-20T03:00:00.000Z', due_on: '2026-11-20' }]) {
       expect(validatePersonReviewResultV1('review_open', opened({ items: [item, { ...action, ...due }] })).items[1]).toMatchObject(due);
     }
-    // A decided item and its record kept private inside a project say so.
     const kept = [{ approval_id: `apr_${'e'.repeat(64)}`, project_ids: [projectA], private: true }, ...records];
     const decided = opened({ review: { ...review, status: 'approved', records: kept }, records: kept, items: [{ ...item, private: true }, { ...action, owner_editable: false }] });
     expect(validatePersonReviewResultV1('review_open', decided)).toEqual(decided);
@@ -180,7 +179,6 @@ describe('person-owned review contract', () => {
     expect(validatePersonReviewResultV1('reviews', { reviews: Array.from({ length: 150 }, () => review) }).reviews).toHaveLength(150);
   });
 
-  // One bound per transport: every review response is bounded by the tool transport that carries it.
   it('bounds every review response by the tool transport alone', () => {
     expect([PERSON_REVIEW_RESPONSE_MAX_BYTES_V1, PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1]).toEqual([PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1]);
     expect(jsonBytes(largestReviewV1())).toBe(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
@@ -236,7 +234,6 @@ describe('person-owned review contract', () => {
     // Opaque here: the Authority reads it. A client only holds it to a cursor's own shape, one line of at most 512 characters.
     expect(validatePersonReviewRequestV1({ ...paged, cursor: 'c'.repeat(512) })).toEqual({ ...paged, cursor: 'c'.repeat(512) });
     for (const cursor of ['', 'c'.repeat(513), 5, null, ['AbC'], 'two\nlines']) expect(() => validatePersonReviewRequestV1({ ...paged, cursor })).toThrow();
-    // Unknown keys are still refused, beside a cursor too.
     expect(() => validatePersonReviewRequestV1({ ...paged, limit: 10 })).toThrow();
     expect(() => validatePersonReviewRequestV1({ ...paged, tool_id: 'granola' })).toThrow();
     expect(() => validatePersonReviewRequestV1({ schema_version: 1, operation: 'review_open', approval_id: 'apr_123', cursor: 'AbC' })).toThrow();
@@ -249,7 +246,6 @@ describe('person-owned review contract', () => {
     // A desktop from before the list paged takes exactly `reviews`: a list that ends on its first page has no other key.
     expect(Object.keys(validatePersonReviewResultV1('reviews', { reviews: [review] }))).toEqual(['reviews']);
     for (const next_cursor of [null, '', 5, 'c'.repeat(513), 'two\nlines']) expect(() => validatePersonReviewResultV1('reviews', { reviews: [review], next_cursor })).toThrow();
-    // Unknown keys are still refused, beside a cursor too.
     expect(() => validatePersonReviewResultV1('reviews', { ...page, tool_id: 'hidden' })).toThrow();
     // Only the list pages.
     expect(() => validatePersonReviewResultV1('review', { status: 'approved', decided_on: 'slack', next_cursor: 'AbC' })).toThrow();

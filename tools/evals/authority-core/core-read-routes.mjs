@@ -98,7 +98,6 @@ function answerResponse(userPrompt) {
   if (first === null || typeof first.id !== "string" || first.id.length === 0 || typeof first.text !== "string" || first.text.length === 0) {
     throw new Error("deterministic answerer received invalid released evidence");
   }
-  // Return only released text and its released id.
   const text = first.text.slice(0, 500).trim();
   if (text.length === 0) throw new Error("deterministic answerer received empty released evidence");
   return Object.freeze({ lists: [], blocks: [{ block: "answer", sentences: [{ text, evidence: [first.id] }] }], not_found: [] });
@@ -123,10 +122,6 @@ export function createCoreDeterministicStructuredGenerationPort() {
   });
 }
 
-/**
- * Open real current-Person search and answer routes over a verified stopped
- * Authority state.
- */
 export function createCoreReadRoutes({ state_directory, sessions, record_input_codecs } = {}) {
   text(state_directory, "state_directory");
   if (sessions === null || typeof sessions !== "object" || typeof sessions.authenticateAccess !== "function") {

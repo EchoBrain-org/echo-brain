@@ -37,7 +37,6 @@ interface SlackPostMessageInput {
   mrkdwn?: boolean;
 }
 
-/** Input for changing the presentation of an existing bot-authored message. */
 interface SlackUpdateMessageInput {
   channel: string;
   ts: string;

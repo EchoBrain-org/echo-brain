@@ -271,10 +271,8 @@ describe("approval decision record input v2", () => {
     expect(whole.approved_payload.brief.rationales.map(reason => [reason.id, reason.supports_signal_ids])).toEqual([["why-1", ["dec-1", "act-1"]]]);
     const only = approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-1"] });
     expect(only.approved_payload.brief.rationales.map(reason => [reason.id, reason.supports_signal_ids])).toEqual([["why-1", ["dec-1"]], ["why-3", []]]);
-    // Pure: the same bytes from a copy, and the proposal is untouched.
     expect(canonicalJson(approvalDecisionSubsetSnapshotV2(JSON.parse(before), group) as unknown as JsonValue)).toBe(canonicalJson(subset as unknown as JsonValue));
     expect(canonicalJson(proposal as unknown as JsonValue)).toBe(before);
-    // A group names decisions or actions of its proposal, each once; anything else is refused.
     for (const signal_ids of [[], ["act-9"], ["why-1"], ["act-1", "act-1"]]) {
       expect(() => approvalDecisionSubsetSnapshotV2(proposal, { ...group, signal_ids })).toThrow("group names items");
     }
@@ -355,10 +353,8 @@ describe("approval decision record input v2", () => {
     // Only me, for the other items: the reason that supports nothing goes there once, never into the private group too.
     const only = approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-2", "act-1"] }).approved_payload.brief;
     expect(only.rationales.map(reason => [reason.id, reason.supports_signal_ids])).toEqual([["why-1", ["act-1"]], ["why-2", ["dec-2"]], ["why-3", []]]);
-    // The same projects shared keep no quote and no reason it does not hold whole.
     const shared = approvalDecisionSubsetSnapshotV2(proposal, { ...group, approval_id: approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]), private: undefined }).approved_payload.brief;
     expect([shared.decisions[0]!.evidence, shared.rationales]).toEqual([[{ meeting_id: "meeting-1", block_id: "d0" }], []]);
-    // A private group is kept inside a project, and says so only with `true`.
     expect(() => approvalDecisionSubsetSnapshotV2(proposal, { ...group, project_ids: [] })).toThrow("kept inside one or more projects");
     expect(() => approvalDecisionSubsetSnapshotV2(proposal, { ...group, private: false } as never)).toThrow("kept inside one or more projects");
   });

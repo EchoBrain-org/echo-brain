@@ -1,6 +1,5 @@
 import { createPersonProviderValidationV1, type PersonProviderFailureCodeV1 } from '@echo-brain/provider-runtime/person-provider-v1';
 export const CONFLUENCE_CLOUD_ID=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-/** A Confluence page or space id. */
 export const CONFLUENCE_ID = /^[1-9][0-9]{0,19}$/;
 const API_ORIGIN = 'https://api.atlassian.com';
 const validation = createPersonProviderValidationV1('confluence', CONFLUENCE_CLOUD_ID, 'Confluence live evidence operation could not be completed');

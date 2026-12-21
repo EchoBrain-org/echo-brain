@@ -5,7 +5,6 @@ import type { GranolaPersonConnectionV1 } from './granola-person-connection-v1.j
 import { GRANOLA_ID_V1, GRANOLA_PERSON_PROVIDER_V1, GRANOLA_TIMESTAMP_V1, granolaMcpMeetingContentV1, granolaMeetingUnreadableV1, granolaTranscriptPendingV1 } from './granola-mcp-v1.js';
 import { granolaLegacyWatchRevisionV1, normalizeGranolaMeetingV1 } from './granola-meeting-normalizer-v1.js';
 
-/** What a personal Granola source watches: nothing, the meetings its person captured, or one folder. */
 type GranolaWatchModeV1 = 'off' | 'mine' | 'folder';
 /** A watch as the Authority stores it; `folder_id` is set exactly for `folder`. */
 export interface GranolaWatchV1 { readonly watch: GranolaWatchModeV1; readonly folder_id: string | null }
@@ -112,7 +111,6 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
   private fence: (() => void) | undefined;
   constructor(readonly identity: MeetingSourceAdapter['identity'], private readonly watch: GranolaWatchV1,
     private readonly open: (signal?: AbortSignal) => Promise<GranolaWatchReadSessionV1>, private readonly requireMapping: () => void,
-    /** The clock that dates the window and settles meetings. */
     private readonly now: () => number = Date.now) {
     granolaWatchInitialCursorV1(watch);
   }
@@ -156,7 +154,6 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
       for (const id of Object.keys(retry)) if (!checkpoint.manual.includes(id)) delete retry[id];
       return checkpoint.manual.length || retry_after ? finish(previous) : { meetings: [] };
     }
-    // Granola lists newest first; the oldest goes first.
     const listed = [...await session.window({ mode: checkpoint.mode, folder: checkpoint.folder, ...granolaWatchWindowV1(now) })].reverse();
     this.requireCurrent();
     const eligible = new Set([...checkpoint.manual, ...listed.map(meeting => meeting.id)]);

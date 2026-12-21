@@ -38,9 +38,6 @@ export class SqlitePersonProjectActivityV1 {
     const grants = personOriginalGrantedProjectIdsV1(this.database, actor);
     const notes = personOriginalAclV1('u', actor, grants);
     const documents = personOriginalAclV1('d', actor, grants);
-    // One project at a time, each read from its association index (CROSS JOIN keeps the association first, so SQLite never
-    // scans the organization's notes or documents instead). A note's newest comes first in its project's feed index, whose
-    // times its repository writes canonical; a document's association index has no time, so its project's rows are all read.
     const note = this.database.prepare(`SELECT ${canonical('association.associated_at')}
       FROM authority_project_context_associations_v1 AS association
       CROSS JOIN ${PERSON_ORIGINAL_NOTE_CUSTODY_V1} u ON u.context_id = association.context_id AND u.organization_id = association.organization_id

@@ -40,7 +40,6 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
   function space(raw: unknown): PersonToolContainerV1 {
     const value = confluenceRecord(raw);
     const name = confluenceString(value.name, 1024);
-    // A blank name cannot label an item.
     if (name.trim() === '') confluenceFailure('invalid_output');
     return Object.freeze({ id: confluenceString(value.id, 20, ID), key: confluenceString(value.key, 255, SPACE_KEY), name });
   }

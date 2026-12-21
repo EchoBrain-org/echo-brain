@@ -41,7 +41,6 @@ function writeAll(fd: number, bytes: Uint8Array): void {
   while (offset < bytes.byteLength) offset += writeSync(fd, bytes, offset, bytes.byteLength - offset);
 }
 
-/** One bounded pass copies and hashes the original; no binary is buffered in full. */
 function copyAndHash(source: number, destination?: number): { content_length: number; sha256: `sha256:${string}` } {
   const buffer = Buffer.alloc(64 * 1024);
   const hash = createHash('sha256');
@@ -154,7 +153,6 @@ export function prepareDocumentSnapshot(homeDirectory: string, accountBinding: s
   try { result = snapshot(directory, input.request_id, reused); }
   catch (error) {
     if (error instanceof DocumentFileError || !reused) throw error;
-    // What is retained under this request ID cannot be resent, such as a V1 snapshot an older client left (ADR-0048).
     throw new DocumentFileError('snapshot_conflict', 'This request ID has a retained upload that cannot be resent. Abandon it with documents abandon and its request ID, or use a new request ID.');
   }
   const coordinatesChanged = canonicalJson(result.metadata.association_project_ids) !== canonicalJson(input.association_project_ids);
@@ -195,7 +193,6 @@ export function abandonDocumentSnapshot(homeDirectory: string, accountBinding: s
   return true;
 }
 
-/** Publishes a new file only after exact byte/hash verification and the current-account fence. */
 export async function saveDocumentDownload(response: Response, outputPath: string, expected: { content_length: number; sha256: string; detected_media_type: string }, beforePublish: () => void): Promise<string> {
   // Fetch decodes HTTP content encodings, but Content-Length describes the wire
   // representation (and may be absent). Verify the decoded original's size and
@@ -247,9 +244,7 @@ function reconciliationAudience(audience: PersonUploadAudienceV3): PersonUploadA
     : audience;
 }
 
-/** A current, exact server status settles a retained uncertain upload without rereading its source. */
 export function reconcileDocumentSnapshot(homeDirectory: string, accountBinding: string, receipt: PersonDocumentStatusV2): void {
-  // Status is the uploader's own read, so it always carries the request ID.
   const requestId = validatePersonUpdateRequestId(receipt.request_id);
   // The authenticated status reader validates the exact account and request. A minimal
   // saved receipt deliberately exposes no original metadata after content access loss.

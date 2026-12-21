@@ -82,25 +82,21 @@ import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
  * paging, de-duplication and the stop rules.
  */
 
-/** One list page: as many rows as one desk fetch returns; a list with more says so and continues on the next call. */
 const LIST_PAGE = AGENTIC_ASK_LIST_PAGE_ROWS_V1;
 const LIST_FETCH = AGENTIC_ASK_LIST_PAGE_ROWS_V1;
 const PREVIEW_CHARS = 240;
 /** Complete released packets admitted directly from search/list, as the Person protocol bounds a released text; larger bodies require open. */
 const PASSAGE_BYTES = PERSON_EVIDENCE_TEXT_MAX_BYTES_V1;
-/** Document passages on each side of an opened passage (desk maximum). */
 const OPEN_NEIGHBOURS = 2;
-/** The SDK hands a tool result over 50,000 characters to the model only as a file it cannot open. */
+/** Inline tool-result target for the Claude Agent SDK. */
 const DRIVEN_RESULT_CHARS = 45_000;
 /**
  * Starting reads in flight at once, so a brief of many starting items never floods a source with parallel requests (a
  * provider's rate limit): a concurrency bound, not a count; every starting item is read.
  */
 const STARTING_READS_AT_ONCE = 4;
-/** What a search-only brief's planner is told when it proposes list. */
 const LIST_UNAVAILABLE = "list is unavailable in this run; use search and open";
 
-/** One source research can read: the selector the model uses, the desk kinds behind it, and its list options. */
 /** Told to a step whose prompt could not hold every entry read so far (the model's context window, from the profile). */
 const LEFT_OUT_NOTE = "These evidence entries were read but did not fit this step's prompt, which is held to the model's context window. They are not shown above. Open one by its id to read it.";
 
@@ -111,7 +107,6 @@ export interface AgenticResearchSourceV1 {
   readonly description: string;
   readonly metadata_only_list?: boolean;
   readonly tool_id?: string;
-  /** What the source can do (research tool contract v1); Ask checks each read against it before the desk. */
   readonly capabilities?: EvidenceSourceCapabilitiesV1;
 }
 
@@ -125,7 +120,6 @@ export type AgenticResearchCatalogEntryV1 = {
   readonly source: StepSource;
 };
 
-/** The sources research can read: as the model sees them, by id, and how a model's source name resolves to an id. */
 export interface AgenticResearchCatalogV1 {
   readonly entries: readonly AgenticResearchCatalogEntryV1[];
   readonly by_id: ReadonlyMap<string, AgenticResearchSourceV1>;
@@ -136,18 +130,13 @@ export interface CreateAgenticResearchLoopV1Options {
   readonly driver?: AgenticResearchDriverV1;
   /** Present only when the caller accepts research clarification. Choices continue the person's original wording. */
   readonly clarification_question?: string;
-  /** The request's access-checked desk; it binds the person and the scope. */
   readonly desk: EvidenceDeskPortV2;
-  /** What to research: the goal, starting evidence, budget and options. */
   readonly brief: AgenticBriefV1;
-  /** The research step's system prompt, and the scratchpad bytes that fit beside it. */
   readonly prompt: string;
   readonly prompt_budget: number;
-  /** The runtime span research steps run in; the audit records them as `step` calls. */
   readonly step_span: AgenticModelCallV1["span"];
   /** Who is asking and today's date (also the base for relative list dates). */
   readonly context: { readonly asked_by?: string; readonly today: string; readonly now?: string; readonly time_zone?: string; readonly time_reference?: string };
-  /** What the model is told the desk reads. */
   readonly scope: string;
   readonly catalog: AgenticResearchCatalogV1;
   readonly now: () => number;
@@ -155,7 +144,6 @@ export interface CreateAgenticResearchLoopV1Options {
   readonly silence_ms: number;
   /** The request's signal: aborted exactly when the caller cancelled or something the request waits on stalled. */
   readonly signal: AbortSignal;
-  /** Throws when the caller cancelled or the request stalled. */
   readonly assert_live: () => void;
   /** The runner's own observation, read when the bundle is built: the last access check, and research's model and desk time. */
   readonly observed: () => { readonly checked_at: string | null; readonly model_ms: number; readonly desk_ms: number };
@@ -165,17 +153,13 @@ export interface CreateAgenticResearchLoopV1Options {
   readonly wall_now?: () => number;
 }
 
-/** What the request's audit and journey report read from research, while it runs and after it fails. */
 export interface AgenticResearchProgressV1 {
   /** Every released item's receipt, in release order. */
   readonly receipts: readonly Sha256Digest[];
-  /** Research steps run. */
   readonly rounds: number;
-  /** Research steps that could not be used (they stop research). */
   readonly fallbacks: number;
   readonly searches: number;
   readonly search_hits: number;
-  /** Distinct ticket items any read returned. */
   readonly retrieved_tickets: number;
   /** Ask (research tool contract v1): reads refused before or at the desk, refused reads sent again and answered from memory, items a date filter could not test, sources searched or listed, and the most reads one step made. */
   readonly refused_reads: number;
@@ -191,9 +175,7 @@ export interface AgenticResearchLoopV1 {
   progress(): AgenticResearchProgressV1;
   /** Present only when the planner requested clarification using research it actually saw. */
   readonly clarification?: PersonAnswerResponseV8;
-  /** Open selected evidence before the resolver uses its subject. Subsequent research keeps these reads. */
   openStarting(starting: AgenticBriefV1['starting']): Promise<readonly (string | null)[]>;
-  /** Runs research once, calling the model only through `gate`, and returns everything it gathered. The runner adds the trigger's name. */
   run(gate: AgenticModelGateV1, resolved?: Pick<AgenticBriefV1, 'goal' | 'starting'>): Promise<Omit<AgenticEvidenceBundleV1, "trigger">>;
 }
 
@@ -205,7 +187,6 @@ type Entry = {
   full: boolean;
   /** Opened explicitly (or preloaded); full text stays in the prompt while budget allows. */
   opened: boolean;
-  /** Loaded before round 1: starting evidence. */
   preloaded?: boolean;
   /**
    * A read returned this item itself: a search or list row, an open's anchor, or a starting or preloaded item. A
@@ -213,7 +194,6 @@ type Entry = {
    */
   direct?: boolean;
   touched: number;
-  /** The latest search that returned this item; its preview shows where that search matched. */
   query?: string;
   /** A research step admitted after its access check showed it, under opened or seen: a list member counts once shown (ADR-0041). */
   shown?: boolean;
@@ -229,7 +209,6 @@ type OrderedAdmission = (apply: () => ToolResult) => Promise<ToolResult>;
  */
 type NeedState = { readonly id: string; readonly need: string; kind?: AgenticResearchNeedKindV1; status: NeedStatus; evidence: readonly string[]; readonly observations_before: number };
 type PartState = { readonly question: string; notes: string; readonly needs: NeedState[] };
-/** How the list applied each filter field the model asked for (ADR-0041). */
 type FilterApplication = Partial<Record<AgenticListFilterFieldV1, AgenticListFilterApplicationV1>>;
 /**
  * One inventory: a normalized selection of one source and what it has fetched and paged out. A question goal (Ask)
@@ -238,7 +217,6 @@ type FilterApplication = Partial<Record<AgenticListFilterFieldV1, AgenticListFil
  */
 type ListState = {
   args: StepArgs; readonly source: EvidenceDeskSourceV2; readonly unfiltered: boolean; items: EvidenceDeskItemV2[]; cursor: string | undefined; fetched: boolean;
-  /** Fetched items paged out to research so far. */
   paged: number;
   truncated: boolean; available: boolean; note?: string;
   id?: AgenticListIdV1;
@@ -256,7 +234,6 @@ type ListState = {
   /** Items the desk released beside its rows, by desk id, each shown with the first page whose members link to it. */
   linked?: Map<string, EvidenceDeskItemV2>;
 };
-/** An inventory has more to show: listed items not yet shown, or another page. */
 function inventoryMore(state: ListState): boolean { return state.paged < state.items.length || state.cursor !== undefined; }
 /** Identity of a cited object independent of the version or text released this time. */
 function citationIdentity(value: unknown): string {
@@ -269,7 +246,6 @@ function toolRefusal(error: unknown): string | null {
   const value = object(error);
   if (value?.name !== "AuthorityOperationError") return null;
   if (value.code === "not_found") return "that item is not available";
-  // The desk's own static message names the rule the request broke; it carries no source content.
   if (value.code === "invalid_request") return typeof value.message === "string" && value.message.length > 0 ? value.message : "that request is not valid";
   return null;
 }
@@ -285,7 +261,6 @@ function temporaryRefusal(error: unknown): boolean {
 }
 function bytes(value: string | undefined): number { return value === undefined ? 0 : Buffer.byteLength(value, "utf8"); }
 function preview(text: string): string { return cleanLine(text, PREVIEW_CHARS); }
-/** Characters a query preview keeps before its first matched word. */
 const PREVIEW_LEAD_CHARS = 60;
 /**
  * A search hit's preview: the window where the query's words cluster, not
@@ -313,14 +288,12 @@ function queryPreview(text: string, query: string | undefined): string {
     if (count > best.count) best = { start, first: hit.at, count };
   }
   if (best.start === 0) return head;
-  // Begin at a whole word: skip the word the lead cut into.
   const space = line.indexOf(" ", best.start);
   const start = line[best.start - 1] === " " ? best.start : space >= 0 && space < best.first ? space + 1 : best.first;
   return cleanLine(`…${line.slice(start)}`, PREVIEW_CHARS);
 }
 function needKey(value: string): string { return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
 
-// ---- list argument normalization (named fields, loose forms) --------------
 const MEETING_KINDS: Readonly<Record<string, EvidenceDeskKindV2>> = Object.freeze({
   decision: "decision", decisions: "decision", action: "action", actions: "action", task: "action", tasks: "action", rationale: "rationale", rationales: "rationale", reason: "rationale",
 });
@@ -358,18 +331,15 @@ type ListArgs = EvidenceDateFilterV1 & {
  * is a result, never an error: nothing was read, and `supports` says what the source does take.
  */
 type ReadRefusal = { readonly refused: { readonly field: AgenticListFilterFieldV1; readonly reason: string; readonly supports: Readonly<Record<string, unknown>> } };
-/** Two copies' links, each name's ids once, in the order first seen. */
 function linksUnion(left: EvidenceDeskItemV2["links"], right: EvidenceDeskItemV2["links"]): EvidenceDeskItemV2["links"] {
   if (left === undefined || right === undefined) return left ?? right;
   const union: Record<string, readonly string[]> = { ...left };
   for (const [name, ids] of Object.entries(right)) union[name] = Object.freeze([...new Set([...(union[name] ?? []), ...ids])]);
   return Object.freeze(union);
 }
-/** What a refusal shows of a source's capabilities. */
 function supportsOf(capabilities: EvidenceSourceCapabilitiesV1): Readonly<Record<string, unknown>> {
   return Object.freeze({ filters: capabilities.filters, dates: Object.keys(capabilities.dates), any_date: capabilities.any_date });
 }
-/** A read refused for one field, naming its source and what the source does take. */
 function readRefusal(source: AgenticResearchSourceV1, capabilities: EvidenceSourceCapabilitiesV1, field: AgenticListFilterFieldV1, reason: string): ReadRefusal {
   return { refused: Object.freeze({ field, reason: `${source.selector}: ${reason}`, supports: supportsOf(capabilities) }) };
 }
@@ -383,7 +353,6 @@ function dateRefusal(source: AgenticResearchSourceV1, capabilities: EvidenceSour
   if (askedField !== undefined) return declared.includes(askedField) ? undefined : readRefusal(source, capabilities, "date_field", declared.length === 0 ? none : `date_field must be ${declared.join(", ")}`);
   return (args.since !== undefined || args.until !== undefined) && declared.length === 0 ? readRefusal(source, capabilities, args.since !== undefined ? "since" : "until", none) : undefined;
 }
-/** A refused read's result, for search and list alike. */
 function refusedResult(tool: "search" | "list", args: StepArgs, { refused: { field, reason, supports } }: ReadRefusal): ToolResult {
   return { tool, args, refused: true, filters: { [field]: "refused" }, supports, note: `refused: ${reason}` };
 }
@@ -420,14 +389,12 @@ function normalizeListArgs(raw: StepArgs, today: string, sources: ReadonlyMap<st
     else if (name.length === 0 || name.length > 80) return { error: "owner must be a person's name such as \"Dana\"" };
     else { owner = name; applied.owner = "applied"; kinds ??= ["action"]; }
   }
-  // The step schema still offers channel, which no source takes.
   if (raw.channel !== undefined) { notes.push("channel is unsupported by this source; ignored"); applied.channel = "ignored"; }
   const since = raw.since === undefined ? undefined : listDate(raw.since, today);
   const until = raw.until === undefined ? undefined : listDate(raw.until, today);
   if ((raw.since !== undefined && since === null) || (raw.until !== undefined && until === null)) return { error: "since and until take a date like 2026-09-21 or an age like 7d or 2w" };
   try { validateEvidenceDateFilterV1({ since: since ?? undefined, until: until ?? undefined, date_field: raw.date_field as EvidenceDateFieldV1 | undefined }); }
   catch (error) { return { error: error instanceof Error ? error.message : 'Invalid date filter' }; }
-  // Dates are applied or refused: a source that cannot apply a date field refuses the read, never widens it.
   if (since !== undefined && since !== null) applied.since = "applied";
   if (until !== undefined && until !== null) applied.until = "applied";
   if (raw.date_field !== undefined) applied.date_field = "applied";
@@ -448,7 +415,6 @@ function normalizeAskListArgs(raw: StepArgs, today: string, descriptor: AgenticR
   const notes: string[] = [];
   const applied: FilterApplication = {};
   const ignore = (field: AgenticListFilterFieldV1) => { notes.push(`${descriptor.selector} takes no ${field}; ignored`); applied[field] = "ignored"; };
-  /** A filter whose values the source lists: ignored where it takes none, refused outside its values, otherwise applied. */
   const listed = (field: "kind" | "status" | "role", value: string | undefined, join: string): string | ReadRefusal | undefined => {
     if (value === undefined) return undefined;
     const allowed = capabilities.filters[field];
@@ -476,7 +442,6 @@ function normalizeAskListArgs(raw: StepArgs, today: string, descriptor: AgenticR
   }
   const role = listed("role", raw.role?.trim().toLowerCase(), " or ");
   if (typeof role === "object") return role;
-  // The step schema still offers channel, which no source takes.
   if (raw.channel !== undefined) ignore("channel");
   const since = raw.since === undefined ? undefined : listDate(raw.since, today);
   const until = raw.until === undefined ? undefined : listDate(raw.until, today);
@@ -504,17 +469,11 @@ function normalizeAskListArgs(raw: StepArgs, today: string, descriptor: AgenticR
   };
 }
 
-/**
- * One request's research. Its state lives here; the runner reads it only
- * through `progress()` and the bundle `run` returns.
- */
 export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1Options): AgenticResearchLoopV1 {
   const { desk, brief, context, scope, now, assert_live: assertLive, signal: activeSignal, report } = options;
   const { prompt: researchPrompt, prompt_budget: researchBudget } = options;
   const { by_id: sourcesById, resolve: readSource } = options.catalog;
-  /** A search-only brief has no list tool, and its catalog shows nothing only list uses. */
   const listAvailable = brief.options.list !== false;
-  /** A question goal (Ask) keeps every list it reads as evidence of which items exist (ADR-0041); a task goal does not. */
   const ask = brief.goal.kind === "question";
   // Only Ask is shown sources' capabilities (research tool contract v1). A task goal's catalog says a connected tool's date
   // fields in its description, as the tool's description did before its capabilities said them; nothing else changes.
@@ -525,12 +484,9 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   const sourceCatalog: readonly AgenticResearchCatalogEntryV1[] = listAvailable ? Object.freeze(askedCatalog)
     : Object.freeze(askedCatalog.map(({ metadata_only_list: _metadata, ...entry }) => Object.freeze(entry)));
   const wallNow = options.wall_now ?? Date.now;
-  /** Research steps: the audit records them as `step` calls, in the span the runner names. */
   const stepCall: AgenticModelCallV1 = Object.freeze({ role: "step", span: options.step_span });
   const requestDay = context.today;
   let fallbacks = 0; let steps = 0; let searchHits = 0;
-  // Ask's read accounting (research tool contract v1): refusals, refused reads answered from memory, unchecked items,
-  // sources looked at, and the widest step.
   let refusedReadsCount = 0; let repeatedRefusals = 0; let uncheckedItems = 0; let mostReadsInAStep = 0;
   const sourcesLookedAt = new Set<string>();
   /** Ask's refused reads by their exact arguments: one sent again is answered from here, never re-sent. */
@@ -571,9 +527,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   const completed = (value: ToolResult, finished: boolean): ToolResult => { if (finished) completedReads.add(value); return value; };
   /** List members no list had shown before (a question goal only): reading a list to its end is progress (ADR-0041). */
   let listNovelty = 0;
-  /** Entries some list has shown: the same items listed again under other filters are not progress. */
   const everListed = new Set<Entry>();
-  /** Lists whose first page was read, so the next list's id follows the count. */
   let listsRead = 0;
   const lists = new Map<string, ListState>();
   /** Items whose latest open cut them (for a task goal, was truncated) or carried a notice. */
@@ -621,7 +575,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const deskId = id === null ? undefined : byShort.get(id);
     return deskId === undefined ? undefined : entries.get(deskId);
   };
-  /** The source selector the models see for an item. */
   const selectorOf = (item: EvidenceDeskItemV2): string => item.source_id === undefined ? evidenceDeskSourceV2(item) : sourcesById.get(item.source_id)?.selector ?? item.source_id;
   // The scratchpad describes each item once, with its body; a tool result names items by id only (lastResult).
   /** An item's links as research sees them: each link's E ids, only for items this request has released (research tool contract v1). */
@@ -647,14 +600,11 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     if (!receipts.includes(item.receipt_sha256)) receipts.push(item.receipt_sha256);
     return register(item);
   });
-  /** Ask marks which of an item's dates fell in a dated read's window. */
   const markMatched = (entry: Entry, filter: EvidenceDateFilterV1) => {
     if (!ask || (filter.since === undefined && filter.until === undefined)) return;
-    // The latest dated read that returned the item says which of its dates fell in that read's window.
     const matched = matchedEvidenceDatesV1(entry.item.dates, filter);
     if (matched.length > 0) entry.matched = matched; else delete entry.matched;
   };
-  /** Released source projections for automatic starting reads, before short ids are assigned. */
   const releasedView = (result: EvidenceDeskResultV2): Record<string, unknown> => ({
     released_items: result.items.map(item => {
       const { id: _id, ...metadata } = describeAgenticEvidenceItemV1({ short: '', source: selectorOf(item), item }, ask ? context.time_zone ?? 'UTC' : undefined);
@@ -663,7 +613,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     truncated: result.truncated, ...(result.notice === undefined ? {} : { notice: result.notice }),
   });
 
-  // ---- tools ---------------------------------------------------------
   /** A read's source as the model named it: a name other than the advertised selector is counted (a loose source name). */
   const sourceOf = (args: StepArgs): string | undefined => {
     const source = readSource(args.source);
@@ -678,7 +627,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     // Ask checks a dated search against the source's capabilities (research tool contract v1): a date it does not record
     // refuses the read, and a window with no date field reads any of an item's dates where the source declares that.
     const capabilities = ask && source !== undefined ? sourcesById.get(source)?.capabilities : undefined;
-    // "any" is what leaving date_field out means wherever a window reads any date: the same request.
     const askedField = args.date_field === EVIDENCE_ANY_DATE_V1 && ask && (source === undefined || capabilities?.any_date === true) ? undefined : args.date_field;
     if (askedField !== undefined && source === undefined) return { tool: 'search', args, error: 'Choose a source when selecting date_field; sources support different date meanings' };
     const refused = capabilities === undefined ? undefined : dateRefusal(sourcesById.get(source!)!, capabilities, askedField, args);
@@ -687,7 +635,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     // Across sources, Ask's window reads any of each item's dates too; the desk keeps a source that reads one date to it.
     const anyDate = windowed && askedField === undefined && (capabilities?.any_date === true || (ask && source === undefined));
     const dates = { ...(args.since === undefined ? {} : { since: listDate(args.since, requestDay) ?? args.since }), ...(args.until === undefined ? {} : { until: listDate(args.until, requestDay) ?? args.until }), ...(askedField === undefined ? (anyDate ? { date_field: EVIDENCE_ANY_DATE_V1 } : {}) : { date_field: askedField as EvidenceDateFieldV1 }), ...(context.time_zone === undefined ? {} : { time_zone: context.time_zone }) };
-    // A field Ask's capabilities admitted, or any date, is the source's to apply; only the bounds and zone are checked here.
     try { validateEvidenceDateFilterV1(capabilities === undefined && !anyDate ? dates : { ...dates, date_field: undefined }); } catch (error) { return { tool: 'search', args, error: error instanceof Error ? error.message : 'Invalid date filter' }; }
     const fingerprint = JSON.stringify({ query: query.toLowerCase(), source: source ?? null, ...dates });
     const repeat = searchesRun.some(previous => previous.source === source && previous.query.toLowerCase() === query.toLowerCase() && JSON.stringify(evidenceDateFilterV1(previous)) === JSON.stringify(dates));
@@ -700,12 +647,9 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     if (!repeat) searchesRun.push({ query, ...dates, ...(source === undefined ? {} : { source }) });
     noticedSearches.delete(fingerprint);
     const result = await raceAbort(signal, desk.search({ query, ...dates, ...(source === undefined ? {} : { source, kinds: sourcesById.get(source)!.kinds }), signal }));
-    // Every match: the desk returns them all (a live source, one provider page with `truncated`), and the step prompt
-    // fits them to the model's window, naming what it left out.
     const apply = () => {
       observe(result);
       cover('search', source, result);
-      // Progress finds what a read gives research: every hit of a search (ADR-0043).
       report?.returned('search', source, result.items);
       // A search is finished only when it tested every candidate: one cut short, with a notice, or with items its date
       // filter could not test (unchecked) never shows that something is absent.
@@ -768,8 +712,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       const anchor = result.items.find(item => item.id === entry.item.id && item.text !== undefined);
       const others = result.items.filter(item => item.id !== entry.item.id && item.text !== undefined);
       const texts = anchor === undefined ? others : [anchor, ...others];
-      // Every text the open returned is admitted; the step's prompt shows what fits its window (the scratchpad), and an
-      // opened text it leaves out is not read.
       const admitted: Entry[] = [];
       for (const item of texts) {
         const opened = register(item);
@@ -804,18 +746,14 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   };
   const list = async (args: StepArgs, admit?: OrderedAdmission, signal: AbortSignal = activeSignal): Promise<ToolResult> => {
     if (!listAvailable) return { tool: "list", args, error: LIST_UNAVAILABLE };
-    // Counted here, once per read: the arguments are normalized again to order a step's reads.
     sourceOf(args);
     const normalized = normalizeListArgs(args, requestDay, sourcesById, readSource, ask);
     if ("error" in normalized) return { tool: "list", args, error: normalized.error };
     if ("refused" in normalized) return refusedResult("list", args, normalized);
     const { notes, applied, status, owner, role, limit, ...selection } = normalized;
-    // A filter value in another spelling ("Decisions", "Completed"), applied as the value it names.
     const respelledFilters = ([["kind", selection.kinds?.[0]], ["status", status], ["role", role]] as const)
       .filter(([field, value]) => value !== undefined && args[field] !== undefined && applied[field] === "applied" && args[field] !== value).length;
     if (respelledFilters > 0) observeCoreModelCorrectionV1("model_enum_respelled", respelledFilters);
-    // For Ask a source's own filters are the desk's, applied before anything is released, except meetings': meeting actions
-    // are filtered here, after each page (research tool contract v1).
     const deskFilters = ask && selection.source !== "meeting" && sourcesById.get(selection.source)?.capabilities !== undefined;
     const request = {
       ...selection, ...(deskFilters && status !== undefined ? { status } : {}), ...(deskFilters && owner !== undefined ? { owner } : {}), ...(role === undefined ? {} : { role }),
@@ -834,7 +772,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       });
       const unfiltered = request.kinds === undefined && status === undefined && owner === undefined && role === undefined &&
         request.since === undefined && request.until === undefined && request.date_field === undefined;
-      // The filter as applied: the normalized selection, never the model's raw arguments (ADR-0041).
       const filter: AgenticListFilterV1 = Object.freeze({
         ...(request.kinds?.[0] === undefined ? {} : { kind: request.kinds[0] }), ...(status === undefined ? {} : { status }), ...(owner === undefined ? {} : { owner }), ...(role === undefined ? {} : { role }),
         ...(request.since === undefined ? {} : { since: request.since }), ...(request.until === undefined ? {} : { until: request.until }),
@@ -874,7 +811,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           const anyOf = deskFilters ? [] : [...(owner === undefined ? [] : ["owner" as const]), ...(status === undefined ? [] : ["status" as const])];
           currentState.unchecked = Object.freeze({ ...result.unchecked, ...(anyOf.length === 0 ? {} : { any_of: Object.freeze(anyOf) }) });
         }
-        // A new page is progress, unless it met only an availability notice (a page with items counts below).
         if ((!currentState.fetched || result.next_cursor !== currentState.cursor) && result.notice === undefined) retrievalProgress += 1;
         // A list's id and read time come from its first page, in plan order (ADR-0041, addition 2: search can lag edits).
         if (!currentState.fetched) { currentState.id = agenticListIdV1(++listsRead); currentState.read_at = new Date(wallNow()).toISOString(); }
@@ -902,7 +838,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
         if (owner !== undefined && currentState.items.length === 0 && result.items.length > 0) currentState.note = `no listed item records ${owner} as owner; owners shown are exact names from the records`;
       }
 
-      // Ask's limit pages out fewer rows for a short look; repeating the call continues the same list.
       const page = currentState.items.slice(currentState.paged, currentState.paged + Math.min(limit ?? LIST_PAGE, LIST_PAGE)).map(item => register(item));
       // Progress finds the page research is given, never the rows fetched behind it or left out by ECHO's own filter
       // (ADR-0043). A repeat that read nothing and paged nothing out is no read.
@@ -924,16 +859,12 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       for (const entry of page) {
         entry.direct = true;
         markMatched(entry, request);
-        // Members are each once, in list order. For a question goal, a page that adds members no list had shown is
-        // progress (ADR-0041); re-listing the same items under another filter is not.
         if (!currentState.members.includes(entry)) currentState.members.push(entry);
         if (ask && !everListed.has(entry)) { everListed.add(entry); listNovelty += 1; }
       }
       currentState.paged += page.length;
       if (page.length > 0) retrievalProgress += 1;
       const more = inventoryMore(currentState);
-      // What shows absence is the same end the list evidence trusts: for a question goal, an exactly full last page is no
-      // confirmed end (addition 1). A task goal keeps its rule.
       const readToEnd = currentState.available && !more && !currentState.truncated && !(ask && currentState.unverified_end);
       if (currentState.unfiltered && readToEnd && currentState.items.length === 0) exhaustivelyEmptySources.add(request.source);
       if (!before.fetched || before.paged !== currentState.paged || before.cursor !== currentState.cursor) researchObservations.push({ operation: 'list', fingerprint: key, complete: readToEnd && (currentState.unchecked?.count ?? 0) === 0 });
@@ -941,7 +872,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       // of an inventory read to its end makes no desk call and no progress, and says so; only a complete one is "in full".
       // For a question goal, an exactly full last page is not trusted as the end (addition 1).
       const unverified = ask && !more && currentState.unverified_end;
-      // A repeat of an inventory with nothing left to show is answered from it, unsent.
       if (result === undefined && page.length === 0 && !more) observeCoreModelCorrectionV1("research_repeat_list");
       // A page the source could not read completely (a notice) is never "nothing more": its list is incomplete.
       const emptyNote = page.length > 0 ? [] : more ? ["this page was empty (for example because of a date filter); more pages remain"]
@@ -981,17 +911,14 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       ...(typeof value.error === "string" ? { error: value.error } : {}),
     });
   };
-  /** A read's exact arguments, for Ask's memory of refused reads. */
   const readKey = (action: StepAction) => `${action.tool}:${JSON.stringify(Object.keys(action.args).sort().map(key => [key, action.args[key as keyof StepArgs]]))}`;
   let toolCalls = 0;
   const run = async (action: StepAction, admit?: OrderedAdmission, signal?: AbortSignal): Promise<ToolResult> => {
-    // Only planner-selected reads enter this function; finish has no tool result.
     const tool = action.tool === 'search' || action.tool === 'open' ? action.tool : 'list';
     const identity = { tool_call_id: ++toolCalls, round: steps, tool } as const;
     return withCoreRuntimeDiagnosticToolV1(identity, async () => {
     observeCoreRuntimeDiagnosticV1({ kind: 'tool_request', ...identity, args: action.args });
     try {
-      // Ask never sends a refused read again (research tool contract v1): the same arguments get the same refusal, unsent.
       const key = readKey(action);
       const refusedBefore = ask ? refusedReads.get(key) : undefined;
       if (refusedBefore !== undefined) {
@@ -1090,25 +1017,20 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     return Object.freeze(settled.map(result => (result as PromiseFulfilledResult<ToolResult>).value));
   };
 
-  // ---- plan (parts and needs) -------------------------------------------
   let plan: PartState[] = [];
-  /** The plan a step proposes, merged into the current one. Nothing is kept until the step is accepted. */
   const proposedPlan = (parts: readonly StepPart[]): PartState[] => {
     const next = plan.map(part => ({ ...part, needs: part.needs.map(need => ({ ...need })) }));
-    // Needs are never removed, so the next id follows the count.
     let ids = next.reduce((count, part) => count + part.needs.length, 0);
     const newNeed = (need: string, status: NeedStatus, evidence: readonly string[], kind?: AgenticResearchNeedKindV1): NeedState =>
       ({ id: `N${++ids}`, need, ...(kind === undefined ? {} : { kind }), status, evidence, observations_before: researchObservations.length });
     const newPart = (part: StepPart): PartState => ({
       question: part.question, notes: part.notes,
-      // A part without needs still needs its own answer.
       needs: part.needs.length > 0 ? part.needs.map(need => newNeed(need.need, need.status, need.evidence, need.kind)) : [newNeed(part.question, "open", [], ask ? "content" : undefined)],
     });
     if (parts.length === 0) return next;
     if (next.length === 0) return parts.map(newPart);
     const updated = new Set<NeedState>();
     const byId = (need: StepNeed) => (need.id === undefined ? undefined : next.flatMap(value => value.needs).find(value => value.id === need.id));
-    // Each step's proposal is the need's declaration of its kind (ADR-0041).
     const settle = (match: NeedState, need: StepNeed) => {
       if (updated.has(match)) return;
       updated.add(match); match.status = need.status; match.evidence = need.evidence;
@@ -1138,7 +1060,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     }
     return next;
   };
-  /** The plan as the bundle and rounds record it; a step is also shown each need's id. An Ask need shows its kind (ADR-0041). */
   const planView = (ids = false) => plan.map((part, index) => ({
     part: index + 1, question: part.question, notes: part.notes,
     needs: part.needs.map(need => ({ ...(ids ? { id: need.id } : {}), need: need.need, ...(need.kind === undefined ? {} : { kind: need.kind }), status: need.status, evidence: need.evidence })),
@@ -1161,7 +1082,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const searched = (source: EvidenceDeskSourceV2) => searchedSources.has(null) || searchedSources.has(source);
     return fetched.filter(state => inventoryMore(state) && !covered.has(state.source) && !(sourcesById.get(state.source)?.metadata_only_list === true && searched(state.source)));
   };
-  /** Lists research read, in id order (a list gets its id when its first page is read). */
   const listsInOrder = (): readonly (ListState & { readonly id: AgenticListIdV1 })[] =>
     [...lists.values()].filter((state): state is ListState & { readonly id: AgenticListIdV1 } => state.id !== undefined).sort((left, right) => Number(left.id.slice(1)) - Number(right.id.slice(1)));
   /** A list as list evidence. `extraShown`: members the prompt being built shows, which its admission will mark shown. */
@@ -1184,7 +1104,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       ...(evidence.unchecked === undefined ? {} : { unchecked: evidence.unchecked }),
     });
   });
-  /** What the finish check knows about each list (ADR-0041). */
   const listsForCheck = (): readonly AskResearchListV1[] => listsInOrder().map(state => Object.freeze({
     id: state.id, ended: !inventoryMore(state), args: state.args as Readonly<Record<string, string>>, members: state.members.map(entry => entry.short),
   }));
@@ -1196,7 +1115,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     return askQuestionCompletionProblemsV1(parts, observations, checked, citable, listMembership(checked).in);
   };
 
-  // ---- scratchpad ------------------------------------------------------
   const citable = (short: string): boolean => entryOf(short)?.full === true;
   const citedShorts = () => new Set(plan.flatMap(part => part.needs.flatMap(need => need.evidence)).filter(citable));
   /** What the latest step prompt reads in full, and every entry it shows (opened or seen): its admission marks them. */
@@ -1210,7 +1128,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
    * and `left_out` names each by id so the step is told what it cannot see and can open it.
    */
   const scratchpad = (budget: number, latest: ReadonlySet<string>) => {
-    // Entries are never removed, so their insertion order is id order.
     const keptFirst = (list: readonly Entry[]) => [...list.filter(entry => latest.has(entry.short)), ...list.filter(entry => !latest.has(entry.short))];
     const idOrder = (left: Entry, right: Entry) => Number(left.short.slice(1)) - Number(right.short.slice(1));
     const all = [...entries.values()];
@@ -1243,7 +1160,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       entries: [...shown, ...seen.map(({ entry }) => entry)],
     };
   };
-  // ---- stop state ------------------------------------------------------
   let triedClarification = false;
   let clarification: PersonAnswerResponseV8 | undefined;
   type SubjectEvidence = { id: string; title: string; text?: string; citation: PersonAnswerEvidenceCitationV8 };
@@ -1305,10 +1221,8 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   let unsupportedAction = false;
   let followUpRequested = false;
 
-  // ---- research bookkeeping (never enters a prompt) ----------------------
   const rounds: AgenticResearchRoundV1[] = [];
   let stepRejections: string[] = [];
-  /** Starting citations the brief marked `report` that could not be read. */
   const unreadableStarting: unknown[] = [];
   /**
    * A read as its round records it, from what the next step sees (`value`); an Ask open adds the item it resolved to, and
@@ -1322,8 +1236,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       ...(typeof value?.note === "string" ? { note: value.note } : {}), ...(typeof value?.error === "string" ? { error: value.error } : {}),
       ...(value?.truncated === true ? { truncated: true } : {}), ...(raw?.anchor_truncated === false ? { anchor_truncated: false as const } : {}),
       ...(typeof value?.more === "boolean" ? { more: value.more } : {}), ...(typeof value?.notice === "string" ? { notice: true } : {}),
-      // Ask (research tool contract v1): what the step saw of each filter's outcome, a refused read's supports and the
-      // items its dates could not test, so an evaluation reads them from the round as the model did.
       ...(ask && value?.filters !== undefined ? { filters: value.filters as Readonly<Record<string, unknown>> } : {}),
       ...(ask && value?.supports !== undefined ? { supports: value.supports as Readonly<Record<string, unknown>> } : {}),
       ...(ask && value?.unchecked !== undefined ? { unchecked: value.unchecked as Readonly<Record<string, unknown>> } : {}),
@@ -1333,14 +1245,12 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     rounds.push(Object.freeze({ round: rounds.length + 1, elapsed_ms: Math.max(0, Math.round(now() - startedAt)), plan: planView() as readonly AgenticResearchPartV1[], actions: Object.freeze([...actions]), rejected: Object.freeze([...stepRejections]) }));
     stepRejections = [];
   };
-  /** The goal as the model sees it: a task's slots are filled once its starting items are read. */
   let goal: AgenticResearchGoalV1 = brief.goal;
   const goalFields = (): Record<string, unknown> => goal.kind === "question" ? {
     question: goal.question, ...(selectedSubjects.length ? { selected_subjects: selectedSubjects.map(subject => subject.label) } : {}),
   } : { task: goal.task };
 
   const checkCompletion = (completionPlan: readonly PartState[], finishAvailable: boolean, observations: readonly AskResearchObservationV1[] = researchObservations) => {
-    // A question goal's needs are checked by their declared kinds (ADR-0041); a task goal's need an item read in full.
     const problems = [...(ask
       ? questionCompletionProblems(completionPlan, observations)
       : askResearchCompletionProblemsV1(completionPlan, observations, citable, listAvailable))];
@@ -1388,7 +1298,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const stopReads = starting.map(() => new AbortController());
     let reading = 0;
     const waiting: (() => void)[] = [];
-    /** What each starting read released, by brief index, kept the moment the desk returns it. */
     const released: (EvidenceDeskResultV2 | undefined)[] = [];
     const settled = await Promise.allSettled(starting.map(async ({ citation, selected_label: selectedLabel, if_unreadable: ifUnreadable }, index): Promise<StartingRead> => {
       const signal = AbortSignal.any([activeSignal, stopReads[index]!.signal]);
@@ -1433,7 +1342,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       for (const opened of released) if (opened !== undefined) observe(opened);
       throw failed.reason;
     }
-    // Each starting item's id, in brief order; null when it could not be read.
     const startingIds: (string | null)[] = [];
     for (const [index, outcome] of settled.entries()) {
       const read = (outcome as PromiseFulfilledResult<StartingRead>).value;
@@ -1475,8 +1383,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       return;
     }
 
-    // ---- research loop --------------------------------------------------
-    /** What the last step's reads returned, as the next step sees it, and the ids of the items they returned. */
     let results: readonly ToolResult[] = [];
     let latest: ReadonlySet<string> = new Set();
     let idleSteps = 0;
@@ -1503,7 +1409,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
         pad = scratchpad(room - bytes(JSON.stringify({ left_out: { ids: [...entries.values()].map(entry => entry.short), note: LEFT_OUT_NOTE } })), latest);
       }
       researchPromptEntries = pad.read; researchPromptShown = pad.entries;
-      // What did not fit the model's window is named, never dropped silently: the step may open any of it by id.
       const leftOut = pad.left_out.length === 0 ? {} : { left_out: { ids: pad.left_out, note: LEFT_OUT_NOTE } };
       const user = { ...head, opened: pad.opened, seen: pad.seen, ...leftOut, ...tailWith(new Set(pad.entries)) };
       const openIds = [...entries.values()].map(entry => entry.short);
@@ -1545,7 +1450,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
         }, reason => stepRejections.push(cleanLine(reason, 600)));
       }
       catch (error) {
-        // The request's signal is aborted exactly when the caller cancelled or the request stalled.
         if (isAbort(error, activeSignal) || !(error instanceof AgenticAskOutputErrorV1)) throw error;
         // A step call that went silent is a stall, not an unusable reply: research keeps what it released.
         if (error instanceof AgenticModelStalledErrorV1) {
@@ -1553,7 +1457,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           stepRejections.push(cleanLine(error.message, 600)); recordRound(roundStartedAt, []);
           break;
         }
-        // A research step that cannot finish stops research; the answer uses what was found.
         fallbacks += 1; researchStop = 'unusable_step';
         observeCoreModelCorrectionV1("research_unusable_step_stop");
         stepRejections.push(cleanLine(error.message, 600)); recordRound(roundStartedAt, []);
@@ -1580,7 +1483,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
         break;
       }
       const hadCitableEvidence = [...entries.values()].some(entry => entry.full);
-      // Once research has read some text, only new evidence is progress: new text, or, for a question goal, list members.
       const novelty = () => evidenceNovelty + listNovelty;
       const before = hadCitableEvidence ? novelty() : retrievalProgress;
       const keys = reads.map(readKey);
@@ -1614,7 +1516,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     }
     if (plan.length === 0) plan = proposedPlan([{ question: partQuestion(goal.kind === "question" ? goal.question : goal.task), needs: [], notes: "" }]);
   };
-  /** Native-tool harness over the same source filters, pagination, ids and evidence bookkeeping. */
   const drivenResearch = async (gate: AgenticModelGateV1, driver: AgenticResearchDriverV1): Promise<void> => {
     let serial: Promise<unknown> = Promise.resolve();
     let terminal: unknown;
@@ -1630,8 +1531,8 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       turnActions.push(action);
       mostReadsInAStep = Math.max(mostReadsInAStep, turnActions.filter(value => value.tool !== 'finish').length);
     };
-    // The SDK keeps earlier tool results: send this read's entries and the list it read, within the size the
-    // SDK hands over whole. Bodies past it become previews the model can open one by one.
+    // The Claude Agent SDK keeps earlier tool results. Bodies that exceed this packet's target become previews
+    // the model can open one by one.
     const view = (selected: readonly Entry[], extra: ToolResult = {}, observations: readonly AskResearchObservationV1[] = [], lists?: readonly string[]) => {
       let read = selected.filter(entry => entry.item.text !== undefined && (entry.opened || bytes(entry.item.text) <= PASSAGE_BYTES));
       const listed = ask ? listView(new Set([...packets.values()].flatMap(value => value.shown).concat(selected))).filter(list => lists === undefined || lists.includes(list.id)) : [];
@@ -1658,7 +1559,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     let inFlight = 0;
     let harnessTimer: ReturnType<typeof setTimeout> | undefined;
     let harnessStalled: AgenticModelStalledErrorV1 | undefined;
-    /** Research is over: no silence is timed after it. */
     let closed = false;
     let stallHarness: (error: AgenticModelStalledErrorV1) => void = () => undefined;
     const silentHarness = new Promise<never>((_resolve, reject) => { stallHarness = reject; });
@@ -1773,7 +1673,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     if (plan.length === 0 && !unsupportedAction) plan = proposedPlan([{ question: partQuestion(goal.kind === 'question' ? goal.question : goal.task), needs: [], notes: '' }]);
   };
 
-  /** Everything research gathered, as the server holds it; built once research stops. */
   const evidenceBundle = (gate: AgenticModelGateV1, researchStartedAt: number): Omit<AgenticEvidenceBundleV1, "trigger"> => {
     const cited = citedShorts();
     const observed = options.observed();
@@ -1787,7 +1686,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       full: entry.full, opened: entry.opened, preloaded: entry.preloaded === true, touched: entry.touched,
       ...(entry.query === undefined ? {} : { query: entry.query }), cited_by_plan: cited.has(entry.short),
     }));
-    // A question goal's lists (ADR-0041); the renderer tells the person about the filters of those its answer names.
     const listRecords = ask ? listsInOrder().map(state => listEvidence(state)) : [];
     return Object.freeze({
       schema_version: 1 as const, kind: "echo-agentic-evidence-bundle-v1" as const, goal, budget: brief.budget,
@@ -1814,7 +1712,6 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           if (!entry.full) evidenceNovelty += 1;
           entry.full = true;
         }
-        // Everything the call shows, text or row, has been shown to research: a list counts once every member has (ADR-0041).
         for (const entry of researchPromptShown) entry.shown = true;
         // This call's access check has passed: the items it reads in full may now be named (ADR-0039), and every item it
         // shows, row or text, counts as looked through (ADR-0043).

@@ -50,11 +50,9 @@ describe('Ask with follow-ups as evidence (ADR-0040)', () => {
     expect(catalog()).toContain('follow_ups');
     expect(validatePersonAnswerResponseV8(answer)).toEqual(answer);
     expect(answer).toMatchObject({ schema_version: 8, kind: 'echo-clean-person-answer-v8', outcome: 'answered' });
-    // The follow-up the search found first: the ticket, titled from Mina's own Jira read.
     expect(answer.citations).toEqual([{
       citation: { kind: 'follow_up', item_id: f.ticket.item_id }, kind: 'follow_up', label: `ECHO-12 ${f.outsideText}`, visibility: 'only_me', ref: `follow_up:${f.ticket.item_id}`,
     }]);
-    // That title is private to her, as the ticket itself would be.
     expect(answer.parts.flatMap(part => part.statements)).toEqual([expect.objectContaining({ citation_indexes: [0], private: true })]);
     // What the model read: owner, status, check and decision as text; never the item's id, ref, pointer or the decision's ref.
     const research = prompts.join('\n');
@@ -83,7 +81,6 @@ describe('Ask with follow-ups as evidence (ADR-0040)', () => {
     expect(background.live_sources).toEqual([]);
     const asked = await bindPersonLiveEvidenceDeskV1(options, [], { access_token: 'mina', scope: { kind: 'global' }, ask: true }, context);
     expect(asked.live_sources).toEqual([expect.objectContaining({ source_id: 'follow_ups' })]);
-    // A desk bound for one person never reads follow-ups as another.
     await expect(bindPersonLiveEvidenceDeskV1(options, [], { access_token: 'rafael', scope: { kind: 'global' }, ask: true }, context)).rejects.toMatchObject({ code: 'stale_access_state' });
   });
 
@@ -144,7 +141,6 @@ describe('"What are my open tasks?" through the real Authority composition (ADR-
       tool: 'list', args: { source: 'follow_ups', owner: 'Mina Patel', status: 'open' }, filters: { owner: 'applied', status: 'applied' }, list: 'L1', items: ['E1'], linked: ['E2'], more: false,
     }]);
     expect(planner.steps[2]!.last_results).toEqual([expect.objectContaining({ tool: 'open', opened: ['E1'] })]);
-    // The answer cites it as a follow-up, with the open ref that names its item for the desktop.
     expect(answer.citations).toEqual([{
       citation: { kind: 'follow_up', item_id: f.ticket.item_id }, kind: 'follow_up', label: `ECHO-12 ${f.outsideText}`, visibility: 'only_me', ref: `follow_up:${f.ticket.item_id}`,
     }]);
@@ -156,7 +152,6 @@ describe('"What are my open tasks?" through the real Authority composition (ADR-
       id: 'E1', source: 'follow_ups', kind: 'follow_up', title: `ECHO-12 ${f.outsideText}`, provenance: { kind: 'follow_up' },
       attributes: { owner: 'Mina Patel', status: 'open', due_at: '2026-10-30' }, text: expect.stringContaining('Decision: Pilot planning'),
     }), expect.objectContaining({ id: 'E2', source: 'tickets', kind: 'ticket', title: `ECHO-12 ${f.outsideText}`, provenance: { kind: 'ticket' } })]);
-    // Ari's follow-up never left the desk, and the list and the open were each audited, as Mina, before release.
     expect(planner.seen()).not.toContain(f.action.item_id);
     expect(planner.seen()).not.toContain('Thermostat rollout plan');
     const releases = followUpReleases(f);
@@ -171,7 +166,6 @@ describe('"What are my open tasks?" through the real Authority composition (ADR-
     const planner = myOpenTasksPlanner([], { on_answer: () => leaveProject(f, 'mina') });
     await expect(myTasksRoute(f, planner.model).ask({ access_token: 'mina', request: { schema_version: 3, question: 'What are my open tasks?' } }))
       .rejects.toMatchObject({ code: 'stale_access_state' });
-    // Only her own follow-up was released, each time with its decision.
     expect(new Set(followUpReleases(f).flatMap(release => release.items.map(item => item.item_id)))).toEqual(new Set([f.ticket.item_id]));
     expect((JSON.parse(planner.writer[0]!) as { evidence: { text: string }[] }).evidence[0]!.text).toContain('Decision: Pilot planning');
     expect(auditBodies(f, 'echo-person-agentic-ask-audit-v1').filter(body => body.outcome === 'answered')).toEqual([]);
@@ -197,7 +191,6 @@ describe('"What are my open tasks?" through the real Authority composition (ADR-
     const answer = await myTasksRoute(f, planner.model).ask({ access_token: 'okafor', request: { schema_version: 3, question: 'What are my open tasks?' } });
 
     expect(answer.outcome).toBe('answered');
-    // His own follow-up only, without the decision he does not read.
     expect(answer.citations).toEqual([expect.objectContaining({ kind: 'follow_up', citation: { kind: 'follow_up', item_id: f.ticket.item_id }, ref: `follow_up:${f.ticket.item_id}` })]);
     // Every list and search returned his follow-up or nothing (the search across sources finds his by "next week"):
     // Ari's never appears, nor its owner, decision or words.

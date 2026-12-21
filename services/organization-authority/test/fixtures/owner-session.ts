@@ -65,7 +65,6 @@ export function syntheticOidcProvider(oidc: { readonly issuer: string; readonly 
 
 type SyntheticOidcProvider = ReturnType<typeof syntheticOidcProvider>;
 
-/** Bootstraps fresh state under `root`, creates session credentials and invites the owner as `email`. */
 export function ownerGenesis(input: { readonly root: string; readonly oidc: PersonSessionOidcConfiguration; readonly email: string; readonly authority_url: string; readonly revision: string }) {
   const initialized = bootstrapOrganizationAuthorityState({
     state_directory: join(input.root, 'state'), organization_display_name: 'Fixture Organization', owner_display_name: 'Fixture Owner',

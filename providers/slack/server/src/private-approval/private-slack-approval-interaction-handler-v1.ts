@@ -10,7 +10,6 @@ import {
 
 const ACKNOWLEDGED: PrivateSlackApprovalInteractionReplyV1 = Object.freeze({ kind: "acknowledged" });
 type ClickOutcomeV1 = "decided" | "already_decided" | "stale" | "refused";
-/** What the clicker is told, privately, after a click that decided nothing. */
 const FEEDBACK = new Map<Exclude<ClickOutcomeV1, "decided">, string>([
   ["stale", "This approval has changed. Open the ECHO desktop app to review it."],
   ["already_decided", "This decision was already made. The card will refresh."],

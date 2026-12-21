@@ -67,7 +67,6 @@ describe('change check: what it answers', () => {
     expect(Object.keys(first).sort()).toEqual(['areas', 'check_again_after_seconds', 'kind']);
     expect(first.check_again_after_seconds).toBe(60);
     expect(await read('mina')).toEqual(first);
-    // Fingerprints are per person: Mina and Ari share a project and a follow-up, not a view.
     expect((await read('ari')).areas.follow_ups).not.toBe(first.areas.follow_ups);
   });
 
@@ -105,7 +104,6 @@ describe('change check: what it answers', () => {
     const noRuntime = changesOf(f, {}, false);
     expect((await noRuntime.read('ari')).areas.reviews).toBe(digestOf([[f.runId, 'done']]));
     expect((await noRuntime.read('mina')).areas.reviews).toBe(canonicalSha256([]));
-    // And with no runs store either, nothing.
     expect((await changesOf(f, { runs: undefined }, false).read('ari')).areas.reviews).toBe(canonicalSha256([]));
   });
 
@@ -123,7 +121,6 @@ describe('change check: what it answers', () => {
     const reported: PersonChangesReviewsFailureV1[] = [];
     const whole = await changesOf(f).read('ari');
     const notReady = await changesOf(f, { reviews: async () => { throw new AuthorityOperationError('unavailable', 'approval core unavailable'); }, on_reviews_failure: event => { reported.push(event); } }).read('ari');
-    // No reviews: what is left is Ari's own check.
     expect(notReady).toEqual({ ...whole, areas: { ...whole.areas, reviews: digestOf([[f.runId, 'done']]) } });
     expect(whole.areas.reviews).not.toBe(notReady.areas.reviews);
     const unreadable = await changesOf(f, { reviews: async () => () => { throw new Error('proposal row unreadable'); }, on_reviews_failure: event => { reported.push(event); } }).read('ari');
@@ -192,7 +189,6 @@ describe('runs items scope involved', () => {
     expect((await items(f, 'okafor', 'involved', { read: 'counts' })).summary).toMatchObject({ open: 0, decisions: 0 });
     expect(await ids(f, 'rafael', 'involved')).toEqual([]);
     expect(await ids(f, 'mina', 'involved')).toEqual([ticket.item_id]);
-    // The approver stays involved through every hand.
     expect(await ids(f, 'ari', 'involved')).toEqual([action.item_id, ticket.item_id].sort());
   });
 });
@@ -224,7 +220,6 @@ describe('runs items changed_since', () => {
     expect(page.summary).toEqual((await items(f, 'ari', 'involved', { read: 'rows' })).summary);
     expect(await ids(f, 'ari', 'mine')).toEqual([action.item_id, ticket.item_id].sort());
     expect(await ids(f, 'ari', 'involved')).toEqual([action.item_id, ticket.item_id].sort());
-    // Rafael, involved in nothing, sees nothing changed.
     expect(await listed(f, 'rafael', 'involved', sentAt)).toEqual([]);
   });
 
@@ -283,7 +278,6 @@ describe('change check: projects', () => {
       .toEqual(moved({ ari: ['projects'], mina: ['projects'], rafael: ['projects'] }));
     expect(await step(() => projects.archiveProject('ari', { ...request(), kind: 'echo-project-archive-v1', project_id, archived: false })))
       .toEqual(moved({ ari: ['projects'], mina: ['projects'], rafael: ['projects'] }));
-    // The same rows, the same fingerprint.
     expect((await read('rafael')).areas.projects).toBe(beforeArchive);
     expect(await step(() => projects.addMember('ari', { ...request(), kind: 'echo-project-member-add-v1', project_id, membership_id: f.membership('okafor') })))
       .toEqual(moved({ okafor: ['projects'] }));
@@ -335,13 +329,11 @@ describe('change check: your own impact checks (DSK-1)', () => {
     const only = (ari: number) => ({ ari, mina: 60, rafael: 60, okafor: 60 });
     /** Which areas `action` moved for each person, then each person's wait. */
     const walk = async (action: () => unknown) => [await step(action), await waits()];
-    // Queued when its meeting was published; nobody else has a check.
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'pending']));
     expect(await waits()).toEqual(only(15));
     // It is the check that asks sooner: without the runs store, the same reviews ask in 60.
     const withoutRuns = changesOf(f, { runs: undefined });
     expect((await withoutRuns.read('ari')).check_again_after_seconds).toBe(60);
-    // It starts.
     expect(await walk(() => lease(f, f.runId))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'running']));
     // Its attempt stops without finishing: once the lease lapses it reads pending (queued again), as the runs list shows it.
@@ -361,7 +353,6 @@ describe('change check: your own impact checks (DSK-1)', () => {
     expect(await waits()).toEqual(only(15));
     const second = f.runs.list(f.person, 1)[0]!;
     expect(second).toMatchObject({ trigger: 'approved_record', state: 'pending' });
-    // It fails having found nothing: its state alone moves reviews, and it waits for Try again.
     expect(await walk(() => f.runs.fail(second.run_id, lease(f, second.run_id), 'no_access'))).toEqual([moved({ ari: ['reviews'] }), only(60)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'done'], [second.run_id, 'failed']));
     // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner, and a leftover
@@ -402,7 +393,6 @@ describe('change check: privacy (ADR-0012)', () => {
     // A meeting waits for Ari's review, and is decided.
     const other = await f.otherProposal();
     f.core.decide('desktop', f.reject({ approval_id: other.approvalId, command_id: 'desk-reject-other' }), () => f.session);
-    // The organization's authorization revision moved; nothing that stands in for it reached Okafor.
     expect(revision()).toBeGreaterThan(startRevision);
     expect((await read('okafor')).areas).toEqual(okafor);
     // Rafael reads the decision and is in project A, but is involved in no follow-up: only his own role moved.
@@ -471,8 +461,6 @@ describe('change check: cost', () => {
     const before = { audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length };
     for (const who of PEOPLE) await app.read({ access_token: who });
     expect({ audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length }).toEqual(before);
-    // Every database read after the session check runs inside the one read transaction: projects, items, people, records, reviews
-    // and the caller's own checks.
     expect([...inTransactionBy.keys()].sort()).toEqual(['items', 'leads', 'people', 'projects', 'records', 'reviews', 'runs', 'sessions']);
     expect(inTransactionBy.get('reviews')).toHaveLength(PEOPLE.length);
     expect(inTransactionBy.get('runs')).toHaveLength(PEOPLE.length);
@@ -517,7 +505,6 @@ describe('change check HTTP route', () => {
     expect(validatePersonChangesV1(body)).toEqual(body);
     expect(body).toEqual(await read('mina'));
     expect((await get('Bearer mina', `${PERSON_CHANGES_ROUTE_V1}?since=1`)).status).toBe(400);
-    // The session is checked before the request's shape, as capabilities checks it.
     expect((await get('Bearer stranger', `${PERSON_CHANGES_ROUTE_V1}?since=1`)).status).toBe(401);
     const withBody = (authorization: string) => new Promise<number>((resolve, reject) => {
       const url = new URL(`${base}${PERSON_CHANGES_ROUTE_V1}`);
@@ -528,7 +515,6 @@ describe('change check HTTP route', () => {
     });
     expect(await withBody('Bearer mina')).toBe(400);
     expect(await withBody('Bearer stranger')).toBe(401);
-    // Only GET is served; another method finds no route.
     expect((await fetch(`${base}${PERSON_CHANGES_ROUTE_V1}`, { method: 'POST', headers: { authorization: 'Bearer mina', 'content-type': 'application/json' }, body: '{}' })).status).toBe(404);
   });
 

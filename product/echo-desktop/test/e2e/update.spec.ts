@@ -28,7 +28,6 @@ test('no row without a new version; New version · Restart installs it and shows
   await expect(row).toBeFocused();
   await expect(row.locator('.asking')).toBeVisible();
 
-  // It failed: Try again asks again.
   await setUpdateState(run, { state: 'failed', release: RELEASE, reason: 'failed' });
   await expect(row).toHaveText('Couldn\'t update · Try again');
   await row.click();

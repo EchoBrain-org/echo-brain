@@ -356,10 +356,8 @@ function consent() {
     verify: async (_authenticated, input) => { input.require_account(verified.account); return { account_id: verified.account, scope_id: verified.workspace, origin }; },
   });
   const session = { access_token: 'person-session' };
-  /** The person approves the pending consent in the browser. */
   const approve = () => { connections.set(`connection-${++consents}`, pending); };
   return { store, nango, authenticate, application, session, approve, tool: () => application.tool(session),
-    /** Connect, approve as this account in this workspace, and read the attempt's outcome. */
     async connectAs(who = account, where = workspace) {
       verified.account = who; verified.workspace = where;
       const begun = await application.connect(session);
@@ -388,7 +386,6 @@ describe('person connection account pin', () => {
     await subject.connectAs();
 
     expect(await subject.connectAs(who, where)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
-    // The refused reconnect leaves the connection switched off and still pinned; the first account is still accepted.
     expect(subject.tool()).toMatchObject({ personal_status: 'revoked' });
     expect(await subject.connectAs(who, where)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
     expect(await subject.connectAs()).toMatchObject({ status: 'complete' });
@@ -399,7 +396,6 @@ describe('person connection account pin', () => {
     const subject = consent();
     await subject.connectAs();
     const first = subject.store.current(person)!;
-    // As a provider does when it sees another account behind the grant.
     subject.store.revoke(person);
     expect(subject.tool()).toMatchObject({ personal_status: 'revoked' });
     expect(await subject.connectAs(otherAccount, otherWorkspace)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
@@ -441,7 +437,6 @@ describe('person connection account pin', () => {
     subject.nango.disconnect.mockRejectedValueOnce(new Error('synthetic Nango outage'));
 
     await expect(subject.application.disconnect(subject.session)).rejects.toThrow('synthetic Nango outage');
-    // Local revocation won, and the reference stays so the remote deletion can be tried again.
     expect(subject.tool()).toMatchObject({ personal_status: 'revoked' });
     expect(subject.store.current(person)).toMatchObject({ active: false, reference: first.reference });
     expect(await subject.connectAs(otherAccount, otherWorkspace)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
@@ -464,7 +459,6 @@ describe('person connection account pin', () => {
     else cancelling.abort();
     deleting.resolve();
     await expect(disconnecting).rejects.toMatchObject(failure === 'a session that ended' ? { message: 'synthetic session end' } : { name: 'AbortError' });
-    // A Disconnect that answers an error ends no pin, and the reference stays for the next one to delete.
     expect(subject.tool()).toMatchObject({ personal_status: 'revoked' });
     expect(subject.store.current(person)).toMatchObject({ active: false, reference: first.reference });
     expect(await subject.connectAs(otherAccount, otherWorkspace)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
@@ -490,7 +484,6 @@ describe('person connection account pin', () => {
 
     expect(subject.store.current(person)).toEqual(fresh);
     expect(subject.tool()).toMatchObject({ personal_status: state === 'still on' ? 'linked' : 'revoked' });
-    // On or off, it keeps its pin and its reference, so its own Disconnect can still delete its grant.
     expect(await subject.connectAs(otherAccount, otherWorkspace)).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
     subject.nango.disconnect.mockClear();
     await subject.application.disconnect(subject.session);

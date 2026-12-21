@@ -24,11 +24,9 @@ export interface PersonalMeetingCheckpointV1 { readonly manual: readonly string[
 export interface PersonalMeetingCheckpointCodecV1 {
   read(value: string): PersonalMeetingCheckpointV1;
   write(value: PersonalMeetingCheckpointV1): string;
-  /** A new source's cursor: no watch and nothing queued. */
   initial(): string;
   /** The checkpoint once the watch changes, `at` (a UTC instant); the provider restarts its own change detection from then. */
   watch(value: PersonalMeetingCheckpointV1, watch: PersonalMeetingWatchV1, at: string): PersonalMeetingCheckpointV1;
-  /** Whether automatic import is active, not still preparing. */
   ready(value: PersonalMeetingCheckpointV1): boolean;
   forgetCancelled?(value: PersonalMeetingCheckpointV1, cancelled: readonly string[]): PersonalMeetingCheckpointV1;
   acquisitionStatus?(value: PersonalMeetingCheckpointV1): string | null;

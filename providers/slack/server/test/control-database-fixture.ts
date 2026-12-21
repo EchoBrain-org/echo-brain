@@ -52,7 +52,6 @@ export function openSlackControlDatabase(state_directory?: string): Database.Dat
   return database;
 }
 
-/** Stores a connection contract and its current state under `connection_id` (the contract's own), as given. */
 export function insertSlackConnectionRows(
   database: Database.Database,
   input: { readonly contract: { readonly connection_id: string }; readonly state: object; readonly connection_id?: string; readonly current_status?: "active" | "revoked" },

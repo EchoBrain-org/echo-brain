@@ -47,7 +47,6 @@ export function fakeConfluenceCloudFetchV1(options: { readonly page?: { readonly
     if (url.pathname.endsWith('/api/v2/spaces/123')) return Response.json({ id: '123', key: 'ECHO', name: 'ECHO' });
     if (url.pathname.endsWith('/api/v2/pages')) return Response.json({ results: [page], _links: {} });
     if (url.pathname.endsWith('/api/v2/pages/100')) return Response.json(page);
-    // CQL search answers with v1 content envelopes.
     if (url.pathname.endsWith('/rest/api/search')) return Response.json({ results: [{ content: { type: 'page', id: page.id, title } }], _links: {} });
     throw new Error(`unexpected Confluence endpoint ${url.pathname}`);
   });

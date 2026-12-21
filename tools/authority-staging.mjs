@@ -212,7 +212,6 @@ function validateParameters(value) {
   return Object.freeze(parameters);
 }
 
-/** Exactly these string fields, each checked in order against [pattern, code]. */
 function exactFields(value, invalidCode, propertyCode, fields) {
   const raw = requiredObject(value, invalidCode);
   onlyKeys(raw, new Set(Object.keys(fields)), propertyCode);
@@ -280,7 +279,6 @@ function checkedTemplate(templatePath = DEFAULT_TEMPLATE_PATH) {
   });
 }
 
-/** Validate the non-secret, operator-controlled staging configuration. */
 export function validateStagingLifecycleInput(value) {
   const raw = requiredObject(value, "input_invalid");
   onlyKeys(
@@ -479,7 +477,6 @@ function changeSetRequest(
   });
 }
 
-/** One injected AWS operation, refused as `<group>_<name>_required` when absent. */
 function adapterFunction(dependencies, name, group = "cloudFormation") {
   const value = dependencies?.[group]?.[name];
   if (typeof value !== "function")
@@ -903,7 +900,6 @@ function safeEdgeState(value) {
   return value.state;
 }
 
-/** One edge operation ("install" or "status") on the slot's tunnel; its checked state. */
 async function edgeState(input, outputs, dependencies, operation) {
   const secretArn = requiredOutput(outputs, "AuthorityTunnelTokenSecretArn");
   const edge = edgeFunctions(dependencies);
@@ -1000,7 +996,6 @@ async function assertReviewedSetupArtifact(plan, outputs, input, dependencies) {
   }
 }
 
-/** Run one SSM host action on the slot's exact instance and require every proof. */
 async function exactHostAction(
   input,
   outputs,
@@ -1163,7 +1158,6 @@ async function runUp(
     const descriptor = await probeAuthorityDescriptor(input, dependencies, {
       attempts: DESCRIPTOR_PROBE_ATTEMPTS,
     });
-    // An accepted descriptor is always serving.
     const verification = {
       authority_descriptor: descriptor,
       authority_accepted: descriptor.accepted,
@@ -1625,10 +1619,6 @@ async function runBackup(input, { execute = false, ...dependencies } = {}) {
   });
 }
 
-/**
- * Execute one lifecycle action. `execute` defaults to false so a CloudFormation
- * change set is always available for review before it can mutate the slot.
- */
 export async function runAuthorityStaging(action, rawInput, dependencies = {}) {
   const input = validateStagingLifecycleInput(rawInput);
   if (action === "slot-init") return runSlotInit(input, dependencies);
@@ -1787,10 +1777,6 @@ export function awsJson(
   });
 }
 
-/**
- * One region-scoped AWS CLI call: `command`, then `--region`, then `args`, then
- * `--output json` unless the operation prints nothing.
- */
 function aws(command, region, args, { output = true, ...options } = {}) {
   return awsJson(
     [
@@ -1804,7 +1790,6 @@ function aws(command, region, args, { output = true, ...options } = {}) {
   );
 }
 
-/** An AWS response object whose named fields have these types, or `code`. */
 function shapedResponse(value, types, code) {
   if (
     value === null ||
@@ -2478,7 +2463,6 @@ function parseCli(argv) {
   for (let index = 0; index < rest.length; index += 1) {
     const flag = rest[index];
     const option = switches.get(flag);
-    // Each switch may appear once.
     if (option !== undefined && !options[option]) {
       options[option] = true;
       continue;

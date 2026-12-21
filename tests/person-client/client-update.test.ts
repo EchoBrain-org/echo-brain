@@ -353,7 +353,6 @@ describe('signed cross-platform client updates', () => {
     ]) {
       writeFileSync(path, invalid);
       await expect(runClientUpdate('check', f.dependencies)).rejects.toThrow('invalid_update_state');
-      // Nothing is written either, not even the automatic choice.
       expect(() => configureClientUpdates(f.root, { ...f.config, automatic: false, minimum_sequence: 7 })).toThrow('invalid_update_state');
       expect(readClientUpdateConfig(f.root)).toEqual(f.config);
       expect(readFileSync(path, 'utf8')).toBe(invalid);

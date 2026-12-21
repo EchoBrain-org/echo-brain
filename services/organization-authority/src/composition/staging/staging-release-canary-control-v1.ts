@@ -32,7 +32,6 @@ interface OpenStagingSyntheticPrivateDmCanaryControlV1Input {
   readonly runtime: Pick<StagingCanaryRuntimeV1, "run_staging_synthetic_canary">;
   /** A focused test seam. Production uses the fixed non-mounted runtime path. */
   readonly socket_path?: string;
-  /** Focused timeout seam; production stays below the client deadline. */
   readonly operation_timeout_ms?: number;
 }
 
@@ -244,7 +243,6 @@ export async function openStagingSyntheticPrivateDmCanaryControlV1(
     try {
       removeStaleSocket(socketPath);
     } catch {
-      // Preserve the original open failure.
     }
     throw error;
   }

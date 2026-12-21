@@ -137,7 +137,6 @@ describe("a list's noun and its filter notice (addition 3)", () => {
     [{ selector: "follow_ups" }, ["follow_up"], ["follow-ups", "follow-up", "follow_up"]],
     [{ selector: "meetings" }, ["decision", "decision"], ["decisions", "decision", "decision"]],
     [{ selector: "meetings" }, ["action"], ["actions", "action", "action"]],
-    // Members of several kinds are items from the source; no member keeps the source's own noun.
     [{ selector: "meetings" }, ["imported_meeting", "decision", "action"], ["items from meetings", "item from meetings"]],
     [{ selector: "meetings" }, [], ["meetings", "meeting"]],
   ] as const)("names members of %j by their desk kinds %j, never a meeting for a decision", (source, kinds, [plural, singular, kind]) => {
@@ -166,7 +165,6 @@ describe("list membership", () => {
     const membership = agenticListMembershipV1([{ id: "L1", members: ["E1", "E2", "E3"] }, { id: "L2", members: ["E2"] }],
       [...pages, section("E9", pages[0]!.item, "s1"), section("E10", pages[0]!.item, "s2"), section("E11", pages[1]!.item, "s1"), section("E12", pageRow("999", "Other"), "s1")]);
     expect([["L1", "E2"], ["L2", "E2"], ["L1", "E9"], ["L1", "E10"], ["L2", "E11"], ["L2", "E9"]].map(([list, id]) => membership.in(list as AgenticListIdV1, id!))).toEqual(["E2", "E2", "E1", "E1", "E2", undefined]);
-    // A page no list holds, an id nothing knows, and a list nobody read hold nothing.
     for (const list of ["L1", "L2"] as const) for (const id of ["E12", "E40"]) expect(membership.in(list, id)).toBeUndefined();
     expect(membership.in("L3", "E1")).toBeUndefined();
   });
@@ -184,7 +182,6 @@ describe("what a need's declared kind asks of lists", () => {
     ({ need: "n", ...(kind === undefined ? {} : { kind }), status, evidence });
 
   it("reads a list for a which_items need research has not given up on, and for a which_say need of any status", () => {
-    // A content need's list ids carry no meaning, and a need without a kind is content.
     expect((["which_items", "which_say", "content", undefined] as const).map(kind => (["open", "found", "not_found"] as const).map(status => agenticNeedReadsListV1(need(kind, status)))))
       .toEqual([[true, true, false], [true, true, true], [false, false, false], [false, false, false]]);
   });
@@ -196,10 +193,8 @@ describe("what a need's declared kind asks of lists", () => {
       need("which_items", "open", ["l5"]), need("which_items", "not_found", ["L6"]), need("which_say", "not_found", ["L7"]), need(undefined, "found", ["L8"]),
     ] as const;
     expect(agenticPlanListsV1(plan, known)).toEqual({ stated: ["L3", "L1", "L5"], unlisted: false });
-    // A need code reads a list for that cites only rows, or only a list research never read, has no list (W3's gap).
     expect(agenticPlanListsV1([...plan, need("which_items", "found", ["E1", "E2"])], known)).toMatchObject({ stated: ["L3", "L1", "L5"], unlisted: true });
     expect(agenticPlanListsV1([need("which_say", "not_found", ["L9"])], known)).toEqual({ stated: [], unlisted: true });
-    // A not_found which_items need or a content need asks for no list, so it never makes the plan unlisted.
     for (const value of [[need("which_items", "not_found"), need("content", "found", ["E1"])], []]) expect(agenticPlanListsV1(value, known)).toEqual({ stated: [], unlisted: false });
   });
 });
@@ -281,7 +276,6 @@ describe("the writer's view", () => {
     const byTitle: AgenticPlacedListV1 = { list: "L1", where: { field: "title", value: "PRD" } };
     // @ts-expect-error the writer names lists, never member names
     const named: AgenticPlacedListV1 = { list: "L1", names: ["PRD"] };
-    // It selects members for their row facts by id, never by what it would write of them.
     const prd: AgenticPlacedListV1 = { list: "L1", members: ["E5"] };
     expect([byTitle, named, prd]).toHaveLength(3);
   });
@@ -312,7 +306,6 @@ describe("the statement code writes for a list (ADR-0041)", () => {
     const selected = [{ title: text, status: text, owner: text, due: text, dates: { created: text, updated: text, occurred: text, received: text } }];
     const statements = agenticListStatementsV2({ noun: TICKETS, filter: { owner: text, kind: "ticket", status: "open", role: "lead" }, count: 1, complete: true, selected, by_id: true, where: { field: "owner", value: text } });
     expect(statements.flatMap(statement => statement.cited)).toEqual([0]);
-    // A statement is split only every 40 names: no byte bound cuts a long name's statement.
     expect(statements.every(statement => statement.cited.length <= 40)).toBe(true);
   });
   const titles = ["ECHO Product Pipeline — Start Here", "Assumptions and decisions — source facts versus proposals", "Gate reviews — EVT pass, DVT hold, PVT pending"];
@@ -346,18 +339,13 @@ describe("the statement code writes for a list (ADR-0041)", () => {
   });
 
   it.each<[string, Partial<AgenticListStatementInputV1> & Pick<AgenticListStatementInputV1, "selected">, string]>([
-    // Status, owner and due date only where they differ, read among the names the statement writes.
     ["names alone", { selected: pages }, `3 items: ${titles.join("; ")}.`],
     ["status and due dates that differ", { selected: [{ title: "THERM-1: Fixture", status: "In Progress", owner: "Dana Lee" }, { title: "THERM-2: Firmware", status: "Done", owner: "Dana Lee", due: "2026-10-09" }] }, "2 items: THERM-1: Fixture (In Progress); THERM-2: Firmware (Done, due October 9, 2026)."],
     ["owners that differ", { selected: [{ title: "Check the numbers", owner: "none recorded" }, { title: "Ship it", owner: "Mara" }] }, "2 items: Check the numbers (no owner recorded); Ship it (owner Mara)."],
-    // A plain statement's lead counts the list, never the members it names: here 2 named of at least 25 listed.
     ["a count past the members it names", { noun: TICKETS, count: 25, complete: false, selected: sixty.slice(0, 2) }, "At least 25 Jira tickets: THERM-1: Fixture work 1; THERM-2: Fixture work 2."],
     ["a status that differs among the names", { selected: [{ title: "Alpha", status: "open" }, { title: "Beta", status: "open" }, { title: "Gamma", status: "done" }] }, "3 items: Alpha (open); Beta (open); Gamma (done)."],
-    // A merge never hides a row fact: one meeting's actions due on different days are named apart, each with its date.
     ["one meeting's actions by due date", { selected: [due("2026-10-09"), due("2026-10-12"), due(), due(" 2026-10-09")] }, `4 items: ${review} (2 actions, due October 9, 2026); ${review} (due October 12, 2026); ${review}.`],
-    // A kind filter is the noun, not a phrase; three decisions of one meeting are one name.
     ["three decisions of one meeting", { noun: agenticListMembersNounV1({ selector: "meetings" }, ["decision"]), filter: { kind: "decision", owner: "Dana" }, selected: decisions }, `3 decisions with owner Dana: ${sync} (3 decisions).`],
-    // A selection says its condition in its lead, one member "has" it, and a list not read to its end says how many were listed (more: X1, R9, X17).
     ["one member's status selection of a list not read to its end", { noun: TICKETS, count: 50, complete: false, where: { field: "status", value: "Done" }, selected: [owners[1]!] }, "At least 1 Jira ticket has status Done (50 listed so far): THERM-2: B."],
     ["an updated range of a list not read to its end", { noun: TICKETS, filter: OCTOBER_4.filter, count: 25, complete: false, where: { field: "updated", since: "2026-10-11" }, selected: reviewed.slice(0, 3).map(value => ({ title: value.title })) }, "At least 3 Jira tickets created on October 4, 2026 were updated since October 11, 2026 (25 listed so far): THERM-1: A; THERM-2: A; THERM-3: A."],
     ["a created day", { noun: PAGES, count: 8, where: { field: "created", since: "2026-10-04", until: "2026-10-04" }, selected: [{ title: "PRD" }] }, "1 of the 8 Confluence pages was created on October 4, 2026: PRD."],
@@ -374,15 +362,12 @@ describe("the statement code writes for a list (ADR-0041)", () => {
   });
 
   it("names members that share a label and their row facts once, with their kinds counted, and cites every member it names (W6)", () => {
-    // A meeting's records all carry the meeting's label; its action records an owner the others do not.
     expect(statement({ noun: agenticListMembersNounV1({ selector: "meetings" }, meeting.map(value => value.kind)), filter: { since: "2026-10-04", until: "2026-10-04" }, selected: meeting }))
       .toEqual({ text: `5 items from meetings dated on October 4, 2026: ${sync} (1 meeting, 1 decision and 1 rationale); Vendor review (2026-10-04) (1 action, owner Dana); ${sync} (1 action, owner Dana).`, cited: [0, 1, 2, 3, 4] });
-    // Every member is named: a merged group names all of its members, and a list read to its end names each of them.
     expect(statement({ noun: DECISIONS, count: 4, selected: [...decisions, { title: "Other (2026-10-05)", kind: "decision" }] })).toEqual({ text: `4 decisions: ${sync} (3 decisions); Other (2026-10-05).`, cited: [0, 1, 2, 3] });
     expect(statement({ noun: TICKETS, complete: false, selected: reviewed }))
       .toEqual({ text: `At least 25 Jira tickets: ${reviewed.map(value => value.title).join("; ")}.`, cited: Array.from({ length: 25 }, (_, index) => index) });
     const long = statement({ selected: [{ title: `${"x".repeat(200)}\nsecond line` }] }).text.slice("1 item: ".length, -1);
-    // A long title is named whole, on one line.
     expect(long).toBe(`${"x".repeat(200)} second line`);
   });
 
@@ -393,7 +378,6 @@ describe("the statement code writes for a list (ADR-0041)", () => {
   });
 
   it("tabulates a statement's names: one row per name, an Item column, then the status, owner and due date any of them records (ADR-0051)", () => {
-    // A name covering several members is one row; with several kinds among the members, each name says its kinds.
     expect(agenticListTableV1({ selected: meeting, names: [[0, 1, 4], [2], [3]] })).toEqual({ columns: ["Item", "Owner"], rows: [
       { cells: [`${sync} (1 meeting, 1 decision and 1 rationale)`, ""], members: [0, 1, 4] },
       { cells: ["Vendor review (2026-10-04) (1 action)", "Dana"], members: [2] },
@@ -402,17 +386,13 @@ describe("the statement code writes for a list (ADR-0041)", () => {
     expect(agenticListTableV1({ selected: [due("2026-10-09"), due("2026-10-12"), due(), due(" 2026-10-09")], names: [[0, 3], [1], [2]] })).toEqual({ columns: ["Item", "Owner", "Due"], rows: [
       { cells: [`${review} (2 actions)`, "Mara Quinn", "2026-10-09"], members: [0, 3] }, { cells: [review, "Mara Quinn", "2026-10-12"], members: [1] }, { cells: [review, "Mara Quinn", ""], members: [2] },
     ] });
-    // Members selected by id are named with every row fact they record, so their table has a column per date they state,
-    // each day in the list's time zone, and an owner on record as none says so.
     expect(agenticListTableV1({ selected: actions, names: [[0], [1]], by_id: true, time_zone: "UTC" })).toEqual({ columns: ["Item", "Owner", "Due", "Dated"], rows: [
       { cells: [review, "Mara Quinn", "2026-10-09", "2026-10-01"], members: [0] }, { cells: [review, "None recorded", "2026-10-12", "2026-10-01"], members: [1] },
     ] });
     expect(agenticListTableV1({ selected: [prd, { ...prd, title: "MRD" }], names: [[0], [1]], by_id: true, time_zone: "America/Los_Angeles" })).toEqual({ columns: ["Item", "Status", "Created", "Updated"], rows: [
       { cells: [prd.title, "current", "2026-10-04", "2026-10-05"], members: [0] }, { cells: ["MRD", "current", "2026-10-04", "2026-10-05"], members: [1] },
     ] });
-    // One name, or names with no fact beside their titles: the statement stays prose.
     expect([agenticListTableV1({ selected: pages, names: [[0]] }), agenticListTableV1({ selected: sixty, names: [[0], [1]] })]).toEqual([undefined, undefined]);
-    // A table has as many columns as its members record facts: every fact is a column, never prose.
     const everything = { title: "THERM-1", status: "Open", owner: "Dana", due: "2026-10-30", dates: { created: "2026-10-01", updated: "2026-10-02", occurred: "2026-10-03", received: "2026-10-04" } };
     expect(agenticListTableV1({ selected: [everything, { ...everything, title: "THERM-2" }], names: [[0], [1]], by_id: true, time_zone: "UTC" })?.columns)
       .toEqual(["Item", "Status", "Owner", "Due", "Created", "Updated", "Dated", "Received"]);
@@ -484,7 +464,6 @@ describe("a placed list (ADR-0054)", () => {
   });
 
   it("counts an action whose owner is not recorded as untestable by owner, never as a confirmed no-match", () => {
-    // Row projection writes "none recorded" for a meeting action with no confirmed owner (ADR-0021): a value, but no fact.
     const unowned = [row("E1", "open", "none recorded"), row("E2", "open", "none recorded")].map(member => Object.freeze({ ...member, kind: "action" }));
     expect(fill({ where: { field: "owner", value: "Dana" } }, {}, unowned)).toEqual({ kind: "none_matched", where: { field: "owner", value: "Dana" }, testable: false, confirmed: false });
   });

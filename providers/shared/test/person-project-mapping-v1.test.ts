@@ -92,7 +92,6 @@ describe('the ECHO project names a tool container carries (research tool contrac
       if (!visible.has(id)) throw new AuthorityOperationError('unauthorized', 'Fixture project access is unavailable');
       return { role: 'member' as const, authorization_sha256: canonicalSha256(id) };
     });
-    // As the port promises: names only for the projects the asker can see.
     const project_names = vi.fn((_token: string, ids: readonly string[]) => new Map(ids.filter(id => visible.has(id)).map(id => [id, names.get(id)!])));
     const access = createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings, authorize_project, project_names });
     const named = access.containerProjects('session', organization, mapping => mapping.cloud_id === cloud ? [mapping.project_id] : []);
@@ -109,7 +108,6 @@ describe('the ECHO project names a tool container carries (research tool contrac
       expect(f.authorize_project).not.toHaveBeenCalled();
       expect(list).toHaveBeenCalledTimes(3);
       expect(f.project_names).toHaveBeenCalledTimes(3);
-      // Every mapped project at once; the port names only those the asker can see.
       expect(f.project_names).toHaveBeenLastCalledWith('session', projects);
     } finally { f.db.close(); }
   });

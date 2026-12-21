@@ -26,7 +26,6 @@ function processingFailureV1(stage: ProcessingFailureStageV1): PersonDocumentPro
   }
 }
 
-/** Model-independent extraction; one claim and parser at a time. */
 export class PersonDocumentProcessingV1 {
   private running = false;
   private readonly source: PersonSourceAdapterV1;
@@ -48,7 +47,6 @@ export class PersonDocumentProcessingV1 {
         })();
         const admitted = batch.sources[0];
         if (admitted === undefined) return failures.length===0 ? 'idle' : 'skipped';
-        // Editor text is already indexed and readable; it needs no file decoder.
         if (admitted.content.kind === 'person-text') return 'admitted';
         const claim = this.source.claimFor(admitted);
         stage='document_extraction';
@@ -69,7 +67,6 @@ export class PersonDocumentProcessingV1 {
 
 /** Start with the API, including when no answer model is configured. */
 export function startPersonDocumentProcessingV1(repository: ExtractionRepository, texts?:PersonTextSourceInboxV1, options:PersonDocumentProcessingOptionsV1={}): { wake(): void; close(): Promise<void> } {
-  // The worker already isolates observer failures.
   const worker = new PersonDocumentProcessingV1(repository,extractDocument,texts,options);
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -79,7 +79,6 @@ describe('approval core: owners', () => {
   it('offers only owner proposals that the shared owner rule accepts', async () => {
     const f = await approvalCoreFixture({ actions: [{ id: 'act-1', owner: '  Rafael \t Moreno ' }, { id: 'act 2', owner: 'Odd Id' }, { id: 'act-3', owner: 'Zoë' }, { id: 'act-4', owner: 'x'.repeat(130) }] });
     const offered = f.core.ownerProposals(f.approvalId);
-    // A long owner is offered whole: an owner has no length of its own.
     expect(offered).toEqual([{ signal_id: 'act-1', action: 'Follow up on item 1.', proposed: 'Rafael Moreno' }, { signal_id: 'act-3', action: 'Follow up on item 3.', proposed: 'Zoë' },
       { signal_id: 'act-4', action: 'Follow up on item 4.', proposed: 'x'.repeat(130) }]);
     for (const item of offered) expect(isApprovalOwnerTextV1(item.proposed)).toBe(true);
@@ -139,7 +138,6 @@ describe('approval core: decide', () => {
     }
     expect(() => f.core.decide('email' as never, base, never)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
     expect(f.decisionCount()).toBe(0);
-    // Routes and projects have no count of their own: a route may name any number of projects, and a request any number of routes.
     expect(validateApprovalDecisionRequestV1('desktop', { ...base, routes: f.routes([...many].sort()) }).routes[0]!.project_ids).toHaveLength(21);
     expect(validateApprovalDecisionRequestV1('desktop', { ...base, routes: Array.from({ length: 501 }, (_, i) => ({ signal_id: `act-${i}`, project_ids: [] })) }).routes).toHaveLength(501);
   });
@@ -263,7 +261,6 @@ describe('approval core: decide', () => {
     const f = await approvalCoreFixture();
     const core = await f.create({}, { projects: () => {} });
     expect(() => core.decide('desktop', f.approve({ routes: f.routes([f.projectC]) }), () => f.session)).toThrow(expect.objectContaining({ code: 'unauthorized' }));
-    // Every route is checked: one unreadable project in one route refuses the decision.
     expect(() => core.decide('desktop', f.approve({ routes: f.routes(id => id === 'act-2' ? [f.projectC] : [f.projectA]) }), () => f.session))
       .toThrow(expect.objectContaining({ code: 'unauthorized' }));
     f.archiveProject(f.projectA);
@@ -392,7 +389,6 @@ describe('approval core: freeze', () => {
   });
   it('reconciles queued proposals of one source only', async () => {
     const f = await approvalCoreFixture({ stage: false });
-    // It says whether it froze anything, so a pass that froze nothing backs off.
     await expect(f.core.stagerForSource('pms_another').reconcilePendingDeliveries()).resolves.toBe(false);
     expect(outbox(f, f.approvalId).state).toBe('queued');
     await expect(f.core.stagerForSource(f.sourceKey).reconcilePendingDeliveries()).resolves.toBe(true);
@@ -427,7 +423,6 @@ describe('approval core: views', () => {
     const f = await approvalCoreFixture({ stage: false });
     const statuses = (limit?: number) => f.core.proposalStatuses(f.person, limit);
     const listed = (limit?: number) => f.core.proposals(f.person, limit).map(view => ({ approval_id: view.approval_id, status: view.status }));
-    // An unfrozen proposal is in neither.
     expect(statuses()).toEqual([]);
     await f.core.stager.stage({ admission: f.first.admission, candidate: f.first.candidate, meeting: f.first.meeting, decisions: f.first.decisions });
     const other = await f.otherProposal();
