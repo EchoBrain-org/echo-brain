@@ -63,7 +63,6 @@ export interface PersonSessionRefreshClaim {
  */
 export type PersonSessionEndedCode = 'reauthentication_required' | 'sign_in_required';
 
-/** What `ended` holds: why the session ended, and the organization it was for. */
 export interface PersonSessionEndedV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-person-client-session-ended';
@@ -84,7 +83,6 @@ export class PersonClientSessionUnavailableError extends Error {
   }
 }
 
-/** Where, inside the session directory, the clients sharing it coordinate their operations (session-operations.ts). */
 export const PERSON_SESSION_OPERATIONS_DIRECTORY = 'operations';
 
 export function personSessionStorePaths(
@@ -308,7 +306,6 @@ export class PersonSessionStore {
     this.writePrivate(this.paths.live, value, exclusive);
   }
 
-  /** One private file in the session folder, whole or not at all. */
   private writePrivate(target: string, value: unknown, exclusive = false): void {
     ensurePrivateDirectory(this.paths.directory);
     const bytes = Buffer.from(`${JSON.stringify(value)}\n`, 'utf8');
@@ -410,7 +407,6 @@ export class PersonSessionStore {
     }
   }
 
-  /** Why the last refresh here ended the session, until someone signs in or out; null otherwise. */
   readEnded(): PersonSessionEndedV1 | null {
     if (!existsSync(this.paths.ended)) return null;
     try {
@@ -496,7 +492,6 @@ export class PersonSessionStore {
     return claimed;
   }
 
-  /** A busy claim has not used a refresh token and may be waited out by the local coordinator. */
   tryClaimRefresh(): PersonSessionRefreshClaim | undefined {
     let claimId: string;
     try {
@@ -516,7 +511,6 @@ export class PersonSessionStore {
           fsyncDirectory(this.paths.directory);
         }
       } catch {
-        // Already cleaned up by a sign-in.
       }
       const ended = this.readEnded();
       throw new PersonClientSessionUnavailableError(undefined, ended === null ? undefined : { code: ended.reason });

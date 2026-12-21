@@ -72,8 +72,6 @@ export interface ClientUpdateModule {
   releaseInterruptedClientUpdate(root: string): void;
 }
 
-// ---- identity and setup ----------------------------------------------------
-
 /** echo-desktop-identity.v1.json, which only release packaging writes. */
 interface DesktopIdentity extends UpdateTarget {
   schema_version: 1;
@@ -182,8 +180,6 @@ function rootOnly(path: string): boolean {
   } catch { return false; }
 }
 
-// ---- what the row shows ----------------------------------------------------
-
 /** Why update.install will not run now, or null. A row that changed under the click wins over held work. */
 export function installRefusal(state: UpdateState, release: unknown, unresolved: boolean): Failure | null {
   if (state.state === 'none' || state.state === 'off' || state.state === 'installing' || release !== state.release) return { code: 'update_changed', retryable: false };
@@ -233,8 +229,6 @@ export function launchOutcome(root: string, running: string): UpdateState | null
   }
   return { state: 'none' };
 }
-
-// ---- staging -----------------------------------------------------------------
 
 /** The volume a path is on. Tests name another. */
 type Device = (path: string) => number;
@@ -309,8 +303,6 @@ export function desktopInstallation(setup: Pick<UpdaterSetup, 'root' | 'target' 
     download_timeout_ms: 15 * 60_000,
   };
 }
-
-// ---- the updater -------------------------------------------------------------
 
 export interface UpdaterDependencies extends UpdaterSetup {
   client: ClientUpdateModule;

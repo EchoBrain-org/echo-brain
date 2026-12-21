@@ -594,7 +594,6 @@ describe('with the real client updater core', () => {
     schema_version: 1, kind: 'echo-client-update-config-v1', channel: 'staging', feed_url: FEED,
     public_key_spki: publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), minimum_sequence: 1, automatic: true, installation: 'electron',
   });
-  /** The feed `privateKey` signs: `release` at `sequence`, with its Linux package `deb`. */
   function feedOf(privateKey: KeyObject, sequence: number, release: string, deb = Buffer.from(`the ${release} package`)): Buffer {
     const now = Date.now();
     const payload = Buffer.from(JSON.stringify({

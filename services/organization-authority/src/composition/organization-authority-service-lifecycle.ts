@@ -82,7 +82,6 @@ export interface OrganizationAuthorityServiceLifecycleDependencies {
   readonly on_worker_error?: SerializedMeetingProcessingWorkerOptions["onError"];
   /** Content-free lifecycle events; observer failures never affect the worker. */
   readonly on_worker_telemetry?: (event: MeetingProcessingWorkerTelemetryEventV1) => void;
-  /** Deterministic test seam for elapsed lifecycle telemetry. */
   readonly worker_telemetry_now?: () => number;
   /** Test seam; production always clears the sole lean-V1 process handle. */
   readonly clear_readable_search_handle?: () => void;
@@ -288,7 +287,6 @@ export async function startOrganizationAuthorityServiceLifecycle(
       ...(dependencies.core_runtime_observation === undefined ? {} : { observation: dependencies.core_runtime_observation }),
       intervalMs: config.worker_interval_ms,
       runCycle: async (signal, exclusive) => {
-        // While close() lets running lanes finish, no new cycle starts.
         if (closing) return;
         let finished!: () => void;
         cycleTail = new Promise((resolve) => { finished = resolve; });
@@ -324,10 +322,8 @@ export async function startOrganizationAuthorityServiceLifecycle(
     };
     const schedulePresentation = (): void => {
       if (closing || !presentationPending || presentationActive || presentationImmediate !== undefined) return;
-      // Yield between turns so a healthy burst cannot monopolize the event
-      // loop. A turn handles one bounded page of cards outside the writer gate
-      // (its transitions are compare-and-swap guarded), one turn at a time so
-      // a card's backoff is never counted twice.
+      // Each turn handles one bounded page of cards outside the writer gate.
+      // Compare-and-swap guards the transitions, and turns run one at a time.
       presentationImmediate = setImmediate(() => {
         presentationImmediate = undefined;
         presentationActive = true;
@@ -376,9 +372,6 @@ export async function startOrganizationAuthorityServiceLifecycle(
       let complete!: () => void;
       publicationTail = new Promise((resolve) => { complete = resolve; });
       cancelPublication = complete;
-      // An idle runExclusive gate starts synchronously. Yield to the next
-      // event-loop turn so the ingress can write its HTTP acknowledgement
-      // before SQLite finalization begins, including any busy-lock wait.
       publicationImmediate = setImmediate(() => {
         publicationImmediate = undefined;
         cancelPublication = undefined;

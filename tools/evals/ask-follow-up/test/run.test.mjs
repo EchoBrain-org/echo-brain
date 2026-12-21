@@ -105,7 +105,6 @@ test("writes a private report outside the repository that applies the four pre-r
   assert.equal(report.results.length, 90);
   assert.deepEqual(report.groups.several_referents, { trials: 30, passed: 30, clarify: 30, fallback: 0, errors: 0 });
   assert.equal(progress.length, 90);
-  // One guess on a case with several referents keeps follow-ups off.
   const guessing = await run({ caseIds: ["several-dvt-gate-tickets", "one-dvt-gate-ticket"], trials: 1, timeoutMs: 15_000, out: parseOut(out), credentialFile: "/unused" },
     { loaded: { structured_output: oracle((entry) => entry.group === "several_referents" ? { resolution: "resolved", question: "What are the details on THERM-482?", about: [1] } : undefined), generation }, progress: () => undefined });
   assert.deepEqual([guessing.report.complete, guessing.report.rules.never_guess.passed, guessing.report.follow_ups_ship], [false, false, false]);
@@ -122,7 +121,6 @@ test("keeps each call's metadata as the other runners do, whichever way the port
   const founder = document.cases.find((entry) => entry.id === "one-dvt-gate-ticket");
   const answers = oracle();
   const reply = async (input) => (await answers.generate_with_observation(input)).value;
-  // A port that returns the bare value keeps no metadata.
   const bare = await runTrial(founder, 1, { generate: reply }, generation, document, { timeoutMs: 15_000 });
   assert.deepEqual([bare.passed, bare.model_calls], [true, [{ attempt: 1, result: "succeeded", finish_reason: null, usage: null, provider_latency_ms: null }]]);
   // The personal Claude account port admits each request of its session, and their usage is added up.

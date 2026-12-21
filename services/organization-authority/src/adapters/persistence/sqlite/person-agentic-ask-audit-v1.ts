@@ -48,7 +48,6 @@ const FOLLOW_UP_ITEM_ID = /^itm_[A-Za-z0-9-]{4,60}$/;
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const OPERATIONS: readonly string[] = ['search', 'list', 'open'];
 const WORKSPACE_SOURCES: readonly string[] = ['projects', 'people', 'tools'];
-/** Each workspace item kind's id, as its citation names it. */
 const WORKSPACE_ID_FIELDS: Readonly<Record<string, string>> = Object.freeze({ project: 'project_id', person: 'membership_id', tool: 'tool_id' });
 
 /** A workspace item named only by the id its citation would carry, and a digest of what was released. */

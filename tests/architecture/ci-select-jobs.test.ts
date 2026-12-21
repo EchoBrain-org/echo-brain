@@ -15,7 +15,6 @@ import {
 
 const REPO = resolve(import.meta.dirname, "../..");
 const WORKFLOW = readFileSync(resolve(REPO, ".github/workflows/ci.yml"), "utf8");
-// One job's block of the workflow, from its key to the next job's key or the end.
 function jobSteps(id: string) {
   const jobs = WORKFLOW.indexOf("\njobs:\n");
   const start = WORKFLOW.indexOf(`\n  ${id}:\n`, jobs) + 1;
@@ -52,7 +51,6 @@ const checksPath = (commit: string) =>
   `/repos/${REPOSITORY}/commits/${commit}/check-runs?check_name=CI%20required%20checks&filter=latest&per_page=100`;
 const annotationsPath = (id: number) => `/repos/${REPOSITORY}/check-runs/${id}/annotations?per_page=100`;
 
-// A green `CI required checks` on `commit` that recorded testing `tree`.
 function greenCheck(commit: string, tree: string, id = 7): Fixture {
   return {
     [checksPath(commit)]: {
@@ -69,7 +67,6 @@ function greenCheck(commit: string, tree: string, id = 7): Fixture {
   };
 }
 
-// Serves each fixture path, which may be a value, an Error, or a function.
 function githubFixture(fixture: Fixture) {
   const requested: string[] = [];
   const delays: number[] = [];
@@ -370,7 +367,6 @@ describe("verified main push", () => {
       },
     });
     expect(selection.reason).toContain("#301");
-    // It reads the pull request, both trees, and the head's required check with the tree it tested.
     expect(requested.sort()).toEqual(Object.keys(responses()).sort());
     expect(delays).toEqual([]);
   });
@@ -405,7 +401,6 @@ describe("verified main push", () => {
     ["a different tree", (fixture: Fixture) => {
       fixture[`/repos/${repository}/git/commits/${head}`].tree.sha = "f".repeat(40);
     }],
-    // A stacked pull request's run tested a merge with its other base.
     ["a green run that tested a merge with another base", (fixture: Fixture) => {
       tested(fixture)[1].message = "f".repeat(40);
     }],
@@ -608,7 +603,6 @@ describe("CI workflow gate", () => {
     const legs = check.match(/^        leg: \[(.*)\]$/m)![1]!.split(/,\s*/);
     expect(legs.length).toBeGreaterThan(1);
     expect(check).not.toMatch(/^    continue-on-error:|exclude:|include:/m);
-    // A step is shared, belongs to one declared leg, or uploads diagnostics.
     for (const step of check.split(/(?=^      - )/m).slice(1)) {
       const conditions = step.match(/^        if: .*$/gm) ?? [];
       const expected = step.includes("uses: actions/upload-artifact@")
@@ -621,7 +615,6 @@ describe("CI workflow gate", () => {
 
   it("lets no desktop test or package proof be skipped while the matrix reports success", () => {
     const desktop = jobSteps("desktop-app");
-    // The plan alone gates the whole matrix; no leg is excluded or optional.
     expect(desktop.match(/^    if:.*$/gm)).toEqual(["    if: ${{ needs.plan.outputs.desktop_app == 'true' }}"]);
     expect(desktop).not.toMatch(/exclude:|matrix\.[a-z-]+ ==/);
     expect(desktop).not.toMatch(/secrets\.|--allow-dirty|continue-on-error|--publish always/);
@@ -644,7 +637,6 @@ describe("CI workflow gate", () => {
   it("gives the workflow token only read scopes and the plan and desktop jobs no secrets", () => {
     expect(WORKFLOW).toMatch(/^permissions:\n  contents: read\n/m);
     const blocks = [...WORKFLOW.matchAll(/^( *)permissions:\n((?:\1  [a-z-]+: [a-z-]+\n)+)/gm)];
-    // Every permissions key is a parsed block (no inline write-all or {}).
     expect(WORKFLOW.match(/permissions:/g)).toHaveLength(blocks.length);
     for (const [, , scopes] of blocks)
       for (const scope of scopes!.trim().split("\n")) expect(scope.trim()).toMatch(/^[a-z-]+: read$/);

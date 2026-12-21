@@ -5,7 +5,6 @@
 
 const lower = value => (typeof value === "string" ? value.toLowerCase() : "");
 
-/** The Jira key a ticket item carries, from its permalink or its "KEY: summary" title. */
 export function ticketKey(item) {
   const fromLink = /\/browse\/([A-Z][A-Z0-9]+-\d+)(?:$|[?#])/u.exec(item?.citation?.permalink ?? "");
   if (fromLink !== null) return fromLink[1];

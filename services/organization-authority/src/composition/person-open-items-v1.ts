@@ -61,7 +61,6 @@ interface CreatePersonOpenItemsV1Options extends OpenItemSourcesV1 {
   readonly runs: SqliteTriggerRunsV1;
   readonly items: SqliteImpactItemsV1;
   readonly people: SqliteOpenItemPeopleV1;
-  /** Kept injectable for focused service tests, as the runs service keeps it. */
   readonly bindDesk: typeof bindPersonLiveEvidenceDeskV1;
   readonly bind_options: CreatePersonLiveAnswerRouteOptionsV1;
   /** The clock a stage's lapsed lease is told by. */
@@ -73,7 +72,6 @@ export interface OpenItemSourcesV1 {
   readonly items: Pick<SqliteImpactItemsV1, 'involving' | 'forRecords'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly records: PersonReadableDecisionsV1;
-  /** The live sources a desk binds: a live read opens items through them. */
   readonly live_sources?: CreatePersonLiveAnswerRouteOptionsV1['live_sources'];
   /** Where a failed live read, or a stored card whose first line cannot be read, is reported; one line of JSON on standard error by default. */
   readonly on_live_failure?: (event: OpenItemsLiveFailureV1) => void;
@@ -91,13 +89,11 @@ export interface OpenItemsLiveFailureV1 {
 }
 type PersonOpenItemsApplicationV1 = Pick<PersonTriggerRunsHttpApplicationV1, 'home' | 'items' | 'item' | 'send' | 'set_state' | 'assign' | 'send_item' | 'edit'>;
 
-/** The signed-in person an open-items read is for. */
 export interface OpenItemViewerV1 { readonly token: string; readonly authorization: PersonAccessAuthorization; readonly organization: string; readonly principal: string; readonly membership: string }
 /** One row with the facts the policy was given and its answer. */
 export interface AssessedOpenItemV1 { readonly row: ImpactItemRowV1; readonly facts: OpenItemFactsV1; readonly access: OpenItemAccessV1 }
 /** Rows assessed for one viewer, with the decisions the viewer reads now and the people the rows name. */
 export interface OpenItemsContextV1<D extends DecisionProjects = PersonReadableDecisionV1> { readonly decisions: ReadonlyMap<Sha256Digest, D>; readonly people: People; readonly assessed: readonly AssessedOpenItemV1[] }
-/** What the policy needs of a decision the viewer reads: its projects. */
 type DecisionProjects = Pick<PersonReadableDecisionV1, 'project_ids'>;
 /** Where the policy pass learns which decisions the viewer reads: the decisions a list names, or only their projects (the change check). */
 export interface OpenItemDecisionsReaderV1<D extends DecisionProjects> {
@@ -146,7 +142,6 @@ const LIVE_OPENS_AT_ONCE = 4;
 const ITEM_ID = /^itm_[A-Za-z0-9-]{4,60}$/;
 const CANONICAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const GLOBAL = Object.freeze({ kind: 'global' as const });
-/** Send row kinds in one fixed order: the meeting's own actions first. */
 const KIND_ORDER: readonly PersonOpenItemKindV1[] = ['action', 'ticket', 'page', 'record', 'document'];
 const UNKNOWN_MEMBER = 'Unknown member';
 /** The codes an Authority error can carry: an observation names one of these, else `error`, never a message. */
@@ -155,7 +150,6 @@ const ERROR_CODES: readonly AuthorityErrorCode[] = ['conflict', 'invalid_request
 const ACCESS_REFUSED: readonly AuthorityErrorCode[] = ['unauthorized', 'not_found', 'stale_access_state'];
 
 const notFound = () => new AuthorityOperationError('not_found', 'item is not available');
-/** An error's Authority code, or `error`. */
 export function errorCodeV1(error: unknown): string {
   return error instanceof AuthorityOperationError && ERROR_CODES.includes(error.code) ? error.code : 'error';
 }
@@ -190,7 +184,6 @@ function ownAction(row: Pick<ImpactItemRowV1, 'pointer'>): boolean {
 function fromChat(row: Pick<ImpactItemRowV1, 'run_id'>): boolean {
   return row.run_id === null;
 }
-/** The decisions these rows name; a follow-up from a chat names none. */
 function recordsOf(rows: readonly Pick<ImpactItemRowV1, 'record_sha256'>[]): Sha256Digest[] {
   return [...new Set(rows.flatMap(row => (row.record_sha256 === null ? [] : [row.record_sha256])))];
 }
@@ -199,7 +192,6 @@ function recordsOf(rows: readonly Pick<ImpactItemRowV1, 'record_sha256'>[]): Sha
 function ascending(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
-/** Oldest first: created_at, then item_id, as the items store orders rows. */
 function oldestFirst(left: Pick<ImpactItemRowV1, 'created_at' | 'item_id'>, right: Pick<ImpactItemRowV1, 'created_at' | 'item_id'>): number {
   return ascending(left.created_at, right.created_at) || ascending(left.item_id, right.item_id);
 }
@@ -212,7 +204,6 @@ function waitingSince(row: Pick<ImpactItemRowV1, 'created_at' | 'sent_at' | 'own
   return [row.sent_at, row.owner_set_at, row.state_set_at].reduce<string>((latest, at) => (at !== null && at > latest ? at : latest), row.created_at);
 }
 
-/** A page cursor: base64url of `created_at|item_id` of the page's last row. */
 function cursorOf(row: Pick<ImpactItemRowV1, 'created_at' | 'item_id'>): string {
   return Buffer.from(`${row.created_at}|${row.item_id}`, 'utf8').toString('base64url');
 }
@@ -223,7 +214,6 @@ function cursorAfter(cursor: string): { readonly created_at: string; readonly it
   return { created_at, item_id };
 }
 
-/** A member's display name as one line, whole. */
 function nameOf(people: People, membershipId: string): string {
   return impactCardLineV1(people.get(membershipId)?.name) || UNKNOWN_MEMBER;
 }
@@ -245,7 +235,6 @@ function currentOf(item: DeskItem): PersonOpenItemCurrentV1 | undefined {
 
 export { currentOf as openItemCurrentV1, fromChat as openItemIsFromChatV1, ownAction as openItemIsOwnActionV1, nameOf as openItemNameV1 };
 
-/** The API's own result check on everything this service answers. */
 function checked<K extends keyof PersonRunsResultsV1>(operation: K, value: unknown): PersonRunsResultsV1[K] {
   try { return validatePersonRunsResultV1(operation, value); } catch { return invalidOutput(); }
 }
@@ -275,7 +264,6 @@ function checkedItem(item: PersonOpenItemV1, unshowable: () => void): PersonOpen
 export function observeEventV1<E>(observer: ((event: E) => void) | undefined, event: E): void {
   try { (observer ?? (value => { console.error(JSON.stringify(value)); }))(event); } catch { /* observation only */ }
 }
-/** Where a read failed and the error's code, nothing else. */
 function reportLiveFailure(sources: Pick<OpenItemSourcesV1, 'on_live_failure'>, reason: OpenItemsLiveFailureV1['reason'], code: string): void {
   observeEventV1(sources.on_live_failure, Object.freeze({ kind: 'open_items_live_read' as const, reason, code }));
 }
@@ -301,11 +289,9 @@ export async function openItemLiveReadV1(desk: Pick<Desk, 'openCitation'>, row: 
   }
 }
 
-/** The person an open-items read is for, as their session authorized them. */
 export function openItemViewerV1(token: string, authorization: PersonAccessAuthorization): OpenItemViewerV1 {
   return Object.freeze({ token, authorization, organization: authorization.organization_id, principal: authorization.principal_id, membership: authorization.membership_id });
 }
-/** The viewer approved the item's decision: they sent it, once it is open. */
 function approvedBy(row: ImpactItemRowV1, viewer: Viewer): boolean {
   return row.approver.membership_id === viewer.membership && row.approver.principal_id === viewer.principal;
 }
@@ -320,7 +306,6 @@ export function assessOpenItemsV1<D extends DecisionProjects = PersonReadableDec
   const rows = found.filter(row => row.organization_id === viewer.organization);
   const records = [...new Set([...recordsOf(rows), ...scopeRecords])];
   const decisions = records.length === 0 ? new Map<Sha256Digest, D>() : sources.records.readableDecisions({ access_token: viewer.token, record_sha256s: records });
-  // Everyone a row names: its approver and owner, and who set its state and its owner last.
   const people = sources.people.people(viewer.organization, [...new Set(rows.flatMap(row => [row.approver.membership_id, row.owner_membership_id,
     ...[row.state_set_by, row.owner_set_by].filter((id): id is string => typeof id === 'string')]))]);
   const leads = new Map<Sha256Digest, boolean>();
@@ -377,7 +362,6 @@ function decisionOf(decision: PersonReadableDecisionV1, first_line: string | nul
 export function openItemDecisionPartsV1(sources: Pick<OpenItemSourcesV1, 'runs' | 'on_live_failure'>, context: Pick<Context, 'decisions'>): (entry: Assessed) => PersonOpenItemDecisionV1 | undefined {
   const firstLine = firstDecidedLines(sources);
   return ({ row, access }) => {
-    // A follow-up from a chat has no decision.
     if (row.record_sha256 === null || row.run_id === null) return undefined;
     const decision = access.see_decision ? context.decisions.get(row.record_sha256) : undefined;
     return decision === undefined ? undefined : decisionOf(decision, firstLine(row.run_id));
@@ -435,7 +419,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
     return openItemViewerV1(access_token, options.sessions.authenticateAccess({ access_token }));
   };
   const report = (reason: OpenItemsLiveFailureV1['reason'], code: string): void => reportLiveFailure(options, reason, code);
-  /** The run was made for the viewer: they approved its decision. */
   const runFor = (run: TriggerRunRowV1, viewer: Viewer) => run.actor.membership_id === viewer.membership && run.actor.principal_id === viewer.principal;
   const requestContext = (viewer: Viewer): AgenticAskAuditRequestContextV1 => ({
     authority_id: options.bind_options.authority_id, organization_id: viewer.organization, state_lineage_id: options.bind_options.state_lineage_id,
@@ -493,7 +476,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
     return Object.freeze(shown.map(entry => {
       const { row, facts } = entry;
       const read = reads.get(row.item_key);
-      // The policy hears whether the viewer opened the item in this request; nothing, when no open was tried.
       const access = openItemAccessV1(read === undefined ? facts : { ...facts, opens_item: read.reach === 'opened' });
       const current = read?.reach === 'opened' && access.see_outside ? currentOf(read.item) : undefined;
       // A read the API cannot carry is ECHO's failure to read it, not the viewer's lack of access.
@@ -504,7 +486,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const meetingOrigin = view.meeting_sources && row.run_id === null ? options.meetingOrigin?.(row.item_id) : undefined;
       return checkedItem({
         ...(meetingOrigin === undefined ? {} : { meeting_origin: viewer.membership === row.approver.membership_id ? meetingOrigin : null }),
-        // A follow-up from a chat has no run (ADR-0053).
         item_id: row.item_id, run_id: row.run_id, kind: openItemKindV1(row.pointer),
         ...(decision === undefined ? {} : { decision }),
         ...(current === undefined ? {} : { current }),
@@ -514,7 +495,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         owner: Object.freeze({ ...personOf(context.people, row.owner_membership_id), match: row.owner_match }),
         waits_on: access.waits_on, state: row.state,
         created_at: row.created_at, sent_at: row.sent_at, state_set_at: row.state_set_at,
-        // Who and when (follow-ups thread v1, F3): ECHO's own facts, shown to everyone who sees the row.
         state_set_by: row.state_set_by === null ? null : personOf(context.people, row.state_set_by),
         owner_set_at: row.owner_set_at, owner_set_by: row.owner_set_by === null ? null : personOf(context.people, row.owner_set_by),
         send_included: row.send_included,
@@ -539,7 +519,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
     if (!approvedBy(entry.row, viewer)) throw notFound();
     return entry;
   };
-  /** The item, when the policy lets this viewer take `right` on it. */
   const actable = (viewer: Viewer, itemId: string, right: 'set_state' | 'assign'): ImpactItemRowV1 => {
     const { row, facts, access } = seen(viewer, itemId);
     if (!access[right]) {
@@ -574,7 +553,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const context = assess(viewer, [...unsent, ...open.values(), ...drafts]);
       const firstLine = firstDecidedLines(options);
 
-      // Send: the caller's own finished impact runs with an unsent item, which the send policy lets them send.
       const byRun = new Map<string, ImpactItemRowV1[]>();
       for (const row of unsent) if (row.run_id !== null) byRun.set(row.run_id, [...(byRun.get(row.run_id) ?? []), row]);
       const send: PersonHomeSendV1[] = [];
@@ -590,7 +568,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         send.push(Object.freeze({
           run_id: runId, decision: decisionOf(decision, firstLine(run)), items: rows.length,
           kinds: Object.freeze(KIND_ORDER.filter(kind => rows.some(row => openItemKindV1(row.pointer) === kind))),
-          // Every owner of the run's items: its affected rows and its meeting actions.
           owners: Object.freeze(owners.sort((left, right) => left.localeCompare(right))), finished_at: run.updated_at,
         }));
       }
@@ -605,12 +582,10 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .slice(0, PERSON_HOME_ROWS_V1);
       const draftIds = new Set(drafts.map(row => row.item_id));
       const drafted = context.assessed.filter(entry => draftIds.has(entry.row.item_id) && entry.access.send);
-      // One desk for both lists: the handoffs, then the drafts.
       const presented = await present(viewer, context, [...shown, ...drafted], { signal: input.signal, meeting_sources: input.meeting_sources, live: !rowsOnly });
       return checked('home', {
         // Rows only: the same rows with no live read, so a background check costs no Jira or Confluence call.
         send: send.slice(0, PERSON_HOME_ROWS_V1), items: presented.slice(0, shown.length),
-        // The open items the caller approved that wait on someone else, counted with no live read.
         waiting: visible.filter(entry => approvedBy(entry.row, viewer) && !entry.access.waits_on_viewer).length,
         drafts: presented.slice(shown.length),
       });
@@ -662,7 +637,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       // its decision part.
       const byDecision = new Map<Sha256Digest, { unsent: number; open: number; latest: string }>();
       for (const { row, access } of visible) {
-        // A follow-up from a chat has no decision to count it under.
         if (!access.see_decision || row.record_sha256 === null) continue;
         const counts = byDecision.get(row.record_sha256) ?? { unsent: 0, open: 0, latest: row.created_at };
         if (row.state === 'unsent') counts.unsent += 1;
@@ -674,7 +648,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         unsent: visible.filter(entry => entry.row.state === 'unsent').length, open: open.length,
         done: visible.filter(entry => entry.row.state === 'done').length, not_relevant: visible.filter(entry => entry.row.state === 'not_relevant').length,
         decisions: recordsOf(visible.map(entry => entry.row)).length,
-        // Most recent decisions first, every one in scope.
         by_decision: [...byDecision].sort(([leftRecord, left], [rightRecord, right]) => ascending(right.latest, left.latest) || ascending(leftRecord, rightRecord))
           .map(([record_sha256, { latest: _latest, ...counts }]) => ({ record_sha256, ...counts })),
       };
@@ -685,7 +658,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .filter(record => openItemDecisionAccessV1({ reads_decision: listed.has(record) || context.decisions.has(record) }).see_decision);
       const latestRun = new Map<Sha256Digest, TriggerRunRowV1>();
       for (const run of options.runs.impactRunsFor(stageRecords)) latestRun.set(run.record_sha256, run);
-      // A check whose attempt stopped without finishing reads as pending, as its run is listed (R60).
       const at = now().toISOString();
       const stages: PersonImpactStageV1[] = stageRecords.flatMap(record => {
         const run = latestRun.get(record);
@@ -721,7 +693,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       // A listed item sent or dismissed meanwhile, nothing left to send, or a sent command id reused for other items: open them
       // again. A conflict, not a loss of access (the desktop reads that as signed out).
       const changed = () => new AuthorityOperationError('conflict', 'The items changed. Open them again.');
-      // Sends come from the caller's own finished impact run.
       const run = options.runs.read({ organization_id: viewer.organization, principal_id: viewer.principal, membership_id: viewer.membership }, request.run_id);
       if (run === undefined || run.state !== 'done') throw runNotFound();
       // A command already sent answers what it did, whatever changed since: a retry never turns a committed send into an error.
@@ -771,7 +742,6 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const { request } = input;
       const changed = () => new AuthorityOperationError('conflict', 'The follow-up changed. Open it again.');
       const { row, access } = ownChatFollowUp(viewer, request.item_id);
-      // A retry of a committed send is answered before anything is checked again.
       const replay = row.send_command_id === request.command_id;
       if (!replay && !access.send) throw changed();
       // Sent, it goes to the owner picked here, else its current one: either must be an active member. One nobody owns yet is

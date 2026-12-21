@@ -226,7 +226,6 @@ export function createJourneyTelemetryTransportV1(
       ) {
         return;
       }
-      // Reconstruct the contract before serialization to drop injected fields.
       const normalized = recanonicalizeJourneyTelemetryEventV1(event, vocabulary);
       write(normalized);
       for (const metric of formatJourneyTelemetryMetricsV1(normalized, vocabulary)) {

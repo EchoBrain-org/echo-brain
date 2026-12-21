@@ -68,12 +68,10 @@ export function awsCliArguments(args) {
   return ['--no-cli-pager', '--profile', 'echo-prod', ...args];
 }
 
-/** The sanitized environment with AWS CLI retries off: one attempt per call. */
 export function singleAttemptAwsEnvironment() {
   return { ...sanitizedAwsEnvironment(), AWS_MAX_ATTEMPTS: '1', AWS_RETRY_MODE: 'standard' };
 }
 
-/** One bounded AWS CLI attempt returning stdout text; callers own parsing and error codes. */
 export function runAwsCliOnce(args, { timeout, maxBuffer }) {
   return execFileSync('aws', awsCliArguments(args), {
     env: singleAttemptAwsEnvironment(),
@@ -109,7 +107,6 @@ export function writePrivateFile(path, bytes, fresh) {
   try { fsyncSync(parent); } finally { closeSync(parent); }
 }
 
-/** Run one synchronous receipt operation while holding its sibling lock directory. */
 export function withReceiptLock(path, action) {
   privateDirectory(dirname(path));
   const lock = `${path}.lock`;

@@ -14,7 +14,6 @@ const CORE_RUNTIME_PHASES_V1 = [
   "search_reconciliation", "search_snapshot", "search_build",
   "search_validation", "search_publication", "model_call",
   "model_parse", "model_schema", "model_grounding", "ask_request", "http_request", "ask_planner", "ask_answer",
-  // What a follow-up refers to, before its research (ADR-0047).
   "ask_resolve",
   // A research trigger renderer's model call (research trigger contract v1), such as the impact card's.
   "research_render", "research_run", "research_brief", "research_starting_read", "research_preload", "research_loop", "research_output", "research_output_view", "research_revalidation", "research_audit", "research_release",
@@ -30,12 +29,10 @@ const CORE_RUNTIME_COUNT_KEYS_V1 = [
   // Generation response envelope: refusal presence (0/1) and numeric error status, never provider text.
   "provider_refusal", "provider_error_status",
   "input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "reasoning_tokens", "provider_latency_ms",
-  // One terminal research-run summary, shared by every trigger and output type.
   "planned_query_count", "query_hit_count", "released_atom_count", "context_atom_count", "citation_count",
   // Ask's reads (research tool contract v1): refused, refused and sent again, unchecked by a date filter, sources looked at, widest step.
   "refused_read_count", "repeated_refusal_count", "unchecked_item_count", "sources_looked_at", "most_reads_in_a_step",
   "rss_bytes", "heap_used_bytes", "cpu_user_us", "cpu_system_us", "fs_read_count", "fs_write_count",
-  // Items an evidence call returned, by source.
   "meeting_items", "document_items",
   "ticket_retrieved_items", "ticket_context_items", "ticket_citations",
   // Bounded rate-limit hints copied from an upstream response, never response headers or text.
@@ -49,12 +46,11 @@ const CORE_RUNTIME_UPSTREAM_OPERATIONS_V1 = ["connection_read", "connection_list
 const CORE_RUNTIME_UPSTREAM_RATE_LIMIT_REASONS_V1 = ["burst", "global_quota", "tenant_quota", "per_issue_write", "other"] as const;
 const CORE_RUNTIME_RESEARCH_STOP_REASONS_V1 = Object.freeze(['finished', 'empty_catalog', 'no_progress', 'stalled', 'unusable_step'] as const);
 /**
- * Code's corrections of model output: each name counts how often code changed, dropped or answered for what a model
- * returned, so a correction can go once it stops firing on the current models (RB-OPERATIONS-001 defines each name).
+ * Each name counts how often code changed, dropped or answered for what a model returned.
+ * RB-OPERATIONS-001 defines the names.
  * Names and counts only, never the text corrected.
  */
 export const CORE_RUNTIME_MODEL_CORRECTIONS_V1 = Object.freeze([
-  // Meeting extraction (organization-processing llm-decision-processor.ts).
   "extraction_item_set_aside", "extraction_repeat_dropped", "extraction_due_cleared", "extraction_due_coerced",
   "extraction_decided_downgraded", "extraction_unit_id_respelled", "extraction_parent_unit_cited", "extraction_unknown_unit_dropped",
   "extraction_confidence_cleared", "extraction_rationale_link_dropped",
@@ -69,13 +65,11 @@ export const CORE_RUNTIME_MODEL_CORRECTIONS_V1 = Object.freeze([
   "model_inline_ids_stripped",
   // Ask's follow-up resolver (ADR-0047), and the label its thread resolver drops (ADR-0057).
   "resolver_fallback", "resolver_label_dropped",
-  // Renderers: Ask's writer and the impact card.
   "writer_repeat_dropped", "writer_unknown_id_dropped", "writer_uncited_sentence_dropped", "writer_fallback",
   "writer_quote_unquoted", "writer_event_undated",
   // A block of a writer's answer the layout contract refused, read as text in its place, by the rule it broke; and a part
   // whose blocks still failed, read as one text block.
   "writer_block_shape_repaired", "writer_block_text_repaired", "writer_block_citations_repaired", "writer_block_order_repaired", "writer_layout_collapsed",
-  // The follow-ups Ask's writer drafts (ADR-0053).
   "follow_up_dropped", "follow_up_task_screened", "follow_up_owner_dropped", "follow_up_date_dropped", "follow_up_link_dropped",
   "card_line_screened", "card_unknown_id_dropped", "card_date_dropped", "card_fallback",
 ] as const);
@@ -106,12 +100,10 @@ export interface CoreRuntimeDetailV1 extends CoreRuntimeCorrelationV1 {
   readonly result: (typeof CORE_RUNTIME_RESULTS_V1)[number] | null;
   readonly research_stop_reason?: (typeof CORE_RUNTIME_RESEARCH_STOP_REASONS_V1)[number];
   readonly grounding_stage?: (typeof CORE_RUNTIME_GROUNDING_STAGES_V1)[number];
-  /** Corrections of model output this span made, by name; absent when it made none. */
   readonly model_corrections?: CoreRuntimeModelCorrectionsV1;
   readonly approval_surface?: "desktop" | "slack";
   readonly delivery_step?: "open_dm" | "post_marker" | "reconcile_marker" | "publish_card";
   readonly evidence_source?: "ticket" | "page" | "tool_container";
-  /** Optional finite attribution for an upstream connector request. */
   readonly upstream_service?: (typeof CORE_RUNTIME_UPSTREAM_SERVICES_V1)[number];
   readonly upstream_operation?: (typeof CORE_RUNTIME_UPSTREAM_OPERATIONS_V1)[number];
   readonly upstream_rate_limit_reason?: (typeof CORE_RUNTIME_UPSTREAM_RATE_LIMIT_REASONS_V1)[number];
@@ -149,7 +141,6 @@ export interface CoreRuntimeObservationScopeV1 {
 }
 interface Context extends CoreRuntimeObservationScopeV1 {
   readonly diagnostic_tool?: { readonly tool_call_id: number; readonly round: number };
-  /** Selection can be attached before the first observed operation begins. */
   readonly detail?: CoreRuntimeDetailV1;
 }
 const context = new AsyncLocalStorage<Context>();
@@ -384,10 +375,6 @@ export function observeCoreModelMetadataV1(input: { provider: string; model: str
     ...(input.finish_reason === undefined ? {} : { finish_reason: ["stop", "length", "content_filter", "completed"].includes(input.finish_reason) ? input.finish_reason as NonNullable<CoreRuntimeDetailV1["finish_reason"]> : "other" }) });
 }
 
-/**
- * Counts one of code's corrections of model output (CORE_RUNTIME_MODEL_CORRECTIONS_V1) on the current span. Outside a span,
- * or for a name or count the vocabulary does not admit, it records nothing; it never changes the correction it counts.
- */
 export function observeCoreModelCorrectionV1(correction: CoreRuntimeModelCorrectionV1, count = 1): void {
   const detail = context.getStore()?.detail;
   if (detail === undefined || !CORE_RUNTIME_MODEL_CORRECTIONS_V1.includes(correction) || !Number.isSafeInteger(count) || count < 1) return;

@@ -87,7 +87,6 @@ export interface PersonFollowUpsSourcesV1 {
 
 interface CreatePersonFollowUpsEvidenceSourceV1Options {
   readonly sources: PersonFollowUpsSourcesV1;
-  /** The asker, as their session authorized them when the request's desk was bound. */
   readonly viewer: OpenItemViewerV1;
   /** The asker's session now; every call and check reads it again. */
   readonly authenticate: () => PersonAccessAuthorization;
@@ -125,16 +124,12 @@ export interface PersonFollowUpsEvidenceSourceV1 {
 
 type Assessed = AssessedOpenItemV1;
 type Context = OpenItemsContextV1;
-/** Rows assessed for the asker, and their decisions' parts, with each decision's first line read once. */
 type View = { readonly context: Context; readonly decisionPart: ReturnType<typeof openItemDecisionPartsV1> };
 type Entry = { readonly entry: Assessed; readonly read?: LiveRead | undefined };
-/** A live read and the receipts of the tool releases it made, which the Ask's terminal audit binds. */
 type LiveRead = { readonly read: OpenItemLiveReadV1; readonly receipts: readonly Sha256Digest[] };
-/** A decision's approved-record items as the request's desk released them, and that release's receipts. */
 type DecisionRead = { readonly items: readonly EvidenceDeskItemV2[]; readonly receipts: readonly Sha256Digest[] };
 
 const STATES: readonly ImpactItemStateV1[] = ['unsent', 'open', 'done', 'not_relevant'];
-/** Search ranks current work first among equal matches. */
 const STATE_ORDER: Readonly<Record<ImpactItemStateV1, number>> = Object.freeze({ open: 0, unsent: 1, done: 2, not_relevant: 3 });
 /** The organization's rows a global scope reads at a time; once a request, it reads every page, each through the policy, with no bound before it. */
 const ORGANIZATION_PAGE = 1000;
@@ -143,7 +138,6 @@ const ORGANIZATION_PAGE = 1000;
  * one request does not burst a provider into rate limiting (429) with a read per follow-up at the same moment.
  */
 const LIVE_READS_AT_ONCE = 4;
-/** List owner words that name the asker, as their own display name does. */
 const ASKER = new Set(['me', 'myself', 'mine', 'i']);
 const TICKET_KEY = /^[A-Z][A-Z0-9_]{0,63}-[1-9][0-9]{0,19}$/u;
 const DEFAULT_TITLE = 'Follow-up';
@@ -159,10 +153,8 @@ const NARROWEST: readonly EvidenceDeskVisibilityV1[] = ['only_me', 'approver_onl
 const NO_OWNER = 'No owner yet';
 /** A follow-up from a chat that never reached an owner: its creator was kept for want of a match, and it was never sent to anyone. */
 function unowned(row: Pick<ImpactItemRowV1, 'run_id' | 'owner_match' | 'send_included'>): boolean {
-  // Never sent to anyone, with no owner chosen: whatever its state (a dismissed draft included), it has no owner.
   return openItemIsFromChatV1(row) && row.owner_match === 'approver' && row.send_included !== true;
 }
-/** Its owner as a follow-up names them: their display name, or none yet. */
 function ownerName(people: Context['people'], row: Pick<ImpactItemRowV1, 'run_id' | 'owner_match' | 'send_included' | 'owner_membership_id'>): string {
   return unowned(row) ? NO_OWNER : openItemNameV1(people, row.owner_membership_id);
 }
@@ -177,7 +169,6 @@ const DATE_FIELDS = evidenceDateFieldsOfV1(FOLLOW_UPS_SOURCE_DESCRIPTOR_V1.capab
 /** Access refusals: a decision the asker cannot open now is left unlinked, as a live read they cannot make is (open items). */
 const REFUSED: readonly string[] = ['unauthorized', 'not_found', 'stale_access_state'];
 
-/** A follow-up's own dates, as its desk item carries them: created always, the rest once they happened. */
 function rowDates(row: Pick<ImpactItemRowV1, 'created_at' | 'sent_at' | 'owner_set_at'>): EvidenceDatesV1 {
   return { created: row.created_at, ...(row.sent_at === null ? {} : { sent: row.sent_at }), ...(row.owner_set_at === null ? {} : { reassigned: row.owner_set_at }) };
 }
@@ -198,17 +189,14 @@ function inWindow(row: Pick<ImpactItemRowV1, 'created_at' | 'sent_at' | 'owner_s
 /** The rows a window could not test because they do not record its date, and the dates they do record (research tool contract v1). */
 function uncheckedOf(rows: readonly Pick<ImpactItemRowV1, 'created_at' | 'sent_at' | 'owner_set_at'>[], window: EvidenceDateFilterV1 | undefined): EvidenceDeskUncheckedV1 | undefined {
   if (window === undefined) return undefined;
-  // `windowOf` always names the window's field.
   const tally = createUncheckedTallyV1();
   for (const row of rows) tally.tests(rowDates(row), window.date_field ?? EVIDENCE_ANY_DATE_V1);
   return tally.unchecked();
 }
-/** A ticket key a query names, upper case, from a word that is one once punctuation around it is trimmed. */
 function keyOf(word: string): string | undefined {
   const key = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toUpperCase();
   return TICKET_KEY.test(key) ? key : undefined;
 }
-/** A calendar day a word names, from a word that is one once punctuation around it is trimmed. */
 function dayOf(word: string): string | undefined {
   const day = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   return isCalendarDay(day) ? day : undefined;
@@ -238,7 +226,6 @@ function queryOf(query: string): { readonly terms: readonly string[]; readonly k
 function writtenOf(values: readonly (string | null | undefined)[], as: (word: string) => string | undefined): ReadonlySet<string> {
   return new Set(values.flatMap(value => (value ?? '').normalize('NFC').split(/\s+/u).flatMap(word => as(word) ?? [])));
 }
-/** A name as one compares it with another: NFC, lower case, runs of space as one. */
 function spelled(name: string): string {
   return name.normalize('NFC').trim().toLowerCase().replace(/\s+/gu, ' ');
 }
@@ -260,7 +247,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
   const { sources, viewer, scope } = options;
   /** Each follow-up released in this request, and whether any release of it carried its decision. */
   const ledger = createReleaseLedgerV1<{ readonly decision: boolean }>();
-  /** Desk id to item id, for `open`. */
   const issued = new Map<string, string>();
   /** One live read per tool item (`item_key`) in the request, at most `live_reads` of them. */
   const reads = new Map<Sha256Digest, Promise<LiveRead>>();
@@ -270,24 +256,20 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
   let running = 0;
   const waiting: (() => void)[] = [];
 
-  /** The asker's session, still the person this desk was bound to. */
   const asker = { organization_id: viewer.organization, principal_id: viewer.principal, membership_id: viewer.membership };
   const current = (signal?: AbortSignal): void => {
     signal?.throwIfAborted();
     if (!samePersonV1(options.authenticate(), asker)) stale();
   };
-  /** The asker's display name in the directory, as the Ask route names them to research. */
   const askerName = (): string => sources.people.people(viewer.organization, [viewer.membership]).get(viewer.membership)?.name ?? '';
   const projectRecords = (project_id: string): ReadonlySet<Sha256Digest> =>
     new Set(sources.records.projectRecords({ access_token: viewer.token, project_id }));
 
-  /** Every row this scope shows the asker, through the policy. */
   const scan = (): Context => {
     if (scope.kind === 'project') {
       const context = assessOpenItemsV1(sources, viewer, sources.items.forRecords([...projectRecords(scope.project_id)], { states: STATES, limit: Number.MAX_SAFE_INTEGER }));
       return { ...context, assessed: context.assessed.filter(entry => entry.access.see_row) };
     }
-    // Every page of the organization, each through the same policy pass.
     return visibleOpenItemPagesV1(sources, viewer, ORGANIZATION_PAGE, after =>
       sources.items.inOrganization(viewer.organization, { states: STATES, limit: ORGANIZATION_PAGE, ...(after === undefined ? {} : { after }) }));
   };
@@ -354,7 +336,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
         read = (async () => {
           const citation = sources.records.recordAnchor({ access_token: viewer.token, record_sha256: record });
           const result = await options.desk.openCitation!({ citation, ...(signal === undefined ? {} : { signal }) });
-          // Only the decision's own atoms are its items.
           const items = result.items.filter(item => item.citation.kind === 'approved_record' && item.citation.record_sha256 === record);
           return Object.freeze({ items: Object.freeze(items), receipts: Object.freeze([...result.receipt_digests]) });
         })();
@@ -391,7 +372,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     const own = row.due_on !== null || openItemIsFromChatV1(row);
     const due = own ? row.due_on ?? '' : live === undefined ? '' : openItemCurrentV1(live)?.due_at ?? '';
     const liveTitle = live === undefined ? '' : impactCardLineV1(live.label);
-    // An open item's line has no length of its own, so evidence carries it whole.
     const expected = impactCardLineV1(row.expected);
     const decision = decisionPart(entry);
     const readable = decision === undefined || row.record_sha256 === null ? undefined : context.decisions.get(row.record_sha256);
@@ -400,7 +380,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       const decided = decision?.first_line === null || decision?.first_line === undefined ? '' : impactCardLineV1(decision.first_line);
       return validatePersonFollowUpEvidenceV1({
         item_id: row.item_id, kind: openItemKindV1(row.pointer), title, owner: ownerName(context.people, row), status: row.state,
-        // ECHO's own dates, which the runs API shows whoever sees the row.
         created_at: row.created_at, ...(row.sent_at === null ? {} : { sent_at: row.sent_at }), ...(row.owner_set_at === null ? {} : { reassigned_at: row.owner_set_at }),
         ...(due !== '' && (own || (withLive && liveTitle !== '')) ? { due_at: due } : {}),
         ...(withDecision && decision !== undefined ? { decision: {
@@ -491,7 +470,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
         // Ranked by ECHO's words alone: a key, which the asker may not be able to open, never moves or cuts a hit.
         return matched === 0 && !keyed ? [] : [{ entry, score: matched, keyOnly: matched === 0 }];
       }).sort((left, right) => right.score - left.score || STATE_ORDER[left.entry.row.state] - STATE_ORDER[right.entry.row.state] || newestFirst(left.entry.row, right.entry.row));
-      // Every word match is a hit, read live only when follow-ups were searched on their own.
       const worded = candidates.filter(value => !value.keyOnly).map(value => value.entry);
       const chosen = worded.slice(0, limit);
       const hits: Entry[] = live ? [...await withReads(chosen, input.signal)] : chosen.map(entry => ({ entry }));
@@ -511,7 +489,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
         }
       }
       input.signal?.throwIfAborted();
-      // Across sources nothing is read live, so a key cannot be checked there, and the search says so.
       const notice = keys.length === 0 || live ? undefined : FOLLOW_UPS_KEY_ACROSS_SOURCES_V1;
       // What the window could not test is counted over every follow-up the asker sees, as a meeting search's is, whatever its words
       // match. A search across sources links nothing: the desk keeps only some of its hits, so nothing is opened for them.
@@ -524,7 +501,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       if (input.kinds?.some(kind => kind !== FOLLOW_UP_EVIDENCE_KIND_V1)) invalid('follow-ups take only owner, status and their own dates');
       const size = evidencePageSizeV1(input.limit);
       const owner = input.owner === undefined ? undefined : input.owner.normalize('NFC').trim().replace(/^@/u, '').trim();
-      // How long a name may be is the directory's rule; an owner no member is named matches nothing.
       if (owner !== undefined && owner.length === 0) invalid('owner must be a person\'s name such as "Dana", or "me"');
       if (input.status !== undefined && input.status !== 'open' && input.status !== 'done') invalid('status must be "open" or "done"');
       const selection = JSON.stringify({ owner: owner?.toLowerCase() ?? null, status: input.status ?? null, window: window ?? null });
@@ -534,10 +510,8 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       // "me", or the asker's own name, which research passes for "I" and "my" (asked_by): their own follow-ups, by membership,
       // never another member whose name holds theirs.
       const asker = owner !== undefined && (ASKER.has(owner.toLowerCase()) || spelled(owner) === spelled(askerName()));
-      // Filters apply before anything is released or read live.
       const status = input.status;
       const selected = context.assessed.filter(({ row }) => (status === undefined || followUpInStatusV1(row.state, status)) &&
-        // One nobody owns yet is nobody's, its creator's included.
         (owner === undefined || (!unowned(row) && (asker ? row.owner_membership_id === viewer.membership : followUpOwnerMatchesV1(openItemNameV1(context.people, row.owner_membership_id), owner)))));
       const matching = selected.filter(({ row }) => inWindow(row, window)).sort((left, right) => newestFirst(left.row, right.row));
       const following = after === undefined ? matching : matching.filter(({ row }) => newestFirst(after, row) < 0);
@@ -555,7 +529,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       if (itemId === undefined) return notFound();
       current(input.signal);
       const row = sources.items.read(itemId);
-      // A follow-up from a chat has no decision, so no project holds it: a project's Ask never finds it.
       if (row === undefined || (scope.kind === 'project' && (row.record_sha256 === null || !projectRecords(scope.project_id).has(row.record_sha256)))) return notFound();
       const context = assessOpenItemsV1(sources, viewer, [row]);
       const entry = context.assessed[0];

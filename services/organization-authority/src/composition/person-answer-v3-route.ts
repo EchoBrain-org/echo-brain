@@ -61,7 +61,6 @@ export function askerOf(
   return Object.freeze({ display_name: membership.display_name });
 }
 
-/** Every request shape maps to exactly one scope: its project, or global. */
 export function scopeOf(request: { readonly project_id?: string }): PersonAskScopeV2 {
   return request.project_id === undefined ? Object.freeze({ kind: "global" as const }) : Object.freeze({ kind: "project" as const, project_id: request.project_id });
 }
@@ -102,7 +101,6 @@ export async function runPersonAskV1<T>(
     return await withPersonAskSnapshotRetryV1({ signal: input.signal, run: async signal =>
       observePersonResearchV1({ trigger: 'ask', run_id: context.request_id }, () => attempt({ authorization, context, signal })) });
   } catch (error) {
-    // Observe the original stall before translating it into the Person API error.
     if (error instanceof AgenticAskStalledErrorV1 && input.signal?.aborted !== true) {
       throw new AuthorityOperationError("unavailable", `Ask stopped: ${error.message}`);
     }

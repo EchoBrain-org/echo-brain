@@ -19,7 +19,6 @@ export function privateFile(path: string, value: string): void {
   chmodSync(path, 0o600);
 }
 
-/** Creates a new private root whose `private/` directory holds the test inputs. */
 export function prepare(root: string): void {
   for (const path of [root, join(root, 'private')]) {
     mkdirSync(path, { mode: 0o700 });

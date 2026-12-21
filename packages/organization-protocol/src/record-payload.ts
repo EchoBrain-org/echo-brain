@@ -167,7 +167,6 @@ const MEETING_TIME_KEYS = [
   "actual_end_at",
 ] as const;
 
-/** The four times, then both orders, then the timezone and the all-day flag. */
 function assertMeetingTime(value: unknown, label: string): void {
   if (value === undefined) return;
   const time = asRecord(value, label);

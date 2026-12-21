@@ -23,7 +23,6 @@ function names(text: string): ReadonlySet<string> {
     .map((word) => word.replace(/(?:'s|[.?!:])+$/u, ''))
     .filter((word) => /^\p{Lu}/u.test(word)));
 }
-/** A text's runs of four words, ignoring case and punctuation. */
 function phrases(text: string): ReadonlySet<string> {
   const words = text.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean);
   return new Set(words.slice(3).map((_, index) => words.slice(index, index + 4).join(' ')));

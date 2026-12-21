@@ -100,9 +100,7 @@ describe('staging synthetic personal canary', () => {
     const state = world.db.prepare('SELECT state FROM authority_live_approval_outbox_v2 WHERE approval_id = ?').pluck();
     expect(state.get(first.approval_id)).toBe('superseded');
     expect(state.get(second.approval_id)).toBe('staged');
-    // Both releases share the one canary meeting id; each release is its own revision.
     expect(world.db.prepare("SELECT DISTINCT json_extract(meeting_json, '$.provenance.external_id') FROM authority_live_source_candidates_v2").pluck().all()).toEqual(['synthetic-release-canary']);
-    // A rerun of the earlier release reports its stale proposal, not the current one.
     await expect(run(world)).resolves.toEqual({ kind: 'not_staged', approval_id: first.approval_id });
     expect(world.extracted()).toBe(2);
   });
@@ -128,7 +126,6 @@ describe('staging synthetic personal canary', () => {
     const cursor = world.db.prepare('SELECT cursor FROM authority_live_source_progress_v2 WHERE source_key = ?').pluck(), before = cursor.get(other.source_key);
     const roundRobin = vi.spyOn(world.runtime.processing, 'pollAndStageAdmittedMeetings');
     await expect(run(world)).resolves.toMatchObject({ kind: 'staged' });
-    // The other source is untouched, and the canary never ran a round-robin pass that could pick it.
     expect([cursor.get(other.source_key), roundRobin.mock.calls.length, world.extracted()]).toEqual([before, 0, 2]);
     release(); await periodic;
   });

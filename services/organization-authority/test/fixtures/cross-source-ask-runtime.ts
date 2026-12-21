@@ -139,7 +139,6 @@ export async function allSourceAskFixture(owned: string[], options: { readonly n
     expect(connect.status).toBe(201); nango.finish();
     expect(await post(`/v1/person/tools/${tool}/status`, { schema_version: 1, attempt: connect.body.attempt })).toMatchObject({ status: 200, body: { status: 'complete' } });
   }
-  // Ask, `/v7`: the V8 answer.
   const ask = () => post('/v7/person/ask', { schema_version: 3, question: 'Combine the Launchscope approved meeting, document, Jira ticket, and Confluence page.' });
   /**
    * One open follow-up (ADR-0033) on the approved Launchscope meeting, as its

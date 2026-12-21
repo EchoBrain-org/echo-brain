@@ -47,7 +47,6 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
     expect(Object.isFrozen(validated)).toBe(true);
     expect(Object.isFrozen(validated.items)).toBe(true);
     expect(Object.isFrozen(validated.items[4])).toBe(true);
-    // The citations are the V8 answer's own, validated by the same rules.
     for (const citation of Object.values(citations)) expect(validatePersonAnswerEvidenceCitationV8(citation)).toEqual(citation);
     // The same source may be asked about for several turns.
     expect(validatePersonAskCheckRequestV1(request([item(citations.page), item(citations.page, { asked_at: '2026-10-21T09:30:00.000Z' })])).items).toHaveLength(2);

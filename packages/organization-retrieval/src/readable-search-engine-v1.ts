@@ -1365,7 +1365,6 @@ function readerProjectIds(reader: ReadableSearchReaderV1): readonly string[] {
     throw new Error("reader project_ids must be sorted and unique");
   return Object.freeze(ids);
 }
-/** The reader tuple every search, list, read and expansion validates first. */
 function assertReader(reader: ReadableSearchReaderV1): void {
   text(reader.principal_id, "reader principal_id");
   text(reader.membership_id, "reader membership_id");
@@ -1385,7 +1384,6 @@ function readerRecordNarrowing(
   });
   return new Set(value);
 }
-/** Whether a fact is excluded: `undefined` excludes nothing. */
 function readerExclusion(value: ReadableSearchExclusionV1 | undefined): (fact: ReadableSearchFactRow) => boolean {
   if (value === undefined) return () => false;
   if (!Array.isArray(value.record_sha256s) || !Array.isArray(value.policy_ids) || value.policy_ids.some(policy => policy !== RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2
@@ -2041,7 +2039,6 @@ function readAndValidateReadableSearchSegment(
   }
 }
 
-/** A caller's result count: any positive safe integer, or every match when absent. */
 function resultLimit(value: number | undefined): number {
   if (value === undefined) return Number.POSITIVE_INFINITY;
   if (!Number.isSafeInteger(value) || value < 1)
@@ -2190,7 +2187,6 @@ function validateAndWarmReadableSearchGenerationV1(
   });
 }
 
-/** Fully validates and replaces the sole eligible active-generation handle. */
 export function warmReadableSearchActiveGenerationV1(input: {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;

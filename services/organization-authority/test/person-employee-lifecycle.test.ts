@@ -355,7 +355,6 @@ describe("Person employee removal and the Slack link", () => {
       const jane = await authority.join("Jane Doe", "jane@example.com");
       const john = await authority.join("John Doe", "john@example.com");
       expect((await authority.link(jane, "U0JANE")).status).toBe(200);
-      // John has begun a proof he has not finished.
       expect((await authority.beginLink(john, "U0JOHN")).status).toBe(201);
       const janeLink = { membership_id: jane.membership_id, provider_subject_id: "U0JANE" };
       expect(authority.slackLinks()).toEqual([{ ...janeLink, current_status: "active" }]);
@@ -398,7 +397,6 @@ describe("Person employee removal and the Slack link", () => {
       await authority.restart();
       expect(await authority.remove("jane@example.com", john)).toBe(401);
       expect(authority.slackLinks()).toEqual([{ ...janeLink, current_status: "active" }]);
-      // The owner's run finishes it, and answers as for any employee already removed.
       expect(await authority.remove("jane@example.com")).toBe(404);
       expect(await authority.roster()).toContainEqual(removed);
       expect(authority.slackLinks()).toEqual([{ ...janeLink, current_status: "revoked" }]);
@@ -414,7 +412,6 @@ describe("Person employee removal and the Slack link", () => {
       const john = await authority.join("John Doe", "john@example.com");
       expect((await authority.link(jane, "U0JANE")).status).toBe(200);
       const janeLink = { membership_id: jane.membership_id, provider_subject_id: "U0JANE" };
-      // Jane is a current member, so nobody else can take her Slack account.
       expect((await authority.link(john, "U0JANE")).status).toBe(409);
       expect(authority.slackLinks()).toEqual([{ ...janeLink, current_status: "active" }]);
 

@@ -103,7 +103,6 @@ describe('My projects', () => {
     wheel(120, 10_500, null);
     expect(getState().altitude.level).toBe('projects');
   });
-  /** A row's part, by its class. */
   const part = (row: unknown, name: string) => elements(row).find(node => node.props.class === name);
 
   it('puts projects off track, at risk, then on track: a mark only when not on track, why, a grey bar of what is done, and the oldest wait', async () => {

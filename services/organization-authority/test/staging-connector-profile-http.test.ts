@@ -87,7 +87,6 @@ it('keeps staging Jira connections in the state directory and reuses each Person
   runtime = await open();
   try {
     expect(runtime.processing).toBe('active');
-    // The consent survives restart in the state directory.
     expect(await post('/v1/person/tools/jira/status', { schema_version: 1, attempt: jiraAttempt })).toMatchObject({ status: 200, body: { status: 'complete' } });
     const custodyCounts = () => {
       const database = new Database(join(manifest.state_directory, 'authority.sqlite'), { readonly: true });
@@ -102,7 +101,6 @@ it('keeps staging Jira connections in the state directory and reuses each Person
       return validateOrganizationPersonToolsV4(await response.json()).tools;
     };
     const catalog = await tools();
-    // Internal staging canaries and retired manual intake are not connected work apps.
     expect(catalog.map(tool => tool.tool_id).sort()).toEqual(['granola', 'jira', 'slack']);
     expect(catalog).toEqual(expect.arrayContaining([expect.objectContaining({ tool_id: 'jira', availability: 'enabled', personal_status: 'linked', external_scope_id: FIXTURE_CLOUD })]));
     // Each Person can connect Jira, without seeing or using the owner's grant.

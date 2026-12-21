@@ -15,14 +15,10 @@ import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
 /** Content-free terminal witness. Route adapters bind identity and storage details. */
 export interface AgenticAskAuditEntryV1 {
   readonly kind: "echo-agentic-ask-audit-v1";
-  /** A task trigger definition's name; an Ask audit omits it. */
   readonly trigger?: string;
-  /** Present only for a background run (a trigger, or the research evaluation's background profile). */
   readonly budget?: "background";
-  /** An answer's outcome, a follow-up's `clarify` among them (ADR-0047), or the terminal witness's. */
   readonly outcome: PersonAnswerResponseV8["outcome"] | "cancelled" | "timed_out";
   readonly receipt_digests: readonly Sha256Digest[];
-  /** Research steps run. */
   readonly rounds: number;
   readonly model_calls: number;
   readonly repairs: number;
@@ -53,15 +49,11 @@ export interface AgenticAskAuditPortV1 {
 /** What every audit record of one request carries: taken when the release or terminal witness starts, the gate's stats when the record is written. */
 export interface AgenticAuditContextV1 {
   readonly audit: AgenticAskAuditPortV1;
-  /** The provider binding the prompt fingerprint is bound to. */
   readonly generation_adapter_id: string;
   /** The request's model gate; read when the record is written, after the final check. */
   readonly gate_stats: () => AgenticModelGateStatsV1;
-  /** Task triggers name themselves; Ask writes no trigger. */
   readonly trigger?: string;
-  /** A background run: nobody waits on the screen. */
   readonly background: boolean;
-  /** Receipts of everything released, copied when the record is written. */
   readonly receipts: readonly Sha256Digest[];
   readonly rounds: number;
   readonly fallbacks: number;
@@ -76,11 +68,8 @@ export interface ReleaseAgenticResultV1Options<R> extends AgenticAuditContextV1 
   readonly citation_count: number;
   /** What is handed over once every check has passed; the audit binds its fingerprint. */
   readonly result: R;
-  /** The fingerprint of the result's answer, from its renderer. */
   readonly answer_sha256: Sha256Digest;
-  /** The request's active signal (caller cancel, a stall or terminal stop). */
   readonly signal: AbortSignal;
-  /** Throws when the caller cancelled or the request stalled. */
   readonly assert_live: () => void;
   /** Receives each access check's time; the audit binds the final check's. */
   readonly on_checked: (checked_at: string) => void;
@@ -115,17 +104,14 @@ function auditEntry(context: AgenticAuditContextV1, outcome: AgenticAskAuditEntr
   });
 }
 
-/** Final check, one audit record, the check after it, then the result. Any failure releases nothing. */
 export async function releaseAgenticResultV1<R>(options: ReleaseAgenticResultV1Options<R>): Promise<R> {
   return observeAgenticLifecycleV1('release', 'research_release', { outcome: options.outcome }, async () => {
   const { desk, signal, assert_live: assertLive } = options;
-  // 1. Final access check: the person can still see everything the result cites.
   assertLive();
   // A transient failure of either check is retried once (the same full check).
   const fenced = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'before_audit' },
     () => raceAbort(signal, desk.revalidate({ signal })), value => ({ checked_at: value.checked_at })), { signal, assert_live: assertLive });
   options.on_checked(fenced.checked_at);
-  // 2. One content-free audit record for the whole request.
   await observeAgenticLifecycleV1('audit', 'research_audit', { outcome: options.outcome },
     async () => { await options.audit.append(auditEntry(options, options.outcome, options.citation_count, fenced.checked_at, options)); });
   options.on_audited();
@@ -138,7 +124,6 @@ export async function releaseAgenticResultV1<R>(options: ReleaseAgenticResultV1O
   options.on_checked(released.checked_at);
   // An abort that races the terminal audit still suppresses publication.
   assertLive();
-  // 4. What the release saves, after every check (ADR-0053), then hand over.
   options.on_released?.();
   return options.result;
   }, result => ({ outcome: options.outcome, result }));

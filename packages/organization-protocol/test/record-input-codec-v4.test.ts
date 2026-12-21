@@ -54,7 +54,6 @@ describe("the one V4 record codec", () => {
     const original = codec.fromReference(reference, { kind: "approved" });
     const registry = createRecordInputCodecRegistryV4([{ ...codec, fromReference: () => ({ ...original, human_act_resolution_ref: { ...reference, kind: "other-kind" } }) }]);
     expect(() => registry.fromReference(reference, { kind: "approved" })).toThrow("different contract");
-    // Every record is an approval: a codec that returns a rejection is refused.
     const rejecting = createRecordInputCodecRegistryV4([{ ...codec, fromReference: () => ({ ...original, event: { kind: "rejected" } as unknown as RecordHumanActEventV4 }) }]);
     expect(() => rejecting.fromReference(reference, { kind: "approved" })).toThrow("different contract");
   });

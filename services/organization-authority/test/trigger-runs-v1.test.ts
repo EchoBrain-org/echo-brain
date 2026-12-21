@@ -160,7 +160,6 @@ describe('SQLite trigger runs v1', () => {
     expect(next()).toBe('run_zzzz');
     now = new Date(Date.parse(NOW) + 600_000);
     expect(runs.nextQueued(f.person)).toMatchObject({ run_id: 'run_mmmm', trigger: 'approved_record', state: 'running', lease_token: lapsing });
-    // A finished or failed check is not queued, and a failed one is again once it is tried again.
     expect(runs.finish('run_mmmm', lease('run_mmmm'), card())).toBe(true);
     expect(runs.fail('run_zzzz', lease('run_zzzz'), 'research_failed')).toBe(true);
     expect(next()).toBe('run_aaaa');
@@ -268,7 +267,6 @@ describe('SQLite trigger runs v1', () => {
     }
     expect(f.runs.retry(f.owner, 'run_sweep-failed')).toBe(false);
     expect(f.runs.nextQueued(f.owner)?.run_id).toBe(impact.run_id);
-    // The sweep's live lease never holds the owner's impact check back, and the leftover rows stay as they were.
     expect(f.runs.claim(f.owner, impact.run_id, 600_000).kind).toBe('claimed');
     expect(f.db.prepare("SELECT run_id, state FROM authority_trigger_runs_v1 WHERE trigger='sweep' ORDER BY run_id").all())
       .toEqual([{ run_id: 'run_sweep-failed', state: 'failed' }, { run_id: 'run_sweep-running', state: 'running' }]);

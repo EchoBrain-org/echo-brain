@@ -248,7 +248,6 @@ export async function runOrganizationAuthorityServiceCli(
     if (stagingResearchEval === 'true' && manifest.authority_url !== STAGING_AUTHORITY_ORIGIN_V1) {
       throw new Error('Research evaluation is available only on the staging Authority');
     }
-    // Staging Jira connections live in the state directory, as every Authority's do.
     const jiraCloudId = parsed['--jira-cloud-id'] ?? (stagingJiraAsk === 'true' ? stagingProfile?.jira.cloud_id : undefined);
     const jiraIntegration = parsed['--jira-nango-integration'] ?? (stagingJiraAsk === 'true' ? stagingProfile?.jira.integration_key : undefined);
     // Staging shares only the validated Atlassian site, never Jira's project or grant.

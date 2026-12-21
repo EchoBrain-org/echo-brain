@@ -92,7 +92,6 @@ function plainText(value: unknown): void {
   if (text.type !== "plain_text" || typeof text.text !== "string" || text.text.length === 0 || text.text.length > 75 ||
       (text.emoji !== undefined && typeof text.emoji !== "boolean")) invalid();
 }
-/** The JSON of the form's one `payload` field. */
 function form(body: Uint8Array): unknown {
   let source: string;
   try {

@@ -16,12 +16,9 @@ import { EMPTY_BUNDLE, LIST_READ_AT, listed, record, scriptedGate, writerReply }
 /** List rows more than one answer can hold: a 180-row list filled 64 KiB, so four times as many plus a margin fill the bound. */
 const OVERFULL_LIST = Math.ceil(180 * PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / (64 * 1024)) + 40;
 
-/** Ask's renderer on its own: a hand-built bundle, a gate over scripted writer replies, and no desk. */
 function alone(input: {
   readonly bundle: AgenticEvidenceBundleV1; readonly replies: readonly unknown[];
-  /** An Ask again (ADR-0047): the earlier answer, and the question the answer names, as Ask passes them together. */
   readonly earlier?: Parameters<typeof createAskRendererV1>[0]["earlier"]; readonly answers?: string;
-  /** The model's context window; without it, the kernel's default. */
   readonly context_tokens?: number;
 }) {
   const trace: string[] = [];
@@ -40,21 +37,18 @@ function alone(input: {
 }
 
 type Rendering = Awaited<ReturnType<ReturnType<typeof alone>["render"]>>;
-/** A render in its output span, and the corrections of model output that span counted (an empty object for none). */
 async function observed(render: () => Promise<Rendering>): Promise<{ readonly rendered: Rendering; readonly corrections: Readonly<Record<string, number>> }> {
   const events: CoreRuntimeObservationV1[] = [];
   const rendered = await observeCoreRuntimeV1("research_output", render, { observer: event => { events.push(event); } });
   return { rendered, corrections: events.find(event => event.phase === "research_output" && event.event !== "started")!.model_corrections ?? {} };
 }
 
-/** A released v2 part's blocks, checked against the contract. */
 function blocksOf(rendered: Rendering) {
   const part = rendered.result.response.parts[0]!;
   expect(validatePersonAnswerBlocksV2(part.blocks, part.statements, rendered.result.response.citations.length)).toEqual(part.blocks);
   return part.blocks!;
 }
 
-/** Items in short-id order, the plan citing `cited`. */
 function bundle(entries: readonly { readonly item: EvidenceDeskItemV2; readonly full: boolean; readonly touched: number }[], cited: readonly string[], completed = true): AgenticEvidenceBundleV1 {
   return Object.freeze({
     ...EMPTY_BUNDLE,
@@ -65,7 +59,6 @@ function bundle(entries: readonly { readonly item: EvidenceDeskItemV2; readonly 
     stop: { reason: completed ? "finished" as const : "stalled" as const, completed },
   });
 }
-/** Approved records E1..En, each read in full and cited by the plan. */
 const records = (count: number, options: Parameters<typeof record>[2] = {}) => bundle(Array.from({ length: count }, (_, index) => ({ item: record(`r${index + 1}`, `Approved record ${index + 1}.`, options), full: true, touched: index + 1 })), Array.from({ length: count }, (_, index) => `E${index + 1}`));
 
 describe("Ask renderer", () => {
@@ -130,14 +123,12 @@ describe("Ask renderer", () => {
         full: true, opened: true, preloaded: false, touched: index + 1, cited_by_plan: false,
       })),
     };
-    // The writer places the list both needs cite (ADR-0054); code fills it where the writer put it.
     const run = alone({ bundle: research, replies: [writerReply([
         { text: "Casey leads Alpha.", evidence: extraPerson ? ["E1", "E3"] : ["E1"] },
         { text: "Morgan leads Beta.", evidence: ["E2"] },
       ], { lists: [{ id: "L1" }] })] });
     const rendered = await run.render(question);
     const statements = rendered.result.response.parts[0]!.statements;
-    // The writer's answer leads, then the list it placed, then the rest of the writer's items (ADR-0051, ADR-0054).
     expect(statements.map(statement => statement.text)).toEqual(["Casey leads Alpha.", expect.stringMatching(/2 projects.*Alpha.*Beta/u), "Morgan leads Beta."]);
     expect([statements[0]!.citation_indexes, statements[2]!.citation_indexes]).toEqual(extraPerson ? [[0, 1], [2]] : [[0], [1]]);
     expect(rendered.result.response.citations).toHaveLength(extraPerson ? 3 : 2);
@@ -167,7 +158,6 @@ describe("Ask renderer", () => {
       { text: "The pilot belongs to Casey.", citation_indexes: [0], private: false },
     ]);
     expect(rendered.result.response.citations.map(value => value.citation)).toEqual([first.citation, second.citation]);
-    // The one exact repeat, and the second sentence's repeated E1.
     expect(corrections).toEqual({ writer_repeat_dropped: 1, model_repeat_dropped: 1 });
   });
 
@@ -183,7 +173,6 @@ describe("Ask renderer", () => {
     expect(rendered.result.response.parts[0]!.statements).toEqual([{ text: "Mara owns the October launch.", citation_indexes: [0, 1], private: false }]);
     expect(rendered.result.response.citations.map(value => value.citation)).toEqual([second.citation, first.citation]);
     expect(rendered).toMatchObject({ cited: ["E2", "E1"], outcome: "answered", fallbacks: 0, result: { writer_evidence: ["E1", "E2"] } });
-    // E9, which the writer was never shown, and the sentence that cites no text it read.
     expect(corrections).toEqual({ writer_unknown_id_dropped: 1, writer_uncited_sentence_dropped: 1 });
   });
 
@@ -196,7 +185,6 @@ describe("Ask renderer", () => {
       replies: [{ wrong: true }, { still: "wrong" }],
     });
     const { rendered, corrections } = await observed(() => run.render("What was decided?"));
-    // The writer reads the previewed passage too, but a failed writer's records stay limited to what research read.
     expect(rendered.result.writer_evidence).toEqual(["E1", "E2"]);
     expect(rendered.result.response).toMatchObject({ schema_version: 8, kind: "echo-clean-person-answer-v8", outcome: "partial", parts: [{ status: "records_only", records: [{ text: read.text, citation_indexes: [0] }] }], citations: [{ citation: read.citation }] });
     expect(rendered).toMatchObject({ cited: ["E1"], outcome: "partial", fallbacks: 1 });
@@ -315,7 +303,6 @@ describe("Ask renderer", () => {
 });
 
 describe("Ask renderer: lists (ADR-0041)", () => {
-  /** A ticket as a list row: key and summary, status and assignee, no text. */
   const ticketRow = (n: number, body?: string) => Object.freeze({
     id: `ticket_THERM-${n}_${body === undefined ? "listed" : "open"}`, source_id: "jira", kind: "ticket" as const, label: `THERM-${n}: Fixture work ${n}`, visibility: "only_me" as const,
     ...(body === undefined ? {} : { text: body }),
@@ -327,12 +314,10 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     members, shown: members.length, ended: true, unverified_end: false, available: true, truncated: false, read_at: LIST_READ_AT, ...extra,
   });
   type Need = { readonly kind?: "which_items" | "which_say"; readonly evidence: readonly string[] };
-  /** Needs as research declared them (ADR-0041): which_items, which_say, or content (no kind). */
   const WI = (evidence: readonly string[]): Need => ({ kind: "which_items", evidence });
   const WS = (evidence: readonly string[]): Need => ({ kind: "which_say", evidence });
   const C = (evidence: readonly string[]): Need => ({ evidence });
   const planOf = (needs: readonly Need[]) => [{ part: 1, question: "Which tickets?", notes: "", needs: needs.map((value, index) => ({ need: `need ${index + 1}`, ...value, status: "found" as const })) }];
-  /** Rows E1..En, then text records; the plan's needs as declared. */
   const listBundle = (rows: number, texts: number, lists: readonly AgenticListEvidenceV1[], needs: readonly Need[], budget = EMPTY_BUNDLE.budget): AgenticEvidenceBundleV1 => {
     const items = [...Array.from({ length: rows }, (_, index) => ({ item: ticketRow(index + 1), full: false })), ...Array.from({ length: texts }, (_, index) => ({ item: record(`text-${index + 1}`, `Approved record ${index + 1}.`), full: true }))];
     const cited = needs.flatMap(need => need.evidence);
@@ -341,15 +326,11 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       items: items.map((entry, index) => Object.freeze({ short: `E${index + 1}`, source: entry.full ? "meetings" : "tickets", item: entry.item, full: entry.full, opened: false, preloaded: false, touched: index + 1, cited_by_plan: entry.full && cited.includes(`E${index + 1}`) })),
     });
   };
-  /** Eight rows and one record, L1 holding the rows. */
   const eightAnd1 = (needs: readonly Need[], budget?: AgenticEvidenceBundleV1["budget"]) => listBundle(8, 1, [list("L1", ids(1, 8))], needs, budget);
-  /** The research with every row team-visible but those in `kept`, which stay only_me. */
   const teamRows = (research: AgenticEvidenceBundleV1, kept: readonly string[] = []): AgenticEvidenceBundleV1 => Object.freeze({
     ...research, items: research.items.map(entry => entry.full || kept.includes(entry.short) ? entry : Object.freeze({ ...entry, item: Object.freeze({ ...entry.item, visibility: "team" as const }) })),
   });
-  /** 25 rows of a list cut short, then `texts` records. */
   const cut = (texts: number, needs: readonly Need[]) => listBundle(25, texts, [list("L1", ids(1, 25), { ended: false, truncated: true })], needs);
-  /** The same with no record, the first five rows in review. */
   const reviewed = (research = cut(0, [WI(["L1"])])): AgenticEvidenceBundleV1 =>
     Object.freeze({ ...research, items: research.items.map((entry, index) => index < 5 ? Object.freeze({ ...entry, item: { ...entry.item, attributes: { status: "In Review", owner: "Dana Lee" } } }) : entry) });
   const names = (from: number, count: number) => Array.from({ length: count }, (_, index) => `THERM-${from + index}: Fixture work ${from + index}`).join("; ");
@@ -357,7 +338,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
   const st = (text: string, indexes: number | readonly number[], shared = false) => ({ text, citation_indexes: typeof indexes === "number" ? Array.from({ length: indexes }, (_, index) => index) : indexes, private: !shared });
   const say = (...sentences: readonly { readonly text: string; readonly evidence: readonly string[] }[]) => (writerReply(sentences));
   const use = (...lists: readonly unknown[]) => (writerReply([], { lists }));
-  /** The writer's sentences beside the whole of L1, placed as a list block right after its answer (ADR-0054). */
   const sayWithL1 = (...sentences: readonly { readonly text: string; readonly evidence: readonly string[] }[]) => writerReply(sentences, { lists: [{ id: "L1" }] });
   const EIGHT = `8 tickets created on October 4, 2026: ${names(1, 8)}.`;
   const FOUR = { text: "The tickets created on October 4 are THERM-1, THERM-2, THERM-3 and THERM-4.", evidence: ["L1", ...ids(1, 4)] };
@@ -379,8 +359,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     else expect(rendered.result.response.parts[0]).not.toHaveProperty("gap_details");
   });
 
-  // A list block hand-picking no member is the writer saying none answers (ADR-0054): a selection that matched nothing,
-  // whose absence is typed only over a list read to its end.
   it.each([
     ["complete", {}], ["truncated", { ended: false, truncated: true }], ["unverified end", { unverified_end: true }], ["notice", { available: false }],
     ["unshown members", { shown: 40 }], ["untested dates", { unchecked: { count: 2, dates: ["updated" as const] } }],
@@ -391,8 +369,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     if (state === "complete") expect(rendered.result.response.parts[0]!.gap_details).toEqual({ not_found: "Not found: tickets assigned to Casey." });
     else expect(rendered.result.response.parts[0]).not.toHaveProperty("gap_details");
   });
-  // A reply whose only content is that none is the writer's reply (ADR-0054): the fallback never states the list it said
-  // none of, and the answer says what a selection that matched nothing says, its absence typed only over a complete list.
   it.each([["complete", {}], ["truncated", { ended: false, truncated: true }], ["untested dates", { unchecked: { count: 2, dates: ["updated" as const] } }]] as const)(
     "keeps an explicit none with nothing else as the writer's reply, never stating the list: %s", async (state, extra) => {
       const rendered = await alone({ bundle: listBundle(50, 0, [list("L1", ids(1, 50), extra)], [WI(["L1"])]), replies: [use({ id: "L1", members: [] })] })
@@ -429,14 +405,12 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     const part = rendered.result.response.parts[0]!;
     expect(rendered.outcome).toBe("partial");
     expect(part.gap).toMatch(/^I couldn't complete the search\. Please try again\./u);
-    // Code checked the selection against every row of a list read to its end; only the writer's own absence waits for research.
     expect(part.gap_details).toEqual({ interrupted: true, not_found: "Not found: tickets created on October 4, 2026 that have status Blocked." });
   });
 
   it("types writer absence beside a which_say list the answer does not use: a need's kind decides nothing (ADR-0054)", async () => {
     const rendered = await alone({ bundle: eightAnd1([WS(["L1", "E9"])]), replies: [writerReply([], { not_found: ["the requested topic"] })] }).render("Which tickets mention the topic?");
     expect(rendered.outcome).toBe("not_found");
-    // Code says nothing about how many of the list's members research read (ADR-0054).
     expect(rendered.result.response.parts[0]!.gap).toBe("Not found: the requested topic.");
     expect(rendered.result.response.parts[0]!.gap_details).toEqual({ not_found: "Not found: the requested topic." });
   });
@@ -448,15 +422,12 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       : state === "unchecked" ? { unchecked: { count: 1, dates: ["created" as const] } } : {};
     const research: AgenticEvidenceBundleV1 = { ...listBundle(25, 0, [list("L1", ids(1, 25), extra)], []),
       plan: [{ part: 1, question: "Which tickets are blocked?", notes: "", needs: [{ need: "blocked tickets", kind: "which_items", status: "not_found", evidence: ["L1"] }] }] };
-    // The list the writer places, not the need's status, decides: its coverage leaves the absence unproven (ADR-0054).
     const rendered = await alone({ bundle: research, replies: [writerReply([], { lists: [{ id: "L1" }], not_found: ["blocked tickets"] })] }).render("Which tickets are blocked?");
     expect(rendered.outcome).toBe("partial");
     if (state === "complete") expect(rendered.result.response.parts[0]!.gap_details).toEqual({ not_found: "Not found: blocked tickets." });
     else expect(rendered.result.response.parts[0]).not.toHaveProperty("gap_details");
   });
 
-  // A not_found which_items need that cites no list says nothing of the writer's absence (ADR-0054): only a list the
-  // answer uses can leave it unconfirmed.
   it.each(["complete", "truncated"] as const)("types a writer's no-match beside a which_items need citing no list, whatever the lists research read: %s", async state => {
     const research: AgenticEvidenceBundleV1 = { ...listBundle(25, 0, [list("L1", ids(1, 25), state === "truncated" ? { ended: false, truncated: true } : {})], []),
       plan: [{ part: 1, question: "Which tickets are blocked?", notes: "", needs: [{ need: "blocked tickets", kind: "which_items", status: "not_found", evidence: [] }] }] };
@@ -466,7 +437,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
   });
 
   it("leaves a missing fact untyped beside a placed list that was not read to its end (ADR-0054)", async () => {
-    // The writer's not_found says nothing of which list it is about, so a list the answer uses that was cut short leaves it unproven.
     const research: AgenticEvidenceBundleV1 = { ...listBundle(25, 0, [list("L1", ids(1, 25), { ended: false, truncated: true })], []),
       plan: [{ part: 1, question: "Which tickets were created on October 4, and who owns Harbor?", notes: "", needs: [
         { need: "tickets created on October 4", kind: "which_items", status: "found", evidence: ["L1"] },
@@ -518,7 +488,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       )],
     });
     const rendered = await run.render("Which tickets and what applies?");
-    // Nine distinct sentences: the writer placed no list, so code states none (ADR-0054).
     expect(rendered.result.response.parts[0]!.statements).toHaveLength(9);
     expect(rendered.result.response.parts[0]!.statements.at(-1)!.text).toBe("Record 9 applies.");
     expect(rendered.result.response.parts[0]!.gap).toBeUndefined();
@@ -528,13 +497,11 @@ describe("Ask renderer: lists (ADR-0041)", () => {
   it("counts a list the writer was not shown, and a member not in the list it names, as ids dropped", async () => {
     const run = alone({ bundle: eightAnd1([C(["E9"])]), replies: [writerReply([REVIEW], { lists: [{ id: "L2" }, { id: "L1", members: ["E1", "E10"] }] })] });
     const { rendered, corrections } = await observed(() => run.render("Which tickets?"));
-    // L2 names nothing; L1's use keeps only E1, its member.
     expect(rendered.result.response.parts[0]!.statements.map(statement => statement.text)).toEqual([REVIEW.text, expect.stringContaining(facts(1))]);
     expect(rendered.result.response.citations).toHaveLength(2);
     expect(corrections).toEqual({ writer_unknown_id_dropped: 2 });
   });
   it("keeps a sentence citing any number of items, with every citation, private when any of them is", async () => {
-    // 41 readable records, only E41 private: the sentence cites all 41, so it is private.
     const research = records(41);
     const bundle41: AgenticEvidenceBundleV1 = { ...research, items: research.items.map(entry => entry.short === "E41" ? { ...entry, item: { ...entry.item, visibility: "only_me" as const } } : entry) };
     const run = alone({ bundle: bundle41, replies: [writerReply([{ text: "The reviews approved all forty-one.", evidence: ids(1, 41) }, { text: "The review approved record 1.", evidence: ["E1"] }])] });
@@ -561,7 +528,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     readonly status: string; readonly says?: readonly unknown[]; readonly gap?: string; readonly calls?: number;
     readonly cited?: readonly string[]; readonly citations?: number; readonly check?: (rendered: Rendered, run: ReturnType<typeof alone>) => void;
   }
-  /** One row: the bundle research gave, the writer's replies, and the part, its outcome, the writer calls and what it cites. */
   const rows = (values: readonly Row[]) => { for (const row of values) it(`${row.id}: ${row.name}`, async () => {
     const run = alone({ bundle: row.bundle, replies: row.replies });
     const rendered = await run.render(row.q ?? "Which tickets were created on October 4?");
@@ -575,8 +541,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
   }); };
 
   rows([
-    // A row states its member's title, dates, status and owner: a sentence may state those facts on the rows it cites, with
-    // no model call to send it back, and it cites exactly those rows.
     { id: "W1, W3", name: "keeps a sentence naming some of a list's rows on those rows, beside the others, and states no list for a content plan", bundle: eightAnd1([C(["E9"])]),
       replies: [say({ text: "THERM-1, THERM-2 and THERM-3 are in progress.", evidence: ids(1, 3) }, REVIEW)], status: "answered", says: [st("THERM-1, THERM-2 and THERM-3 are in progress.", [0, 1, 2]), st(REVIEW.text, [3], true)], cited: ["E1", "E2", "E3", "E9"],
       check: (rendered, run) => {
@@ -584,9 +548,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
         expect(run.prompt(0).lists[0]).toMatchObject({ id: "L1", count: 8 });
         expect(rendered.result.writer_evidence).toEqual(["E9", ...ids(1, 8)]); } },
     { id: "CF2", name: "keeps a rows sentence beside the list the writer places, citing every row of the list it names", bundle: eightAnd1([WI(["L1", "E9"])]), replies: [sayWithL1(FOUR)], status: "answered", says: [FOUR.text, EIGHT] },
-    // E9 is text the writer read, outside the list: the sentence stands on it (W1). The rows it cites beside it are cited
-    // too, since it may carry their facts (W6); its list id supports nothing and brings every row of the list the writer saw,
-    // whatever its visibility (visibility follows citations).
     { id: "W1, W6", name: "stands a sentence on the text it cites beside the list the writer places, and cites after it the rows it names and its list's private rows", bundle: eightAnd1([WI(["L1"])]), replies: [sayWithL1({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9), st(EIGHT, [1, 2, 3, 4, 5, 6, 7, 8])] },
     { id: "W1, W6", name: "cites every private row its list id brings, for a content plan", bundle: eightAnd1([C(["E9"])]), replies: [say({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9)] },
     { id: "W1, W6", name: "cites every row of the list whatever its visibility: E9, then THERM-1 to THERM-8 with THERM-2 the one only_me row", bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9)], cited: ["E9", ...ids(1, 8)] },
@@ -600,8 +561,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     { id: "X35b", name: "cites its text and every team row through a list with no private row the writer saw, so losing any row hides it", bundle: teamRows(eightAnd1([C(["E9"])])), replies: [say({ text: WAITS, evidence: ["L1", "E9"] })], q: "What waits on the approved record?", status: "answered", says: [st(WAITS, 9, true)], cited: ["E9", ...ids(1, 8)] },
     { id: "X35e", name: "brings nothing through the id of a list the writer was not shown", bundle: eightAnd1([C(["E9"])]), replies: [say({ ...REVIEW, evidence: ["L7", "E9"] })], q: "What did the review approve?", status: "answered", says: [st(REVIEW.text, 1, true)] },
     ...[false, true].map((team): Row => {
-      // 45 only_me rows: a sentence citing L1 beside team text cites all 46 items, and is private for its rows. No count
-      // leaves it out: it is kept whole, with every citation.
       const research = listBundle(45, 2, [list("L1", ids(1, 45))], [C(["E46", "E47"])]);
       return {
         id: "X35e", name: team ? "keeps all three sentences over team rows" : "keeps a sentence whose list id brings 45 private rows, private and with every citation", bundle: team ? teamRows(research) : research,
@@ -627,27 +586,23 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     { id: "W1, W5", name: "adds no gap for a which_say need, and notes no sentence (ADR-0054)", bundle: eightAnd1([WI(["L1"]), WS(["L1", "E9"])]), replies: [sayWithL1(FOUR, ON_THEM)], q: "Which tickets were created on October 4, and what did the review approve?", status: "answered", says: [FOUR.text, EIGHT, st(ON_THEM.text, [8, 0, 1, 2, 3, 4, 5, 6, 7])] },
     { id: "CF5b", name: "says 'at least' for a list not read to a confirmed end, and keeps a count resting on the list's rows, citing each", bundle: listBundle(25, 0, [list("L1", ids(1, 25), { unverified_end: true })], [WI(["L1"])]),
       replies: [sayWithL1({ text: "25 tickets were created on October 4, 2026.", evidence: ["L1", "E1"] })], status: "partial", gap: LEG, says: [st("25 tickets were created on October 4, 2026.", 25), st(`At least 25 tickets created on October 4, 2026: ${names(1, 25)}.`, 25)] },
-    // Opened ticket rows carry their text: citing it is citing text, whatever it says.
     ...([[[C(["E1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]], [[WI(["L1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]], [[WI(["L1"]), C(["E1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]]] as const)
       .map(([needs, says]): Row => ({
         id: "W4", name: `${needs.length === 2 ? "keeps sentences on what a content need asks about, stating no list the writer did not place" : needs[0]!.kind === undefined ? "states no list for a content need: both sentences stand on their text" : "keeps distinct text as written regardless of planner kind (ADR-0054)"}`,
         bundle: Object.freeze({ ...EMPTY_BUNDLE, lists: [list("L1", ids(1, 5))], plan: planOf(needs), items: Array.from({ length: 5 }, (_, index) => ({ short: `E${index + 1}`, source: "tickets", item: ticketRow(index + 1, `THERM-${index + 1}: work ${index + 1} is in progress.`), full: true, opened: true, preloaded: false, touched: index + 1, cited_by_plan: needs.some(need => need.evidence.includes(`E${index + 1}`)) })) }),
         replies: [say({ text: "THERM-1 and THERM-2 were created on October 4.", evidence: ["E1", "E2"] }, { text: "THERM-1 is in progress.", evidence: ["E1"] })], status: "answered", says,
       })),
-    // Members by id are named with their row facts (W2); every member by id is the whole list, so it says which items exist (ADR-0054).
     ...([[ids(1, 3), `3 tickets created on October 4, 2026: ${facts(1, 3)}.`, 3], [["E2", "E9"], `1 of the 3 tickets created on October 4, 2026: ${facts(2)}.`, 1]] as const).map(([members, text, count]): Row => ({
       id: "W2", name: `states the row facts of ${count === 3 ? "every member" : "one member"} the writer selects by id, from their own rows`, bundle: listBundle(3, 1, [list("L1", ids(1, 3))], [C(["E4"])]),
       replies: [use({ id: "L1", members })], q: "Which tickets are in progress?", status: "answered", says: [st(text, count)],
     })),
     { id: "C4", name: "states one member's facts on a list not read to a confirmed end, the lead saying 'at least', and the list-end gap of a list it uses", bundle: listBundle(25, 1, [list("L1", ids(1, 25), { unverified_end: true })], [C(["E26"])]), replies: [use({ id: "L1", members: ["E2"] })], q: "Who owns THERM-2?", status: "partial", gap: LEG, says: [st(`1 of at least 25 tickets created on October 4, 2026: ${facts(2)}.`, 1)] },
     { id: "C4b (misdeclared)", name: "keeps the explicit member selection and its incomplete-list gap", bundle: listBundle(25, 1, [list("L1", ids(1, 25), { unverified_end: true })], [WI(["L1"])]), replies: [use({ id: "L1", members: ["E2"] })], q: "Who owns THERM-2?", status: "partial", gap: LEG, says: [`1 of at least 25 tickets created on October 4, 2026: ${facts(2)}.`], citations: 1 },
-    // A list cut short: a use in full or by where says which items exist, with the list-end gap; a selection by id alone never does.
     { id: "R9 (iii)", name: "states an explicit selection covering the whole declared list with its full lead and gap", bundle: cut(1, [WI(["L1"])]), replies: [use({ id: "L1", members: ids(1, 25) })], status: "partial", gap: LEG, says: [`At least 25 tickets created on October 4, 2026: ${facts(1, 25)}.`] },
     { id: "R9 (iv)", name: "names only the ten selected members with their facts and incomplete-list gap", bundle: cut(1, [WI(["L1"])]), replies: [use({ id: "L1", members: ids(1, 10) })], q: "Which tickets created on October 4 are in review or blocked?", status: "partial", gap: LEG, says: [`10 of at least 25 tickets created on October 4, 2026: ${facts(1, 10)}.`], citations: 10 },
     ...([[10, "R9 (v)"], [25, "R9 (vi)"]] as const).map(([count, id]): Row => ({
       id, name: `states only the facts of ${count} members by id beside a content need, with the list-end gap of a list it uses`, bundle: cut(1, [C(["E26"])]),
       replies: [use({ id: "L1", members: ids(1, count) })], q: "Which tickets created on October 4 are in review or blocked?", status: "partial", gap: LEG,
-      // Every member by id is the whole list, which says which items exist (ADR-0054).
       says: [st(`${count === 25 ? "At least 25" : `${count} of at least 25`} tickets created on October 4, 2026: ${facts(1, count)}.`, count)],
     })),
     { id: "R9 (i)", name: "says 'at least' with the list-end gap for a stated list in full", bundle: reviewed(), replies: [use({ id: "L1" })], status: "partial", gap: LEG, says: [`At least 25 tickets created on October 4, 2026: ${[...names(1, 5).split("; ").map(name => `${name} (In Review)`), ...names(6, 20).split("; ").map(name => `${name} (In Progress)`)].join("; ")}.`] },
@@ -657,8 +612,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       check: rendered => expect(rendered.result.response.parts[0]).not.toHaveProperty("records") },
     { id: "X24c", name: "keeps a row sentence beside the writer's selection by id", bundle: listBundle(3, 1, [list("L1", ids(1, 3))], [C(["E4"])]),
       replies: [writerReply([{ text: "THERM-2 is in progress.", evidence: ["E2"] }], { lists: [{ id: "L1", members: ["E2"] }] })], q: "Is THERM-2 in progress?", status: "answered", says: ["THERM-2 is in progress.", `1 of the 3 tickets created on October 4, 2026: ${facts(2)}.`] },
-    // A sentence on a list's id alone rests on every row of it the writer saw: a private row makes it private, and it cites
-    // every row, however many.
     { id: "W1, W6", name: "makes a count on a list's id private when a row it rests on is, citing every row", bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ text: "Eight tickets were created on October 4.", evidence: ["L1"] })], status: "answered",
       says: [st("Eight tickets were created on October 4.", 8)], cited: ids(1, 8),
       check: visibility(...ids(1, 8).map(short => ["ticket", short === "E2" ? "only_me" : "team"] as const)) },
@@ -705,7 +658,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       blocksOf(rendered);
       return rendered.result.response.parts[0]!;
     };
-    /** Source notes with distinct identities, whose short display names need not repeat their source titles. */
     const document = (n: number): EvidenceDeskItemV2 => ({
       id: `document-${n}`, kind: "document_passage", label: `LIVE-QA-20261104-A Atlas ledger ${n}`, text: `Ledger ${n}: owner Casey; status open.`, visibility: "only_me",
       citation: { kind: "source_revision", source_id: `source:${canonicalSha256(n).slice(7)}`, revision_id: "revision-1", document_id: `doc_${canonicalSha256(n).slice(7)}`,
@@ -731,7 +683,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
         ...(entry.short === selected.at(-1) ? { due_at: "2026-11-06" } : {}),
       } } })) };
       const groups = split ? [selected.slice(0, 25), selected.slice(25)] : [selected];
-      // Each group is a list block of its own (ADR-0054): two blocks are two tables, each saying how many of the 100 it shows.
       const rendered = await alone({ bundle: research, replies: [{
         blocks: groups.map(members => ({ block: "list", list: "L1", members })), not_found: [],
       }] }).render("Which THERM tickets are To Do or In Progress? Show status, owner, due date.");
@@ -766,7 +717,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(rendered.outcome).toBe("partial");
       expect(rendered.cited).toEqual(["E1", "E2"]);
       expect(rendered.result.response.parts[0]!.gap).toContain("more may exist");
-      // Two documents with nothing beside their titles read as the list's prose statement.
       expect(blocksOf(rendered).map(block => block.kind)).toEqual(["points", "text"]);
     });
     it("keeps a no-match filter empty", async () => {
@@ -807,7 +757,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       ] });
       expect(one.blocks).toEqual([{ kind: "answer", statements: [0] }, { kind: "text", statements: [1] }]);
     });
-    // 45 only_me rows: an item citing L1 beside text cites 46 items, in blocks too; no count leaves it out.
     const pastOne = () => listBundle(45, 2, [list("L1", ids(1, 45))], [C(["E46", "E47"])]);
     const WAITS_ON = { text: "The fixture work waits on the review.", evidence: ["L1", "E47"] };
     it("keeps an item whose list id cites 46 items, in its block, private for its rows (W6)", async () => {
@@ -835,11 +784,9 @@ describe("Ask renderer: lists (ADR-0041)", () => {
   describe("Ask renderer: a list the writer places (ADR-0054)", () => {
     const LIST_DROPPED = "A list was left out because its selection could not be read.";
     const UNRECORDED = "Some list items do not record the fact used to select them.";
-    /** A reply whose answer is REVIEW, citing the record `on`, followed by the blocks given. */
     const placedOn = (on: string, ...blocks: readonly object[]) => ({ blocks: [{ block: "answer", sentences: [{ ...REVIEW, evidence: [on] }] }, ...blocks], not_found: [] });
     const placing = (...blocks: readonly object[]) => placedOn("E9", ...blocks);
     const statementsOf = (rendered: Rendered) => rendered.result.response.parts[0]!.statements.map(statement => statement.text);
-    /** Eight rows and one record, the first three rows in review. */
     const threeInReview = (): AgenticEvidenceBundleV1 => {
       const research = eightAnd1([C(["E9"])]);
       return Object.freeze({ ...research, items: research.items.map((entry, index) => index < 3 ? Object.freeze({ ...entry, item: { ...entry.item, attributes: { status: "In Review", owner: "Dana Lee" } } }) : entry) });
@@ -904,7 +851,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(part.gap_details).toEqual({ not_found: "Not found: the Harbor owner." });
     });
     it("counts no fallback when it releases the writer's first reply after a malformed repair", async () => {
-      // An unreadable list block takes the one repair; the repair is malformed, so the first reply is released without it.
       const run = alone({ bundle: eightAnd1([C(["E9"])]), replies: [placing({ block: "list", list: "L1", members: "E5" }), { wrong: true }] });
       const { rendered, corrections } = await observed(() => run.render(Q));
       expect(run.trace.filter(step => step === "generate")).toHaveLength(2);
@@ -920,7 +866,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(statementsOf(rendered)).toEqual([REVIEW.text]);
       expect(rendered.result.response.parts[0]).toMatchObject({ status: "partial", gap: LIST_DROPPED });
       expect(rendered.result.response.citations).toHaveLength(1);
-      // A repair that reads places the list; it never widens an unreadable one.
       const repaired = await alone({ bundle: eightAnd1([C(["E9"])]), replies: [unreadable, placing({ block: "list", list: "L1", members: ["E5"] })] }).render("Which tickets?");
       expect(blocksOf(repaired).map(block => block.kind)).not.toContain("table");
       expect(repaired.result.response.parts[0]!.gap ?? "").not.toContain(LIST_DROPPED);
@@ -1010,21 +955,17 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect([empty.fallbacks, statementsOf(empty), empty.result.response.parts[0]!.gap]).toEqual([1, [EIGHT], LIST_FALLBACK]);
       const missing = await alone({ bundle: research, replies: [{ blocks: [], not_found: ["tickets created on October 4"] }] }).render(Q);
       expect([missing.fallbacks, missing.result.response.parts[0]!.statements, missing.outcome]).toEqual([0, [], "not_found"]);
-      // Something that survives makes a reply usable: one placed list alone, or one sentence alone.
       const listOnly = await alone({ bundle: research, replies: [{ blocks: [{ block: "list", list: "L1", members: ["E2"] }], not_found: [] }] }).render(Q);
       expect([listOnly.fallbacks, statementsOf(listOnly)]).toEqual([0, [`1 of the 8 tickets created on October 4, 2026: ${facts(2)}.`]]);
-      // A sentence code leaves out (it cites no text) does not survive.
       const uncited = await alone({ bundle: research, replies: [{ blocks: [{ block: "answer", sentences: [{ text: "Nothing to see.", evidence: [] }] }], not_found: [] }] }).render(Q);
       expect([uncited.fallbacks, statementsOf(uncited)]).toEqual([1, [EIGHT]]);
     });
     it("never has the fallback state a list whose placement was dropped, and says something was left out", async () => {
-      // The reply's only content is a block narrowing L1 code cannot read: nothing survives, and the fallback runs.
       const dropped = { blocks: [{ block: "list", list: "L1", members: "E2" }], not_found: [] };
       const alone1 = await alone({ bundle: eightAnd1([WI(["L1"])]), replies: [dropped, dropped] }).render(Q);
       const part = alone1.result.response.parts[0]!;
       expect([alone1.fallbacks, statementsOf(alone1), part.status, part.records?.map(value => value.text)]).toEqual([1, [], "records_only", ["Approved record 1."]]);
       expect(part.gap).toBe(`${RECORDS} ${LIST_DROPPED}`);
-      // The fallback still states every other list the plan's which_items needs cite.
       const two = await alone({ bundle: listBundle(16, 0, [list("L1", ids(1, 8)), list("L2", ids(9, 8))], [WI(["L1", "L2"])]), replies: [dropped, dropped] }).render(Q);
       expect([statementsOf(two), two.result.response.parts[0]!.gap]).toEqual([[`8 tickets created on October 4, 2026: ${names(9, 8)}.`], `${LIST_FALLBACK} ${LIST_DROPPED}`]);
     });
@@ -1062,7 +1003,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(run.prompt(0).lists[0]).not.toHaveProperty("stated"); expect(run.prompt(0).lists[0]).not.toHaveProperty("requested_members");
     });
     it("tells the writer how many members of each list research read in full", async () => {
-      // Research opened E1 and E2 in full: the writer is told 2 of the 8, so it can say an answer rests on only some of them.
       const research = eightAnd1([C(["E9"])]);
       const opened: AgenticEvidenceBundleV1 = { ...research, items: research.items.map(entry => ["E1", "E2"].includes(entry.short)
         ? Object.freeze({ ...entry, full: true, item: ticketRow(Number(entry.short.slice(1)), `THERM-${entry.short.slice(1)}: body.`) }) : entry) };
@@ -1081,7 +1021,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(corrections).not.toHaveProperty("writer_unknown_id_dropped");
     });
     it("keeps every notice whole, in order: a notice has no length of its own", async () => {
-      // Three 1,000-byte coverage notices: all of them are said.
       const research = listBundle(48, 1, Array.from({ length: 6 }, (_, at) => list(`L${at + 1}`, ids(at * 8 + 1, 8))), [C(["E49"])]);
       const long = (n: number) => `Coverage note ${n}: ${"x".repeat(1_000 - `Coverage note ${n}: `.length)}`;
       const rendered = await alone({ bundle: { ...research, coverage: { reads: [], inventories: [], notices: [long(1), long(2), long(3)] } }, replies: [placedOn("E49")] }).render(Q);
@@ -1095,7 +1034,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(run.prompt(0).research_notes.needs).toEqual([{ part: 1, need: Q, kind: "content", status: "open", on_desk: [] }]);
       expect([statementsOf(rendered), rendered.result.response.parts[0]!.gap_details, rendered.outcome]).toEqual([["Approved record 1 says so."], { interrupted: true }, "partial"]);
     });
-    /** Eight rows with E1 opened in full (its text read), and the record E9; the plan's needs as given. */
     const firstOpened = (needs: readonly Need[], extra: Partial<AgenticListEvidenceV1> = {}): AgenticEvidenceBundleV1 => {
       const research = listBundle(8, 1, [list("L1", ids(1, 8), extra)], needs);
       return { ...research, items: research.items.map(entry => entry.short === "E1" ? Object.freeze({ ...entry, full: true, opened: true, item: ticketRow(1, "THERM-1: BUG-412 blocks DVT.") }) : entry) };
@@ -1151,7 +1089,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
 });
 
 describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
-  /** THERM's evidence: the PVT review's decision, the soak's days, THERM-48 and the steps before PVT, each read in full and cited. */
   const THERM_ITEMS = [
     record("pvt", "The Oct 23 PVT review decided: start PVT once the 72-hour soak passes.", { label: "PVT review", occurred_at: "2026-10-23" }),
     record("soak", "Noor Haddad started the 72-hour soak on 2026-10-20, and it passed on Oct 23.", { label: "Soak log", occurred_at: "2026-10-24" }),
@@ -1176,7 +1113,6 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     const keys = Object.keys(run.prompt(0));
     expect(keys.slice(keys.indexOf("source_catalog"), keys.indexOf("source_catalog") + 2)).toEqual(["source_catalog", "block_catalog"]);
     expect(run.prompt(0).block_catalog).toEqual(ANSWER_BLOCK_CATALOG);
-    // An Ask that did not ask for blocks gives its writer the same input: only what is released differs.
     const plain = alone({ bundle: therm(), replies: [reply(ANSWER)] });
     await plain.render("Can PVT start?");
     const { signal: _plain, ...withoutBlocks } = plain.input(0);
@@ -1224,7 +1160,6 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     const rendered = await alone({ bundle: therm(), replies: [reply(unread, steps, CARD)] }).render("Can PVT start?");
     expect(part(rendered).statements.map(value => value.text)).toEqual(["Freeze the firmware.", "Ticket: THERM-48; Status: In review.", "Ticket: THERM-48; Owner: Tomas Okafor."]);
     expect(blocksOf(rendered)).toEqual([{ kind: "points", title: "Before PVT", ordered: true, statements: [0] }, { kind: "card", title: "THERM-48", entity: "ticket", statements: [1, 2], facts: [{ label: "Status", value: "In review" }, { label: "Owner", value: "Tomas Okafor" }] }]);
-    // A writer that gave no answer block has its first item read as the answer, when it is untitled text.
     const untitled = await alone({ bundle: therm(), replies: [reply({ block: "text", sentences: ANSWER.sentences }, STEPS)] }).render("Can PVT start?");
     expect(blocksOf(untitled).map(block => block.kind)).toEqual(["answer", "points"]);
   });
@@ -1242,7 +1177,6 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
   });
 
   it("checks a timeline day a cited item writes without a year against the days it records, not today's year", async () => {
-    // Asked on 2026-10-06 about a note of 2025-10-27 that says "ship by Nov 3": that is 2025-11-03, never 2026-11-03.
     const note = record("note", "Approved: ship by Nov 3, after the review on Oct 30.", { label: "Release note", occurred_at: "2025-10-27" });
     const research = bundle([{ item: note, full: true, touched: 1 }], ["E1"]);
     const events = (year: string) => ({ block: "timeline", events: [{ date: `${year}-10-30`, text: "The review met.", evidence: ["E1"] }, { date: `${year}-11-03`, text: "It ships.", evidence: ["E1"] }] });
@@ -1266,7 +1200,6 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     const statements = [0, 1, 2, 3, 4].map(() => ({ citation_indexes: [0] }));
     const answer = { kind: "answer" as const, statements: [0] };
     const points = { kind: "points" as const, ordered: false, statements: [3, 4] };
-    // A timeline oldest first or newest first passes as it is.
     const newestFirst = { kind: "timeline" as const, title: "The soak", statements: [1, 2], events: [{ date: "2026-10-30", text: "Met." }, { date: "2026-10-29", text: "Ran." }] };
     const ok = contracted([answer, newestFirst, points], statements, 1);
     expect(ok.map(block => block.kind)).toEqual(["answer", "timeline", "points"]);
@@ -1290,7 +1223,6 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     expect(part(rendered)).toMatchObject({ status: "answered" });
     expect(part(rendered)).not.toHaveProperty("gap");
     expect(blocksOf(rendered).map(block => [block.kind, block.statements.length])).toEqual([["answer", 1], ["points", 12]]);
-    // 45 records, each an item of its own: every one is cited, past ADR-0041's 40.
     const research = bundle(Array.from({ length: 45 }, (_, at) => ({ item: record(`many-${at + 1}`, `Record ${at + 1} applies.`), full: true, touched: at + 1 })), Array.from({ length: 45 }, (_, at) => `E${at + 1}`));
     const wide = await alone({ bundle: research, replies: [reply({ block: "answer", sentences: [{ text: "All 45 apply.", evidence: ["E1"] }] },
       { block: "points", ordered: false, items: Array.from({ length: 45 }, (_, at) => ({ text: `Record ${at + 1} applies.`, evidence: [`E${at + 1}`] })) })] }).render("Which records apply?");

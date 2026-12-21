@@ -350,7 +350,6 @@ describe('approval publisher: records', () => {
     await f.core.processing.appendFinalizedApprovalsToV4(signal());
     const atoms = f.snapshotAtoms();
     const text = (prefix: string) => atoms.find(atom => atom.item_kind === 'action' && atom.text.startsWith(prefix))!.text;
-    // atomText appends " Owner: <owner>." verbatim, so an owner ending in a period ends with two.
     expect(text('Follow up on item 1.')).toBe(`Follow up on item 1. Owner: ${'Rafael M.'}.`);
     expect(text('Follow up on item 2.')).not.toContain('Owner:');
     const ref = f.lastRecord().body.human_act_resolution_ref;
@@ -448,7 +447,6 @@ describe('approval publisher: destinations', () => {
     expect(f.core.decide('desktop', f.request, () => f.session).kind).toBe('decided');
     await f.core.processing.appendFinalizedApprovalsToV4(signal());
     const records = f.records();
-    // Ordered by each group's first item: dec-1 (THERM), dec-2 (THERM and ECHO), act-3 (Only me).
     expect(records.map(record => record.body.human_act_resolution_ref.audience_project_ids)).toEqual([f.THERM, f.BOTH, []]);
     const refs = records.map(record => record.body.human_act_resolution_ref);
     expect(refs.map(ref => ref.approval_id)).toEqual([f.THERM, f.BOTH, []].map(projects => approvalRecordIdV2(f.approvalId, projects)));
@@ -479,10 +477,8 @@ describe('approval publisher: destinations', () => {
       expect(snapshot.final_content_sha256).toBe(canonicalSha256(snapshot.approved_payload));
       expect(snapshot.approved_payload.brief.actions.every((action: { owner: unknown }) => action.owner === null)).toBe(true);
     }
-    // Every record shares the decision's witness digests.
     expect(new Set(refs.map(ref => ref.provider_action_sha256)).size).toBe(1);
     expect(new Set(refs.map(ref => ref.audit_entry_sha256)).size).toBe(1);
-    // One receipt with every record in group order, and one hook call per record, in that order.
     expect(receiptRecords(f).map(record => [record.approval_id, record.project_ids, record.record_sha256]))
       .toEqual(refs.map((ref, index) => [ref.approval_id, ref.audience_project_ids, records[index]!.record_sha256]));
     expect(events.map(event => [event.approval_id, event.proposal_approval_id, event.record_sha256])).toEqual(refs.map((ref, index) => [ref.approval_id, f.approvalId, records[index]!.record_sha256]));
@@ -578,20 +574,17 @@ describe('approval publisher: kept private inside a project (ADR-0049)', () => {
     await f.core.processing.appendFinalizedApprovalsToV4(signal());
     const records = f.records(), refs = records.map(record => record.body.human_act_resolution_ref);
     const ids = [approvalRecordIdV2(f.approvalId, A, true), approvalRecordIdV2(f.approvalId, A), approvalRecordIdV2(f.approvalId, [])];
-    // Ordered by each group's first item: dec-1 (A, private), dec-2 (A), act-1 (Only me); three ids, none another's.
     expect(refs.map(ref => ref.approval_id)).toEqual(ids);
     expect(new Set(ids).size).toBe(3);
     expect(refs.map(ref => [ref.selected_policy_id, ref.audience_project_ids, ref.association_project_ids, ref.route_signal_ids])).toEqual([
       ['restricted-reviewer-person-v2', [], A, ['dec-1', 'act-2']], ['project-members-readable-person-v1', A, A, ['dec-2']], ['restricted-reviewer-person-v2', [], [], ['act-1']]]);
     const briefs = records.map(record => record.body.event.approved_snapshot.approved_payload.brief);
-    // The private record keeps its quotes, as Only me does; the shared one carries none.
     expect(briefs[0].decisions[0].evidence[0].quote).toBe(note);
     expect(JSON.stringify(records[1])).not.toContain('SILVER-95');
     // Reasons: the private group keeps those for its own items (pruned), the shared one only a reason it holds whole, and a
     // reason that supports nothing goes to Only me alone, never copied into the private record.
     expect(briefs.map(brief => brief.rationales.map((reason: { id: string; supports_signal_ids: string[] }) => [reason.id, reason.supports_signal_ids]))).toEqual([
       [['why-1', ['dec-1', 'act-2']], ['why-4', ['dec-1']]], [['why-3', ['dec-2']]], [['why-2', []], ['why-4', ['act-1']]]]);
-    // The receipt and the proposal's records say private only of the private record; one hook call per record.
     expect(receiptRecords(f).map(record => Object.keys(record).sort().join())).toEqual(['approval_id,private,project_ids,receipt,record_sha256',
       'approval_id,project_ids,receipt,record_sha256', 'approval_id,project_ids,receipt,record_sha256']);
     expect(f.core.proposal(f.approvalId)).toMatchObject({ status: 'approved', project_ids: A, routes,

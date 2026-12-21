@@ -62,7 +62,6 @@ export type PersonProjectAuthorizationV1 = (access_token: string, project_id: st
 /** The current names of those of `project_ids` the asker can see; any other id is left out. Read locally. */
 export type PersonProjectNamesV1 = (access_token: string, project_ids: readonly string[]) => ReadonlyMap<string, string>;
 
-/** A saved mapping that names the provider site (cloud) it reads. */
 interface ScopedProjectMapping extends ProjectMapping { readonly mapping: Readonly<{ cloud_id: string }> | null }
 
 /** Snapshot ECHO project authorization independently of the provider's live permissions. */
@@ -129,7 +128,6 @@ export function createPersonProjectMappingAccessV1<T extends ScopedProjectMappin
       const ids = value.mapping === null ? [] : containers(value.mapping as NonNullable<T['mapping']>);
       return ids.length === 0 ? [] : [[value.project_id, ids] as const];
     });
-    /** By container id, the names of the projects mapped to it that `projectNames` named for `projects`. */
     const byContainer = (projects: readonly (readonly [string, readonly string[]])[]): ReadonlyMap<string, readonly string[]> => {
       const named = projects.length === 0 ? new Map<string, string>() : projectNames(token, projects.map(([project]) => project));
       const result = new Map<string, string[]>();
@@ -168,9 +166,7 @@ export function createPersonProjectMappingAccessV1<T extends ScopedProjectMappin
    */
   async function set<R extends { readonly project_id: string; readonly expected_revision: string | null }, S>(tool: {
     readonly lifecycle: Pick<Lifecycle, 'actor' | 'open'>; readonly validate: (request: unknown) => R;
-    /** What the request maps the project to on the provider, or null to remove the mapping. */
     readonly selection: (request: R) => S | null;
-    /** The mapping to save for a selection, verified with the opened connection. */
     readonly resolve: (selection: S, connection: ReturnType<Lifecycle['open']>, signal: AbortSignal | undefined) => Promise<NonNullable<T['mapping']>>;
   }, input: { readonly access_token: string; readonly request: unknown; readonly signal?: AbortSignal }): Promise<T> {
     const { person, requirePerson } = tool.lifecycle.actor(input.access_token);
@@ -230,7 +226,6 @@ export function createPersonProjectMappingAccessV1<T extends ScopedProjectMappin
    * projects mapped to it that the asker can see. A project scope reads only the containers its saved mapping names.
    */
   function containerSource(tool: PersonLiveSourceToolV1 & {
-    /** The containers one saved mapping on this site maps. */
     readonly containers: (mapping: NonNullable<T['mapping']>) => readonly string[];
     /** The tool's container reader over the asker's connection; in a project scope, pinned to the scope's saved mapping. */
     readonly reader: (input: PersonLiveReadV1 & { readonly echo_projects: () => ReadonlyMap<string, readonly string[]> },

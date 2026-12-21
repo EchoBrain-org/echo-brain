@@ -241,7 +241,6 @@ describe("Organization Authority service lifecycle", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(events).not.toContain("api-close");
     lanes.resolve(); await closing;
-    // Close settles the lanes first within its grace, then again once the worker has stopped.
     expect(events).toEqual(["handle-clear", "lanes", "settled", "settled", "settled-after-stop", "api-close", "handle-clear"]);
   });
 
@@ -493,7 +492,6 @@ describe("Organization Authority service lifecycle", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(presentationCalls).toBe(1);
       expect(errors.map((error) => error.message)).toEqual(["terminal card unavailable"]);
-      // One startup reconciliation and one completion-bound search wake.
       expect(searchCalls).toBeGreaterThanOrEqual(2);
       expect(telemetry).toContainEqual(
         expect.objectContaining({ kind: "echo-clean-live-worker-cycle-v1", event: "succeeded" }),
@@ -985,7 +983,6 @@ describe("Organization Authority service lifecycle", () => {
     }, events);
     try {
       await vi.advanceTimersByTimeAsync(0);
-      // The first periodic cycle never leaves source intake.
       expect(events.at(-1)).toBe("intake");
       events.length = 0;
       gateWaits.length = 0;

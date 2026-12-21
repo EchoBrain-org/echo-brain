@@ -24,9 +24,7 @@ export const RESEARCH_SESSION_LIMITS_V1 = Object.freeze({ concurrent: 3, backgro
 const COOLDOWN_MIN_MS = 5_000;
 const COOLDOWN_MAX_MS = 60_000;
 
-/** The provider refused or is struggling: a 408, 429 or 5xx reply, a rate limit, a temporary failure or a timeout. */
 function transient(error: unknown): boolean {
-  // The port's failure diagnostic (StructuredGenerationFailureV1), or a processing AdapterError's code.
   const value = error as { readonly diagnostic?: Partial<StructuredGenerationFailureDiagnosticV1>; readonly code?: unknown } | null;
   if (typeof value !== "object" || value === null) return false;
   const status = value.diagnostic?.http_status;
@@ -101,7 +99,6 @@ export function createModelCallLimiterV1(limits: { readonly concurrent: number; 
   });
 }
 
-/** The same port, with each call admitted through `limit`. */
 export function limitStructuredGenerationPortV1(port: StructuredGenerationPort, limit: ModelCallLimitV1, sessions: ModelCallLimitV1 = (_signal, op) => op()): StructuredGenerationPort {
   const generate = (input: StructuredGenerationInput) => limit(input.signal, () => port.generate(input));
   const observed = port.generate_with_observation;

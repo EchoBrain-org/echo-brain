@@ -1,5 +1,3 @@
-// Shared authority, approval-decision, and provenance fixtures for the record
-// envelope v4 and record receipt v2 suites.
 import { Buffer } from "node:buffer";
 import {
   generateKeyPairSync,
@@ -125,11 +123,9 @@ export function testAuthority(
   };
 }
 
-/** The record codecs the Authority appends and reads with: approval decisions only. */
 export const RECORD_INPUT_CODECS = createRecordInputCodecRegistryV4([
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
 ]);
-/** The decided proposal every fixture record belongs to. */
 export const PROPOSAL_APPROVAL_ID = "approval-1";
 export const PROJECT_ID = "prj_00000000-0000-4000-8000-000000000001";
 

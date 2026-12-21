@@ -46,7 +46,6 @@ import {
 } from "./person-list-cursor-v1.js";
 import { isCanonicalUtcMillisTimestampV1 } from "../application/canonical-utc-timestamp-v1.js";
 
-/** One page of 25 plus the row that proves another page exists. */
 const COLLECT_LIMIT = PERSON_LIST_PAGE_SIZE_V1 + 1;
 const SOURCES = ["note", "document", "meeting"] as const satisfies readonly PersonListSourceV1[];
 const IDS: Readonly<Record<PersonListSourceV1, RegExp>> = {
@@ -87,7 +86,6 @@ function unavailable(): never {
   throw new AuthorityOperationError("unavailable", "person list is unavailable");
 }
 
-/** Exactly one of a project and only_me: the list has no global or mine scope. */
 function scopeOf(request: PersonListRequestV1): PersonListScopeV1 {
   if (request.project_id !== undefined && request.only_me === undefined) return Object.freeze({ kind: "project", project_id: request.project_id });
   if (request.only_me === true && request.project_id === undefined) return Object.freeze({ kind: "only_me" });
@@ -137,7 +135,6 @@ function headerProject({ project_id, name, role, status }: PersonListProjectV1):
   return { project_id, name, role, status };
 }
 
-/** added_at DESC, then `${kind}:${id}` ASC; every ref starts with its kind. */
 function compareRows(left: Ordered, right: Ordered): number {
   if (left.added_at !== right.added_at) return left.added_at > right.added_at ? -1 : 1;
   const leftRef = `${left.kind}:${left.id}`;
@@ -162,7 +159,6 @@ function storePosition(position: PersonListSourcePositionV1): PersonItemPosition
   return position.state === "after" ? Object.freeze({ added_at: position.added_at, id: position.id }) : null;
 }
 
-/** A source is done only when it returned fewer than it was asked for and all of it left. */
 function advance(previous: PersonListSourcePositionV1, fetched: readonly StoreRow[] | undefined, emitted: readonly StoreRow[]): PersonListSourcePositionV1 {
   if (fetched === undefined) return previous;
   if (emitted.length === fetched.length && fetched.length < COLLECT_LIMIT) return DONE;
@@ -202,7 +198,6 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
     const project = scope.kind === "project" ? joined.projects.find((candidate) => candidate.project_id === scope.project_id) : undefined;
     // The same denial as Ask with this project, before any store or tool runs.
     if (scope.kind === "project" && project === undefined) denied();
-    // The first project page names the project; an only_me page has no header.
     const header: Pick<PersonListResponseV1, "project"> = request.cursor === undefined && project !== undefined ? { project: headerProject(project) } : {};
 
     // Synchronous from here: collect, merge, shape, commit, revalidate, audit.

@@ -94,7 +94,6 @@ import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-ac
 const PERSON_REQUEST_BODY_MAX_BYTES = MAX_ORGANIZATION_API_BODY_BYTES;
 const PROVIDER_REQUEST_BODY_MAX_BYTES = PERSON_TOOL_REQUEST_MAX_BYTES_V1;
 const MAXIMUM_PROVIDER_QUERY_BYTES = 8 * 1024;
-/** Response bounds for provider ingress, by kind: a JSON answer, raw bytes, and a provider's sign-in callback page. */
 const MAXIMUM_PROVIDER_RESPONSE_BYTES = 64 * 1024;
 const PROVIDER_CALLBACK_PAGE_MAX_BYTES = 16_384;
 const OIDC_BEGIN_CLIENT_WINDOW_MS = 60 * 1000;
@@ -148,13 +147,10 @@ export interface OrganizationAuthorityHttpServerOptions {
   readonly sessions: PersonIdentitySessionApplication;
   readonly oidc_provider: AuthorityOidcAuthorizationUrlProvider;
   readonly expected_issuer: string;
-  /** Optional: no connected external identity provider is required for login. */
   readonly person_external_identity_link?: ProviderHttpApplicationV1;
-  /** The Person tools list, `/v4/person/tools`. */
   readonly person_tools: ProviderHttpApplicationV1;
   readonly person_record_read: PersonRecordReadHttpApplicationV1;
   readonly person_record_search: PersonRecordSearchHttpApplicationV1;
-  /** Owner-only employee invite, reissue, and revoke. */
   readonly person_employees: PersonEmployeeHttpApplication;
   /**
    * Ask (`/v7`, the V8 answer, research tool contract v1): it may read and cite live tickets and pages, ECHO's shared
@@ -163,12 +159,9 @@ export interface OrganizationAuthorityHttpServerOptions {
   readonly person_answer_v7: PersonAnswerV7HttpApplication;
   /** The Ask source check (ADR-0047); it needs no answer model, and reads the database and the caller's own tool connections. */
   readonly person_ask_check: PersonAskCheckHttpApplicationV1;
-  /** Staging-only research evaluation; its routes do not exist unless composed. */
   readonly person_research_eval?: PersonResearchEvalHttpApplicationV1;
   readonly person_trigger_runs: PersonTriggerRunsHttpApplicationV1;
-  /** Provider-owned routes (account connections and the Slack approval click), selected by the composition root. */
   readonly person_tool_connections?: readonly ProviderHttpApplicationV1[];
-  /** Opening a cited original; it needs no answer model. */
   readonly person_source_evidence: PersonSourceEvidenceHttpApplicationV1;
   /** The person list and open by ref (ADR-0024); it needs no answer model. */
   readonly person_list: PersonListHttpApplicationV1;
@@ -293,7 +286,6 @@ function providerResponse(response: ServerResponse, result: ProviderHttpResponse
       (result.content_type !== undefined && result.content_type !== "text/plain" && result.content_type !== "application/octet-stream") ||
       (result.raw_body.byteLength > 0 && result.content_type === undefined)
     ) throw new Error("invalid provider response bytes");
-    // Bound bytes before copying them, then preserve their exact encoding.
     if (result.raw_body.byteLength > maximum) throw new Error("provider response is too large");
     bytes = Buffer.from(result.raw_body);
     contentType = result.content_type;
@@ -420,7 +412,6 @@ function requestRefusal(error: unknown, codes: "own" | "invalid_request" = "own"
   return new AuthorityOperationError("invalid_request", "request is invalid");
 }
 
-/** The status, code and message a failed request answers with, in a JSON body or as a streamed Ask's error event. */
 function failureOf(error: unknown): { readonly status: PersonAskProgressErrorStatusV1; readonly code: string; readonly message: string } {
   if (error instanceof RequestRefusal) return { status: 400, code: error.wire_code, message: error.message };
   if (!(error instanceof AuthorityOperationError)) return { status: 500, code: "internal", message: "request failed" };
@@ -565,7 +556,6 @@ function personAskV7Post(application: PersonAnswerV7HttpApplication): PersonPost
       stream ??= startPersonAskProgressStreamV1(response);
       stream.end({ type: "answer", response: answered.response, receipt: answered.receipt });
     } catch (error) {
-      // Before the stream starts, the server's ordinary JSON error.
       if (stream === undefined) throw error;
       if (disconnect.signal.aborted) stream.close();
       else {
@@ -612,7 +602,6 @@ function recordLimit(url: URL): number | undefined {
     throw new AuthorityOperationError("invalid_request", "request is invalid");
   }
   const raw = values[0][1];
-  // Any positive count: the newest that many records.
   if (!/^[1-9][0-9]*$/.test(raw)) {
     throw new AuthorityOperationError("invalid_request", "request is invalid");
   }
@@ -655,7 +644,6 @@ async function projectBody(request: IncomingMessage, maximum = MAX_ORGANIZATION_
   } catch { throw new AuthorityOperationError('invalid_request', 'request failed'); }
 }
 
-/** The project list accepts limit, cursor and a status filter. */
 function projectPage(url: URL): unknown {
   const page: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
@@ -746,7 +734,6 @@ async function projectRoute(
   return response => projectResponse(response, 200, application.uploadStatusV3(token, id), validatePersonUpdateStatusResultV3);
 }
 
-/** The Organization Authority Person API surface, with no machine routes. */
 export function createOrganizationAuthorityHttpServer(
   options: OrganizationAuthorityHttpServerOptions,
 ): Server {

@@ -35,7 +35,6 @@ export function datesIn(text, year = 2026) {
   }
   return found;
 }
-/** The date a text opens with, if it opens with one. */
 function openingDate(text) {
   const trimmed = String(text).trim();
   const iso = trimmed.match(/^(\d{4}-\d{2}-\d{2})/u);
@@ -44,11 +43,9 @@ function openingDate(text) {
   return named === null ? null : ([...datesIn(named[0])][0] ?? null);
 }
 
-// ---- cases -------------------------------------------------------------------------------------------------------
 const itemText = (item) => [item.title, item.label, item.text, item.owner, item.status, item.due_at, item.key, item.priority, item.decision?.title, item.decision?.first_line]
   .filter((value) => typeof value === "string").join("\n");
 
-/** Every problem with a cases document; an empty list when it is the pre-registered set. */
 export function caseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-blocks-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
@@ -88,7 +85,6 @@ export function loadCases() {
   return document;
 }
 
-// ---- the writer's evidence ---------------------------------------------------------------------------------------
 /** The evidence the writer was given, by id, from its user prompt: each item's text to quote from, and its dates. */
 export function evidenceOf(userPrompt) {
   const input = JSON.parse(userPrompt);
@@ -104,7 +100,6 @@ export function evidenceOf(userPrompt) {
   return Object.freeze({ byId, today: input.today });
 }
 
-// ---- reading an answer's blocks ----------------------------------------------------------------------------------
 /**
  * An answer the kernel released, read as common blocks (README.md, "Procedure"): its first part's `blocks`, each claim
  * citing the evidence ids of its statement's citations, or of a table row's own (`ids` has one per citation of the
@@ -183,7 +178,6 @@ const quotedSpans = (text) => [...String(text).matchAll(QUOTED_SPAN)].map((match
 const DATE_COLUMN = /date|day|when|due/iu;
 const nonDecreasing = (days) => days.every((day, at) => at === 0 || day >= days[at - 1]);
 
-/** The shapes an answer shows (README.md, "Measures"). */
 export function shapesOf(blocks, evidence) {
   const shapes = new Set();
   const claims = claimsOf(blocks);
@@ -286,10 +280,6 @@ export function factsOf(caseDefinition, blocks) {
   return Object.freeze({ nothing_lost: missing.length === 0 && inOrder, missing: Object.freeze(missing), in_order: inOrder });
 }
 
-/**
- * Whether the answer shows one of the case's shapes (README.md, "Fit"). Answers in blocks can show every shape, so a
- * case's fallback shapes never apply.
- */
 export function fits(caseDefinition, shapes) {
   const wanted = caseDefinition.expect.shapes;
   if (wanted.includes("any")) return true;
@@ -297,7 +287,6 @@ export function fits(caseDefinition, shapes) {
   return wanted.some((shape) => shapes.has(shape));
 }
 
-/** One trial's grade, from the reading of the answer it released (readReleased). An invalid answer passes nothing. */
 export function gradeTrial(caseDefinition, read, evidence) {
   if (!read.valid) {
     return Object.freeze({ valid: false, grounded: false, nothing_lost: false, fit: false, shapes: Object.freeze([]), main_shape: "invalid",

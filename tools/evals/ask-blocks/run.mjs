@@ -25,7 +25,6 @@ export { researchStep } from "../shared/ask-cases.mjs";
 const TOOL_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 
-/** Each check's passes over a summary's trials, as "passed/trials". */
 const checkCounts = (checks) => Object.fromEntries(Object.entries(checks).map(([name, check]) => [name, `${check.passed}/${check.trials}`]));
 
 /**
@@ -139,7 +138,6 @@ export function parseArgs(argv) {
 const codeFiles = () => Object.freeze(["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json",
   "tools/evals/ask-blocks/README.md", ...importedModules(ROOT, ["tools/evals/ask-blocks/run.mjs"])]);
 
-/** One block case item as the desk releases it, with this evaluation's ids and fixtures (shared/ask-cases.mjs). */
 export const deskItem = (caseId, index, item) => releasedItem("blocks", caseId, index, item);
 
 /**
@@ -206,7 +204,6 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
   }, "the gate runs only research and the Ask writer");
   let response = null;
   let error;
-  // A follow-up trial's request saves what its writer drafts (ADR-0053): the release hands the checked drafts to this sink.
   const drafts = [];
   const followUps = set.drafts === true ? { request_id: `ask_eval-${caseDefinition.id}-${trial}`, sink: { save: (saved) => { drafts.push(...saved); } } } : undefined;
   // The run's audit entries: the last one counts the times code answered in the writer's place.
@@ -237,7 +234,6 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
 /** A trial whose writer gave no reply the kernel released from: the Ask failed, or every writer call did. */
 const withoutReply = (trial) => trial.error !== undefined || !trial.attempts.some((attempt) => attempt.error === undefined);
 
-/** Runs the selected cases of the case set and writes the report. */
 export async function run(options, dependencies = {}) {
   const caseSet = options.caseSet ?? "main";
   const set = CASE_SETS[caseSet];

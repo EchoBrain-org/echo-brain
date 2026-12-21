@@ -27,7 +27,6 @@ export interface FreezeApprovalProposalInputV1 {
 export interface ListPendingApprovalDeliveriesOptionsV1 {
   /** Default 25, clamped to 1..100. */
   readonly limit?: number;
-  /** Restrict to one personal source. */
   readonly source_key?: string;
 }
 
@@ -49,7 +48,6 @@ export interface ApprovalWorkflowStateV1 {
   freezeProposal(input: FreezeApprovalProposalInputV1): ApprovalWorkflowOutboxV1;
 }
 
-/** Clamps a pending-delivery page size to 1..100 (default 25). */
 export function pendingApprovalDeliveryLimitV1(limit: number | undefined): number {
   if (limit === undefined || !Number.isFinite(limit)) return 25;
   return Math.min(100, Math.max(1, Math.trunc(limit)));

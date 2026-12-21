@@ -2,7 +2,6 @@ import { PERSON_SYNTHETIC_MEETING_MAX_BYTES_V1, personMeetingCommandV2, validate
   validatePersonSyntheticMeetingV1, type PersonToolProviderV1 } from '@echo-brain/organization-api';
 import { readBoundedFile } from './update-file.js';
 
-/** Bound reads, including a growing file; reject devices, directories and invalid UTF-8. */
 function readMeeting(path: string) {
   try {
     return validatePersonSyntheticMeetingV1(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readBoundedFile(path, PERSON_SYNTHETIC_MEETING_MAX_BYTES_V1))));

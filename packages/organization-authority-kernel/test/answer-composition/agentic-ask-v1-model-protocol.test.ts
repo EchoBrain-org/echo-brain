@@ -57,14 +57,12 @@ function generator(seed: number) {
   return value;
 }
 
-/** What code corrected while `read` read a reply: an empty object when the reply needed nothing. */
 function corrected(read: () => unknown): CoreRuntimeModelCorrectionsV1 {
   const events: CoreRuntimeObservationV1[] = [];
   observeCoreRuntimeSyncV1("research_loop", read, { observer: event => { events.push(event); } });
   return events.at(-1)!.model_corrections ?? {};
 }
 
-/** The tools a step schema offers, in its order. */
 const toolsOf = (schema: Schema): readonly string[] => ((schema.properties as Schema).actions.items.anyOf as Schema[]).map(variant => variant.properties.tool.enum[0] as string);
 
 describe("agentic Ask model protocol parity", () => {
@@ -134,10 +132,8 @@ describe("agentic Ask model protocol parity", () => {
     const kinded = needOf(createStepSchema(["pages", "tickets"], ["E1", "E2"], true, true, true));
     expect([Object.keys(kinded.properties as Schema), (kinded.properties as Schema).kind, kinded.required])
       .toEqual([["id", "need", "kind", "status", "evidence"], { type: "string", enum: ["which_items", "which_say", "content"] }, ["need", "kind", "status", "evidence"]]);
-    // Without it, a need has no kind.
     const plain = needOf(createStepSchema(["pages", "tickets"], ["E1", "E2"], true, true));
     expect([Object.keys(plain.properties as Schema), plain.required]).toEqual([["id", "need", "status", "evidence"], ["need", "status", "evidence"]]);
-    // Every step the kinded schema permits parses, as every step the plain one does.
     for (let seed = 1; seed <= 200; seed += 1) {
       const value = generator(seed)(createStepSchema(["meetings"], ["E1"], true, true, true)) as { parts: { question: string }[]; actions: { tool: string; args: Record<string, string> }[] };
       const empty = (text: string) => text.trim().replace(/[\s\p{Cc}]+/gu, "").length === 0;
@@ -155,7 +151,6 @@ describe("agentic Ask model protocol parity", () => {
     // At most 6 needs a part: two parts' worth.
     expect(kinds(["which_items", "Which Items", "which-items", " WHICH_ITEMS ", "which_say"], { lists: true })).toEqual(["which_items", "which_items", "which_items", "which_items", "which_say", "content"]);
     expect(kinds(["Which-Say", "content", "list", "", 3], { lists: true })).toEqual(["which_say", "content", "content", "content", "content", "content"]);
-    // A task goal's needs have no kind, whatever the model wrote.
     expect(kinds(["which_items"], {})).toEqual(["none", "none"]);
   });
 
@@ -175,7 +170,6 @@ describe("agentic Ask model protocol parity", () => {
     for (const evidence of [
       [...items(1, 41), "L2"], [...items(1, 40), "L1"], ["L1", ...items(1, 40)], [...items(1, 6), "L1", ...items(7, 35)], ["L1", "E2"],
     ]) expect(sentence(evidence)).toEqual(evidence);
-    // The same twelve items whatever the list ids' positions.
     for (const evidence of [["L1", ...items(9, 11), "E1"], [...items(9, 11), "E1", "L1"], [...items(9, 5), "L1", ...items(14, 6), "E1"]]) {
       expect(sentence(evidence).filter(id => id.startsWith("E"))).toEqual([...items(9, 11), "E1"]);
     }
@@ -195,11 +189,9 @@ describe("agentic Ask model protocol parity", () => {
       { block: "quote", text: "Over quote.", from: "Ana", evidence: over },
     ];
     let parsed: ReturnType<typeof parseBlocksAnswer> | undefined;
-    // Only a repeat and an id code cannot read are dropped; every entry stands with all it cites.
     expect(corrected(() => { parsed = parseBlocksAnswer({ blocks, not_found: [] }); })).toEqual({ model_entry_dropped: 1, model_repeat_dropped: 2 });
     expect(parsed!.sentences.filter(sentence => sentence.evidence.length >= 41).length).toBe(7);
     expect(parsed!.sentences.find(sentence => sentence.text === "Within.")!.evidence).toHaveLength(42);
-    // A since sentence citing many items stands beside the others.
     const since = (evidence: readonly string[]) => parseBlocksAnswer({ ...writerReply([{ text: "x", evidence: ["E1"] }]), since: [{ text: "Changed.", evidence }, { text: "Also.", evidence: ["E1"] }] }, { since: true }).since;
     expect([since(over)?.map(sentence => sentence.evidence.length), since(items(1, 12))?.length]).toEqual([[41, 1], 2]);
   });
@@ -284,10 +276,8 @@ describe("agentic Ask model protocol parity", () => {
     for (const broken of [[{ text: "", evidence: ["E1"] }], [{ text: "   ", evidence: [] }], ["The owner changed."]]) {
       expect(parseBlocksAnswer({ ...reply, since: broken }, { since: true })).not.toHaveProperty("since");
     }
-    // One bad entry is left out alone; the others stand.
     expect(parseBlocksAnswer({ ...reply, since: [since[0], { text: "", evidence: ["E1"] }, since[1]] }, { since: true }).since)
       .toEqual([{ text: "The owner changed.", evidence: ["E2", "L1"] }, { text: "Change 0.", evidence: ["E1"] }]);
-    // A reply with no list of it has none; it is not sent back for that.
     expect(parseBlocksAnswer({ ...reply, since: "nothing" }, { since: true })).not.toHaveProperty("since");
     expect(answerBlocksSinceSchema).toMatchObject({ required: ["blocks", "not_found", "since"] });
     expect((answerBlocksSinceSchema.properties as Record<string, Record<string, unknown>>).since).not.toHaveProperty("maxItems");
@@ -296,7 +286,6 @@ describe("agentic Ask model protocol parity", () => {
   it("reads the follow-ups a writer drafts (ADR-0053): a task each, the rest optional, as many as it drafts", () => {
     const reply = writerReply([{ text: "Done.", evidence: ["E1"] }]);
     const read = (follow_ups: unknown) => parseBlocksAnswer({ ...reply, follow_ups });
-    // An ordinary reply has none, and says so by leaving the key out.
     expect(parseBlocksAnswer(reply)).not.toHaveProperty("follow_ups");
     expect(read([])).not.toHaveProperty("follow_ups");
     expect(read([{ task: "  Call the\nvendor ", owner: " Sam Lee ", due_on: "2026-11-20", about: "E1" }, { task: "Book the room" }]).follow_ups).toEqual([
@@ -307,7 +296,6 @@ describe("agentic Ask model protocol parity", () => {
     expect(corrected(() => read([{ task: "" }, "Call Sam", { task: "Chase the quote" }]))).toEqual({ model_entry_dropped: 2 });
     expect(read(Array.from({ length: 12 }, (_, at) => ({ task: `Task ${at}` }))).follow_ups).toHaveLength(12);
     expect(corrected(() => read(Array.from({ length: 12 }, (_, at) => ({ task: `Task ${at}` }))))).toEqual({});
-    // A task is kept whole, however long: the follow-up it is saved as stores the writer's whole line.
     expect(read([{ task: "x".repeat(1_300) }]).follow_ups![0]!.task).toHaveLength(1_300);
     expect(corrected(() => read([{ task: "x".repeat(1_300) }]))).toEqual({});
     // Only a writer told to draft follow-ups must give them: its reply shape adds them, [] for none, as an Ask again's adds since.
@@ -521,7 +509,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
       expect(schema.required).not.toContain("lists"); expect(schema.properties).not.toHaveProperty("lists");
       const list = variant(schema, "list");
       expect([list.required, Object.keys(list.properties)]).toEqual([["block", "list"], ["block", "list", "where", "members"]]);
-      // A hand-picked list's members have no count of their own: only the released answer is bounded.
       expect(list.properties.members).not.toHaveProperty("maxItems");
       expect(JSON.stringify(schema)).not.toContain('"member"');
     }
@@ -552,7 +539,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
     expect(ANSWER_BLOCK_CATALOG.map(entry => entry.block)).toEqual(["answer", "text", "points", "table", "timeline", "card", "quote", "list"]);
     for (const entry of ANSWER_BLOCK_CATALOG) {
       expect(Object.keys(entry)).toEqual(["block", "description", "params"]);
-      // A description says what the block shows, never when to use it (ADR-0042).
       expect(entry.description).not.toMatch(/\b(use|when to|choose)\b/iu);
     }
     const variants = (((answerBlocksSchema.properties as Schema).blocks as Schema).items as Schema).anyOf as Schema[];
@@ -567,7 +553,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
   });
 
   it("shows the writer a nothing-found example the parser reads", () => {
-    // Its nothing-found example is a blocks reply: an answer that cites nothing, which code leaves out (W1), and not_found.
     const nothingFound = /If neither the evidence nor a list answers the question, return (\{.*?\}): that sentence cites nothing/u.exec(ANSWER_PROMPT)?.[1];
     expect(parseBlocksAnswer(JSON.parse(nothingFound!))).toMatchObject({ placed: [], sentences: [{ evidence: [] }], not_found: ["<the requested fact>"] });
   });
@@ -616,7 +601,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
     const sentences = (...texts: readonly string[]) => texts.map(text => ({ text, evidence: ["E1"] }));
     expect(read([{ block: "answer", sentences: sentences("One.", "Two.", "Three.") }, { block: "answer", sentences: sentences("Four.") }]))
       .toEqual([["One.", "answer"], ["Two.", "answer"], ["Three.", "text"], ["Four.", "text"]]);
-    // An answer block after another block is still the writer's conclusion, so the context before it stays text.
     expect(read([{ block: "text", sentences: sentences("Why.") }, { block: "answer", sentences: sentences("Late.") }])).toEqual([["Why.", "text"], ["Late.", "answer"]]);
     expect(read([{ block: "chart" }, { block: " Answer ", sentences: sentences("First.") }])).toEqual([["First.", "answer"]]);
   });
@@ -688,7 +672,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
 
   it("bounds each list and text in its reply schemas exactly where the parser cuts it", () => {
     type Path = readonly (string | number)[];
-    // A reply with every field the schemas take, which the parser reads with no correction.
     const full = {
       blocks: [
         { block: "answer", sentences: [{ text: "One.", evidence: ["E1"] }] },
@@ -711,7 +694,6 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
       path.slice(0, -1).reduce((node, key) => node[key], copy)[path.at(-1)!] = value;
       return copy;
     };
-    /** `count` entries like `first`, each one the parser keeps: other ids, other words, or copies. */
     const entries = (first: unknown, count: number) => Array.from({ length: count }, (_, at) => typeof first === "string"
       ? (/^[EL]\d+$/u.test(first) ? `${first[0]}${at + 1}` : `${first} ${at + 1}`)
       : structuredClone(first));

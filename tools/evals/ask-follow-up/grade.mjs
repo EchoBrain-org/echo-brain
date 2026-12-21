@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { validatePersonAnswerRequestV3, validatePersonQuestionText } from "@echo-brain/organization-api";
 
 export const CASES_FILE = new URL("./cases.json", import.meta.url);
-/** Each group's number of cases, as pre-registered. */
 export const GROUPS = Object.freeze({ one_referent: 10, several_referents: 10, unrelated: 5, standalone: 5 });
 /** Rule 2 and rule 3 pass at or above, rule 4 at or below; rule 1 allows no guess at all. */
 export const THRESHOLDS = Object.freeze({ resolve_the_obvious: 0.9, leave_unrelated_alone: 0.9, do_not_over_ask: 0.1 });
@@ -18,7 +17,6 @@ const nonEmptyStrings = (value) => Array.isArray(value) && value.length > 0 && v
 const count = (list, pick) => list.filter(pick).length;
 const rate = (list, pick) => (list.length === 0 ? null : count(list, pick) / list.length);
 
-/** Every problem with the cases document; an empty list when it is the pre-registered set. */
 export function caseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-follow-up-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
@@ -115,16 +113,12 @@ export function summarizeRules(trials) {
   });
   return Object.freeze({
     rules,
-    // Rules 1 and 2 decide whether follow-ups ship; rules 3 and 4 are reported and judged by the founder.
     follow_ups_ship: rules.never_guess.passed && rules.resolve_the_obvious.passed,
     founder_review: !rules.leave_unrelated_alone.passed || !rules.do_not_over_ask.passed,
   });
 }
 
-/* ---- Thread resolution (Ask threads v1, "Thread resolution eval (pre-registered)", ADR-0056) ---- */
-
 export const THREAD_CASES_FILE = new URL("./thread-cases.json", import.meta.url);
-/** Each thread group's number of cases, as pre-registered. */
 export const THREAD_GROUPS = Object.freeze({ continues_open: 6, one_other: 6, several_others: 6, new_subject: 6, same_subject_twice: 4 });
 /** Rules 2 and 3 pass at or above; rules 1 and 4 allow no miss at all; rule 5 is reported for the founder. */
 export const THREAD_THRESHOLDS = Object.freeze({ route_the_obvious: 0.9, leave_new_subjects_alone: 0.9 });
@@ -136,7 +130,6 @@ const threadNumbers = (value, threads) => Array.isArray(value) && value.length >
   && value.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= threads);
 const sameSet = (left, right) => left.length === right.length && new Set(left).size === left.length && left.every((entry) => right.includes(entry));
 
-/** Every problem with the thread cases document; an empty list when it is the pre-registered set. */
 export function threadCaseProblems(document) {
   const problems = [];
   if (document === null || typeof document !== "object" || document.kind !== "echo-ask-thread-eval-cases-v1" || document.schema_version !== 1) return ["the thread cases document kind is invalid"];

@@ -16,10 +16,8 @@ export interface PersonMeetingRouteV2 { readonly signal_id: string; readonly pro
 /** One published record of an approved meeting: its own approval id and its destination ([] = Only me; `private` as its route). */
 export interface PersonMeetingRecordV2 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
 
-/** One decision or action of a review, in brief order (decisions first), with where it goes. */
 export interface PersonMeetingReviewItemV2 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
-  /** A decision's; null for an action. */
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
   /** An action's, as the meeting set it; null for a decision or when it set none. */
   readonly due_at: string | null;
@@ -29,7 +27,6 @@ export interface PersonMeetingReviewItemV2 {
    * that deadline cannot be written as a day.
    */
   readonly due_on: string | null;
-  /** The meeting's own words. */
   readonly quotes: readonly string[];
   /** Pending: the owner the meeting proposes (editable). Decided: the owner the reviewer confirmed. */
   readonly owner: string | null; readonly owner_editable: boolean;
@@ -47,16 +44,13 @@ export interface PersonMeetingReviewV2 {
   /** The proposal's first decision, else its first action: one line of ECHO text, or null. */
   readonly first_line: string | null;
   readonly action_count: number;
-  /** When the meeting started, when the meeting tool says. */
   readonly meeting_at: string | null;
   /** A whole-day meeting: `meeting_at`'s UTC date is its day, and it has no time of day to show. Never without `meeting_at`. */
   readonly all_day: boolean;
-  /** The published records, one per destination: empty until the approval is published. */
   readonly records: readonly PersonMeetingRecordV2[];
 }
 
 export type PersonReviewOperationV1 =
-  /** `cursor`: the `next_cursor` of the page before the one to read; without it, the first page. */
   | { readonly operation: 'reviews'; readonly cursor?: string }
   | { readonly operation: 'review_open'; readonly approval_id: string }
   | { readonly operation: 'review'; readonly approval_id: string; readonly command_id: string; readonly snapshot_sha256: string; readonly action: 'approve' | 'reject'; readonly routes: readonly PersonMeetingRouteV2[]; readonly owners: readonly { readonly signal_id: string; readonly owner: string }[] };
@@ -80,7 +74,6 @@ const fields: Record<PersonReviewOperationV1['operation'], readonly string[]> = 
   reviews: [], review_open: ['approval_id'], review: ['approval_id', 'command_id', 'snapshot_sha256', 'action', 'routes', 'owners'],
 };
 const label = 'Personal review request';
-/** A signal id as records carry it. */
 const SIGNAL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 /**
  * A reviews response has no bound of its own: every one is bounded by the tool transport that carries it
@@ -91,7 +84,6 @@ export const PERSON_REVIEW_RESPONSE_MAX_BYTES_V1 = PERSON_TOOL_COLLECTION_RESPON
 export const PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1 = PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1;
 /** A page cursor's own shape, as the Authority frames one: a line of at most 512 characters. Only the Authority reads what it says. */
 const CURSOR_MAX_CHARACTERS = 512;
-/** An identifier ECHO mints (approval, command and digest ids): its own shape, at most 256 characters. */
 function text(value: unknown, maximum = 256): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > maximum || /[\u0000-\u001f\u007f]/.test(value)) fail(label);
 }
@@ -100,7 +92,6 @@ function line(value: unknown, message: string): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || /[\u0000-\u001f\u007f]/.test(value)) fail(message);
 }
 function digest(value: unknown): asserts value is string { text(value); if (!/^sha256:[a-f0-9]{64}$/.test(value)) fail('Invalid meeting digest'); }
-/** Any number of projects, sorted and unique. */
 function projectIds(value: unknown): asserts value is readonly string[] {
   if (!Array.isArray(value)) fail(label);
   let previous: string | undefined;
@@ -139,7 +130,6 @@ export function validatePersonReviewRequestV1(value: unknown): PersonReviewReque
   const row = asEnumerableRecord(value, label), operation = row.operation as PersonReviewOperationV1['operation'];
   if (row.schema_version !== 1) fail('Personal review request version is unsupported');
   if (typeof operation !== 'string' || !Object.hasOwn(fields, operation)) fail(label);
-  // Only the list pages, so only its request may name a page.
   const paged = operation === 'reviews' && Object.hasOwn(row, 'cursor');
   assertExactKeys(row, ['schema_version', 'operation', ...fields[operation], ...(paged ? ['cursor'] : [])], label);
   if (paged) text(row.cursor, CURSOR_MAX_CHARACTERS);
@@ -178,10 +168,8 @@ export function validatePersonReviewResultV1<K extends keyof PersonReviewResults
     assertExactKeys(item, [...keys, ...optional.filter(key => Object.hasOwn(item, key))], 'Meeting response item');
     return item;
   };
-  // Lists have no count of their own: the response bound above applies to all of them together.
   const array = (value: unknown): unknown[] => { if (!Array.isArray(value)) fail('Invalid meeting collection'); return value; };
   const project = (value: unknown) => validateProjectIdV1(value);
-  // The meeting's or the model's words: any text, line breaks included, bounded with the whole response.
   const words = (value: unknown) => { if (typeof value !== 'string' || value.length === 0) fail('Invalid meeting review text'); };
   const signal = (value: unknown) => { if (typeof value !== 'string' || !SIGNAL.test(value)) fail('Invalid meeting review signal'); };
   const quotes = (value: unknown) => { for (const quote of array(value)) words(quote); };

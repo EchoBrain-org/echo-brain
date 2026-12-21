@@ -64,7 +64,6 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
   | { readonly kind: 'typed'; readonly suggested?: true; readonly question: string; readonly follows: string | null; readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[];
       /** A live source-derived question these typed words clarify, rechecked after the user's words are saved. */
       readonly selection?: { readonly question: string; readonly carried: readonly string[] } }
-  /** A turn's question again: in its scope, carrying the turn (Ask again), or everywhere, carrying nothing (Ask everywhere). */
   | { readonly kind: 'again' | 'everywhere'; readonly turn: string }
   /** A choice of "Which one?", model-written, for the follow-up `typed` that continued `follows`, with what its offer carried and the `links` its follow-up had. */
   | { readonly kind: 'choice'; readonly question: string; readonly typed: string | null; readonly follows: string | null; readonly carried: readonly string[];
@@ -72,7 +71,6 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
 
 type TopicQuestion = Extract<AskHow, { kind: 'typed' | 'choice' }>;
 
-/** The question on its way, and what it has done so far (ADR-0039). */
 export interface AskAsking extends AskQuestion {
   progress: AskProgress;
 
@@ -89,11 +87,9 @@ export type AskClarify = { readonly kind: 'saved'; readonly id: string } | (AskQ
  */
 export interface AskTook {
   receipt: AskReceipt;
-  /** How long the person waited for it, by the page's clock, as its timer counted. */
   took: number;
 }
 
-/** One scope's transcript, its current topic, and the question the composer is answering. */
 export interface AskState {
   /**
    * The question on its way; a reply for any other is dropped. Every thread opened and question asked takes a new one, and
@@ -121,7 +117,6 @@ export interface AskState {
   clarify: AskClarify | null;
   /** Try again reuses the failed request and its pending row. */
   failed: (AskQuestion & { failure: Failure; how: AskHow }) | null;
-  /** What this Ask's answers looked through, by turn. */
   took: Readonly<Record<string, AskTook>>;
   /** "New question" asks the next submission without prior context. */
   fresh: boolean;
@@ -154,7 +149,6 @@ interface TimelineState {
 
 }
 
-/** A read the source pane waits on, has, or could not make. */
 export type Read<T> =
   | { readonly loading: true }
   | { readonly loading: false; readonly value: T }
@@ -171,7 +165,6 @@ export interface SourcesState {
   gen: number;
   /** The turn whose sources the pane's numbers are: the answer that came last, or the turn a number or row was chosen in. */
   turn: string | null;
-  /** The source the pane shows, by its number in the answer less one; null while the pane is closed. */
   open: number | null;
   /**
    * The sentence whose number opened the pane: "direct", its part and place ("0.2", "0.r1" for a passage found), or a table
@@ -180,7 +173,6 @@ export interface SourcesState {
   focus: string | null;
   /** The turns whose source rows show: they start closed, as one line, which opens them (ADR-0045). */
   listed: readonly string[];
-  /** Approved records read for what Ask shows, by digest. */
   records: Readonly<Record<string, Read<ApprovedRecord>>>;
   /**
    * Follow-ups an answer cites (ADR-0040), by item id: each its row as Home
@@ -195,7 +187,6 @@ export interface SourcesState {
 /** Where a capture goes (ADR-0049): the projects ticked, no project (only you can read it), or the whole organization. */
 export type Place = 'projects' | 'none' | 'team';
 
-/** Capture: one page, a note or one file, where it goes, and whether only you can read it. */
 export interface ComposeState {
   seq: number;
   text: string;
@@ -216,7 +207,6 @@ export interface ComposeState {
   picking: { place: Place; projects: ProjectSummary[] } | null;
   /** unknown: the save may or may not have arrived; the text is locked. */
   status: 'editing' | 'sending' | 'error' | 'unknown' | 'checking';
-  /** The exact request a retry resends. */
   requestId: string;
   /** A file whose outcome was unknown: the client keeps a private copy to resend it. */
   kept: boolean;
@@ -225,7 +215,6 @@ export interface ComposeState {
   hidden: boolean;
   /** Asking once before starting over on an unconfirmed save. */
   confirmNew: boolean;
-  /** A fixed line about the last gesture, such as a file that was not attached. */
   notice?: string;
 }
 
@@ -236,7 +225,6 @@ export interface SignOutSheet {
   failure?: Failure;
 }
 
-/** Tools, while it is the page: the organization's tools and your connection to each. */
 export interface ToolsPage {
   seq: number;
   loading: boolean;
@@ -259,7 +247,6 @@ export interface ToolConnectSheet {
   failure?: Failure;
 }
 
-/** Manage: a connected tool, and Disconnect. */
 export interface ToolManageSheet {
   kind: 'tool-manage';
   tool: ConnectedTool;
@@ -273,13 +260,10 @@ export interface ToolManageSheet {
  * New project lists the ones picked.
  */
 export interface Finding {
-  /** The name typed to find someone. */
   query: string;
   /** People the directory found for the name (`query`, as sent), or its first people. */
   directory: { seq: number; query: string; items: readonly Member[]; next: string | null; loading: boolean; failure?: Failure } | null;
-  /** The member whose ⋯ is open. */
   menu: string | null;
-  /** What is being asked before it is done. */
   confirm: { action: 'lead' | 'member' | 'remove'; person: Member } | null;
   /**
    * The person the last add added, offered back as Undo. `created` says the
@@ -288,13 +272,10 @@ export interface Finding {
   added: { requestId: string; person: Member; created: boolean } | null;
 }
 
-/** People: a project's members and, for a lead, the organization's people to add. */
 export interface PeopleSheet extends Finding {
   kind: 'people';
   seq: number;
-  /** The project, with your role in it as last read. */
   project: ProjectSummary;
-  /** The project could not be read again. */
   failure?: Failure;
 }
 
@@ -342,7 +323,6 @@ export interface NewProjectSheet extends Pick<Finding, 'query' | 'directory'> {
   create: { requestId: string; name: string; status: 'editing' | 'sending' | 'unknown' | 'failed' | 'created'; failure?: Failure };
   /** Close was chosen while the create, an add or a file may have arrived: closing gives up finding out, so it is asked first. */
   confirmClose: boolean;
-  /** The project Create made, once read. */
   project: ProjectSummary | null;
   /** Made, but not read yet: Open reads it again, and Create is never offered twice. */
   createdId: string | null;
@@ -351,9 +331,7 @@ export interface NewProjectSheet extends Pick<Finding, 'query' | 'directory'> {
   /** The people to add, in the order picked. You lead the project, so you are never one of them. */
   picks: ProjectPick[];
   files: ProjectFile[];
-  /** The person or file whose Skip… is being asked. */
   skip: number | null;
-  /** A fixed line about the last gesture, such as too many files. */
   notice?: string;
 }
 
@@ -370,22 +348,17 @@ export interface OrganizationState {
   /** Null until read, and again once a change's outcome is unknown. */
   items: readonly Employee[] | null;
   failure?: Failure;
-  /** Typed to invite someone; they also narrow the list. */
   name: string;
   email: string;
-  /** The email whose ⋯ is open. */
   menu: string | null;
-  /** Revoke access…, asked first. */
   confirm: Employee | null;
   /** A change on its way, or one whose outcome only a new read of the list can settle. */
   write: { action: 'invite' | 'reissue' | 'revoke'; status: 'sending' | 'unknown' } | null;
-  /** What the last change did, or why it did not. */
   notice: string | null;
   /** The invitation just saved: Show invitation in Finder, and an invite's Undo. */
   saved: { handle: string; action: 'invite' | 'reissue'; name: string; email: string; expires_at: string } | null;
 }
 
-/** Where an item was opened: a project's page (a row in it, or Ask's Open there), Only me, or Ask's Open in all context. */
 export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only-me' } | { kind: 'all' };
 
 /**
@@ -404,9 +377,7 @@ export interface ReaderState {
   /** The atom ids of the meeting's items Ask cited, when Open came from its pane: lit, as the pane lit them. */
   cited?: readonly string[];
   failure?: Failure;
-  /** The ⋯ menu, and its list of projects to add to. */
   menu: 'closed' | 'open' | 'projects';
-  /** Save original…: on its way, done, or not done. */
   save?: { status: 'saving' | 'saved' | 'failed'; failure?: Failure };
 }
 
@@ -421,10 +392,8 @@ export interface ListState {
   failure?: Failure;
 }
 
-/** A project's members: the stack in the title bar, and People. */
 export interface RosterState {
   projectId: string;
-  /** This read: an earlier read's reply cannot replace it. */
   seq: number;
   items: Member[];
   next: string | null;
@@ -441,11 +410,8 @@ export interface ChangeState {
   seq: number;
   requestId: string;
   change: ProjectChange;
-  /** The project it changes. */
   project: ProjectSummary;
-  /** People or the reader: where it was asked for. */
   origin: 'people' | 'reader';
-  /** The person a member change is about. */
   person?: Member;
   /** An add of someone the whole member list did not have: its Undo is not asked first. */
   created?: boolean;
@@ -490,7 +456,6 @@ export interface ProjectToolsState {
   failure?: Failure;
   /** A connection started from a row: opening, waiting on the browser, or why it did not connect. */
   connect?: { seq: number; tool: ConnectedTool; phase: 'starting' | 'waiting' | 'failed'; attempt?: ToolAttempt; reason?: string; failure?: Failure };
-  /** The tool connected from this sheet, said in its row. */
   connected?: string;
   saving: boolean;
 }
@@ -502,9 +467,7 @@ export interface ProjectReads {
   project_id: string;
   /** The organization has a tool a project can read. */
   available?: boolean;
-  /** The Jira project key, or null when none. */
   jira?: string | null;
-  /** How many Confluence spaces, or null when none. */
   confluence?: number | null;
   granola?: number | null;
 }
@@ -552,7 +515,6 @@ export interface State {
   barScope: AskScope;
   /** The bar's text. Only asking, Escape, or a real change of access empties it. */
   barText: string;
-  /** Ask, while it is open over the page. */
   ask: AskState | null;
   /** The account's Ask timeline: it stays when Ask closes (ADR-0047). */
   timeline: TimelineState;
@@ -571,9 +533,7 @@ export interface State {
   startFailed: boolean;
   /** On by default; the toggle only hides it, and this computer remembers. */
   sidebarOpen: boolean;
-  /** People & invites, while it is the page. */
   organization: OrganizationState | null;
-  /** Tools, while it is the page. */
   tools: ToolsPage | null;
   /**
    * The employee change on its way. It outlives a visit to People & invites:
@@ -581,19 +541,14 @@ export interface State {
    * it did.
    */
   employeeWrite: { id: number; action: 'invite' | 'reissue' | 'revoke' } | null;
-  /** Home: what needs you. */
   home: HomeState | null;
-  /** The decision open from Home, while it is the page. */
   decision: DecisionState | null;
   /** Follow-up lists and item pages, over the page they were opened from. */
   followUps: FollowUpsState | null;
   /** The follow-ups Ask answers drafted (ADR-0053), by item id, as last read, and the owner picker open under one of them. */
   askCards: AskCardsState;
-  /** The follow-ups line of the approved meeting the reader or the decision page shows. */
   impactLine: ItemsLine | null;
-  /** The follow-ups line above the feed of the project on screen. */
   projectLine: ItemsLine | null;
-  /** The tools line above the feed of the project on screen. */
   projectReads: ProjectReads | null;
   /**
    * Your projects with something new since you last opened them (ADR-0047): the
@@ -604,13 +559,10 @@ export interface State {
   visit: { project_id: string; since: string | null } | null;
   /** The sidebar's one row for a new version (ADR-0035). It is not the account's: no sign-in or sign-out changes it. */
   update: UpdateState;
-  /** Why the last click on that row did not install, shown under it until the next click or a new row. */
   updateFailure: Failure | null;
-  /** How far out Home is zoomed, what it is zoomed on, and what it read of your projects (Home altitude v1). */
   altitude: AltitudeState;
 }
 
-/** Home's altitudes: My projects (its top, with Needs you above your projects), one project, one person. */
 export type AltLevel = 'projects' | 'project' | 'person';
 /**
  * One project as Home's altitudes read it: its counts, its follow-ups still waiting (`active`: not sent or open), and, once
@@ -639,9 +591,7 @@ export interface AltitudeState {
   list: ProjectSummary[] | null;
   /** My projects groups its rows by health: false on first open until its reads came in, or SETTLE_MS passed. */
   settled: boolean;
-  /** A person's follow-ups are being read live. */
   reading: boolean;
-  /** Why the last read of every page of your projects failed; null once one succeeds. */
   listFailure: Failure | null;
   /** Your projects moved out of Home's sight: `list` is still what Home shows, and the next load reads every page again. */
   listStale: boolean;
@@ -649,7 +599,6 @@ export interface AltitudeState {
 
 const SIDEBAR_OPEN = 'echo.sidebarOpen';
 
-/** Home at its top: My projects, no kind of what needs you open, nothing zoomed on and nothing read yet. */
 function emptyAltitude(): AltitudeState {
   return { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, list: null, settled: false, reading: false,
     listFailure: null, listStale: false };
@@ -757,7 +706,6 @@ function set(patch: Partial<State>): void {
   settleOwed();
 }
 
-/** Calls `listener` after every change of state, until the returned function stops it. */
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -790,8 +738,6 @@ function accountLost(failure: Failure): void {
   if (ACCOUNT_GONE.includes(failure.code) || failure.code === 'owner_access_required') void refreshStatus();
 }
 
-// ---- status and sign-in ------------------------------------------------------
-
 /** The last account signed in here. Signing out and back in as it keeps the drafts. */
 let lastAccount: Expect | null = null;
 /** A sign-out whose reply the host lost: the next status read settles whether it happened. */
@@ -803,7 +749,6 @@ export async function refreshStatus(): Promise<void> {
   const mine = ++statusSeq;
   const result = await rpc('app.status', {});
   if (mine !== statusSeq) return; // a newer read is on its way
-  // Keep what is on screen; with nothing on screen yet, say ECHO could not start.
   if (!result.ok) { set({ booting: false, startFailed: state.status === null || result.failure.code === 'host_failed' }); return; }
   applyStatus(result.value);
 }
@@ -848,13 +793,11 @@ function applyStatus(status: AppStatus): void {
   signOutPending = null;
   if (readTimeline) {
     void loadHome();
-    // This account's Ask timeline on this computer (ADR-0047), and when it last opened each project.
     void loadTimeline();
     rememberSeen(lastAccount);
     // The change check starts over for this account: it reads every project you belong to (filling the sidebar), and its
     // first check learns, then checks in, so the Authority starts a check of yours that waits, on any page (DSK-1).
     freshness.start(lastAccount);
-    // New project kept through a sign-out goes on with what waited while no one was signed in.
     pumpNewProject();
   }
 }
@@ -875,7 +818,6 @@ function forgetAccount(): void {
   // A Home load on its way is the last account's: the next one starts afresh.
   homeLoading = null;
   homeToken += 1;
-  // So is where Home was zoomed, and what it read there.
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
@@ -914,12 +856,9 @@ async function afterSignIn(result: Result<AppStatus>): Promise<void> {
   await refreshStatus();
 }
 
-/** Escape or Cancel on the organization address: back to "Sign in to use ECHO". */
 export function closeSigninForm(): void {
   if (state.signin.phase !== 'waiting') set({ signin: { phase: 'idle', form: false } });
 }
-
-// ---- the Account menu --------------------------------------------------------
 
 /** The menu is native, in main: the page says where to pop it up. */
 export function showAccountMenu(anchor: HTMLElement, placement: 'row' | 'below'): void {
@@ -929,7 +868,6 @@ export function showAccountMenu(anchor: HTMLElement, placement: 'row' | 'below')
   void rpc('menu.account', { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) });
 }
 
-/** An Account menu item, chosen in the window or the tray. */
 export function accountCommand(command: AccountCommand): void {
   const signedIn = state.status?.signed_in === true;
   if (command === 'signin' || command === 'invitation') {
@@ -971,8 +909,6 @@ export function closeSheet(): void {
   if (sheet.kind === 'tool-manage' && sheet.busy) return;
   set({ sheet: null });
 }
-
-// ---- tools ----------------------------------------------------------------------
 
 /** How often a waiting connection is read: the terminal client's own pace. */
 const TOOL_POLL_MS = 2_000;
@@ -1019,7 +955,6 @@ function connectSheet(mine: number): ToolConnectSheet | null {
   return sheet?.kind === 'tool-connect' && sheet.seq === mine ? sheet : null;
 }
 
-/** Where a connection started from a sheet or a row stands, once it is not opening any more. */
 type ConnectStep = { phase: 'waiting'; attempt: ToolAttempt } | { phase: 'failed'; failure?: Failure; reason?: string };
 
 /**
@@ -1096,7 +1031,6 @@ function cancelWaitingConnection(connect: Pick<ToolConnectSheet, 'tool' | 'phase
   }
 }
 
-/** A host call that failed: the page's words for it as its message, and the failure itself. */
 class CommandFailed extends Error {
   constructor(readonly failure: Failure) { super(message(failure)); }
 }
@@ -1194,7 +1128,6 @@ export function settleWords(current: State = state): string {
     : 'Finish the current save first.';
 }
 
-/** Sign out, or Switch account, after the person confirmed it. */
 export async function signOut(): Promise<void> {
   const account = expect();
   const sheet = state.sheet;
@@ -1219,11 +1152,9 @@ export async function signOut(): Promise<void> {
   forgetAccount();
   if (stale) { await refreshStatus(); return; }
   applyStatus(result.value);
-  // Switch account goes straight on to the next organization's address.
   set({ signin: { phase: 'idle', form: sheet.kind === 'switch' } });
 }
 
-/** The host gave up after repeated exits. */
 export function hostFailed(): void { set({ startFailed: true, booting: false }); }
 
 export async function retryStart(): Promise<void> {
@@ -1241,13 +1172,11 @@ export function signinPhase(browserOpened: boolean | undefined): void {
 /** Counts the rows main has sent, so a status read that crossed a newer one is dropped. */
 let updatesSeen = 0;
 
-/** The row main's updater shows now. A new row clears what the last click said. */
 export function updateChanged(next: UpdateState): void {
   updatesSeen += 1;
   set({ update: next, updateFailure: null });
 }
 
-/** Reads the row from main: at launch, and when a click found it changed. */
 export async function readUpdate(): Promise<void> {
   const seen = updatesSeen;
   const result = await rpc('update.status', {});
@@ -1261,7 +1190,6 @@ export async function installUpdate(): Promise<void> {
   // Held as sign out is: the same work, and the same words under the row.
   if (signOutHeld()) { set({ updateFailure: { code: 'update_held', retryable: true } }); return; }
   set({ updateFailure: null });
-  // Progress arrives as update.changed.
   const result = await rpc('update.install', { release: update.release });
   if (result.ok) return;
   if (result.failure.code === 'update_changed') { await readUpdate(); return; }
@@ -1269,15 +1197,11 @@ export async function installUpdate(): Promise<void> {
   if (state.update === update) set({ updateFailure: result.failure });
 }
 
-// ---- home and projects -------------------------------------------------------
-
-/** The rows shown, then the rows of a page they do not have yet. */
 function appendPage<T>(shown: readonly T[], page: readonly T[], key: (row: T) => string): T[] {
   const seen = new Set(shown.map(key));
   return [...shown, ...page.filter(row => !seen.has(key(row)))];
 }
 
-/** The first page again, or the next page appended (More projects). */
 export function loadProjects(more = false): Promise<void> { return loadProjectList('active', more); }
 
 /** Archived projects live in their own list: they can be opened, but never picked for new material. */
@@ -1299,7 +1223,6 @@ const refreshing = new Set<ListStatus>();
 
 function listChanged(): void { projectsEdition += 1; }
 
-/** Rows laid over `list` by project: each row read takes the place of its project's. */
 function laidOver(list: ProjectSummary[], rows: readonly ProjectSummary[]): ProjectSummary[] {
   const read = new Map(rows.map(row => [row.project_id, row]));
   return list.map(item => read.get(item.project_id) ?? item);
@@ -1332,7 +1255,6 @@ function showList(status: ListStatus, list: State['projects'], read: readonly Pr
   }
 }
 
-/** Your active or archived projects: the first page again, or the next page appended. */
 async function loadProjectList(status: ListStatus, more: boolean): Promise<void> {
   const key = LIST_KEY[status];
   const account = expect();
@@ -1427,7 +1349,6 @@ async function readProjects(first: boolean): Promise<ReadonlyMap<string, Project
   return new Map(reads.flatMap(read => (read?.ok ? read.pages.flatMap(page => page.items.map(project => [project.project_id, project] as const)) : [])));
 }
 
-/** A project you were lead of is now one you are a member of, or the other way: a change of access. */
 function rolesChanged(fresh: readonly ProjectSummary[]): boolean {
   const known = new Map(state.projects.items.map(project => [project.project_id, project.role]));
   return fresh.some(project => known.has(project.project_id) && known.get(project.project_id) !== project.role);
@@ -1588,13 +1509,10 @@ function projectToolsAvailable(tools: readonly ConnectedTool[]): boolean {
   return tools.some(tool => readable.includes(tool.tool_id) && tool.status !== 'unavailable');
 }
 
-// ---- what is new in your projects (ADR-0047) ----------------------------------------
-
 /** When this account last opened each project on this computer, by project id; null while no one is signed in. */
 let seen: Record<string, string> | null = null;
 /** What their keys start with: `echo.projectSeen.<a hash of the account>`, never the account itself. */
 const SEEN_PREFIX = 'echo.projectSeen.';
-/** Where this account's are kept; null while no one is signed in. */
 let seenKey: string | null = null;
 /** The newest arrival in each project from someone else, as the last activity read said. */
 let arrivals: ReadonlyMap<string, string | null> = new Map();
@@ -1779,10 +1697,8 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
 
 function refKey(item: ListItem): string { return `${item.ref.kind}:${item.ref.id}`; }
 
-/** More: the list's next page. */
 export function moreList(): Promise<void> { return loadList('more'); }
 
-/** Try again: the first page when nothing shows, or else the page More could not read. */
 export function retryList(): Promise<void> {
   const list = state.list;
   return list ? loadList(list.items.length === 0 && !list.next ? 'first' : 'more') : Promise.resolve();
@@ -1798,7 +1714,6 @@ function sameList(a: ListScope, b: ListScope): boolean {
   return a.kind === b.kind && (a.kind === 'only-me' || (b.kind === 'project' && a.project_id === b.project_id));
 }
 
-/** A project's members, the first page or the next one (More, in People). */
 async function loadRoster(projectId: string, more = false): Promise<void> {
   const account = expect();
   const roster = state.roster?.projectId === projectId ? state.roster : null;
@@ -1822,7 +1737,6 @@ export function moreMembers(): void {
   if (state.roster) void loadRoster(state.roster.projectId, true);
 }
 
-/** A meeting page found its capture: the note is a meeting the person recorded (ADR-0059). */
 export function meetingRecorded(contextId: string): void {
   if (!state.recordedMeetings.has(contextId)) set({ recordedMeetings: new Set([...state.recordedMeetings, contextId]) });
 }
@@ -1846,7 +1760,6 @@ export async function openCapturedSummary(contextId: string, draft: boolean, own
   if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
   await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
 }
-/** Read a row in place and return to its list with Back. */
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });
@@ -1873,7 +1786,6 @@ async function openReader(ref: ItemRef, from: ReaderFrom, cursor?: string, cited
   if (!account) return;
   const mine = ++readSeq;
   const shown = sameRef(state.reader?.ref, ref) ? state.reader : null;
-  // An approved meeting counts its follow-ups: its line.
   if (ref.kind === 'meeting') void loadLine('impactLine', 'record', ref.id);
   const base = { ref, from, ...(draftCapture ? { draftCapture } : {}), menu: 'closed' as const, ...(cited !== undefined && cited.length > 0 ? { cited } : {}) };
   const kept = {
@@ -1910,7 +1822,6 @@ export function moreImportedMeeting(): void {
   void openReader(reader.ref, reader.from, reader.importedNext);
 }
 
-/** Next text page, from the ⋯ menu. */
 export function nextTextPage(): void {
   const reader = state.reader;
   const next = reader?.document?.next_cursor;
@@ -1950,13 +1861,11 @@ export async function saveOriginal(): Promise<void> {
 
 export function closeReader(): void { readSeq += 1; set({ reader: null }); }
 
-/** The reader's ⋯: open or closed. */
 export function toggleReaderMenu(): void {
   const reader = state.reader;
   if (reader) set({ reader: { ...reader, menu: reader.menu === 'closed' ? 'open' : 'closed' } });
 }
 
-/** Add to project: the projects to choose from. */
 export function showProjectChoices(): void {
   const reader = state.reader;
   if (reader) set({ reader: { ...reader, menu: 'projects' } });
@@ -1984,7 +1893,6 @@ export function projectChoices(current: State = state): ProjectSummary[] {
   return current.projects.items.filter(project => project.status === 'active' && !filed.has(project.project_id));
 }
 
-/** What the reader shows can leave the project it was opened in. */
 export function removableFrom(current: State = state): ProjectSummary | null {
   const { reader, route } = current;
   if (!reader || !canFile(reader) || route.page !== 'project') return null;
@@ -2011,8 +1919,6 @@ export function addToProject(project: ProjectSummary): void {
     ? { kind: 'document-associate', project_id: project.project_id, document_id: reader.ref.id }
     : { kind: 'associate', project_id: project.project_id, context_id: reader.ref.id }, { project, origin: 'reader' });
 }
-
-// ---- project changes -----------------------------------------------------------
 
 function setChange(change: ChangeState | null): void {
   set({ change });
@@ -2118,8 +2024,6 @@ function changed(done: ChangeState): void {
   }
 }
 
-// ---- project settings ----------------------------------------------------------
-
 /** A project settings operation is unsettled until its exact receipt arrives. */
 export function projectSettingsBlocked(current: State = state): boolean {
   const settings = current.projectSettings;
@@ -2145,7 +2049,6 @@ export function closeProjectSettings(): void {
   if (settings && !projectSettingsBlocked()) set({ projectSettings: null });
 }
 
-/** The tools a project can read from, in the order its Tools sheet shows them. */
 export const PROJECT_MAPPING_TOOLS = ['jira', 'confluence', 'granola'] as const;
 export type MappingTool = typeof PROJECT_MAPPING_TOOLS[number];
 type MappingSetting<Tool extends MappingTool> = NonNullable<ProjectSettingsState[Tool]>;
@@ -2159,14 +2062,12 @@ function clearProjectMappings(settings: ProjectSettingsState, account: Expect | 
   return cleared;
 }
 interface MappingAdapter<Tool extends MappingTool> {
-  /** What the project reads from the tool, as the line above its feed says it. */
   reads(value: MappingValue<Tool>): ProjectReads[Tool];
   readonly tool: Tool;
   initial(seq: number): MappingSetting<Tool>;
   read(account: Expect, project_id: string): Promise<Result<MappingValue<Tool>>>;
   write(account: Expect, project_id: string, setting: MappingSetting<Tool>, remove: boolean, request_id: string): Promise<Result<MappingValue<Tool>>>;
   accepted(setting: MappingSetting<Tool>, value: MappingValue<Tool>): MappingSetting<Tool>;
-  /** What Save would do to a setting that was read: see ToolChange. */
   change(setting: MappingSetting<Tool>, value: MappingValue<Tool>): ToolChange;
 }
 
@@ -2234,7 +2135,6 @@ function toolsAt(account: Expect, opening: number): ProjectSettingsState | undef
     ? settings : undefined;
 }
 
-/** Your connection to a tool, as Tools last read it; undefined while unknown. */
 export function projectToolEntry(settings: ProjectSettingsState, tool: MappingTool): ConnectedTool | undefined {
   return settings.tools?.items?.find(item => item.tool_id === tool);
 }
@@ -2293,7 +2193,6 @@ async function readPicks(account: Expect, tool: PickTool): Promise<void> {
   const settings = state.projectSettings;
   const setting = settings?.[tool];
   if (!settings?.tools || !setting || settings.project.role !== 'lead' || setting.status !== 'ready' || setting.catalog !== 'idle') return;
-  // Your connection is still being read: its reply reads the spaces.
   if (settings.tools.items === null && settings.tools.failure === undefined) return;
   if (!projectToolUsable(settings, tool)) return;
   setMapping(settings, tool, { ...setting, catalog: 'loading', pickerFailure: undefined });
@@ -2330,7 +2229,6 @@ async function writeProjectMapping<Tool extends MappingTool>(adapter: MappingAda
 /** The sign-in itself is gone or someone else's: a tool's own refusal (not found, not authorized there) is not that. */
 const SIGN_IN_LOST = ['signed_out', 'account_changed', 'stale_access_state', ...SESSION_ENDED];
 
-/** Why a tool's setting on Tools could not be written or read, in the renderer's words; null while nothing failed. */
 export function projectToolFailureWords(settings: ProjectSettingsState, tool: MappingTool, name: string): string | null {
   const setting = settings[tool];
   const failure = setting?.failure;
@@ -2343,7 +2241,6 @@ export function projectToolFailureWords(settings: ProjectSettingsState, tool: Ma
   return message(failure);
 }
 
-/** What Save would do to a tool's setting: nothing, set it, remove it, or nothing yet, as what is typed is not valid. */
 export type ToolChange = 'set' | 'remove' | 'invalid' | null;
 export function projectToolChange<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ToolChange {
   const setting = settings[tool] as MappingSetting<Tool> | undefined;
@@ -2364,7 +2261,6 @@ export function projectToolsSavable(settings: ProjectSettingsState): boolean {
   return !changes.includes('invalid') && changes.some(change => change === 'set' || change === 'remove');
 }
 
-/** What a project reads, as its tools line and Save's toast say it. */
 function readsOf(settings: ProjectSettingsState): Pick<ProjectReads, 'jira' | 'confluence' | 'granola'> {
   const jira = projectToolReads(settings, 'jira');
   const confluence = projectToolReads(settings, 'confluence');
@@ -2428,7 +2324,6 @@ function savedWords(name: string, done: readonly (readonly [MappingTool, ToolCha
   return `${name} ${parts.filter(Boolean).join(' and ')}`;
 }
 
-/** Try again, when your connections could not be read: Tools reads them again. */
 export function reloadProjectToolList(): void {
   const settings = state.projectSettings;
   const account = expect();
@@ -2437,7 +2332,6 @@ export function reloadProjectToolList(): void {
   void loadProjectToolList(account, settings.tools.seq);
 }
 
-/** Read again: a row whose read or save failed shows what the Authority has now. */
 export function reloadProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   const account = expect();
@@ -2487,7 +2381,6 @@ export function setProjectJira(key: string): void {
   if (settings?.jira?.status === 'ready' && settings.project.role === 'lead') setMapping(settings, 'jira', { ...settings.jira, key: key.toUpperCase() });
 }
 
-/** Stop reading: the row's choice is emptied, and Save removes the setting. */
 export function clearProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   if (!settings?.tools || settings.tools.saving || settings.project.role !== 'lead') return;
@@ -2659,7 +2552,6 @@ function appliedProjectSetting(project: ProjectSummary, operation: 'rename' | 'a
       toast: detail.archived ? `Archived ${fresh.name}` : `Restored ${fresh.name}` });
     if (detail.archived) projectLeftHere(project.project_id);
     else if (state.altitude.list !== null) changeAltitudeList([...state.altitude.list, fresh]);
-    // Home reads a project restored to your list (and lets go of one archived).
     if (state.route.page === 'home') void loadAltitude(false);
     listChanged();
     return;
@@ -2697,13 +2589,9 @@ function forgetLeftProject(projectId: string): void {
   if (making && ownProject) finishNewProject(making);
   unresolvedChanged();
   void loadHome();
-  // Home, where leaving lands, reads again as it does whenever it is shown.
   void loadAltitude();
 }
 
-// ---- people ----------------------------------------------------------------------
-
-/** People, when it is up. */
 export function findingSheet(current: State = state): PeopleSheet | null {
   return current.sheet?.kind === 'people' ? current.sheet : null;
 }
@@ -2759,7 +2647,6 @@ function roleRead(project: ProjectSummary): void {
   listChanged();
 }
 
-/** Typing a name finds people once it pauses: in People, in New project, and in an owner picker. */
 const SEARCH_PAUSE_MS = 250;
 let peopleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -2793,7 +2680,6 @@ export async function findPeople(more = false): Promise<void> {
   if (more && !cursor) return;
   const mine = ++seq;
   const shown = more ? sheet.directory?.items ?? [] : [];
-  // A new search in People ends the last add's Undo.
   patch({ directory: { seq: mine, query, items: shown, next: sheet.directory?.next ?? null, loading: true },
     ...(!newProject && !more ? { added: null } : {}) });
   const result = await rpc('people.directory', { expect: account, ...(query ? { query } : {}), ...(cursor ? { cursor } : {}) });
@@ -2822,7 +2708,6 @@ export function addPerson(person: Member): void {
   const sheet = peopleSheet();
   if (!sheet || !canManage()) return;
   const roster = state.roster;
-  // The whole list was read, and did not have them: this add makes them a member.
   const created = roster?.projectId === sheet.project.project_id && roster.next === null && roster.items.length > 0 && !roster.loading;
   setPeople({ added: null, menu: null });
   void sendChange({ kind: 'member-add', project_id: sheet.project.project_id, membership_id: person.membership_id },
@@ -2843,20 +2728,17 @@ export function undoAdd(): void {
     { project: sheet.project, origin: 'people', person: added.person });
 }
 
-/** A member's ⋯. */
 export function toggleMemberMenu(membershipId: string): void {
   const sheet = peopleSheet();
   if (sheet) setPeople({ menu: sheet.menu === membershipId ? null : membershipId });
 }
 
-/** Make lead, Make member or Remove from project: asked first. */
 export function askMemberChange(action: 'lead' | 'member' | 'remove', person: Member): void {
   if (peopleSheet() && canManage()) setPeople({ confirm: { action, person }, menu: null });
 }
 
 export function cancelMemberChange(): void { setPeople({ confirm: null }); }
 
-/** The person confirmed it: the change goes, for the project People shows. */
 export function confirmMemberChange(): void {
   const sheet = peopleSheet();
   const confirm = sheet?.confirm;
@@ -2870,13 +2752,10 @@ export function confirmMemberChange(): void {
   { project: sheet.project, origin: 'people', person });
 }
 
-// ---- new project -----------------------------------------------------------------
-
 /** Said when New project closes after Create with files that may not have been saved, people who may not have been added, or both. */
 const UNSAVED_FILES = 'Some files may not have been saved.';
 const UNADDED_PEOPLE = 'Some people may not have been added.';
 const UNFINISHED = 'Some people and files may not have been added.';
-/** The toasts that warn, shown with the warning mark. */
 export const WARNINGS: ReadonlySet<string> = new Set([UNSAVED_FILES, UNADDED_PEOPLE, UNFINISHED]);
 
 /** New project's people and files, numbered in one sequence. */
@@ -2906,11 +2785,6 @@ export function projectName(text: string): string | null {
   return name === '' || /[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(name) ? null : name;
 }
 
-/**
- * The sidebar's New project, and Home's when there are no projects. The
- * organization's first people show at once. One still at work after Create
- * comes back as it is.
- */
 export function openNewProject(): void {
   if (!expect() || state.concealed || (state.compose && !state.compose.hidden)) return;
   const working = newProjectSheet();
@@ -2989,7 +2863,6 @@ async function openCreated(): Promise<void> {
     listChanged();
   }
   const list = state.altitude.list;
-  // Home's copy of every page has it too, as a restore does.
   if (list !== null && !list.some(item => item.project_id === project.project_id)) changeAltitudeList([project, ...list]);
   setNewProject({ opening: false, project, notice: undefined, hidden: true }, mine);
   void openProject(project);
@@ -3045,7 +2918,6 @@ function settleNewProject(sheet: NewProjectSheet): void {
   finishNewProject(sheet, true);
 }
 
-/** Said when New project closes by itself with everyone added and every file saved; nothing when there was nothing to add. */
 function readyWords(name: string, people: number, files: number): string | null {
   const parts = [
     people > 0 ? `${people} ${people === 1 ? 'person' : 'people'}` : null,
@@ -3054,7 +2926,6 @@ function readyWords(name: string, people: number, files: number): string | null 
   return parts.length > 0 ? `${name} is ready · ${parts.join(', ')}` : null;
 }
 
-/** While New project works out of sight: what it is doing, and how far it got. */
 export function newProjectProgress(sheet: NewProjectSheet): { words: string; done: number; total: number } | null {
   if (!sheet.hidden || !sheet.project) return null;
   const files = sheet.files.filter(file => file.handle);
@@ -3081,7 +2952,6 @@ export function newProjectUnsettled(sheet: NewProjectSheet): boolean {
 function closeNewProject(): void {
   const sheet = newProjectSheet();
   if (!sheet) return;
-  // Still working: it steps aside again, and the toast keeps saying how far it got.
   if (newProjectBusy(sheet)) { if (newProjectSteppable(sheet)) setNewProject({ hidden: true }, sheet.seq); return; }
   if (newProjectUnsettled(sheet) && !sheet.confirmClose) {
     setNewProject({ confirmClose: true });
@@ -3090,7 +2960,6 @@ function closeNewProject(): void {
   finishNewProject(sheet);
 }
 
-/** Keep it: back to what may have arrived. */
 export function keepNewProject(): void {
   if (newProjectSheet()) setNewProject({ confirmClose: false });
 }
@@ -3113,7 +2982,6 @@ function finishNewProject(sheet: NewProjectSheet, settled = false): void {
   unresolvedChanged();
   if (!sheet.project) return;
   refreshList({ kind: 'project', project_id: sheet.project.project_id });
-  // Someone added after the project opened shows in its title bar too.
   if (state.roster?.projectId === sheet.project.project_id) void loadRoster(sheet.project.project_id);
 }
 
@@ -3121,9 +2989,6 @@ function releaseCopy(requestId: string, account: Expect | null = expect()): void
   if (account) void rpc('documents.abandon', { expect: account, request_id: requestId });
 }
 
-// People, picked on the page from the organization's directory.
-
-/** Typing a name finds the organization's people once it pauses. */
 export function setPickQuery(query: string): void {
   if (!newProjectSheet()) return;
   setNewProject({ query });
@@ -3131,7 +2996,6 @@ export function setPickQuery(query: string): void {
   peopleTimer = setTimeout(() => void findPeople(), SEARCH_PAUSE_MS);
 }
 
-/** The people found who can be picked: not you, who lead it, and not picked already. */
 export function pickable(current: State = state): readonly Member[] {
   const sheet = current.sheet;
   if (sheet?.kind !== 'new-project' || !sheet.directory) return [];
@@ -3204,9 +3068,6 @@ export function retryPick(id: number): void {
   void addPick(sheet.seq, id, true);
 }
 
-// Files, added on the page and saved into the project once it exists.
-
-/** Add files…: main's dialog, several at once. */
 export async function chooseFiles(): Promise<void> {
   const sheet = newProjectSheet();
   if (!sheet) return;
@@ -3279,12 +3140,10 @@ async function saveFile(mine: number, id: number, retrying: boolean): Promise<vo
     return;
   }
   patchFile(mine, id, { status: 'saved', kept: false, ...(result.value.extraction ? { extraction: result.value.extraction } : {}) });
-  // The project on screen shows each file as it lands.
   refreshList({ kind: 'project', project_id });
   pumpNewProject();
 }
 
-/** Try again: the same request, from the copy the client kept. */
 export function retryFile(id: number): void {
   const sheet = newProjectSheet();
   const file = sheet?.files.find(entry => entry.id === id);
@@ -3349,8 +3208,6 @@ export function canDropFiles(event: DragEvent): boolean {
     [...items].every(item => item.kind === 'file');
 }
 
-// ---- people & invites (owners) ---------------------------------------------------
-
 /**
  * What an unknown change may have done, and that only reading the list again
  * settles it. There is no request id to resend it under.
@@ -3372,10 +3229,6 @@ function setOrganization(patch: Partial<OrganizationState>, mine?: number): void
   if (page) set({ organization: { ...page, ...patch } });
 }
 
-/**
- * The sidebar's People & invites: owners only. The page moves, the bar
- * asks all context. The tray's comes while another app may be in front.
- */
 export function openOrganization(fromTray = false): void {
   if (state.status?.account?.role !== 'owner' || (state.concealed && !fromTray)) return;
   readSeq += 1;
@@ -3401,7 +3254,6 @@ export function trayOrganization(): void {
   openOrganization(true);
 }
 
-/** Employee list reads, and employee changes, each counted as they start. */
 let employeeReads = 0;
 let employeeChanges = 0;
 
@@ -3419,7 +3271,6 @@ export async function loadEmployees(): Promise<void> {
   const changes = employeeChanges;
   setOrganization({ loading: true, failure: undefined }, mine);
   const result = await rpc('employees.list', { expect: account });
-  // A newer read is on its way, and says what the list is.
   if (read !== employeeReads) return;
   const current = organization(mine);
   if (!current) return;
@@ -3446,7 +3297,6 @@ export function setOrganizationField(field: 'name' | 'email', value: string): vo
   setOrganization({ ...(field === 'name' ? { name: value } : { email: value }), notice: page.items === null ? page.notice : null });
 }
 
-/** The employees the typed name or email narrow the list to: search, then Invite. */
 export function shownEmployees(page: OrganizationState): readonly Employee[] {
   const name = page.name.trim().toLowerCase();
   const email = page.email.trim().toLowerCase();
@@ -3454,7 +3304,6 @@ export function shownEmployees(page: OrganizationState): readonly Employee[] {
     (email === '' || employee.email.includes(email)));
 }
 
-/** A new employee's email as the Authority takes it. */
 function invitationEmail(value: string): string | null {
   const email = value.trim().toLowerCase();
   const [local, domain, ...rest] = email.split('@');
@@ -3464,7 +3313,6 @@ function invitationEmail(value: string): string | null {
     ? email : null;
 }
 
-/** Someone already here under that email: what to do instead. */
 function alreadyHere(email: string, page: OrganizationState): string | null {
   const existing = page.items?.find(employee => employee.membership === 'active' && employee.email === email);
   if (!existing) return null;
@@ -3561,7 +3409,6 @@ async function employeeChange(action: 'invite' | 'reissue' | 'revoke', email: st
     return;
   }
   if (action === 'revoke') {
-    // Undo says nothing more: the list shows it.
     done({ write: null, notice: undoing ? null : 'Access revoked.' });
   } else {
     const expires = (result.value as { expires_at: string }).expires_at;
@@ -3584,21 +3431,16 @@ export function toggleEmployeeMenu(email: string): void {
   if (page) setOrganization({ menu: page.menu === email ? null : email });
 }
 
-// ---- ask ---------------------------------------------------------------------
-
 /** Typed words a question will not be asked with after all, back in the bar, unless the person has typed there since. */
 function wordsBack(question: string): void {
   if (state.barText.trim() === '') set({ barText: question });
 }
 
-/** What a project's turns are called: the project by its name, as the sidebar has it. */
 export function scopeName(scope: ProjectScope, current: State = state): string {
   const route = current.route;
   if (route.page === 'project' && route.project.project_id === scope.project_id) return route.project.name;
   return [...current.projects.items, ...current.archivedProjects.items].find(project => project.project_id === scope.project_id)?.name ?? 'Project';
 }
-
-// ---- the timeline (ADR-0047) -------------------------------------------------------
 
 /** Which read of the timeline is the latest: a reply for an earlier one, or another account's, is dropped. */
 let timelineSeq = 0;
@@ -3609,7 +3451,6 @@ const scopeCheckedAt = new Map<string, number>();
 let checksExpire: ReturnType<typeof setTimeout> | null = null;
 
 
-/** A turn of the timeline, by its id. */
 export function turnOf(id: string | null | undefined, current: State = state): TimelineTurn | undefined {
   return id == null ? undefined : current.timeline.turns.find(turn => turn.id === id);
 }
@@ -3758,7 +3599,6 @@ export function retryAnswerSources(turn: TimelineTurn): void {
   if (state.ask && sameScope(turn.scope, state.barScope) && !checking.has(turn.id)) void checkTurns([turn]);
 }
 
-/** What the person is told when a turn could not be kept on this computer. */
 export const TURN_NOT_SAVED = 'This answer could not be saved on this computer, so it will be gone after ECHO restarts.';
 
 function isAnswered(turn: TimelineEntry): turn is TimelineTurn {
@@ -3796,8 +3636,6 @@ function keepTurns(given: readonly TimelineTurn[], known = false): void {
   }
 }
 
-// ---- threads (ADR-0056) --------------------------------------------------------------
-
 /** The threads and conversations as last worked out, and the turns they came from: a change of a turn makes new lists. Never stored (ADR-0057). */
 let threadsFor: {
   readonly turns: readonly TimelineTurn[]; readonly ids: ReadonlyMap<string, string>; readonly threads: readonly Thread[]; readonly chains: readonly Chain[];
@@ -3812,7 +3650,6 @@ function threadsAt(current: State): NonNullable<typeof threadsFor> {
   return threadsFor;
 }
 
-/** The account's threads on this computer, in the order they were started. */
 export function threads(current: State = state): readonly Thread[] {
   return threadsAt(current).threads;
 }
@@ -3822,7 +3659,6 @@ export function chains(current: State = state): readonly Chain[] {
   return threadsAt(current).chains;
 }
 
-/** The conversation a thread is part of; undefined once the thread is gone. */
 function chainOf(thread: string | null | undefined, current: State = state): Chain | undefined {
   return thread == null ? undefined : chains(current).find(chain => chain.threads.some(each => each.id === thread));
 }
@@ -3832,7 +3668,6 @@ function threadIdOf(turn: TimelineTurn, current: State = state): string {
   return threadsAt(current).ids.get(turn.id) ?? turn.thread ?? turn.id;
 }
 
-/** A thread, by its id; undefined once no turn is in it. */
 function threadOf(id: string | null | undefined, current: State = state): Thread | undefined {
   return id == null ? undefined : threads(current).find(thread => thread.id === id);
 }
@@ -3943,15 +3778,11 @@ function checkTurns(turns: readonly TimelineTurn[], openingScope?: string, renew
   return run;
 }
 
-/** What `questionOf` derives from a turn for a request built from it. */
 interface Derived {
   /** The earlier question that may go: the turn's own, or the person's typed words; undefined when neither may. */
   readonly question: string | undefined;
-  /** Whether every turn that supplied the offered choice is still readable. */
   readonly choiceReadable: boolean;
-  /** What this check found of the turn's own sources, for the sentences `previous` carries; null if it found nothing. */
   readonly checks: TurnChecks | null;
-  /** All this check found, by turn, for the sentences the thread's older turns carry (`earlier`); null if it failed. */
   readonly found: Readonly<Record<string, TurnChecks>> | null;
 }
 
@@ -4056,7 +3887,6 @@ async function askChecks(account: Expect, plan: CheckPlan, wanted: () => boolean
   return { results };
 }
 
-/** Start a transcript view with the selected topic's latest answer expanded. */
 function newAsk(thread: OpenThread | null): AskState {
   return {
     seq: ++seq, thread, latest: threadOf(thread?.id)?.turns.at(-1)?.id ?? null, asked: [], opened: null, openedAt: 0, focus: null,
@@ -4075,12 +3905,10 @@ function scopeAsk(entries: readonly TimelineEntry[]): AskState {
   return view;
 }
 
-/** The turns Ask shows in full besides the latest: the latest when it opened, and those asked since. */
 export function fullTurns(view: AskState): readonly string[] {
   return view.latest === null ? view.asked : [view.latest, ...view.asked];
 }
 
-/** The person's own words as a new question: they follow nothing and nothing places them, so the answer starts a conversation of its own. */
 function asNew(question: string): Extract<AskHow, { kind: 'typed' }> {
   return { kind: 'typed', question, follows: null, placed: false };
 }
@@ -4152,7 +3980,6 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   }
   const again = how.kind === 'again';
   if (!state.ask) void checkTimeline();
-  // Asked from a recorded meeting's page, it runs over that page (ADR-0059).
   const page = state.ask ? undefined : meetingPage();
   const view = state.ask ?? { ...newAsk(null), forQuestion: true, ...(page === undefined ? {} : { onPage: page }) };
   const mine = ++seq;
@@ -4164,7 +3991,6 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const continues = target !== undefined && within === null ? target.id : null;
   const id = pending?.id ?? crypto.randomUUID();
   const named: AskQuestion = { id, question: pending?.text ?? text, scope, thread: within };
-  // Ask again in the open thread is the person picking it: they are in it from here.
   const open = again && view.thread?.id === within ? { ...view.thread, entered: true } : view.thread;
   set({
     ask: { ...view, seq: mine, thread: open, asking: { ...named, progress: startProgress(attempt) }, clarify: null, failed: null,
@@ -4214,7 +4040,6 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // oldest), and a choice's offer; other conversations go by own words only (R2).
   const went = carries.previous === undefined || !from ? [] : [from.id, ...older.slice(older.length - (carries.previous.earlier?.length ?? 0)).map(each => each.id)];
   const carried = [...new Set([...(how.kind === 'choice' ? how.carried : []), ...went])];
-  // From here the host has a question to stop: Cancel, or leaving Ask, tells it.
   const cancelId = crypto.randomUUID();
   activeAskCancelId = cancelId;
   const sentAt = Date.now();
@@ -4261,12 +4086,8 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
     startSources();
     return;
   }
-  // Kept as the page reads it back (TimelineAnswer): the full question, Ask again's "since" and the label once, on the turn; what
-  // it looked through only while this Ask shows it; never choices or placement, acted on now.
   const { receipt, question: full, since, choices: _choices, recalled, thread: placement, merge, label, ...kept } = answer;
-  /** Whether `thread` is still a thread living where the question was asked. */
   const lives = (thread: string | null): thread is string => thread !== null && homeTurns(threadOf(thread), scope).length > 0;
-  // A new subject starts a conversation of its own, whatever it was asked in.
   const subject = placement?.kind === 'new';
   // Its thread (R12, R13): the active one it was asked in, while that still lives there; else one of its own.
   const landed = !subject && lives(within) ? within : id;
@@ -4281,7 +4102,6 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // Its conversation's label is kept only when every word of it was typed there (R2): in the conversation it goes on,
   // in those it joins, or as this question.
   const words = [...(chainOf(goesOn)?.questions ?? []), ...linked.flatMap(other => other.questions), ...(typed === null ? [] : [askText(typed)])];
-  // Keep only the evidence coordinates of selected subjects. The full answer depends on them in addition to its fact citations.
   const question = subjects && pending ? clarifiedWords(pending) : full ?? text;
   const dependencies = subjects?.map(subject => subjectCitation(subject.citation));
   const quoted = again ? from?.recalled : recalled?.map(index => carries.messages![index]!);
@@ -4312,14 +4132,11 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
     return;
   }
   if (state.ask?.seq !== mine) return;
-  // Remember the answer's topic for the next follow-up while keeping the same transcript.
   set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
   startSources(turn.id);
-  // Follow-ups it drafted wait, not sent, in your own list (ADR-0053): Home's Send rows list them.
   if (kept.follow_ups) void loadHome(false);
 }
 
-/** The question `mine` is dropped with nothing to show: its account is not signed in. */
 function notAsking(mine: number): void {
   if (state.ask?.seq === mine) set({ ask: { ...state.ask, seq: ++seq, asking: null } });
 }
@@ -4370,9 +4187,7 @@ export function chooseClarified(choice: AskChoice): void {
  */
 const UNNAMED_CONVERSATION = 'an earlier conversation';
 
-/** A conversation "Which one?" offers (ADR-0056, ADR-0057): its label, and its project's name when it lives outside the place the question was asked in. */
 export interface ThreadChoice {
-  /** Its newest thread's, now. */
   readonly id: string;
   readonly name: string;
 }
@@ -4385,7 +4200,6 @@ export function clarifyThreads(current: State = state): ThreadChoice[] {
     .filter(chain => sameScope(chain.home, clarify.scope)).map(chain => ({ id: chain.id, name: chain.own ?? UNNAMED_CONVERSATION }));
 }
 
-/** Continue the pending question with the selected same-scope conversation. */
 export async function chooseThread(id: string): Promise<void> {
   const clarify = state.ask?.clarify;
   if (clarify?.kind !== 'threads' || askBusy() || !clarifyThreads().some(choice => choice.id === id)) return;
@@ -4405,7 +4219,6 @@ function askThere(chain: Chain | null, how: TopicQuestion, scope: AskScope, pend
   return askAs({ ...how, follows, placed: false, candidate: automatic ? true : undefined }, scope, pending);
 }
 
-/** Start a separate topic with the question the person typed or the choice they selected. */
 export function askNewQuestion(): void {
   const clarify = state.ask?.clarify;
   if (clarify?.kind !== 'threads' || askBusy()) return;
@@ -4480,7 +4293,6 @@ function openTurn(id: string): void {
 /** Open this scope’s transcript, including any interrupted turn. */
 export async function returnToAsk(): Promise<boolean> {
   if (!expect() || state.timeline.loading) return false;
-  // One running over a meeting's page (ADR-0059) comes on screen.
   if (state.ask) { showAsk(); return true; }
   const entries = entriesInScope(state.barScope);
   if (!entries.length) return false;
@@ -4544,17 +4356,12 @@ export function askBusy(current: State = state): boolean {
   return current.timeline.loading || Boolean(current.ask?.asking);
 }
 
-// ---- the door (ADR-0057) -------------------------------------------------------------
-
-/** A row of the door: one conversation. */
 export interface DoorRow {
-  /** Its newest thread's: picking the row jumps there. */
   readonly id: string;
   readonly label: string;
   readonly asked_at: string;
   /** Its project's name, when it lives in a project other than where Ask is. */
   readonly project: string | null;
-  /** The conversation Ask shows. */
   readonly current: boolean;
 }
 
@@ -4580,7 +4387,6 @@ export function closeDoor(): void {
   if (view?.door) set({ ask: { ...view, door: false } });
 }
 
-/** Start a new topic in the same transcript. */
 export function newQuestion(): void {
   if (!state.ask || askBusy()) return;
   // The person's own move: a jump still waiting gives way to it (navSeq).
@@ -4647,7 +4453,6 @@ export function closeAsk(): void {
   set({ ask: null, sources: null });
 }
 
-/** Whether Ask is on screen: open, and not running over a meeting's page (ADR-0059). */
 export function askOnScreen(current: State = state): boolean {
   return current.ask !== null && current.ask.onPage === undefined;
 }
@@ -4658,7 +4463,6 @@ function offPage(view: AskState): AskState {
   return shown;
 }
 
-/** "Open in Ask": the question Ask asked over the meeting's page, shown in Ask. */
 export function showAsk(): void {
   if (state.ask?.onPage === undefined) return;
   set({ ask: offPage(state.ask) });
@@ -4679,7 +4483,6 @@ export function answerOfTask(itemId: string, current: State = state): TimelineTu
   return current.timeline.turns.findLast(turn => turn.answer.follow_ups?.includes(itemId));
 }
 
-/** "See answer" on a card Ask added to a meeting: the answer that drafted it, in Ask. */
 export function openAnswerOfTask(itemId: string): void {
   const turn = answerOfTask(itemId);
   if (!turn || askBusy()) return;
@@ -4687,15 +4490,12 @@ export function openAnswerOfTask(itemId: string): void {
   else void openThread(threadIdOf(turn), turn.id);
 }
 
-// ---- an answer's sources -----------------------------------------------------
-
 /** The turn whose sources the pane's numbers are: the answer that came last, or the turn a number or source row was chosen in. */
 export function activeTurn(current: State = state): TimelineTurn | undefined {
   const turn = turnOf(current.sources?.turn, current);
   return turn && subjectAccess(turn, checksOf(turn, current)) === 'same' ? turn : undefined;
 }
 
-/** The citations of that turn's answer. */
 function answerSources(current: State = state): readonly AnswerSource[] {
   return activeTurn(current)?.answer.sources ?? [];
 }
@@ -4713,7 +4513,6 @@ export function entriesInScope(scope: AskScope, current: State = state): readonl
   return current.timeline.entries.filter(turn => sameScope(turn.scope, scope));
 }
 
-/** Completed answers in the selected scope, in submission order. */
 export function askThread(current: State = state): TimelineTurn[] {
   return current.timeline.turns.filter(turn => sameScope(turn.scope, current.barScope));
 }
@@ -4738,16 +4537,12 @@ export function sourceName(source: AnswerSource, sources: SourcesState | null): 
   return read && !read.loading && 'value' in read ? read.value.title ?? UNTITLED : source.label;
 }
 
-/** What the pane shows: one of the answer's numbered sources. */
 export interface PaneTarget {
-  /** Its citations, in the answer's order. */
   readonly sources: readonly AnswerSource[];
-  /** Its group, and its number less one. */
   readonly group: SourceGroup;
   readonly number: number;
 }
 
-/** The pane's item, or null while it is closed. */
 export function paneTarget(current: State = state): PaneTarget | null {
   const sources = current.sources;
   if (!sources || current.ask === null || sources.open === null) return null;
@@ -4940,7 +4735,6 @@ export function chooseSource(group: number, focus: string | null, turn: string |
   readPane(sources.gen, source);
 }
 
-/** A turn's sources' line: opens or closes its rows. The pane stays as it is. */
 export function toggleSourceList(turn: string | null): void {
   const sources = state.sources;
   if (!sources || turn === null) return;
@@ -4952,7 +4746,6 @@ export async function openExternalSource(source: ExternalAnswerSource): Promise<
   return !state.concealed && (await rpc('source.openExternal', { kind: source.kind, permalink: source.permalink })).ok;
 }
 
-/** × on the pane: it closes, and forgets the passages it read. */
 export function closeSources(): void {
   const sources = state.sources;
   if (sources) set({ sources: { ...sources, open: null, focus: null, evidence: null } });
@@ -4998,13 +4791,11 @@ async function readEvidence(gen: number): Promise<void> {
   });
 }
 
-/** Try again, on the original the pane shows: all its passages, read again. */
 export function retryEvidence(): void {
   const sources = state.sources;
   if (sources && paneTarget()) void readEvidence(sources.gen);
 }
 
-/** Try again, on an approved record or a follow-up that could not be read. */
 export function retryRecord(): void {
   const sources = state.sources;
   const source = paneTarget()?.sources[0];
@@ -5013,21 +4804,17 @@ export function retryRecord(): void {
   else if (source.kind === 'follow_up') void readFollowUpRow(sources.gen, source.item_id);
 }
 
-// ---- the bar: its text -----------------------------------------------------------
-
 /** Typing in the bar: it only asks, so nothing is read while you type. */
 export function setBarText(text: string): void {
   if (!state.timeline.loading) set({ barText: text });
 }
 
-/** Escape in the bar: the text goes; the page stays. */
 export function clearBar(): void { if (!state.timeline.loading) emptyBar(); }
 
 function emptyBar(): void {
   if (state.barText !== '') set({ barText: '' });
 }
 
-/** Return: asks the bar's scope, and the bar empties. */
 export function submitBar(): void {
   const text = state.barText;
   if (text.trim() === '' || askBusy()) return;
@@ -5047,14 +4834,11 @@ export function pageCovered(current: State = state): boolean {
     (route.page === 'organization' && current.organization !== null) || (route.page === 'tools' && current.tools !== null));
 }
 
-/** The project whose page is on screen, which the bar's hint names ("Ask about Apollo", ADR-0058). */
 export function projectPageName(current: State = state): string | null {
   const { route, barScope } = current;
   if (current.concealed) return null;
   return route.page === 'project' && barScope.kind === 'project' && barScope.project_id === route.project.project_id ? route.project.name : null;
 }
-
-// ---- the bar: what to ask -------------------------------------------------------
 
 /**
  * The approved meetings ECHO shows for the bar's scope, newest first: Home's
@@ -5087,13 +4871,11 @@ export function barSuggestions(current: State = state): Suggestion[] {
   return suggestedQuestions(askedSuggestions(current.timeline.turns, current.barScope), shownMeetings(current), weekQuestion(current.barScope, projectPageName(current)));
 }
 
-/** The suggestions may show over the page: signed in, the bar empty, and no answer, reader, sheet or covered window over it. */
 export function suggestionsShown(current: State = state): boolean {
   return !current.timeline.loading && Boolean(current.status?.signed_in) && current.barText === '' && !current.concealed && !current.ask && !current.reader && !sheetShown(current) &&
     !(current.compose && !current.compose.hidden);
 }
 
-/** A suggestion chosen: asked in the bar's scope, as if typed and sent. */
 export function askSuggestion(question: string): void {
   if (askBusy()) return;
   emptyBar();
@@ -5107,8 +4889,6 @@ export function pickSuggestion(suggestion: Suggestion): void {
   else askSuggestion(suggestion.question);
 }
 
-// ---- capture -----------------------------------------------------------------
-
 const NOTE_OR_FILE = 'Save this note before attaching a file.';
 /**
  * A note has no size of its own; its text must fit the Authority's 1 MiB note
@@ -5117,7 +4897,6 @@ const NOTE_OR_FILE = 'Save this note before attaching a file.';
 const MAX_NOTE_BYTES = MAX_REQUEST_BYTES - 64 * 1024;
 const TOO_LONG = 'This note is too long to send in one piece. Split it into notes under about 1 MB each, or attach it as a file.';
 
-/** What main's quit guard was last told. */
 let unresolvedTold = '';
 
 /**
@@ -5138,7 +4917,6 @@ function unresolvedWork(): { unresolved: boolean; file?: true; change?: true } {
   };
 }
 
-/** Tells main's quit guard when what is unresolved changes. */
 function unresolvedChanged(): void {
   const told = unresolvedWork();
   const key = JSON.stringify(told);
@@ -5197,7 +4975,6 @@ export function openCapture(): void {
   setCompose(current ? { ...current, hidden: false } : fresh(null));
 }
 
-/** Escape or Close hides the sheet and keeps the draft. */
 export function closeCompose(): void {
   if (!state.compose || state.compose.status === 'sending' || state.compose.status === 'checking') return;
   closeProjects();
@@ -5231,7 +5008,6 @@ export function openProjects(): void {
   setCompose({ ...compose, picking: { place: compose.place, projects: compose.projects } });
 }
 
-/** Ticks a project in the place list, or unticks it: either way the place is a project choice. */
 export function tickProject(project: ProjectSummary): void {
   const compose = state.compose;
   if (!compose?.picking || project.status !== 'active') return;
@@ -5264,7 +5040,6 @@ export function toggleOnlyMe(): void {
   if (compose?.place === 'projects') editCompose({ onlyMe: !compose.onlyMe });
 }
 
-/** A few project names, the short way: "tdk", "tdk and lin", "tdk, lin and 1 more". */
 export function projectNames(projects: readonly ProjectSummary[]): string {
   const names = projects.map(project => project.name);
   return names.length <= 2 ? names.join(' and ') : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
@@ -5282,12 +5057,10 @@ export async function attachFile(): Promise<void> {
   else if (!result.ok && state.compose && !locked(state.compose)) setCompose({ ...state.compose, notice: message(result.failure) });
 }
 
-/** A project choice with none ticked: nothing to save yet. */
 export function choosingProjects(compose: ComposeState): boolean {
   return compose.place === 'projects' && compose.projects.length === 0;
 }
 
-/** Only you can read it: no project, or a project choice under the Only me lock. */
 export function onlyYou(compose: ComposeState): boolean {
   return compose.place === 'none' || (compose.place === 'projects' && compose.onlyMe);
 }
@@ -5320,7 +5093,6 @@ function filedIn(compose: ComposeState): string[] {
   return compose.place === 'projects' ? compose.projects.map(project => project.project_id).sort() : [];
 }
 
-/** A document's extraction state, in the app's own words. */
 export const EXTRACTION: Record<Extraction, string> = {
   extracting: 'Extracting text', ready: 'Text ready', partial: 'Partial text', no_text: 'No searchable text',
   encrypted: 'Encrypted · text unavailable', malformed: 'Unreadable document · text unavailable',
@@ -5328,21 +5100,14 @@ export const EXTRACTION: Record<Extraction, string> = {
   unavailable: 'Text unavailable',
 };
 
-/** Where a save in no project went: Only me, which its toast opens. */
 const SAVED_FOR_YOU = 'Saved for you';
 
-/**
- * Where a confirmed save went: "Saved to THERM", "Saved to THERM · only you",
- * "Saved for you" or "Shared with your organization"; and for a file how its
- * text is coming along.
- */
 function savedLabel(compose: ComposeState, extraction: Extraction | undefined): string {
   const where = compose.place === 'team' ? 'Shared with your organization'
     : compose.place === 'projects' && compose.projects.length > 0 ? `Saved to ${projectNames(compose.projects)}${compose.onlyMe ? ' · only you' : ''}` : SAVED_FOR_YOU;
   return compose.file && extraction ? `${where} · ${EXTRACTION[extraction]}` : where;
 }
 
-/** A save in no project, which no project page shows, says it was saved for you, and a click opens Only me on it. */
 export function toastOpensOnlyMe(toast: string): boolean {
   return toast === SAVED_FOR_YOU || toast.startsWith(`${SAVED_FOR_YOU} · `);
 }
@@ -5398,7 +5163,6 @@ export async function sendCompose(): Promise<void> {
   saved(current, result.value.extraction);
 }
 
-/** After an unconfirmed outcome: ask the Authority whether it arrived. */
 export async function checkCompose(): Promise<void> {
   const account = expect();
   const compose = state.compose;
@@ -5431,8 +5195,6 @@ export function newCompose(): void {
 export function keepUnresolved(): void {
   if (state.compose) setCompose({ ...state.compose, confirmNew: false });
 }
-
-// ---- drops -------------------------------------------------------------------
 
 const NOT_ATTACHED = 'The file was not attached.';
 
@@ -5476,20 +5238,15 @@ export async function acceptDrop(file: File, on: ProjectSummary | 'window' | 'sh
   setCompose({ ...fresh(project), file: result.value });
 }
 
-// ---- window ------------------------------------------------------------------------
-
 export function toggleSidebar(): void {
   const open = !state.sidebarOpen;
   set({ sidebarOpen: open });
   try { localStorage.setItem(SIDEBAR_OPEN, String(open)); } catch { /* optional convenience */ }
 }
 
-// ---- the window: covered, seen, and back ------------------------------------------
-
 /** The window is on screen (not hidden, minimized or covered by other windows), as main last said. */
 let windowOnScreen = true;
 
-/** The window can be seen: on screen, and not covered by another app in front. */
 function canSee(): boolean { return windowOnScreen && !state.concealed; }
 /** ECHO is coming back: what waited is read with the page, once the return's check says what moved. */
 let comingBack = false;
@@ -5544,7 +5301,6 @@ interface Surface {
 }
 
 const topView = () => { const view = followUpShown(); return view?.kind === 'list' || view?.kind === 'item' ? view : null; };
-/** The decision opened from a meeting's follow-ups, while it shows over them. */
 const decisionView = () => { const view = followUpShown(); return view?.kind === 'decision' && state.decision?.seq === view.seq ? state.decision : null; };
 const projectShown = () => (state.route.page === 'project' ? state.route.project : null);
 
@@ -5552,9 +5308,7 @@ const SURFACES: readonly Surface[] = [
   // Home, and the decision page over it: their rows, and the decision's check (only new rows read live, but on a return).
   // Sign-in can finish behind the browser, before Home has loaded. Returning must also read that uninitialized Home.
   { areas: ['follow_ups', 'reviews'], shows: () => state.route.page === 'home' || state.route.page === 'decision', read: back => loadHome(back) },
-  // Home's altitudes: your projects' follow-ups, and the live titles of the project or person it is zoomed on.
   { areas: ['follow_ups'], shows: () => state.route.page === 'home', read: () => loadAltitude() },
-  // The decision page's records: each finished check's follow-ups.
   { areas: ['follow_ups'], shows: () => state.route.page === 'decision' && (state.decision?.runs.length ?? 0) > 0, read: () => loadRecordLines(state.decision!) },
   { areas: ['reviews'], shows: () => state.route.page === 'decision' && state.decision !== null,
     busy: () => Boolean(state.decision?.loading || state.decision?.busy || state.decision?.unknown),
@@ -5564,11 +5318,8 @@ const SURFACES: readonly Surface[] = [
   { areas: ['follow_ups', 'reviews'], shows: () => decisionView() !== null,
     busy: () => Boolean(decisionView()?.loading || decisionView()?.busy || decisionView()?.unknown),
     read: () => readDecision(decisionView()!.seq, decisionView()!.approval_id, true) },
-  // The follow-ups view on screen: those under it, and the page under them all, read again when they show.
   { areas: ['follow_ups'], shows: () => topView() !== null, busy: () => Boolean(topView()?.loading || topView()?.busy), read: () => rereadViews() },
   { areas: ['follow_ups'], shows: () => projectShown() !== null, read: () => loadLine('projectLine', 'project', projectShown()!.project_id) },
-  // The meeting line the reader shows: its follow-ups, and its check's stage, which moves the reviews when it starts, fails or
-  // ends (DSK-1).
   { areas: ['follow_ups', 'reviews'], shows: () => impactLineShown() !== null,
     read: () => loadLine('impactLine', impactLineShown()!.scope, impactLineShown()!.id) },
   // The page itself, on a return: a project's feed and members, Only me, Tools, People & invites, a sidebar whose read failed.
@@ -5584,7 +5335,6 @@ const SURFACES: readonly Surface[] = [
   } },
 ];
 
-/** The meeting line the reader shows. The decision page keeps a line per record of its own. */
 function impactLineShown(): ItemsLine | null {
   const line = state.impactLine;
   return line && state.reader?.ref.kind === 'meeting' && state.reader.ref.id === line.id ? line : null;
@@ -5654,16 +5404,12 @@ freshness.configure({
   itemShown: () => { const view = followUpShown(); return view?.kind === 'item' ? view.item_id : null; },
 });
 
-// ---- Home: what needs you ---------------------------------------------------------
-
-/** What a live read brought of an item, for you: what it says now, and how that read went. */
 type LivePart = Pick<OpenItemView, 'reach' | 'current'>;
 /**
  * Live parts by item: a view's, kept apart from its rows and written only by live reads, so a rows read never loses one and a
  * slower live read never undoes a row (B1).
  */
 type LiveParts = Readonly<Record<string, LivePart>>;
-/** A live read that failed for want of an answer: ECHO couldn't read the item just now (an outage, never lost access). */
 const UNREAD: LivePart = { reach: 'unavailable' };
 
 function livePart(item: OpenItemView): LivePart {
@@ -5710,9 +5456,7 @@ interface HomeState {
   /** Each part keeps its last good value when a later read of it fails. */
   reviews: readonly PersonMeetingReviewV2[];
   runs: readonly PersonRunV1[];
-  /** What waits on you, as its last rows read answered it. */
   open: HomeView | null;
-  /** What live reads brought of those rows. */
   live: LiveParts;
   /** A live read of what waits on you is on its way: rows it has not filled yet say so faintly. */
   reading: boolean;
@@ -5724,21 +5468,16 @@ type ReviewOpen = PersonReviewResultsV1['review_open'];
  * Only me, always locked; projects with the lock are where it is filed for you alone (ADR-0049).
  */
 export type Destination = { readonly projects: readonly string[]; readonly private: boolean } | null;
-/** Only me: in no project, and only you read it. */
 export const ONLY_ME: NonNullable<Destination> = Object.freeze({ projects: Object.freeze([]) as readonly string[], private: true });
-/** A destination as the card keeps it: its projects sorted, and Only me whenever it names none. */
 function destinationOf(projects: readonly string[], isPrivate: boolean): NonNullable<Destination> {
   return projects.length === 0 ? ONLY_ME : { projects: [...projects].sort(), private: isPrivate };
 }
-/** Where a review says an item or a record went: not kept (null), or its projects and `private` as the route said them. */
 export function destinationFrom(value: { readonly project_ids: readonly string[] | null; readonly private?: true }): Destination {
   return value.project_ids === null ? null : destinationOf(value.project_ids, value.private === true);
 }
-/** Whether a destination is filed in projects for you alone: the lock, pressed while projects are ticked. */
 function keptPrivate(destination: Destination): boolean {
   return destination !== null && destination.projects.length > 0 && destination.private;
 }
-/** One record's follow-ups counted on the decision page, by its check. */
 interface RecordLine { summary: OpenItemsView['summary'] | null; stage: PersonImpactStageV1 | null }
 
 /**
@@ -5754,16 +5493,12 @@ export interface DecisionState {
   open: ReviewOpen | null;
   /** The card's idempotency key: one per opening. */
   command: string;
-  /** Each decision's and action's destination, by signal id. */
   routes: Readonly<Record<string, Destination>>;
-  /** Each proposed owner as typed, by action signal id. */
   owners: Readonly<Record<string, string>>;
   busy: boolean;
   /** The approve or reject may have arrived: the choices are locked, and a resend repeats them. */
   unknown?: boolean;
-  /** The impact checks of an approved decision, one per published record. */
   runs: readonly PersonRunV1[];
-  /** Each finished check's follow-ups line, by its run. */
   lines: Readonly<Record<string, RecordLine>>;
 }
 
@@ -5805,12 +5540,6 @@ export function needRows(reviews: readonly PersonMeetingReviewV2[], runs: readon
   ];
 }
 
-/**
- * What a row asks of you, as Home's top groups it (One place to look v1):
- * Approve, Retry (a check that did not finish), Send, and Update (a follow-up
- * that waits on you). Checking is on its way and asks nothing yet, so it never
- * opens a list.
- */
 export type NeedCategory = 'approve' | 'retry' | 'send' | 'update';
 const CATEGORIES = ['approve', 'retry', 'send', 'update', 'checking'] as const;
 
@@ -5833,7 +5562,6 @@ export function needAt(row: NeedRow): string | null {
   }
 }
 
-/** One kind of what needs you on Home's top: its rows, the newest first. */
 export interface HomeCategory { category: NeedCategory | 'checking'; rows: NeedRow[] }
 
 /**
@@ -5879,7 +5607,6 @@ async function readWholeList(account: Expect, current: () => boolean): Promise<b
   const read = await readProjectPages(account, 'active', Number.POSITIVE_INFINITY, still);
   if (listReading === token) listReading = null;
   if (!still() || read === null) return false;
-  // A failed read keeps the copy Home had (it still shows those projects) and says it could not read them all.
   set({ altitude: read.ok
     ? { ...state.altitude, list: read.pages.flatMap(page => page.items), listFailure: null, listStale: false }
     : { ...state.altitude, listFailure: read.failure } });
@@ -5951,15 +5678,10 @@ export function zoomTo(level: AltLevel, target: { project_id?: string; membershi
   void loadAltitude(false);
 }
 
-/** Home zooms into one kind of what needs you: its list, at the top's altitude (One place to look v1). It reads nothing new. */
 export function openCategory(category: NeedCategory): void {
   set({ altitude: { ...state.altitude, level: 'projects', category } });
 }
 
-/**
- * One level out: a person to their project, a project to My projects, a
- * kind's list to the top. False at the top, which goes nowhere.
- */
 export function zoomOut(): boolean {
   const { level, project_id, category } = state.altitude;
   if (level === 'person') { zoomTo(project_id === null ? 'projects' : 'project'); return true; }
@@ -5968,7 +5690,6 @@ export function zoomOut(): boolean {
   return false;
 }
 
-/** Runs `work` over `items`, at most `at` at a time. */
 async function inTurns<T>(items: readonly T[], at: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(at, items.length) }, async () => { while (next < items.length) await work(items[next++]!); }));
@@ -5983,7 +5704,6 @@ function addLive(items: readonly OpenItemView[]): void {
   set({ altitude: { ...state.altitude, live: { ...state.altitude.live, ...liveParts(items) } } });
 }
 
-/** My projects groups and sorts its rows from now on: its first reads came in, or took long enough. */
 function settle(): void {
   if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
   if (!state.altitude.settled) set({ altitude: { ...state.altitude, settled: true } });
@@ -6019,7 +5739,6 @@ export function loadAltitude(fresh = true): Promise<void> {
       followFocus();
     }
     const listed = altitudeProjects().map(project => project.project_id);
-    // Nothing to read yet (your projects are still on their way): My projects keeps its order until they come.
     if (listed.length > 0 && !state.altitude.settled && settleTimer === null) settleTimer = setTimeout(settle, SETTLE_MS);
     const zoomed = state.altitude.level === 'project' ? state.altitude.project_id : null;
     // Due: everything on a fresh read; else the project zoomed into, and any not read, failed, or cut short by a newer load.
@@ -6056,7 +5775,6 @@ export function loadAltitude(fresh = true): Promise<void> {
     if (state.altitude.level === 'person' && membership_id !== null) {
       const theirs = listed.flatMap(id => state.altitude.reads[id]?.active ?? [])
         .filter(item => item.owner.membership_id === membership_id && !unowned(item) && item.kind !== 'action');
-      // Every one of theirs, once, however often Home zooms on them.
       const unread = [...new Map(theirs.map(item => [item.item_id, item])).values()]
         .filter(item => again || !state.altitude.live[item.item_id]);
       set({ altitude: { ...state.altitude, reading: unread.length > 0 } });
@@ -6078,12 +5796,10 @@ export function loadAltitude(fresh = true): Promise<void> {
   return done;
 }
 
-/** What one live read brought of an item; ECHO couldn't read it just now when the read failed. */
 function liveRead(item: OpenItemView, read: OneRead): OpenItemView {
   return 'item' in read ? read.item : { ...item, ...UNREAD };
 }
 
-/** Home's rows, each item as it shows: its last row, with what a live read brought of it. */
 export function homeRows(current: State = state): NeedRow[] {
   const home = current.home;
   if (!home) return [];
@@ -6091,7 +5807,6 @@ export function homeRows(current: State = state): NeedRow[] {
   return needRows(home.reviews, home.runs, open);
 }
 
-/** Rows that wait on you: Home's head and the sidebar's badge. What is on its way is not counted. */
 export function needsCount(current: State = state): number {
   return homeRows(current).filter(row => row.kind !== 'checking').length;
 }
@@ -6110,7 +5825,6 @@ function homeInSight(): boolean {
 /** The Home load on its way, if any; one more is owed after it when `homeAgain`. */
 let homeLoading: Promise<void> | null = null;
 let homeAgain = false;
-/** A load asked to read every row live, and no load has yet. */
 let homeFresh = false;
 /** Bumped on an account change, so an older load neither clears nor repeats a newer one. */
 let homeToken = 0;
@@ -6175,7 +5889,6 @@ async function readHome(mine: number, fresh: boolean): Promise<void> {
   const runsRead = shown(runsCommand({ schema_version: 1, operation: 'list' }), value => ({ runs: value.runs }));
   const waiting = readWaiting(mine, fresh);
   const [reviews] = await Promise.all([reviewsRead, runsRead, waiting]);
-  // A read that is no longer Home's shows nothing.
   const home = homeShown(mine);
   if (!home) return;
   set({ home: { ...home, loading: false, settled: true,
@@ -6244,7 +5957,6 @@ function recordRuns(decision: DecisionState, runs: readonly PersonRunV1[]): read
   });
 }
 
-/** A fresh list updates the open decision's checks too, even one that finished while hidden; a check now done reads its line. */
 function updateDecisionRuns(runs: readonly PersonRunV1[]): void {
   const decision = state.decision;
   if (!decision || !decisionShown(decision.seq)) return;
@@ -6265,7 +5977,6 @@ async function loadRecordLine(mine: number, run_id: string): Promise<void> {
   set({ decision: { ...decision, lines: { ...decision.lines, [run_id]: { summary: counted.last.summary, stage: stageFor(counted.last, 'run', run_id) } } } });
 }
 
-/** Every finished check's line of the decision, read again. */
 async function loadRecordLines(decision: DecisionState): Promise<void> {
   await Promise.all(decision.runs.filter(run => run.state === 'done').map(run => loadRecordLine(decision.seq, run.run_id)));
 }
@@ -6293,7 +6004,6 @@ async function readRecordRuns(mine: number): Promise<void> {
   if (state.decision?.seq === mine) updateDecisionRuns(runs);
 }
 
-/** A decision, from its Home row: what was proposed, and, once approved, each record's check and its follow-ups. */
 export async function openDecision(approval_id: string, run: PersonRunV1 | null = null): Promise<void> {
   if (!expect() || state.concealed) return;
   readSeq += 1;
@@ -6337,11 +6047,8 @@ async function readDecision(mine: number, approval_id: string, again = false): P
   const decision = decisionShown(mine);
   if (!decision || (again && (decision.busy || decision.unknown))) return;
   const same = again && decision.open?.snapshot_sha256 === open.snapshot_sha256;
-  // A read that failed showed only why; this one shows the decision.
   const read: DecisionState = { ...decision, approval_id: open.review.approval_id, loading: false, open, ...(decision.open ? {} : { failure: undefined }),
     ...(same ? {} : { ...choicesOf(open), ...(again ? { command: crypto.randomUUID() } : {}) }) };
-  // Its records' checks, each record its own: as Home's runs know them while Home is read under it. Away from Home that read may
-  // be long gone: the checks it was given show at once, and the runs list is read for the others.
   const home = homeUnder();
   const runs = recordRuns(read, home ? state.home?.runs ?? [] : []);
   set({ decision: { ...read, runs } });
@@ -6361,11 +6068,9 @@ export function setDecisionOwner(signalId: string, owner: string): void {
   if (decision) editChoices({ owners: { ...decision.owners, [signalId]: owner } });
 }
 
-/** The items the card routes, in its order: decisions, then actions. */
 function routedItems(decision: DecisionState): readonly ReviewOpen['items'][number][] {
   return decision.open?.items ?? [];
 }
-/** The items kept somewhere: Only me or projects. */
 export function keptItems(decision: DecisionState): readonly ReviewOpen['items'][number][] {
   return routedItems(decision).filter(item => (decision.routes[item.signal_id] ?? null) !== null);
 }
@@ -6495,13 +6200,6 @@ export async function retryImpact(run_id: string): Promise<void> {
   } catch { /* the card still offers Try again */ }
 }
 
-// ---- a meeting's and a project's follow-ups line ------------------------------------------
-
-/**
- * A meeting's or a project's follow-ups, counted: the line of the meeting the
- * reader shows (by its record) or the decision page shows (by its check), and
- * the line above a project's feed.
- */
 export interface ItemsLine {
   scope: 'record' | 'run' | 'project';
   id: string;
@@ -6538,7 +6236,6 @@ async function loadLine(key: LineKey, scope: ItemsLine['scope'], id: string): Pr
   setLine(key, { ...state[key]!, loading: false, ...(counted.ok ? { summary: counted.last.summary, stage: stageFor(counted.last, scope, id) } : {}) });
 }
 
-/** The meeting a meeting's line counts: the record it names, or the one its check found. */
 export function lineRecord(line: ItemsLine): string | null {
   return line.scope === 'record' ? line.id : line.stage?.record_sha256 ?? line.summary?.by_decision[0]?.record_sha256 ?? null;
 }
@@ -6556,9 +6253,6 @@ export async function retryLineCheck(): Promise<void> {
   if (state.impactLine?.seq === line.seq) await loadLine('impactLine', scope, id);
 }
 
-// ---- follow-ups: lists and item pages (follow-ups thread v1) ---------------------------------
-
-/** People by name under an owner chip, to give its item to. */
 export interface OwnerPicker {
   item_id: string;
   query: string;
@@ -6567,10 +6261,8 @@ export interface OwnerPicker {
   failure?: string;
 }
 
-/** What the last change did, said in place (F6): "Sent to Mina", "Done · Undo", or why it did not go. */
 export interface Said {
   words: string;
-  /** Undo opens the item again: after Mark done, or a Dismiss of an open item. */
   undo?: true;
   error?: true;
 }
@@ -6581,7 +6273,6 @@ interface SendCommand { command: string; key: string }
 /** What a list and an item page share. Under another view, `stale` once a change was made over it: it is read again when it shows. */
 interface ChangeView {
   seq: number;
-  /** A change on its way. */
   busy: boolean;
   said: Said | null;
   picker: OwnerPicker | null;
@@ -6589,13 +6280,9 @@ interface ChangeView {
 }
 
 type ClosedState = (typeof CLOSED_STATES)[number];
-/** A list's parts: its current work (Not sent and Open), and each closed status. Each is read only while it shows. */
 type ListPart = 'active' | ClosedState;
-/** One page a list read: the cursor it was read from, and the rows it brought. */
 interface ListPage { cursor: string | null; ids: readonly string[] }
-/** Parts of a list read together, and paged together: each page read, and where the next one starts. */
 interface PartsRead { parts: readonly ListPart[]; pages: readonly ListPage[]; next: string | null }
-/** A list's reads: its first, every part again as far as it showed, or one part's next page (its first, once its group opens). */
 type ListRead = 'first' | 'again' | ListPart;
 
 /**
@@ -6616,18 +6303,14 @@ export type FollowUpList = ListSource & ListFields;
 
 interface ListFields extends ChangeView {
   kind: 'list';
-  /** The meeting's title, the project's name, or what a notification's list is; null for yours. */
   title: string | null;
   loading: boolean;
-  /** The last read that failed, and why: Try again repeats it. */
   failed?: { read: ListRead; failure: Failure };
   /** Every row read, each once, as last read: ECHO's own fields. */
   items: readonly OpenItemView[];
-  /** What live reads brought of its rows. */
   live: LiveParts;
   /** A live read of its rows is on its way: rows it has not filled yet say so faintly. */
   reading: boolean;
-  /** Its parts read so far. */
   reads: readonly PartsRead[];
   /** Its counts over the whole list; none for a notification's, whose groups count the rows it holds. */
   summary: OpenItemsView['summary'] | null;
@@ -6635,9 +6318,7 @@ interface ListFields extends ChangeView {
   stage: PersonImpactStageV1 | null;
   /** Not sent rows ticked. A meeting's list ticks every one on its first read; nothing keeps them past the list. */
   ticks: Readonly<Record<string, boolean>>;
-  /** Sends whose outcome is unknown, by check (run). */
   sends: Readonly<Record<string, SendCommand>>;
-  /** Closed groups that show their rows. */
   expanded: Readonly<Partial<Record<ClosedState, true>>>;
   /** The row whose page was opened from this list last: coming back, it takes the focus. */
   opened?: string;
@@ -6655,7 +6336,6 @@ export interface ItemPage extends ChangeView {
   item_id: string;
   /** Its row, as last read; null until the first read, when opened by its id alone. */
   item: OpenItemView | null;
-  /** What a live read brought of it: the view's it was opened from, or its own. */
   live: LiveParts;
   loading: boolean;
   failure?: Failure;
@@ -6674,7 +6354,6 @@ export function pageActs(page: ItemPage): boolean {
   return page.item === null || !fromChat(page.item) || page.read === true;
 }
 
-/** A meeting's decision page, opened from its follow-ups list ("Approved Oct 6"): its state is the one decision (`decision`). */
 interface DecisionView { kind: 'decision'; seq: number; stale: boolean }
 
 type FollowUpView = FollowUpList | ItemPage | DecisionView;
@@ -6688,19 +6367,16 @@ type FollowUpView = FollowUpList | ItemPage | DecisionView;
 interface FollowUpsState {
   /** The page they show over: another page closes them. */
   route: Route;
-  /** Oldest first. */
   views: readonly FollowUpView[];
   /** A change was made from them: the page under them is read again once they close. */
   changed: boolean;
 }
 
-/** The follow-ups over the page on screen, if any. */
 export function followUpsShown(current: State = state): FollowUpsState | null {
   const stack = current.followUps;
   return stack?.route === current.route ? stack : null;
 }
 
-/** The view that shows. */
 export function followUpShown(current: State = state): FollowUpView | null {
   return followUpsShown(current)?.views.at(-1) ?? null;
 }
@@ -6711,13 +6387,11 @@ function viewOf<Kind extends FollowUpView['kind']>(kind: Kind, mine: number): Ex
   return view?.kind === kind ? view as Extract<FollowUpView, { kind: Kind }> : null;
 }
 
-/** The view that shows, when it is of this kind. */
 function shownView<Kind extends FollowUpView['kind']>(kind: Kind): Extract<FollowUpView, { kind: Kind }> | null {
   const view = followUpShown();
   return view ? viewOf(kind, view.seq) : null;
 }
 
-/** The list or item page that shows: where an owner picker opens and a change is made. */
 function changeView(): FollowUpList | ItemPage | null {
   const view = followUpShown();
   return view?.kind === 'decision' ? null : view;
@@ -6730,7 +6404,6 @@ function setView(view: FollowUpView): void {
   if (stack?.views.some(entry => entry.seq === view.seq)) set({ followUps: { ...stack, views: stack.views.map(entry => (entry.seq === view.seq ? next : entry)) } });
 }
 
-/** A view opened over what shows: the page, or the view before it. */
 function pushView(view: FollowUpView): void {
   const stack = followUpsShown();
   set({ followUps: { route: state.route, views: [...(stack?.views ?? []), view], changed: stack?.changed ?? false }, ask: null, sources: null, toast: null });
@@ -6783,7 +6456,6 @@ function openToldFollowUps(item_ids: readonly string[]): Promise<void> {
   if (!expect()) return Promise.resolve();
   const top = followUpShown();
   if (top?.kind === 'list' && top.ids?.join() === item_ids.join()) return readList(top.seq, 'again');
-  // Read together, to their end: every group shows, with no More.
   const list: FollowUpList = { ...newList({ ids: [...item_ids] }, 'Changed follow-ups'),
     items: item_ids.flatMap(id => { const row = freshness.toldRow(id); return row ? [row] : []; }), reads: [{ parts: ['active', ...CLOSED_STATES], pages: [], next: null }] };
   pushView(list);
@@ -6809,7 +6481,6 @@ export function listDecision(list: FollowUpList): OpenItemView['decision'] {
   return list.items.find(item => item.decision)?.decision;
 }
 
-/** The parts a list shows: its current work, and each closed group opened. */
 function shownParts(list: FollowUpList): ListPart[] {
   return ['active', ...CLOSED_STATES.filter(group => list.expanded[group])];
 }
@@ -6850,7 +6521,6 @@ async function readItems(account: Expect, query: ItemsQuery, cursor: string | nu
 
 type OneRead = { item: OpenItemView } | { failure: Failure };
 
-/** One item, rows only, or read live (`live`). Only a lost account reads the account again. */
 async function readOne(account: Expect, item_id: string, live = false): Promise<OneRead> {
   const result = await rpc('runs', { expect: account, request: { schema_version: 1, operation: 'item', item_id, ...(live ? {} : { read: 'rows' as const }) } });
   if (result.ok) return { item: result.value as OpenItemView };
@@ -6858,15 +6528,9 @@ async function readOne(account: Expect, item_id: string, live = false): Promise<
   return { failure: result.failure };
 }
 
-/** A read of a list's rows: its pages, each with the cursor it was read from, and the last one's next cursor, counts and stages. */
 type RowsRead = { ok: true; pages: { cursor: string | null; items: readonly OpenItemView[] }[]; last: Pick<OpenItemsView, 'next_cursor' | 'stages'> & { summary: OpenItemsView['summary'] | null } }
   | { ok: false; failure: Failure };
 
-/**
- * A list's rows, rows only or live (`live`: one page it read, by its rows). A scope's are its pages from `cursor`, until they
- * hold `atLeast` rows. A notification's are each follow-up it counted, by its id, as a page of its own with nothing to count:
- * one you can no longer see is left out.
- */
 async function listRows(account: Expect, list: FollowUpList, states: readonly PersonOpenItemStateV1[], cursor: string | null, atLeast: number,
   live?: readonly string[]): Promise<RowsRead> {
   if (list.scope) return readItems(account, { scope: list.scope, id: list.id, states, ...(live ? {} : { read: 'rows' as const }) }, cursor, atLeast);
@@ -6881,7 +6545,6 @@ function stageFor(read: Pick<OpenItemsView, 'stages'>, scope: FollowUpList['scop
   return scope === 'record' || scope === 'run' ? read.stages.find(stage => (scope === 'record' ? stage.record_sha256 : stage.run_id) === id) ?? null : null;
 }
 
-/** Rows read, laid over what shows: a row read again replaces itself in place; a new one comes last. */
 function mergeRows(shown: readonly OpenItemView[], read: readonly OpenItemView[]): OpenItemView[] {
   const fresh = new Map(read.map(item => [item.item_id, item]));
   const known = new Set(shown.map(item => item.item_id));
@@ -6931,7 +6594,6 @@ async function readList(mine: number, how: ListRead): Promise<void> {
   }
   const current = viewOf('list', mine);
   if (!current) return;
-  // A first read or a read again that failed shows what it showed before.
   if (failure && part === null) { setView({ ...current, loading: false, failed: { read: how, failure } }); return; }
   const items = mergeRows(part === null ? [] : current.items, rows);
   const ticked = how === 'first' && current.scope === 'record' ? items.filter(sendable) : items.filter(item => sendable(item) && current.ticks[item.item_id]);
@@ -6992,7 +6654,6 @@ async function fillLive(mine: number): Promise<void> {
   }
 }
 
-/** The first page a list read, not yet tried this turn, that holds rows it shows and never read live: those rows, with the parts it read. */
 function unreadPage(list: FollowUpList, tried: ReadonlySet<ListPage>): { parts: readonly ListPart[]; page: ListPage; unread: string[] } | undefined {
   const states = statesOf(shownParts(list));
   const unread = new Set(list.items.filter(item => states.includes(item.state) && awaitingLive(shownItem(item, list.live))).map(item => item.item_id));
@@ -7018,19 +6679,16 @@ export function toggleClosedGroup(group: ClosedState): void {
   if (!open) void (list.reads.some(read => read.parts.includes(group)) ? fillLive(list.seq) : readList(list.seq, group));
 }
 
-/** Where a list shows More: after the last part that shows of each read with a next page. */
 export function moreAfter(list: FollowUpList): ListPart[] {
   const shown = shownParts(list);
   return list.reads.flatMap(read => (read.next === null ? [] : read.parts.filter(part => shown.includes(part)).slice(-1)));
 }
 
-/** More: the next page of the read that holds a part. */
 export function moreFollowUps(part: ListPart = 'active'): Promise<void> {
   const list = shownView('list');
   return list ? readList(list.seq, part) : Promise.resolve();
 }
 
-/** Try again: the read that failed. */
 export function retryFollowUps(): Promise<void> {
   const list = shownView('list');
   return list?.failed ? readList(list.seq, list.failed.read) : Promise.resolve();
@@ -7055,7 +6713,6 @@ export function tickedRows(list: FollowUpList): OpenItemView[] {
   return ownerRows(list.items, list.owner).filter(item => list.ticks[item.item_id] && sendable(item));
 }
 
-/** A Not sent row's tick. */
 export function tickFollowUp(item_id: string): void {
   const list = shownView('list');
   if (list && !list.busy) setView({ ...list, ticks: { ...list.ticks, [item_id]: !list.ticks[item_id] }, said: null });
@@ -7074,7 +6731,6 @@ function changedFrom(mine: number): void {
   set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
 }
 
-/** A write and how it went: why it did not go, and whether it may have gone all the same. */
 interface Attempt { failure?: Failure; unknown: boolean }
 
 async function attempt(request: Extract<PersonRunsRequestV1, { readonly operation: 'send' | 'set_state' | 'assign' | 'send_item' | 'edit' }>): Promise<Attempt> {
@@ -7102,7 +6758,6 @@ function commandFor(key: string, kept: SendCommand | null | undefined): SendComm
   return { command: kept?.key === key ? kept.command : crypto.randomUUID(), key };
 }
 
-/** One send of rows from one place (`sendBatch`): a check's rows in one send, or a follow-up from a chat on its own. */
 function sendRows(rows: readonly OpenItemView[], include: boolean, kept: SendCommand | null | undefined): Promise<Attempt & { command: SendCommand }> {
   const run_id = rows[0]!.run_id;
   return run_id === null ? sendItem(rows[0]!, include, kept) : sendRun(run_id, rows.map(item => ({ item_id: item.item_id, include })), kept);
@@ -7128,13 +6783,11 @@ function landedAs(include: boolean): (item: OpenItemView) => boolean {
   return item => item.send_included === include;
 }
 
-/** What became of a follow-up since a send (`include`) or a dismissal landed, in plain words; nothing while it is as Send left it. */
 function sinceWords(item: OpenItemView, include: boolean): string | null {
   if (include) return item.state === 'not_relevant' ? 'It has since been dismissed' : item.state === 'done' ? 'It has since been marked done' : null;
   return item.state === 'open' ? 'It has since been reopened' : item.state === 'done' ? 'It has since been reopened and marked done' : null;
 }
 
-/** What a send or a dismissal that landed says: what it did, then what became of the item since ("Sent to Sam. It has since been dismissed"). */
 function landedWords(did: string, item: OpenItemView | null, include: boolean): string {
   const since = item === null ? null : sinceWords(item, include);
   return since === null ? did : `${did}. ${since}`;
@@ -7153,14 +6806,12 @@ function recipient(item: OpenItemView, confirmed: boolean, fresh: OpenItemView |
   return confirmed && fromChat(item) ? item.owner : fresh?.owner ?? null;
 }
 
-/** What a send says when it did not go: something else happened meanwhile, said as it is, with nothing to replay; else Try again. */
 function unsentPatch(went: boolean, unknown: boolean, kept: SendCommand | null, fresh: OpenItemView | null, include: boolean, me: string | null): { send: SendCommand | null; said?: Said } {
   const elsewhere = !went && kept !== null && fresh !== null && fresh.state !== 'unsent' ? fresh : null;
   return { send: went || elsewhere ? null : kept, ...(elsewhere ? { said: { words: meanwhileWords(elsewhere, include, me), error: true } }
     : kept && !went && !unknown ? { said: { words: notSent(include), error: true } } : {}) };
 }
 
-/** What a send that went says (`done` of a change): to whom (`recipient`), then, for a chat's, what became of it since. */
 function sentDone(item: OpenItemView, include: boolean): (read: OneRead | null, confirmed: boolean) => Said {
   return (read, confirmed) => {
     const fresh = read !== null && 'item' in read ? read.item : null;
@@ -7195,7 +6846,6 @@ function sendBatch(item: OpenItemView): string {
   return item.run_id ?? `item:${item.item_id}`;
 }
 
-/** What a send that did not go says. */
 function notSent(include: boolean): string {
   return `Not ${include ? 'sent' : 'dismissed'}. Try again.`;
 }
@@ -7254,7 +6904,6 @@ export async function sendTicked(include: boolean): Promise<void> {
   if (went.length > 0 || elsewhere.length > 0 || triedRows.some(item => sends[sendBatch(item)] !== undefined)) changedFrom(list.seq);
   const failure = [...tried.values()].find(failed => failed !== undefined);
   const sentTo = went.map(item => recipient(item, failedOf(item) === undefined, fresh.get(item.item_id) ?? null));
-  // What became of what went since, said once: the one, or how many.
   const since = went.flatMap(item => { const read = fromChat(item) ? fresh.get(item.item_id) : undefined; const words = read ? sinceWords(read, include) : null; return words === null ? [] : [words]; });
   // One not read again names no one: who has it now is not known ("Sent", "Sent 2"). A dismissal names no one anyway.
   const named = sentTo.filter((owner): owner is OpenItemView['owner'] => owner !== null);
@@ -7312,8 +6961,6 @@ async function readItem(mine: number): Promise<void> {
     const current = viewOf('item', mine);
     if (!current || !sameAccount(account)) return;
     if ('failure' in read) {
-      // One that no longer exists for you is gone, whatever its kind and with a copy or not: the page says so and offers only
-      // Back (a retry cannot bring it back). Any other failure keeps Try again.
       if (!live && read.failure.code === 'not_found') {
         setView({ ...current, loading: false, failure: undefined, read: false, picker: null, gone: true });
         return;
@@ -7372,13 +7019,11 @@ async function rereadRow(mine: number, item_id: string): Promise<OneRead | null>
   return read;
 }
 
-/** Try again, on an item page whose read failed. */
 export function retryFollowUp(): void {
   const page = shownView('item');
   if (page && !page.busy && !page.loading) void readItem(page.seq);
 }
 
-/** The item a view shows with this id: its page's, or one of its list's rows. */
 function itemIn(view: FollowUpList | ItemPage, item_id: string): OpenItemView | undefined {
   return view.kind === 'item' ? (view.item?.item_id === item_id ? view.item : undefined) : view.items.find(item => item.item_id === item_id);
 }
@@ -7461,10 +7106,8 @@ export async function setFollowUpState(to: 'open' | 'done' | 'not_relevant'): Pr
     fresh => fresh.state === to, said, shown => ({ ...shown, state: to }));
 }
 
-/** A change to a follow-up's one line, its due date or both (ADR-0053): only `can.edit` offers it. */
 export interface ItemEdit { expected?: string; due_on?: string | null }
 
-/** The edit as the runs contract takes it: what changed, the line trimmed; nothing when nothing did. */
 function editOf(item: OpenItemView, edit: ItemEdit): ItemEdit | null {
   const expected = edit.expected?.trim();
   const changes: ItemEdit = {
@@ -7486,12 +7129,10 @@ export async function editFollowUp(edit: ItemEdit): Promise<boolean> {
   return went;
 }
 
-/** Undo, after Mark done or a Dismiss of an open item: it is open again. */
 export function undoFollowUp(): Promise<void> {
   return shownView('item')?.said?.undo ? setFollowUpState('open') : Promise.resolve();
 }
 
-/** Typing in an owner picker, counted: a read for an older name is dropped. */
 let pickerSeq = 0;
 
 /** An owner chip: its people picker opens with you first, then the organization's first people; or closes. */
@@ -7505,7 +7146,6 @@ export function toggleOwnerPicker(item_id: string): void {
   void findOwner('');
 }
 
-/** Escape or Cancel: the picker closes. */
 export function closeOwnerPicker(): void {
   if (cardOwnerPickerShown()) { pickerSeq += 1; setAskCards({ picker: null }); return; }
   const view = changeView();
@@ -7595,7 +7235,6 @@ function backTo(at: number): void {
   pickerSeq += 1;
   if (stack.views.slice(at + 1).some(view => view.kind === 'decision' && view.seq === state.decision?.seq)) {
     set({ decision: null });
-    // A meeting's reader under them reads its line again.
     if (state.reader?.ref.kind === 'meeting') void loadLine('impactLine', 'record', state.reader.ref.id);
   }
   if (at < 0) {
@@ -7611,7 +7250,6 @@ function backTo(at: number): void {
   set({ followUps: { ...stack, views: under.stale && under.kind !== 'decision' ? [...views.slice(0, -1), { ...under, said: null }] : views } });
   // Its live read, stopped while another app was in front, goes on now that it shows.
   if (!under.stale) { if (under.kind === 'list') void fillLive(under.seq); return; }
-  // A change was made over it: read again rows only, keeping what was read live.
   if (under.kind === 'list') void readList(under.seq, 'again');
   else if (under.kind === 'item') void readItem(under.seq);
   else {
@@ -7656,8 +7294,6 @@ export async function openListDecision(): Promise<void> {
   await readDecision(mine, record);
 }
 
-// ---- notifications (desktop refresh and notifications v1, N6) ---------------------------------
-
 /**
  * A notification was clicked, and the window comes forward: the follow-up's
  * page over the page on screen (its row from the check at once), the
@@ -7673,7 +7309,6 @@ export function openNotified(target: NoticeTarget): void {
       void openToldFollowUps(target.item_ids);
       return;
     case 'project': {
-      // Its row, or, for one past the sidebar's pages, the project as the change check's full read had it.
       const project = [...state.projects.items, ...state.archivedProjects.items].find(entry => entry.project_id === target.project_id)
         ?? freshness.toldProject(target.project_id);
       if (project) void openProject(project);
@@ -7687,21 +7322,16 @@ export function openNotified(target: NoticeTarget): void {
   }
 }
 
-// ---- follow-ups an Ask answer drafted (ADR-0053) -------------------------------------------
-
 /**
  * One follow-up an answer drafted, as Ask shows it under the answer. A turn keeps only its id: the card is read again, rows
  * only, each time its turn shows, so what it says (not sent, sent, done, dismissed) is never older than that read.
  */
 export interface AskCard {
-  /** Its row as last read; null until the first read answers. */
   item: OpenItemView | null;
   loading: boolean;
   /** The last read said it is not there for you (`not_found`): it was given away, or is gone. */
   gone: boolean;
-  /** Why the last read failed. */
   failure?: Failure;
-  /** A change on its way. */
   busy: boolean;
   said: Said | null;
   /** A send whose outcome is unknown: sending exactly the same again replays it. */
@@ -7712,7 +7342,6 @@ export interface AskCard {
 
 export interface AskCardsState {
   cards: Readonly<Record<string, AskCard>>;
-  /** The people picker open under one card's owner. */
   picker: OwnerPicker | null;
 }
 
@@ -7723,7 +7352,6 @@ function setAskCards(patch: Partial<AskCardsState>): void {
   set({ askCards: { ...state.askCards, ...patch } });
 }
 
-/** A card before anything is known of it. */
 export const EMPTY_CARD: AskCard = Object.freeze({ item: null, loading: false, gone: false, busy: false, said: null, send: null, generation: 0 });
 
 function setAskCard(item_id: string, patch: Partial<AskCard>): void {
@@ -7731,7 +7359,6 @@ function setAskCard(item_id: string, patch: Partial<AskCard>): void {
   setAskCards({ cards: { ...state.askCards.cards, [item_id]: { ...card, ...patch } } });
 }
 
-/** An account change or a sign-out: no card of the last account's stays. */
 function forgetAskCards(): void {
   askCardsSeq += 1;
   if (Object.keys(state.askCards.cards).length > 0 || state.askCards.picker !== null) set({ askCards: { cards: {}, picker: null } });
@@ -7819,7 +7446,6 @@ export async function sendAskCard(item_id: string, include: boolean): Promise<vo
   if (current) setAskCard(item_id, unsentPatch(went, unknown, kept.send, current.failure ? null : current.item, include, expect()?.membership_id ?? null));
 }
 
-/** Save, on a card's edit: its line, its due date or both change at once (`edit`). Answers whether it went. */
 export async function editAskCard(item_id: string, edit: ItemEdit): Promise<boolean> {
   const card = state.askCards.cards[item_id];
   const item = card?.item;

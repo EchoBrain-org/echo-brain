@@ -82,7 +82,6 @@ describe("organization control state baseline V4", () => {
       const names = schemaObjects(database).map(({ name }) => name);
       expect(names).not.toContain("organization_schema_migrations");
       expect(names).not.toContain("organization_provider_human_action_evidence");
-      // No private approval tables (SQL LIKE 'organization_private_approval_%').
       expect(names.filter((name) => /^organization.private.approval./i.test(name))).toEqual([]);
       expect(names).toContain("organization_person_slack_link_challenges");
       expect(digest(JSON.stringify(schemaObjects(database)))).toBe(

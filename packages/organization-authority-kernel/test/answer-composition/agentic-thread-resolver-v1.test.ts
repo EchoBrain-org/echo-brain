@@ -71,7 +71,6 @@ const OPEN_RESOLVED = { thread: "open", resolution: "resolved", question: "What 
 const SAME = { thread: "open", resolution: { resolution: "same" }, merge: [] } as const;
 const CONTRADICTORY = { thread: "other", threads: [1], resolution: "clarify", choices: CHOICES };
 
-/** What a call ran under the request's observer: the corrections its span counted. */
 async function observed<T>(operation: () => Promise<T> | T): Promise<{ readonly value: T; readonly corrections: Readonly<Record<string, number>>; readonly events: readonly CoreRuntimeObservationV1[] }> {
   const events: CoreRuntimeObservationV1[] = [];
   const value = await observeCoreRuntimeV1("research_run", async () => operation(), { observer: event => { events.push(event); } });
@@ -91,10 +90,8 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["open, resolved", { ...OPEN_RESOLVED, about: [1, 3] }, SHOWN, { thread: "open", resolution: { resolution: "resolved", question: "What are the details on THERM-482?", about: [0, 2] }, merge: [] }],
     ["open, clarify", { thread: "open", resolution: "clarify", choices: CHOICES }, SHOWN, { thread: "open", resolution: { resolution: "clarify", choices: CHOICES }, merge: [] }],
     ["new", { thread: "new" }, SHOWN, { thread: "new" }],
-    // Thread numbers as shown (from 1), kept as indexes into the request's threads. Several are never cut to one (R4).
     ["other, one thread", { thread: "other", threads: [2] }, SHOWN, { thread: "other", threads: [1], merge: [] }],
     ["other, several threads", { thread: "other", threads: [3, 1] }, SHOWN, { thread: "other", threads: [2, 0], merge: [] }],
-    // Fields that say nothing (missing, null, blank, an empty list) are not a second thing said.
     ["new beside fields that say nothing", { thread: "new", resolution: null, question: " ", about: [], choices: [], threads: [] }, SHOWN, { thread: "new" }],
     ["other beside fields that say nothing", { thread: "other", threads: [1], resolution: "", question: "", about: [], choices: [] }, SHOWN, { thread: "other", threads: [0], merge: [] }],
     // A request that carried the list is being placed, however many threads it holds: with none, the person can still
@@ -103,10 +100,7 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["new, to a list with a thread open", { thread: "new" }, shownAs(true, 3, 2), { thread: "new" }],
     ["new, to an empty list with no thread open", { thread: "new" }, shownAs(false, 0, 0), { thread: "new" }],
     ["new, to a list with no thread open", { thread: "new" }, shownAs(false, 0, 2), { thread: "new" }],
-    // Older turns and no `threads` field are not placed: the contract carries `thread` only to a request that carried
-    // `threads`, so a new subject is answered as asked in its thread.
     ["new, to older turns with no list", { thread: "new" }, shownAs(true, 3, undefined), SAME],
-    // The open thread reads the same with an empty list as with none.
     ["open, to an empty list", OPEN_RESOLVED, shownAs(true, 3, 0), { thread: "open", resolution: { resolution: "resolved", question: "What are the details on THERM-482?", about: [0] }, merge: [] }],
     ["open, to no list", OPEN_RESOLVED, shownAs(true, 3, undefined), { thread: "open", resolution: { resolution: "resolved", question: "What are the details on THERM-482?", about: [0] }, merge: [] }],
   ] as const)("reads %s", (_name, reply, shown, placement) => {
@@ -128,7 +122,6 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["open naming a thread outside a list", { thread: "open", resolution: "same", threads: "2" }, SHOWN, /"open" names no other thread/u],
     ["open naming another thread", { thread: "open", resolution: "same", threads: [2] }, SHOWN, /"open" names no other thread/u],
     ["new naming another thread", { thread: "new", threads: [2] }, SHOWN, /"new" names no other thread/u],
-    // Anything else unusable.
     ["not an object", "open", SHOWN, /JSON object/u],
     ["another place", { thread: "elsewhere" }, SHOWN, /"thread" must be "open", "new" or "other"/u],
     ["no place", { resolution: "same" }, SHOWN, /"thread" must be "open", "new" or "other"/u],
@@ -138,7 +131,6 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["other naming a thread not shown", { thread: "other", threads: [1, 4] }, SHOWN, /thread numbers from 1 to 3/u],
     ["other counting from 0", { thread: "other", threads: [0] }, SHOWN, /thread numbers from 1 to 3/u],
     ["other naming something unreadable", { thread: "other", threads: ["the Kestrel one"] }, SHOWN, /thread numbers from 1 to 3/u],
-    // No other thread to name, whether the request carried an empty list or none: the repair hears what the thread can be.
     ["other when the request carried no threads", { thread: "other", threads: [1] }, shownAs(true, 3, undefined), /no other thread, so the thread is "open"$/u],
     ["other with nothing named and no threads carried", { thread: "other" }, shownAs(true, 3, undefined), /no other thread, so the thread is "open"$/u],
     ["other when the request carried an empty list", { thread: "other", threads: [1] }, shownAs(true, 3, 0), /no other thread, so the thread is "open" or "new"$/u],
@@ -151,7 +143,6 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["open same with choices", { thread: "open", resolution: "same", choices: CHOICES }, SHOWN, /offers no choices/u],
   ] as const)("sends back %s for its one repair", (_name, reply, shown, reason) => {
     expect(() => parseThreadPlacementV1(reply, shown)).toThrow(reason);
-    // A reply that says two things hears the one rule it broke: only an open reply has these.
     if (/also gave/u.test(String(reason))) expect(() => parseThreadPlacementV1(reply, shown)).toThrow(/only an "open" reply has a resolution, a question, sources or choices/u);
   });
 
@@ -170,7 +161,6 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
     ["a merge beside choices", { thread: "open", resolution: "clarify", choices: CHOICES, merge: [3, 1] }, SHOWN, { thread: "open", resolution: { resolution: "clarify", choices: CHOICES }, merge: [] }, { model_entry_dropped: 2 }],
     ["a merge with no list carried", { thread: "open", resolution: "same", merge: [1] }, shownAs(true, 3, undefined), SAME, { model_entry_dropped: 1 }],
     ["a merge with an empty list carried", { thread: "open", resolution: "same", merge: [1] }, shownAs(true, 3, 0), SAME, { model_entry_dropped: 1 }],
-    // The same merge beside an answer that resolves stands.
     ["a merge beside a resolution", { ...OPEN_RESOLVED, merge: [3, 1] }, SHOWN, { thread: "open", resolution: { resolution: "resolved", question: "What are the details on THERM-482?", about: [0] }, merge: [2, 0] }, {}],
   ] as const)("reads %s without a repair, counting what it corrected", async (_name, reply, shown, placement, counted) => {
     const { value, corrections } = await observed(() => parseThreadPlacementV1(reply, shown));
@@ -230,7 +220,6 @@ describe("thread resolution: the prompt and schema (ADR-0056)", () => {
       if (shape.resolution === "clarify") expect(() => read(shape)).toThrow(/different thing/u);
       else expect(() => read(shape), JSON.stringify(shape)).not.toThrow();
     }
-    // The two merge examples on its last line are read as they stand, and neither is beside choices.
     const examples = [...THREAD_RESOLVER_PROMPT.split("\n").at(-1)!.matchAll(/\{[^{}]*\}/gu)].map(match => JSON.parse(match[0]) as Record<string, unknown>);
     expect(examples).toEqual([{ thread: "open", resolution: "same", merge: [3], label: "<what the thread is about>" }, { thread: "other", threads: [2], merge: [4] }]);
     expect(examples.map(read)).toEqual([{ ...SAME, merge: [2] }, { thread: "other", threads: [1], merge: [3] }]);
@@ -239,7 +228,6 @@ describe("thread resolution: the prompt and schema (ADR-0056)", () => {
 
 describe("thread resolution: the call (ADR-0056)", () => {
   it("makes one answer call in the ask_resolve span, showing the open thread oldest first, its sentences and sources numbered across it, and the other threads from 1", async () => {
-    // The fixtures are a request the API takes.
     const request = { schema_version: 3, question: QUESTION, previous: PREVIOUS, threads: THREADS };
     expect(validatePersonAnswerRequestV3(request)).toEqual(request);
     const run = resolver([OPEN_RESOLVED]);
@@ -258,7 +246,6 @@ describe("thread resolution: the call (ADR-0056)", () => {
             { n: 1, text: "THERM-482 blocks the DVT gate: the thermal fixture fails at 45 °C.", sources: [1, 2] },
             { n: 2, text: "The DVT gate review held the gate until it is fixed.", sources: [2] },
           ] },
-          // A turn left with no sentence keeps its question.
           { question: "and when is the review?", asked_on: "2026-11-21", statements: [] },
           // 02:30 UTC on Nov 23 is Nov 22 in Los Angeles. Its ticket is the thread's source 1, cited once.
           { question: "who is on the project?", asked_on: "2026-11-22", statements: [
@@ -290,7 +277,6 @@ describe("thread resolution: the call (ADR-0056)", () => {
     ["older turns and an empty list", { previous: PREVIOUS, threads: [] }, { thread: "new" }, { thread: "new" }, { threads: [], open: { turns: [{}, {}, {}] } }],
     // The same reply to the same turns without the list is answered in the open thread: only what the request carried differs.
     ["older turns alone, told new", { previous: PREVIOUS }, { thread: "new" }, SAME, { threads: [], open: { turns: [{}, {}, {}] } }],
-    // A previous turn with no older turn and an empty list is placed too: the list alone takes the thread resolver.
     ["one turn and an empty list", { previous: SINGLE, threads: [] }, { thread: "new" }, { thread: "new" }, { threads: [], open: { turns: [{}] } }],
   ] as const)("asks the thread resolver once with %s, and reads its reply", async (_name, input, reply, placement, shown) => {
     const run = resolver([reply], input);
@@ -312,7 +298,6 @@ describe("thread resolution: the call (ADR-0056)", () => {
   });
 
   it.each([
-    // A reply that says two things goes back with the rule it broke, and a repair that says one thing is read.
     ["a reply that says two things, then one", [CONTRADICTORY, { thread: "other", threads: [1] }], undefined, { thread: "other", threads: [0], merge: [] }, false,
       ["\"other\" says nothing of the open thread, and the reply also gave \"resolution\", \"choices\"", "only an \"open\" reply has a resolution, a question, sources or choices"]],
     ["a thread not shown, then a usable reply", [{ thread: "other", threads: [7] }, { thread: "other", threads: [3], merge: [1] }], undefined, { thread: "other", threads: [2], merge: [0] }, false,
@@ -323,7 +308,6 @@ describe("thread resolution: the call (ADR-0056)", () => {
     // thread open it falls back to a new thread, never to the thread it named, and never with a merge.
     ["two contradictions with a thread open", [CONTRADICTORY, { thread: "new", resolution: "same" }, { thread: "other", threads: [1] }], undefined, SAME, true, []],
     ["two contradictions with no thread open", [CONTRADICTORY, CONTRADICTORY], { threads: THREADS }, { thread: "new" }, true, []],
-    // Never a third call.
     ["no thread named, then a thread not shown", [{ thread: "other" }, { thread: "other", threads: [9] }, { thread: "other", threads: [1] }], undefined, SAME, true, []],
     ["unusable replies with a thread open", [{ thread: "other", threads: [9], merge: [1] }, "still not an object"], undefined, SAME, true, []],
     ["unusable replies with no thread open", [{ thread: "other", threads: [9], merge: [1] }, "still not an object"], { threads: THREADS }, { thread: "new" }, true, []],
@@ -374,7 +358,6 @@ describe("thread resolution: the call (ADR-0056)", () => {
     expect(placed.inputs).toHaveLength(1);
     expect(placed.inputs[0]!.system_prompt).toBe(FOLLOW_UP_RESOLVER_PROMPT);
     expect(placed.inputs[0]!.schema).toBe(followUpResolutionSchema);
-    // Its fallback is the open thread, as asked.
     const failed = resolver([{ resolution: "guess" }, { resolution: "guess" }], { previous: SINGLE });
     expect(await failed.run()).toEqual({ placement: SAME, fallback: true });
   });
@@ -400,7 +383,6 @@ describe("the open thread's citations as one list, and what an answer says of th
     ]);
     expect(agenticFollowUpStartingV1(PREVIOUS, [1])).toEqual([{ citation: decision.citation, if_unreadable: "skip" }]);
     expect(agenticFollowUpStartingV1(PREVIOUS, [3])).toEqual([]);
-    // A turn with no older turn is its own list, in its own order.
     expect(agenticFollowUpStartingV1(SINGLE, [0, 1])).toEqual([{ citation: SINGLE.citations[1]!.citation, if_unreadable: "skip" }]);
   });
 
@@ -411,7 +393,6 @@ describe("the open thread's citations as one list, and what an answer says of th
     expect(agenticThreadFieldsV1({ thread: "new" }, true)).toEqual({ thread: { kind: "new" } });
     expect(agenticThreadFieldsV1({ thread: "other", threads: [0, 1], merge: [] }, true)).toEqual({ thread: { kind: "other", threads: [0, 1] } });
     expect(agenticThreadFieldsV1({ thread: "other", threads: [1], merge: [2] }, true)).toEqual({ thread: { kind: "other", threads: [1] }, merge: [2] });
-    // A reply that asks which thing is meant says nothing of the threads, whatever merge it gave.
     expect(agenticThreadFieldsV1(parseThreadPlacementV1({ thread: "open", resolution: "clarify", choices: CHOICES, merge: [3, 1] }, SHOWN), true)).toEqual({});
     const response = agenticElsewhereResponseV1({ kind: "global" }, QUESTION, { thread: "other", threads: [1], merge: [2] });
     expect(response).toEqual({ schema_version: 8, kind: "echo-clean-person-answer-v8", scope: { kind: "global" }, outcome: "clarify", citations: [], parts: [], question: QUESTION, thread: { kind: "other", threads: [1] }, merge: [2] });
@@ -458,9 +439,7 @@ describe("the open thread's label (ADR-0057)", () => {
   it.each([
     ["beside same", { thread: "open", resolution: "same", label: LABEL }, { ...SAME, label: LABEL }],
     ["beside resolved, with a merge", { ...OPEN_RESOLVED, merge: [2], label: LABEL }, { ...RESOLVED, merge: [1], label: LABEL }],
-    // A word of the new question alone is the person's too; case is ignored, spelling is not.
     ["with a word only the new question has", { thread: "open", resolution: "same", label: "dvt GATE: Details" }, { ...SAME, label: "dvt GATE: Details" }],
-    // Read with the line cleaner every model line goes through.
     ["over two lines", { thread: "open", resolution: "same", label: "DVT gate:\n review " }, { ...SAME, label: "DVT gate: review" }],
   ] as const)("keeps a label in the person's words %s", async (_name, reply, placement) => {
     const { value, corrections } = await observed(() => parseThreadPlacementV1(reply, LABELLING));
@@ -471,12 +450,10 @@ describe("the open thread's label (ADR-0057)", () => {
     // R2: a word only an answer or a source gives, or only another thread's questions, is not the open thread's.
     ["with a word only an answer gives", { thread: "open", resolution: "same", label: "THERM-482: details" }, SAME],
     ["with a word only another thread's questions give", { ...OPEN_RESOLVED, label: "Kestrel quote: details" }, RESOLVED],
-    // As typed: "block" is not "blocking".
     ["with a word not spelled as typed", { thread: "open", resolution: "same", label: "DVT gate: block" }, SAME],
     ["longer than 80 characters", { thread: "open", resolution: "same", label: Array.from({ length: 12 }, () => "review").join(" ") }, SAME],
     ["with no word", { thread: "open", resolution: "same", label: ": -" }, SAME],
     ["that is not text", { thread: "open", resolution: "same", label: 42 }, SAME],
-    // Only beside same or resolved.
     ["beside clarify", { thread: "open", resolution: "clarify", choices: CHOICES, label: LABEL }, { thread: "open", resolution: { resolution: "clarify", choices: CHOICES }, merge: [] }],
     ["beside new", { thread: "new", label: LABEL }, { thread: "new" }],
     ["beside other", { thread: "other", threads: [2], label: LABEL }, { thread: "other", threads: [1], merge: [] }],
@@ -504,7 +481,6 @@ describe("the open thread's label (ADR-0057)", () => {
     expect(THREAD_RESOLVER_PROMPT).not.toMatch(/—/u);
     const shapes = THREAD_RESOLVER_PROMPT.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line) as Record<string, unknown>);
     expect(shapes.filter(shape => "label" in shape).map(shape => shape.resolution)).toEqual(["same", "resolved"]);
-    // The resolver sees each current label beside what it labels; a thread with none shows none.
     const threads = [{ ...THREADS[0]!, label: "Kestrel quote: expire" }, THREADS[1]!, THREADS[2]!];
     const run = resolver([{ thread: "open", resolution: "same", label: "DVT gate: blocking" }], { previous: { ...PREVIOUS, label: "DVT gate: blocking" }, threads });
     expect(await run.run()).toEqual({ placement: { ...SAME, label: "DVT gate: blocking" }, fallback: false });

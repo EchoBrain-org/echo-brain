@@ -20,10 +20,8 @@ interface PersonToolContainerRowsV1 { readonly containers: readonly PersonToolCo
 /** One tool's container reads, each made with the asker's own connection under the tool's current permissions. */
 export interface PersonToolContainerProviderV1 {
   readonly binding: PersonConnectorReadBindingV1;
-  /** The tool as the person's tools list names it, such as Jira. */
   readonly tool: string;
   readonly container: PersonToolContainerKindV1;
-  /** What one container is called in its text, such as "Jira project". */
   readonly noun: string;
   /** Fails when the reader's transport no longer carries the binding it was made for; the reader runs it around every `verify`. */
   fence(): void;
@@ -48,7 +46,6 @@ export interface PersonToolContainerProviderV1 {
    */
   exact(id: string, signal?: AbortSignal): Promise<PersonToolContainerV1>;
   failure(code: PersonProviderFailureCodeV1): never;
-  /** The most containers the tool returns in one page. */
   readonly page_max: number;
 }
 
@@ -112,12 +109,10 @@ export async function createPersonToolContainerReaderV1(options: {
     if (new Set(rows.containers.map(container => container.id)).size !== rows.containers.length) failure('invalid_output');
     return rows;
   }
-  /** An exact read's answer, which must be the container asked for. */
   function asked(id: string, container: PersonToolContainerV1): PersonToolContainerV1 {
     if (container.id !== id) failure('invalid_output');
     return container;
   }
-  /** Any positive limit: a page holds as many as are asked for and one result carries. */
   function limit(value: number): number {
     if (!Number.isInteger(value) || value < 1) failure('invalid_request');
     return value;
@@ -136,15 +131,10 @@ export async function createPersonToolContainerReaderV1(options: {
     const probe = terms.reduce<string | undefined>((longest, term) => longest === undefined || term.length > longest.length ? term : longest, undefined);
     return { terms, ...(probe === undefined ? {} : { probe }) };
   }
-  /** How many of `terms` the container's key, name or mapped ECHO project names contain. */
   function matched(container: PersonToolContainerV1, names: readonly string[], terms: readonly string[]): number {
     const haystack = [container.key, container.name, ...names].join('\n').normalize('NFC').toLowerCase();
     return terms.filter(term => haystack.includes(term)).length;
   }
-  /**
-   * The containers that match every term, in candidate order. When none does, a longer query must not end empty: the
-   * containers that match some terms, most matched first, and `partial` says they do not match every term.
-   */
   function matching(containers: readonly PersonToolContainerV1[], echo: ReadonlyMap<string, readonly string[]>, terms: readonly string[]): { readonly containers: readonly PersonToolContainerV1[]; readonly partial: boolean } {
     const scored = containers.map((container, index) => ({ container, index, score: matched(container, echo.get(container.id) ?? [], terms) }));
     const every = scored.filter(entry => entry.score === terms.length);
@@ -235,7 +225,6 @@ export async function createPersonToolContainerReaderV1(options: {
           candidates = { containers: [...found.containers, ...exact.containers], left_out: found.left_out + exact.left_out };
         }
         const found = matching(candidates.containers, echo, terms);
-        // As many as were asked for and one result carries; the rest are reported with `truncated`.
         const selected = found.containers.slice(0, personLiveEvidencePageFitV1(found.containers.map(container => value(container, echo)), wanted));
         await verify(input.signal);
         return Object.freeze({ items: release(selected, echo), truncated: more || found.containers.length > selected.length,

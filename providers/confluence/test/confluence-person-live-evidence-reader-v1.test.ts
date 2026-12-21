@@ -36,7 +36,6 @@ async function fixture(options: { selected?: readonly string[]; pages?: Page[]; 
   const audits: PersonLiveEvidenceReleaseV1<PersonPageCitationV1>[] = [];
   const state: {
     pages: Map<string, Page>; keys: Map<string, string>; denied: Set<string>; account: string; site: string; searchIds: string[];
-    /** A path Confluence answers with this HTTP status. */
     statuses: Map<string, number>;
     list?: (call: Call) => unknown; bulk?: (call: Call) => unknown;
     searchNext?: string; authorizationCurrent: boolean; rejectAudit: boolean;
@@ -142,7 +141,6 @@ describe('Confluence live reader through the audited evidence source', () => {
     expect(await f.source.list({ limit: 20 })).toMatchObject({ truncated: false, page_full: true });
     f.state.pages.delete('119');
     expect(await f.source.list({ limit: 20 })).toMatchObject({ truncated: false, page_full: false });
-    // A next link says more exist; the page is then continued, not unverified.
     f.state.list = () => ({ results: [...f.state.pages.values()].map(value => metadata(value)), _links: { next: `/wiki/api/v2/pages?cursor=more&limit=20` } });
     expect(await f.source.list({ limit: 20 })).toMatchObject({ truncated: true, page_full: false, next_cursor: expect.any(String) });
     expect(JSON.stringify(f.audits)).not.toContain('page_full');
@@ -243,7 +241,6 @@ describe('Confluence live reader through the audited evidence source', () => {
     expect(found.items).toHaveLength(1);
     expect(found).toMatchObject({ truncated: false, notice: SPACES_LEFT_OUT });
     expect(f.calls.find(call => call.path === '/rest/api/search')!.query.get('cql')).toBe('type = page AND text ~ "requirements" AND space IN ("ECHO")');
-    // A dated list's continuation reuses its first page's query, so it still leaves the space out and says so.
     f.state.searchNext = '/wiki/rest/api/search?cursor=second';
     const first = await f.source.list({ since: '2026-10-01', limit: 20 });
     expect(first).toMatchObject({ truncated: true, next_cursor: expect.any(String), notice: SPACES_LEFT_OUT });
@@ -252,7 +249,6 @@ describe('Confluence live reader through the audited evidence source', () => {
     expect(second.items.map(item => item.citation.page_id)).toEqual(['124']);
     expect(second).toMatchObject({ truncated: false, notice: SPACES_LEFT_OUT });
     expect(f.calls.filter(call => call.path === '/rest/api/search').at(-1)!.query.get('cql')).toBe('type = page AND space IN ("ECHO") AND lastmodified >= "2026-09-29"');
-    // None found: no CQL read at all, and an empty result that still is not complete.
     f.state.keys.delete('42');
     const searchCount = f.calls.filter(call => call.path === '/rest/api/search').length;
     expect(await f.source.search({ query: 'requirements' })).toMatchObject({ items: [], truncated: false, notice: SPACES_LEFT_OUT });
@@ -318,17 +314,13 @@ describe('Confluence live reader through the audited evidence source', () => {
     const listed = await f.source.list({});
     f.calls.length = 0; await f.source.revalidate({ mode: 'incremental' });
     expect(reads()).toEqual(['bulk:123,124', ...verify]);
-    // A repair with no new evidence re-reads nothing and still verifies the account and site.
     f.calls.length = 0; await f.source.revalidate({ mode: 'incremental' });
     expect(reads()).toEqual(verify);
     await f.source.open({ item: listed.items[0]!.id });
     f.calls.length = 0; await f.source.revalidate({ mode: 'incremental' });
     expect(reads()).toEqual(['body:/api/v2/pages/123', ...verify]);
-    // The full check re-reads every released page and its opened body between two verifications.
     f.calls.length = 0; await f.source.revalidate({});
     expect(reads()).toEqual([...verify, 'bulk:124', 'body:/api/v2/pages/123', ...verify]);
-    // An already-checked page hidden mid-run is not re-read before the next
-    // model call (ADR-0038), but the full release check refuses it.
     f.state.denied.add('/api/v2/pages/124');
     await expect(f.source.revalidate({ mode: 'incremental' })).resolves.toBeUndefined();
     await expect(f.source.revalidate({})).rejects.toMatchObject({ code: 'not_found' });
@@ -623,7 +615,6 @@ describe('Confluence open by an earlier citation (background trigger starting ev
     const current = await f.source.openCitation!({ citation: { ...earlier('123'), version: '5', section_id: 's5' } });
     const text = current.items[0]!.text!;
 
-    // Version 4 cited this text as s3; two sections were inserted above it since.
     const result = await f.source.openCitation!({ citation: { ...earlier('123'), version: '4', section_id: 's3', text_sha256: digest(text) } });
 
     expect(result).toMatchObject({ truncated: false, items: [expect.objectContaining({ text, citation: expect.objectContaining({ version: '5', section_id: 's5' }) })] });
@@ -634,7 +625,6 @@ describe('Confluence open by an earlier citation (background trigger starting ev
   it('returns the current page from the top with a notice when the cited text no longer exists', async () => {
     const f = await fixture({ selected: ['42'], pages: [page({ id: '123', version: 5, document: twentySections })] });
 
-    // Section positions may have shifted, so s20 of version 4 is not assumed to be s20 now.
     const result = await f.source.openCitation!({ citation: { ...earlier('123'), version: '4', section_id: 's20', text_sha256: digest('Earlier section 20.') } });
 
     expect(result.truncated).toBe(true);

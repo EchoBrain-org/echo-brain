@@ -76,7 +76,6 @@ test("reads every block of a released answer into the common blocks, each claim 
     { kind: "card", title: "THERM-488", card_kind: "ticket", facts: [{ label: "Status", value: "Blocked", evidence: ["E3"] }, { label: "Owner", value: "Dev Mehta", evidence: ["E3"] }] },
     { kind: "quote", text: "The DVT gate opens only when THERM-482 is fixed", from: "DVT readiness review", evidence: ["E1"] },
   ]);
-  // Graded against the evidence the v2 writer is given.
   const grade = gradeTrial(blockers, read, await given());
   assert.deepEqual([grade.valid, grade.grounded, grade.fit, grade.grounding_problems], [true, true, true, []]);
   assert.deepEqual(grade.shapes, ["grid", "ordered", "profile", "prose", "sections", "sequence", "verbatim"]);
@@ -102,7 +101,6 @@ test("decides the gate only on a complete gate run, by rules 1 to 5", () => {
   assert.deepEqual(decideGate(undefined, true), { complete: true, passes: null, rules: null });
 });
 
-/** A route that answers every writer call from `reply(input, call)`. */
 function route(reply) {
   const inputs = [];
   return {
@@ -147,7 +145,6 @@ test("runs the built writer through the kernel end to end, keeping each call and
   assert.deepEqual(trial.response.citations.map((entry) => entry.kind), ["follow_up", "ticket"]);
   assert.deepEqual(trial.read.blocks.map((block) => block.kind), ["answer", "card", "timeline", "quote", "list", "prose"]);
   assert.deepEqual(trial.read.blocks[0].claims[0].evidence, ["E2", "E1"]);
-  // The kernel reads its events oldest first.
   assert.deepEqual(trial.read.blocks[2].events.map((event) => [event.date, event.evidence]), [["2026-10-08", ["E1"]], ["2026-11-05", ["E2"]]]);
   assert.deepEqual([trial.grade.valid, trial.grade.grounded, trial.grade.nothing_lost, trial.grade.fit, trial.grade.main_shape], [true, true, true, true, "profile"]);
   assert.deepEqual(report.writer, { block_catalog: ANSWER_BLOCK_CATALOG, schema: answerBlocksSchema });

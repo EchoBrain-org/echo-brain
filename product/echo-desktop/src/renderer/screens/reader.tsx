@@ -22,7 +22,6 @@ const RECORD_AUDIENCE: Record<ApprovedRecord['visibility'], Visibility> = { appr
 /** A meeting with no title, as its row names it (the Authority's list). */
 const APPROVED_MEETING = 'Approved meeting';
 
-/** What Save original… came to. */
 function saveLine(reader: ReaderState): { text: string; error: boolean } | null {
   const save = reader.save;
   if (!save) return null;

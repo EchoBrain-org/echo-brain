@@ -118,7 +118,6 @@ describe('person Ask source check client (ADR-0047)', () => {
     signedIn.output.stderr = '';
     expect(await signedIn.run(['ask-check', '--request', '{"schema_version":1'])).toBe(2);
     expect(lastLine(signedIn.output.stderr)).toEqual({ ok: false, error: 'Ask check request JSON is invalid' });
-    // --request belongs to runs and ask-check alone.
     expect(await signedIn.run(['changes', '--request', JSON.stringify(REQUEST)])).toBe(2);
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-ask-check-signed-out-'))); homes.push(home);
     const signedOut = cli(home, noNetwork);

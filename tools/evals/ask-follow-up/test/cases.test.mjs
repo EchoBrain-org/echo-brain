@@ -5,7 +5,6 @@ import { CASES_FILE, GROUPS, caseProblems, loadCases } from "../grade.mjs";
 
 const document = loadCases();
 const lower = (text) => text.toLocaleLowerCase("en-US");
-/** Everything the resolver is shown of a case's previous turn. */
 const shown = (entry) => lower([entry.previous.question, ...entry.previous.statements.map((statement) => statement.text), ...entry.previous.citations.map((citation) => citation.label)].join(" "));
 
 test("the pre-registered set: 30 cases in the design's four groups, each a valid Ask with its previous turn", () => {

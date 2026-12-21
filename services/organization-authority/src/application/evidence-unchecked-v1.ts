@@ -23,7 +23,6 @@ export function createUncheckedTallyV1() {
   });
 }
 
-/** Several reads' untested items as one: their counts summed, and every date any of them carries, in date-field order. */
 export function mergeUncheckedV1(values: readonly (EvidenceDeskUncheckedV1 | undefined)[]): EvidenceDeskUncheckedV1 | undefined {
   const counted = values.filter((value): value is EvidenceDeskUncheckedV1 => value !== undefined && value.count !== 0);
   return counted.length === 0 ? undefined : Object.freeze({

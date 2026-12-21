@@ -61,10 +61,8 @@ export interface ItemRef {
 export interface ListItem {
   readonly ref: ItemRef;
   readonly title: string;
-  /** When it entered ECHO (ISO 8601). */
   readonly added_at: string;
   readonly visibility: Visibility;
-  /** The names of your projects it is filed in. */
   readonly projects: readonly string[];
   /** A document's kind and size, from the bytes the Authority checked, and where its text stands. */
   readonly document?: { readonly type: DocumentSummary['type']; readonly size: number; readonly extraction: Extraction };
@@ -83,31 +81,25 @@ export interface DocumentSummary {
   readonly title: string;
   readonly filename: string;
   readonly received_at: string;
-  /** What kind of file it is, from the bytes the Authority checked. */
   readonly type: 'pdf' | 'word' | 'markdown' | 'text';
-  /** Bytes. */
   readonly size: number;
   readonly audience: Visibility;
   readonly extraction: Extraction;
-  /** The projects it is filed in that are yours. */
   readonly project_ids: readonly string[];
 }
 
-/** One piece of a document's extracted text, from a page or a paragraph. */
 interface TextChunk {
   readonly anchor: 'page' | 'paragraph';
   readonly start: number;
   readonly text: string;
 }
 
-/** A document and one page of its extracted text. */
 export interface DocumentText {
   readonly document: DocumentSummary;
   readonly chunks: readonly TextChunk[];
   readonly next_cursor: string | null;
 }
 
-/** A person in a project, or one a directory found. */
 export interface Member {
   readonly membership_id: string;
   readonly display_name: string;
@@ -138,7 +130,6 @@ export interface CreatedProject {
   readonly project_id: string;
 }
 
-/** One of the organization's employees, as its owner's list shows them. */
 export interface Employee {
   readonly email: string;
   readonly display_name: string;
@@ -152,7 +143,6 @@ export interface Employees {
 
 /** An invitation saved in the folder main made. The path stays in main. */
 export interface InvitationSaved {
-  /** When the invitation stops working (ISO 8601). */
   readonly expires_at: string;
 }
 
@@ -167,16 +157,13 @@ export interface ContextContent {
   readonly title: string;
   readonly text: string;
   readonly received_at: string;
-  /** Who can read it, as its row marks it. */
   readonly audience: Visibility;
-  /** The projects it is filed in that are yours. */
   readonly project_ids: readonly string[];
 }
 
 /** Ask is always explicitly scoped; there is no default: everything you can read, or one project. */
 export type AskScope = { readonly kind: 'global' } | ProjectScope;
 
-/** An Ask in one project: the bar's chip. */
 export type ProjectScope = { readonly kind: 'project'; readonly project_id: string };
 
 /** Immutable coordinates of one answer source; opaque to the renderer. */
@@ -189,7 +176,6 @@ export interface SourceRef {
   readonly document_id?: string;
 }
 
-/** Who may read an approved record: the organization's members, a project's members, or its reviewer only. */
 export type RecordPolicy = 'restricted-reviewer-person-v2' | 'project-members-readable-person-v1';
 
 /** An approved record an answer cites, read as Ask cites it with `person records --record-sha256 --brief`. */
@@ -207,7 +193,6 @@ export interface RecordRead {
   readonly policy_id?: RecordPolicy;
 }
 
-/** What a connected tool keeps its items in: a Jira project or a Confluence space. */
 export type ToolContainerKind = 'jira_project' | 'confluence_space';
 
 /**
@@ -225,7 +210,6 @@ export type ExternalAnswerSource =
    */
   | { readonly kind: 'container'; readonly tool_id: string; readonly label: string; readonly permalink: string; readonly container: ToolContainerKind; readonly key?: string };
 export type AnswerSource = (
-  /** `atom_id`: the decision, action or rationale cited, as its record's items carry it. */
   | { readonly kind: 'record'; readonly label: string; readonly record: RecordRef; readonly atom_id: string }
   /** `item`: the note, document or imported meeting it is a passage of, from the Authority's own ref, when it sent one. */
   | { readonly kind: 'original'; readonly label: string; readonly ref: SourceRef; readonly item?: ItemRef }
@@ -234,11 +218,9 @@ export type AnswerSource = (
    * item page, where its owner and status are read again as Home shows them.
    */
   | { readonly kind: 'follow_up'; readonly label: string; readonly item_id: string }
-  /** One of your projects (research tool contract v1), by its id: it opens the project, as the sidebar does. */
   | { readonly kind: 'project'; readonly label: string; readonly project_id: string }
   /** A person in your organization, by their membership: shown by name, it opens nothing. */
   | { readonly kind: 'person'; readonly label: string; readonly membership_id: string }
-  /** One of your tools, by its id: it opens Tools, where you connect it. */
   | { readonly kind: 'tool'; readonly label: string; readonly tool_id: string }
   | ExternalAnswerSource
 ) & {
@@ -263,7 +245,6 @@ export type AnswerSource = (
  * asker's membership of it. A source of any other kind (a person, a tool, a tool container) is never known readable.
  */
 const CHECK_KINDS: readonly PersonAskCheckCitationKindV1[] = ['approved_record', 'source_revision', 'follow_up', 'ticket', 'page', 'project'];
-/** A checkable source's evidence citation, as the answer cited it. */
 export type CheckCitation = Extract<PersonAnswerEvidenceCitationV8, { readonly kind: PersonAskCheckCitationKindV1 }>;
 
 /**
@@ -316,7 +297,6 @@ export interface AnswerStatement {
   readonly private: boolean;
 }
 
-/** One row of a table block: its cells, in its table's column order, and the citations of what it shows. */
 export type AnswerTableRow = PersonAnswerTableRowV1;
 
 /**
@@ -329,11 +309,8 @@ export type AnswerTableRow = PersonAnswerTableRowV1;
  * host validated it.
  */
 export type ArrangedBlock = PersonAnswerBlockV2;
-/** One event of a timeline block: the day it happened (YYYY-MM-DD), what happened, and who, when the evidence says. */
 export type AnswerEvent = PersonAnswerEventV2;
-/** One fact of a card block: a label and its value. */
 export type AnswerFact = PersonAnswerFactV2;
-/** What a card block shows: one person, project, ticket or decision. */
 export type CardEntity = PersonAnswerCardEntityV2;
 
 export interface AnswerPart {
@@ -347,11 +324,9 @@ export interface AnswerPart {
   readonly blocks?: readonly ArrangedBlock[];
 }
 
-/** One thing a follow-up could be about, as Ask offers it to choose (ADR-0047): a short label, and the full question it asks. */
 export type AskChoice = PersonAnswerChoiceV1;
 export type AskResearchSubject = PersonAnswerResearchSubjectV1;
 
-/** An Agentic Ask answer. */
 export interface Answer {
   readonly scope: AskScope;
   readonly sources: readonly AnswerSource[];
@@ -364,7 +339,6 @@ export interface Answer {
   readonly receipt: AskReceipt;
   /** Only for an Ask that carried `previous` or `threads`: the full question the answer answers ("Who owns THERM-482?"). */
   readonly question?: string;
-  /** Indexes of the person’s earlier messages selected for an exact quote in this answer. */
   readonly recalled?: readonly number[];
   /** Only for Ask again: what is different now, each cited; empty when nothing material changed. */
   readonly since?: readonly AnswerStatement[];
@@ -430,7 +404,6 @@ export interface TimelineTurn extends TurnClarification {
   readonly recalled?: readonly RecalledMessageRef[];
   /** Evidence the person selected to identify the subject. Access to each governs the whole answer. */
   readonly subject_citations?: readonly PersonAnswerEvidenceCitationV8[];
-  /** A UUID the page gave it. */
   readonly id: string;
   /** When it was asked, by this computer's clock (ISO 8601). */
   readonly asked_at: string;
@@ -446,7 +419,6 @@ export interface TimelineTurn extends TurnClarification {
   readonly answer: TimelineAnswer;
   /** Ask again's "Since" list: what is different now, each cited; empty when nothing material changed. */
   readonly since?: readonly AnswerStatement[];
-  /** The turn this one asked again. */
   readonly again_of?: string;
   /**
    * The sources, by index, a check found unreadable: what cites them stays hidden, however long ago that check was, until
@@ -513,9 +485,7 @@ export const MAX_TIMELINE_PUT_BYTES = 4 * 1024 * 1024;
 
 /** What a check says of one cited source (C1): readable by you (`same`), no longer readable, or not known now. */
 export type AskCheckState = PersonAskCheckStateV1;
-/** One source to check: when the turn that cited it was asked, and its evidence citation. */
 export type AskCheckItem = PersonAskCheckRequestItemV1;
-/** What the check said of one item, in the request's order. */
 export type AskCheckResult = Pick<PersonAskCheckItemV1, 'state'>;
 /**
  * The Authority's one Person request body bound (MAX_ORGANIZATION_API_BODY_BYTES), a transport bound: an Ask with
@@ -534,7 +504,6 @@ export type AskPrevious = PersonAnswerPreviousV1;
 /** One of the asker's other threads (ADR-0056): only their own typed words (R2), never stored. */
 export type AskThread = PersonAnswerThreadV1;
 
-/** The newest thing that arrived in one of your projects from someone else that you can read, or null (C2). */
 export type ProjectActivity = PersonProjectActivityItemV1;
 
 export interface SourceEvidence {
@@ -550,7 +519,6 @@ export interface SourceEvidence {
  */
 export interface RecordItem {
   readonly text: string;
-  /** Only a decision still open says so. */
   readonly status?: 'proposed' | 'unresolved';
   /** An action's owner, only as the approver confirmed it at approval. */
   readonly owner?: string;
@@ -559,7 +527,6 @@ export interface RecordItem {
   readonly atom_id: string;
 }
 
-/** Every item of one kind, in the record's order. */
 export interface RecordSection {
   readonly items: readonly RecordItem[];
 }
@@ -567,7 +534,6 @@ export interface RecordSection {
 /** An approved meeting record, as the source pane or the reader shows it: the pane's texts at most 2,000 characters, the reader's whole. */
 export interface ApprovedRecord {
   readonly title?: string;
-  /** When it was approved (ISO 8601). */
   readonly approved_at?: string;
   /** When the meeting started (ISO 8601), in which time zone, and whether it was all day. */
   readonly started_at?: string;
@@ -604,14 +570,12 @@ export type Audience =
  */
 export const MAX_COPY_CHARACTERS = MAX_TIMELINE_PUT_BYTES;
 
-/** Where a saved document's text extraction stands (the Authority's own states). */
 export type Extraction = 'extracting' | 'ready' | 'partial' | 'no_text' | 'encrypted' | 'malformed' | 'limit_exceeded' | 'timed_out'
   | 'unsupported' | 'unavailable';
 
 export interface Receipt {
   readonly request_id: string;
   readonly audience: Audience;
-  /** A document's extraction state, when the Authority's receipt carries it. */
   readonly extraction?: Extraction;
 }
 
@@ -621,7 +585,6 @@ export interface Receipt {
  */
 export type ToolStatus = 'linked' | 'unlinked' | 'revoked' | 'unavailable';
 
-/** One of the organization's tools and your connection to it. The page never names a tool: it shows what the Authority lists. */
 export interface ConnectedTool {
   readonly tool_id: string;
   readonly name: string;
@@ -653,7 +616,6 @@ export interface WriteStatus {
 export interface FileHandle {
   readonly handle: string;
   readonly name: string;
-  /** Bytes, for a document. */
   readonly size?: number;
 }
 
@@ -667,7 +629,6 @@ export interface Failure {
 
 export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
-/** What the updater shows: one sidebar row, or nothing. */
 export type UpdateState =
   | { readonly state: 'none' }
   /** This release should update itself, but its updater could not start: a quiet row says so, and installs nothing. */
@@ -695,7 +656,6 @@ export const SESSION_ENDED: readonly string[] = ['reauthentication_required', 's
 /** Failures that say the account on screen is gone (signed out or switched under it), not the call. */
 export const ACCOUNT_GONE: readonly string[] = ['signed_out', 'account_changed', 'unauthorized', 'stale_access_state', ...SESSION_ENDED];
 
-/** The change check's areas, in the contract's order. */
 export const CHANGE_AREAS: readonly PersonChangesAreaV1[] = ['projects', 'follow_ups', 'reviews'];
 
 /** Project configuration only; Jira evidence is read for each question. */
@@ -738,12 +698,10 @@ interface OpenItemCurrent extends Omit<PersonOpenItemCurrentV1, 'citation'> {
 export interface OpenItemView extends Omit<PersonOpenItemV1, 'current'> {
   readonly current?: OpenItemCurrent;
 }
-/** Home's part of the runs: Send rows, the items that wait on you, what waits on others, and your follow-ups from a chat not sent yet. */
 export interface HomeView extends Omit<PersonRunsResultsV1['home'], 'items' | 'drafts'> {
   readonly items: readonly OpenItemView[];
   readonly drafts: readonly OpenItemView[];
 }
-/** A page of a scope's open items, its summary, and each decision's check. */
 export interface OpenItemsView extends Omit<PersonRunsResultsV1['items'], 'items'> {
   readonly items: readonly OpenItemView[];
 }
@@ -787,7 +745,6 @@ export interface HostMethods {
   'open.ref': { params: { expect: Expect; ref: ItemRef; cursor?: string }; result: Opened };
   /** Save original…: the renderer names the file only by a handle main issued; main swaps in the path. */
   'documents.save': { params: { expect: Expect; document_id: string; save_handle: string }; result: null };
-  /** The project as it is now, with your role in it. */
   'projects.read': { params: { expect: Expect; project_id: string }; result: ProjectSummary };
   'projects.members': { params: { expect: Expect; project_id: string; cursor?: string }; result: MemberPage };
   /**
@@ -799,7 +756,6 @@ export interface HostMethods {
   'projects.change': { params: { expect: Expect; request_id: string; change: ProjectChange }; result: null };
   /** New project: made once per request id, and only the receipt says it was made. */
   'projects.create': { params: { expect: Expect; request_id: string; name: string }; result: CreatedProject };
-  /** People & invites (owners only): everyone the organization invited, and where each stands. */
   'employees.list': { params: { expect: Expect }; result: Employees };
   /**
    * Invite or Reissue: the renderer names where to save only by a handle main
@@ -818,7 +774,6 @@ export interface HostMethods {
   };
   /** `previous`: the earlier turn a follow-up or Ask again carries (C3). `threads`: the asker's other threads (ADR-0056). */
   'ask.run': { params: { expect: Expect; question: string; scope: AskScope; cancel_id: string; previous?: AskPrevious; threads?: AskThread[]; research_subjects?: readonly AskResearchSubject[];
-    /** The meeting page it is asked from, a meeting the person recorded (ADR-0059): its note's id. */
     meeting?: string }; result: Answer };
   /** The account's Ask timeline on this device, oldest first; an unreadable file reads as empty (ADR-0047). */
   'timeline.read': { params: { expect: Expect }; result: { turns: TimelineEntry[] } };
@@ -831,7 +786,6 @@ export interface HostMethods {
   'ask.check': { params: { expect: Expect; items: AskCheckItem[] }; result: { items: AskCheckResult[] } };
   /** Per project you are in, the newest arrival from someone else you can read (C2). */
   'projects.activity': { params: { expect: Expect }; result: { items: ProjectActivity[] } };
-  /** Cancels an active Ask by its renderer-issued opaque id. */
   'ask.cancel': { params: { cancel_id: string }; result: null };
   'ask.source': { params: { expect: Expect; scope: AskScope; ref: SourceRef }; result: SourceEvidence };
   /**
@@ -842,11 +796,9 @@ export interface HostMethods {
   'writes.status': { params: { expect: Expect; request_id: string; kind: 'note' | 'document' }; result: WriteStatus };
   /** Resends a document's retained original under the same request. */
   'documents.retry': { params: { expect: Expect; request_id: string; audience: Audience }; result: Receipt };
-  /** Start over: removes the private copy the client kept to resend a document. The Authority is not asked. */
   'documents.abandon': { params: { expect: Expect; request_id: string }; result: null };
   /** Signs the account on screen out of this computer; the reply is the new status. Its Ask timeline goes with it. */
   'account.signOut': { params: { expect: Expect }; result: AppStatus };
-  /** Tools: the organization's tools and your connection to each, for the account on screen. */
   'account.tools': { params: { expect: Expect }; result: ConnectedTools };
   /** Project members read the mapping; only leads can change it. */
   'projects.jiraRead': { params: { expect: Expect; project_id: string }; result: ProjectJiraMapping };
@@ -862,7 +814,6 @@ export interface HostMethods {
   /** Reads a started connection; a status read is what completes it. */
   'tools.status': { params: { expect: Expect; tool_id: string; attempt_id: string }; result: ToolAttemptStatus };
   'tools.cancel': { params: { expect: Expect; tool_id: string; attempt_id: string }; result: ToolAttemptStatus };
-  /** Removes your own connection to the tool. */
   'tools.disconnect': { params: { expect: Expect; tool_id: string }; result: null };
 }
 
@@ -877,17 +828,13 @@ export interface MainMethods {
    * folder goes, chosen in main's dialog. `name` only suggests the folder's name.
    */
   'dialog.saveInvitation': { params: { name: string; reissue?: boolean }; result: FileHandle | null };
-  /** Show invitation in Finder: the invitation saved under a handle an invite or a reissue used. */
   'invitation.show': { params: { invitation_handle: string }; result: null };
-  /** Copy answer: at most 12,000 characters, an answer's own bound. */
   'clipboard.writeText': { params: { text: string }; result: null };
   /** The invitation folder (or its file) the organization owner sent. */
   'dialog.openInvitation': { params: Record<string, never>; result: FileHandle | null };
-  /** Save original…: where to save it, chosen in main's dialog. The page gets a handle, never the path. */
   'dialog.saveDocument': { params: { name: string }; result: FileHandle | null };
   /** A save's or a project change's outcome is unknown: quitting asks first, naming a note, a file or a change. */
   'app.setUnresolved': { params: { unresolved: boolean; file?: boolean; change?: boolean }; result: null };
-  /** After the host gave up: start it again. */
   'app.retryHost': { params: Record<string, never>; result: null };
   /** Pops up the Account menu at a point in the window, in CSS pixels. */
   'menu.account': { params: { x: number; y: number }; result: null };
@@ -940,13 +887,11 @@ export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
   'source.openExternal', 'dialog.openDocument', 'clipboard.writeText', 'dialog.openInvitation', 'app.setUnresolved', 'app.retryHost', 'menu.account',
   'dialog.saveDocument', 'dialog.openDocuments', 'dialog.saveInvitation', 'invitation.show', 'update.status', 'update.install', 'notice.show', 'log.changes',
 ];
-/** Host methods that change what the Authority stores. */
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
   'notes.submit', 'documents.upload', 'documents.retry', 'projects.change', 'projects.create', 'employees.invite', 'employees.reissue',
   'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
   'reviews',
 ]);
-/** Operations of a write method that only read. */
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   'tools.meetings': new Set<PersonMeetingRequestV2['operation']>(['home', 'browse', 'open', 'capture_status']),
   reviews: new Set<PersonReviewRequestV1['operation']>(['reviews', 'review_open']),
@@ -988,10 +933,8 @@ export function versionLine(version: string, build: { readonly source_sha: strin
 /** Host methods whose reply is the account status: main keeps the Account menu current from them. */
 export const STATUS_METHODS: ReadonlySet<string> = new Set<HostMethodName>(['app.status', 'signin.begin', 'signin.invitation', 'account.signOut']);
 
-/** What an Account menu item asks the window to do. */
 export type AccountCommand = 'signin' | 'invitation' | 'switch' | 'signout' | 'tools';
 
-/** Events main pushes to the renderer. */
 export interface Events {
   'meeting.open': { expect: Expect; contextId: string; draft: boolean };
   'capture.open': Record<string, never>;
@@ -1001,19 +944,14 @@ export interface Events {
    * and in front, it came back.
    */
   'window.state': { onScreen: boolean; front: boolean };
-  /** The machine woke from sleep (powerMonitor `resume`). */
   'system.woke': Record<string, never>;
   'signin.phase': { phase: 'open-browser' | 'installed'; browser_opened?: boolean };
   'host.restarted': Record<string, never>;
-  /** The host kept exiting and main stopped restarting it. */
   'host.failed': Record<string, never>;
-  /** An Account menu item was chosen, in the window or the tray. */
   'account.command': { command: AccountCommand };
   /** Organization ▸ People & invites… was chosen in the tray (owners only). */
   'organization.open': Record<string, never>;
-  /** What the updater shows now: a check, an install's progress, or a previous run's outcome. */
   'update.changed': UpdateState;
-  /** A notification was clicked: what it opens, as the page said when it asked for it. */
   'notice.open': { target: NoticeTarget };
   /**
    * A step of the Ask the host is running (ADR-0039), for the account and the
@@ -1028,7 +966,6 @@ export interface AskProgressNotice {
 }
 export type EventName = keyof Events;
 
-/** Requests main sends to the host process, and its replies. */
 export interface HostRequest {
   readonly id: number;
   readonly method: HostMethodName;
@@ -1076,9 +1013,7 @@ export function externalSourcePermalink(kind: unknown, raw: unknown): string | n
   return kind === 'ticket' || kind === 'container' ? ticketPermalink(raw) : kind === 'page' ? pagePermalink(raw) : null;
 }
 
-/** A follow-up's id, in the API's own grammar. */
 export const ITEM_ID = /^itm_[A-Za-z0-9-]{4,60}$/;
-/** A project's id, as the API writes one. */
 const NOTICE_PROJECT_ID = /^prj_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Presentation: a name or a title a notification line shows, in characters; a click opens the whole item. */
 export const NOTICE_TEXT_MAX = 200;
@@ -1090,7 +1025,6 @@ const NOTICE_LINE_MAX = 2 * NOTICE_TEXT_MAX + 120;
 export type NoticeTarget = { readonly kind: 'item'; readonly item_id: string } | { readonly kind: 'items'; readonly item_ids: readonly string[] }
   | { readonly kind: 'project'; readonly project_id: string };
 
-/** One notification, as the page asks main to show it: one line ("Ana handed you Pricing page"), and what a click opens. */
 export interface Notice {
   readonly text: string;
   readonly target: NoticeTarget;
@@ -1171,7 +1105,6 @@ export function plainJsonBytes(value: unknown, limit: number): number | null {
     const prototype = Object.getPrototypeOf(node) as unknown;
     if (prototype !== Object.prototype && prototype !== null) return false;
     const keys = Object.keys(node);
-    // Braces, commas and colons.
     if (!add(2 + Math.max(0, keys.length - 1) + keys.length)) return false;
     for (const key of keys) if (!text(key) || !walk((node as Record<string, unknown>)[key], depth + 1)) return false;
     return true;

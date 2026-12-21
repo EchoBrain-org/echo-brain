@@ -41,7 +41,6 @@ function parse(arguments_: readonly string[]): Command {
   const state = values.get("--state-dir");
   if (state === undefined || !isAbsolute(state)) throw new Error(USAGE);
   if (action === "status") {
-    // Every attempt, or the newest `--limit` of them.
     const limit = values.get("--limit");
     if ([...values.keys()].some(flag => flag !== "--state-dir" && flag !== "--limit") ||
       (limit !== undefined && (!INTEGER.test(limit) || !Number.isSafeInteger(Number(limit))))) throw new Error(USAGE);

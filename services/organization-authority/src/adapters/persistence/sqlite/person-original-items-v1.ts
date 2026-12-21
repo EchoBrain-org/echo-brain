@@ -61,7 +61,6 @@ type DocumentCustodyRow = {
 };
 type TextChunkRow = { readonly ordinal: number; readonly anchor_kind: "page" | "paragraph"; readonly anchor_start: number; readonly text: string };
 type Grants = { readonly ids: readonly string[]; readonly sha256: Sha256Digest };
-/** Which rows, beyond the ACL and scope: a keyset page, or exact ids. */
 type Selection = { readonly after: PersonItemPositionV1 | null; readonly limit: number } | { readonly ids: readonly string[] };
 type Witness = {
   readonly tuple: string;
@@ -163,7 +162,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       notes: Object.freeze(collected.notes.slice(0, input.notes)), documents: Object.freeze(collected.documents.slice(0, input.documents)),
     });
     const rows = [...witness.notes, ...witness.documents];
-    // A page that emits no originals writes no audit row, so it has no receipt.
     const release: PersonStoreReleaseV1 = Object.freeze(rows.length === 0 ? {} : {
       receipt: this.audit(actor, { operation: "person_list", scope: witness.scope, grants_sha256: witness.grants_sha256, released_items_sha256: canonicalSha256(rows), released_count: rows.length }),
     });
@@ -208,7 +206,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       chunks.push(chunk);
       total += size;
     }
-    // A later page past the last chunk is indistinguishable from a guess.
     if (from > 0 && chunks.length === 0) notFound();
     const next_ordinal = candidates.length > chunks.length ? chunks.at(-1)!.ordinal + 1 : null;
     const released = Object.freeze(chunks.map(({ anchor_kind, anchor_start, text }) => Object.freeze({ anchor_kind, anchor_start, text })));

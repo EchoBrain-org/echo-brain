@@ -102,7 +102,6 @@ describe("Slack approval card V4", () => {
     expect(more.elements[0]!.text).toBe(`${120 - inputs.length} more actions have a proposed owner. Set them in the ECHO desktop app.`);
     expect(inputs.map((input) => input.action_id)).toEqual(owners.slice(0, inputs.length).map((owner) => slackApprovalOwnerActionIdV4("apr_test", owner.signal_id)));
     expect(built.text).toContain(`${120 - inputs.length} more actions have a proposed owner.`);
-    // Every owner that fits is shown, and no note when all fit.
     expect(JSON.stringify(card(["THERM"], owners.slice(0, 10)))).not.toContain("more actions have a proposed owner");
   });
   it("holds an owner input to Slack's own 3,000 characters, and leaves a longer owner to the desktop app", () => {

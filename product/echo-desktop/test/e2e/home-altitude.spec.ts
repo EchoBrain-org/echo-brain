@@ -18,7 +18,6 @@ async function myProjects() {
   return page;
 }
 
-/** Home zoomed into one kind of what needs you. */
 const list = (page: Page) => page.locator('[data-testid="needs"][data-category]');
 
 // What each altitude shows (the stops, a project's groups, a person's) is altitude-screens.test's; here, what only a real

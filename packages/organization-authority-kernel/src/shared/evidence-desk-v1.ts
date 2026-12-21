@@ -16,7 +16,6 @@ export type EvidenceDeskSourceV1 = 'meeting' | 'document';
 /** Meaning of a provider-supplied date; never inferred from a storage source. */
 export type EvidenceDeskDateKindV1 = 'created' | 'version_created' | 'occurred' | 'updated' | 'due' | 'received';
 
-/** The source of an item, from its kind. */
 export function evidenceDeskSourceV1(item: { readonly kind: EvidenceDeskKindV1 }): EvidenceDeskSourceV1 {
   return item.kind === 'note' || item.kind === 'document_passage' ? 'document' : 'meeting';
 }

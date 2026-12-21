@@ -7,7 +7,6 @@ type OriginalContextPacketAnalysisV1 = Readonly<{
   frequencies: ReadonlyMap<string, number>;
 }>;
 
-/** Query-local analysis for stable original-context packets. */
 export function analyzeOriginalContextPacketV1(text: string, terms: readonly string[]): OriginalContextPacketAnalysisV1 {
   const wanted = new Set(terms);
   const frequencies = new Map<string, number>();

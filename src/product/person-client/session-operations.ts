@@ -7,21 +7,13 @@ import { ensurePrivateDirectory, PERSON_SESSION_OPERATIONS_DIRECTORY, PersonClie
 
 // Files contain no credentials. Their immutable, unique names identify a local
 // process and operation, and their owners renew them while the operation runs.
-// An entry whose process is gone, or that nobody renews any more, was left by a
-// crash: it is removed by its own path, never touching a new owner's entry. A
-// file no client wrote is ignored. An unsafe entry fails closed until signing
-// in or out clears the directory.
+// An unsafe entry fails closed until signing in or out clears the directory.
 const ENTRY = /^(read|refresh)-(\d+)-[0-9a-f-]{36}$/u;
 const WAIT_MS = 25;
 const DEADLINE_MS = 11 * 60_000; // Longer than the client's longest (document) transfer.
 const RENEW_MS = 30_000;
-/**
- * Twenty renewals missed: the entry's owner has stopped, whatever process has its ID now. An owner whose event loop
- * stalls on a slow file is not taken for gone, and a waiting refresh outlives an entry left just before it began.
- */
 const STALE_MS = 10 * 60_000;
 
-/** This process's entries, by path, renewed until their operations end. */
 const live = new Set<string>();
 let renewal: ReturnType<typeof setInterval> | undefined;
 
@@ -31,7 +23,6 @@ function renew(): void {
     try {
       utimesSync(path, now, now);
     } catch {
-      // Signing in or out cleared it; its operation still ends normally.
     }
   }
 }
@@ -127,14 +118,12 @@ export class PersonSessionOperations {
     try {
       unlinkSync(path);
     } catch (error) {
-      // Signing in or out clears every entry, this one included.
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
 
   private async wait(deadline: number, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
-    // The session still stands while another operation holds it: ECHO is busy, and nothing was sent.
     if (Date.now() >= deadline) {
       throw new PersonAuthorityClientError('unavailable', null,
         'Person session operations did not finish before refresh; retry when the other operation ends', { unsent: true });

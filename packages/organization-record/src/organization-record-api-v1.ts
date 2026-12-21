@@ -1,4 +1,3 @@
-/** Public API for record storage and retrieval-source composition. */
 export {
   applyOrganizationRecordLogBaselineV6,
   ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,

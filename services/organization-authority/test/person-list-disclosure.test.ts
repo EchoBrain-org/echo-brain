@@ -286,13 +286,11 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
     const onlyMe = await f.listed("emp_a", { only_me: true });
     for (const ref of gone) expect(onlyMe.map((item) => item.ref)).not.toContain(ref);
     for (const ref of gone.filter(opens)) expect(await f.open("emp_a", ref)).toEqual({ status: 404, text: NOT_FOUND_BODY });
-    // The team note stays readable, but no longer names the left project.
     expect((JSON.parse((await f.open("emp_a", f.refs.empATeamNote)).text) as PersonOpenResponseV1).item).toMatchObject({ visibility: "team", projects: [] });
     // Only me is who can read it, not where it is filed: it stays the reader's, filed in no project of theirs.
     expect(onlyMe.find((item) => item.ref === f.refs.empAFiledOnlyNote)).toMatchObject({ visibility: "only_me", projects: [] });
     expect((JSON.parse((await f.open("emp_a", f.refs.empAFiledOnlyNote)).text) as PersonOpenResponseV1).item).toMatchObject({ visibility: "only_me", projects: [] });
     for (const project_id of [SHARED, PROJ_X]) expect(await f.list("emp_a", { project_id })).toEqual({ status: 401, text: UNAUTHORIZED_BODY });
-    // Another member of SHARED still sees the association.
     expect((await f.listed("owner", { project_id: SHARED })).find((item) => item.ref === f.refs.empATeamNote)?.projects).toEqual([{ project_id: SHARED, name: PROJECT_NAMES[SHARED] }]);
   });
 
@@ -309,7 +307,6 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
     for (const ref of gone.filter(opens)) expect(await f.open("owner", ref)).toEqual({ status: 404, text: NOT_FOUND_BODY });
     expect(await f.list("owner", { project_id: SHARED })).toEqual({ status: 401, text: UNAUTHORIZED_BODY });
     expect((await f.list("owner", { project_id: OWNER_B })).status).toBe(200);
-    // A member who stayed still sees the owner's item there.
     expect((await f.listed("emp_a", { project_id: SHARED })).find((item) => item.ref === f.refs.ownerSharedNote)?.projects).toEqual([{ project_id: SHARED, name: PROJECT_NAMES[SHARED] }]);
   });
 
@@ -379,7 +376,6 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
       for (const body of bodies) {
         for (const value of hiddenValues) expect(body).not.toContain(value);
         expect(keys(JSON.parse(body)).filter((key) => FORBIDDEN_KEYS.has(key) || key.startsWith("predecessor"))).toEqual([]);
-        // The only digests that leave are the record refs themselves.
         expect(body.replace(/"meeting:sha256:[0-9a-f]{64}"/g, "\"\"")).not.toContain("sha256:");
       }
     });
@@ -439,7 +435,6 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
       expect(await onlyMe("emp_a")).toEqual(new Set([f.refs.empAOnlyNote, f.refs.empAFiledOnlyNote, f.refs.empAOnlyDocument, f.refs.empAFiledOnlyDocument, f.meeting("emp_a_only")]));
       expect(await onlyMe("emp_b")).toEqual(new Set([f.meeting("b_only")]));
       expect(await onlyMe("emp_c")).toEqual(new Set());
-      // A new tenure of the same person has nothing kept for it alone.
       expect(await onlyMe("returned")).toEqual(new Set());
       const pages = await f.walk("emp_a", { only_me: true });
       for (const page of pages) expect(Object.keys(page).sort()).toEqual(["items", "kind", "next_cursor", "schema_version", "scope"]);
@@ -523,7 +518,6 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
     const answer = terminal.response;
     expect(answer.scope).toEqual({ kind: "global" });
     const refs = answer.citations.map((citation) => citation.ref ?? "");
-    // The model took every item the desk offered: exactly what the reader may read, and nothing else.
     expect(new Set(refs)).toEqual(readable);
     for (const ref of [...readable].filter(opens)) expect({ ref, status: (await f.open("emp_b", ref)).status }).toEqual({ ref, status: 200 });
     const records = [...readable].filter((ref) => !opens(ref)).map((ref) => ref.slice("meeting:".length) as Sha256Digest);

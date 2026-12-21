@@ -112,7 +112,6 @@ function runBoundary(fixture: string): BoundaryResult {
 }
 
 describe("workspace source boundaries", () => {
-  // Every refusal names its own field or path, so one checker run proves each.
   describe("product manifest refusals", () => {
     let result: BoundaryResult;
     beforeAll(() => {
@@ -148,7 +147,6 @@ describe("workspace source boundaries", () => {
     const retiredRoot = readJson<Registry>(REGISTRY).retired_workspace_roots[0]!;
     const unlayered = "services/organization-authority/src/unlayered.ts";
     const orphan = "src/product/organization/orphan.ts";
-    // Document parser and filesystem work stay out of these layers.
     const layerProbes = [
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
@@ -454,13 +452,10 @@ describe("workspace source boundaries", () => {
           .map((path) => path.slice(`${root}/baselines/`.length))
           .sort(),
       ).toEqual([...expectedBaselines].sort());
-      // The per-file COPY lines are checked with the runtime closure above.
       expect(dockerfile).not.toContain(`/app/${root}/baselines ./${root}/baselines`);
     }
   });
 
-  // Each probe is its own file and every refusal names its file, so one
-  // checker run proves each probe on its own.
   describe("module reference parsing", () => {
     const probePath = (label: string) =>
       `packages/federation-protocol/src/probe-${label.replace(/[^a-z0-9]+/gi, "-")}.ts`;
@@ -678,14 +673,11 @@ describe("workspace source boundaries", () => {
     });
   });
 
-  // Each probe is its own file and every refusal names its edge or path, so
-  // one run per fixture proves each probe on its own.
   describe("provider ownership and direction", () => {
     const processor = "@echo-brain/provider-openrouter/llm/openrouter-decision-processor";
     const reaches = (path: string, target = "providers/openrouter/src/llm/openrouter-decision-processor.ts") =>
       `neutral module reaches provider: ${path} -> ${target}`;
     const edgePath = (index: number) => `packages/federation-protocol/src/provider-probe-${index}.ts`;
-    // Whole modules: named, type, namespace, side-effect and re-export edges.
     const edges = [
       `import { createOpenRouterDecisionProcessor as Client } from '${processor}'; export { Client };`,
       `import type { createOpenRouterDecisionProcessor } from '${processor}'; export type Client = typeof createOpenRouterDecisionProcessor;`,

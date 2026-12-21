@@ -1,6 +1,5 @@
 import type { Sha256Digest } from "@echo-brain/federation-protocol";
 
-/** Derived policy facts shared by the projection port and its implementations. */
 export const RESTRICTED_REVIEWER_PERSON_POLICY_ID =
   'restricted-reviewer-person-v2' as const;
 /**

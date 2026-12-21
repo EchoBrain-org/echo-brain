@@ -168,7 +168,6 @@ export interface PersonRecordSearchBatchReleaseV1 {
 interface PersonRecordSearchBatchResultV1 {
   readonly response: PersonRecordSearchV2;
   readonly release: PersonRecordSearchBatchReleaseV1;
-  /** Private desk projection of immutable V4 meeting metadata. */
   readonly desk_items?: readonly PersonRecordDeskItemV1[];
   readonly truncated?: boolean;
   /** An open only: the anchor record's own text was left out; `truncated` also covers its meeting's other records (ADR-0041). */
@@ -206,7 +205,6 @@ interface PersonRecordDeskItemV1 {
    */
   readonly attributes?: Readonly<{ owner?: string; due_at?: string; status?: string; participants?: string; approved_by?: string }>;
   readonly occurred_at?: string;
-  /** When its meeting happened (when recorded), when it was approved (always), and an action's due date (when set). */
   readonly dates?: EvidenceDatesV1;
 }
 
@@ -298,9 +296,7 @@ export interface PersonRecordIndexReadinessV1 {
 
 /** One action an approved meeting decided, as an impact run makes it into an open item (follow-ups thread v1). ECHO data only. */
 export interface PersonRecordActionV1 {
-  /** The action's signal id in the approved brief. */
   readonly signal_id: string;
-  /** The action's approved text, released as a body is (releasableBodyV1). */
   readonly text: string;
   readonly due_at?: string;
   /**
@@ -417,9 +413,7 @@ export interface CreatePersonRecordSearchRouteV1Options {
   readonly audit: SqlitePersonRecordReadAuditV1;
   readonly capture_projects?: CaptureRecordProjectsV1;
   readonly search_generation?: SearchGeneration;
-  /** The Authority's record codecs; approval-decision records need them to parse. */
   readonly record_input_codecs: RecordInputCodecRegistryV4;
-  /** The composed approver projectors, which name a meeting's approver (`approved_by`). */
   readonly record_approver?: RecordApproverProjectorV1;
   /** Resolves only the approver named by a record already released to this reader. */
   readonly memberships?: ApproverMembershipsV1;
@@ -584,12 +578,10 @@ function asResponse(input: {
 
 type DeskMeetingTime = { readonly scheduled_start_at?: string; readonly actual_start_at?: string; readonly scheduled_end_at?: string; readonly actual_end_at?: string } | undefined;
 
-/** The meeting's own time stamp: when it started, or else when it ended. */
 function meetingStamp(time: DeskMeetingTime): string | undefined {
   return time?.actual_start_at ?? time?.scheduled_start_at ?? time?.actual_end_at ?? time?.scheduled_end_at;
 }
 
-/** A desk label within 1 KiB of UTF-8. */
 function boundedLabel(value: string): string {
   if (Buffer.byteLength(value, "utf8") <= 1024) return value;
   let prefix = "";
@@ -628,7 +620,6 @@ function approvalTime(envelope: RecordEnvelopeV4): string {
   return receiptTime(envelope.body.issued_at);
 }
 
-/** What naming a record's final approver takes: the record's coordinates, the approver projectors and the directory. */
 type DeskPresentationV1 = Pick<CreatePersonRecordSearchRouteV1Options, "authority_id" | "organization_id" | "state_lineage_id" | "record_approver" | "memberships" | "record_input_codecs">;
 
 type RecordEnvelopeV4 = ReturnType<typeof validateOrganizationRecordEnvelopeV4>;
@@ -663,7 +654,6 @@ function deskItems(record: Database.Database, items: readonly ReadableSearchResu
     const cached = meetings.get(key);
     if (cached !== undefined) return cached;
     const { row, parsed, envelope, brief } = approvedEnvelope(record, presentation.record_input_codecs, item.record_position, item.record_sha256);
-    // The meeting's participants' display names, and the approver's current directory name.
     const approved_by = boundedTextV1(approverDisplayNameV1(parsed, row.approval_id, presentation, presentation.record_approver, presentation.memberships), PERSON_LIST_TEXT_MAX_BYTES_V1);
     const participants = meetingParticipantsV1(brief);
     const meeting: Meeting = Object.freeze({ envelope_sha256: row.envelope_sha256, envelope, approved_at: approvalTime(envelope),
@@ -759,10 +749,8 @@ type ApprovedRecordV1 = {
   readonly reference: unknown;
   readonly policy_id: string;
   readonly added_at: string;
-  /** When it was approved: the envelope's issue time. */
   readonly approved_at: string;
 };
-/** A dated read's records and, per record, its atoms in the window, with what it could not test; without dates, every record. */
 type DatedRecordSelectionV1 = {
   readonly records: readonly Sha256Digest[] | undefined;
   readonly atom_orders?: ReadonlyMap<Sha256Digest, ReadonlySet<number>>;
@@ -815,12 +803,10 @@ function envelopePolicy(envelope: JsonObject): unknown {
   return (envelope.body as { readonly event?: { readonly policy_id?: unknown } } | null | undefined)?.event?.policy_id;
 }
 
-/** The signed receipt's issue time, as a canonical list time. */
 function receiptTime(value: unknown): string {
   try {
     if (typeof value === "string") return new Date(value).toISOString();
   } catch {
-    // An invalid stored time is an integrity failure, below.
   }
   return metadataUnavailable();
 }
@@ -856,7 +842,6 @@ export function createPersonRecordSearchRouteV1(
     if (!hasExpectedGenerationIdentity({ result, pointer, authority_id: options.authority_id, organization_id: options.organization_id, state_lineage_id: options.state_lineage_id })) unavailable();
   }
 
-  /** What every read of the published generation names: its files, the pointer's generation, the reader and their project. */
   function generationInput(pointer: ActiveGenerationRow, authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, projectId?: string) {
     return { state_directory: options.state_directory, active_generation: activeGenerationAt(pointer), reader: readerOf(authorization, projects), ...(projectId === undefined ? {} : { project_id: projectId }) };
   }
@@ -868,14 +853,12 @@ export function createPersonRecordSearchRouteV1(
     return result;
   }
 
-  /** The reader prologue: the bearer's current person, who must be of this organization. */
   function person(accessToken: string): PersonAccessAuthorization {
     const authorization = options.sessions.authenticateAccess({ access_token: accessToken });
     if (authorization.organization_id !== options.organization_id) personDenied();
     return authorization;
   }
 
-  /** The reader prologue with the person's current project grants, which must hold `projectId` when one is named. */
   function reader(accessToken: string, projectId?: string): { readonly authorization: PersonAccessAuthorization; readonly projects: RecordProjectAuthorizationV1 } {
     const authorization = person(accessToken);
     return { authorization, projects: captureRecordProjectsV1(options.capture_projects, authorization, projectId) };
@@ -894,7 +877,6 @@ export function createPersonRecordSearchRouteV1(
     return releaseAuthorization(current);
   }
 
-  /** This Authority's published generation: its organization and its retrieval contract. */
   function ours(pointer: ActiveGenerationRow | null): pointer is ActiveGenerationRow {
     return pointer !== null && pointer.organization_id === options.organization_id && pointer.retrieval_contract_sha256 === options.retrieval_contract_sha256;
   }
@@ -957,7 +939,6 @@ export function createPersonRecordSearchRouteV1(
     return release;
   }
 
-  /** A record already admitted to this reader, through the one envelope reader. */
   function approvedRecord(position: number, recordSha256: Sha256Digest, envelopeSha256?: Sha256Digest): ApprovedRecordV1 {
     const { row, parsed, envelope, event, brief } = approvedEnvelope(options.record, options.record_input_codecs, position, recordSha256, envelopeSha256);
     return { envelope: parsed, brief, reference: envelope.body.human_act_resolution_ref, policy_id: event.policy_id, added_at: receiptTime(row.receipt_issued_at), approved_at: approvalTime(envelope) };
@@ -1007,12 +988,10 @@ export function createPersonRecordSearchRouteV1(
       const time = approved.brief.meeting.time;
       const stamp = meetingStamp(time);
       const occurred = time?.all_day ? stamp?.slice(0, 10) : stamp;
-      // A meeting's time is matched in its own time zone unless the request names one.
       const zones: Partial<Record<EvidenceDateFieldV1, string>> = { occurred: input.time_zone ?? time?.timezone ?? "UTC" };
       const selected = new Set<number>();
       [...approved.brief.decisions, ...approved.brief.actions, ...approved.brief.rationales].forEach((signal, order) => {
         if (input.kinds !== undefined && !input.kinds.includes(signal.kind)) return;
-        // The due date the desk releases with the atom: the meeting's own day, whatever zone the request names.
         const due = signal.kind === "action" ? meetingActionDueOnV1(signal.due_at, time?.timezone) : null;
         const dates: EvidenceDatesV1 = { ...(occurred === undefined ? {} : { occurred }), approved: approved.approved_at, ...(due === null ? {} : { due }) };
         if (!tally.tests(dates, field)) return;
@@ -1094,7 +1073,6 @@ export function createPersonRecordSearchRouteV1(
       readonly { readonly record_position: number; readonly record_sha256: Sha256Digest }[];
   }
 
-  /** The Layer 1 exact read with current grants, or undefined when this reader cannot read the record now. */
   function readableRecord(authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, recordSha256: Sha256Digest) {
     const rows = new PersonRecordReaderV1(options.record).list({
       authority_id: options.authority_id, organization_id: options.organization_id, state_lineage_id: options.state_lineage_id,
@@ -1153,7 +1131,6 @@ export function createPersonRecordSearchRouteV1(
       principal_id: authorization.principal_id, membership_id: authorization.membership_id,
       ...(options.capture_projects === undefined ? {} : { project_ids: projects.project_ids }),
       ...(scope.project_id === undefined ? {} : { project_id: scope.project_id }),
-      // Only me reads every record past the published head: whether one is waiting depends on each one's policy.
       after_position: publishedHead, limit: scope.only_me ? Number.MAX_SAFE_INTEGER : 1,
     });
     if (!scope.only_me) return waiting.length > 0;
@@ -1211,7 +1188,6 @@ export function createPersonRecordSearchRouteV1(
       ...(input.limit === undefined ? {} : { limit: input.limit }),
       ...(excluded === undefined ? {} : { exclude: excluded }),
     }));
-    // The first item of each atom, in the search's order.
     const items = result.items.filter((item, index) => result.items.findIndex((other) => other.atom_id === item.atom_id) === index);
     const released = fence(input.access_token, [authorization], projects.grants_sha256, input.project_id);
     assertCurrentSnapshot(pointer);
@@ -1219,7 +1195,6 @@ export function createPersonRecordSearchRouteV1(
     const deskProjection = input.desk === true
       ? deskItems(options.record, items, options, recordAssociations(items, projects.project_ids))
       : undefined;
-    // What a dated read could not test is a desk read's, released and audited beside its items.
     const unchecked = deskProjection === undefined ? undefined : dated.unchecked;
     const release = commitBatchRelease({
       initial_authorization: releaseAuthorization(authorization),
@@ -1262,7 +1237,6 @@ export function createPersonRecordSearchRouteV1(
     const record = generationRead(input.pointer, () => listReadableSearchGenerationV1({
       ...generationInput(input.pointer, input.current, input.projects, input.project_id), record_sha256s: [resolvedAnchor.record_sha256],
     }));
-    // The anchor first, then every other item of the record in its order: an open reads the whole record.
     const items = [resolvedAnchor, ...record.items.filter((item) => item.atom_id !== resolvedAnchor.atom_id)];
     const released = fence(input.access_token, [input.current], input.projects.grants_sha256, input.project_id);
     assertCurrentSnapshot(input.pointer);
@@ -1309,7 +1283,6 @@ export function createPersonRecordSearchRouteV1(
       readonly kinds?: readonly ReadableSearchResultItemV1["item_kind"][];
       readonly exclude?: PersonRecordDeskExclusionV1;
     }): PersonRecordSearchBatchResultV1 {
-      // A named limit is the caller's page, any size; with none, every admitted item. More set `truncated`.
       const { limit } = input;
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) invalidRequest();
       const { authorization, projects } = reader(input.access_token, input.project_id);
@@ -1386,7 +1359,6 @@ export function createPersonRecordSearchRouteV1(
       });
     },
     collectMeetings(input: Parameters<PersonMeetingItemsPortV1["collectMeetings"]>[0]): PersonMeetingCollectionV1 {
-      // The page size is the person list route's, which pages on with its cursor; here only a non-count is refused.
       if (!Number.isSafeInteger(input.limit) || input.limit < 1) invalidRequest();
       const after = meetingPosition(input.after);
       const scope = meetingScope(input.scope);
@@ -1401,7 +1373,6 @@ export function createPersonRecordSearchRouteV1(
         if (pointer === null) return meetingCollection(authorization, projects, input.scope, []);
       }
       const listed = generationRecords(authorization, projects, pointer, scope.project_id, lagging);
-      // Only me is the restricted reviewer records, which the generation admits to their approver alone.
       const candidates = scope.only_me ? listed.filter((record) => record.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2) : listed;
       const added = addedAtOf(candidates);
       const taken = candidates
@@ -1426,7 +1397,6 @@ export function createPersonRecordSearchRouteV1(
       if (state === undefined || state.consumed) personDenied();
       if (!Number.isSafeInteger(input.count) || input.count < 0 || input.count > state.rows.length) invalidRequest();
       state.consumed = true;
-      // A page that emits no meetings writes no audit row, so it has no receipt.
       if (input.count === 0) {
         const empty: PersonStoreReleaseV1 = Object.freeze({});
         meetingReleases.set(empty, { initial: state.authorization, current: state.authorization, grants_sha256: state.grants_sha256 });
@@ -1450,7 +1420,6 @@ export function createPersonRecordSearchRouteV1(
       // The anchor is read at the log's head, as the desk opens it: a generation behind the log is index lag.
       const pointer = exactPointer(true);
       const listed = generationRead(pointer, () => listReadableSearchGenerationV1({ ...generationInput(pointer, authorization, projects), record_sha256s: [input.record_sha256], limit: 1 }));
-      // Atoms of one record come in their order in the record, so the first is the record's first atom.
       const first = listed.items[0];
       if (first === undefined || first.record_sha256 !== input.record_sha256) throw new AuthorityOperationError("not_found", "record evidence is not available");
       fence(input.access_token, [authorization], projects.grants_sha256);
@@ -1461,7 +1430,6 @@ export function createPersonRecordSearchRouteV1(
       return personRecordSearchIndexLagsV1(options);
     },
     recordActions(input: Parameters<PersonRecordActionsV1["recordActions"]>[0]): ReturnType<PersonRecordActionsV1["recordActions"]> {
-      // Admitted as any exact record read admits it; then the approved record itself.
       const { admitted } = admit(input);
       const record = approvedRecord(admitted.position, admitted.record_sha256);
       const owners = confirmedOwners(record.reference);
@@ -1481,7 +1449,6 @@ export function createPersonRecordSearchRouteV1(
       const { readable, associations } = readableWithProjects(authorization, projects, input.record_sha256s);
       const found = new Map<Sha256Digest, PersonReadableDecisionV1>();
       for (const row of readable) {
-        // The envelope helpers and the fallback title the person list uses for a meeting row.
         const record = approvedRecord(row.position, row.record_sha256);
         found.set(row.record_sha256, Object.freeze({
           approval_id: row.approval_id, record_sha256: row.record_sha256,
@@ -1504,9 +1471,7 @@ export function createPersonRecordSearchRouteV1(
       const receipt = options.record.prepare("SELECT receipt_issued_at FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").pluck();
       const result = new Map<string, PersonProjectRecordsV1>();
       for (const projectId of new Set(input.project_ids)) {
-        // A project the reader does not hold has nothing filed for them, as projectRecords answers it.
         if (!held.has(projectId)) continue;
-        /** The project's filed records, newest first, a page at a time, read as they are taken. */
         const pages = function* (): Generator<readonly { readonly record_position: number; readonly record_sha256: Sha256Digest }[]> {
           for (let before = Number.MAX_SAFE_INTEGER; ;) {
             const page = filedIn(projectId, before, PROJECT_RECORDS_PAGE);
@@ -1516,7 +1481,6 @@ export function createPersonRecordSearchRouteV1(
           }
         };
         let meeting_at: string | null = null;
-        // Pages until the newest record that is not the reader's own and that they read is found.
         found: for (const page of pages()) {
           for (const candidate of page) {
             if (input.own.has(candidate.record_sha256)) continue;
@@ -1537,13 +1501,11 @@ export function createPersonRecordSearchRouteV1(
       return result;
     },
     projectRecords(input: Parameters<PersonReadableDecisionsV1["projectRecords"]>[0]): readonly Sha256Digest[] {
-      // Every readable record of the project unless the caller names how many.
       const wanted = input.limit ?? Number.POSITIVE_INFINITY;
       if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) invalidRequest();
       let projectId: string;
       try { projectId = validateProjectIdV1(input.project_id); } catch { invalidRequest(); }
       const { authorization, projects } = reader(input.access_token);
-      // A project the reader does not hold lists nothing, the same as a project with no records.
       if (!projects.project_ids.includes(projectId)) return Object.freeze([]);
       const found: Sha256Digest[] = [];
       const filedIn = filedPages(authorization);

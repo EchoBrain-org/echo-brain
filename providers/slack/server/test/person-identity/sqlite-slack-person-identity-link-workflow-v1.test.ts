@@ -446,7 +446,6 @@ const SECOND_BEGIN = "psb_00000000-0000-4000-8000-000000000002";
 const THIRD_CODE = Buffer.alloc(32, 2).toString("base64url");
 type Context = Awaited<ReturnType<typeof setup>>;
 
-/** The first member proves Slack user U12345679 by DM code. */
 async function linkFirstMember(context: Context) {
   const begun = await context.application.begin(beginRequest(), "bearer");
   return context.application.complete(completeRequest(begun), "bearer");
@@ -584,7 +583,6 @@ describe("a Slack user whose link names another membership", () => {
       { external_identity_link_id: old.identity_link_id, membership_id: MEMBERSHIP_ID, current_status: "revoked" },
       { external_identity_link_id: relinked.identity_link_id, membership_id: SECOND_MEMBER.membership_id, current_status: "active" },
     ]);
-    // Nothing is inherited: the new link is another link, proven by the new membership's own challenge.
     expect(relinked.identity_link_id).not.toBe(old.identity_link_id);
     const contract = context.database.prepare("SELECT contract_json FROM organization_external_human_link_contracts WHERE external_identity_link_id = ?")
       .get(relinked.identity_link_id) as { contract_json: string };
@@ -644,7 +642,6 @@ describe("a Slack user whose link names another membership", () => {
 
     await expect(context.application.complete(completeRequest(begun, OTHER_CODE, 2), "bearer")).rejects.toMatchObject({ code: "unavailable" });
     expect(links(context)).toEqual([{ external_identity_link_id: held.identity_link_id, membership_id: MEMBERSHIP_ID, current_status: "active" }]);
-    // The proof itself is untouched, so the person can try again.
     expect(context.database.prepare("SELECT status FROM organization_person_slack_link_challenges WHERE challenge_attempt_id = ?").get(begun.challenge_attempt_id))
       .toEqual({ status: "pending" });
   });

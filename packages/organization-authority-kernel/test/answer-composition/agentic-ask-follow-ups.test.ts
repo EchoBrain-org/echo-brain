@@ -77,7 +77,6 @@ describe('follow-ups in research and the Ask writer (ADR-0040)', () => {
     const withTools = scripted([step('open', [{ tool: 'finish', args: {} }])]);
     await createAgenticAskV5({ desk: deskWith([JIRA, FOLLOW_UPS_SOURCE_DESCRIPTOR_V1]), model: withTools.model, audit: { append: () => undefined }, generation }).answer({ question }).catch(() => undefined);
     const toolsPrompt = withTools.steps()[0]!.system_prompt;
-    // The tools' live guidance, one paragraph, comes before the follow-ups guidance.
     const live = toolsPrompt.slice(`${ASK_STEP_PROMPT}\n\n`.length, -`\n\n${FOLLOW_UPS_STEP_GUIDANCE}`.length);
     expect(toolsPrompt).toBe(`${ASK_STEP_PROMPT}\n\n${live}\n\n${FOLLOW_UPS_STEP_GUIDANCE}`);
     expect(live).toMatch(/^[^\n]+$/u);

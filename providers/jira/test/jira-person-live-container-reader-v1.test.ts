@@ -26,7 +26,6 @@ function fixture(options: { readonly pinned?: string; readonly wire?: boolean } 
     projects: new Map([['10000', project('10000', 'ECHO', 'Echo Platform')], ['10001', project('10001', 'LS', 'Launch Readiness')], ['10002', project('10002', 'OPS', 'Operations')]]),
     /** Projects the asker cannot browse: Jira's search leaves them out and its exact read refuses them. */
     hidden: new Set<string>(),
-    /** The ECHO projects mapped to each Jira project that the asker can see, as the connection reads them. */
     echo: new Map<string, readonly string[]>([['10001', ['Launchscope']]]),
     searchResponse: undefined as unknown,
   };
@@ -84,7 +83,6 @@ describe('Jira projects as a tool container source (research tool contract v1)',
     expect(second.items.map(item => item.label)).toEqual(['Operations']);
     expect(second).toMatchObject({ truncated: false, page_full: false });
     expect(second).not.toHaveProperty('next_cursor');
-    // Jira applies the asker's own browse permission, in a stable key order.
     expect(f.searches()).toEqual([{ startAt: '0', maxResults: '2', orderBy: 'key', action: 'browse' }, { startAt: '2', maxResults: '2', orderBy: 'key', action: 'browse' }]);
     expect(f.releases.flatMap(release => release.citations)).toEqual([container('10000', 'ECHO'), container('10001', 'LS'), container('10002', 'OPS')]);
     for (const hidden of ['never-fetch', 'never-follow', 'software']) expect(JSON.stringify([first, second])).not.toContain(hidden);
@@ -97,7 +95,6 @@ describe('Jira projects as a tool container source (research tool contract v1)',
     expect((await source.search({ query: 'Launchscope Jira project' })).items.map(item => item.label)).toEqual(['Launch Readiness']);
     expect(f.searches().at(-1)).toEqual({ query: 'launchscope', startAt: '0', maxResults: '50', orderBy: 'key', action: 'browse' });
     expect(f.request).toHaveBeenCalledWith(expect.objectContaining({ path: `${prefix}/project/10001` }));
-    // Words that only name the collection read its first page.
     const all = await source.search({ query: 'jira projects', limit: 2 });
     expect(all.items.map(item => item.label)).toEqual(['Echo Platform', 'Launch Readiness']);
     expect(all.truncated).toBe(true);

@@ -50,7 +50,6 @@ export function slackApprovalActionIdV4(
 ): string {
   return id(approvalId, action);
 }
-/** Where items go, in one line: project names, or "Only you". */
 export function slackApprovalDestinationV4(names: readonly string[]): string {
   return names.length === 0 ? "Only you" : names.join(", ");
 }

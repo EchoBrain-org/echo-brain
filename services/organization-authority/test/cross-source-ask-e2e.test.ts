@@ -93,7 +93,6 @@ it('binds a tool\'s containers for Ask, naming only the asker\'s projects (resea
       body: JSON.stringify({ schema_version: 1, kind: 'echo-project-create-v1', request_id: '00000000-0000-4000-8000-000000000a01', name: 'Atlas' }) });
     expect(created.status).toBe(201);
     const { project_id } = await created.json() as { readonly project_id: string };
-    // Both registrations were opened with the same names: the asker's own projects, and nothing for any other id.
     expect(names).toHaveLength(2);
     expect(names[0]).toBe(names[1]);
     expect(names[0]!(token, [project_id, 'prj_00000000-0000-4000-8000-0000000000ff'])).toEqual(new Map([[project_id, 'Atlas']]));

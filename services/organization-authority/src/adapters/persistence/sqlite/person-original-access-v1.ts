@@ -12,7 +12,6 @@ import type { PersonAskScopeV2 } from "../../../application/ports/person-origina
  */
 type PersonOriginalPrefixV1 = "u" | "d";
 
-/** The caller's active project grants, as the ACL reads them. */
 export function personOriginalGrantedProjectIdsV1(database: Database.Database, actor: PersonAccessAuthorization): readonly string[] {
   const projects = database.prepare("SELECT project_id FROM authority_project_memberships_v1 WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'").all(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type) as readonly { readonly project_id: string }[];
   return projects.map((row) => row.project_id);

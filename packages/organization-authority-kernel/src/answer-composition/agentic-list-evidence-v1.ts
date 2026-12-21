@@ -16,8 +16,6 @@ import type { AgenticResearchNeedV1 } from "./agentic-research-v1.js";
  * facts only: never a desk id, receipt, cursor, item text or vendor total.
  */
 
-// ---- ids --------------------------------------------------------------
-
 /** A list's model-facing id: `L1`, `L2`, ... in first-read order. Never a desk id. */
 export type AgenticListIdV1 = `L${number}`;
 
@@ -25,7 +23,6 @@ const LIST_ID = /^\s*\[?\s*[Ll]\s*(\d{1,4})\s*\]?\s*$/u;
 const ITEM_ID = /^E[1-9]\d{0,3}$/u;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u;
 
-/** The id of the list read `position`-th in a request (1-based). */
 export function agenticListIdV1(position: number): AgenticListIdV1 {
   if (!Number.isSafeInteger(position) || position < 1 || position > 9999) throw new RangeError("List position must be 1 to 9999");
   return `L${position}`;
@@ -40,9 +37,6 @@ export function parseAgenticListIdV1(value: unknown): AgenticListIdV1 | null {
   return position >= 1 ? `L${position}` : null;
 }
 
-// ---- the record -------------------------------------------------------
-
-/** The filter fields a list request can name (the research protocol's list args other than source). */
 const AGENTIC_LIST_FILTER_FIELDS_V1 = Object.freeze(["kind", "status", "owner", "role", "channel", "since", "until", "date_field"] as const);
 export type AgenticListFilterFieldV1 = (typeof AGENTIC_LIST_FILTER_FIELDS_V1)[number];
 
@@ -58,12 +52,9 @@ const FILTER_APPLICATIONS: ReadonlySet<string> = new Set(["applied", "partial", 
 /** The filter as the list applied it, after normalization. An ignored field is absent here. */
 export interface AgenticListFilterV1 {
   readonly kind?: string;
-  /** open or done (meeting actions, follow-ups); active or archived (projects). */
   readonly status?: "open" | "done" | "active" | "archived";
   readonly owner?: string;
-  /** lead or member (projects), research tool contract v1. */
   readonly role?: "lead" | "member";
-  /** Inclusive YYYY-MM-DD bounds. */
   readonly since?: string;
   readonly until?: string;
   readonly date_field?: EvidenceDateSelectionV1;
@@ -73,10 +64,8 @@ export interface AgenticListFilterV1 {
 /** One list research read: one normalized selection of one source. Request-local; never stored. */
 export interface AgenticListEvidenceV1 {
   readonly id: AgenticListIdV1;
-  /** The source selector the model used, as the source catalog shows it. */
   readonly source: string;
   readonly filter: AgenticListFilterV1;
-  /** Each filter field the model asked for, and how the list applied it. */
   readonly filter_applied: Readonly<Partial<Record<AgenticListFilterFieldV1, AgenticListFilterApplicationV1>>>;
   /** E ids of the rows the list released, after ECHO's own owner and status filter, in the source's order, each once. */
   readonly members: readonly string[];
@@ -86,9 +75,7 @@ export interface AgenticListEvidenceV1 {
   readonly ended: boolean;
   /** The last page had no next link but was exactly full, so its end is not confirmed (addition 1). */
   readonly unverified_end: boolean;
-  /** No page carried an availability notice. */
   readonly available: boolean;
-  /** The latest page said more items exist than list can show. */
   readonly truncated: boolean;
   /** When the desk returned the list's first page, RFC 3339 UTC (addition 2: a source's search can lag edits). */
   readonly read_at: string;
@@ -106,10 +93,8 @@ export interface AgenticListEvidenceV1 {
   readonly complete: boolean;
 }
 
-/** A list record before code derives `complete`. */
 export type AgenticListEvidenceInputV1 = Omit<AgenticListEvidenceV1, "complete">;
 
-/** A list is complete when it was read to a confirmed end and the research model saw every member. */
 export function agenticListCompleteV1(list: Pick<AgenticListEvidenceV1, "available" | "truncated" | "ended" | "unverified_end" | "shown" | "members">): boolean {
   return list.available && !list.truncated && list.ended && !list.unverified_end && list.shown === list.members.length;
 }
@@ -158,8 +143,6 @@ export function agenticListEndUnverifiedV1(page: { readonly returned: number; re
   return page.returned > 0 && page.returned >= page.requested;
 }
 
-// ---- how a list is named, and what its filter could not do -------------
-
 /**
  * A list's noun for the person (ADR-0041): the source's selector, after its tool when the catalog names one ("Jira
  * tickets", "Confluence pages", "meetings", "follow-ups"). It reads only the catalog entry, never a source-specific rule.
@@ -180,19 +163,16 @@ const KIND_NOUNS: Readonly<Record<string, readonly [string, string]>> = Object.f
   imported_meeting: ["meetings", "meeting"], decision: ["decisions", "decision"], action: ["actions", "action"], rationale: ["rationales", "rationale"],
   note: ["notes", "note"], document_passage: ["documents", "document"],
   ticket: ["tickets", "ticket"], page: ["pages", "page"], follow_up: ["follow-ups", "follow-up"],
-  // The asker's workspace (research tool contract v1). A tool's containers are named by their source: "Jira projects".
   project: ["projects", "project"], person: ["people", "person"], tool: ["tools", "tool"],
 });
 function kindNoun(kind: string, count: number): string {
   const [plural, singular] = KIND_NOUNS[kind] ?? ["items", "item"];
   return `${count} ${count === 1 ? singular : plural}`;
 }
-/** A plural noun's singular: "Jira tickets" is "Jira ticket". */
 function singularOf(noun: string): string {
   return noun.endsWith("s") && !noun.endsWith("ss") ? noun.slice(0, -1) : noun;
 }
 
-/** How a list's members are called, plural and singular. */
 export interface AgenticListNounFormsV1 {
   readonly plural: string;
   readonly singular: string;
@@ -241,7 +221,6 @@ export function agenticListFilterNoticeV1(list: Pick<AgenticListEvidenceV1, "fil
   return notices.length === 0 ? undefined : notices.join(" ");
 }
 
-/** A date field's absence, as a notice says it: "have no recorded time", "have never been checked". */
 const MISSING_DATE_WORDS: Readonly<Record<EvidenceDateFieldV1, readonly [one: string, many: string]>> = Object.freeze({
   occurred: ["has no recorded time", "have no recorded time"], created: ["has no created date", "have no created date"],
   updated: ["has no updated date", "have no updated date"], due: ["has no due date", "have no due date"],
@@ -249,7 +228,6 @@ const MISSING_DATE_WORDS: Readonly<Record<EvidenceDateFieldV1, readonly [one: st
   sent: ["has not been sent", "have not been sent"], reassigned: ["has never been reassigned", "have never been reassigned"],
   checked: ["has never been checked", "have never been checked"],
 });
-/** A date field as a notice names it. */
 const DATE_NAMES: Readonly<Record<EvidenceDateFieldV1, string>> = Object.freeze({
   occurred: "a meeting time", created: "a created date", updated: "an updated date", due: "a due date", received: "a received date",
   approved: "an approval date", sent: "a sent date", reassigned: "a reassigned date", checked: "a checked date",
@@ -274,8 +252,6 @@ export function agenticListUncheckedNoticeV1(list: Pick<AgenticListEvidenceV1, "
   return `${unchecked.count} ${one ? noun.singular : noun.plural} ${lacking}, so ${one ? "it was" : "they were"} not checked against these dates.${carry}${wider}`;
 }
 
-// ---- what a need's declared kind asks of lists --------------------------
-
 /**
  * Whether code reads a list for a need (ADR-0041), from its declared kind alone: a which_items need research has not
  * given up on (found, or open when research stopped), whose lists code states, or a which_say need of any status, which
@@ -299,15 +275,11 @@ export function agenticPlanListsV1(
   return Object.freeze({ stated: Object.freeze([...new Set(read.filter(need => need.kind === "which_items").flatMap(need => need.lists))]), unlisted: read.some(need => need.lists.length === 0) });
 }
 
-// ---- opens: what research read by opening an item ------------------------
-
-/** An open as research's rounds record it: the item it resolved to and what it returned. */
 export interface AgenticOpenActionV1 {
   readonly tool: string;
   readonly result: { readonly id?: string; readonly opened: readonly string[]; readonly error?: string; readonly truncated?: boolean; readonly anchor_truncated?: false; readonly notice?: boolean };
 }
 
-/** What research's opens read (agenticOpenReadsV1). */
 export interface AgenticOpenReadsV1 {
   /** Each item a clean open returned bodies for, every one read in full, with no limited open of it since. */
   readonly clean: ReadonlySet<string>;
@@ -336,8 +308,6 @@ export function agenticOpenReadsV1(rounds: readonly { readonly actions: readonly
   return Object.freeze({ clean, limited });
 }
 
-// ---- membership: an item is a member, or part of one --------------------
-
 /**
  * The fields that name the object a citation cites, by citation kind. A page's
  * section and version, a document passage's anchor and representation, and a
@@ -357,9 +327,7 @@ export function agenticCitedObjectV1(citation: unknown): string | undefined {
   return JSON.stringify([value.kind, ...fields.map(field => value[field])]);
 }
 
-/** Which list member an item is (ADR-0041). */
 export interface AgenticListMembershipV1 {
-  /** The member of `list` the item is, or is part of. */
   readonly in: (list: AgenticListIdV1, id: string) => string | undefined;
 }
 
@@ -395,8 +363,6 @@ export function agenticListMembershipV1(
   });
 }
 
-// ---- the writer -------------------------------------------------------
-
 /** A member's label in a code-written name is whole: no length of its own (the answer's response bound carries it). */
 export const AGENTIC_LIST_NAME_CHARS_V1 = Number.POSITIVE_INFINITY;
 
@@ -422,7 +388,6 @@ export interface AgenticWriterListMemberV1 {
   readonly checked: boolean;
 }
 
-/** A list as the writer sees it. */
 export interface AgenticWriterListV1 {
   readonly id: AgenticListIdV1;
   readonly source: string;
@@ -431,12 +396,9 @@ export interface AgenticWriterListV1 {
   readonly complete: boolean;
   /** Members ECHO listed. When `complete` is false, at least this many exist. */
   readonly count: number;
-  /** Members research checked, out of `count`. */
   readonly checked: number;
   readonly read_at: string;
-  /** Members that fit the writer prompt, in list order. */
   readonly members: readonly AgenticWriterListMemberV1[];
-  /** Members past the writer's bound; present only when some were left out. */
   readonly members_omitted?: number;
   /** Items the list's date filter could not test (research tool contract v1): never members, never "none of them". */
   readonly unchecked?: AgenticListEvidenceV1["unchecked"];
@@ -483,15 +445,10 @@ export function agenticWriterListV1(list: AgenticListEvidenceV1, members: readon
   });
 }
 
-/** The row fields a writer may select members by: an owner or status by value, or one of a row's dates by range. */
 export const AGENTIC_LIST_SELECTION_FIELDS_V1 = Object.freeze(["owner", "status", "due", "created", "updated", "received", "occurred", "approved", "sent", "reassigned", "checked"] as const);
-/** A writer's selection (ADR-0041): members whose owner or status is `value`, or whose date of `field` is within `since` and `until`, inclusive. */
 export type AgenticListSelectionV1 =
   | { readonly field: "owner" | "status"; readonly value: string }
   | { readonly field: EvidenceDateFieldV1; readonly since?: string; readonly until?: string };
-
-// ---- the statement code writes ----------------------------------------
-
 
 const MONTHS = Object.freeze(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]);
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/u;
@@ -501,7 +458,6 @@ export function agenticCalendarDayV1(value: string): string {
   const month = match === null ? undefined : MONTHS[Number(match[2]) - 1];
   return match === null || month === undefined ? value : `${month} ${Number(match[3])}, ${match[1]}`;
 }
-/** How a date filter reads after its noun. Occurred, and a filter with no field, read as "dated". */
 const DATE_WORDS: Readonly<Record<EvidenceDateFieldV1, string>> = Object.freeze({ created: "created", updated: "updated", due: "due", received: "received", occurred: "dated", approved: "approved", sent: "sent", reassigned: "reassigned", checked: "checked" });
 function dateRange(since: string | undefined, until: string | undefined): string | undefined {
   if (since !== undefined && until !== undefined) {
@@ -516,7 +472,6 @@ function dateRange(since: string | undefined, until: string | undefined): string
 function joined(values: readonly string[]): string {
   return values.length <= 1 ? values.join("") : `${values.slice(0, -1).join(", ")} and ${values.at(-1)!}`;
 }
-/** One line, at most `chars` characters: a member's label as a statement names it. */
 function line(value: string, chars: number): string {
   const text = value.normalize("NFC").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/gu, " ").trim();
   const characters = [...text];
@@ -533,7 +488,6 @@ export function agenticListFilterPhraseV1(filter: AgenticListFilterV1): string {
     ...(filter.kind === undefined ? [] : [`kind ${filter.kind}`]),
     ...(filter.owner === undefined ? [] : [`owner ${filter.owner}`]),
     ...(filter.status === undefined ? [] : [`status ${filter.status}`]),
-    // The asker's own role in each member (research tool contract v1): "with your role lead".
     ...(filter.role === undefined ? [] : [`your role ${filter.role}`]),
   ];
   const range = dateRange(filter.since, filter.until);
@@ -543,21 +497,17 @@ export function agenticListFilterPhraseV1(filter: AgenticListFilterV1): string {
   ].join("");
 }
 
-/** A noun for a count: "1 Jira ticket", "8 Confluence pages". */
 function counted(noun: AgenticListNounFormsV1, count: number): string {
   return count === 1 ? noun.singular : noun.plural;
 }
-/** The filter phrase after a noun: a kind filter the noun already names has no words of its own. */
 function phraseAfter(noun: AgenticListNounFormsV1, filter: AgenticListFilterV1): string {
   if (noun.kind === undefined || filter.kind !== noun.kind) return agenticListFilterPhraseV1(filter);
   const { kind: _kind, ...rest } = filter;
   return agenticListFilterPhraseV1(rest);
 }
 
-/** The row facts a code-written statement names; `kind` is the member's desk kind. */
 export type AgenticListNamedMemberV1 = Pick<AgenticWriterListMemberV1, "title" | "status" | "owner" | "due" | "dates" | "date" | "date_kind"> & { readonly kind?: string };
 
-/** A row fact as names compare it: values that differ only in case or spacing are the same value. */
 function same(value: string | undefined): string | undefined { return value?.trim().replace(/\s+/gu, " ").toLowerCase(); }
 
 /**
@@ -582,7 +532,6 @@ function nameGroups(members: readonly AgenticListNamedMemberV1[]): readonly (rea
  * label).
  */
 function groupNames(members: readonly AgenticListNamedMemberV1[], groups: readonly (readonly number[])[]): readonly string[] {
-  // A group's status, owner or due date is the value all its members record (nameGroups keeps them apart otherwise).
   const common = (group: readonly number[], field: "status" | "owner" | "due") => members[group[0]!]![field];
   const differs = (field: "status" | "owner" | "due") => new Set(groups.map(group => same(common(group, field)))).size > 1;
   const show = { status: differs("status"), owner: differs("owner"), due: differs("due") };
@@ -601,7 +550,6 @@ function groupNames(members: readonly AgenticListNamedMemberV1[], groups: readon
     return details.length === 0 ? label : `${label} (${details.join(", ")})`;
   }));
 }
-/** A group's kinds counted ("2 actions"), when it holds several members or the members are of several kinds. */
 function groupKinds(members: readonly AgenticListNamedMemberV1[], group: readonly number[]): string | undefined {
   if (group.length === 1 && new Set(members.map(member => member.kind)).size <= 1) return undefined;
   return joined([...new Set(group.map(index => members[index]!.kind ?? ""))].map(kind => kindNoun(kind, group.filter(index => (members[index]!.kind ?? "") === kind).length)));
@@ -647,11 +595,6 @@ function memberDate(member: AgenticListNamedMemberV1, field: EvidenceDateFieldV1
   return member.dates?.[field] ?? (field === "due" ? member.due : undefined) ?? (member.date_kind === field ? member.date : undefined);
 }
 
-/**
- * Members the selection names, in list order; every member without one. An owner or status matches its value,
- * ignoring case; a date falls within the range as the desk matches a list's date filter, its day in `time_zone`. A
- * member that records no such fact is not one of them.
- */
 export function agenticListSelectV1<T extends AgenticListNamedMemberV1>(members: readonly T[], where: AgenticListSelectionV1 | undefined, time_zone?: string): readonly T[] {
   if (where === undefined) return members;
   if ("value" in where) { const wanted = where.value.trim().toLowerCase(); return Object.freeze(members.filter(member => member[where.field]?.trim().toLowerCase() === wanted)); }
@@ -697,11 +640,8 @@ export type AgenticListFillV1 =
  */
 export function agenticListFillV1(input: {
   readonly placed: AgenticPlacedListV1;
-  /** Every member of the desk list, in list order. */
   readonly all: readonly AgenticWriterListMemberV1[];
-  /** Ids the writer was shown: rows of this list, and items whose text it read. */
   readonly shown: ReadonlySet<string>;
-  /** The member of this list an id is, or is part of (agenticListMembershipV1's `in`). */
   readonly member_of: (id: string) => string | undefined;
   readonly list: Pick<AgenticListEvidenceV1, "complete" | "unchecked" | "filter">;
 }): AgenticListFillV1 {
@@ -728,28 +668,23 @@ export function agenticListFillV1(input: {
   return all.length === 0 ? Object.freeze({ kind: "empty" }) : Object.freeze({ kind: "rows", selected: all, by_id: false, unknown: 0 });
 }
 
-/** A selection as a statement says it: "have owner Dana Lee", "are due from October 18 to October 24, 2026", "were updated since October 11, 2026". */
 function selectionWords(where: AgenticListSelectionV1, one: boolean): string {
   if ("value" in where) return `${one ? "has" : "have"} ${where.field} ${line(where.value, 120)}`;
   const verb = where.field === "due" || where.field === "occurred" ? (one ? "is" : "are") : (one ? "was" : "were");
   return `${verb} ${DATE_WORDS[where.field]} ${dateRange(where.since, where.until)!}`;
 }
 
-/** What one code-written statement says about a list. */
 export interface AgenticListStatementInputV1 {
-  /** The list's noun (agenticListMembersNounV1). */
   readonly noun: AgenticListNounFormsV1;
   readonly filter: AgenticListFilterV1;
   /** Members ECHO listed: the list's own count, never a vendor's total (addition 5). */
   readonly count: number;
   readonly complete: boolean;
-  /** The writer's selection: an owner or status `value` as the selected members record it, or a date range as given. */
   readonly where?: AgenticListSelectionV1;
   /** The writer selected `selected` by id: each is named alone, with every row fact it records. */
   readonly by_id?: boolean;
   /** With `by_id`: the same members are a use in full of the list (W2's merge), so the statement says which items exist. */
   readonly which?: boolean;
-  /** The selected members, in list order: every member without a selection. */
   readonly selected: readonly AgenticListNamedMemberV1[];
 }
 
@@ -817,10 +752,8 @@ export function agenticListStatementsV2(input: AgenticListStatementInputV1): rea
   return Object.freeze(statements);
 }
 
-/** Columns a list's table may hold, in order: its names, then the row facts and dates they state. */
 const TABLE_FACTS = Object.freeze(["Status", "Owner", "Due"] as const);
 const TABLE_DATES = Object.freeze(["created", "version created", "updated", "dated", "received"] as const);
-/** A table a list statement's names read as: a row of cells per name, and the indexes of `selected` it covers. */
 export interface AgenticListTableV1 {
   readonly columns: readonly string[];
   readonly rows: readonly { readonly cells: readonly string[]; readonly members: readonly number[] }[];
@@ -830,8 +763,7 @@ export interface AgenticListTableV1 {
  * A list statement's names as a table (answer layout v2, ADR-0051): one row per name (agenticListStatementsV2's `names`),
  * an Item column, then Status, Owner and Due when any named member records them. Members selected by id are named with
  * every row fact they record, so their table also has a column for each date they state, each day in the list's time
- * zone. Undefined, so the statement stays prose, for one name, for names with nothing beside their titles, or for more
- * than six columns, as many as a table of retired layout v1 (ADR-0045) held.
+ * zone. Undefined, so the statement stays prose, for one name or for names with nothing beside their titles.
  */
 export function agenticListTableV1(input: { readonly selected: readonly AgenticListNamedMemberV1[]; readonly names: readonly (readonly number[])[]; readonly by_id?: boolean; readonly time_zone?: string }): AgenticListTableV1 | undefined {
   if (input.names.length < 2) return undefined;
@@ -856,13 +788,11 @@ export function agenticListTableV1(input: { readonly selected: readonly AgenticL
   return Object.freeze({ columns: Object.freeze(columns), rows: Object.freeze(rows) });
 }
 
-/** The not_found phrase for a selection that matches no member: never a statement (ADR-0041). */
 export function agenticListSelectionNotFoundV1(noun: AgenticListNounFormsV1, filter: AgenticListFilterV1, where: AgenticListSelectionV1): string {
   const condition = "value" in where ? `that have ${where.field} ${line(where.value, 120)}` : `${DATE_WORDS[where.field]} ${dateRange(where.since, where.until)!}`;
   return `${noun.plural}${phraseAfter(noun, filter)} ${condition}`;
 }
 
-/** What a placed list's caption adds when fitting the response cut some of its selected rows: "(first 7 shown)". */
 export function agenticListShownNoteV1(shown: number, selected: number): string | undefined {
   return shown < selected ? `(first ${shown} shown)` : undefined;
 }

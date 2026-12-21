@@ -215,7 +215,6 @@ describe("SQLite project context V1", () => {
     const directory = (actor: AuthorityPersonMembershipBinding, request: { query?: string; limit?: number; cursor?: string }) =>
       repository.withReadTransaction(transaction => transaction.searchOrganizationDirectory(snapshot(transaction, actor, { operation: "organization_directory" }), request));
 
-    // MEMBER holds no project grant at all.
     expect(database.prepare("SELECT count(*) AS n FROM authority_project_memberships_v1 WHERE membership_id = ?").get(MEMBER.membership_id)).toEqual({ n: 0 });
     const first = directory(MEMBER, { limit: 10 });
     expect(first).toMatchObject({ schema_version: 1, kind: "echo-organization-directory-v1" });
@@ -561,7 +560,6 @@ describe("SQLite project context V1", () => {
       title: "Maximum source", text, association_project_ids: [project.project_id],
       audience: { kind: "project", project_id: project.project_id },
     };
-    // The largest newline-heavy original the V3 request byte bound admits: one more newline exceeds it.
     expect(() => validatePersonUpdateSubmitV3(request)).not.toThrow();
     expect(() => validatePersonUpdateSubmitV3({ ...request, text: `${"\n".repeat(400)}${text}` })).toThrow("exceeds JSON byte bound");
     const receipt = repository.withWriteTransaction(transaction => transaction.submitUploadV3(
@@ -619,7 +617,6 @@ describe("SQLite project context V1", () => {
     expect(repository.withWriteTransaction(transaction => transaction.dissociateContext(
       snapshot(transaction, OWNER, { operation: "dissociate", request: dissociateAlpha }), dissociateAlpha,
     ))).toEqual(detached);
-    // A V3 note may hold several associations, so every row is read, not just the first.
     expect(database.prepare("SELECT project_id FROM authority_project_context_associations_v1 WHERE context_id = ?").all(receipt.context_id)).toEqual([{ project_id: beta.project_id }]);
   });
 

@@ -42,7 +42,6 @@ describe('open items: who sees what', () => {
       can: { set_state: false, assign: false },                           // Send picks the owner; nothing changes it before
     });
     expect(items.find(entry => entry.kind === 'record')).toMatchObject({ owner: { name: 'Ari', match: 'approver' }, current: { says_now: 'Start the pilot after the freeze.', assignee: 'Nobody Here' } });
-    // One desk for the request, bound to the viewer, revalidated after the opens; each item opened once.
     expect(f.bindDesk.mock.calls.at(-1)![2]).toMatchObject({ access_token: 'mina', scope: { kind: 'global' } });
     expect(f.opened.filter(open => open.token === 'mina').map(open => open.kind).sort()).toEqual(['approved_record', 'ticket']);
     expect(f.revalidated).toContain('mina');
@@ -56,7 +55,6 @@ describe('open items: who sees what', () => {
     expect(first.summary).toEqual({ unsent: 2, open: 0, done: 0, not_relevant: 0, decisions: 1,
       by_decision: [{ record_sha256: f.record, unsent: 2, open: 0 }] });
     expect(first.stages).toEqual([{ record_sha256: f.record, run_id: f.runId, state: 'done', error_code: null, mine: true }]);
-    // Page by page with a cursor: the same rows, in the same order.
     const ordered = [...first.items].map(entry => entry.item_id);
     const byCodePoint = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
     expect(ordered).toEqual([...first.items].sort((left, right) => byCodePoint(left.created_at, right.created_at) || byCodePoint(left.item_id, right.item_id)).map(entry => entry.item_id));
@@ -65,7 +63,6 @@ describe('open items: who sees what', () => {
     const cursor = Buffer.from(`${first.items[0]!.created_at}|${first.items[0]!.item_id}`, 'utf8').toString('base64url');
     expect((await scope(f, 'ari', 'mine', cursor)).items.map(entry => entry.item_id)).toEqual(ordered.slice(1));
     await expect(scope(f, 'ari', 'mine', 'bm90LWEtY3Vyc29y')).rejects.toMatchObject({ code: 'invalid_request' });
-    // Someone outside project A sees no row, no count and no stage.
     expect(await scope(f, 'okafor', 'project')).toEqual({ items: [], next_cursor: null, summary: { unsent: 0, open: 0, done: 0, not_relevant: 0, decisions: 0, by_decision: [] }, stages: [] });
     expect((await scope(f, 'okafor', 'run')).stages).toEqual([]);
   });
@@ -96,7 +93,6 @@ describe('open items: who sees what', () => {
     const f = await openItemsFixture();
     expect(await scope(f, 'mina', 'record')).toMatchObject({ items: [], stages: [{ record_sha256: f.record, run_id: f.runId, state: 'pending', error_code: null }] });
     expect((await scope(f, 'okafor', 'record')).stages).toEqual([]);
-    // A project's page shows the stage of every decision the reader reads there, items or none.
     expect(await scope(f, 'mina', 'project')).toMatchObject({ items: [], stages: [{ record_sha256: f.record, run_id: f.runId, state: 'pending', error_code: null }] });
     expect((await scope(f, 'okafor', 'project')).stages).toEqual([]);
   });
@@ -108,7 +104,6 @@ describe('open items: who sees what', () => {
     expect(await stages('ari')).toEqual([{ record_sha256: f.record, run_id: f.runId, state: 'pending', error_code: null, mine: true }]);
     expect(await stages('mina')).toEqual([{ record_sha256: f.record, run_id: f.runId, state: 'pending', error_code: null, mine: false }]);
     await f.finishImpactRun();
-    // The Follow-ups line reads counts only: Ari may Send, Mina only sees the check.
     expect((await stages('ari', true)).map(stage => [stage.state, stage.mine])).toEqual([['done', true]]);
     expect((await stages('mina', true)).map(stage => [stage.state, stage.mine])).toEqual([['done', false]]);
     expect((await stages('rafael')).map(stage => stage.mine)).toEqual([false]);
@@ -159,7 +154,6 @@ describe('open items: who sees what', () => {
     expect(ticket.owner.name).toBe('Mina Patel');
     expect(ticket.current).toMatchObject({ assignee: 'Mina Patel', status: 'In Progress' });
     expect(ticket.current).not.toHaveProperty('due_at');
-    // A title the API cannot carry leaves the row without its live part: read, but not in a form ECHO can show.
     oddTicket(item => ({ ...item, label: 'x'.repeat(2000) }));
     const untitled = (await scope(f, 'ari', 'run')).items.find(entry => entry.kind === 'ticket')!;
     expect(untitled).not.toHaveProperty('current');
@@ -191,7 +185,6 @@ describe('open items: counts and live reads', () => {
     const binds = f.bindDesk.mock.calls.length;
     const result = await f.app.items({ access_token: 'mina', request: { schema_version: 1, operation: 'items', scope: 'project', id: f.projectA, read: 'counts' } });
     expect(result).toMatchObject({ items: [], next_cursor: null, summary: { unsent: 2 } });
-    // The same counts and stages a full read answers.
     const full = await f.app.items({ access_token: 'mina', request: { schema_version: 1, operation: 'items', scope: 'project', id: f.projectA } });
     expect(result.summary).toEqual(full.summary);
     expect(result.stages).toEqual(full.stages);
@@ -224,7 +217,6 @@ describe('open items: counts and live reads', () => {
       const opens = f.opened.length;
       const rows = await f.app.items({ access_token: viewer, request: { ...base, read: 'rows' } });
       const next = rows.next_cursor === null ? null : await f.app.items({ access_token: viewer, request: { ...base, read: 'rows', cursor: rows.next_cursor } });
-      // No desk bound and nothing opened: every row says no read was tried.
       expect(f.bindDesk.mock.calls.length).toBe(binds);
       expect(f.opened.length).toBe(opens);
       expect(rows.items.length).toBeGreaterThan(0);
@@ -232,13 +224,11 @@ describe('open items: counts and live reads', () => {
         expect(entry.reach).toBe('not_read');
         expect(entry).not.toHaveProperty('current');
       }
-      // Everything else is what the full read answers: the same rows in the same order, the same cursor, summary and stages.
       const full = await f.app.items({ access_token: viewer, request: base });
       expect(full.items.some(entry => entry.reach !== 'not_read')).toBe(true);
       expect(withoutLive(rows)).toEqual(withoutLive(full));
       if (next !== null) expect(withoutLive(next)).toEqual(withoutLive(await f.app.items({ access_token: viewer, request: { ...base, cursor: full.next_cursor! } })));
     }
-    // Paged: the run's 58 items in two pages, read rows only.
     const page = await f.app.items({ access_token: 'ari', request: { schema_version: 1, operation: 'items', scope: 'run', id: f.runId, read: 'rows' } });
     expect(page.items).toHaveLength(50);
     expect(page.next_cursor).not.toBeNull();
@@ -278,7 +268,6 @@ describe('open items: counts and live reads', () => {
     // The summary still counts the closed items.
     expect(first.summary).toEqual({ unsent: 0, open: 3, done: 30, not_relevant: 30, decisions: 1,
       by_decision: [{ record_sha256: f.record, unsent: 0, open: 3 }] });
-    // As a read of every state does, whose first page holds no open item at all.
     const all = await f.app.items({ access_token: 'ari', request: { schema_version: 1, operation: 'items', scope: 'project', id: f.projectA } });
     expect(all.items).toHaveLength(50);
     expect(all.items.some(entry => entry.state === 'open')).toBe(false);
@@ -291,7 +280,6 @@ describe('open items: counts and live reads', () => {
     for (const scope of [{ scope: 'mine' }, { scope: 'run', id: f.runId }, { scope: 'record', id: f.record }] as const) {
       expect(ids(await f.app.items({ access_token: 'ari', request: { schema_version: 1, operation: 'items', ...scope, states: ['open'] } }))).toEqual(open.map(row => row.item_id));
     }
-    // The closed part pages on its own, fifty at a time, with its own cursor over the closed items alone.
     const closedRequest = { schema_version: 1, operation: 'items', scope: 'record', id: f.record, states: ['done', 'not_relevant'] } as const;
     const closedFirst = await f.app.items({ access_token: 'ari', request: closedRequest });
     expect(closedFirst.items).toHaveLength(50);
@@ -434,7 +422,6 @@ describe('open items: send, update, reassign', () => {
     await expect(sendAll(f, unsent, 'c1', choose)).resolves.toEqual({ sent: 2, not_relevant: 0 });
     f.removeProjectMembership(f.projectA);
     await expect(sendAll(f, unsent, 'c1', choose)).resolves.toEqual({ sent: 2, not_relevant: 0 });
-    // Only the caller's own run replays; a new command goes through every check.
     await expect(f.app.send({ access_token: 'mina', request: { schema_version: 1, operation: 'send', run_id: f.runId, command_id: 'c1', items: unsent.map(entry => ({ item_id: entry.item_id, include: true })) } }))
       .rejects.toMatchObject({ code: 'not_found' });
     await expect(sendAll(f, unsent, 'c2', () => ({ include: true }))).rejects.toMatchObject({ code: 'not_found' });
@@ -454,7 +441,6 @@ describe('open items: send, update, reassign', () => {
     const ari = { membership_id: f.membership('ari'), name: 'Ari', active: true };
     const read = async (access_token: FixturePerson, itemId: string) => (await item(f, access_token, itemId)).item;
     expect(await read('ari', ticket.item_id)).toMatchObject({ state: 'open', state_set_at: sentAt, state_set_by: ari, owner_set_at: null, owner_set_by: null, send_included: true });
-    // Dismissed at Send: it never reached Rafael, who was picked before Send.
     expect(await read('ari', action.item_id)).toMatchObject({ state: 'not_relevant', state_set_by: ari, owner_set_at: pickedAt, owner_set_by: ari, send_included: false,
       owner: { name: 'Rafael Moreno', match: 'picked' } });
     // Mina closes her ticket, then Ari reassigns it to Rafael: each says who and when, and the owner sees it too.
@@ -525,7 +511,6 @@ describe('open items: send, update, reassign', () => {
     await expect(setState(f, 'mina', ticket!.item_id, 'done')).rejects.toMatchObject({ code: 'invalid_request', message: 'Send it first' });   // its owner, who reads the decision
     await expect(setState(f, 'rafael', ticket!.item_id, 'done')).rejects.toMatchObject({ code: 'not_found' });
     await expect(setState(f, 'okafor', ticket!.item_id, 'done')).rejects.toMatchObject({ code: 'not_found' });
-    // Before Send only the approver picks an owner: its owner or a project lead may reassign it once it is sent.
     await expect(assign(f, 'mina', ticket!.item_id, 'rafael')).rejects.toMatchObject({ code: 'invalid_request', message: 'Send it first' });
     f.makeLead('rafael');
     await expect(assign(f, 'rafael', ticket!.item_id, 'rafael')).rejects.toMatchObject({ code: 'invalid_request', message: 'Send it first' });
@@ -541,7 +526,6 @@ describe('open items: send, update, reassign', () => {
     expect(unsent.find(entry => entry.kind === 'record')!.can).toEqual({ set_state: false, assign: true, edit: false, send: false });
     f.advance(5_000);
     await expect(assign(f, 'ari', ticket.item_id, 'rafael')).resolves.toEqual({ owner: { membership_id: f.membership('rafael'), name: 'Rafael Moreno', active: true } });
-    // The Send row names the picked owner; the item still waits on its approver, and nobody but readers sees it.
     expect((await f.app.home({ access_token: 'ari' })).send).toMatchObject([{ run_id: f.runId, items: 2, owners: ['Rafael Moreno'] }]);
     expect((await f.app.home({ access_token: 'rafael' })).items).toEqual([]);
     expect((await scope(f, 'ari', 'run')).items.find(entry => entry.item_id === ticket.item_id)).toMatchObject({ state: 'unsent', waits_on: 'approver', owner: { name: 'Rafael Moreno', match: 'picked' } });
@@ -633,7 +617,6 @@ describe('open items: meeting actions (follow-ups thread v1)', () => {
       owner: { membership_id: f.membership('rafael'), name: 'Rafael Moreno', match: 'name' }, decision: { title: 'Pilot planning' },
     });
     expect(actions.find(entry => entry.expected === 'Book the lab')).toMatchObject({ owner: { name: 'Ari', match: 'approver' } });
-    // Only the ticket and the other decision's action were opened live.
     expect(f.opened.slice(opens).map(open => open.kind).sort()).toEqual(['approved_record', 'ticket']);
     expect(summary).toMatchObject({ unsent: 4, decisions: 1 });
     // Ari's Send row names the actions first, and their owners.
@@ -658,7 +641,6 @@ describe('open items: meeting actions (follow-ups thread v1)', () => {
     const f = await openItemsFixture({ meetingActions: ACTIONS }); await f.finishImpactRun();
     const unsent = (await scope(f, 'ari', 'run')).items;
     const action = unsent.find(entry => entry.kind === 'action' && entry.owner.match === 'name')!;
-    // Ari sends only Rafael's action; everything else stays to send later.
     await expect(f.app.send({ access_token: 'ari', request: { schema_version: 1, operation: 'send', run_id: f.runId, command_id: 'c1', items: [{ item_id: action.item_id, include: true }] } }))
       .resolves.toEqual({ sent: 1, not_relevant: 0 });
     const opens = f.opened.length;
@@ -779,7 +761,6 @@ describe('open items: Home', () => {
     for (const request of [undefined, { schema_version: 1, operation: 'home', read: 'rows' } as const]) {
       expect(await f.app.home({ access_token: 'ari', ...(request === undefined ? {} : { request }) })).toEqual({ send: [], items: [], waiting: 2, drafts: [] });
       const mina = await f.app.home({ access_token: 'mina', ...(request === undefined ? {} : { request }) });
-      // Sent together: oldest first, as the store orders rows, whatever either check said.
       expect(mina.items.map(entry => entry.item_id)).toEqual([f.ticket.item_id, f.action.item_id].sort());
       for (const entry of mina.items) expect(entry).not.toHaveProperty('check');
       expect(mina.waiting).toBe(0);

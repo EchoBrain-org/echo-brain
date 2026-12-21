@@ -41,7 +41,6 @@ beforeEach(() => {
 });
 
 const calls = (method: string) => rpc.mock.calls.filter(([name]) => name === method).map(([, params]) => params as Record<string, unknown>);
-/** A question on its way, its reply held. */
 const asking = (question?: string) => askingWith(rpc, held, question);
 
 describe('the steps of the Ask on its way', () => {

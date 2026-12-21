@@ -17,7 +17,6 @@ import { createOpenRouterAnswerCompositionGenerationBundleV1 } from "@echo-brain
 export const sha256 = (value) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 export const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
-/** A generation's token counts: each a non-negative safe integer, else null; null for no usage at all. */
 export function usage(value) {
   if (value === null || typeof value !== "object") return null;
   const integer = (entry) => typeof entry === "number" && Number.isSafeInteger(entry) && entry >= 0 ? entry : null;
@@ -45,7 +44,6 @@ export async function observedGeneration(structuredOutput, input) {
   return { value, finish_reason: finishReason, usage: usages.every((entry) => entry === null) ? null : { input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), total_tokens: sum("input_tokens") + sum("output_tokens") }, provider_latency_ms: null };
 }
 
-/** What a report keeps of an observed generation: its finish reason, its usage, and its provider latency when that is a safe integer; each else null. */
 export const generationMetadata = (observed) => ({ finish_reason: observed.finish_reason ?? null, usage: usage(observed.usage),
   provider_latency_ms: Number.isSafeInteger(observed.provider_latency_ms) ? observed.provider_latency_ms : null });
 
@@ -120,13 +118,11 @@ export function readFlags(argv, options, flags) {
   return false;
 }
 
-/** The readFlags setters of a runner that writes through either route: --writer (openrouter or claude-account) and --claude-executable. */
 export const writerFlags = (options) => ({
   "--writer": (value) => { if (value !== "openrouter" && value !== "claude-account") throw new Error("--writer must be openrouter or claude-account"); options.writer = value; },
   "--claude-executable": (value) => { options.claudeExecutable = value; },
 });
 
-/** With --writer claude-account, the signed-in claude binary is named by an absolute path that exists. */
 export function assertWriterRoute(options) {
   if (options.writer === "claude-account" && (options.claudeExecutable === null || !isAbsolute(options.claudeExecutable) || !existsSync(options.claudeExecutable))) throw new Error("--writer claude-account needs --claude-executable, the absolute path of the signed-in claude binary");
 }

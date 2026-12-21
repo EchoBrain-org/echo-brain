@@ -272,7 +272,6 @@ describe("person list route", () => {
     expect(Object.keys(page).sort()).toEqual(["items", "kind", "next_cursor", "schema_version", "scope"]);
     expect(page.items.map((item) => item.ref)).toEqual([`note:ctx_${hex(1)}`, `note:ctx_${hex(3)}`, `document:doc_${hex(1)}`, `meeting:sha256:${hex(1)}`]);
     expect(page.items.every((item) => item.visibility === "only_me")).toBe(true);
-    // A filed row names the caller's project; an unjoined one never leaves.
     expect(page.items.map((item) => item.projects)).toEqual([[{ project_id: PROJECT_ALPHA, name: "Alpha" }], [], [], []]);
     expect(f.called("collect")[0]!.input.scope).toEqual({ kind: "only_me" });
     expect(f.called("collectMeetings")[0]!.input.scope).toEqual({ kind: "only_me" });
@@ -309,7 +308,6 @@ describe("person list route", () => {
     expect(Object.keys(project).sort()).toEqual(["items", "kind", "next_cursor", "project", "schema_version", "scope"]);
     const projectNext = await g.list({ ...ALPHA, cursor: project.next_cursor! });
     expect(Object.keys(projectNext).sort()).toEqual(["items", "kind", "next_cursor", "schema_version", "scope"]);
-    // The header names the listed project, archived as it is.
     expect((await g.list({ project_id: PROJECT_BETA })).project).toEqual({ project_id: PROJECT_BETA, name: "Beta", role: "member", status: "archived" });
     const onlyMe = await g.list({ only_me: true });
     expect(onlyMe.items).toHaveLength(25);
@@ -328,7 +326,6 @@ describe("person list route", () => {
     const project = await f.list(ALPHA);
     expect(project.items).toHaveLength(3);
     const [note1, document1, meeting2] = project.items;
-    // Joined order (active Alpha before archived Beta), with the snapshot's names.
     expect(note1!.projects).toEqual([{ project_id: PROJECT_ALPHA, name: "Alpha" }, { project_id: PROJECT_BETA, name: "Beta" }]);
     expect(note1).toMatchObject({ visibility: "project", title: `${"x".repeat(197)}…` });
     expect(Buffer.byteLength(note1!.title)).toBe(200);

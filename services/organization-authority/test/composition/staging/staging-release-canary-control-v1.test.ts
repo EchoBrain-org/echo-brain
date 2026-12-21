@@ -118,7 +118,6 @@ describe("staging synthetic private-DM canary control", () => {
       release_id: RELEASE_ID,
       ...fields,
     });
-    // The canary is bound to the release the runtime started with.
     expect(releases).toEqual([RELEASE_ID]);
     await control.close();
   });

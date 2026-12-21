@@ -40,11 +40,8 @@ import { buildApprovalDecisionRecordsV1, projectApprovalDecisionApproverV1 } fro
 import { AUTHORITY_RECORD_INPUT_CODECS_V1, authorityRecordPolicyProjectorsV1 } from "../../src/composition/authority-record-protocols-v1.js";
 import { readableSearchGenerationContractV1 } from "../../src/composition/readable-search-generation-composition.js";
 
-/** The Authority's record codecs (authority-record-protocols-v1.ts: approval decisions). */
 export const SIGNED_APPROVAL_CODECS = AUTHORITY_RECORD_INPUT_CODECS_V1;
-/** The Authority's policy projectors. */
 export const SIGNED_APPROVAL_PROJECTORS = authorityRecordPolicyProjectorsV1();
-/** The approver projector production composes (organization-authority-composition-root.ts). */
 export const SIGNED_APPROVAL_APPROVER = projectApprovalDecisionApproverV1;
 /** The prefix of every fixture command_id. It travels in the signed reference and must never be released. */
 export const SIGNED_APPROVAL_PRIVATE_MARKER = "cmd-fixture";
@@ -63,11 +60,9 @@ export interface SignedApprovalInputV1 {
   readonly issued_at?: string;
   /** Signal counts of the fixture brief (one decision by default). */
   readonly signals?: { readonly decisions?: number; readonly actions?: number; readonly rationales?: number };
-  /** Reshapes the approved brief (title, time, participants, signals) before it is signed. */
   readonly brief?: (brief: OrganizationRecordDecisionBriefV1) => OrganizationRecordDecisionBriefV1;
   /** Approver-confirmed owners (ADR-0021). */
   readonly action_owners?: readonly { readonly signal_id: string; readonly owner: string }[];
-  /** The decision's surface (default desktop). */
   readonly surface?: "desktop" | "slack";
   /** The record log's coordinates (default the record fixture's). */
   readonly coordinates?: { readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string };

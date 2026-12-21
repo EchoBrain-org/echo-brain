@@ -6,12 +6,10 @@ export const RETAINED_RESULT_TTL_MS_V1 = 15 * 60_000;
 /** After a result is first read it stays this long, so a lost response can be read again. */
 export const RETAINED_RESULT_REREAD_MS_V1 = 60_000;
 
-/** The closed codes a retained research evaluation fails with. */
 export type RetainedResultFailureCodeV1 = 'conflict' | 'invalid_request' | 'invalid_output' | 'not_found' | 'stale_access_state'
   | 'unauthorized' | 'rate_limited' | 'quota_exceeded' | 'unavailable' | 'timed_out';
 export interface RetainedResultFailureV1 { readonly code: RetainedResultFailureCodeV1; readonly message: string }
 
-/** A deadline is timed_out, an Authority error keeps a code it names, anything else is unavailable; each code has its fixed message. */
 export function retainedResultFailureV1(messages: Readonly<Record<RetainedResultFailureCodeV1, string>>, error: unknown): RetainedResultFailureV1 {
   const code = error instanceof AgenticAskStalledErrorV1 ? 'timed_out'
     : error instanceof AuthorityOperationError && Object.hasOwn(messages, error.code) ? error.code as RetainedResultFailureCodeV1 : 'unavailable';

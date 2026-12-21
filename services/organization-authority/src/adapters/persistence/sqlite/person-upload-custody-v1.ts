@@ -20,7 +20,6 @@ export function storedProjectIdsV1(json: string | null | undefined): readonly Pr
   return Object.freeze(value as ProjectIdV1[]);
 }
 
-/** The V3 audience a stored row names: only me, the team, one project or a project set. */
 export function storedUploadAudienceV3(row: StoredUploadAudienceRowV1): PersonUploadAudienceV3 {
   if (row.audience_kind === "projects") return Object.freeze({ kind: "projects" as const, project_ids: storedProjectIdsV1(row.audience_project_ids_json) });
   if (row.audience_kind === "project" && row.audience_project_id !== null) return { kind: "project", project_id: row.audience_project_id as ProjectIdV1 };
@@ -28,7 +27,6 @@ export function storedUploadAudienceV3(row: StoredUploadAudienceRowV1): PersonUp
   throw new Error("stored audience is invalid");
 }
 
-/** The custody reference a stored audience commits its source to. */
 export function storedUploadCustodyRefV1(row: StoredUploadAudienceRowV1): string {
   if (row.audience_kind === "projects") return `projects:${canonicalSha256(storedProjectIdsV1(row.audience_project_ids_json))}`;
   if (row.audience_kind === "project") return `project:${row.audience_project_id}`;

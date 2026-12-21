@@ -29,7 +29,6 @@ export function judgeChecks(testCase, judge) {
   return checks;
 }
 
-/** Deterministic spread across cases: every k-th judged run. */
 function sampleRuns(graded, size) {
   const judged = graded.filter(entry => entry.judge !== null && entry.judge !== undefined).sort((left, right) => `${left.checks.case_id}/${left.checks.trial}`.localeCompare(`${right.checks.case_id}/${right.checks.trial}`));
   if (judged.length <= size) return judged;

@@ -848,7 +848,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     return admission;
   }
 
-  /** The store clock, rejected unless it is a canonical UTC-millisecond timestamp. */
   private canonicalNow(): string {
     const now = this.now();
     assertCanonicalUtcMillis(now);

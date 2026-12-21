@@ -223,11 +223,8 @@ function safeRegularFile(path, { privateFile = false } = {}) {
 }
 
 /**
- * The production lineage verifier follows symlinks because its production
- * callers do. An offline restored-volume verifier has a stricter boundary:
- * inspect the complete state tree with lstat before it imports lineage code or
- * opens SQLite, so no restored state node can redirect the helper into private
- * material or any other path outside state/.
+ * Inspect the restored state tree with lstat before importing lineage code or
+ * opening SQLite. A restored state node must not redirect the helper outside state/.
  */
 function refuseUnsafeStateTree(path) {
   safeDirectory(path);

@@ -39,12 +39,9 @@ const TOAST_MS = 8_000;
 let inputs = 0;
 for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => { inputs += 1; }, true);
 
-/** The caret waits in the ask bar whenever the window comes forward, unless a sheet is up. */
 function focusBar(): void {
   if (sheetUp()) return;
   const seen = inputs;
-  // A sheet can open before the next frame (a drop, ⌘⇧E), and on a busy machine that frame can be half a second away, long
-  // enough to click or type somewhere: either keeps the focus. Focus the page itself moved in the meantime does not.
   requestAnimationFrame(() => { if (!sheetUp() && inputs === seen) document.getElementById('ask-field')?.focus(); });
 }
 
@@ -182,7 +179,6 @@ function App() {
   const homeShows = !covered && !asking && !view && !state.reader && state.route.page === 'home';
   const pageName = inProject ? inProject.name : organization ? 'People & invites' : tools ? 'Tools' : onlyMe ? 'Only me' : decision ? 'Decision'
     : state.route.page === 'follow-ups' ? 'Follow-ups' : null;
-  // A follow-ups view names itself: Follow-ups, the meeting or the project; an item; a decision.
   const viewName = view?.kind === 'list' ? view.title ?? 'Follow-ups'
     : view?.kind === 'item' ? (view.item ? itemTitle(shownItem(view.item, view.live)) : 'Follow-up') : view?.kind === 'decision' ? 'Decision' : null;
   const title = covered ? 'ECHO' : asking ? 'Ask' : viewName ?? pageName ?? 'ECHO';

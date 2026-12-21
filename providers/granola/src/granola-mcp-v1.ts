@@ -27,7 +27,6 @@ export interface GranolaMeetingV1 {
 }
 /** One meeting discovery page, newest first, with Granola's cursor while more follow. */
 export interface GranolaMeetingPageV1 { readonly meetings: readonly GranolaMeetingV1[]; readonly next_cursor: string | null; readonly total_count: number | null; readonly incomplete?: true }
-/** What a listing reads: the meetings the person captured, or one folder's. */
 type GranolaMeetingFilterV1 = { readonly captured_by_me: true } | { readonly folder_id: string };
 type GranolaMeetingRangeV1 = GranolaMeetingFilterV1 & { readonly from_date: string; readonly to_date: string; readonly signal?: AbortSignal };
 
@@ -60,7 +59,6 @@ const TRANSCRIPT_CUT = '[ECHO cut this transcript here: the meeting ran longer t
 const TRANSCRIPT_PENDING = 'Granola is still processing this transcript';
 /** A detail read that answered without the meeting asked for: Granola no longer has it, or no longer shows it. */
 const MEETING_MISSING = 'Granola meeting not found';
-/** A Granola timestamp: ISO 8601 with an offset. */
 export const GRANOLA_TIMESTAMP_V1 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 // The current detail-only account guidance is an envelope, never meeting evidence or an authentication input.
 function unwrapDetailContext(value: string): string {
@@ -89,19 +87,16 @@ function nodeText(value: unknown): unknown {
   if (value === undefined) return '';
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? record(value)['#text'] ?? '' : value;
 }
-/** A note's title, or null when blank: NFC, line breaks and controls as spaces, so no title fails its page. */
 function titleText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const line = value.normalize('NFC').replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
   return line === '' ? null : line;
 }
-/** known_participants, one person a line, every one of them. */
 function participantLines(value: unknown): string {
   const raw = nodeText(value);
   if (typeof raw !== 'string') failure('invalid_output');
   return bodyText(raw).trim();
 }
-/** `whole`'s first whole paragraphs (or lines) within `maximum` bytes including `marker`, which then ends it. */
 function cutText(whole: string, maximum: number, marker: string): string {
   const head = boundUtf8V1(whole, maximum - Buffer.byteLength(`\n\n${marker}`, 'utf8')), turn = head.lastIndexOf('\n\n'), line = head.lastIndexOf('\n');
   return `${(turn > 0 ? head.slice(0, turn) : line > 0 ? head.slice(0, line) : head).trimEnd()}\n\n${marker}`;
@@ -142,7 +137,6 @@ function count(value: unknown, maximum = Number.MAX_SAFE_INTEGER): number {
   return value;
 }
 function id(value: unknown): string { return string(value, 36, GRANOLA_ID_V1); }
-/** An optional timestamp attribute; an empty one is absent. */
 function timestamp(value: unknown): string | undefined {
   if (value === undefined || value === '') return undefined;
   const at = string(value, 64, GRANOLA_TIMESTAMP_V1);
@@ -247,7 +241,6 @@ export function parseGranolaMeetingPageV1(value: string, detail: boolean): Grano
 /** Browsing returns data only; custody and approval remain Authority responsibilities. */
 export function createGranolaMcpV1(authenticated: PersonProviderAuthenticatedFetchV1) {
   const rpc = createPersonProviderMcpTransportV1(GRANOLA_PERSON_PROVIDER_V1, authenticated, 'https://mcp.granola.ai/mcp');
-  /** One page of a custom range, newest first. */
   async function page(input: GranolaMeetingRangeV1 & { readonly limit: number; readonly cursor?: string }): Promise<GranolaMeetingPageV1> {
     const from_date = day(input.from_date), to_date = liveDate(input.to_date);
     const { captured_by_me: mine, folder_id: folder } = input as { readonly captured_by_me?: unknown; readonly folder_id?: unknown };
@@ -270,7 +263,6 @@ export function createGranolaMcpV1(authenticated: PersonProviderAuthenticatedFet
       const scopes = array(record(value.mcp_note_access).scopes, 2).map(scope => string(scope, 8, /^(?:personal|public)$/));
       return Object.freeze({ email, workspace_id: id(workspace.id), workspace_name: string(workspace.display_name, CARRIED), scopes: Object.freeze(scopes) });
     },
-    /** Every folder, read a page of 100 at a time by offset to Granola's last page. */
     async folders(signal?: AbortSignal): Promise<readonly GranolaFolderV1[]> {
       const folders: GranolaFolderV1[] = [];
       for (let offset = 0; ;) {
@@ -284,7 +276,6 @@ export function createGranolaMcpV1(authenticated: PersonProviderAuthenticatedFet
           if (value.count !== undefined && count(value.count, GRANOLA_FOLDER_PAGE) !== listed.length) failure('invalid_output');
           break;
         }
-        // A partial page names where the next one starts, past this one: an offset that does not advance is a provider fault.
         const next = value.truncated === true && listed.length > 0 ? count(value.next_offset) : failure('invalid_output');
         if (next <= offset) failure('invalid_output');
         offset = next;

@@ -13,7 +13,6 @@ import { bindConfluencePersonLiveStateV1 } from './confluence-person-live-state-
 import type { PersonPageCheckV1 } from '../application/ports/person-source-check-v1.js';
 import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
 
-/** Explicit selecting configuration, absent until enabled by an operator. */
 export type ConfluencePersonLiveConfigurationV1 = PersonToolLiveConfigurationV1;
 export type ConfluencePersonLiveRuntimeSeamsV1 = PersonToolLiveRuntimeSeamsV1<ConfluenceNangoV1>;
 interface OpenedConfluencePersonLiveRuntimeV1 {
@@ -45,7 +44,6 @@ export function openConfluencePersonLiveRuntimeV1(options: PersonToolLiveOpenOpt
     } });
 }
 
-/** Confluence's live connectors (research tool contract v1): its pages and, for the V8 answer, its spaces, over one runtime. */
 export function confluencePersonLiveConnectorsV1(open: (...parameters: Parameters<PersonLiveConnectorDefinitionV1['open']>) => OpenedConfluencePersonLiveRuntimeV1): readonly PersonLiveConnectorDefinitionV1[] {
   return personToolLiveConnectorsV1({ items: CONFLUENCE_LIVE_CONNECTOR_V1, containers: CONFLUENCE_SPACES_LIVE_CONNECTOR_V1 }, open);
 }

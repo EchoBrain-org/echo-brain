@@ -19,7 +19,6 @@ export interface DecisionProcessorBundleV1 {
   assert_admission_commitments(
     commitments: AdmittedMeetingProcessingCommitmentsV1,
   ): void;
-  /** Creates and validates the admitted decision processor. */
   create_processor(
     admission: AdmittedMeetingProcessingAdmissionV1,
   ): DecisionProcessorAdapter;

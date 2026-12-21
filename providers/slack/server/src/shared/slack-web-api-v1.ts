@@ -34,13 +34,10 @@ export interface SlackWebApiCallV1 {
   readonly signal?: AbortSignal | undefined;
 }
 
-/** What Slack answered, in the order a call checks it. */
 export type SlackWebApiAnswerV1 =
   /** A non-2xx status; its body was discarded unread. */
   | { readonly kind: "http_error"; readonly status: number; readonly headers: Headers }
-  /** A 2xx with no body. */
   | { readonly kind: "empty" }
-  /** A 2xx JSON body that is not an object. */
   | { readonly kind: "not_object" }
   /** Slack's refusal: an object whose `ok` is not true, with its `error` as sent. */
   | { readonly kind: "slack_error"; readonly error: unknown }
@@ -108,7 +105,6 @@ export async function callSlackWebApiV1(call: SlackWebApiCallV1): Promise<SlackW
   }
 }
 
-/** The distinct OAuth scopes in Slack's `x-oauth-scopes` header, sorted; undefined when it names none or an invalid one. */
 export function slackOAuthScopesV1(header: string): readonly string[] | undefined {
   const scopes = [...new Set(header.split(",").map((scope) => scope.trim()))].filter((scope) => scope.length > 0).sort();
   return scopes.length === 0 || scopes.some((scope) => !SLACK_SCOPE.test(scope)) ? undefined : Object.freeze(scopes);

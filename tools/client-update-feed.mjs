@@ -40,16 +40,13 @@ function sameTarget(left, right) {
   return left.platform === right.platform && left.architecture === right.architecture &&
     left.libc === right.libc && left.installation === right.installation;
 }
-/** The table row for a manifest artifact, or undefined for a target no release carries. */
 export function releaseTarget(artifact) { return RELEASE_TARGETS.find(target => artifact && sameTarget(target, artifact)); }
-/** The artifact's object key, which is also its path under a prepared directory. `code` names the refusal. */
 export function artifactKey(artifact, code = 'publisher_adapter_unavailable') {
   const target = releaseTarget(artifact);
   if (!target || !/^[a-f0-9]{64}$/.test(artifact.sha256 ?? '')) fail(code);
   return `artifacts/${artifact.sha256}.${target.extension}`;
 }
 
-// Every release moves the CLI kits and both desktop apps together.
 export function requireReleaseTargets(manifest) {
   const artifacts = manifest?.artifacts;
   if (!Array.isArray(artifacts) || artifacts.length !== RELEASE_TARGETS.length ||
@@ -58,7 +55,6 @@ export function requireReleaseTargets(manifest) {
   }
 }
 
-/** Validates a CLI kit and returns its release-bound person-client.tgz bytes. */
 function validateKit(archive, target, manifest, release, config, directory) {
   const temporary = mkdtempSync(join(directory, '.verify-'));
   const kit = join(temporary, 'kit');
@@ -226,7 +222,6 @@ function debEmbeddedClient(path, directory, target, manifest, release, config) {
   return client;
 }
 
-/** Checks an ECHO.app ZIP or .deb: identity, bootstrap, platform metadata and embedded client. */
 function validateDesktopArtifact(path, target, manifest, release, config, releaseClientTgz) {
   regular(path, UPDATE_ARTIFACT_LIMIT);
   if (updateDigest(read(releaseClientTgz, UPDATE_ARTIFACT_LIMIT)) !== release.person_client.artifact_sha256) fail('client_identity_mismatch');

@@ -94,14 +94,12 @@ describe('the asker\'s threads on the Person client (ADR-0056)', () => {
   });
 
   it.each([
-    // An answer that places the question or names a merge answers an Ask that sent threads, a previous turn alone or not.
     ['a new subject to an Ask that sent no threads', answered({ question: QUESTION, thread: { kind: 'new' } }), undefined, undefined, false],
     ['a new subject to an Ask that sent a previous turn alone', answered({ question: QUESTION, thread: { kind: 'new' } }), PREVIOUS, undefined, false],
     ['a merge to an Ask that sent no threads', answered({ question: QUESTION, merge: [0] }), undefined, undefined, false],
     ['a merge to an Ask that sent a previous turn alone', answered({ question: QUESTION, merge: [0] }), PREVIOUS, undefined, false],
     ['other threads to an Ask that sent no threads', elsewhere([0]), undefined, undefined, false],
     ['other threads to an Ask that sent a previous turn alone', elsewhere([0]), PREVIOUS, undefined, false],
-    // Indexes are into the threads sent.
     ['a thread past those sent', elsewhere([2]), PREVIOUS, THREADS, false],
     ['threads one of which is past those sent', elsewhere([0, 2]), PREVIOUS, THREADS, false],
     ['a merge past those sent, beside another thread', elsewhere([0], { merge: [2] }), PREVIOUS, THREADS, false],
@@ -257,7 +255,6 @@ describe('person ask --labels (ADR-0057)', () => {
     expect(await run.run(['ask', `--question=${QUESTION}`, `--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify(LABELLED)}`, '--labels'])).toBe(0);
     expect(lines(run.output.stdout).at(-1)).toMatchObject({ ok: true, result: answer });
     expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, previous, threads: LABELLED, labels: true });
-    // Without the flag nothing is said of labels.
     const plain = replying(answered({ question: QUESTION }));
     expect(await cli(plain).run(['ask', `--question=${QUESTION}`, `--previous=${JSON.stringify(PREVIOUS)}`])).toBe(0);
     expect(bodyOf(plain.mock.calls[0]![1])).not.toHaveProperty('labels');

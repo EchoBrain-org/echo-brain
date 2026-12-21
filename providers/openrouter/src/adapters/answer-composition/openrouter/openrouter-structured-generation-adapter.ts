@@ -50,11 +50,8 @@ interface OpenRouterObservedResult extends StructuredGenerationObservedResultV1 
  */
 
 /**
- * A schema too large for Claude's strict grammar travels the way the Claude Agent SDK sends every output schema, and
- * the way staging's Claude account route has always sent Ask's answer: as the input of one tool the model calls with
- * its reply. The schema is sent whole, bounds included, and nothing is grammar-enforced; callers validate the reply
- * against their own protocol on either path. Reasoning rules out forcing the tool, so a reply written as text is
- * still read as JSON.
+ * Callers validate replies from both strict grammar and tool output against their own protocol. Reasoning rules out
+ * forcing the tool, so a reply written as text is still read as JSON.
  */
 const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 const STRUCTURED_OUTPUT_TOOL_DESCRIPTION = "Return your final reply. Call this exactly once, with the JSON object the instructions ask for.";
@@ -361,7 +358,6 @@ export function createOpenRouterStructuredGenerationAdapter(
           { role: "system", content: input.system_prompt },
           { role: "user", content: input.user_prompt },
         ],
-        // Streamed, so a long reply shows it is alive as it arrives, and a large max_tokens never meets an HTTP timeout.
         stream: true,
         max_tokens: input.max_output_tokens,
         reasoning: { effort: "medium" },
@@ -380,9 +376,6 @@ export function createOpenRouterStructuredGenerationAdapter(
         provider: {
           require_parameters: true,
           data_collection: "deny",
-          // ADR-0022: the loop makes several sequential calls under a 90 s
-          // deadline, and OpenRouter's default price-weighted routing picked
-          // slow providers; route to the fastest provider that qualifies.
           sort: "throughput",
         },
       }),
@@ -392,8 +385,6 @@ export function createOpenRouterStructuredGenerationAdapter(
     let response: Response;
     let reply: OpenRouterReplyV1;
     try {
-      // Streamed: the call stalls only when the model sends nothing for `timeout_ms`, so a reply that keeps arriving
-      // runs as long as it needs. Model output is reported to the caller, whose gate times silence too.
       ({ response, reply } = await callOpenRouterV1({ fetch: fetchImpl, url: OPENROUTER_CHAT_COMPLETIONS_URL, init: request,
         ...(input.signal === undefined ? {} : { signal: input.signal }), silence_ms: input.timeout_ms,
         max_output_tokens: input.max_output_tokens, ...(input.on_progress === undefined ? {} : { on_progress: input.on_progress }) }));

@@ -159,7 +159,6 @@ describe('PC-06 real CLI -> loopback HTTP -> application -> V18, fixture authent
     const alpha = await create('Synthetic Alpha'); await member(alpha, 'bob', 'lead');
     const receipt = await ok<PersonUpdateReceiptV3>('alice', uploadArgv(alpha, 'project', alpha));
     expect(readable('bob', receipt.context_id)).toBe(true);
-    // No search metadata is made: the status says ready at once.
     expect((await ok('alice', ['updates', 'status-v3', '--request-id', receipt.request_id])).metadata).toBe('ready');
     await ok('bob', ['projects', 'member-remove', '--request-id', h.requestId(), '--project-id', alpha, '--membership-id', PEOPLE.alice.membership_id]);
     // Alice has left the note's project, so her status is the saved-only proof with no metadata (ADR-0023); Bob still reads it.

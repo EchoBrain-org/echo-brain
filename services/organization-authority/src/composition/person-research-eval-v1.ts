@@ -25,9 +25,7 @@ const PURGE_INTERVAL_MS = 60_000;
 export interface CreatePersonResearchEvalOptionsV1 extends CreatePersonLiveAnswerRouteOptionsV1 {
   /** Local/operator composition only: never selected from a Person request. */
   readonly research_driver?: AgenticResearchDriverV1;
-  /** The desk's records, plus where an approved record's run reads. */
   readonly records: CreatePersonLiveAnswerRouteOptionsV1['records'] & PersonRecordProjectsV1;
-  /** Wall clock for result expiry; tests pin it. */
   readonly now?: () => number;
 }
 
@@ -57,7 +55,6 @@ const FAILURE_MESSAGES: Readonly<Record<RetainedResultFailureCodeV1, string>> = 
   timed_out: 'The research run reached its deadline',
 });
 
-/** An approved record's project when it is in exactly one the person can read; otherwise everything they can read. */
 function recordScope(records: PersonRecordProjectsV1, access_token: string, citation: unknown): PersonAskScopeV2 {
   const record = citation as { readonly kind?: unknown; readonly record_sha256?: unknown } | undefined;
   if (record?.kind !== 'approved_record' || typeof record.record_sha256 !== 'string') throw new AuthorityOperationError('invalid_request', 'Research evaluation record is invalid');
@@ -100,13 +97,11 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
       const request = input.request;
       const definition = AGENTIC_TRIGGER_DEFINITIONS_V1.find(value => value.name === request.trigger);
       if (definition === undefined) throw new AuthorityOperationError('invalid_request', 'Research evaluation trigger is not known');
-      // The definition refuses an event it cannot run, before any run starts.
       const event = definition.parseEvent(request.input);
       // Checked as the widest scope would brief it; the run rebuilds its brief for the scope it reads.
       const defined = definition.brief(event, { kind: 'global' });
       // Ask's writer runs Ask's own brief, rebuilt from the question: anything more in a question brief would be dropped, so it is refused.
       if (defined.goal.kind === 'question' && defined.starting.length > 0) throw new AuthorityOperationError('invalid_request', 'Research evaluation brief is invalid');
-      // A record's run reads where the record is, so its request names no scope.
       if (definition.scope === 'record_project' && request.project_id !== undefined) {
         throw new AuthorityOperationError('invalid_request', 'Research evaluation scope is invalid');
       }
@@ -133,19 +128,16 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
             { access_token: input.access_token, scope, signal, ask: question }, context);
           run.revalidate = readSignal => desk.revalidate({ ...(readSignal === undefined ? {} : { signal: readSignal }) });
           const asker = askerOf(options, authorization);
-          // Runs exactly as served.
           const loopOptions = { desk, model: options.model, generation: options.generation, audit: options.audit.forRequest(context),
             ...(options.research_driver === undefined ? {} : { research_driver: options.research_driver }),
             ...(asker === undefined ? {} : { asker }),
           };
           const loop = createAgenticResearchV1(loopOptions);
           if (brief.goal.kind === 'question') {
-            // A question is Ask's: its V8 writer answers it, as `/v7` does.
             const output = await createAgenticAskV5(loopOptions).answerWithResearch({ question: brief.goal.question, budget: brief.budget, signal });
             run.research = output.research;
             run.ask = Object.freeze({ writer_evidence: output.writer_evidence, response: output.response });
           } else if (definition.renderer !== undefined) {
-            // A task with a renderer: its result, an impact card, and the trimmed bundle it was written from.
             const output = await loop.renderWithResearch({ trigger: definition.name, brief: scoped, renderer: definition.renderer, trigger_input: event, signal });
             run.research = output.research;
             run.rendered = validatePersonImpactCardV1(output.rendered);

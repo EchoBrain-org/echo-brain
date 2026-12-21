@@ -39,7 +39,6 @@ function fixture() {
       if (project_id !== project || !member) throw new AuthorityOperationError('unauthorized', 'Fixture project access revoked');
       return { role: 'member', authorization_sha256: canonicalSha256('member') };
     },
-    // As the port promises: names only for the projects the asker can see.
     project_names: (_token, project_ids) => new Map(project_ids.filter(id => id === project && member).map(id => [id, 'Launchscope'])),
     authenticate: token => ({ ...person, authorization_sha256: canonicalSha256({ token }) }) });
   const audit = { record: vi.fn(async (release: PersonLiveEvidenceReleaseV1) => canonicalSha256(release)) };
@@ -53,7 +52,6 @@ function fixture() {
 it('reads a project only through its saved mapping on this site, fenced to the mapping and the project grant', async () => {
   const f = fixture();
   try {
-    // An unmapped project reads nothing: never the person's global Confluence results.
     expect(await f.source()).toBeUndefined();
     expect(f.fetch).not.toHaveBeenCalled(); expect(f.nango.connection).not.toHaveBeenCalled();
     f.map('00000000-0000-4000-8000-000000000008');
@@ -104,7 +102,6 @@ it('connects another Confluence account only after the person\'s own Disconnect'
     const session = { access_token: 'session' };
     const connectAs = async (who: string) => { account = who; const begun = await service.connect(session); return service.status({ ...session, attempt: begun.attempt }); };
     expect(await connectAs('account-fixture')).toMatchObject({ status: 'complete' });
-    // A reconnect cannot move the connection to another account.
     expect(await connectAs('account-other')).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
     expect(service.tool(session)).toMatchObject({ personal_status: 'revoked' });
     expect(await service.disconnect(session)).toEqual({ schema_version: 1, connected: false });

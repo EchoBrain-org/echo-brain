@@ -69,13 +69,11 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     expect(baseline.meetings).toEqual([]);
     expect(f.windows).toEqual([{ mode: 'mine', folder: null, from_date: '2026-09-24', to_date: '2026-10-25' }]);
     expect(readGranolaCheckpointV1(baseline.next_cursor!)).toEqual({ mode: 'mine', folder: null, baseline: true, since: null, seen: { [a]: ago(60) }, manual: [] });
-    // The list's updated_at is enough: nothing was read in detail, and no meeting text is in the cursor.
     expect(f.reads).toEqual([]); expect(baseline.next_cursor).not.toContain('Decided');
     expect(await source.pull({ cursor: baseline.next_cursor })).toEqual({ meetings: [], next_cursor: baseline.next_cursor });
     f.list(f.row(b, ago(20)), f.row(c, ago(30)), f.row(a, ago(60)));
     const first = await source.pull({ cursor: baseline.next_cursor });
     expect(ids(first)).toEqual([c]);
-    // Before the cursor advances, a restarted worker offers the identical revision again.
     expect((await f.source().pull({ cursor: baseline.next_cursor })).meetings[0]!.provenance.canonical_revision).toBe(first.meetings[0]!.provenance.canonical_revision);
     const second = await source.pull({ cursor: first.next_cursor });
     expect(ids(second)).toEqual([b]);
@@ -152,7 +150,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
       expect(f.reads).toEqual([c, b]);
       expect(readGranolaCheckpointV1(pulled.next_cursor!).seen).toEqual({ [b]: ago(20) });
       expect(readGranolaCheckpointV1(pulled.next_cursor!).retry_after).toEqual({ [c]: ago(-10) });
-      // What the person is told names no meeting id.
       expect(GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1.acquisitionStatus(readGranolaCheckpointV1(pulled.next_cursor!)))
         .toBe('Granola could not give 1 meeting yet. ECHO tries again within 10 minutes.');
       expect(GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1.acquisitionStatus(readGranolaCheckpointV1(baseline.next_cursor!))).toBeNull();
@@ -178,7 +175,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     const f = fixture(), source = f.source(), unusable = await granolaFailure('<meetings_data count="2"></meetings_data>');
     const meetings = Array.from({ length: 7 }, (_, index) => `00000000-0000-4000-8000-0000000002${String(index).padStart(2, '0')}`);
     const baseline = await source.pull({});
-    // Oldest first: the first six cannot be read.
     f.list(...meetings.map((meeting, index) => f.row(meeting, ago(100 - index))).reverse());
     for (const meeting of meetings.slice(0, 6)) f.fail(meeting, unusable);
     const first = await source.pull({ cursor: baseline.next_cursor });
@@ -205,7 +201,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     const pending = await granolaTranscript({ transcript: null, transcript_unavailable: { reason: 'transcript_pending', message: 'Still syncing.' } });
     expect(pending).toMatchObject({ code: 'unavailable' });
     f.transcript(b, pending as Error); f.list(f.row(b, ago(30)), f.row(c, ago(40)));
-    // The pending meeting is neither imported nor recorded, and the next one still imports in the same pull.
     const first = await source.pull({ cursor: baseline.next_cursor });
     expect(ids(first)).toEqual([c]);
     expect(readGranolaCheckpointV1(first.next_cursor!).seen).toEqual({ [c]: ago(40) });
@@ -281,7 +276,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     const baseline = await source.pull({});
     const seen = readGranolaCheckpointV1(baseline.next_cursor!).seen;
     expect(seen[a]).toBe('2026-10-24T17:00:00.000Z');
-    // Without a readable updated_at, d was read and is compared by its content.
     expect(seen[d]).toMatch(/^sha256:[a-f0-9]{64}$/); expect(f.reads).toEqual([d]);
     f.list(f.row(a, '2026-10-24T13:00:00-04:00'), f.row(d, '2026-10-24 10:00'));
     expect(await source.pull({ cursor: baseline.next_cursor })).toEqual({ meetings: [], next_cursor: baseline.next_cursor });
@@ -312,7 +306,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     const full = writeGranolaCheckpointV1({ mode: 'folder', folder: folderId, baseline: true, since: ago(600), seen, manual });
     expect(full.length).toBeGreaterThan(65_536);
     expect(Object.keys(readGranolaCheckpointV1(full).seen)).toHaveLength(2_000);
-    // The change is stamped, so the first pass after it can tell what changed since.
     const moved = GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1.watch(readGranolaCheckpointV1(full), MINE, ago(1));
     expect(moved).toEqual({ mode: 'mine', folder: null, baseline: false, since: ago(1), seen: {}, manual });
     expect(GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1.ready(moved)).toBe(false);

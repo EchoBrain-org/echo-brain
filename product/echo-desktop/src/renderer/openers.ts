@@ -40,7 +40,6 @@ const OPENERS: { readonly [K in AnswerSource['kind']]: (source: Extract<AnswerSo
   follow_up: source => ({ pane: 'follow_up', page: { kind: 'follow_up', item_id: source.item_id } }),
   // One of your projects: its name beside Ask, and the project itself, as the sidebar opens it.
   project: source => ({ pane: 'project', page: { kind: 'project', project_id: source.project_id } }),
-  // A person: their name, and no page of their own to open.
   person: () => ({ pane: 'person', page: null }),
   // One of your tools: its name and how you are connected to it, and Tools, where you connect it.
   tool: () => ({ pane: 'tool', page: { kind: 'tools' } }),

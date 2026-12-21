@@ -61,13 +61,10 @@ export function validatePersonAskTimeContextV1(now: unknown, timeZone: unknown):
 }
 
 /**
- * Transport: canonical JSON bytes of one whole answer, the one bound on what an answer carries. Sized above the model's
- * own maximum reply (128,000 tokens, at about four bytes a token, about 512 KB) with its citations, so no answer the
- * writer can write is refused for size. Every bound above it in the chain (the Ask progress answer event, line and
- * stream, the desktop's CLI output, timeline put and copy) is sized from this one.
+ * The transport bound for the canonical JSON bytes of one whole answer. The Ask progress answer event, line and
+ * stream and the desktop's CLI output, timeline put and copy are sized to accommodate it.
  */
 export const PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 = 1024 * 1024;
-/** A released answer's fallback record: the evidence's own words, cut to a short quotation (evidence text in transit is `PERSON_EVIDENCE_TEXT_MAX_BYTES_V1`). */
 export const PERSON_ANSWER_FALLBACK_RECORD_MAX_BYTES_V4 = 3 * 1024;
 export const PERSON_EVIDENCE_RESPONSE_MAX_BYTES_V1 = 64 * 1024;
 export const PERSON_EVIDENCE_LABEL_MAX_BYTES_V1 = 1024;
@@ -96,9 +93,7 @@ export interface PersonAnswerRequestV3 {
    * client, whose validator refuses that key, never meets it.
    */
   readonly places?: true;
-  /** The client accepts clarification choices discovered during research, including on a first Ask. */
   readonly research_clarification?: true;
-  /** Subjects the asker chose in this open clarification, with their source citations. */
   readonly research_subjects?: readonly PersonAnswerResearchSubjectV1[];
 }
 
@@ -140,13 +135,11 @@ export interface PersonAnswerPartV4 {
   readonly blocks?: readonly PersonAnswerBlockV2[];
 }
 
-/** An answer citation's projection: what later citations (V6 to V8) extend. */
 export interface PersonAnswerCitationV4 {
   readonly citation: PersonAnswerEvidenceCitationV4;
   readonly kind: PersonEvidenceKindV1;
   readonly label: string;
   readonly visibility: PersonEvidenceVisibilityV1;
-  /** Opens the cited item with person open (ADR-0024). */
   readonly ref?: PersonItemRefV1;
 }
 
@@ -203,9 +196,7 @@ const CITATION_KINDS: { readonly [K in CitedKind]: CitationKindRow<Extract<Perso
   },
   // A ticket's released text is not part of its identity, so a listed ticket's row and its opened body are one citation.
   ticket: { since: 6, validate: validatePersonTicketCitationV1, named: 'Ticket', key: value => `ticket:${value.tool_id}:${value.external_scope_id}:${value.ticket_id}` },
-  // A page's section and version are part of its identity.
   page: { since: 6, validate: validatePersonPageCitationV1, named: 'Page', key: value => `page:${value.tool_id}:${value.external_scope_id}:${value.page_id}:${value.section_id}:${value.version}` },
-  // A follow-up always opens its item page.
   follow_up: { since: 8, validate: validatePersonFollowUpCitationV1, named: 'Follow-up', key: value => `follow_up:${value.item_id}`, opens: (value, ref) => ref === `follow_up:${value.item_id}`, ref_required: true },
   // A project always opens in ECHO, and a tool on the tools page; a person and a tool container open no page of ECHO's.
   project: { since: 8, validate: validatePersonWorkspaceCitationV1, named: 'Workspace', key: value => `project:${value.project_id}`, opens: (value, ref) => ref === `project:${value.project_id}`, ref_required: true },
@@ -218,7 +209,6 @@ const CITATION_KINDS: { readonly [K in CitedKind]: CitationKindRow<Extract<Perso
   },
 };
 
-/** The row of a citation kind, if `kind` names one (never a prototype key). */
 function citationKind(kind: unknown): CitationKindRow<PersonAnswerEvidenceCitationV8> | undefined {
   return typeof kind === 'string' && Object.hasOwn(CITATION_KINDS, kind) ? CITATION_KINDS[kind as CitedKind] as CitationKindRow<PersonAnswerEvidenceCitationV8> : undefined;
 }
@@ -230,7 +220,6 @@ function evidenceCitation(value: unknown, version: CitationVersion = 4): PersonA
   return kind.validate(input);
 }
 
-/** One V8 evidence citation, exactly as a response citation's `citation` carries it; the Ask source check reads these (ADR-0047). */
 export function validatePersonAnswerEvidenceCitationV8(value: unknown): PersonAnswerEvidenceCitationV8 {
   return evidenceCitation(value, 8);
 }
@@ -250,13 +239,11 @@ function approvedRecordCitation(input: Record<string, unknown>): Extract<PersonA
  * refuses.
  */
 export function personAnswerCitationKeyV8(value: PersonAnswerEvidenceCitationV8): string {
-  // A value of no known kind keeps the passage key it always had.
   return (citationKind(value.kind) ?? CITATION_KINDS.source_revision as CitationKindRow<PersonAnswerEvidenceCitationV8>).key(value);
 }
 
 const EVIDENCE_KINDS_V1: readonly string[] = ['imported_meeting', 'decision', 'action', 'rationale', 'note', 'document_passage'];
 
-/** A record's or a passage's evidence kind, or, from its version, a citation kind named by itself. */
 function evidenceKind(value: unknown, label: string, version: CitationVersion): asserts value is PersonEvidenceKindV5 {
   const kind = citationKind(value);
   if (kind?.named !== undefined && kind.since <= version) return;
@@ -321,7 +308,6 @@ function part(value: unknown, citations: readonly PersonAnswerCitationV8[]): Per
   if (Object.hasOwn(input, 'gap')) text(input.gap, 'Ask response part gap', Number.MAX_SAFE_INTEGER, true);
   if (Object.hasOwn(input, 'records') && (!Array.isArray(input.records) || input.records.length > 40)) fail('Ask response part records is invalid');
   const statements = Object.freeze(input.statements.map((item) => statement(item, citations, 'Ask response statement')));
-  // Blocks arrange written statements (answer layout v2, ADR-0051): a part with statements has them, and one with none has nothing to arrange.
   if (Object.hasOwn(input, 'blocks') !== statements.length > 0) fail('Ask response part blocks are invalid');
   return Object.freeze({
     question: input.question as string,
@@ -372,7 +358,6 @@ function answerLabel(value: unknown, label: string): string {
   return isPersonAnswerLabelV1(value) ? value : fail(`${label} is invalid`);
 }
 
-/** The asker's other threads (ADR-0056), none counted (R7); empty is allowed, so an answer can still say the subject is new. */
 export function validatePersonAnswerThreadsV1(value: unknown): readonly PersonAnswerThreadV1[] {
   return Object.freeze(boundedList(value, 'Ask threads', Number.MAX_SAFE_INTEGER).map((raw): PersonAnswerThreadV1 => {
     const input = object(raw, 'Ask thread');
@@ -396,13 +381,11 @@ export function validatePersonAnswerPreviousV1(value: unknown, question: string)
   return previous;
 }
 
-/** A question an Ask request or answer carries beside its own: it passes the question rule, refused here as this contract's own failure. */
 function fullQuestion(value: unknown, label: string): string {
   try { return validatePersonQuestionText(value); } catch { return fail(`${label} is invalid`); }
 }
 
 /** Distinct whole indexes below `bound`, at most `maximum` of them. */
-/** Indexes into `bound` citations, each once; as many as the statement cites. */
 function citationIndexes(value: unknown, label: string, bound: number): readonly number[] {
   const indexes = boundedList(value, label, Number.MAX_SAFE_INTEGER).map((index) => {
     if (!Number.isSafeInteger(index) || (index as number) < 0 || (index as number) >= bound) fail(`${label} is invalid`);
@@ -426,7 +409,6 @@ function previousTurn(value: unknown): PersonAnswerPreviousV1 {
   const labelled = Object.hasOwn(input, 'label');
   assertExactKeys(input, ['purpose', 'question', 'asked_at', 'statements', 'citations', ...(older ? ['earlier'] : []), ...(labelled ? ['label'] : []), ...(candidate ? ['candidate'] : []), ...(hasMessages ? ['messages'] : []), ...(hasRecalled ? ['recalled'] : [])], 'Ask previous');
   const purpose = oneOf(input.purpose, ['follow_up', 'ask_again'], 'Ask previous purpose');
-  // Only a follow-up continues a thread (ADR-0056): an Ask again compares with the one earlier answer.
   if (candidate && (purpose !== 'follow_up' || input.candidate !== true)) fail('Invalid Ask previous candidate');
   if (hasMessages && purpose !== 'follow_up') fail('Ask again carries no messages');
   const messages = hasMessages ? Object.freeze(boundedList(input.messages, 'Ask previous messages', Number.MAX_SAFE_INTEGER)
@@ -446,7 +428,6 @@ function previousTurn(value: unknown): PersonAnswerPreviousV1 {
     ...(messages === undefined ? {} : { messages }), ...(recalled === undefined ? {} : { recalled }), ...(labelled ? { label: answerLabel(input.label, 'Ask previous label') } : {}) });
 }
 
-/** Shared by the previous turn and its thread's older turns (ADR-0056); `label` names which. */
 function earlierTurn(input: Record<string, unknown>, label: string): PersonAnswerEarlierTurnV1 {
   const question = fullQuestion(input.question, `${label} question`);
   assertTimestamp(input.asked_at, `${label} asked_at`);
@@ -456,7 +437,6 @@ function earlierTurn(input: Record<string, unknown>, label: string): PersonAnswe
   const statements = Object.freeze(boundedList(input.statements, `${label} statements`, Number.MAX_SAFE_INTEGER).map((raw): PersonAnswerPreviousStatementV1 => {
     const item = object(raw, `${label} statement`);
     assertExactKeys(item, ['text', 'citation_indexes'], `${label} statement`);
-    // An answer's sentence as it was released: trimmed NFC text, line breaks allowed.
     text(item.text, `${label} statement text`, Number.MAX_SAFE_INTEGER, true);
     return Object.freeze({
       text: item.text as string,
@@ -466,7 +446,6 @@ function earlierTurn(input: Record<string, unknown>, label: string): PersonAnswe
   return { question, asked_at: input.asked_at as string, statements, citations };
 }
 
-/** The explicit selections carried by one request. A source can distinguish more than one subject. */
 export function validatePersonAnswerResearchSubjectsV1(value: unknown): readonly PersonAnswerResearchSubjectV1[] {
   const subjects = boundedList(value, 'Ask research subjects', Number.MAX_SAFE_INTEGER, 1).map(raw => {
     const item = object(raw, 'Ask research subject');
@@ -494,7 +473,6 @@ function answerChoices(value: unknown): readonly PersonAnswerChoiceV1[] {
   return choices;
 }
 
-/** References into a request list. The client checks the upper bound against the list it actually sent. */
 function requestIndexes(value: unknown, label: string, minimum = 1): readonly number[] {
   const indexes = boundedList(value, label, Number.MAX_SAFE_INTEGER, minimum).map((index) => {
     if (!Number.isSafeInteger(index) || (index as number) < 0) fail(`${label} is invalid`);
@@ -511,20 +489,13 @@ function answerThread(value: unknown): PersonAnswerThreadPlacementV1 {
   return Object.freeze(kind === 'new' ? { kind } : { kind, threads: requestIndexes(input.threads, 'Ask response thread threads') });
 }
 
-/** What is different since the earlier answer (ADR-0047): its statements, each citing the answer's citations; the response's bytes bound them. */
 function answerSince(value: unknown, citations: readonly PersonAnswerCitationV8[]): PersonAnswerSinceV1 {
   const input = object(value, 'Ask response since');
   assertExactKeys(input, ['statements'], 'Ask response since');
   return Object.freeze({ statements: Object.freeze(boundedList(input.statements, 'Ask response since', Number.MAX_SAFE_INTEGER).map(item => statement(item, citations, 'Ask response since statement'))) });
 }
 
-/** One V6 response citation, as the impact card (person-impact-card-v1.ts) cites items: never a follow-up or a workspace item. */
 export function validatePersonAnswerCitationV6(value: unknown): PersonAnswerCitationV6 { return answerCitation(value, 6) as PersonAnswerCitationV6; }
-/**
- * One V8 response citation (research tool contract v1): an approved record, a passage, a ticket, a page, a follow-up with
- * its follow-up ref (ADR-0040), a project or a tool with the ref that opens it, a person, or a tool container with its key
- * when it has one.
- */
 export function validatePersonAnswerCitationV8(value: unknown): PersonAnswerCitationV8 { return answerCitation(value, 8); }
 /** The ids of the follow-ups an answer drafted, in the writer's order: at least one, each once. */
 function answerFollowUps(value: unknown): readonly string[] {
@@ -533,21 +504,15 @@ function answerFollowUps(value: unknown): readonly string[] {
   return Object.freeze(ids);
 }
 
-/** The Ask answer, `/v7`'s (research tool contract v1): the only one, since the V4 to V7 answers were retired with their routes. */
 export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResponseV8 {
   const input = object(value, 'Ask response');
   // The client checks these fields against its request after decoding the response.
   const previous = ['question', 'since', 'choices', 'recalled'].filter(key => Object.hasOwn(input, key));
-  // Only an answer whose writer drafted follow-ups (ADR-0053) lists them, so an answer with none keeps its earlier shape.
   const drafted = Object.hasOwn(input, 'follow_ups');
-  // Only an answer to a request that carried the asker's threads (ADR-0056) places the question or names a merge.
   const placed = ['thread', 'merge'].filter(key => Object.hasOwn(input, key));
-  // Only an answer to a request that asked for labels (ADR-0057) names the conversation it continues.
   const labelled = Object.hasOwn(input, 'label');
   assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'direct') ? ['direct'] : []), ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
-  // A clarify outcome (ADR-0047) asks which one instead of answering: no part and no citation.
   const clarify = input.outcome === 'clarify';
-  // An answer has no count of citations of its own (ADR-0051): its bytes bound it.
   if (input.schema_version !== 8 || input.kind !== 'echo-clean-person-answer-v8' || !(PERSON_ANSWER_OUTCOMES_V8 as readonly unknown[]).includes(input.outcome) || !Array.isArray(input.citations) || !Array.isArray(input.parts) || (clarify ? input.parts.length !== 0 : input.parts.length === 0 && !previous.includes('recalled'))) fail('Ask response is invalid');
   if (Object.hasOwn(input, 'notice')) text(input.notice, 'Ask response notice', Number.MAX_SAFE_INTEGER, true);
   const citations = input.citations.map(item => answerCitation(item, 8));
@@ -572,14 +537,12 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
     if (result.parts.length === 0 && (result.outcome !== (result.recalled.length > 0 ? 'answered' : 'not_found')
       || result.citations.length !== 0 || result.direct !== undefined || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
   }
-  // A clarify outcome only asks which one: it drafts nothing.
   if (clarify && drafted) fail('Clarify outcome is inconsistent');
   // A label names the conversation an ordinary answer continues: never beside a clarify, a placement elsewhere or an Ask again's "since".
   if (labelled && (clarify || result.thread !== undefined || !previous.includes('question') || previous.includes('since'))) fail('Ask response label is inconsistent');
   // Other threads (ADR-0056) are exactly a clarify without choices; a new subject is an ordinary answer.
   const elsewhere = result.thread?.kind === 'other' ? result.thread.threads : undefined;
   if ((elsewhere !== undefined) !== (clarify && !previous.includes('choices')) || (result.thread?.kind === 'new' && clarify)) fail('Ask response thread is inconsistent');
-  // An answer about threads names its question, and is never an Ask again's (which carries no threads).
   if (placed.length > 0 && (!previous.includes('question') || previous.includes('since'))) fail('Ask response thread is inconsistent');
   // A merge joins the one thread the question belongs to; beside choices it waits for the answer to the choice.
   if (result.merge !== undefined && (previous.includes('choices') || result.thread?.kind === 'new' || (elsewhere !== undefined && (elsewhere.length !== 1 || result.merge.includes(elsewhere[0]!))))) fail('Ask response merge is inconsistent');
@@ -593,15 +556,12 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   if (result.outcome === 'partial' && !result.parts.some((item) => item.status === 'partial' || item.status === 'not_found' || item.status === 'records_only')) fail('Partial outcome is inconsistent');
   if (result.outcome === 'not_found' && (result.direct !== undefined || result.citations.length !== 0 || result.parts.some((item) => item.status !== 'not_found' || item.statements.length !== 0 || item.records !== undefined))) fail('No-evidence outcome is inconsistent');
   if (result.outcome === 'not_found' && result.parts.some(item => item.gap_details?.unsupported_action || item.gap_details?.interrupted)) fail('No-match outcome cannot be an unsupported action or interrupted research');
-  // Choices come only with clarify, which names the question asked and says nothing else.
   if ((!clarify && previous.includes('choices')) || (clarify && (result.citations.length !== 0 || result.direct !== undefined || result.notice !== undefined || !previous.includes('question') || previous.includes('since')))) fail('Clarify outcome is inconsistent');
-  // `since` answers an Ask again, which names its question; an answer that cites nothing cannot say what is different.
   if (previous.includes('since') && (!previous.includes('question') || result.citations.length === 0)) fail('Ask response since is inconsistent');
   if (canonicalJsonBytes(result).byteLength > PERSON_ANSWER_RESPONSE_MAX_BYTES_V4) fail('Ask response exceeds JSON byte bound');
   return Object.freeze(result) as PersonAnswerResponseV8;
 }
 
-/** Whether a decoded answer refers only to messages supplied on this follow-up. */
 export function personAnswerRecallFitsV1(recalled: readonly number[] | undefined, messages: readonly string[] | undefined): boolean {
   return recalled === undefined || (messages !== undefined && recalled.every(index => index < messages.length));
 }

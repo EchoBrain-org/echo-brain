@@ -34,12 +34,10 @@ export const CONFLUENCE_PAGE_CAPABILITIES_V1: EvidenceSourceCapabilitiesV1 = Obj
   any_date: true,
   links: Object.freeze([]),
 });
-/** Jira projects and Confluence spaces are listed and searched by key and name: no filters, dates or links. */
 const TOOL_CONTAINER_CAPABILITIES_V1: EvidenceSourceCapabilitiesV1 = Object.freeze({
   filters: Object.freeze({}), dates: Object.freeze({}), any_date: false, links: Object.freeze([]),
 });
 
-/** Descriptions say what a source holds; its capabilities say how it filters (research tool contract v1). */
 export const JIRA_LIVE_CONNECTOR_V1 = Object.freeze({
   descriptor: Object.freeze({ source_id: 'jira', kind: 'ticket' as const, selector: 'tickets',
     description: "Jira issues the asker can see with their own Jira account: each issue's key, title, status, assignee and due date, its description, and the issues linked to it.",
@@ -53,7 +51,6 @@ export const CONFLUENCE_LIVE_CONNECTOR_V1 = Object.freeze({
   scopes: Object.freeze(['global', 'project'] as const),
 });
 
-/** A connected tool's containers (research tool contract v1), which only the V8 answer can cite. */
 function toolContainerConnectorV1(source_id: string, tool_id: string, description: string) {
   return Object.freeze({
     descriptor: Object.freeze({ source_id, kind: 'tool_container' as const, selector: source_id, tool_id, metadata_only_list: false, description, capabilities: TOOL_CONTAINER_CAPABILITIES_V1 }),
@@ -94,7 +91,6 @@ function sharePersonLiveRuntimeV1<R extends { close(): void }>(open: (...paramet
   };
 }
 
-/** A connected tool's runtime: its connection, which reads its items and containers, its routes and the person's link to it. */
 type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'checks' | 'close'> & Required<Pick<OpenedPersonLiveConnectorV1, 'connection_http' | 'tools'>> & {
   readonly application: OpenedPersonLiveConnectorV1['application'] & { containerSource: PersonContextLiveApplicationV1<PersonToolContainerCitationV1>['source'] };
 };
@@ -141,7 +137,6 @@ export interface PersonToolLiveOpenOptionsV1<N> {
   readonly configuration: PersonToolLiveConfigurationV1;
   readonly seams?: PersonToolLiveRuntimeSeamsV1<N>;
   readonly authorize_project?: PersonContextProjectAuthorizationV1;
-  /** Lets a tool's container item name the ECHO projects mapped to it (research tool contract v1). */
   readonly project_names?: PersonContextProjectNamesV1;
 }
 

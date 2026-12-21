@@ -241,7 +241,6 @@ describe("the open thread's label on the answer (ADR-0057)", () => {
     ["a label beside a clarify", [{ thread: "open", resolution: "clarify", choices: CHOICES, label: LABEL }], PREVIOUS, THREADS, { outcome: "clarify", choices: CHOICES }, 1],
     ["a label beside other threads", [{ ...ELSEWHERE, label: LABEL }], PREVIOUS, THREADS, { outcome: "clarify", thread: { kind: "other", threads: [1, 0] } }, 1],
     ["a label beside a new subject", [{ thread: "new", label: LABEL }], PREVIOUS, THREADS, { outcome: "answered", thread: { kind: "new" } }, 1],
-    // The follow-up resolver's path is today's, byte for byte: it makes no label.
     ["a label on the follow-up resolver's path", [{ resolution: "same", label: LABEL }], SINGLE, undefined, { outcome: "answered" }, 0],
   ] as const)("answers with no label after %s, to an Ask that reads labels", async (_name, resolver, previous, threads, shape, dropped) => {
     const run = scripted({ resolver, ...researched(QUESTION) });

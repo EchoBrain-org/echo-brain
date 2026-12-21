@@ -43,7 +43,6 @@ export function sourceCheckout(fail) {
     return state;
   }
 
-  /** The source root's HEAD, refused unless the checkout has no tracked or untracked changes. */
   function checkedCommit(sourceRoot) {
     regularDirectory(sourceRoot, "source root");
     const status = run("git", [

@@ -188,7 +188,6 @@ describe("adversarial original-context retrieval", () => {
       expect([query, across.items, across.unchecked]).toEqual([query, [], { count: 2, dates: ['received'] }]);
     }
     for (const date_field of ['received', 'any'] as const) expect(f.retrieval.deskSearch({ ...window, date_field })).not.toHaveProperty('unchecked');
-    // An upload the member cannot read is never counted; its owner's count has it.
     expect(f.retrieval.deskSearch({ ...window, access_token: 'owner', date_field: 'approved' }).unchecked).toEqual({ count: 3, dates: ['received'] });
     expect(f.retrieval.deskSearch({ ...window, date_field: 'approved', kinds: ['document_passage'] }).unchecked).toEqual({ count: 1, dates: ['received'] });
     // The count is audited with the release it describes.
@@ -535,7 +534,6 @@ describe("adversarial original-context retrieval", () => {
     for (const [write, run] of Object.entries(writes)) {
       const before = revision();
       run();
-      // Each of these refused the answer while the desk pinned the org-wide revision.
       expect(revision(), write).toBeGreaterThan(before);
       for (const release of releases) {
         expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release, items_checked: true }), write).not.toThrow();

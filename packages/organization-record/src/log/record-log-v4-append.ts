@@ -37,7 +37,6 @@ function projectIds(value: unknown, required: boolean, label: string): readonly 
 export type V4RecordEnvelopeView = RecordPolicyFactEnvelopeV1;
 
 export interface V4RecordEnvelopeFactory {
-  /** Creates the complete protocol-owned V4 envelope. */
   create(input: {
     readonly position: number;
     readonly predecessor_position: number | null;
@@ -72,7 +71,6 @@ export interface V4ReceiptFactory {
   }): JsonObject;
 }
 
-/** Only an approval writes a record. */
 export interface AppendV4RecordInput {
   readonly approval_id: string;
   readonly action: "approve";

@@ -183,7 +183,6 @@ describe('personal meeting intake: one source per person and tool account', () =
     w.intake.watch(w.stored(setting), MINE, null, () => undefined);
     expect(w.stored(setting)).toMatchObject({ suggested_project_id: null, settings_revision: revision + 2 });
     expect(checkpoint()).toEqual(ready);
-    // A setting read before those changes is refused, and the suggestion is still checked for membership.
     expect(() => w.intake.watch(setting, MINE, PROJECT_BETA, () => undefined)).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
     expect(() => w.intake.watch(w.stored(setting), MINE, FOREIGN, () => undefined)).toThrow(expect.objectContaining({ code: 'unauthorized' }));
     // Another folder is another watch: detection starts again from its own stamp.

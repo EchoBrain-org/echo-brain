@@ -107,7 +107,6 @@ describe('staging research evaluation runs', () => {
     expect((await h.read('token-a', receipt.run_id)).status).toBe('completed');
     h.advance(RETAINED_RESULT_REREAD_MS_V1 + 1);
     await expect(h.read('token-a', receipt.run_id)).rejects.toMatchObject({ code: 'not_found' });
-    // The only durable trace is the loop's content-free audit.
     expect(h.audits).toHaveLength(1);
     expect(JSON.stringify(h.audits)).not.toContain('DVT');
   });
@@ -193,7 +192,6 @@ describe('staging research evaluation runs', () => {
     const result = await h.settled('token-a', run.run_id);
     expect(result).toMatchObject({ status: 'completed', research: { trigger: 'approved_record', budget: { profile: 'background' }, items: [expect.objectContaining({ id: 'E1', text: 'Approved: firmware shows two decimals.' })] } });
     expect(result).not.toHaveProperty('ask');
-    // The scope comes from the record, looked up with the person's own access before the desk exists.
     expect(h.recordProjects).toHaveBeenCalledWith({ access_token: 'token-a', record_sha256: record.record_sha256 });
     expect(h.recordProjects.mock.invocationCallOrder[0]).toBeLessThan(h.deskAuthorize.mock.invocationCallOrder[0]!);
     expect(h.deskAuthorize).toHaveBeenCalledWith(expect.objectContaining({ access_token: 'token-a', scope: { kind: 'project', project_id: PROJECT } }));
@@ -213,7 +211,6 @@ describe('staging research evaluation runs', () => {
       rendered: { status: 'assessed', decided: [{ text: 'The display shows two decimals.', citation_index: 0 }], affected: [], people: [], citations: [{ citation: { kind: 'approved_record', atom_id: record.atom_id } }] },
     });
     expect(result).not.toHaveProperty('ask');
-    // The evaluation's view: the trimmed bundle, never the server records.
     expect(result.research).not.toHaveProperty('server');
     expect(result.research).not.toHaveProperty('gathered_for');
     expect(h.audits).toEqual([expect.objectContaining({ trigger: 'approved_record', outcome: 'partial' })]);
@@ -223,7 +220,6 @@ describe('staging research evaluation runs', () => {
     for (const projects of [[], [PROJECT, OTHER_PROJECT]]) {
       const h = harness({ recordProjects: () => projects, openRecord: openedRecord });
       const run = await h.application.start({ access_token: 'token-a', request: approved({ budget: 'live' }) });
-      // The request's own budget still overrides the definition's profile.
       expect(await h.settled('token-a', run.run_id), JSON.stringify(projects)).toMatchObject({ status: 'completed', research: { trigger: 'approved_record', budget: { profile: 'live' } } });
       expect(h.deskAuthorize).toHaveBeenCalledWith(expect.objectContaining({ scope: { kind: 'global' } }));
       expect(h.openDeskCitation).toHaveBeenCalledWith(expect.not.objectContaining({ project_id: expect.anything() }));
@@ -254,7 +250,6 @@ describe('staging research evaluation runs', () => {
     expect(h.recordProjects).not.toHaveBeenCalled();
     expect(h.generate).not.toHaveBeenCalled();
     expect(h.audits).toEqual([]);
-    // Nothing was left running for the person.
     await expect(h.application.start({ access_token: 'token-a', request: ask('Still free?') })).resolves.toMatchObject({ status: 'running' });
   });
 

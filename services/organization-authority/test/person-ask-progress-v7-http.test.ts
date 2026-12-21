@@ -98,17 +98,14 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     expect(events.filter(event => event.type === 'read').flatMap(event => event.items)).toContainEqual(followUp);
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    // The V8 answer.
     expect(terminal.response.schema_version).toBe(8);
     expect(terminal.response.citations).toEqual([project, followUp]);
-    // The V8 catalog holds the asker's workspace beside follow-ups and their connected tool.
     expect(planner.catalogs[0]).toEqual(expect.arrayContaining(['projects', 'people', 'tools', 'follow_ups']));
     // Each workspace release is witnessed without content: its source, operation and each item's kind and id.
     const released = audits(f, 'echo-person-workspace-release-audit-v1');
     expect(released.length).toBeGreaterThanOrEqual(1);
     expect(released[0]).toMatchObject({ source: 'projects', operation: 'list', items: expect.arrayContaining([expect.objectContaining({ kind: 'project', item_id: f.projectA, linked: false })]) });
     expect(JSON.stringify(released)).not.toContain('Project A');
-    // The streamed request's Ask record names the project by its citation commitment.
     expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'answered', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
   });
 
@@ -125,7 +122,6 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
       expect(response.status).toBe(200);
       await response.text();
     }
-    // Each request created its Ask.
     expect(created).toHaveBeenCalledTimes(6);
   });
 
@@ -158,7 +154,6 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
       expect(bound).toHaveBeenCalledTimes(1);
       expect(saved).toHaveLength(1);
     }
-    // Bound to the asker the request authenticated ("mina", the client's default token).
     expect(saved).toEqual([{ principal_id: f.openItemsOptions.sessions.authenticateAccess({ access_token: 'mina' }).principal_id, drafts: [{ item_id: id, task: 'Call the vendor', owner_name: 'Ari' }] }]);
   });
 
@@ -188,11 +183,9 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     const home = await f.openItemsApp.home({ access_token: 'mina', request: { schema_version: 1, operation: 'home', read: 'rows' } });
     expect(home.drafts.map(draft => draft.item_id)).toEqual([item_id]);
 
-    // Its owner and everyone else see nothing before it is sent.
     await expect(read('rafael')).rejects.toMatchObject({ code: 'not_found' });
     await expect(read('okafor')).rejects.toMatchObject({ code: 'not_found' });
 
-    // Sent, its owner has it and may close it; a stranger still sees nothing.
     expect(await f.openItemsApp.send_item({ access_token: 'mina', request: { schema_version: 1, operation: 'send_item', item_id, command_id: 'send-chat-1', include: true } })).toEqual({ state: 'open' });
     expect((await read('rafael')).item).toMatchObject({ state: 'open', can: { set_state: true, edit: false, send: false } });
     await expect(read('okafor')).rejects.toMatchObject({ code: 'not_found' });

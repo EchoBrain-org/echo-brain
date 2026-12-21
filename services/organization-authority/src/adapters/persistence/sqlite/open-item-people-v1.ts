@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 
-/** A display name compared whole: NFC, case ignored, runs of whitespace as one space. */
 function comparableName(value: string): string {
   return value.normalize('NFC').toLowerCase().normalize('NFC').replace(/\s+/gu, ' ').trim();
 }

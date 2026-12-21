@@ -53,11 +53,9 @@ export interface CreatePersonChangesV1Options {
   readonly items: Pick<SqliteImpactItemsV1, 'involving'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly records: PersonReadableDecisionProjectsV1;
-  /** The meetings waiting for a person's review, once a personal meeting runtime is composed; none otherwise. */
   readonly reviews?: () => Promise<PersonReviewStatusesV1>;
   /** Where reviews that could not be read are reported; one content-free line of JSON on standard error by default. */
   readonly on_reviews_failure?: (event: PersonChangesReviewsFailureV1) => void;
-  /** The caller's own impact checks, which fold into `reviews` and set the wait; none without it. */
   readonly runs?: Pick<SqliteTriggerRunsV1, 'list'>;
   /** The clock a check's lapsed lease is told by, as `runs` `list` tells it. */
   readonly now?: () => Date;
@@ -74,7 +72,6 @@ export function createPersonChangesV1(options: CreatePersonChangesV1Options): Pe
   const now = options.now ?? (() => new Date());
   const report = (reason: PersonChangesReviewsFailureV1['reason'], error: unknown): void =>
     observeEventV1(options.on_reviews_failure, Object.freeze({ kind: 'person_changes_reviews' as const, reason, code: errorCodeV1(error) }));
-  /** The reviews reader, or none when there is no meeting runtime or it cannot be made ready just now. */
   const reviewsReader = async (): Promise<PersonReviewStatusesV1 | undefined> => {
     if (options.reviews === undefined) return undefined;
     try { return await options.reviews(); } catch (error) { report('ready', error); return undefined; }

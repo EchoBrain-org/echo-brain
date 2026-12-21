@@ -192,7 +192,6 @@ export function directoryView(raw: unknown): MemberPage {
   return { items: page.items.map(({ membership_id, display_name }) => ({ membership_id, display_name })), next_cursor: page.next_cursor };
 }
 
-/** A project's own setting: rename, archive or unarchive, leave. */
 type ProjectSetting = Extract<ProjectChange, { readonly kind: 'rename' | 'archive' | 'unarchive' | 'leave' }>;
 const isSetting = (change: ProjectChange): change is ProjectSetting => ['rename', 'archive', 'unarchive', 'leave'].includes(change.kind);
 
@@ -482,7 +481,6 @@ function isoTime(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 64 && !Number.isNaN(Date.parse(value)) ? value : undefined;
 }
 
-/** Who can read a record, by its policy. */
 const RECORD_VISIBILITY: Readonly<Record<RecordPolicy, ApprovedRecord['visibility']>> = {
   'project-members-readable-person-v1': 'project', 'restricted-reviewer-person-v2': 'approver',
 };

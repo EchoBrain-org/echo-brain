@@ -117,10 +117,8 @@ describe('Granola verified account and meeting listings', () => {
       member.calls.length = 0;
       expect(await member.service.source({ access_token: 'session', project_id, audit })).toBeUndefined();
       expect(member.calls).toEqual([]);
-      // Without a grant on the project, the member is still refused.
       grant.denied = true;
       await expect(member.service.source({ access_token: 'session', project_id, audit })).rejects.toMatchObject({ code: 'unauthorized' });
-      // The lead, in the mapped workspace, still reads it.
       expect(await lead.service.source({ access_token: 'session', project_id, audit })).toBeDefined();
     } finally { db.close(); }
   });
@@ -142,7 +140,6 @@ describe('Granola verified account and meeting listings', () => {
       expect(calls.filter(call => call.name === 'get_meetings')).toHaveLength(3);
       expect([...versions.keys()]).toEqual(cited.filter(meeting => !missing.has(meeting)));
       expect(new Set(versions.values())).toEqual(new Set(['2026-10-20T09:31:00.000-07:00']));
-      // A meeting Granola answers unusably fails its batch's answer; that batch is read one by one and hides only it.
       broken = cited[12]; calls.length = 0;
       const again = await service.pageVersions({ access_token: 'session', page_ids: cited });
       expect(calls.filter(call => call.name === 'get_meetings')).toHaveLength(13);
@@ -176,11 +173,9 @@ describe('Granola verified account and meeting listings', () => {
       const current = await service.open(person, () => {});
       expect(current.identity).toEqual(first.identity);
       expect(() => first.current()).toThrow();
-      // A folder of any size can be watched: the window, not the folder, is bounded.
       expect(await current.window(window)).toEqual([]);
       changed = true;
       await expect(current.window(window)).rejects.toThrow();
-      // A listing that counts more meetings than it gives is incomplete, never a window that is too large.
       if (change === 'full') await expect(current.window(window)).rejects.toMatchObject({ code: 'unavailable' });
       if (change === 'account' || change === 'workspace') {
         expect(store.current(person)?.active).toBe(false);
@@ -200,11 +195,9 @@ describe('Granola verified account and meeting listings', () => {
       signedIn = other;
       await expect(first.window(window)).rejects.toMatchObject({ code: 'stale_access_state' });
       expect(service.tool(session)).toMatchObject({ personal_status: 'revoked' });
-      // A reconnect cannot silently move the same importer to that account.
       const refused = await service.connect(session);
       expect(await service.status({ ...session, attempt: refused.attempt })).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
       expect(service.tool(session)).toMatchObject({ personal_status: 'revoked' });
-      // The person's own Disconnect ends the pin.
       expect(await service.disconnect(session)).toEqual({ schema_version: 1, connected: false });
       expect(service.tool(session)).toMatchObject({ personal_status: 'unlinked' });
       const accepted = await service.connect(session);
@@ -252,7 +245,6 @@ describe('Granola verified account and meeting listings', () => {
       ]);
       await expect(session.watchable({ watch: 'folder', folder_id: '00000000-0000-4000-8000-0000000000f2' })).rejects.toMatchObject({ code: 'not_found' });
       await expect(session.watchable({ watch: 'off', folder_id: null })).rejects.toMatchObject({ code: 'invalid_request' });
-      // A window's size never refuses a watch; a listing that counts meetings it does not give is incomplete.
       full = true;
       await expect(session.watchable({ watch: 'mine', folder_id: null })).rejects.toMatchObject({ code: 'unavailable' });
     } finally { db.close(); }

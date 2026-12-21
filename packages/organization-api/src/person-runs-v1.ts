@@ -65,7 +65,6 @@ export type PersonRunsRequestV1 =
   | { readonly schema_version: 1; readonly operation: 'list' }
   | { readonly schema_version: 1; readonly operation: 'home'; readonly read?: 'rows' }
   | { readonly schema_version: 1; readonly operation: 'start'; readonly run_id: string }
-  /** Starts the caller's oldest queued impact check, as `start` starts one by id; it names no run. */
   | { readonly schema_version: 1; readonly operation: 'next' }
   | { readonly schema_version: 1; readonly operation: 'retry'; readonly run_id: string }
   | { readonly schema_version: 1; readonly operation: 'view'; readonly run_id: string }
@@ -141,14 +140,12 @@ export interface PersonOpenItemPersonV1 { readonly membership_id: string; readon
 /** Only for a viewer who can read the decision now. ECHO data. */
 export interface PersonOpenItemDecisionV1 {
   readonly approval_id: string; readonly record_sha256: string; readonly title: string;
-  /** The impact card's first decided line, when it has one. */
   readonly first_line: string | null;
   readonly approved_at: string; readonly project_ids: readonly string[];
 }
 /** Only for a viewer who opened the item in its tool in this request. Read live, never stored. */
 export interface PersonOpenItemCurrentV1 {
   readonly citation: PersonAnswerCitationV6;
-  /** The first 300 characters of its text on one line, else its title and details. */
   readonly says_now: string;
   readonly assignee?: string; readonly status?: string; readonly due_at?: string;
 }
@@ -168,7 +165,6 @@ export interface PersonOpenItemV1 {
    * action carries the day of its approved deadline in the meeting's own time zone. The same day for every reader.
    */
   readonly due_on: string | null;
-  /** Who approved the decision; for a follow-up from a chat, who created it. */
   readonly approver: PersonOpenItemPersonV1;
   readonly owner: PersonOpenItemPersonV1 & { readonly match: PersonOpenItemOwnerMatchV1 };
   readonly waits_on: 'owner' | 'approver' | 'leads';
@@ -194,7 +190,6 @@ export interface PersonOpenItemV1 {
 export interface PersonHomeSendV1 {
   readonly run_id: string; readonly decision: PersonOpenItemDecisionV1;
   readonly items: number; readonly kinds: readonly PersonOpenItemKindV1[];
-  /** Owner names other than the approver, each once. */
   readonly owners: readonly string[];
   readonly finished_at: string;
 }
@@ -202,7 +197,6 @@ export interface PersonOpenItemsSummaryV1 {
   readonly unsent: number; readonly open: number; readonly done: number; readonly not_relevant: number; readonly decisions: number;
   readonly by_decision: readonly PersonOpenItemsDecisionCountV1[];
 }
-/** One decision's items in a summary. */
 export interface PersonOpenItemsDecisionCountV1 {
   readonly record_sha256: string; readonly unsent: number; readonly open: number;
 }
@@ -247,7 +241,6 @@ export interface PersonRunsResultsV1 {
   edit: { readonly expected: string; readonly due_on: string | null };
 }
 
-/** Transport: the one bound on what a runs response carries. */
 export const PERSON_RUNS_MAX_RESPONSE_BYTES_V1 = 1024 * 1024;
 /** Transport: the open items one `items` page returns; `next_cursor` reads on. No validator checks it. */
 export const PERSON_OPEN_ITEMS_PAGE_V1 = 50;
@@ -267,7 +260,6 @@ const REQUEST_KEYS: Readonly<Record<PersonRunsRequestV1['operation'], readonly s
   send: ['run_id', 'command_id', 'items'], set_state: ['item_id', 'state'], assign: ['item_id', 'owner_membership_id'],
   send_item: ['item_id', 'command_id', 'include'], edit: ['item_id'],
 });
-/** Each result's keys. */
 const RESULT_KEYS: Readonly<Record<keyof PersonRunsResultsV1, readonly string[]>> = Object.freeze({
   list: ['runs'], start: ['state'], next: ['state'], retry: ['state'], view: ['card', 'checked_at', 'hidden'],
   home: ['send', 'items', 'waiting', 'drafts'], items: ['items', 'next_cursor', 'summary', 'stages'],
@@ -318,7 +310,6 @@ function timestampOrNull(value: unknown, label: string): string | null {
   return value;
 }
 
-/** ECHO's own due date: a calendar day, or null for none. */
 function dueOn(value: unknown, label: string): string | null {
   if (value === null) return null;
   if (!isCalendarDay(value)) fail(`${label} is invalid`);
@@ -332,7 +323,6 @@ function scopeId(scope: 'run' | 'record' | 'project', value: unknown): string {
   return validateProjectIdV1(value, label);
 }
 
-/** The request's read mode, when it names one of `modes`. */
 function readMode<T extends PersonOpenItemsReadV1>(request: Record<string, unknown>, modes: readonly T[]): { readonly read?: T } {
   return Object.hasOwn(request, 'read') ? { read: oneOf(request.read, modes, 'Runs request read') } : {};
 }
@@ -343,7 +333,6 @@ function sendItems(value: unknown): Extract<PersonRunsRequestV1, { readonly oper
     const picked = Object.hasOwn(entry, 'owner_membership_id');
     assertExactKeys(entry, ['item_id', 'include', ...(picked ? ['owner_membership_id'] : [])], 'Runs request send item');
     if (typeof entry.include !== 'boolean') fail('Runs request send include is invalid');
-    // Only a ticked item goes to an owner.
     if (picked && !entry.include) fail('Runs request send owner needs a ticked item');
     return Object.freeze({
       item_id: itemId(entry.item_id, 'Runs request send item id'), include: entry.include,
@@ -384,7 +373,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
       if (personal === Object.hasOwn(request, 'id')) fail('Runs request scope id is invalid');
       const read = readMode(request, ['rows', 'counts'] as const);
       const filtered = Object.hasOwn(request, 'states');
-      // Counts cover the whole scope at once and list no items: no next page to ask for, and nothing to filter.
       if (read.read === 'counts' && (Object.hasOwn(request, 'cursor') || filtered)) fail('Runs request counts takes no cursor or states');
       const states = filtered ? list(request.states, 'Runs request states', ITEM_STATES.length, 1).map(state => oneOf(state, ITEM_STATES, 'Runs request state')) : [];
       unique(states, 'Runs request states');
@@ -413,7 +401,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
     case 'send_item': {
       const picked = Object.hasOwn(request, 'owner_membership_id');
       if (typeof request.include !== 'boolean') fail('Runs request send include is invalid');
-      // Only a sent item goes to an owner.
       if (picked && !request.include) fail('Runs request send owner needs a sent item');
       return Object.freeze({
         schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'),
@@ -432,7 +419,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
       });
     }
     default:
-      // assign
       return Object.freeze({
         schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'),
         owner_membership_id: membershipId(request.owner_membership_id, 'Runs request owner'),
@@ -440,7 +426,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
   }
 }
 
-/** A run's state, with a reason exactly when it failed. */
 function runState(entry: Record<string, unknown>, label: string): void {
   if (typeof entry.state !== 'string' || !STATES.includes(entry.state)) fail(`${label} state is invalid`);
   if (entry.error_code !== null && (typeof entry.error_code !== 'string' || !ERROR_CODES.includes(entry.error_code))) fail(`${label} error code is invalid`);
@@ -521,18 +506,15 @@ function openItem(value: unknown): PersonOpenItemV1 {
     'state_set_by', 'owner_set_at', 'owner_set_by', 'send_included', 'can', 'reach', ...parts], 'Open item');
   assertTimestamp(entry.created_at, 'Open item created_at');
   const reach = oneOf(entry.reach, REACHES, 'Open item reach');
-  // What the item says now comes exactly with a read that opened it.
   if ((reach === 'opened') !== Object.hasOwn(entry, 'current')) fail('Open item reach does not match its current part');
   const state = oneOf(entry.state, ITEM_STATES, 'Open item state');
   const state_set_at = timestampOrNull(entry.state_set_at, 'Open item state_set_at');
   const owner_set_at = timestampOrNull(entry.owner_set_at, 'Open item owner_set_at');
   const state_set_by = entry.state_set_by === null ? null : person(entry.state_set_by, 'Open item state_set_by');
   const owner_set_by = entry.owner_set_by === null ? null : person(entry.owner_set_by, 'Open item owner_set_by');
-  // Who and when come together, as the item stores them.
   if ((state_set_by === null) !== (state_set_at === null)) fail('Open item state_set_by does not match state_set_at');
   if ((owner_set_by === null) !== (owner_set_at === null)) fail('Open item owner_set_by does not match owner_set_at');
   if (entry.send_included !== null && typeof entry.send_included !== 'boolean') fail('Open item send_included is invalid');
-  // Send sets it, exactly as the item leaves unsent; nothing sets it before.
   if ((state === 'unsent') !== (entry.send_included === null)) fail('Open item send_included does not match its state');
   // A follow-up from a chat has no run and no decision (ADR-0053); only one of those may be edited or sent on its own.
   const run_id = entry.run_id === null ? null : runId(entry.run_id, 'Open item run id');
@@ -657,7 +639,6 @@ export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(
     case 'edit':
       return checked({ expected: line(result.expected, 'Edited text'), due_on: dueOn(result.due_on, 'Edited due date') });
     default:
-      // assign
       return checked({ owner: person(result.owner, 'Assigned owner') });
   }
 }

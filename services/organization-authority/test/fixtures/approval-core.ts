@@ -54,7 +54,6 @@ export interface ApprovalFixtureActorV1 { readonly organization_id: string; read
 interface ApprovalContextFixtureV1 {
   readonly db: Database.Database; readonly record: Database.Database; readonly actor: ApprovalFixtureActorV1; readonly context: ApprovalWorkflowContextV1;
   readonly state: SqliteAuthorityMeetingProcessingStateV1; readonly path: string | undefined;
-  /** Verifies a stored canonical envelope with the production record codecs. */
   readonly verify: (value: unknown) => ReturnType<typeof verifyOrganizationRecordEnvelopeV4>;
 }
 /** An Authority database seeded with the processing fixture's tenancy and admission, a record log and the approval context; no candidate. */
@@ -89,11 +88,8 @@ export async function approvalContextFixture(options: { readonly path?: string }
 }
 
 interface ApprovalCoreFixtureOptionsV1 {
-  /** Proposed owners by action signal id (act-1, act-2). */
   readonly owners?: Readonly<Record<string, string>>;
-  /** Replaces the two default action signals. */
   readonly actions?: readonly { readonly id: string; readonly owner?: string | null; readonly text?: string; readonly due_at?: string | null }[];
-  /** Replaces the processing fixture's one decision (decision-1). */
   readonly decisions?: readonly { readonly id: string; readonly text?: string; readonly status?: DecisionSignal['status'] }[];
   /** Rationale signals (none by default), each supporting the signal ids it names. */
   readonly rationales?: readonly { readonly id: string; readonly supports: readonly string[]; readonly text?: string }[];
@@ -101,7 +97,6 @@ interface ApprovalCoreFixtureOptionsV1 {
   readonly note?: string;
   /** The actor is an active member of the first `projects` of A and B (default 2). */
   readonly projects?: number;
-  /** Recorded suggestion rows for the first `suggestions` of A and B (default 0). */
   readonly suggestions?: number;
   /** Pending import choices, queued through the intake before processing. */
   readonly pending?: readonly ('A' | 'B' | 'C')[];
@@ -198,7 +193,6 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
   if (options.stage !== false) await core.stager.stage({ admission: first.admission, candidate: first.candidate, meeting: first.meeting, decisions: first.decisions });
   const approvalId = first.candidate.approval_id;
   const snapshotOf = (id: string) => db.prepare('SELECT approved_snapshot_sha256 FROM authority_live_approval_outbox_v2 WHERE approval_id=?').pluck().get(id) as Sha256Digest | null;
-  /** The frozen snapshot's decisions then actions, in brief order: what an approval routes ([] before the freeze). */
   const items = (id: string): readonly { readonly signal_id: string; readonly kind: 'decision' | 'action' }[] => {
     const json = db.prepare('SELECT approved_snapshot_json FROM authority_live_approval_outbox_v2 WHERE approval_id=?').pluck().get(id) as string | null | undefined;
     if (json === null || json === undefined) return [];
@@ -241,14 +235,12 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
       return { approvalId: next.candidate.approval_id, ...next };
     },
     stageRevision,
-    /** A proposal for another meeting of the same source (its own lineage). */
     otherProposal: async (stage = true, external = 'note-2') => {
       const next = await stageRevision(`other ${external}`, undefined, external);
       if (stage) await core.stager.stage({ admission: next.admission, candidate: next.candidate, meeting: next.meeting, decisions: next.decisions });
       return { approvalId: next.candidate.approval_id, ...next };
     },
     lastRecord: () => JSON.parse((record.prepare('SELECT canonical_envelope FROM organization_record_log ORDER BY rowid DESC LIMIT 1').get() as { canonical_envelope: string }).canonical_envelope),
-    /** Every stored record envelope, in log order. */
     records: () => (record.prepare('SELECT canonical_envelope FROM organization_record_log ORDER BY position').pluck().all() as string[]).map(value => JSON.parse(value)),
     recordCount: () => record.prepare('SELECT count(*) FROM organization_record_log').pluck().get() as number,
     decisionCount: () => db.prepare('SELECT count(*) FROM authority_approval_decisions_v1').pluck().get() as number,
@@ -263,7 +255,6 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
       const target = handle ?? { db, context };
       return createApprovalPublisherV1(target.db, { ...target.context, record_append: append }, with_hook ?? undefined);
     },
-    /** The search snapshot's atoms of the record log, read with the production record protocols. */
     snapshotAtoms: (tamper?: (envelope: ReturnType<typeof verifyOrganizationRecordEnvelopeV4>) => unknown,
       policy_projectors: RecordPolicyFactProjectorRegistryV1 = authorityRecordPolicyProjectorsV1()): readonly RecordRetrievalSourceAtomV1[] =>
       new RecordRetrievalSourceSnapshotPortV1(record).snapshot({ ...context.coordinates, policy_projectors,

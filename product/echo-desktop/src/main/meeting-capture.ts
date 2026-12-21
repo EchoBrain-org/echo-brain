@@ -47,7 +47,7 @@ export class MeetingCapture {
       const app = result.trim();
       if (error || !app || app === 'unknown' || !sameExpect(account, this.options.account())) return;
       if (app === 'idle') {
-        // Two polls tolerate brief device changes. A released mic only suggests ending the meeting.
+        // A released mic only suggests ending the meeting.
         if (!this.detectedApp || ++this.idleSamples < 2) return;
         this.detectedApp = null;
       } else {

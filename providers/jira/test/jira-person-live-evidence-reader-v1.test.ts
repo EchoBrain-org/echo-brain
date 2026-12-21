@@ -99,7 +99,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(f.request.mock.calls).toContainEqual([
       expect.objectContaining({ path: `${prefix}/search/jql`, body: expect.objectContaining({ jql: text.query, maxResults: text.max_results }) }),
     ]);
-    // A key lookup is named in JQL form but runs as a bulk issue read.
     const key = queries.find(query => query.query.includes('ECHO-1'))!;
     expect(key).toMatchObject({ query: 'key in ("ECHO-1")', max_results: 1 });
     expect(f.request).toHaveBeenCalledWith(expect.objectContaining({ path: `${prefix}/issue/bulkfetch`, body: expect.objectContaining({ issueIdsOrKeys: ['ECHO-1'] }) }));
@@ -166,7 +165,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     // So does an exactly full last page: its oldest issue predates since, so no later issue can match.
     f.state.pages = [page(ids)];
     expect(await source.list({ limit: 25, since: '2026-10-03' })).toMatchObject({ truncated: false, page_full: false });
-    // The audit never records it.
     expect(JSON.stringify(f.releases)).not.toContain('page_full');
   });
 
@@ -298,7 +296,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     const linked = await links.make('ECHO');
     const anchor = (await linked.source.search({ query: 'ship' })).items[0]!;
     expect(await linked.source.open({ item: anchor.id, limit: 2 })).toMatchObject({ truncated: true, anchor_truncated: false });
-    // A summary cut to the evidence label bound, no links: the label is cut, the text is whole.
     const label = fixture();
     const summary = '温度计固件校准流程'.repeat(40).slice(0, 341);
     label.state.tickets.set('10001', withFields({ summary }));
@@ -341,7 +338,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
       expect(Buffer.byteLength(item.text!, 'utf8')).toBeLessThanOrEqual(3072);
       expect(item.citation.text_sha256).toBe(digest(item.text!));
     }
-    // Opening the last section shown reads on from the next one, until the whole text has been read once.
     const items = [...first.items];
     let rest = await source.open({ item: first.items[shown - 1]!.id, limit: 50 });
     items.push(...rest.items);
@@ -349,10 +345,8 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(rest).toMatchObject({ truncated: false, anchor_truncated: false });
     expect(rest.notice).toBeUndefined();
     expect(items.map(item => item.text).join('')).toBe(`ECHO-1: Ship connector\n\n${paragraphs.join('\n')}`);
-    // A cited later section reopens at that section.
     const cited = await source.openCitation!({ citation: rest.items[0]!.citation });
     expect(cited.items[0]!.text).toBe(rest.items[0]!.text);
-    // A ticket edited since it was read resumes from the top, and says so.
     f.state.tickets.set('10001', withFields({ description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Rewritten' }] }] } }));
     const changed = await source.open({ item: first.items[shown - 1]!.id });
     expect(changed).toMatchObject({ notice: 'The ticket changed since it was read; this is the current ticket from the top.' });
@@ -441,8 +435,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
 
     const opened = await source.open({ item: anchor.id });
     expect(opened.items.map(item => item.citation.ticket_id)).toEqual(['10001', '10003']);
-    // `truncated` says the open left something out; the ticket's own text is whole, so the open does not make research's
-    // read of the ticket partial, as a notice would (ADR-0041).
     expect(opened).toMatchObject({ truncated: true, anchor_truncated: false });
     expect(opened).not.toHaveProperty('notice');
     expect(JSON.stringify(f.releases)).not.toContain('Review security');
@@ -856,7 +848,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     const two = fixture(); two.state.pages = [page([]), page([])];
     const pair = await two.make();
     await expect(pair.source.search({ query: 'blocking DVT' })).resolves.toMatchObject({ items: [] });
-    // Two terms relax to a plain OR, and an empty retry is not retried again.
     expect(two.jqls()).toEqual([
       `${literal('blocking')} AND ${literal('DVT')} ORDER BY created DESC, id DESC`,
       `(${literal('DVT')}) OR (${literal('blocking')}) ORDER BY created DESC, id DESC`,
@@ -868,10 +859,8 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     const key = literal('ECHO\\\\-404');
     const one = fixture(); one.state.pages = [page([]), page(['10001'])];
     const single = await one.make();
-    // ECHO-404 does not exist (or is hidden), so its lookup finds nothing.
     const result = await single.source.search({ query: 'blocks ECHO-404' });
     expect(result.items.map(item => item.citation.ticket_id)).toEqual(['10001']);
-    // With one word, the retry is the key's own text clause: tickets that mention it.
     expect(one.jqls()).toEqual([
       `${literal('blocks')} AND ${key} ORDER BY created DESC, id DESC`,
       `(${key}) ORDER BY created DESC, id DESC`,
@@ -983,7 +972,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
         expect(item.text).not.toMatch(/[\uD800-\uDBFF]$/);
         expect(item.citation.text_sha256).toBe(digest(item.text!));
       }
-      // Split, never cut: the sections join back to the whole ticket text.
       expect(opened.items.map(item => item.text).join('').endsWith(`\n\n${body.trim()}`)).toBe(true);
     }
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(65536);
@@ -1037,7 +1025,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(first.items).toEqual([]); expect(first.next_cursor).toBeDefined(); expect(first.truncated).toBe(true);
     const second = await source.list({ since: '2026-10-01', until: '2026-10-01', limit: 2, cursor: first.next_cursor });
     expect(second.items.map(item => [item.citation.ticket_id, item.occurred_at])).toEqual([['10002', '2026-10-01']]);
-    // Jira still offers page-3, but its issues can only be older than since.
     expect(second.next_cursor).toBeUndefined(); expect(second.truncated).toBe(false);
     expect(f.jqls()).toEqual(Array(2).fill('created >= "2026-09-30" AND created < "2026-10-03" ORDER BY created DESC, id DESC'));
     expect(f.releases[0]!.citations).toEqual([]); expect(f.releases).toHaveLength(2);
@@ -1137,17 +1124,13 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     await source.list({});
     f.request.mockClear(); await source.revalidate({ mode: 'incremental' });
     expect(calls()).toEqual(['bulk:10001', ...verify]);
-    // A repair with no new evidence re-reads nothing and still verifies the account, site and project.
     f.request.mockClear(); await source.revalidate({ mode: 'incremental' });
     expect(calls()).toEqual(verify);
     await source.list({});
     f.request.mockClear(); await source.revalidate({ mode: 'incremental' });
     expect(calls()).toEqual(['bulk:10002', ...verify]);
-    // The full check keeps both verifications around every released ticket.
     f.request.mockClear(); await source.revalidate({});
     expect(calls()).toEqual([...verify, 'bulk:10001,10002', ...verify]);
-    // An already-checked ticket hidden mid-run is not re-read before the next
-    // model call (ADR-0038), but the full release check refuses it.
     f.state.denied.set('10001', 'not_found');
     await expect(source.revalidate({ mode: 'incremental' })).resolves.toBeUndefined();
     await expect(source.revalidate({})).rejects.toMatchObject({ code: 'not_found' });
@@ -1182,7 +1165,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     f.request.mockClear();
     await source.revalidate({});
     const batches = f.request.mock.calls.map(([request]) => request).filter(request => request.path === `${prefix}/issue/bulkfetch`);
-    // Jira's bulk fetch takes at most 100 issues per call.
     expect(batches.map(request => (request.body!.issueIdsOrKeys as string[]).length)).toEqual([100, 7]);
     expect(batches.flatMap(request => request.body!.issueIdsOrKeys)).toEqual(ids);
     expect(batches.every(request => request.method === 'POST' && !(request.body!.fields as string[]).includes('description'))).toBe(true);

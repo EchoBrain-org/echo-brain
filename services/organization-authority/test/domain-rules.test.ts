@@ -14,7 +14,6 @@ describe("organization authority domain rules", () => {
 
   it("validates display names independently of transport DTOs", () => {
     expect(() => assertDisplayName("Echo Team")).not.toThrow();
-    // A name has no length of its own.
     expect(() => assertDisplayName("x".repeat(10_000))).not.toThrow();
     for (const name of [" Echo Team", "", "Echo\nTeam"]) {
       expect(() => assertDisplayName(name)).toThrowError(

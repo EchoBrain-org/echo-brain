@@ -8,7 +8,6 @@ import { AUTHORITY_ID, authorization, beginRequest, MEMBERSHIP_ID, NOW, ORGANIZA
 import { createOrganizationAuthorityHttpServer } from "../../src/presentation/organization-authority-http-server.js";
 import { authorityHttpServerOptions } from "../fixtures/authority-http-server.js";
 
-/** Serves the Person HTTP routes on a loopback port. */
 async function listening(
   person_external_identity_link: Parameters<typeof createOrganizationAuthorityHttpServer>[0]["person_external_identity_link"],
 ): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {

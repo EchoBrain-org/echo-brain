@@ -216,7 +216,6 @@ export class SqliteTriggerRunsV1 {
     });
   }
 
-  /** failed → pending. */
   retry(actor: ApprovalActorV1, runId: string): boolean {
     return this.immediate(() => this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='pending', attempts=0, lease_token=NULL,
       lease_expires_at=NULL, error_code=NULL, updated_at=? WHERE run_id=? AND organization_id=? AND principal_id=? AND membership_id=? AND state='failed'

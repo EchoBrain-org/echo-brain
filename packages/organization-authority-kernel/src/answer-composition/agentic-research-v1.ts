@@ -16,10 +16,8 @@ export interface AgenticResearchBudgetV1 {
   readonly profile: "live" | "background";
 }
 
-/** Ask in the app: a person waits, and Ask streams its progress with a heartbeat (ADR-0039). */
 export const AGENTIC_RESEARCH_LIVE_BUDGET_V1: AgenticResearchBudgetV1 = Object.freeze({ profile: "live" });
 
-/** Background triggers: nobody waits on the screen. */
 export const AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1: AgenticResearchBudgetV1 = Object.freeze({ profile: "background" });
 
 /** The one place a profile's label becomes its value: trigger definitions and the staging request's override both read it. */
@@ -27,7 +25,6 @@ export const AGENTIC_RESEARCH_BUDGETS_V1: Readonly<Record<"live" | "background",
   live: AGENTIC_RESEARCH_LIVE_BUDGET_V1, background: AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1,
 });
 
-/** What research works on: a person's question (Ask), or a task ECHO wrote from its trigger's template. */
 export type AgenticResearchGoalV1 =
   | { readonly kind: "question"; readonly question: string }
   | { readonly kind: "task"; readonly task: string };
@@ -63,10 +60,8 @@ export interface AgenticResearchItemV1 {
   readonly date_kind?: string;
   readonly attributes?: Readonly<Record<string, string>>;
   readonly text?: string;
-  /** The research model saw its complete released text. */
   readonly read_in_full: boolean;
   readonly opened: boolean;
-  /** Loaded before round 1 (starting evidence). */
   readonly preloaded: boolean;
   readonly cited_by_plan: boolean;
 }
@@ -89,11 +84,8 @@ export interface AgenticResearchActionV1 {
     readonly anchor_truncated?: false;
     readonly more?: boolean;
     readonly notice?: boolean;
-    /** Ask only (research tool contract v1): each filter's outcome on this read. */
     readonly filters?: Readonly<Record<string, unknown>>;
-    /** Ask only: what a refused read's source supports. */
     readonly supports?: Readonly<Record<string, unknown>>;
-    /** Ask only: the items a date filter could not test, and the dates they carry. */
     readonly unchecked?: Readonly<Record<string, unknown>>;
   };
 }
@@ -103,7 +95,6 @@ export interface AgenticResearchRoundV1 {
   readonly elapsed_ms: number;
   readonly plan: readonly AgenticResearchPartV1[];
   readonly actions: readonly AgenticResearchActionV1[];
-  /** Replies the loop rejected before this round's step was accepted, with the reason given to the model. */
   readonly rejected: readonly string[];
 }
 
@@ -115,7 +106,6 @@ export interface AgenticResearchRoundV1 {
 export interface AgenticResearchResultV1 {
   readonly schema_version: 1;
   readonly kind: "echo-agentic-research-result-v1";
-  /** The trigger definition's name. */
   readonly trigger: string;
   /** The goal as research worked on it: a task with its starting ids filled in. */
   readonly goal: AgenticResearchGoalV1;
@@ -124,7 +114,6 @@ export interface AgenticResearchResultV1 {
   readonly items: readonly AgenticResearchItemV1[];
   /** Ask only (ADR-0041): every list research read, unchanged from the bundle; absent for a task goal. */
   readonly lists?: readonly AgenticListEvidenceV1[];
-  /** Starting citations the brief marked `report` that could not be read; present only when there are any. */
   readonly unreadable_starting?: readonly unknown[];
   readonly rounds: readonly AgenticResearchRoundV1[];
   readonly coverage: {
@@ -135,7 +124,6 @@ export interface AgenticResearchResultV1 {
   readonly stop: {
     readonly reason: AgenticResearchStopReasonV1;
     readonly completed: boolean;
-    /** Ask only: the request includes a change or message that its read-only tools cannot execute. */
     readonly unsupported_action?: true;
     /** Ask only (ADR-0053): the person asked for a task to be handed to someone or tracked, which Ask's writer may draft. */
     readonly follow_up_requested?: true;
@@ -154,7 +142,6 @@ export interface AgenticResearchResultV1 {
   };
 }
 
-/** Ask's own output beside the research result: what the writer received, and the answer. */
 export interface AgenticAskWithResearchV1<R> {
   readonly response: R;
   readonly research: AgenticResearchResultV1;

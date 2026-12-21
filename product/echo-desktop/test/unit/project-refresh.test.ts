@@ -12,7 +12,6 @@ let archived: ProjectSummary[];
 let jira: string;
 let spaces: string[];
 let held: Held;
-/** Calls to `projects.list` for the active list, in order. */
 const activeLists = () => rpc.mock.calls.filter(([method, params]) => method === 'projects.list' && (params as { status?: string }).status !== 'archived');
 
 storeLifecycle();

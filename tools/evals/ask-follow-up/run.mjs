@@ -23,7 +23,6 @@ import {
 const TOOL_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 const MAX_TRIALS = 3;
-/** The resolver's own call waits up to 15 s, so a shorter trial could never finish. There is no upper bound: the operator chooses. */
 const MIN_TIMEOUT_MS = 15_000;
 
 /** The files every report fingerprints, beside the commit, its uncommitted changes and the set's own cases file. */
@@ -50,7 +49,6 @@ const SETS = Object.freeze({
     group: (trials) => groupCounts(trials, (list) => ({ clarify: list.filter((entry) => entry.clarify).length })),
     report_kind: "echo-ask-follow-up-evaluation-v1", progress_kind: "echo-ask-follow-up-evaluation-progress-v1", report_prefix: "ask-follow-up-evaluation",
     progress: (result) => ({ resolution: result.resolution }),
-    // Rules 1 and 2 decide whether follow-ups ship.
     ships: "follow_ups_ship",
   }),
   threads: Object.freeze({
@@ -153,7 +151,6 @@ async function resolvedTrial(structuredOutput, resolve) {
   return { resolved, kept };
 }
 
-/** One follow-up trial (ADR-0047): the kernel's follow-up resolver on one case. */
 export async function runTrial(caseDefinition, trial, structuredOutput, generation, document, options) {
   const { resolved, kept } = await resolvedTrial(structuredOutput, (model) => resolveAgenticFollowUpOnceV1({
     model, generation, previous: caseDefinition.previous, question: caseDefinition.question, today: document.today, time_zone: document.time_zone,
@@ -183,7 +180,6 @@ function placementKept(placement) {
   }
 }
 
-/** One thread trial (ADR-0056): the product's thread resolver on one case. */
 export async function runThreadTrial(caseDefinition, trial, structuredOutput, generation, document, options) {
   const { resolved, kept } = await resolvedTrial(structuredOutput, (model) => resolveAgenticThreadOnceV1({
     model, generation, previous: caseDefinition.previous, threads: caseDefinition.threads,

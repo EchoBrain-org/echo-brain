@@ -107,7 +107,6 @@ export async function withSlackBotTokenV1<T>(
     readonly token: SlackBotTokenGetterV1;
     readonly is_auth_failure: (error: unknown) => boolean;
     readonly on_auth_failure?: (error: unknown) => void;
-    /** True while the connection is marked "needs reinstall". */
     readonly needs_reinstall?: () => boolean;
   },
   operation: (token: string) => Promise<T>,

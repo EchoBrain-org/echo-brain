@@ -32,7 +32,6 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
   "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'";
 /** What the renderer may load from its own origin: the page, its code and styles, and the fonts the build copies in. */
 const RENDERER_EXTENSIONS = ['.html', '.js', '.css', '.map', '.woff2'];
-/** The window behind the page follows the system's appearance: styles.css's --frame in each, so nothing flashes before the page paints. */
 const frameColor = () => (nativeTheme.shouldUseDarkColors ? '#0B0C0E' : '#EEEEEC');
 const DOCUMENT_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.pdf', '.docx']);
 const DOCUMENT_FILTERS = [{ name: 'Documents', extensions: ['txt', 'md', 'pdf', 'docx'] }];
@@ -84,9 +83,7 @@ let quitting = false;
 /** A save or a project change whose outcome is unknown: quitting asks first. */
 let unresolved: 'note' | 'file' | 'change' | null = null;
 const shortcutProblems: string[] = [];
-/** The last account status the host reported, for the Account menu. Main reads no session itself. */
 let accountStatus: AppStatus | null = null;
-/** Sign-ins waiting on the browser. */
 let signingIn = 0;
 
 // ---- diagnostic log: codes only, never content, tokens or paths ------------
@@ -106,8 +103,6 @@ function log(line: string): void {
 const BUILD_INFO: { source_sha: string; dirty: boolean } | null = (() => {
   try { return JSON.parse(readFileSync(join(BUILD, 'build-info.json'), 'utf8')); } catch { return null; }
 })();
-
-// ---- person host -----------------------------------------------------------
 
 // A packaged app ships the person client exactly as packed, beside the host,
 // and never takes a code path from the environment.
@@ -174,7 +169,6 @@ function startHost(restarted = false): void {
     setTimeout(() => startHost(true), 500 * 2 ** (exits.length - 1));
   });
   host = child;
-  // Tell the page once the new host can answer, so its re-check is not refused.
   if (restarted) send('host.restarted', {});
 }
 
@@ -195,7 +189,6 @@ function onHostNotice(message: HostNotice): void {
   if (message.notice === 'signin.phase') {
     send('signin.phase', message.payload as Events['signin.phase']);
   } else if (message.notice === 'ask.progress') {
-    // The host validated the step and tagged it; the page drops one for another Ask or account.
     send('ask.progress', message.payload as Events['ask.progress']);
   } else if (message.notice === 'open-external') {
     // The fixture Authority brings its own browser: tests never open a real one.
@@ -256,8 +249,6 @@ function resolveHandle(handle: unknown, kind: HandleKind): string | null {
   return entry.path;
 }
 
-// ---- broker ----------------------------------------------------------------
-
 const hostMethods = new Set<string>(Object.keys(HOST_TIMEOUT_MS));
 const mainMethods = new Set<string>(MAIN_METHODS);
 
@@ -308,7 +299,6 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
         properties: ['createDirectory', 'showOverwriteConfirmation'],
       });
       if (chosen.canceled || !chosen.filePath) return { ok: true, value: null };
-      // A new folder: an existing one needs a new name.
       if (!isAbsolute(chosen.filePath) || existsSync(chosen.filePath)) return refused('file_exists');
       return { ok: true, value: issueHandle(chosen.filePath, 'invitation-out') };
     }
@@ -316,7 +306,6 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
       const { invitation_handle: handle } = params as MainMethods['invitation.show']['params'];
       const file = resolveHandle(handle, 'invitation-saved');
       if (!file) return refused();
-      // The folder, if the file never landed in it.
       const shown = existsSync(file) ? file : join(file, '..');
       // Tests never open Finder: they read what would have been shown.
       if (__ECHO_TEST_HOOK__ && test.ECHO_DESKTOP_HIDDEN) (globalThis as TestShown).echoTestShown = shown;
@@ -388,7 +377,6 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
         ((globalThis as TestUpdates).echoTestUpdateInstalls ??= []).push(release);
         setUpdate({ state: 'installing', release });
       } else {
-        // Progress arrives as update.changed.
         void updater?.install(release);
       }
       return { ok: true, value: null };
@@ -492,7 +480,6 @@ async function saveInvitation(method: 'employees.invite' | 'employees.reissue', 
   }
   const result = await callHost(method, { ...rest, out });
   if (!result.ok && result.failure.mutation_outcome === 'not_submitted') {
-    // Nothing was issued: the empty folder goes.
     try { rmdirSync(folder); } catch { /* not empty, or already gone */ }
     return result;
   }
@@ -526,13 +513,11 @@ function send<N extends EventName>(name: N, payload: Events[N]): void {
  * each change as a code. Test builds never follow the machine: their window is
  * on screen and in front until a test hook says otherwise.
  */
-/** Test builds: where the test says the window stands. */
 let testState: Events['window.state'] = { onScreen: true, front: true };
 /** What the page was last told. It starts as the page assumes: a test window on screen and in front, a real one not yet shown. */
 let windowState: Events['window.state'] = test.ECHO_DESKTOP_HIDDEN ? testState : { onScreen: false, front: true };
 /** The window's own show and hide events, which on macOS also follow it being covered and uncovered. */
 let shownOnScreen = false;
-/** ECHO is the active app (macOS). */
 let active = true;
 
 function nativeState(): Events['window.state'] {
@@ -550,7 +535,6 @@ function updateWindowState(next: Events['window.state'] = test.ECHO_DESKTOP_HIDD
   send('window.state', next);
 }
 
-/** Native events the state follows. Linux reports a blur before focus moves between windows: it is looked at a moment later. */
 function windowShown(): void { shownOnScreen = true; updateWindowState(); }
 function windowHidden(): void { shownOnScreen = false; updateWindowState(); }
 function windowMoved(): void { updateWindowState(); }
@@ -572,8 +556,6 @@ function testShown(): void {
   testWindow({ onScreen: true });
 }
 
-// ---- window, tray, shortcuts -----------------------------------------------
-
 function createWindow(): BrowserWindow {
   const created = new BrowserWindow({
     width: 900, height: 680, minWidth: 800, minHeight: 560, show: false,
@@ -585,7 +567,6 @@ function createWindow(): BrowserWindow {
     },
   });
   created.webContents.on('will-navigate', event => event.preventDefault());
-  // A crashed page comes back; mounting it re-reads status.
   created.webContents.on('render-process-gone', (_event, details) => {
     log(`renderer gone ${details.reason}`);
     if (!quitting && !created.isDestroyed()) void created.loadURL(`${ORIGIN}/index.html`);
@@ -632,7 +613,6 @@ function capture(): void {
   bringForward();
 }
 
-/** Organization ▸ People & invites…: the page opens it, then the window comes forward. */
 function openOrganization(): void {
   send('organization.open', {});
   bringForward();
@@ -642,7 +622,6 @@ function openOrganization(): void {
 
 /** Notifications on screen, held so a click still reaches its handler; the oldest are let go past 20. */
 const notices = new Set<Notification>();
-/** Test builds: the notifications main would have shown, each clickable. */
 interface TestNotices { echoTestNotices?: { title: string; body: string; target: Notice['target']; click: () => void }[] }
 
 /**
@@ -675,15 +654,10 @@ function trayImage(): Electron.NativeImage {
   return image;
 }
 
-// ---- the Account menu: in the tray, and popped up from the window ----------
-
 /** Test builds: a test cannot click a native menu, so it reads and clicks these. */
 interface TestMenus { echoTestAccountMenu?: Electron.Menu; echoTestTrayMenu?: Electron.Menu }
-/** Test builds: what Copy answer would have put on the clipboard. */
 interface TestClipboard { echoTestClipboard?: string }
-/** Test builds: what Show invitation in Finder would have shown. */
 interface TestShown { echoTestShown?: string }
-/** Test builds: the releases update.install was asked for. */
 interface TestUpdates { echoTestUpdateInstalls?: string[] }
 
 /** The window does the work: it confirms what cannot be undone, and asks the host. */
@@ -798,7 +772,6 @@ function updateTray(): void {
     } }] : []),
     ...shortcutProblems.map(problem => ({ label: problem, enabled: false })),
     { label: 'Account', submenu: accountItems(true) },
-    // Owners only, as the sidebar's People & invites.
     ...(accountStatus?.account?.role === 'owner'
       ? [{ label: 'Organization', submenu: [{ label: 'People & invites…', click: openOrganization }] }] : []),
     { type: 'separator' },
@@ -828,7 +801,6 @@ function applicationMenu(): void {
 
 // ---- updates from the signed client feed (ADR-0035) -------------------------
 
-/** The sidebar's update row. Test builds set it with echo-test:update. */
 let updateState: UpdateState = { state: 'none' };
 let updater: Updater | null = null;
 
@@ -852,13 +824,11 @@ async function startUpdates(): Promise<void> {
     });
   } catch (error) {
     log(`update off ${updateCode(error)}`);
-    // This release should update itself and cannot: the row says so.
     setUpdate({ state: 'off' });
   }
 }
 
 app.on('second-instance', show);
-// Opening ECHO again from Spotlight or Finder while it runs: the window comes forward, as Open ECHO brings it.
 app.on('activate', bringForward);
 
 // Tests drive these with echo-test:conceal and echo-test:resume: a hidden test
@@ -877,7 +847,6 @@ app.on('before-quit', event => {
     recorder.stop();
     return;
   }
-  // Never kill the host mid-refresh: that leaves the shared session claimed.
   // Wait here, while the window is open: once it closes the app must exit at
   // once, or a late macOS notice to the closed window throws, and Electron's
   // error box can hold the quit open for good.
@@ -983,7 +952,6 @@ void app.whenReady().then(() => {
     return new Response(file.body, { status: file.status, headers });
   });
   applicationMenu();
-  // The machine woke: the page checks what changed while it slept. powerMonitor is ready only now.
   powerMonitor.on('resume', wokeApp);
   if (smoke) return void runSmoke();
   startHost();

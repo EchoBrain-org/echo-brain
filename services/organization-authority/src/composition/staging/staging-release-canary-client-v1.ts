@@ -6,7 +6,6 @@ import { CLEAN_V1_RELEASE_ID } from "../clean-v1-release-id.js";
 const APPROVAL_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_RECEIPT_BYTES = 1_024;
 const REQUEST_TIMEOUT_MS = 120_000;
-/** Exactly the outcomes the Authority's staging canary runner produces. */
 const OUTCOMES = ["staged", "not_actionable", "not_staged"] as const satisfies readonly StagingSyntheticCanaryOutcomeV1["kind"][];
 type ApprovalOutcome = (typeof OUTCOMES)[number];
 

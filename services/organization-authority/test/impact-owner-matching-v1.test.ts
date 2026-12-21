@@ -105,13 +105,11 @@ describe('impact owner matching', () => {
       { owner_membership_id: 'mem_rafael', owner_match: 'name' }, { owner_membership_id: 'mem_rafael', owner_match: 'name' },
       APPROVER, APPROVER, APPROVER, APPROVER,
     ]);
-    // The roster is read once for every named owner of the call.
     expect(roster).toHaveBeenCalledTimes(1);
   });
 
   it('matches an ECHO document action by name and leaves every other item with the approver', async () => {
     const directory = people({ 'Rafael Moreno': ['mem_rafael'] });
-    // Without a Jira runtime a ticket has no account to match, and is never matched by name.
     expect(await matchImpactOwnersV1({ candidates: [
       { pointer: document(), owner_name: 'Rafael Moreno' },
       { pointer: ticket('10046', CLOUD, 'linear'), owner_name: 'Rafael Moreno' },

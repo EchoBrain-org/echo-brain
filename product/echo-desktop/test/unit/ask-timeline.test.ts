@@ -35,20 +35,17 @@ const inApollo = { kind: 'project' as const, project_id: apollo.project_id };
 /** The window's own key for the sidebar, which no account's sign-out touches. */
 const SIDEBAR = 'echo.sidebarOpen';
 
-/** A ticket as an answer cites it: its source, with the citation as the response carried it and its evidence citation. */
 function ticket(key: string, id: string, permalink = `https://example.atlassian.net/browse/${key}`): AnswerSource {
   const citation = { kind: 'ticket', tool_id: 'jira', external_scope_id: 'cloud-1', ticket_id: id, permalink, text_sha256: sha(key) } as const;
   const cited: PersonAnswerCitationV8 = { citation, kind: 'ticket', label: `${key} · Sensor drift`, visibility: 'only_me' };
   return { kind: 'ticket', tool_id: 'jira', label: `${key} · Sensor drift`, permalink, private: true, cited };
 }
-/** A Confluence page an answer cites, the team's to read. */
 function page(id: string): AnswerSource {
   const citation = { kind: 'page', tool_id: 'confluence', external_scope_id: 'cloud-1', page_id: id, section_id: 'summary', version: '3',
     permalink: `https://example.atlassian.net/wiki/pages/viewpage.action?pageId=${id}`, text_sha256: sha(id) } as const;
   const cited: PersonAnswerCitationV8 = { citation, kind: 'page', label: 'DVT plan', visibility: 'team' };
   return { kind: 'page', tool_id: 'confluence', label: 'DVT plan', permalink: citation.permalink, cited };
 }
-/** A follow-up an answer cites. */
 function followUp(id: string): AnswerSource {
   const citation = { kind: 'follow_up', item_id: id } as const;
   const cited: PersonAnswerCitationV8 = { citation, kind: 'follow_up', label: 'Confirm the trace', visibility: 'team', ref: `follow_up:${id}` as `follow_up:itm_${string}` };
@@ -61,7 +58,6 @@ const mara: AnswerSource = { kind: 'person', label: 'Mara Lind', membership_id: 
 const said = (text: string, citation_indexes: number[], sources: readonly AnswerSource[] = []): AnswerStatement =>
   ({ text, citation_indexes, private: citation_indexes.some(at => sources[at]?.private === true) });
 
-/** An answer citing `sources`, one sentence per `statements`, each its own paragraph. */
 function answerOf(question: string, sources: readonly AnswerSource[], statements: readonly [string, number[]][], extra: Partial<Answer> = {}): Answer {
   const shown = statements.map(([words, cited]) => said(words, cited, sources));
   return { scope: { kind: 'global' }, sources: [...sources], outcome: 'answered', receipt: { looked_through: 0 },
@@ -69,7 +65,6 @@ function answerOf(question: string, sources: readonly AnswerSource[], statements
 }
 
 let ids = 0;
-/** A turn kept on the timeline, asked `ago` before NOW. */
 function turn(question: string, ago: number, answer: Answer, extra: Partial<TimelineTurn> = {}): TimelineTurn {
   ids += 1;
   return { id: `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`, asked_at: new Date(NOW.getTime() - ago).toISOString(), text: question, question,
@@ -126,7 +121,6 @@ const calls = (method: string) => rpc.mock.calls.filter(([name]) => name === met
  */
 const seed = (...turns: TimelineTurn[]) => { timelineFiles.set(fileOf(ACCOUNT), turns.map(each => ({ thread: turns[0]!.id, carried: [], ...each }))); };
 const kept = () => timelineFiles.get(fileOf(ACCOUNT)) ?? [];
-/** Turns as a thread of their own: the first's. */
 const asThread = (...turns: TimelineTurn[]): TimelineTurn[] => turns.map(each => ({ ...each, thread: turns[0]!.id }));
 /**
  * Ask on the thread asked in most recently, picked from the thread list: the person is in it (ADR-0056), and a question
@@ -177,7 +171,6 @@ describe('the timeline\'s rules', () => {
   it('suggests the questions asked in a place, newest first, each once: Home\'s every one, a project\'s its own (ADR-0049)', () => {
     const inApollo = { ...status(), scope: { kind: 'project' as const, project_id: apollo.project_id } };
     const turns = [turn('When do we ship?', 3 * DAY, status()), turn('Who owns it?', 2 * DAY, inApollo, { scope: inApollo.scope }), turn('when do we ship?', DAY, status())];
-    // As the empty bar offers them: each once, the newest.
     const asked = (scope: AskScope) => suggestedQuestions(askedSuggestions(turns, scope), [], 'What did we decide this week?').filter(each => each.turn !== undefined);
     expect(asked({ kind: 'global' })).toEqual([{ question: 'when do we ship?', turn: turns[2]!.id }, { question: 'Who owns it?', turn: turns[1]!.id }]);
     expect(asked(inApollo.scope)).toEqual([{ question: 'Who owns it?', turn: turns[1]!.id }]);
@@ -199,7 +192,6 @@ describe('the timeline\'s rules', () => {
 
   it('lets go of a source a check found unreadable once a check reads it, and keeps it while one cannot tell', () => {
     expect(unreadableAfter([1, 2], { 1: 'same', 2: 'unknown' })).toEqual([2]);
-    // A fresh `same` stands over the turn's kept unreadable flag.
     expect(knownStates({ 1: 'same' }, [1])).toEqual({ 1: 'same' });
   });
 });
@@ -209,7 +201,6 @@ describe('what a check asks, and what it says of a turn', () => {
     const repeated = answerOf('Q?', [ticket('THERM-482', '20482'), ticket('THERM-482', '20482'), mara, page('31010')], [['A.', [0, 1]], ['B.', [2, 3]]]);
     const [older, newer] = [turn('Older?', 2 * DAY, status()), turn('Newer?', DAY, repeated)];
     const plan = checkPlan([newer!, older!]);
-    // The same ticket twice in a turn is asked about once; a person never.
     expect(plan.requests).toHaveLength(1);
     expect(plan.requests[0]!.items.map(item => [item.citation.kind, item.asked_at])).toEqual([
       ['ticket', newer!.asked_at], ['page', newer!.asked_at], ['ticket', older!.asked_at], ['page', older!.asked_at], ['follow_up', older!.asked_at],
@@ -236,7 +227,6 @@ describe('what a check asks, and what it says of a turn', () => {
     const plan = checkPlan([one]);
     const found = checkedOf(plan, [[{ state: 'same' }, { state: 'same' }, { state: 'unreadable' }]]);
     expect(found).toEqual({ [one.id]: { 0: 'same', 1: 'same', 2: 'unreadable' } });
-    // One result stands for every place of a citation the turn cites twice.
     expect(checkedOf({ requests: [{ items: [], places: [{ turn: 't', sources: [0, 1] }] }], turns: ['t'] }, [[{ state: 'unreadable' }]]))
       .toEqual({ t: { 0: 'unreadable', 1: 'unreadable' } });
   });
@@ -246,7 +236,6 @@ describe('what a check asks, and what it says of a turn', () => {
     const states = { 0: 'same', 1: 'same', 2: 'unreadable' } as const;
     const shows = showsOf(states);
     expect(one.answer.parts[0]!.statements.map(statement => shows(statement.citation_indexes))).toEqual([true, true, false]);
-    // Unreadable wins: a sentence citing both is left out.
     expect(shows([1, 2])).toBe(false);
     // Nothing known, or a check that could not tell: it shows.
     expect(showsOf(undefined)([2])).toBe(true);
@@ -266,10 +255,8 @@ describe('the earlier turn an Ask carries (C3)', () => {
       citations: [one.answer.sources[0]!.cited, one.answer.sources[1]!.cited],
     });
     const texts = (known: Parameters<typeof previousOf>[2]) => previousOf(one, 'follow_up', known, 'Who owns it?', { kind: 'global' }).statements.map(statement => statement.text);
-    // Only what is known to be readable now: a source a check could not tell about, or did not ask about, keeps its sentence back.
     expect(texts({ 0: 'same', 1: 'unknown', 2: 'same' })).toEqual(['THERM-482, Sensor drift, is open.', 'Confirm the trace is still open.']);
     expect(texts({ 0: 'same' })).toEqual(['THERM-482, Sensor drift, is open.']);
-    // Nothing known: its question alone.
     expect(previousOf(one, 'follow_up', null, 'Who owns it?', { kind: 'global' })).toEqual({ purpose: 'follow_up', question: 'What is open on THERM?',
       asked_at: one.asked_at, statements: [], citations: [] });
     expect(texts(allRead(one))).toHaveLength(3);
@@ -293,7 +280,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
       cited: { citation: { kind: 'project', project_id: apollo.project_id }, kind: 'project', label: 'Apollo', visibility: 'team', ref: `project:${apollo.project_id}` } as PersonAnswerCitationV8 };
     const members = turn('Who is on the project?', 2 * DAY, answerOf('Who is on the project?', [roster, ticket('THERM-482', '20482')],
       [['Apollo\'s members are Mara Lind (lead) and Ivo Sand.', [0]], ['THERM-482 is open.', [1]]]));
-    // The project is asked about like any checkable source.
     const plan = checkPlan([members]);
     expect(plan.requests[0]!.items.map(item => item.citation.kind)).toEqual(['project', 'ticket']);
     // Membership lost: the check says unreadable, so neither the roster sentence nor the project's label goes.
@@ -303,7 +289,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
     expect(JSON.stringify(previous)).not.toContain('Apollo');
     expect(JSON.stringify(previous)).not.toContain(apollo.project_id);
     expect(JSON.stringify(previous)).not.toContain('Mara');
-    // Still a member: it goes.
     const still = checkedOf(plan, [[{ state: 'same' }, { state: 'same' }]])[members.id]!;
     expect(previousOf(members, 'follow_up', still, 'And who leads it?', { kind: 'global' }).statements).toHaveLength(2);
   });
@@ -326,7 +311,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
     expect(partial).toEqual({ 0: 'same' });
     expect(previousOf(one, 'follow_up', partial, 'Who owns it?', { kind: 'global' }).statements.map(statement => statement.text))
       .toEqual(['THERM-482, Sensor drift, is open.']);
-    // A check that came back with no results at all carries only the question.
     const none = checkedOf(plan, [[]])[one.id]!;
     expect(previousOf(one, 'follow_up', none, 'Who owns it?', { kind: 'global' })).toEqual({ purpose: 'follow_up', question: 'What is open on THERM?',
       asked_at: one.asked_at, statements: [], citations: [] });
@@ -365,7 +349,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
     expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(MAX_REQUEST_BYTES);
     expect(previous.statements.length).toBeGreaterThan(0);
     expect(previous.statements.length).toBeLessThan(8);
-    // From the end: the first sentences stay.
     expect(previous.statements[0]!.text).toBe(answer.parts[0]!.statements[0]!.text);
   });
 });
@@ -436,7 +419,6 @@ describe('Ask on the timeline', () => {
     await store.ask('who owns it?');
     await flush();
     const latest = latestTurn(store)!;
-    // What the person typed is kept beside the question it answered, with the turn it followed; it cites all it rests on.
     expect(latest).toMatchObject({ text: 'who owns it?', typed: 'who owns it?', question: 'Who owns THERM-482?', follows: kept()[1]!.id, citations_complete: true });
     const thread = await view();
     expect(byTestId(thread(store), 'question').map(text).at(-1)).toBe('who owns it?');
@@ -501,23 +483,19 @@ describe('Ask on the timeline', () => {
     const store = await startStore();
     await reopen(store);
     const [asked] = calls('ask.check');
-    // Every turn of the thread, newest first, three sources each.
     expect((asked!.items as unknown[]).length).toBe(33);
     expect((asked!.items as { asked_at: string }[])[0]!.asked_at).toBe(turns[10]!.asked_at);
     expect(Object.keys(store.getState().timeline.checks)).toHaveLength(11);
     const thread = await view();
-    // Past the newest three, earlier questions fold into one line: opened, every line shows. The latest is in full.
 
     expect(byTestId(thread(store), 'timeline-row')).toHaveLength(10);
     store.toggleTurn(turns[3]!.id);
     const opened = byTestId(thread(store), 'opened-turn')[0]!;
-    // The follow-up is no longer yours to read: its sentence is left out. The changed DVT plan reads as any other.
     expect(openedSays(thread(store))).toEqual(['THERM-482, Sensor drift, is open.', 'The DVT plan moved the retest to Oct 30.']);
     expect(byTestId(opened, 'statement').map(node => classes(node))).toEqual([['answer-statement', 'selectable'], ['claim']]);
     expect(classes(byTestId(opened, 'answer')[0])).toContain('dimmed');
     expect(byTestId(opened, 'changed-since')).toEqual([]);
     expect(byTestId(opened, 'ask-again')).toHaveLength(1);
-    // "Show less" folds it again: the question and its first message, nothing more.
     click(byTestId(opened, 'timeline-fold')[0]);
     expect(byTestId(thread(store), 'opened-turn')).toEqual([]);
     expect(byTestId(thread(store), 'timeline-row')).toHaveLength(10);
@@ -550,7 +528,6 @@ describe('Ask on the timeline', () => {
     expect(text(byTestId(opened, 'sources-toggle'))).toMatch(/^2 sources/u);
     expect(byTestId(opened, 'source-row').map(text)).toEqual(['1THERM-482 · Sensor drift', '2DVT plan']);
     expect(byTestId(opened, 'citation').map(text)).toEqual(['1', '2']);
-    // The second number opens the DVT plan, as the pane numbers it.
     click(byTestId(opened, 'citation')[1]);
     expect(store.getState().sources).toMatchObject({ turn: one.id, open: 1 });
     expect(store.paneTarget()).toMatchObject({ number: 1, sources: [one.answer.sources[1]] });
@@ -723,7 +700,6 @@ describe('Ask on the timeline', () => {
     vi.setSystemTime(NOW.getTime() + 5 * 60_000);
     expect(said()).toEqual(readable);
     expect(store.checksOf(one)).toEqual({ 2: 'unreadable' });
-    // Ask opened again: its check fails, and what the last one said goes with it, but not what it could not read.
     store.closeAsk();
     failing = true;
     store.pickSuggestion({ question: 'One?', turn: one.id });
@@ -754,7 +730,6 @@ describe('Ask on the timeline', () => {
     await flush();
     expect(trace(said())).toBe(false);
     expect(kept().find(each => each.id === one.id)?.unreadable).toEqual([2]);
-    // A check that reads it again shows it again, and the file lets it go.
     followUp = 'same';
     vi.setSystemTime(NOW.getTime() + 2 * 60 * 60_000);
     store.closeAsk();
@@ -822,7 +797,6 @@ describe('Ask on the timeline', () => {
     await reopen(store);
     const thread = await view();
     expect(byTestId(thread(store), 'statement-text').map(text)).toEqual(status().parts[0]!.statements.map(statement => statement.text));
-    // The check of the thread's turns, as it opened.
     const newest = () => calls('ask.check');
     expect(newest()).toHaveLength(1);
     store.closeAsk();
@@ -910,7 +884,6 @@ describe('Ask on the timeline', () => {
     for (const key of ['receipt', 'question', 'since', 'choices', 'thread', 'merge']) expect(again.answer).not.toHaveProperty(key);
     expect(again.answer.sources[0]).not.toHaveProperty('check');
     expect(again.answer.sources[0]!.cited).toEqual(ticket('THERM-482', '20482').cited);
-    // What a check asks about comes from the citation the answer cited it by.
     store.closeAsk();
     vi.setSystemTime(NOW.getTime() + 6 * 60_000);
     await reopen(store);
@@ -933,17 +906,13 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     const [old, recent] = [turn('Old?', 2 * DAY, status()), turn('Recent?', 30 * 60_000, status())];
     seed(old, recent);
     const store = await startStore();
-    // From a page: asked on its own.
     await store.ask('First?');
     expect(calls('ask.run')[0]).toMatchObject({ previous: { question: 'Recent?' } });
-    // Ask open, on the thread that question started: continues the latest, asked just now.
     await store.ask('who owns it?');
     expect(calls('ask.run')[1]!.previous).toMatchObject({ purpose: 'follow_up', question: 'First?' });
-    // The earlier thread opened: a question continues its latest turn, however long ago it was asked.
     await store.openThread(old.id);
     await store.ask('and since then?');
     expect(calls('ask.run')[2]!.previous).toMatchObject({ purpose: 'follow_up', question: 'who owns it?' });
-    // An earlier turn opened: continues that one.
     store.toggleTurn(old.id);
     await store.ask('and that one?');
     expect(calls('ask.run')[3]!.previous).toMatchObject({ purpose: 'follow_up', question: 'Old?', asked_at: old.asked_at });
@@ -998,7 +967,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     // Asked two days ago, so only because it was chosen does the next question continue it.
     await store.ask('who owns it?');
     expect(calls('ask.run')[0]!.previous).toMatchObject({ purpose: 'follow_up', question: 'Latest?', asked_at: latest.asked_at });
-    // An earlier turn chosen the same way.
     store.closeAsk();
     store.pickSuggestion({ question: 'Older?', turn: older.id });
     await flush();
@@ -1042,7 +1010,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     await following;
     expect((calls('ask.run').at(-1)!.previous as AskPrevious).statements.map(statement => statement.text))
       .toEqual(['THERM-482, Sensor drift, is open.', 'The DVT plan moved the retest to Oct 30.']);
-    // Opened, it leaves out what you can no longer read.
     expect(openedSays(thread(store))).toEqual(['THERM-482, Sensor drift, is open.', 'The DVT plan moved the retest to Oct 30.']);
   });
 
@@ -1056,7 +1023,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     const [opening] = calls('ask.check');
     expect(calls('ask.check')).toHaveLength(1);
     expect((opening!.items as { asked_at: string }[]).slice(0, 3).map(item => item.asked_at)).toEqual(Array(3).fill(turns[0]!.asked_at));
-    // Then every other turn: twelve turns, three sources each.
     expect((opening!.items as unknown[]).length).toBe(36);
     expect(openedSays((await view())(store))).toEqual(status().parts[0]!.statements.map(statement => statement.text));
   });
@@ -1073,7 +1039,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     const ofOld = () => calls('ask.check').filter(call => (call.items as { asked_at: string }[]).some(item => item.asked_at === old.asked_at));
     expect(ofOld()).toHaveLength(2);
     expect(calls('ask.run')[0]!.previous).toEqual({ purpose: 'follow_up', question: old.question, asked_at: old.asked_at, statements: [], citations: [], messages: [old.question] });
-    // Ask again of it, the same.
     store.askAgain(old.id);
     await flush();
     expect(calls('ask.run')[1]!.previous).toMatchObject({ purpose: 'ask_again', statements: [], citations: [] });
@@ -1221,8 +1186,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     it('decides on the result of the check it made itself, never another check\'s from the same moment', async () => {
       const earlier = turn(resolved, 2 * DAY, status(), { text: typed, typed });
       seed(earlier);
-      // The check made as Ask opens on the turn says all is readable and is kept first; the check Ask again makes itself,
-      // in the same instant (the clock does not move here), fails. Its own result decides: the typed words go.
       const store = await startStore();
       const opening = held.hold('ask.check');
       const own = held.hold('ask.check');
@@ -1265,7 +1228,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     await flush();
     expect(calls('ask.run')[2]).toMatchObject({ question: 'Who owns THERM-482?', previous });
     expect(store.getState().ask?.clarify).toBeNull();
-    // The question sent was the model's choice; what the person typed was their follow-up.
     expect(latestTurn(store)).toMatchObject({ id: pendingId, text: 'who owns that ticket?', question: 'Who owns THERM-482?', typed: 'who owns that ticket?' });
   });
 
@@ -1313,7 +1275,6 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
     expect(latestTurn(store)).toMatchObject({ again_of: one.id, since: [{ text: 'THERM-482 moved to In Progress.' }] });
     expect(store.getState().ask?.opened).toBeNull();
     const shown = thread(store);
-    // The question shows once: the old turn folds away, and the new answer stands for it.
     expect(byTestId(shown, 'timeline-question').map(text)).toContain(one.question);
     expect(byTestId(shown, 'question').map(text).filter(question => question === one.question)).toHaveLength(1);
     const since = byTestId(shown, 'since')[0]!;
@@ -1362,7 +1323,6 @@ describe('the sidebar\'s dots, and a project\'s New rows (C2)', () => {
     const { Project } = await import('../../src/renderer/screens/project.js');
     const rows = byTestId(render(Project({ state: store.getState(), project: apollo })), 'feed-row');
     expect(rows.map(row => byTestId(row, 'item-new').length)).toEqual([1, 0]);
-    // Opened again later, nothing new since this visit.
     store.goHome();
     await store.openProject(apollo);
     await flush();
@@ -1380,12 +1340,10 @@ describe('the sidebar\'s dots, and a project\'s New rows (C2)', () => {
     freshness.navigated();
     await flush();
     expect(calls('projects.activity')).toHaveLength(1);
-    // A wake is a check you would expect it from.
     vi.setSystemTime(NOW.getTime() + 70_000);
     freshness.woke();
     await flush();
     expect(calls('projects.activity')).toHaveLength(2);
-    // Two minutes on, a page's check reads it again.
     vi.setSystemTime(NOW.getTime() + 70_000 + 120_000);
     freshness.navigated();
     await flush();
@@ -1416,7 +1374,6 @@ describe('the sidebar\'s dots, and a project\'s New rows (C2)', () => {
     await store.refreshStatus();
     await flush();
     expect(seenKeys()).toEqual([of(other)]);
-    // Our own sign-out: its times go with its timeline.
     store.accountCommand('signout');
     await store.signOut();
     expect(store.getState().status?.signed_in).toBe(false);
@@ -1458,7 +1415,6 @@ describe('the sidebar\'s dots, and a project\'s New rows (C2)', () => {
     const store = await startStore();
     await flush();
     const freshness = await import('../../src/renderer/freshness.js');
-    // Mina adds a note an hour later; a wake's check reads it.
     vi.setSystemTime(NOW.getTime() + HOUR);
     answer = () => ok({ items: [{ project_id: apollo.project_id, latest_at: at(-HOUR + 60_000) }] });
     freshness.woke();
@@ -1476,7 +1432,6 @@ describe('the sidebar\'s dots, and a project\'s New rows (C2)', () => {
 });
 
 describe('one thread on the page, each checked on its own (ADR-0049, ADR-0056)', () => {
-  /** The opening checks, by when the turns each asked about were asked. */
   const opening = () => calls('ask.check').map(call => (call.items as { asked_at: string }[]).map(item => item.asked_at));
 
   it('checks a thread\'s turns when it opens, each thread on its own five minutes', async () => {
@@ -1490,14 +1445,12 @@ describe('one thread on the page, each checked on its own (ADR-0049, ADR-0056)',
     expect(opening()).toHaveLength(1);
     expect(opening()[0]).toHaveLength(30);
     expect(opening()[0]).not.toContain(apolloTurn.asked_at);
-    // A minute on, Apollo's thread opens: it has not had its own opening check, so it has one now.
     vi.setSystemTime(NOW.getTime() + 60_000);
     await store.openThread(apolloTurn.id);
     await flush();
     expect(opening()).toHaveLength(2);
     expect(opening()[1]).toEqual(Array(3).fill(apolloTurn.asked_at));
     expect(store.checksOf(apolloTurn)).toBeDefined();
-    // Within their five minutes, opening either again checks nothing more.
     await store.openThread(homeTurns[0]!.id);
     await store.openThread(apolloTurn.id);
     await flush();
@@ -1529,7 +1482,6 @@ describe('one thread on the page, each checked on its own (ADR-0049, ADR-0056)',
 });
 
 describe('the chronological scope history, and the sidebar\'s Ask', () => {
-  /** `count` turns a day apart, the oldest first, the newest a day ago. */
   const days = (count: number) => Array.from({ length: count }, (_, at) => turn(`Turn ${at}?`, (count - at) * DAY, status()));
   const lines = (shown: unknown) => byTestId(shown, 'timeline-question').map(text);
   beforeEach(() => { checks = items => ok({ items: items.map(() => ({ state: 'same' })) }); });

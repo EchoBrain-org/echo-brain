@@ -148,7 +148,6 @@ describe('Answer layout v2 (ADR-0051)', () => {
     for (const date of ['2026-02-30', '2026-10-2', 'Oct 20', '2026-10-20T00:00:00Z']) expect(() => check(changed(1, { events: [{ ...events[0], date }, events[1]] }))).toThrow('date is invalid');
     expect(() => check(changed(1, { events: [{ ...events[0], who: '' }, events[1]] }))).toThrow('who is invalid');
     expect(() => check(changed(1, { events: [{ ...events[0], link: 'x' }, events[1]] }))).toThrow('unexpected shape');
-    // One event is a timeline too.
     expect(check([{ kind: 'timeline', statements: [0], events: [events[0]] }, { kind: 'text', statements: [1] }], two)[0]).toMatchObject({ kind: 'timeline' });
   });
 

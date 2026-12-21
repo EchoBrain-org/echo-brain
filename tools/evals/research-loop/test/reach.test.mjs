@@ -18,7 +18,6 @@ const meetings = meetingIndex(dataset.additions);
 const caseById = id => substitutePerson(dataset.cases.find(entry => entry.id === id), "Zhen Ye");
 const M6 = ["decision", "action", "rationale"].map(item => ({ meeting: "M6", item }));
 
-/** One read as a round records it (AgenticResearchActionV1). */
 const action = (tool, args, result = {}) => ({ tool, args, result: { items: [], opened: [], ...result } });
 const round = (number, ...actions) => ({ round: number, elapsed_ms: 1, plan: [], actions, rejected: [] });
 const finish = number => round(number, { tool: "finish", args: {}, result: { items: [], opened: [] } });

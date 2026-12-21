@@ -26,7 +26,6 @@ function ticket(key: string, text?: string): EvidenceDeskItemV2 {
     attributes: { status: "Open" }, receipt_sha256: canonicalSha256({ key, text: text ?? null }),
   } satisfies EvidenceDeskItemV2);
 }
-/** One newest-first ticket page of 20 metadata rows, and a cursor while pages remain. */
 const ticketPage = (page: number, pages: number) => result(Array.from({ length: 20 }, (_, index) => ticket(`ECHO-${page * 20 + index + 1}`)), page + 1 < pages ? { next_cursor: `page-${page + 2}` } : {});
 const pageOf = (input: EvidenceDeskListInputV2) => input.cursor === undefined ? 0 : Number(input.cursor.slice(5)) - 1;
 
@@ -36,7 +35,6 @@ const brief = (task: string, starting: readonly unknown[], options: Partial<Agen
 });
 const affects = (status: string) => step([part("What does E1 affect?", [need("tickets the record affects", status)])], status === "open" ? [] : [{ tool: "finish", args: {} }]);
 const reads = (status: string, actions: readonly { tool: string; args: Record<string, string> }[]) => ({ ...affects(status), actions });
-/** A finish that cites what research read in full. */
 const found = (...evidence: readonly string[]) => step([part("Recheck", [need("current state", "found", evidence)])], [{ tool: "finish", args: {} }]);
 
 describe("research loop: finishing with nothing found", () => {
@@ -52,12 +50,10 @@ describe("research loop: finishing with nothing found", () => {
       affects("not_found"),
     ], { live_sources: [JIRA], openCitation: async () => result([approved]), list });
     const view = await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
-    // The first finish is accepted: no repair, and no further ticket page is read.
     expect(h.generate).toHaveBeenCalledTimes(2);
     expect(view.rounds.map(round => round.rejected)).toEqual([[], []]);
     expect(list).toHaveBeenCalledTimes(1);
     expect(view.stop).toEqual({ reason: "finished", completed: true });
-    // Coverage still says the inventory was not read to its end.
     expect(view.coverage.inventories).toEqual([expect.objectContaining({ source: "tickets", shown_count: 20, more: true })]);
   });
 
@@ -74,7 +70,6 @@ describe("research loop: finishing with nothing found", () => {
     const view = await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
     expect(view.rounds[1]!.rejected).toEqual([expect.stringContaining('listed inventory still has unread pages; repeat list with {"source":"tickets"}, or search tickets for the fact')]);
     expect(h.prompt(2).validation_error).toContain("or search tickets for the fact");
-    // Once tickets were searched, the same finish is accepted.
     expect(view.stop).toEqual({ reason: "finished", completed: true });
   });
 
@@ -135,7 +130,6 @@ describe("research loop: list", () => {
     const view = await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
     expect(list).toHaveBeenCalledTimes(1);
     expect(h.prompt(2).last_results).toEqual([expect.objectContaining({ tool: "list", items: [], more: false, note: "already listed in full; nothing more to list" })]);
-    // Two repeat lists add nothing, so research stops before a fourth step.
     expect(h.generate).toHaveBeenCalledTimes(3);
     expect(view.stop).toEqual({ reason: "no_progress", completed: false });
   });
@@ -165,11 +159,9 @@ describe("research loop: search", () => {
     const h = harness([again, again, again, step([part("What does E1 affect?", [need("tickets the record affects", "found", ["E3"])])], [{ tool: "finish", args: {} }])], { live_sources: [JIRA], openCitation: async () => result([approved]), search });
     const view = await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
     expect(view.stop).toEqual({ reason: "finished", completed: true });
-    // The repeat read the desk again; its own notice buys no third read.
     expect(search).toHaveBeenCalledTimes(2);
     expect(h.prompt(2).last_results).toEqual([expect.objectContaining({ results: ["E3"], notice: "Live pages could not be searched just now." })]);
     expect(h.prompt(3).last_results).toEqual([expect.objectContaining({ tool: "search", note: "already searched; results are in your scratchpad" })]);
-    // The planner is told of the search once.
     expect(h.prompt(3).searches_done).toEqual([{ query: "THERM-50 status", time_zone: "UTC" }]);
   });
 });
@@ -222,7 +214,6 @@ describe("research loop: open walks a document", () => {
     ...(text === undefined ? {} : { text }), visibility: "team", receipt_sha256: canonicalSha256({ passage: n, text: text ?? null }),
   } satisfies EvidenceDeskItemV2);
   const body = (n: number) => passage(n, `Passage ${n} of the thermal display PRD.`);
-  /** The desk opens a passage with the passage before and after it. */
   const around = (input: { readonly item: string }) => {
     const n = Number(input.item.slice(8));
     return result([body(n), ...[n - 1, n + 1].filter(value => value > 0).map(body)]);
@@ -385,7 +376,6 @@ describe("research loop: starting evidence", () => {
     let whenFirstReturned: readonly boolean[] = [];
     const openCitation = vi.fn(async (input: EvidenceDeskOpenCitationInputV2) => {
       signals.set(keyOf(input), input.signal!);
-      // The item before the failure is still read, as it would be one at a time; the one after it is stopped.
       if (keyOf(input) === "48") {
         await new Promise(resolve => setTimeout(resolve, 5));
         whenFirstReturned = [input.signal!.aborted, signals.get("47")!.aborted];
@@ -450,7 +440,6 @@ describe("research loop: search only (a record in no project)", () => {
     expect(live).toMatch(/^[^\n]+$/u);
     expect(live).not.toMatch(/\blist\b/u);
     expect(tools(0, h)).toEqual(["search", "open", "finish"]);
-    // The catalog keeps each source's description but drops what only list uses.
     const catalog = h.prompt(0).source_catalog as readonly Record<string, unknown>[];
     expect(catalog.map(entry => entry.source)).toEqual(["meetings", "documents", "tickets"]);
     expect(catalog[2]).toMatchObject({ description: "Live work items.", tool_id: "jira" });
@@ -526,7 +515,6 @@ describe("research loop: prompt layout", () => {
       search: async input => result(input.query === "display" ? [second, record("panel", "The panel spec shows one decimal.")] : [record("driver", "The driver rounds to one decimal.")]),
     });
     await h.research.research({ trigger: "approved_record", brief: task });
-    // Everything up to the end of a step's seen entries.
     const evidence = (index: number) => { const prompt = h.inputs[index]!.user_prompt; return prompt.slice(0, prompt.indexOf('],"', prompt.indexOf('"seen":['))); };
     for (const index of [0, 1, 2]) expect(h.prompt(index).opened).toEqual([expect.objectContaining({ id: "E1" }), expect.objectContaining({ id: "E2" })]);
     expect(h.inputs[1]!.user_prompt.startsWith(evidence(0))).toBe(true);
@@ -565,7 +553,6 @@ describe("research loop: prompt layout", () => {
 });
 
 describe("research loop: need ids", () => {
-  /** A proposed need that names the plan's id for it. */
   const withId = (id: string, value: ReturnType<typeof need>) => ({ id, ...value });
   const release = "clean-v1-20261015-follow-ups-25bff4b-r2";
   const question = `What was decided about synthetic staging release ${release}?`;
@@ -591,12 +578,10 @@ describe("research loop: need ids", () => {
   it("accepts a finish that rewords a need but keeps its id (005d7876)", async () => {
     const h = harness([first, reworded("N1"), answer], { search });
     const { research } = await h.research.answerWithResearch({ question });
-    // The planner sees each need's id; the first finish is accepted, with no repair.
     expect(h.prompt(1).plan).toEqual([{ part: 1, question, notes: "", needs: [{ id: "N1", need: planned, kind: "content", status: "open", evidence: [] }] }]);
     expect(h.generate).toHaveBeenCalledTimes(3);
     expect(research.rounds.map(round => round.rejected)).toEqual([[], []]);
     expect(research.stop).toEqual({ reason: "finished", completed: true });
-    // A need keeps the wording first planned, and the bundle's plan carries no ids.
     expect(research.plan[0]!.needs).toEqual(settled);
   });
 
@@ -611,7 +596,6 @@ describe("research loop: need ids", () => {
   it("settles a need by its id in any part, and gives each new need the next id", async () => {
     const h = harness([
       step([part("When is launch?", [need("launch date", "open")]), part("Who owns it?", [need("launch owner", "open")])], [{ tool: "search", args: { query: "launch" } }]),
-      // Parts reordered: the ids still name the right needs.
       step([
         part("Who owns it?", [withId("N2", need("owner of the launch", "found", ["E2"])), need("owner's team", "open")]),
         part("When is launch?", [withId("N1", need("approved launch date", "found", ["E1"]))]),
@@ -624,7 +608,6 @@ describe("research loop: need ids", () => {
       { part: 1, question: "When is launch?", notes: "", needs: [{ id: "N1", need: "launch date", status: "found", evidence: ["E1"] }, { id: "N3", need: "owner's team", status: "open", evidence: [] }] },
       { part: 2, question: "Who owns it?", notes: "", needs: [{ id: "N2", need: "launch owner", status: "found", evidence: ["E2"] }] },
     ]);
-    // A finish that leaves N3 open is refused by its id.
     expect(view.rounds[2]!.rejected[0]).toContain('part 1 need N3 "owner\'s team" is still open');
   });
 
@@ -636,7 +619,6 @@ describe("research loop: need ids", () => {
         part("When and who?", [withId("N1", need("launch date", "found", ["E1"]))]),
         part("Who owns launch?", [withId("N2", need("launch owner", "found", ["E2"])), need("owner's team", "open")]),
       ], [{ tool: "search", args: { query: "launch team" } }]),
-      // A part made only of planned needs adds no part: the finish is accepted.
       step([part("When and who?", []), part("Who owns launch?", [withId("N3", need("owner's team", "found", ["E2"]))]), part("Owner?", [withId("N2", need("launch owner", "found", ["E2"]))])],
         [{ tool: "finish", args: {} }]),
     ], { search: async () => result([record("date", "Launch is approved for Tuesday."), record("owner", "Mara owns the launch for the platform team.")]) });
@@ -676,14 +658,12 @@ describe("research loop: no clock and no round limit", () => {
     const view = await h.research.research({ trigger: "approved_record", brief: brief("Find what changed.", []) });
     expect(view.stop).toEqual({ reason: "finished", completed: true });
     expect(view.cost).toMatchObject({ rounds: 51, fallbacks: 0 });
-    // Every step call has the same silence period: nothing shrinks as time passes.
     expect(new Set(h.inputs.map(input => input.timeout_ms))).toEqual(new Set([180_000]));
   });
 
   it("stops with no_progress only when the planner repeats reads it already made and they add nothing", async () => {
     const h = harness((_input, index) => index === 0 ? searching(0) : searching(0), { search });
     const view = await h.research.research({ trigger: "approved_record", brief: brief("Find what changed.", []) });
-    // The first search is new work; the next two only repeat it.
     expect(view.stop).toEqual({ reason: "no_progress", completed: false });
     expect(view.cost).toMatchObject({ rounds: 3 });
   });
@@ -732,7 +712,6 @@ describe("research core: what a task trigger's renderer was shown and cited", ()
 describe("research loop: need kinds (ADR-0041)", () => {
   const question = (text: string): AgenticBriefV1 => ({ goal: { kind: "question", question: text }, starting: [], budget: AGENTIC_RESEARCH_LIVE_BUDGET_V1, options: {} });
   const kinded = (text: string, kind: string | undefined, status: string, evidence: readonly string[] = []) => ({ ...need(text, status, evidence), ...(kind === undefined ? {} : { kind }) });
-  /** A proposed need that names the plan's id for it. */
   const withId = (id: string, value: ReturnType<typeof need>) => ({ id, ...value });
   const needSchema = (h: ReturnType<typeof harness>, index: number) => (h.inputs[index]!.schema as { properties: { parts: { items: { properties: { needs: { items: { required: string[]; properties: Record<string, unknown> } } } } } } }).properties.parts.items.properties.needs.items;
   const launch = record("launch", "Launch is approved for Tuesday.");
@@ -752,7 +731,6 @@ describe("research loop: need kinds (ADR-0041)", () => {
     ] }]);
     expect(view.plan[0]!.needs).toEqual([{ need: "launch date", kind: "content", status: "found", evidence: ["E1"] }, { need: "open actions", kind: "which_items", status: "found", evidence: ["L1"] }]);
     expect(view.rounds.map(round => round.plan[0]!.needs.map(value => value.kind))).toEqual([["content", "which_items"], ["content", "which_items"]]);
-    // A part research gives no need of its own still needs its answer: content.
     const bare = harness([
       step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
     ], { search: async () => result([launch]) });
@@ -770,7 +748,6 @@ describe("research loop: need kinds (ADR-0041)", () => {
     ], { search: async () => result([launch]) });
     expect((await huge.research.research({ trigger: "ask", brief: question(`When is launch${"?".repeat(10_000)}`) })).plan[0]!.needs[0]!.status).toBe("found");
     expect(bare.prompt(1).plan).toEqual([{ part: 1, question: "When is launch?", notes: "", needs: [{ id: "N1", need: "When is launch?", kind: "content", status: "open", evidence: [] }] }]);
-    // A task goal declares nothing: its schema, plan view and bundle have no kind.
     const plain = harness([
       step([part("When is launch?", [kinded("launch date", "which_items", "open")])], [{ tool: "search", args: { query: "launch" } }]),
       step([part("When is launch?", [withId("N1", kinded("launch date", "which_say", "found", ["E1"]))])], [{ tool: "finish", args: {} }]),
@@ -788,7 +765,6 @@ describe("research loop: need kinds (ADR-0041)", () => {
 
 describe("research loop: corrections of model output (model scaffolding audit 2026-10-20)", () => {
   const approved = record("display", "Approved: the display shows two decimals.");
-  /** Every correction of model output the run's spans counted, summed by name. */
   async function corrected(run: () => Promise<unknown>): Promise<Record<string, number>> {
     const sum: Record<string, number> = {};
     await observeCoreRuntimeV1("research_run", run, { observer: event => {
@@ -797,7 +773,6 @@ describe("research loop: corrections of model output (model scaffolding audit 20
     return sum;
   }
   const research = (h: ReturnType<typeof harness>) => () => h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
-  /** The need research planned in its first step, found with the items it cites. */
   it.each(["search", "list"] as const)("never takes a %s with items its date filter could not test as a finished read for not_found", async tool => {
     // Zero matches, and two items that lack the date asked for: the read did not test them, so it proves no absence.
     const read = vi.fn(async () => result([], { unchecked: { count: 2, dates: ["approved"] } }));
@@ -809,7 +784,6 @@ describe("research loop: corrections of model output (model scaffolding audit 20
     ], { openCitation: async () => result([approved]), [tool]: read });
     const view = await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
     expect(read).toHaveBeenCalledTimes(1);
-    // The finish and its repair are both refused.
     expect(view.rounds[1]!.rejected).toEqual([expect.stringContaining("is not_found before any completed search"), expect.stringContaining("is not_found before any completed search")]);
     expect(view.stop.completed).toBe(false);
   });

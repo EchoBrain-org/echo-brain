@@ -1,9 +1,7 @@
 import type { TicketOwnerAccountsV1 } from '../application/ports/ticket-owner-accounts-v1.js';
 
 export interface ImpactOwnerCandidateV1 {
-  /** The stored citation pointer of the affected item. */
   readonly pointer: Readonly<Record<string, unknown>>;
-  /** The owner name the impact card took from the item's details, if any. */
   readonly owner_name?: string;
 }
 /** An assignee account match is stored as `jira_account`: a frozen V18 baseline and organization-api value, renamed only by a versioned migration. */
@@ -14,7 +12,6 @@ export interface ImpactOwnerPeopleV1 {
   isActiveMember(organizationId: string, membershipId: string): boolean;
 }
 
-/** The ticket id of a ticket on the owner accounts' tool and site, else undefined. */
 function siteTicketId(pointer: ImpactOwnerCandidateV1['pointer'], owners: TicketOwnerAccountsV1 | undefined): string | undefined {
   return owners !== undefined && pointer.kind === 'ticket' && pointer.tool_id === owners.tool_id && pointer.external_scope_id === owners.external_scope_id &&
     typeof pointer.ticket_id === 'string' ? pointer.ticket_id : undefined;

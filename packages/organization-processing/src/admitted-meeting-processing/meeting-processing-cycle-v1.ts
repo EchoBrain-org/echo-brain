@@ -157,7 +157,6 @@ export type MeetingProcessingCandidateV1 =
   | ActionableMeetingProcessingCandidateV1
   | NonActionableMeetingProcessingCandidateV1;
 
-/** The immutable Authority snapshot associated with a durable candidate. */
 export type FrozenMeetingProcessingCandidateSnapshotV1 = MeetingProcessingCandidateV1 & {
   readonly admission: AdmittedMeetingProcessingAdmissionV1;
   readonly meeting: MeetingDocument;
@@ -172,7 +171,6 @@ export interface ApprovalWorkflowStageInputV1 {
 }
 
 export type ApprovalWorkflowStageResultV1 =
-  /** The proposal is frozen; `stage_id` is its approval_id. */
   | { readonly kind: "staged"; readonly stage_id: string }
   | { readonly kind: "revoked" }
   | { readonly kind: "state_drift" };
@@ -274,7 +272,6 @@ export interface AdmittedMeetingProcessingCycleV1Options {
   readonly processor: DecisionProcessorAdapter;
   readonly state: AuthorityMeetingProcessingStateV1;
   readonly stager: ApprovalWorkflowStagerV1;
-  /** Provider-owned cursor and source-metadata validation. */
   readonly source_cursor_policy: AdmittedMeetingSourceCursorPolicyV1;
   /** Live composition supplies the durable, one-attempt automatic spend guard. */
   readonly extraction_attempts?: ExtractionAttemptStoreV1;
@@ -783,7 +780,6 @@ export class AdmittedMeetingProcessingCycleV1 {
           });
         } catch (holdError) {
           complete();
-          // The extraction failure stays the error; why it could not park rides along.
           if (error instanceof Error) error.cause ??= holdError;
           throw error;
         }

@@ -110,7 +110,6 @@ describe('thin live ticket dispatcher', () => {
     expect(result.items.map(item => item.id)).toEqual(['local-1', 'ticket-1', 'page-1', 'local-2', 'ticket-2', 'page-2']);
     expect(result.truncated).toBe(true);
     expect(result.receipt_digests).toEqual([receipt('local'), receipt('jira'), receipt('knowledge')]);
-    // ECHO's own half reads every kind it holds.
     expect(f.base.search).toHaveBeenCalledWith(expect.objectContaining({ query: 'launch' }));
     expect(vi.mocked(f.base.search).mock.calls[0]![0]).not.toHaveProperty('kinds');
   });
@@ -142,7 +141,6 @@ describe('thin live ticket dispatcher', () => {
     const result = await observeCoreRuntimeV1('ask_request', () => desk.search({ query: 'launch', limit: 4 }), { observer: event => { events.push(event); } });
     expect(result.items.map(item => item.id)).toEqual(['local-1', 'page-1', 'local-2', 'page-2']);
     expect(result.notice).toBe('Live tickets could not be searched just now, so these results leave them out.');
-    // Research reads it as an availability failure: absence among live tickets is unproven.
     expect(result.notice_kind).toBe('availability');
     expect(result.receipt_digests).toEqual([receipt('local'), receipt('knowledge')]);
     expect(JSON.stringify(result)).not.toContain('private provider failure');
@@ -190,7 +188,6 @@ describe('thin live ticket dispatcher', () => {
     const result = await desk.search({ query: 'launch', limit: 4 });
     expect(result.items.map(item => item.id)).toEqual(['ticket-1', 'ticket-2', 'ticket-3']);
     expect(result.notice).toBe('Meetings and documents could not be searched with these words, so these results leave them out: Shorten the question or search query to at most 240 Unicode code points. Live pages could not be searched with these words, so these results leave them out: Fixture page query rule');
-    // The same words would be refused again, so this is no availability notice.
     expect(result.notice_kind).toBe('informational');
     // A search of meetings alone refuses as asked, and one every source refuses keeps the refusal.
     vi.mocked(f.base.search).mockRejectedValueOnce(new AuthorityOperationError('invalid_request', 'Fixture rule'));
@@ -262,7 +259,6 @@ describe('thin live ticket dispatcher', () => {
     const result = await deskWith(f.base, f.ticket, f.page).search({ query: 'launch', limit: 2 });
     expect(result.items.map(item => item.id)).toEqual(['local-1', 'ticket-1']);
     expect(result).toMatchObject({ truncated: true, notice: 'Meeting records were unavailable when this request began.', receipt_digests: [receipt('local'), receipt('jira'), receipt('knowledge')] });
-    // The base desk's notice that meeting records could not be searched keeps its availability kind when joined.
     expect(result.notice_kind).toBe('availability');
   });
   it.each(['page', 'local'] as const)('refuses a Jira grant revoked during the final %s await without repeating provider reads', async later => {

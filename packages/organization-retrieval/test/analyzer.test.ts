@@ -51,7 +51,6 @@ describe('readable-search analyzer', () => {
     expect(score(0, ['common', 'rare'])).toBeGreaterThan(score(1, ['common', 'rare']));
     // Eight repeats of a term score well under eight times one occurrence.
     expect(score(4, ['common'])).toBeLessThan(score(2, ['common']) * 3);
-    // Scores are fixed-point integers.
     for (const index of [0, 1, 2, 3, 4]) expect(Number.isInteger(score(index, ['common', 'rare']))).toBe(true);
   });
 

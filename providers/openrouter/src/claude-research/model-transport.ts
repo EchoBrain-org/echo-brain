@@ -41,7 +41,6 @@ export class ClaudeModelTransportErrorV1 extends Error {
   readonly diagnostic: { readonly failure_class: 'adapter_transport'; readonly http_status: null; readonly unbilled?: true };
   constructor(readonly unbilled = false) {
     super('Research provider transport failed');
-    // Where the model gate reads it; a failure whose billing is unknown carries no flag.
     this.diagnostic = { failure_class: 'adapter_transport', http_status: null, ...(unbilled ? { unbilled: true as const } : {}) };
   }
 }
@@ -101,7 +100,6 @@ function providerForwarderV1(options: {
         const value = input.req.headers[key]; if (typeof value === 'string') headers[key] = value;
       }
       const upstream = request({ hostname: options.hostname, port: 443, method: 'POST', path: `${options.path_prefix}${input.path}`, headers, signal: input.signal }, reply => {
-        // A reply means the upstream received the request.
         connected = true;
         annotateCoreRuntimeV1({ counts: { http_status: reply.statusCode ?? 0 } });
         // A redirect is never followed or handed to the SDK to follow: the first endpoint may have run the request, so

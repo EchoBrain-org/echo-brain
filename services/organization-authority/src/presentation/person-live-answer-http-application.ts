@@ -5,7 +5,6 @@ import type {
 /** One Ask as the HTTP boundary hands it on, on the V3 request; the bearer and the cancellation signal stay in it. */
 export interface PersonAnswerHttpInputV1 {
   readonly access_token: string;
-  /** May carry the asker's previous turn (ADR-0047). */
   readonly request: PersonAnswerRequestV3;
   readonly time_context?: PersonAskTimeContextV1;
   readonly signal?: AbortSignal;

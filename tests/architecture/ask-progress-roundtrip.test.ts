@@ -40,9 +40,7 @@ type Scope = { readonly kind: 'global' } | { readonly kind: 'project'; readonly 
 type Expect = { readonly authority: string; readonly membership_id: string };
 interface CliRun { readonly exit: number; readonly stdout: string; readonly stderr: string; readonly overflow: boolean }
 type Source = Json & { readonly kind: 'record' | 'original' | 'follow_up' | 'ticket' | 'page' | 'project' | 'person' | 'tool' | 'container'; readonly label: string };
-/** The line's model: the stage, how many items it is about to read, and the items read since the last search, which it names. */
 interface Progress { readonly started: number; readonly stage: string | null; readonly pending: number; readonly read: readonly Source[] }
-/** What the page keeps of an answer's receipt: how many items it looked through. */
 interface Receipt { readonly looked_through: number }
 interface Notice { readonly cancel_id: string; readonly expect: Expect; readonly step: Json }
 interface Store {
@@ -57,7 +55,6 @@ interface Store {
   followUpShown(): { kind: string; item_id?: string; item?: Json | null } | null;
   getState(): {
     ask:{ asking: { progress: Progress } | null; took: Record<string, { receipt: Receipt; took: number }>; failed: unknown } | null;
-    /** The Ask timeline (ADR-0047): each answered turn, newest last, as the page keeps it. */
     timeline: { turns: readonly { id: string; answer: { sources: readonly Source[] } }[] };
     sources: { records: Record<string, { loading: boolean; value?: { decisions: { items: { atom_id?: string; text: string }[] } } }>;
       evidence: { reads: Record<number, { loading: boolean; value?: { text: string } }> } | null;
@@ -76,7 +73,6 @@ const NOTE = 'Private planner note: weigh the Jira review against Confluence.';
 const ASK_AUDIT = "SELECT body_json FROM authority_person_read_decision_audit_v2 WHERE body_json LIKE '%echo-person-agentic-ask-audit-v1%'";
 const commitment = (item: PersonAnswerCitationV8) => canonicalSha256(item.citation);
 
-/** Every object key anywhere in a value. */
 function keysOf(value: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(value)) for (const item of value) keysOf(item, into);
   else if (value !== null && typeof value === 'object') for (const [key, item] of Object.entries(value)) { into.add(key); keysOf(item, into); }
@@ -112,7 +108,6 @@ async function app() {
     desktop<{ openerOf(source: Source): { pane: string; meeting?: string; page: { kind: string; ref: Json } | null } }>('renderer/openers.ts'),
   ]);
 
-  // The Person client, signed in with the session the Authority issued, reaching it over loopback HTTP.
   const home = join(roots[0]!, 'person-home');
   mkdirSync(home, { mode: 0o700 });
   new PersonSessionStore(home).install(AUTHORITY, f.initialized.authority_id, f.session);
@@ -130,7 +125,6 @@ async function app() {
   const notices: Notice[] = [];
   const refused = vi.fn();
   const runs: CliRun[] = [];
-  /** The host's live Asks, by the page's cancel id. */
   const asks = new Map<string, AbortController>();
   let store!: Store;
   // As the host's forAccount does: every command pinned to the page's account, and output its view refuses a failure the
@@ -160,7 +154,6 @@ async function app() {
     if (method === 'ask.cancel') { asks.get(params.cancel_id as string)?.abort(); return ok(null); }
     if (method === 'ask.record') return viewed(await runCli(runPersonClientCli, pinned(ask.askRecordArgv(params.record as Json)), client), raw => views.recordView(raw, params.record as Json));
     if (method === 'ask.source') return viewed(await runCli(runPersonClientCli, pinned(ask.askSourceArgv(params.ref as Json, params.scope as Scope)), client), views.evidenceView);
-    // A follow-up's row, as the host reads one: the runs command, its result validated, the item as the page has it.
     if (method === 'runs' && (params.request as Json).operation === 'item') {
       const request = validatePersonRunsRequestV1(params.request);
       return viewed(await runCli(runPersonClientCli, pinned(['runs', `--request=${JSON.stringify(request)}`]), client),
@@ -169,7 +162,6 @@ async function app() {
     return quiet(method, account);
   });
 
-  // A fresh page, signed in as the client is.
   vi.resetModules();
   store = await desktop<Store>('renderer/store.ts');
   await store.refreshStatus();
@@ -178,12 +170,10 @@ async function app() {
   return { f, store, views, progress, openerOf, account, lines, notices, refused, runs, audits, asked };
 }
 
-/** The steps the client printed before its last line. */
 function stepsOf(lines: readonly string[]): PersonAskProgressStepEventV3[] {
   return lines.map(line => validatePersonAskProgressLineV3(JSON.parse(line)).progress);
 }
 
-/** The catalog's sources, as a step on /v7 names them (ADR-0040, research tool contract v1). */
 const SEARCHED = [{ kind: 'meetings' }, { kind: 'documents' }, { kind: 'tickets', tool_id: 'jira' }, { kind: 'pages', tool_id: 'confluence' }, { kind: 'follow_ups' },
   { kind: 'projects' }, { kind: 'people' }, { kind: 'tools' }];
 
@@ -191,10 +181,8 @@ describe('Ask progress from the Authority through the Person client to the deskt
   it('streams each step to the page while the Authority works on /v7, then folds into the audited receipt, and opens what the answer cites', async () => {
     const { f, store, views, lines, refused, runs, audits, asked } = await app();
     try {
-      // The atom ids the Person client gives a cited record's items (organization-api's) are the Authority's own.
       expect(personRecordAtomIdV1(f.seeded.approved_record_sha256, 'd1')).toBe(derivedAtomIdentity(f.seeded.approved_record_sha256, 'd1'));
 
-      // While the Authority is inside the writer's model call, the page already shows what it searched and read.
       let writing: { progress: Progress; lines: number; runs: number } | undefined;
       let writerError: unknown;
       f.beforeAnswerReturn(async () => {
@@ -208,14 +196,12 @@ describe('Ask progress from the Authority through the Person client to the deskt
       expect(runs).toHaveLength(1);
       expect(runs[0]).toMatchObject({ exit: 0, stderr: '', overflow: false });
 
-      // --- The client: every step, in order, then the one final line, from /v7 alone. ---
       expect(asked).toEqual(['/v7/person/ask']);
       const steps = stepsOf(lines.slice(0, -1));
       const final = validatePersonAskProgressResultLineV3(JSON.parse(lines.at(-1)!));
       expect(final.result.schema_version).toBe(8);
       expect(final.receipt).toBeDefined();
       const receipt = final.receipt!;
-      // Everything up to the writer's stage reached the page while the Authority was still writing.
       const writerAt = steps.findIndex(step => step.type === 'stage' && step.stage === 'writing');
       expect(writerAt).toBeGreaterThan(0);
       expect(writing).toMatchObject({ runs: 0, lines: writerAt + 1 });
@@ -241,7 +227,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
       // The receipt names exactly what was named while it ran, rebuilt after the final check; the answer cites only named items.
       expect(receipt.rows.flatMap(row => row.type === 'read' ? row.items : []).map(commitment)).toEqual(named.map(commitment));
       expect(receipt.rows.filter(row => row.type === 'searched')).toEqual(searched);
-      // It looked through every item research was shown, as a row or in full (ADR-0043): at least what it named.
       expect(receipt.looked_through).toBeGreaterThanOrEqual(named.length);
       for (const citation of final.result.citations) expect(named.map(commitment)).toContain(commitment(citation));
       // The request's one audit record lists what was named, as citation commitments in naming order, never labels.
@@ -250,11 +235,8 @@ describe('Ask progress from the Authority through the Person client to the deskt
       expect(audit).toMatchObject({ outcome: 'answered', named_citation_digests: named.map(commitment), response_sha256: canonicalSha256(final.result) });
       for (const item of named) expect(JSON.stringify(audit)).not.toContain(JSON.stringify(item.label));
 
-      // --- The host: it took every step line as a step. ---
       expect(refused).not.toHaveBeenCalled();
 
-      // --- The page with the answer: its line named every item the client printed while the Authority wrote; of the receipt it keeps
-      // only how many items it looked through; and the answer's sources open the exact item. ---
       const shown = store.getState().timeline.turns.at(-1)!;
       const pageReceipt = store.getState().ask!.took[shown.id]?.receipt;
       expect(store.getState().ask!.asking).toBeNull();
@@ -274,7 +256,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
       const record = store.getState().sources!.records[f.seeded.approved_record_sha256]!.value!;
       expect(record.decisions.items.map(item => item.atom_id)).toContain(decision.atom_id);
       expect(store.fullPageOffered()).toBe(true);
-      // The document it cites opens its cited passage, read where the Ask was asked.
       const passages = groups[groupOf('original')]!.indexes;
       store.chooseSource(groupOf('original'), null, shown.id);
       await vi.waitFor(() => expect(passages.every(at => store.getState().sources?.evidence?.reads[at]?.value)).toBe(true), { timeout: 10_000, interval: 10 });
@@ -288,7 +269,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
     const DECIDED = 'Launchscope rolls out to the pilot group first.';
     const item_id = f.followUp(EXPECTED);
     try {
-      // While the Authority is inside the writer's model call, the line has named the follow-up it read.
       let whileAsking: { named?: Json; error?: unknown } = {};
       f.beforeAnswerReturn(async () => {
         try {
@@ -302,7 +282,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
       expect(runs[0]).toMatchObject({ exit: 0, stderr: '', overflow: false });
       expect(refused).not.toHaveBeenCalled();
 
-      // --- The Authority and the client: the follow-up was searched, named once its check passed, cited, and audited. ---
       const steps = stepsOf(lines.slice(0, -1));
       const final = validatePersonAskProgressResultLineV3(JSON.parse(lines.at(-1)!));
       expect(final.result.schema_version).toBe(8);
@@ -326,15 +305,12 @@ describe('Ask progress from the Authority through the Person client to the deskt
         for (const key of [...NEVER_KEYS, 'owner', 'status', 'check', 'decision', 'expected']) expect(keys.has(key), `${key} in ${line}`).toBe(false);
       }
 
-      // --- The page: the line named the follow-up while the writer ran; the answer's source opens beside it, then its item page. ---
       expect(whileAsking.named).toEqual({ kind: 'follow_up', label: EXPECTED, item_id });
       const shown = store.getState().timeline.turns.at(-1)!;
       const source = { kind: 'follow_up', label: EXPECTED, item_id };
-      // Each source also keeps the citation the answer carried (`cited`), for the timeline's checks.
       expect(shown.answer.sources).toContainEqual(expect.objectContaining(source));
       expect(views.answerView(JSON.parse(lines.at(-1)!), { kind: 'global' }).sources).toContainEqual(expect.objectContaining(source));
       expect(openerOf(source as Source)).toEqual({ pane: 'follow_up', page: { kind: 'follow_up', item_id } });
-      // Chosen beside the answer, it is read as Home reads it, and offers Open: its item page, read again.
       store.chooseSource(store.answerGroups().findIndex(group => shown.answer.sources[group.indexes[0]!]!.kind === 'follow_up'), null, shown.id);
       await vi.waitFor(() => expect(store.getState().sources?.followUps[item_id]?.value).toBeDefined(), { timeout: 10_000, interval: 10 });
       expect(store.getState().sources!.followUps[item_id]!.value).toMatchObject({ item_id, state: 'open', expected: EXPECTED, owner: { membership_id: account.membership_id } });
@@ -360,7 +336,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
         await released;
       });
       await store.ask(QUESTION, { kind: 'global' });
-      // The client stopped without an answer line, and the page dropped the Ask with all it named.
       expect(runs).toHaveLength(1);
       expect(runs[0]!.exit).not.toBe(0);
       const steps = stepsOf(lines);

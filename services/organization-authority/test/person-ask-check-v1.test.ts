@@ -195,7 +195,6 @@ describe('Ask source check: the database kinds', () => {
     const projectA = { kind: 'project', project_id: f.projectA };
     const never = { kind: 'project', project_id: 'prj_6b0f8a52-55a4-4f6e-9a39-6d3c8c3c2a10' };
     expect(await check('mina', [item(projectA), item(never)])).toEqual([SAME, UNREADABLE]);
-    // Okafor is not in project A.
     expect(await check('okafor', [item(projectA)])).toEqual([UNREADABLE]);
     // Leaving project A: an old answer's roster sentence citing it is no longer readable to Mina.
     f.db.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=? AND status='active'").run(f.clock().toISOString(), f.projectA, f.membership('mina'));
@@ -230,7 +229,6 @@ describe('Ask source check: the database kinds', () => {
     const followUp = (itemId: string) => ({ kind: 'follow_up', item_id: itemId });
     const before = new Date(Date.parse(f.ticket.sent_at!) - 1).toISOString();
     expect(await check('ari', [item(followUp(f.ticket.item_id), before), item(followUp(f.ticket.item_id), f.clock().toISOString())])).toEqual([SAME, SAME]);
-    // Mina and Rafael read the decision, so they see both rows.
     expect(await check('mina', [item(followUp(f.ticket.item_id), before), item(followUp(f.action.item_id), before)])).toEqual([SAME, SAME]);
     expect(await check('rafael', [item(followUp(f.action.item_id), before)])).toEqual([SAME]);
     // Mina closes it, then Ari hands it to Rafael: still the same for whoever still sees it.
@@ -241,7 +239,6 @@ describe('Ask source check: the database kinds', () => {
     await assign(f, 'ari', f.ticket.item_id, 'rafael');
     expect(await check('ari', [item(followUp(f.ticket.item_id), before)])).toEqual([SAME]);
     expect(await check('rafael', [item(followUp(f.ticket.item_id), before)])).toEqual([SAME]);
-    // Okafor, who cannot read the decision, sees no row: hidden and never-made follow-ups read the same.
     expect(await check('okafor', [item(followUp(f.ticket.item_id), before), item(followUp('itm_00000000-never-made'), before)])).toEqual([UNREADABLE, UNREADABLE]);
   });
 
@@ -256,7 +253,6 @@ describe('Ask source check: the database kinds', () => {
     expect(await check('mina', [cited])).toEqual([UNREADABLE]);
     await f.openItemsApp.send_item({ access_token: 'ari', request: { schema_version: 1, operation: 'send_item', item_id: id, command_id: 'send-chat', include: true } });
     expect(await check('mina', [cited])).toEqual([SAME]);
-    // A decision reader who is neither its creator nor its owner never reads it.
     expect(await check('rafael', [cited])).toEqual([UNREADABLE]);
   });
 
@@ -268,7 +264,6 @@ describe('Ask source check: the database kinds', () => {
     // The expensive read: an imported meeting's revision, verified in full.
     const imported = vi.spyOn(SqlitePersonImportedMeetingsV1.prototype, 'rows');
     try {
-      // One turn: the cited revision alone is read, not the newer one.
       expect(await check('ari', [item(f.cited.meeting)])).toEqual([SAME]);
       expect(imported).toHaveBeenCalledTimes(1);
       imported.mockClear();
@@ -356,7 +351,6 @@ describe('Ask source check: tickets and pages', () => {
     const { check } = askCheckOf(f, { live: [tickets] });
     expect(await check('ari', [item(ticket('10012')), item(ticket('10012'), '2026-10-09T09:00:00.000Z'), item(ticket('10099')), item(ticket('10077'))]))
       .toEqual([SAME, SAME, UNREADABLE, SAME]);
-    // One read for the tool, of each ticket once, with the caller's own token.
     expect(tickets.readable).toHaveBeenCalledTimes(1);
     expect(tickets.readable.mock.calls[0]![0]).toMatchObject({ access_token: 'ari', ticket_ids: ['10012', '10099', '10077'] });
   });
@@ -369,7 +363,6 @@ describe('Ask source check: tickets and pages', () => {
     const inventory = { ...page('204'), section_id: 'inventory', text_sha256: sha256Digest('') };
     expect(await check('ari', [item(page('200')), item(page('201')), item(inventory), item(page('205')), item(page('201', { section: 's5', text: 'Another section.' }))]))
       .toEqual([SAME, SAME, SAME, UNREADABLE, SAME]);
-    // One read for the tool, of each page once, with the caller's own token.
     expect(pages.versions).toHaveBeenCalledTimes(1);
     expect(pages.versions.mock.calls[0]![0]).toMatchObject({ access_token: 'ari', page_ids: ['200', '201', '204', '205'] });
   });
@@ -430,7 +423,6 @@ describe('Ask source check: deadline and cancellation', () => {
     await expect(check('ari', [item(ticket('10012'))], { signal: controller.signal })).rejects.toThrow();
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(failures).toEqual([]);
-    // Cancelled before it starts, it reads nothing.
     await expect(check('ari', [item(f.decisionCitation)], { signal: AbortSignal.abort() })).rejects.toThrow();
   });
 });
@@ -511,14 +503,12 @@ describe('Ask source check HTTP route', () => {
     ]) {
       const refused = await post('Bearer ari', invalid);
       expect(refused.status, JSON.stringify(invalid)).toBe(400);
-      // The validator's own static message names what is wrong.
       expect(await refused.json()).toEqual({ error: { code: 'invalid_request', message: expect.any(String) } });
     }
     expect((await post('Bearer ari', body, `${PERSON_ASK_CHECK_PATH_V1}?since=1`)).status).toBe(404);
     // A Person request body is held only to the Person transport bound (a note upload's 1 MiB): past it, refused whole.
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(64 * 1024)}`)).status).toBe(200);
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(PERSON_UPDATE_REQUEST_MAX_BYTES_V1)}`)).status).toBe(400);
-    // Only POST is served.
     expect((await fetch(`${base}${PERSON_ASK_CHECK_PATH_V1}`, { headers: { authorization: 'Bearer ari' } })).status).toBe(404);
   });
 

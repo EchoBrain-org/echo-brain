@@ -32,18 +32,14 @@ export interface ClientUpdateResult {
   available_release: string | null;
   checked_at: number | null;
 }
-/** How one kind of installation reads, guards and replaces itself. Without one, the core runs the CLI's. */
 export interface ClientUpdateInstallation {
-  /** The release this installation selects now. */
   installedRelease(): string;
-  /** The sha256 of that release's canonical record. */
   installedReleaseSha256(): string;
   /** The race guard captured before download; installers receive it as expected_wrapper_sha256. */
   fingerprint(): string;
   install(input: UpdateInstallerInput): void | Promise<void>;
   /** `restart` stages the update for the app to activate after it quits, so no activation check runs. */
   activation: 'immediate' | 'restart';
-  /** File name of the downloaded archive inside the core's temporary folder. */
   archive_name: string;
   download_timeout_ms: number;
 }
@@ -53,7 +49,6 @@ interface ClientUpdateDependencies {
   running_release?: string;
   fetch?: typeof fetch;
   now?: () => number;
-  /** Replaces the CLI platform installer; an adapter installation brings its own install(). */
   install?: (input: UpdateInstallerInput) => void | Promise<void>;
   installation?: ClientUpdateInstallation;
   /**
@@ -208,7 +203,6 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
   const { root, platform } = dependencies;
   const installer = cliInstaller(platform);
   const installation = dependencies.installation ?? cliInstallation(root, dependencies.install ?? installer ?? (() => rejectUpdate('adapter_unavailable')));
-  // The archive is created inside the core's download folder and nowhere else.
   if (!/^\w[\w.-]{0,127}$/.test(installation.archive_name)) rejectUpdate('unsafe_installation');
   const current = installation.installedRelease();
   const config = readClientUpdateConfig(root);
@@ -256,9 +250,7 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
   const detach = () => { for (const signal of signals) process.removeListener(signal, interrupted); };
   for (const signal of signals) process.once(signal, interrupted);
   try {
-    // Re-read under the lock before advancing the trusted sequence.
     state = loadState(directory, config);
-    // The floor too: a configure may have raised it since the read above.
     floor = Math.max(config.minimum_sequence, raisedFloor(directory, config));
     const fetcher = dependencies.fetch ?? fetch;
     const metadata: Buffer[] = [];
@@ -295,7 +287,6 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
       fsyncSync(fd);
     } finally { closeSync(fd); }
     if (bytes !== artifact.bytes || hash.digest('hex') !== artifact.sha256) rejectUpdate('artifact_mismatch');
-    // An interrupted installer keeps the lock and staging as recovery evidence.
     detach();
     await installation.install({ root, archive, artifact, manifest, expected_wrapper_sha256: fingerprint, feed });
     if (installation.activation === 'restart') {

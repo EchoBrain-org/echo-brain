@@ -199,7 +199,6 @@ describe('citations of every kind', () => {
       expect(() => validatePersonAnswerCitationV8({ ...meeting!, projects })).toThrow(/Ask response citation projects/u);
     }
     for (const value of others) expect(() => validatePersonAnswerCitationV8({ ...value!, projects: [projectId] })).toThrow('applies only to a record or a passage');
-    // An impact card's citation says nothing of where it is filed.
     expect(() => validatePersonAnswerCitationV6(filed)).toThrow('unexpected shape');
   });
 

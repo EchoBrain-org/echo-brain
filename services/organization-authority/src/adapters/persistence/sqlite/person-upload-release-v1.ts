@@ -19,7 +19,6 @@ export function releasedUploadAudienceV3(stored: PersonUploadAudienceV3, granted
     : Object.freeze({ kind: 'projects' as const, project_ids: Object.freeze(released) });
 }
 
-/** The uploader is the exact organization tenure that submitted the request. */
 export function isUploaderV1(row: AuthorityPersonMembershipBinding, reader: AuthorityPersonMembershipBinding): boolean {
   return row.organization_id === reader.organization_id && row.principal_id === reader.principal_id && row.membership_id === reader.membership_id;
 }

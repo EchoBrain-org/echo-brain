@@ -16,9 +16,7 @@ const TEXT_FIELDS = `${INVENTORY_FIELDS},description`;
 const OPEN_FIELDS = `${TEXT_FIELDS},issuelinks`;
 /** Jira's bulk fetch reads at most 100 issues per call: one search or list page is read in one bulk call. */
 const JIRA_BULK_FETCH_MAX = 100;
-/** Said with an open whose ticket text left out content (a screenshot, a macro), as Confluence says it for a page. */
 const INCOMPLETE_NOTICE = 'Some Jira ticket content could not be fully represented as text.';
-/** Said with an open that resumed from a ticket that changed since it was read. */
 const CHANGED_NOTICE = 'The ticket changed since it was read; this is the current ticket from the top.';
 const EMPTY_DIGEST = sha256Digest('');
 
@@ -35,7 +33,6 @@ interface ListState {
   readonly ids: ReadonlySet<string>;
 }
 
-/** Any positive limit: a page holds as many as are asked for, up to Jira's page and what one result can carry. */
 function limit(value: number): number {
   if (!Number.isInteger(value) || value < 1) jiraFailure('invalid_request');
   return value;
@@ -54,13 +51,11 @@ interface SearchTerms {
   readonly terms: readonly string[];
   /** Distinct issue keys among the terms, ignoring surrounding punctuation. */
   readonly keys: readonly string[];
-  /** Which of `terms` name an issue key, by the same rule as `keys`. */
   readonly keyed: readonly boolean[];
 }
 
 /** Shared keyword semantics. Never caller-authored JQL or Lucene operators. */
 function searchTerms(query: string): SearchTerms {
-  // Any length and any number of words: the request body carries the JQL, and the relaxed retry keeps a long query from matching nothing.
   if (typeof query !== 'string' || query.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(query)) jiraFailure('invalid_request');
   const terms = [...new Map(query.trim().split(/\s+/u).map(term => [term.toLowerCase(), term])).values()];
   const normalized = terms.map(term => term.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toUpperCase());
@@ -89,7 +84,6 @@ function textJql(terms: readonly string[], keyed: readonly boolean[], relaxed: b
   return `${projectId === undefined ? expression : `project = ${projectId} AND (${expression})`} ORDER BY created DESC, id DESC`;
 }
 
-/** A UTC day moved by whole days, or undefined once it leaves the four-digit years a JQL date can name. */
 function shiftDay(day: string, days: number): string | undefined {
   const value = new Date(`${day}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
@@ -179,7 +173,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     return current.origin;
   }
 
-  /** One issue under the asker's current permissions, in any project. */
   async function readIssue(id: string, origin: string, inventory: boolean, signal?: AbortSignal, related = false): Promise<ParsedJiraIssueV1> {
     const value = await transport.request({ path: `${pathPrefix}/issue/${id}`, query: { fields: inventory ? INVENTORY_FIELDS : related ? OPEN_FIELDS : TEXT_FIELDS }, signal });
     signal?.throwIfAborted();
@@ -386,7 +379,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
           start = 0;
           changed = true;
         }
-        // As many sections as the limit asks for and one result carries; the last section shown then opens the rest.
         page = sections(selected, start, maximum);
         while (page.items.length > 1 && fit(page.items.map(item => item.value)) < page.items.length) page = sections(selected, start, fit(page.items.map(item => item.value)));
         // Linked tickets come with the ticket's first whole read, in the room the limit and the result leave.
@@ -423,7 +415,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     async search(input): Promise<PersonLiveEvidencePageV1<PersonTicketCitationV1>> {
       validateEvidenceDateFilterV1(input, DATE_SELECTIONS);
       const wanted = limit(input.limit);
-      // One search page is read in one bulk call.
       const maximum = Math.min(wanted, JIRA_BULK_FETCH_MAX);
       const { terms, keys, keyed } = searchTerms(input.query);
       const projectId = pinnedProject?.id;
@@ -441,7 +432,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
           return searchPage({ jql, maximum, origin, inventory: true, projectId, signal: input.signal }); };
         const [byKey, firstText] = await Promise.all([keyIssues(named, origin, input.signal), text === undefined ? undefined : textPage(false)]);
         let byText = firstText;
-        // One retry when nothing at all matched every term; only words are dropped.
         const relaxed = byKey.length === 0 && byText !== undefined && byText.selected.length === 0 && byText.token === undefined && text!.length >= 2 && words >= 1;
         if (relaxed) byText = await textPage(true);
         await verifyConnection(input.signal);
@@ -454,7 +444,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
           found = found.map((item, index) => ({ item, index, score: score(item) })).sort((left, right) => right.score - left.score || left.index - right.index).map(entry => entry.item);
         }
         const matches = [...byKey, ...found].filter(item => matchesEvidenceDateV1(item.value.dates ?? {}, input, "created"));
-        // As many as were asked for and one result carries; the rest are reported with `truncated`.
         const selected = matches.slice(0, fit(matches.map(item => item.value), wanted));
         return Object.freeze({ items: remember(selected),
           truncated: byText?.token !== undefined || keys.length > named.length || matches.length > selected.length || selected.some(item => item.truncated),
@@ -479,7 +468,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     async list(input: PersonLiveEvidenceListInputV1): Promise<PersonLiveEvidencePageV1<PersonTicketCitationV1>> {
       validateEvidenceDateFilterV1(input, DATE_SELECTIONS);
       const wanted = limit(input.limit);
-      // One list page is one search plus one bulk read.
       const maximum = Math.min(wanted, JIRA_BULK_FETCH_MAX);
       if (input.container !== undefined && (typeof input.container !== 'string' || !(JIRA_ID.test(input.container) || JIRA_PROJECT_KEY.test(input.container)))) jiraFailure('invalid_request');
       if (pinnedProject !== undefined && input.container !== undefined && input.container !== fixedProject && !jiraProjectMatches(pinnedProject, input.container)) jiraFailure('unauthorized');

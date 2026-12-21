@@ -84,7 +84,6 @@ function Said({ quotes }: { quotes: readonly string[] }) {
   );
 }
 
-/** A decision that is not decided says so: proposed, or unresolved. */
 const STATUS: Readonly<Record<string, string>> = { proposed: 'Proposed', unresolved: 'Unresolved' };
 
 /**

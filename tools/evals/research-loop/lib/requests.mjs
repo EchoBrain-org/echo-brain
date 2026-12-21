@@ -30,7 +30,6 @@ export function rejectedAtIngress(testCase, error) {
  */
 const TRIMMED_BUNDLE = ["schema_version", "kind", "trigger", "goal", "budget", "plan", "items", "lists", "unreadable_starting", "rounds", "coverage", "stop", "cost"];
 
-/** What a saved run keeps of a read: its status, the trimmed bundle, and Ask's answer or the rendered result. */
 export function savedResult(read) {
   const research = read.research === undefined ? undefined : Object.fromEntries(TRIMMED_BUNDLE.filter(key => Object.hasOwn(read.research, key)).map(key => [key, read.research[key]]));
   return {

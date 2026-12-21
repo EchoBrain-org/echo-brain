@@ -79,11 +79,8 @@ const ITEM_COLUMNS = `item.item_id, item.run_id, item.item_key, item.pointer_jso
 const selectItems = `SELECT ${ITEM_COLUMNS}
   FROM authority_impact_items_v1 AS item`;
 const ORDER = 'ORDER BY item.created_at, item.item_id';
-/** The canonical time the store writes (`2026-10-25T17:05:00.000Z`), as a GLOB pattern. */
 const CANONICAL_TIME_GLOB = '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z';
-/** A page's position in ORDER: the last row of the previous page. */
 type After = { readonly created_at: string; readonly item_id: string };
-/** The rows after `after` in ORDER: a clause and its parameters, none for a first page. */
 function afterRow(after: After | undefined): { readonly clause: string; readonly params: readonly string[] } {
   return after === undefined ? { clause: '', params: [] }
     : { clause: 'AND (item.created_at > ? OR (item.created_at = ? AND item.item_id > ?))', params: [after.created_at, after.created_at, after.item_id] };
@@ -212,9 +209,7 @@ export class SqliteImpactItemsV1 {
    * move first (then by item id), each with `moved_at`, the latest of: its owner set by someone else, its state set by
    * someone else, and its send when someone else approved it (only the approver sends). A time counts only in the canonical
    * form the store writes. `after` is the last entry of the previous page. Nothing here decides who sees a row: the caller
-   * asks the open-items policy of each row it uses. The records index finds the rows (`+` keeps the organization term off
-   * the organization-led indexes, which would scan the whole organization); `moved_at` depends on who asks, so no index orders
-   * them, and SQLite sorts the matched rows for the page.
+   * asks the open-items policy of each row it uses.
    */
   movedByOthers(organizationId: string, membershipId: string, recordSha256s: readonly Sha256Digest[],
     options: { readonly limit: number; readonly after?: { readonly moved_at: string; readonly item_id: string } }): readonly { readonly row: ImpactItemRowV1; readonly moved_at: string }[] {
@@ -318,7 +313,6 @@ export class SqliteImpactItemsV1 {
         .all(input.run_id) as Pick<StoredItemV1, 'item_id' | 'owner_membership_id' | 'owner_match' | 'state'>[];
       const unsent = new Map(items.filter(item => item.state === 'unsent').map(item => [item.item_id, item]));
       const chosen = new Set(input.choices.map(choice => choice.item_id));
-      // With nothing left unsent, any choice names an item that is not unsent.
       if (chosen.size === 0 || chosen.size !== input.choices.length || [...chosen].some(id => !unsent.has(id))) {
         return Object.freeze({ kind: 'stale' as const });
       }

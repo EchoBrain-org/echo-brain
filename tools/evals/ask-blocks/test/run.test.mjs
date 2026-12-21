@@ -15,9 +15,7 @@ import { loadCases as loadWordingCases } from "../wording.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const generation = { generation_adapter_id: "fixture", planner_model: "fixture-model", answer_model: "fixture-model", timeout_ms: 30_000, context_tokens: 131_072, max_output_tokens: 16_000 };
 const document = loadCases();
-/** The writer's answer that Priya Raman owns it, in blocks. */
 const REPLY = Object.freeze({ blocks: [{ block: "answer", sentences: [{ text: "Priya Raman owns it.", evidence: ["E1"] }] }], not_found: [] });
-/** A run over soak-owner, one trial, with `fields` changed. */
 const options = (out, fields = {}) => ({ run: true, credentialFile: null, out, caseIds: ["soak-owner"], trials: 1, concurrency: 1, timeoutMs: 20_000, ...fields });
 /** A route that answers each writer call with REPLY, keeping every input. */
 const answering = (inputs = []) => ({ inputs, async generate_with_observation(input) {
@@ -35,7 +33,6 @@ function privateRoot(t) {
   writeFileSync(credential, "not a real credential", { mode: 0o600 });
   return { root, credential };
 }
-/** A layout v2 reply: one answer block whose sentence cites `evidence`. */
 const answerBlock = (text, evidence) => ({ blocks: [{ block: "answer", sentences: [{ text, evidence }] }], not_found: [] });
 /**
  * A writer for the wording cases that answers with `lead(case)` (by default every required fact, briefly) as its answer
@@ -81,10 +78,8 @@ test("makes no request without an explicit run and a private credential file, an
   assert.throws(() => parseArgs([...base, "--trials", "4"]), /--trials must be an integer from 1 to 3/u);
   const parsed = parseArgs([...base, "--cases", "soak-owner", "--trials", "1"]);
   assert.deepEqual([parsed.caseSet, parsed.trials, parsed.concurrency, parsed.caseIds], ["main", 1, 4, ["soak-owner"]]);
-  // A trial has no clock of its own: there is no timeout to set.
   assert.equal(Object.hasOwn(parsed, "timeoutMs"), false);
   assert.deepEqual([parseArgs(base).trials, parseArgs(base).caseIds, parseArgs([...base, "--case-set", "main"]).caseSet], [3, null, "main"]);
-  // Each case set names its own cases.
   assert.throws(() => parseArgs([...base, "--case-set", "other"]), /--case-set must be main, wording, follow_ups or lists/u);
   assert.throws(() => parseArgs([...base, "--case-set", "wording", "--cases", "soak-owner"]), /--cases must select known cases/u);
   assert.deepEqual(parseArgs([...base, "--case-set", "wording", "--cases", "owner-plain"]).caseIds, ["owner-plain"]);
@@ -162,7 +157,6 @@ test("scripts a list read, opens of some rows, and a finish with needs of each k
   assert.deepEqual(research.plan[0].needs.map((need) => [need.kind, need.status]), [["which_items", "found"], ["content", "not_found"]]);
   assert.deepEqual(research.items.slice(0, 4).map((item) => item.read_in_full), [true, true, false, false]);
   assert.equal(audits.at(-1).fallbacks, 0);
-  // Past its last step, research finishes again.
   assert.deepEqual(researchStep(listedCase, 4).actions, [{ tool: "finish", args: {} }]);
   assert.deepEqual(researchStep(listedCase, 2).parts[0].needs[0], { id: "N1", need: "tickets created on October 4", kind: "which_items", status: "open", evidence: ["L1"] });
 });
@@ -249,7 +243,6 @@ test("runs a wording case through the kernel, only the writer reaching the model
   const structured = wordingWriter();
   const { report } = await run(options, { loaded: { structured_output: structured, generation }, progress: () => undefined });
   const [trial] = report.trials;
-  // No capture: the writer was called once, for the trial itself.
   assert.deepEqual([structured.inputs.length, trial.outcome, trial.attempts.length, trial.grade.rules], [1, "answered", 1, { no_restating: true, long_ids_once: true, nothing_lost: true }]);
   // The writer read Ask's prompt, block catalog and schema, and both items, the follow-up first, as the asker sees them.
   const [input] = structured.inputs;
@@ -257,7 +250,6 @@ test("runs a wording case through the kernel, only the writer reaching the model
   assert.ok(input.system_prompt.startsWith("You write Echo's final answer") && input.system_prompt.endsWith(`\n\n${ANSWER_BLOCKS_PROMPT}`));
   assert.deepEqual([shown.block_catalog, input.schema], [ANSWER_BLOCK_CATALOG, answerBlocksSchema]);
   assert.deepEqual([shown.asked_by, shown.today, shown.evidence.map((item) => item.kind)], ["Noor Haddad", "2026-10-26", ["follow_up", "decision"]]);
-  // The lead is the answer block's statement.
   assert.equal(trial.grade.lead, "It is Noor Haddad.");
   // Only the writer prompt's digest and model metadata are kept: no prompt, raw reply or released answer.
   assert.deepEqual(trial.attempts[0], { attempt: 1, kind: "first", system_prompt_sha256: report.writer_prompt_sha256[0], max_output_tokens: input.max_output_tokens,

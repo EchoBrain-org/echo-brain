@@ -60,7 +60,6 @@ export function approvalDecisionWitnessV1(decision: { readonly sequence: number;
 
 /** One destination of a decision: the kept items routed to exactly one project set, kept private in it or not. */
 interface ApprovalDecisionGroupV1 {
-  /** The record's own approval id (approvalRecordIdV2). */
   readonly approval_id: string;
   /** [] = Only me. */
   readonly project_ids: readonly string[];
@@ -68,7 +67,6 @@ interface ApprovalDecisionGroupV1 {
   readonly private?: true;
   /** On the first private group when the decision keeps nothing for Only me: it takes the reasons that support no item. */
   readonly unsupported_reasons?: true;
-  /** Its decisions then actions, in brief order. */
   readonly signal_ids: readonly string[];
 }
 /**
@@ -103,11 +101,9 @@ interface ApprovalDecisionRecordSourceV1 {
   readonly decision: { readonly sequence: number; readonly body: ApprovalDecisionBodyV1 };
   /** frozen.candidate_semantic_sha256 */
   readonly candidate_sha256: Sha256Digest;
-  /** frozen.approved_snapshot (validated here) */
   readonly approved_snapshot: unknown;
 }
 export interface BuiltApprovalDecisionRecordV1 {
-  /** The record's own approval id, which it is appended under. */
   readonly approval_id: string;
   readonly project_ids: readonly string[];
   /** Kept for the reviewer alone inside its projects; absent otherwise. */
@@ -141,7 +137,6 @@ export function buildApprovalDecisionRecordsV1(source: ApprovalDecisionRecordSou
   if (groups.length === 0) throw new Error('Approval decision keeps nothing');
   const witness = approvalDecisionWitnessV1(source.decision, snapshot);
   return Object.freeze(groups.map(group => {
-    // The one subset function, which the append projector also runs on the witness's proposal snapshot.
     const subset = approvalDecisionSubsetSnapshotV2(snapshot, group);
     const approved_snapshot_sha256 = canonicalSha256(subset as unknown as JsonValue);
     const ids = [...group.project_ids];
@@ -176,7 +171,6 @@ function parse(envelope: { readonly body: { readonly human_act_resolution_ref: u
   return validateApprovalDecisionRecordInputV2({ [APPROVAL_DECISION_FIELD_V2]: envelope.body.human_act_resolution_ref, event: envelope.body.event });
 }
 
-/** A stored route: its signal and destination, and `private: true` when it was kept for the reviewer alone. */
 const isRoute = (route: unknown): route is Record<string, unknown> =>
   keysAre(route, 'project_ids,signal_id') || (keysAre(route, 'private,project_ids,signal_id') && route.private === true);
 
@@ -190,7 +184,6 @@ function verifyApprovalDecisionWitnessV1(parsed: ReturnType<typeof validateAppro
   const ref: ApprovalDecisionRefV2 = parsed.approval_decision_ref_v2;
   if (!keysAre(w, 'audit,decision,evidence,proposal_snapshot')) refuse();
   const d = w.decision, e = w.evidence, a = w.audit;
-  // The record's destination: its association (a project record's audience, none for Only me), and whether it is kept private there.
   const projects = ref.association_project_ids;
   const kept = isPrivateApprovalRecordV2({ policy_id: ref.selected_policy_id, association_project_ids: projects });
   // (a) the human choice equals the record: this record holds exactly the items routed to its destination, and the policy follows it
@@ -209,7 +202,6 @@ function verifyApprovalDecisionWitnessV1(parsed: ReturnType<typeof validateAppro
     || e.surface !== ref.surface || e.kind !== (ref.surface === 'desktop' ? 'person-session' : 'slack-click')
     || typeof e.sha256 !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(e.sha256)
     || e.organization_id !== ref.organization_id || e.principal_id !== ref.final_approver.principal_id || e.membership_id !== ref.final_approver.membership_id) refuse();
-  // (c) the audit entry is this decision's
   if (!keysAre(a, 'action_sha256,approval_id,approved_at,authorization_sha256,event_id,sequence')
     || a.approval_id !== ref.proposal_approval_id || a.event_id !== ref.audit_event_id || a.sequence !== ref.audit_sequence
     || a.action_sha256 !== ref.provider_action_sha256 || a.authorization_sha256 !== ref.authorization_proof_sha256 || a.approved_at !== ref.approved_at) refuse();
@@ -222,8 +214,6 @@ function verifyApprovalDecisionWitnessV1(parsed: ReturnType<typeof validateAppro
   let proposal: ApprovedDecisionSnapshotV2, subset: ApprovedDecisionSnapshotV2;
   try {
     proposal = validateApprovedDecisionSnapshotV2(w.proposal_snapshot);
-    // The record's group as the publisher made it from the same routes, which also says whether it takes the reasons that
-    // support no item.
     const group = approvalDecisionGroupsV1({ approval_id: d.approval_id, routes: d.routes as ApprovalRouteV1[] }).find(entry => entry.approval_id === ref.approval_id);
     if (group === undefined || !same(group.signal_ids, routed) || !same(group.project_ids, projects) || (group.private === true) !== kept) refuse();
     subset = approvalDecisionSubsetSnapshotV2(proposal, group);

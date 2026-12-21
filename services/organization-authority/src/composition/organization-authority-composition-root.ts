@@ -92,14 +92,12 @@ export interface OrganizationAuthorityServiceConfig extends Omit<
   readonly staging_claude_account?: ClaudeAccountProfileV1;
   /** Jira remains absent unless this explicit selection is supplied after release approval. */
   readonly jira_person_live?: JiraPersonLiveConfigurationV1;
-  /** Explicit Confluence Cloud selection. It is absent unless an operator enables live page reads. */
   readonly confluence_person_live?: ConfluencePersonLiveConfigurationV1;
   /**
    * The organization's Nango account: it holds the Slack app connection and each person's tool
    * connections. The key stays in process memory only.
    */
   readonly nango: {
-    /** An https origin; defaults to Nango Cloud. */
     readonly base_url?: string;
     readonly secret_key: string;
     readonly integration_key: string;
@@ -108,14 +106,11 @@ export interface OrganizationAuthorityServiceConfig extends Omit<
 
 export interface OrganizationAuthorityServiceDependencies {
   readonly granola_person_live_seams?: Parameters<typeof openGranolaPersonMeetingProviderV1>[0]['seams'];
-  /** Passed straight to the Authority API runtime, for example a local OIDC fake. */
   readonly api?: Partial<OrganizationAuthorityApiRuntimeDependencies>;
   readonly jira_person_live_seams?: JiraPersonLiveRuntimeSeamsV1;
   /** Provider-only test seams; production reads every page through the asker's Nango grant. */
   readonly confluence_person_live_seams?: ConfluencePersonLiveRuntimeSeamsV1;
-  /** Provider-free test seam for the personal meeting runtime. */
   readonly person_meeting_processor?: DecisionProcessorBundleV1;
-  /** Test seams for Nango's and Slack's HTTP APIs. */
   readonly slack?: {
     readonly nango?: NangoConnectionClientV1;
     readonly manifest_provider?: SlackAppManifestProviderV1;
@@ -203,7 +198,6 @@ export async function openOrganizationAuthorityService(
     ...(staging_claude_account === undefined ? {} : { staging_claude_account }),
     limit: (signal, op) => modelCalls.run("background", signal, op),
   });
-  // One instance for the personal appender and the Authority's readers.
   const policyProjectors = authorityRecordPolicyProjectorsV1();
   // Staging only: the owner's synthetic personal source carries the release canary and the fixture meetings.
   const stagingSelected = config.authority_url === STAGING_AUTHORITY_ORIGIN_V1;
@@ -461,7 +455,6 @@ export async function openOrganizationAuthorityService(
                 : { seams: dependencies.confluence_person_live_seams }),
             }))),
     ],
-    // The one record protocol's approver; a test may inject another in its place.
     record_approver: dependencies.api?.record_approver ?? projectApprovalDecisionApproverV1,
     external_identity_runtime_bundle:
       dependencies.api?.external_identity_runtime_bundle ?? slack.external_identity,

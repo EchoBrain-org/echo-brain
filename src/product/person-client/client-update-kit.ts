@@ -66,7 +66,6 @@ export function installClientUpdateKit(input: UpdateInstallerInput, environment 
     extractClientUpdateKit(input.archive, kit);
     validateClientUpdateRelease(kit, input.manifest);
     const result = spawnSync('/bin/bash', [join(kit, 'Start-ECHO.sh'), '--install-only', '--expected-wrapper-sha256', input.expected_wrapper_sha256], {
-      // root has already been resolved from the installed package and validated.
       env: environment,
       stdio: 'ignore', timeout: 180_000,
     });

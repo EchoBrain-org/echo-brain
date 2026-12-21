@@ -218,7 +218,6 @@ describe("Organization Authority API runtime", () => {
   it("forwards a matching invitation address as login_hint and ignores a wrong one", async () => {
     const { initialized, pkce, invite } = founder("clean-login-hint-test");
     const first = invite("founder.invitation.json").body;
-    // The address rides in the artifact so the client can name it and hint it.
     expect(first.expected_email).toBe("founder@example.com");
 
     const database = openAuthorityDatabase(
@@ -934,7 +933,6 @@ describe("Organization Authority API runtime", () => {
           expect(auditCount()).toEqual(before);
         } finally { inspection.exec("DROP TRIGGER fixture_project_audit_failure"); }
         expect(inspection.prepare("SELECT count(*) AS n FROM authority_live_source_candidates_v2").get()).toEqual({ n: 0 });
-        // A saved note queues no search-hint work.
         expect(inspection.prepare("SELECT count(*) AS n FROM authority_person_update_work_v2").get()).toEqual({ n: 0 });
 
         // The composed change check (ADR-0036) reads the owner's project, the personal runtime's review and, from the runs store,
@@ -970,7 +968,6 @@ describe("Organization Authority API runtime", () => {
         expect(await post("/v1/person/list", body, 400)).toEqual({ error: { code: "invalid_request", message } });
       }
       expect(await post("/v1/person/open", { schema_version: 1, ref: `note:${context_id}` })).toMatchObject({ kind: "echo-person-open-v1", text: upload.text, next_cursor: null });
-      // A listed meeting is read as its record, never opened (2026-11-11).
       expect(await post("/v1/person/open", { schema_version: 1, ref: `meeting:sha256:${"0".repeat(64)}` }, 400)).toEqual({ error: { code: "invalid_request", message: "Person open request ref is invalid" } });
 
       const searchBeforeGeneration = await fetch(

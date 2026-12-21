@@ -38,7 +38,6 @@ describe("agentic Ask audit", () => {
     store.forRequest(requestContext).append(native);
     const row = database.prepare('SELECT body_json FROM authority_person_read_decision_audit_v2').get() as { body_json: string };
     expect(JSON.parse(row.body_json)).toMatchObject({ rounds: 13, model_calls: 13, generations: native.generations });
-    // Its rounds still cannot pass its calls.
     expect(() => store.forRequest({ ...requestContext, request_id: 'more-rounds' }).append({ ...native, rounds: 14 })).toThrow('audit entry is invalid');
   });
 
@@ -83,7 +82,6 @@ describe("agentic Ask audit", () => {
     expect(JSON.parse(row.body_json)).toMatchObject({ rounds: 400, fallbacks: 40, citation_count: 5_000 });
     expect(JSON.parse(row.body_json).receipt_digests).toHaveLength(6_000);
     expect(JSON.parse(row.body_json).named_citation_digests).toHaveLength(300);
-    // The row's shape is still checked, never its size: duplicate receipts and a negative count are refused.
     expect(() => store.forRequest({ ...requestContext, request_id: "dup" }).append({ ...entry, receipt_digests: [receipts[0]!, receipts[0]!] })).toThrow("Agentic Ask audit entry is invalid");
     expect(() => store.forRequest({ ...requestContext, request_id: "ask_negative" }).append({ ...entry, rounds: 2, citation_count: -1 })).toThrow("Agentic Ask audit entry is invalid");
   });
@@ -105,7 +103,6 @@ describe("agentic Ask audit", () => {
   it("accepts every research-only trigger the definitions name, and no other", () => {
     const database = openedDatabase();
     const store = new SqlitePersonAgenticAskAuditV1(database);
-    // The list is the definitions': the approved record replaced Check, so a new row may no longer say check.
     expect(AGENTIC_TRIGGER_NAMES_V1).toContain("approved_record");
     for (const [index, trigger] of AGENTIC_TRIGGER_NAMES_V1.entries()) store.forRequest({ ...requestContext, request_id: `named_${index}` }).append({ ...entry, trigger });
     for (const trigger of ["check", "ask", "drift", "", "APPROVED_RECORD"]) {

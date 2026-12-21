@@ -53,7 +53,6 @@ export function codeChecks(testCase, run, dataset) {
   const textHanded = item => handedIds.has(item.id) && (item.read_in_full || item.text !== undefined);
   const parts = testCase.parts.map(part => {
     if (part.type === "list") return listPart(part, items, meetings, lists, handedIds, answer);
-    // Found: research discovered a supporting item (a page counts once discovered).
     const discovered = part.evidence.flatMap(ref => matching(items, ref, meetings));
     // Read, cited and handed need the item that actually carries the evidence (for a page, its section).
     const supporting = [...new Set(part.evidence.flatMap(ref => satisfying(items, ref, meetings)))];
@@ -93,7 +92,6 @@ export function codeChecks(testCase, run, dataset) {
     card: card === null ? null : cardChecks(testCase, card, items, meetings),
     ...(testCase.trigger === "ask" ? { kinds: kindsOf(research.plan) } : {}),
     ...(testCase.expected_kinds === undefined ? {} : { declared_kinds: declaredKinds(research.plan, testCase.expected_kinds) }),
-    // What every trace counts, and an open-ended case's reach and cost checks (research tool contract v1).
     trace: traceCounts(research),
     ...(testCase.reach === undefined ? {} : { reach: reachChecks(testCase, run) }),
   };
@@ -102,7 +100,6 @@ export function codeChecks(testCase, run, dataset) {
 /** A need's declared kind (ADR-0041); a need without one is content, as Ask reads it. */
 const kindOf = need => NEED_KINDS.includes(need.kind) ? need.kind : "content";
 
-/** A run's final plan's needs by declared kind. */
 function kindsOf(plan) {
   const kinds = { which_items: 0, which_say: 0, content: 0 };
   for (const need of plan.flatMap(part => part.needs)) kinds[kindOf(need)] += 1;
@@ -172,9 +169,7 @@ function statementOf(statement, members, nameable, items, answer) {
   return { named: new Set(members.flatMap((value, index) => nameable[index] && value.some(item => cited.has(item)) && value.some(says) ? [index] : [])) };
 }
 
-/** A label in a code-written name is whole (AGENTIC_LIST_NAME_CHARS_V1). */
 const NAME_CHARS = Number.POSITIVE_INFINITY;
-/** One line, as code writes a label in a name. */
 function oneLine(value) {
   return String(value ?? "").normalize("NFC").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/gu, " ").trim();
 }

@@ -186,7 +186,6 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
       { task: "Ask legal whether Cancel the Northstar acquisition stands" },
       // Six words shared with the ticket, but ECHO's own record says them too: kept.
       { task: "Send the budget before the board meets on Friday" },
-      // Six words shared with the ticket that the person's own question says: kept.
       { task: "Ask Sam to call the vendor by Friday" },
     ])] }).render());
     expect(rendered.result.follow_ups.map(draft => draft.task)).toEqual([

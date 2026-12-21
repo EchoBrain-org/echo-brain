@@ -5,7 +5,6 @@ import type { DecisionProcessorBundleV1 } from "@echo-brain/organization-process
 
 /** One payer's fixed decision processor: what its source admissions commit to, and how it builds that processor. */
 export interface FixedDecisionProcessorPayerV1 {
-  /** Names the payer in every refusal. */
   readonly label: string;
   /** One refusal for an invalid configuration or a built identity that differs (Claude account's wording); else each is its own. */
   readonly invalid_processor?: string;

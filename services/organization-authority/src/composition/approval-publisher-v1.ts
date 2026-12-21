@@ -18,7 +18,6 @@ export interface ApprovalDecisionReceiptRecordV1 {
 /** Exact canonical JSON stored in authority_approval_decisions_v1.receipt_json: every record of the decision, in group order. */
 export interface ApprovalDecisionReceiptV1 { readonly records: readonly ApprovalDecisionReceiptRecordV1[] }
 
-/** Builds the receipt_json value from each record's append result; throws unless every receipt names its record. */
 export function approvalDecisionReceiptJsonV1(records: readonly { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true;
   readonly record_sha256: string; readonly receipt: unknown }[]): string {
   if (records.length === 0) throw new Error('an approval receipt needs its records');
@@ -33,14 +32,11 @@ export function approvalDecisionReceiptJsonV1(records: readonly { readonly appro
 }
 
 export interface AfterApprovedRecordEventV1 {
-  /** The record's own approval id; each record of a decision has its own. */
   readonly approval_id: string;
-  /** The decided proposal, which every record of the decision shares. */
   readonly proposal_approval_id: string;
   readonly record_sha256: Sha256Digest;
   /** The signed reference's organization_id and final_approver; equal to the decision body's actor (asserted). The run trigger compares these ids. */
   readonly reviewer: ApprovalActorV1;
-  /** The signed reference's approved_at; equal to the decision body's decided_at (asserted). */
   readonly decided_at: string;
 }
 /**
@@ -54,7 +50,6 @@ export interface AfterApprovedRecordEventV1 {
  */
 export type AfterApprovedRecordHookV1 = (transaction: Database.Database, event: AfterApprovedRecordEventV1) => void;
 
-/** The publisher writes only its own proof. */
 const WRITER_CODECS = createRecordInputCodecRegistryV4([APPROVAL_DECISION_RECORD_INPUT_CODEC_V2]);
 interface DecisionRowV1 { readonly sequence: number; readonly approval_id: string; readonly command_id: string; readonly surface: string; readonly body_json: string }
 const ASYNC_TAGS = new Set(['[object AsyncFunction]', '[object AsyncGeneratorFunction]']);
@@ -84,8 +79,6 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   if (hook !== undefined && typeof hook !== 'function') throw new TypeError('the after-record hook must be a function');
   // An async function cannot run inside the receipt transaction. Refusing it here means its body never starts, so it can never leave an unhandled rejection.
   if (hook !== undefined && ASYNC_TAGS.has(Object.prototype.toString.call(hook))) throw new TypeError('the after-record hook must be a synchronous function');
-  // The signer is inspected at construction (a broken signer shows up as early as eager inspection did) and awaited on every pass.
-  // A failed inspection is not cached, so the next pass retries it. The brief's synchronous signature is kept.
   let factories: Promise<RecordAppendFactoryOptionsV4> | undefined;
   const prepared = (): Promise<RecordAppendFactoryOptionsV4> =>
     factories ??= publisherAppendOptionsV1(context).catch((error: unknown) => { factories = undefined; throw error; });
@@ -128,7 +121,6 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
             processor_adapter_id: processor.adapter_id, processor_adapter_instance_id: processor.instance_id, processor_adapter_version: processor.version,
             processor_contract_sha256: frozen.admission.processor.configuration_sha256 as Sha256Digest } }, context.next_envelope_id),
         receipt_factory: createRecordReceiptFactoryV2(options) });
-      // The hook event comes from the signed reference, so the run trigger sees exactly what the record says.
       const event: AfterApprovedRecordEventV1 = Object.freeze({ approval_id: ref.approval_id, proposal_approval_id: ref.proposal_approval_id, record_sha256: result.record_sha256 as Sha256Digest,
         reviewer: Object.freeze({ organization_id: ref.organization_id, principal_id: ref.final_approver.principal_id, membership_id: ref.final_approver.membership_id }),
         decided_at: ref.approved_at });
@@ -194,7 +186,6 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
         }
       }
     }
-    // Every other row was published; the failed row stays unpublished until a later pass.
     if (failed && rethrowRows) throw first;
   }
   return Object.freeze({ recoverV4Appends: (signal: AbortSignal) => publish(signal, false),

@@ -72,7 +72,6 @@ describe('Confluence spaces as a tool container source (research tool contract v
     const second = await source.list({ limit: 2, cursor: first.next_cursor });
     expect(second.items.map(item => item.label)).toEqual(['Operations']);
     expect(second).toMatchObject({ truncated: false, page_full: false });
-    // Only the opaque cursor is carried from Confluence's next link, into our own pinned endpoint and page size.
     expect(f.spaceLists()).toEqual([{ limit: '2' }, { limit: '2', cursor: 'opaque-2' }]);
     for (const hidden of ['never-follow', 'never-release', 'untrusted']) expect(JSON.stringify([first, second, f.releases])).not.toContain(hidden);
   });

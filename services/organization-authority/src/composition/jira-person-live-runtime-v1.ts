@@ -13,7 +13,6 @@ import type { TicketOwnerAccountsV1 } from '../application/ports/ticket-owner-ac
 import type { PersonTicketCheckV1 } from '../application/ports/person-source-check-v1.js';
 import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
 
-/** Explicit selecting configuration, absent until enabled by an operator. */
 export type JiraPersonLiveConfigurationV1 = PersonToolLiveConfigurationV1;
 export type JiraPersonLiveRuntimeSeamsV1 = PersonToolLiveRuntimeSeamsV1<JiraNangoV1>;
 export interface OpenedJiraPersonLiveRuntimeV1 {
@@ -37,7 +36,6 @@ export function openJiraPersonLiveRuntimeV1(options: PersonToolLiveOpenOptionsV1
     const owners: TicketOwnerAccountsV1 = Object.freeze({
       tool_id: 'jira', external_scope_id: cloud_id,
       async assignees(input: Parameters<TicketOwnerAccountsV1['assignees']>[0]): Promise<ReadonlyMap<string, string>> {
-        // A failed read, including a malformed page, matches no one.
         try { return await application.assigneeAccounts(input); } catch { return new Map(); }
       },
       people: (accountId: string) => store.peopleForSubject(cloud_id, accountId),
@@ -49,7 +47,6 @@ export function openJiraPersonLiveRuntimeV1(options: PersonToolLiveOpenOptionsV1
   } });
 }
 
-/** Jira's live connectors (research tool contract v1): its issues and, for the V8 answer, its projects, over one runtime. */
 export function jiraPersonLiveConnectorsV1(open: (...parameters: Parameters<PersonLiveConnectorDefinitionV1['open']>) => OpenedJiraPersonLiveRuntimeV1): readonly PersonLiveConnectorDefinitionV1[] {
   return personToolLiveConnectorsV1({ items: JIRA_LIVE_CONNECTOR_V1, containers: JIRA_PROJECTS_LIVE_CONNECTOR_V1 }, open);
 }

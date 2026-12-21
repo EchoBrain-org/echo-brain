@@ -215,7 +215,6 @@ function main(argv) {
   }
   if (target !== 'darwin-arm64' && target !== 'linux-x64') fail(usage());
   const linux = target === 'linux-x64';
-  // macOS builds only the command-line kit, so it must be named explicitly.
   if (linux ? installation !== '' || !updateConfigPath : installation !== 'cli-kit' || updateConfigPath) fail(usage());
   if (!releasePath || !artifactPath || !outputPath || !outputPath.endsWith('.zip')) fail(usage());
   regularFile(releasePath, 'release record');

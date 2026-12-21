@@ -77,7 +77,6 @@ export function itemTitle(item: OpenItemView): string {
   }
 }
 
-/** Items by the name they share. */
 function alike(items: readonly OpenItemView[], names: ReadonlyMap<string, string>): Map<string, OpenItemView[]> {
   const groups = new Map<string, OpenItemView[]>();
   for (const item of items) {
@@ -289,9 +288,7 @@ export function followUpMark(item: OpenItemView, now: number): { state: PersonOp
 }
 
 const DAY_MS = 86_400_000;
-/** "under a day", "1 day", "4 days". */
 const days = (count: number) => (count === 0 ? 'under a day' : count === 1 ? '1 day' : `${count} days`);
-/** "today", "1 day ago", "4 days ago". */
 const daysAgo = (count: number) => (count === 0 ? 'today' : `${days(count)} ago`);
 /** Whole days since a time, never fewer than none. */
 const daysSince = (iso: string, now: number) => Math.floor(Math.max(0, now - Date.parse(iso)) / DAY_MS);
@@ -344,7 +341,6 @@ export function followUpCount(count: number): string {
   return count === 1 ? '1 follow-up' : `${count} follow-ups`;
 }
 
-/** Parts of a line that are not empty, joined: "1 open · 4 not sent". */
 function joined(parts: readonly (string | null)[]): string {
   return parts.filter((part): part is string => part !== null).join(' · ');
 }

@@ -132,7 +132,6 @@ export interface OrganizationAuthorityApiRuntimeDependencies {
   readonly record_input_codecs?: import("@echo-brain/organization-protocol").RecordInputCodecRegistryV4;
   readonly core_runtime_observation?: CoreRuntimeObservationScopeV1;
   readonly oidc_provider?: PersonSessionOidcAuthorizationProvider;
-  /** Optional external identity provider, omitted until it is configured. */
   readonly external_identity_runtime_bundle?: PersonExternalIdentityRuntimeBundleV1;
   /** Always bound by `openOrganizationAuthorityRuntime`. */
   readonly answer_composition_generation: AnswerCompositionGenerationBindingV1;
@@ -336,7 +335,6 @@ export async function startOrganizationAuthorityApiRuntime(
       record: recordDatabase,
       audit: readAudit,
       capture_projects: captureProjects,
-      // The person list and open name a meeting's approver.
       ...personMeetingReleaseOptionsV1({
         record_approver: dependencies.record_approver,
         memberships,
@@ -395,7 +393,6 @@ export async function startOrganizationAuthorityApiRuntime(
     const researchEval = dependencies.research_eval_v1 === true && config.authority_url === STAGING_AUTHORITY_ORIGIN_V1
       ? createPersonResearchEvalV1({ ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace })
       : undefined;
-    // Ticket assignees match impact owners only when a live connector that reads them is configured.
     const owners = liveConnectors.find(({ runtime }) => runtime.owners !== undefined)?.runtime.owners;
     const triggerRuns: PersonTriggerRunsHttpApplicationV1 = Object.freeze({
       ...createPersonTriggerRunsV1({
@@ -466,7 +463,6 @@ export async function startOrganizationAuthorityApiRuntime(
             return `${prefix}_${randomUUID()}`;
           },
         }, {
-          // A removed employee's link lives in the external identity provider's own database.
           endMembershipLinks: (membership) => externalIdentity?.endMembershipLinks(membership),
         }),
       ),

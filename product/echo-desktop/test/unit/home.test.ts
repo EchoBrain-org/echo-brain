@@ -18,14 +18,11 @@ const impactRun = (state: PersonRunV1['state'], id = '20', event = recordApprova
   run_id: `run_00000000-0000-4000-8000-0000000000${id}`, trigger: 'approved_record', event_ref: event, state,
   error_code: state === 'failed' ? 'research_failed' : null, created_at: '2026-10-08T10:00:00.000Z', updated_at: '2026-10-08T10:05:00.000Z',
 });
-/** A meeting's review; approved, its one record. */
 const meeting = (id: string, status: PersonMeetingReviewV2['status']): PersonMeetingReviewV2 => ({
   approval_id: `apr_${id.repeat(64)}`, title: `Meeting ${id}`, project_ids: [], status, decided_on: status === 'pending' ? null : 'desktop',
   first_line: null, action_count: 0, meeting_at: null, all_day: false, records: status === 'approved' ? [{ approval_id: `apr_${'f'.repeat(32)}${id.repeat(32)}`, project_ids: [] }] : [],
 });
-/** The approved record an item came from: its approval id is the record's own. */
 const decision = { approval_id: recordApproval, record_sha256: record, title: 'Pilot planning', first_line: 'Launch the pilot next week.', approved_at: '2026-10-08T10:00:00.000Z', project_ids: [] };
-/** A proposal's decision and action as review_open gives them. */
 const reviewItems = [
   { signal_id: 'dec-1', kind: 'decision' as const, text: 'Launch the pilot next week.', subject: null, status: 'decided' as const, due_at: null, due_on: null, quotes: [], owner: null, owner_editable: false },
   { signal_id: 'act-1', kind: 'action' as const, text: 'Send the revised quote', subject: null, status: null, due_at: null, due_on: null, quotes: [], owner: 'Rafael Moreno', owner_editable: true },
@@ -44,15 +41,12 @@ const unsent = (id: string, run_id = impactRun('done').run_id): OpenItemView => 
 });
 const sendRow = (): HomeView['send'][number] => ({ run_id: impactRun('done').run_id, decision, items: 2, kinds: ['ticket'], owners: ['Mina Patel'], finished_at: '2026-10-08T10:05:00.000Z' });
 const emptyHome = (): HomeView => ({ send: [], items: [], waiting: 0, drafts: [] });
-/** A row as a rows-only read answers it: nothing read live. */
 const rowOnly = (entry: OpenItemView): OpenItemView => {
   const { current: _current, ...rest } = entry;
   return { ...rest, reach: 'not_read' };
 };
-/** Home as a rows-only read answers it: no row read live. */
 const rowsOf = (view: HomeView): HomeView => ({ ...view, items: view.items.map(rowOnly) });
 const ticket = { kind: 'ticket' as const, tool_id: 'jira', label: 'ECHO-12 · Pilot launch', permalink: 'https://example.atlassian.net/browse/ECHO-12' };
-/** An item ECHO opened for you just now: what it says now comes with it. */
 const opened = (id: string, extra: Partial<OpenItemView> = {}): OpenItemView => ({ ...item(id), reach: 'opened', current: { source: ticket, says_now: `Says ${id}` }, ...extra });
 /**
  * The runs requests sent, but for reads of Home's rows (Home's own, each before its live read) and the change check's reads
@@ -60,20 +54,15 @@ const opened = (id: string, extra: Partial<OpenItemView> = {}): OpenItemView => 
  */
 const notificationScan = (request: { operation?: string; scope?: string; read?: string; states?: readonly string[]; changed_since?: string }) => request.operation === 'items'
   && (request.scope === 'mine' || request.scope === 'involved') && request.read === 'rows' && (request.states?.join() === 'open' || request.changed_since !== undefined);
-/** A check-in, which the change check sends after each check that reached the Authority (DSK-1). */
 const isCheckIn = (method: string, params: { request?: { operation?: string } | null }) => method === 'runs' && params.request?.operation === 'next';
 /** Every request but the change check's and its check-ins, which go on at the server's pace whatever Home does (desktop refresh v1). */
 const polls = () => rpc.mock.calls.filter(([method, params]) => method !== 'changes.read' && method !== 'projects.activity' && !isCheckIn(method, params));
 const homeCalls = () => rpc.mock.calls.filter(([method, params]) => method === 'runs' && !(params.request.operation === 'home' && params.request.read === 'rows') && !notificationScan(params.request)
   && !isCheckIn(method, params));
-/** The check-ins sent, by the account each was for. */
 const checkIns = () => rpc.mock.calls.filter(([method, params]) => isCheckIn(method, params)).map(([, params]) => params.expect.membership_id as string);
-/** The runs operations sent, in order, as sent. */
 const runsSent = () => rpc.mock.calls.filter(([method]) => method === 'runs').map(([, params]) => params.request.operation as string);
-/** Reads of what waits on you: each Home read starts with its rows. */
 const rowsReads = () => rpc.mock.calls.filter(([method, params]) => method === 'runs' && params.request.operation === 'home' && params.request.read === 'rows').length;
 const operations = () => homeCalls().map(([, params]) => params.request.operation);
-/** The runs requests sent with one operation, as sent. */
 const requests = (operation: string) => homeCalls().filter(([, params]) => params.request.operation === operation).map(([, params]) => params.request);
 const project = { project_id: 'prj_11111111-1111-4111-8111-111111111111', name: 'Thermostat redesign', role: 'lead' as const, created_at: '2026-10-01T00:00:00.000Z', status: 'active' as const };
 
@@ -85,12 +74,10 @@ type Failure = { code: string; retryable: boolean; mutation_outcome?: 'unknown' 
  */
 type Hold = 'live' | 'rows' | 'listRows' | 'reviews' | 'send' | 'setState' | 'list';
 
-/** What the fake Authority holds and how it answers, as each test starts: a test changes `fx` to say otherwise. */
 const fresh = () => ({
   review: { approval_id: approval, title: 'Private meeting', project_ids: [], status: 'pending', decided_on: null, first_line: null, action_count: 0, meeting_at: null,
     all_day: false, records: [] } as PersonMeetingReviewV2,
   run: null as PersonRunV1 | null,
-  /** The checks of the review's further records, listed after its first record's. */
   more: [] as PersonRunV1[],
   home: emptyHome(),
   granola: 'linked' as ToolStatus | null,
@@ -98,15 +85,11 @@ const fresh = () => ({
   failNextReviews: false,
   /** The reviews list names the review; one older than the newest it holds it does not. */
   listed: true,
-  /** The review cannot be opened while set. */
   failOpen: false,
   /** Home's next read of its rows fails (and so nothing of it is read live). */
   failNextHome: false,
-  /** Home's next live read fails, its rows read. */
   failNextLive: false,
-  /** Live items reads to fail next (not rows only, not counts only). */
   failLiveItems: 0,
-  /** The reviews read fails while set. */
   failReviews: false,
   sendFailure: null as Failure | null,
   /** A send of this run fails as `sendFailure` says; any other run's goes. Null: every send fails so. */
@@ -119,20 +102,13 @@ const fresh = () => ({
   /** How a set_state fails, when a test says; a read of one item answers not_found while set. */
   setStateFailure: null as Failure | null,
   itemGone: false,
-  /** The signed-in account; nobody once signed out. */
   member: 'member',
   signedIn: true,
-  /**
-   * Moves of the change check's areas a test makes: each moves that area's fingerprint. The Authority folds your own checks'
-   * states into the reviews (DSK-1): a test moves them as a check starts, fails or ends.
-   */
   moved: { follow_ups: 0, reviews: 0 },
-  /** What an items read answers, when a test says. */
   page: null as OpenItemsView | null,
   /** How an assign fails, when a test says; what a read of one item answers (unavailable while null). */
   assignFailure: null as Failure | null,
   readItem: null as OpenItemView | null,
-  /** The kinds of reply held back while set, and the replies held, oldest first. */
   hold: { live: false, rows: false, listRows: false, reviews: false, send: false, setState: false, list: false } as Record<Hold, boolean>,
   waiting: { live: [], rows: [], listRows: [], reviews: [], send: [], setState: [], list: [] } as Record<Hold, (() => void)[]>,
 });
@@ -145,10 +121,8 @@ let fx = fresh();
 function held(kind: Hold, answer: () => unknown): unknown {
   return fx.hold[kind] ? new Promise(resolve => { fx.waiting[kind].push(() => resolve(answer())); }) : answer();
 }
-/** The oldest reply held of this kind goes. */
 const release = (kind: Hold) => fx.waiting[kind].shift()!();
 
-/** The Authority, as the host hands its answers to the renderer: what `fx` holds. */
 async function authority(method: string, params: { project_id?: string; request?: { operation: string; run_id?: string; item_id?: string; state?: string;
   read?: 'rows' | 'counts'; states?: readonly string[]; cursor?: string; scope?: string; id?: string } }) {
   const unavailable = fail('unavailable', { retryable: true });
@@ -159,20 +133,16 @@ async function authority(method: string, params: { project_id?: string; request?
     case 'projects.members': return ok({ items: [], next_cursor: null });
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'open.ref': case 'ask.record': return unavailable;
-    // A project's tools line: it reads nothing.
     case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
     case 'app.setUnresolved': case 'notice.show': case 'log.changes': return ok(null);
-    // The timeline is empty, there are no project arrivals, and the source check is unavailable.
     case 'timeline.read': return ok({ turns: [] });
     case 'projects.activity': return ok({ items: [] });
     case 'ask.check': return fail('not_supported');
-    // The change check: nothing moves unless a test says.
     case 'changes.read': return ok({ kind: 'echo-person-changes-v1', check_again_after_seconds: 60,
       areas: { projects: digest('projects'), follow_ups: digest(`f${fx.moved.follow_ups}`), reviews: digest(`r${fx.moved.reviews}`) } });
     case 'people.directory': return ok({ items: [RAFAEL], next_cursor: null });
     case 'account.tools': return ok({ tools: fx.granola === null ? [] : [{ tool_id: 'granola', status: fx.granola }] });
     case 'reviews': {
-      // Approved, the review names its one record unless the test says otherwise.
       const review = { ...fx.review, records: fx.review.status === 'approved' && fx.review.records.length === 0 ? [{ approval_id: recordApproval, project_ids: fx.review.project_ids }] : fx.review.records };
       if (params.request?.operation === 'reviews') {
         if (fx.failReviews) return fail('transport_failed', { retryable: true });
@@ -212,7 +182,6 @@ async function authority(method: string, params: { project_id?: string; request?
         else fx.more = fx.more.map(entry => (entry === oldest ? { ...entry, state: 'running' as const } : entry));
         return ok({ state: 'running' });
       }
-      // Try again on a failed check: queued again.
       if (params.request?.operation === 'retry') {
         const failed = [fx.run, ...fx.more].find(entry => entry?.run_id === params.request?.run_id && entry?.state === 'failed');
         if (!failed) return fail('not_found');
@@ -227,7 +196,6 @@ async function authority(method: string, params: { project_id?: string; request?
       if (params.request?.operation === 'assign') {
         return fx.assignFailure ? { ok: false, failure: fx.assignFailure } : ok({ owner: { membership_id: RAFAEL.membership_id, name: RAFAEL.display_name, active: true } });
       }
-      // One item: the one the test says, else the row a list read holds now; read rows only, nothing of it read live.
       if (params.request?.operation === 'item') {
         if (fx.itemGone) return fail('not_found');
         if (fx.failItems > 0) { fx.failItems -= 1; return unavailable; }
@@ -280,21 +248,18 @@ beforeEach(() => {
   rpc.mockImplementation(authority);
 });
 
-/** Signed in, on a meeting's follow-ups. */
 async function meetingList() {
   const store = await start();
   await store.openFollowUps('record', record, 'Pilot planning');
   return store;
 }
 
-/** Nothing more is read for two minutes but the change check, which goes on at the server's pace. */
 async function expectQuiet() {
   const calls = polls().length;
   await vi.advanceTimersByTimeAsync(120_000);
   expect(polls()).toHaveLength(calls);
 }
 
-/** Signed in, with your approved meeting's impact check running. */
 async function checking() {
   fx.review = { ...fx.review, status: 'approved', decided_on: 'desktop' };
   fx.run = impactRun('running');
@@ -311,7 +276,6 @@ describe('Home rows', () => {
     expect(store.homeRows()).toMatchObject([{ kind: 'update', item: { item_id: item('1').item_id } }]);
     expect(store.needsCount()).toBe(1);
     expect(rpc.mock.calls.some(([method]) => method === 'reviews')).toBe(true);
-    // The row's copy shows at once, then the item is read again.
     fx.readItem = { ...item('1'), expected: 'launch this week' };
     const row = store.homeRows()[0]!;
     const opening = store.openFollowUp(item('1').item_id, 'item' in row ? row.item : null);
@@ -358,13 +322,11 @@ describe('Home rows', () => {
       impactRun('done', '23', reviews[3]!.records[0]!.approval_id)];
     const open: HomeView = { ...emptyHome(), send: [sendRow()], items: [item('1'), item('2')] };
     const rows = needRows(reviews, runs, open);
-    // A check that did not finish needs you: right after the decisions to approve, never at the bottom of a long Home.
     expect(rows.map(row => row.kind)).toEqual(['approve', 'failed', 'send', 'update', 'update', 'checking', 'checking']);
     expect(rows[1]).toMatchObject({ kind: 'failed', review: { approval_id: reviews[1]!.approval_id } });
     const { ReviewLine } = await import('../../src/renderer/screens/home.js');
     expect(text(render(ReviewLine({ row: rows[1] as Parameters<typeof ReviewLine>[0]['row'] })))).toBe('Approved · the check did not finish');
     expect(rows[5]).toMatchObject({ kind: 'checking', run: { state: 'running' } });
-    // A finished check makes no row of its own: what it found comes from `home`.
     expect(rows.some(row => 'review' in row && row.review.approval_id === reviews[3]!.approval_id)).toBe(false);
   });
 
@@ -382,9 +344,7 @@ describe('Home rows', () => {
     expect(needRows([approved], runs('done', 'failed'), null)).toMatchObject([{ kind: 'failed', run: { run_id: impactRun('failed', '32').run_id } }]);
     expect(needRows([approved], runs('running', 'done'), null)).toMatchObject([{ kind: 'checking', run: { run_id: impactRun('running', '31').run_id } }]);
     expect(needRows([approved], runs('done', 'done'), null)).toEqual([]);
-    // A check keyed by the proposal's own id is no record's: it makes no row.
     expect(needRows([approved], [impactRun('failed', '33', approved.approval_id)], null)).toEqual([]);
-    // Publishing, before its records are written: checking, with no run yet.
     expect(needRows([{ ...meeting('d', 'publishing') }], [], null)).toMatchObject([{ kind: 'checking', review: { status: 'publishing' } }]);
   });
 
@@ -412,14 +372,11 @@ describe('Home rows', () => {
     expect(rows.map(categoryOf)).toEqual(['approve', 'approve', 'retry', 'send', 'send', 'update', 'update', 'update', 'checking']);
     const categories = homeCategories(rows);
     expect(categories.map(each => [each.category, each.rows.length])).toEqual([['approve', 2], ['retry', 1], ['send', 2], ['update', 3], ['checking', 1]]);
-    // Meetings keep the reviews' order, the newest first; a meeting's age is when it met, and it has none when the tool did not say.
     expect(categories[0]!.rows).toEqual(rows.slice(0, 2));
     expect(categories[0]!.rows.map(needAt)).toEqual(['2026-10-06T12:00:00.000Z', null]);
-    // The others, newest first by when they last moved: a Send when its check finished, a follow-up when it was sent, handed on or set.
     expect(categories[2]!.rows.map(row => 'send' in row && row.send.run_id)).toEqual(['run_new', 'run_old']);
     expect(categories[3]!.rows.map(row => 'item' in row && row.item.item_id)).toEqual(['itm_00000005', 'itm_00000003', 'itm_00000001']);
     expect(categories[3]!.rows.map(needAt)).toEqual(['2026-10-12T09:00:00.000Z', '2026-10-09T09:00:00.000Z', '2026-10-08T11:00:00.000Z']);
-    // A check's age is its run's last move; a kind with no rows is no category.
     expect(needAt(rows[2]!)).toBe(impactRun('failed', '22').updated_at);
     expect(homeCategories(rows.slice(5, 8)).map(each => each.category)).toEqual(['update']);
   });
@@ -446,15 +403,12 @@ describe('Home rows', () => {
     const fiveAgo = new Date(Date.now() - 5 * 60_000).toISOString();
     const tree = render(Where({ state, at: fiveAgo, projects: [supplier.project_id, project.project_id, 'prj_33333333-3333-4333-8333-333333333333'] }));
     const part = (name: string) => elements(tree).find(node => node.props.class === name);
-    // Its mark and name, "+1" for the other project Home knows (one it does not know is left out), all of them in its tooltip.
     expect(text(part('need-dot'))).toBe('S');
     expect([text(part('need-where-name')), text(part('need-where-more'))]).toEqual(['Supplier review', '+1']);
     expect(part('need-where')!.props.title).toBe('Supplier review, Thermostat redesign');
     expect(text(part('need-when'))).toBe('5m');
     expect(text(tree)).toMatch(/ · 5m · $/);
-    // A follow-up's row has no time: its project, then the row's own words.
     expect(text(render(Where({ state, projects: [project.project_id] })))).toBe('TThermostat redesign · ');
-    // No project Home knows: it starts with the time; with neither, there is nothing to open the line.
     expect(text(render(Where({ state, at: fiveAgo, projects: ['prj_33333333-3333-4333-8333-333333333333'] })))).toBe('5m · ');
     expect(Where({ state, projects: [] })).toBeNull();
   });
@@ -500,7 +454,6 @@ describe('Home decisions and impact checks', () => {
     await store.decide('approve');
     expect(reviews()).toHaveLength(2);
     expect(reviews()[1]).toEqual(reviews()[0]);
-    // Every item in order with where it goes; no owner for the action not kept.
     expect(reviews()[0]).toMatchObject({ action: 'approve', routes: [{ signal_id: 'dec-1', project_ids: [] }, { signal_id: 'act-1', project_ids: null }], owners: [] });
     expect(store.getState().toast).toBe('Approved · checking what it changes');
   });
@@ -524,7 +477,6 @@ describe('Home decisions and impact checks', () => {
     store.setDecisionRoute('dec-1', null);
     store.setDecisionRoutes(store.ONLY_ME);
     expect(store.getState().decision?.routes).toEqual({ 'dec-1': null, 'act-1': store.ONLY_ME });
-    // Any number of projects in all.
     const many = Array.from({ length: 21 }, (_, index) => `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
     store.setDecisionRoute('act-1', to(...many.slice(0, 20)));
     store.setDecisionRoute('dec-1', to(...many.slice(20)));
@@ -547,7 +499,6 @@ describe('Home decisions and impact checks', () => {
     const to = (...projects: string[]) => ({ projects, private: false });
     store.setDecisionRoute('dec-1', to(echo, therm));
     store.setDecisionRoute('act-1', to(therm));
-    // SUPPLIER goes on both, and neither loses what it had.
     store.tickDecisionRoutes(supplier);
     expect(routes()).toEqual({ 'dec-1': to(therm, echo, supplier), 'act-1': to(therm, supplier) });
     // ECHO, on one of them, goes on the other too; on both, it comes off both.
@@ -592,7 +543,6 @@ describe('Home decisions and impact checks', () => {
     store.lockDecisionRoute('dec-1');
     store.lockDecisionRoute('act-1');
     expect(routes()).toEqual({ 'dec-1': mine(therm), 'act-1': store.ONLY_ME });
-    // All items: the lock turns on or off every kept item filed in a project, and leaves Only me as it is.
     store.lockDecisionRoutes();
     expect(routes()).toEqual({ 'dec-1': to(therm), 'act-1': store.ONLY_ME });
     store.lockDecisionRoutes();
@@ -661,7 +611,6 @@ describe('Home decisions and impact checks', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(store.homeRows()).toMatchObject([{ kind: 'send', send: { run_id: fx.run.run_id } }]);
     expect(store.needsCount()).toBe(1);
-    // Home reads nothing more until something moves.
     await expectQuiet();
   });
 
@@ -705,7 +654,6 @@ describe('Home decisions and impact checks', () => {
     release('rows');
     await flush();
     expect(store.getState().home).toMatchObject({ loading: true, open: null });
-    // This load's own rows: nothing waits.
     fx.home = emptyHome();
     fx.hold.rows = false;
     release('rows');
@@ -808,7 +756,6 @@ describe('Home decisions and impact checks', () => {
 describe('Checks keep moving (one place to look v1; DSK-1)', () => {
   /** Another meeting's check, of a record of its own, queued behind Pilot planning's. */
   const further = (state: PersonRunV1['state']) => impactRun(state, '21', 'apr_' + 'e'.repeat(64));
-  /** Home's own reads: the meeting reviews and what waits on you. */
   const homeReads = () => rpc.mock.calls.filter(([method, params]) => (method === 'reviews' && params.request?.operation === 'reviews') || (method === 'runs' && params.request.operation === 'home')).length;
 
   it('starts no check from Home: however often it loads it reads the runs list, and only each change check checks in', async () => {
@@ -850,10 +797,8 @@ describe('Checks keep moving (one place to look v1; DSK-1)', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(checkIns()).toHaveLength(checkedIn + 1);
     expect(fx.more).toMatchObject([{ state: 'running' }]);
-    // Home is neither read nor changed meanwhile: it still shows the check as it last read it.
     expect(homeReads()).toBe(home);
     expect(store.homeRows()).toMatchObject([{ kind: 'checking', run: { state: 'running' } }]);
-    // Back: Home reads what the check found.
     await back(store);
     await flush();
     expect(homeReads()).toBeGreaterThan(home);
@@ -863,13 +808,11 @@ describe('Checks keep moving (one place to look v1; DSK-1)', () => {
 
 
 describe('Follow-up lists and item pages', () => {
-  /** A page of follow-ups, counted by status. */
   const listPage = (items: OpenItemView[]): OpenItemsView => ({ items, next_cursor: null, stages: [], summary: {
     ...EMPTY_SUMMARY, decisions: 1, unsent: items.filter(entry => entry.state === 'unsent').length, open: items.filter(entry => entry.state === 'open').length,
     done: items.filter(entry => entry.state === 'done').length, not_relevant: items.filter(entry => entry.state === 'not_relevant').length } });
   const list = (store: Store) => store.followUpShown() as FollowUpList;
   const said = (store: Store) => (store.followUpShown() as FollowUpList | ItemPage | null)?.said;
-  /** What main's quit guard was told last. */
   const told = () => rpc.mock.calls.filter(([method]) => method === 'app.setUnresolved').map(([, params]) => params).at(-1);
   const other = 'run_00000000-0000-4000-8000-000000000021';
   const rafael = { membership_id: RAFAEL.membership_id, name: RAFAEL.display_name, active: true };
@@ -881,7 +824,6 @@ describe('Follow-up lists and item pages', () => {
     const store = await meetingList();
     expect(list(store)).toMatchObject({ kind: 'list', scope: 'record', id: record, title: 'Pilot planning', loading: false });
     expect(list(store).ticks).toEqual({ itm_00000001: true, itm_00000002: true });
-    // Back from it is Home.
     store.closeFollowUp();
     expect(store.getState().route).toEqual({ page: 'home' });
     expect(store.followUpShown()).toBeNull();
@@ -935,7 +877,6 @@ describe('Follow-up lists and item pages', () => {
     expect(list(store)).toMatchObject({ busy: false, said: { words: 'Sent 2 to Fixture' }, ticks: {} });
     expect(list(store).items.map(entry => entry.state)).toEqual(['open', 'unsent', 'open']);
     expect(store.getState().route).toEqual({ page: 'follow-ups' });
-    // Dismiss: the ticked rows, dismissed.
     store.tickFollowUp('itm_00000002');
     await store.sendTicked(false);
     expect(requests('send').at(-1)?.items).toEqual([{ item_id: 'itm_00000002', include: false }]);
@@ -963,7 +904,6 @@ describe('Follow-up lists and item pages', () => {
     // Read again in place: the list's rows, rows only, which settle it; no item read on its own, nothing read live.
     expect(requests('item')).toEqual([]);
     expect(requests('items').at(-1)?.read).toBe('rows');
-    // Any other choice is another command.
     store.tickFollowUp('itm_00000002');
     await store.sendTicked(false);
     expect(requests('send')[2]?.command_id).not.toBe(first?.command_id);
@@ -1004,7 +944,6 @@ describe('Follow-up lists and item pages', () => {
     await store.undoFollowUp();
     expect(requests('set_state').map(request => request.state)).toEqual(['done', 'open']);
     expect(said(store)).toEqual({ words: 'Reopened' });
-    // Undo is offered once, after Mark done or a Dismiss of an open item.
     await store.undoFollowUp();
     expect(requests('set_state')).toHaveLength(2);
     const before = rowsReads();
@@ -1025,7 +964,6 @@ describe('Follow-up lists and item pages', () => {
     fx.readItem = { ...unsent('1'), state: 'not_relevant', sent_at: '2026-10-08T12:00:00.000Z', state_set_at: '2026-10-08T12:00:00.000Z', send_included: false, due_on: null, can: { set_state: true, assign: true, edit: false, send: false } };
     await store.sendFollowUp(false);
     expect(requests('send')).toEqual([expect.objectContaining({ run_id: impactRun('done').run_id, items: [{ item_id: 'itm_00000001', include: false }] })]);
-    // A dismissal before sending is never undone (F6).
     expect(said(store)).toEqual({ words: 'Dismissed' });
     fx.readItem = { ...fx.readItem, state: 'open', send_included: false };
     await store.setFollowUpState('open');
@@ -1059,7 +997,6 @@ describe('Follow-up lists and item pages', () => {
     await store.openFollowUp('itm_00000002', item('2'));
     const reads = requests('items').length;
     await store.setFollowUpState('done');
-    // The item read again on its own, rows only.
     expect(requests('item').at(-1)).toEqual({ schema_version: 1, operation: 'item', item_id: 'itm_00000002', read: 'rows' });
     store.closeFollowUp();
     await flush();
@@ -1084,7 +1021,6 @@ describe('Follow-up lists and item pages', () => {
     fx.page = listPage([{ ...unsent('1'), owner: { ...rafael, match: 'picked' } }]);
     await store.pickFollowUpOwner(RAFAEL);
     expect(requests('assign')).toEqual([{ schema_version: 1, operation: 'assign', item_id: 'itm_00000001', owner_membership_id: RAFAEL.membership_id }]);
-    // By first name, as the chips say.
     expect(said(store)).toEqual({ words: 'Owner changed to Rafael' });
     // The row read again on its own, rows only, and the list's counts: it moves in place, and nothing is read live.
     expect(list(store).items[0]?.owner.name).toBe('Rafael Moreno');
@@ -1153,7 +1089,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await store.moreFollowUps('active');
     expect(ids(store)).toEqual(['4', '5', '6']);
     expect(store.moreAfter(list(store))).toEqual([]);
-    // Done opened: its first page, then its own More.
     store.toggleClosedGroup('done');
     await flush();
     expect(ids(store)).toEqual(['4', '5', '6', '1', '2']);
@@ -1166,7 +1101,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     expect(ids(store)).toEqual(['4', '5', '6', '1', '2', '3']);
     expect(store.moreAfter(list(store))).toEqual([]);
     expect(list(store).failed).toBeUndefined();
-    // Each page read rows only, then that page read live: the failed page, once read, too.
     expect(reads()).toEqual(['unsent+open', 'unsent+open live', 'unsent+open c2', 'unsent+open c2 live', 'done', 'done live', 'done c2', 'done c2', 'done c2 live']);
   });
 
@@ -1204,7 +1138,6 @@ describe('Follow-up lists: current work first, results in place', () => {
   it('says what went and what did not when only some sends did', async () => {
     fx.page = listPage([unsent('1'), unsent('2', other)]);
     const store = await meetingList();
-    // The second check's send fails: the first went.
     fx.sendFailure = { code: 'unavailable', retryable: true };
     fx.sendFailsFor = other;
     fx.page = listPage([item('1'), unsent('2', other)]);
@@ -1276,7 +1209,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     expect(said(store)).toEqual({ words: 'Not sent. Try again.', error: true });
     const page = () => store.followUpShown() as ItemPage;
     expect(page().send).not.toBeNull();
-    // Landed: said as sent, and nothing is kept to replay.
     fx.readItem = { ...item('1'), approver: unsent('1').approver };
     await store.sendFollowUp(true);
     expect(requests('send')[1]?.command_id).toBe(requests('send')[0]?.command_id);
@@ -1399,7 +1331,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     expect(ids(store)).toEqual(['1']);
   });
 
-  /** The ids each review_open asked for, in order. */
   const opens = () => rpc.mock.calls.filter(([method, params]) => method === 'reviews' && params.request?.operation === 'review_open')
     .map(([, params]) => params.request.approval_id);
 
@@ -1542,11 +1473,8 @@ describe('Rows first, then what each says now', () => {
     done: items.filter(entry => entry.state === 'done').length, not_relevant: items.filter(entry => entry.state === 'not_relevant').length } });
   const list = (store: Store) => store.followUpShown() as FollowUpList;
   const shownPage = (store: Store) => store.followUpShown() as ItemPage;
-  /** A list's rows as they show: each its row, with what its live reads brought. */
   const shown = (store: Store) => list(store).items.map(entry => store.shownItem(entry, list(store).live));
-  /** An item page's item as it shows. */
   const pageItem = (store: Store) => store.shownItem(shownPage(store).item!, shownPage(store).live);
-  /** Home's items as they show. */
   const homeItems = (store: Store) => store.homeRows().flatMap(row => ('item' in row ? [row.item] : []));
   const reads = () => requests('items').filter(request => request.read !== 'counts' && request.scope !== 'run')
     .map(request => `${(request.states as string[]).join('+')}${request.cursor ? ` ${request.cursor}` : ''}${request.read === 'rows' ? '' : ' live'}`);
@@ -1560,7 +1488,6 @@ describe('Rows first, then what each says now', () => {
     const row = rowOnly({ ...item('1'), state: 'done', owner: { ...RAFAEL, name: RAFAEL.display_name, active: true, match: 'reassigned' } });
     expect(shownItem(row, { itm_00000001: { reach: 'opened', current: opened('1').current } })).toEqual({ ...row, reach: 'opened', current: opened('1').current });
     expect(shownItem(row, { itm_00000001: { reach: 'no_access' } })).toEqual({ ...row, reach: 'no_access' });
-    // Never read live: as read.
     expect(shownItem(row, { itm_00000002: { reach: 'unavailable' } })).toEqual(row);
   });
 
@@ -1569,9 +1496,7 @@ describe('Rows first, then what each says now', () => {
     fx.home = { ...emptyHome(), items: [opened('1'), { ...item('2'), kind: 'action', expected: 'Send the revised quote', reach: 'not_read' }], waiting: 1 };
     fx.hold.live = true;
     const store = await start();
-    // The live read still on its way: the rows show, by ECHO's own fields, and Home is loaded; only the live part waits.
     expect(store.getState().home).toMatchObject({ loading: false, reading: true, open: { waiting: 1 } });
-    // It went by itself once the rows were read: nothing else has to wait on it for it to go.
     expect(requests('home')).toEqual([{ schema_version: 1, operation: 'home' }]);
     expect(store.homeRows().map(row => ('item' in row ? [row.kind, row.item.item_id, row.item.reach] : [row.kind]))).toEqual([
       ['update', 'itm_00000001', 'not_read'], ['update', 'itm_00000002', 'not_read'],
@@ -1626,7 +1551,6 @@ describe('Rows first, then what each says now', () => {
     fx.home = { ...emptyHome(), items: [opened('1')] };
     fx.hold.reviews = true;
     const store = await start();
-    // Runs and what waits on you appear while the reviews request is still in flight.
     expect(operations()).toEqual(expect.arrayContaining(['list', 'home']));
     expect(rpc.mock.calls.some(([method]) => method === 'reviews')).toBe(true);
     expect(store.homeRows().map(row => row.kind)).toEqual(['update']);
@@ -1702,7 +1626,6 @@ describe('Rows first, then what each says now', () => {
     // starts a queued check whether or not the reviews could be read here (DSK-1).
     expect(rpc.mock.calls.slice(calls).filter(([method, params]) => method === 'runs' && params.request.read !== 'rows')
       .map(([, params]) => params.request.operation)).toEqual(['next', 'next']);
-    // Try again: the reviews answer.
     fx.failReviews = false;
     await store.loadHome();
     expect(store.getState().home?.failure).toBeUndefined();
@@ -1732,7 +1655,6 @@ describe('Rows first, then what each says now', () => {
     expect(list(store)).toMatchObject({ loading: false, reading: false });
     expect(list(store).failed).toBeUndefined();
     expect(shown(store).map(entry => entry.reach)).toEqual(['unavailable', 'not_read']);
-    // Opened again, it is read live again.
     const live = reads().filter(entry => entry.endsWith(' live')).length;
     store.closeFollowUp();
     await store.openFollowUps('record', record, 'Pilot planning');
@@ -1744,7 +1666,6 @@ describe('Rows first, then what each says now', () => {
     fx.page = listPage([opened('1'), closedAs('done')('2'), closedAs('not_relevant')('3')]);
     const store = await start();
     await store.openYourFollowUps();
-    // Current work only, rows only and then live.
     expect(reads()).toEqual(['unsent+open', 'unsent+open live']);
     expect(list(store).expanded).toEqual({});
     expect(shown(store).map(entry => entry.reach)).toEqual(['opened']);
@@ -1765,7 +1686,6 @@ describe('Rows first, then what each says now', () => {
     await store.openFollowUps('record', record, 'Pilot planning');
     expect(list(store).expanded).toEqual({ done: true, not_relevant: true });
     expect(reads().slice(6)).toEqual(['unsent+open+done+not_relevant', 'unsent+open+done+not_relevant live']);
-    // Its groups close too.
     store.toggleClosedGroup('done');
     expect(list(store).expanded).toEqual({ not_relevant: true });
   });
@@ -1784,7 +1704,6 @@ describe('Rows first, then what each says now', () => {
     expect(shown(store).map(entry => [entry.state, entry.reach])).toEqual([['open', 'not_read'], ['unsent', 'not_read']]);
     release('live');
     await opening;
-    // What it says now fills in; what Send did stays.
     expect(shown(store).map(entry => [entry.state, entry.reach])).toEqual([['open', 'opened'], ['unsent', 'opened']]);
     // Another change, read again rows only: each keeps what it read live, and nothing is read live again.
     const live = reads().filter(entry => entry.endsWith(' live')).length;
@@ -1810,7 +1729,6 @@ describe('Rows first, then what each says now', () => {
     fx.hold.live = false;
     fx.readItem = { ...opened('1'), state: 'done', state_set_at: '2026-10-09T12:00:00.000Z' };
     await store.setFollowUpState('done');
-    // Its rows, then it live, then, after the change, its rows again: the item is done, and still says what it said.
     expect(requests('item').map(request => request.read)).toEqual(['rows', undefined, 'rows']);
     expect(requests('items')).toEqual([]);
     expect(shownPage(store)).toMatchObject({ busy: false, said: { words: 'Done', undo: true } });

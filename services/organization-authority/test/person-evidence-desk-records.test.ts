@@ -172,7 +172,6 @@ describe('Person evidence desk over the real approved-record route', () => {
     const searched = await desk.search({ query: 'Decision', kinds: includeRecords ? [kind, 'decision'] : [kind] });
     expect(deskSearch).toHaveBeenCalledWith(expect.objectContaining({ query: 'Decision', kinds: [kind] }));
     expect(searched.items.map(item => item.kind)).toEqual(includeRecords ? [kind, 'decision'] : [kind]);
-    // Record items carry their meeting ref; original items keep their store ref.
     expect(searched.items.map(item => [item.citation.kind, item.ref])).toEqual(includeRecords
       ? [['source_revision', ref], ['approved_record', `meeting:${value.recordAtom.record_sha256}`]]
       : [['source_revision', ref]]);
@@ -323,7 +322,6 @@ describe('Person evidence desk over the real approved-record route', () => {
       const item = inventory.items.find(entry => entry.citation.kind === 'approved_record');
       expect(item).toBeDefined();
       expect(inventory.truncated).toBe(false);
-      // A record's text is released whole: the open says its anchor was not cut (ADR-0041).
       await expect(inventoryDesk.open({ item: item!.id })).resolves.toMatchObject({
         items: [expect.objectContaining({ text: value.recordAtom.text })], truncated: false, anchor_truncated: false,
       });
@@ -371,7 +369,6 @@ describe('Person evidence desk over the real approved-record route', () => {
     const result = await lagged.makeDesk().search({ query: 'launch', limit: 10 });
     expect(result.items.filter(item => item.citation.kind === 'approved_record')).toEqual([]);
     expect(result.notice).toContain('Meeting records were unavailable');
-    // Meeting records could not be searched in this request: research reads it as availability, so absence is unproven.
     expect(result.notice_kind).toBe('availability');
 
     const corrupt = await fixture({ corrupt: true });
@@ -452,7 +449,6 @@ describe('Person evidence desk: one source at a time', () => {
     const value = await fixture();
     const desk = value.makeDesk();
     const listed = await desk.list({ source: 'meeting', kinds: ['decision'] });
-    // The row still has no text; its list label is released and audited with it.
     expect(listed.items).toEqual([expect.objectContaining({ kind: 'decision', label: 'Approved meeting', list_label: `${value.recordAtom.text} (Approved meeting)` })]);
     expect(listed.items[0]).not.toHaveProperty('text');
     const opened = await desk.open({ item: listed.items[0]!.id });
@@ -490,7 +486,6 @@ describe('Person evidence desk over an approval-decision record with a confirmed
     const searched = await desk.search({ query: 'Jules', limit: 10 });
     const action = searched.items.find(item => item.citation.kind === 'approved_record');
     expect(action).toMatchObject({ kind: 'action', text: 'Action 1 Owner: Jules.', attributes: { owner: 'Jules' } });
-    // Its list label is its own line; the owner is the row's own fact (ADR-0041).
     expect(action!.list_label).toMatch(/^Action 1 \(.+\)$/u);
     expect(action!.list_label).not.toContain('Jules');
   });
@@ -507,7 +502,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     const filter = { since: '2026-10-20', until: '2026-10-20', date_field: 'due' as const, time_zone: 'America/Los_Angeles' };
     const page = await desk.list({ source: 'meeting', ...filter, limit: 1 });
     expect(page.items).toHaveLength(1);
-    // The deadline reads as its day in the meeting's own time zone (UTC: this meeting names none), not as an instant.
     expect(page.items[0]!.attributes?.due_at).toBe('2026-10-20');
     expect(page.truncated).toBe(false);
     expect((await desk.search({ source: 'meeting', query: 'Deadline', ...filter, limit: 1 })).items[0]?.text).toContain('Deadline action 2');
@@ -533,7 +527,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     const review = approvalReviewV1(JSON.stringify(envelope.body.event.approved_snapshot));
     expect(review.items.filter(item => item.kind === 'action').map(item => [item.due_at, item.due_on])).toEqual([[NOON_IN_TOKYO, '2026-11-20'], [UNWRITABLE, null]]);
 
-    // The follow-up card.
     expect(records.recordActions({ access_token: 'emp_a', record_sha256: w.digest('tokyo') }).map(action => [action.due_at, action.due_on]))
       .toEqual([[NOON_IN_TOKYO, '2026-11-20'], [UNWRITABLE, undefined]]);
 
@@ -577,7 +570,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     const undated = await desk.list({ source: 'meeting' });
     expect(undated).not.toHaveProperty('notice');
     expect(undated).not.toHaveProperty('unchecked');
-    // Their approvals are dates every record has.
     expect((await desk.list({ source: 'meeting', since: '2026-09-07', until: '2026-09-07', date_field: 'approved' })).items.map(item => (item.citation as { record_sha256: string }).record_sha256).sort())
       .toEqual([w.digest('r7a'), w.digest('r7b')].sort());
     expect(await desk.list({ source: 'meeting', since: '2026-09-07', until: '2026-09-07', date_field: 'any' })).not.toHaveProperty('unchecked');
@@ -615,7 +607,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     const desk = createPersonEvidenceDeskV1({ access_token: 'emp_a', scope: { kind: 'global' }, originals: { ...originals, deskSearch }, records: w.route() });
     expect(await desk.list({ source: 'meeting', since: '2026-10-16', until: '2026-10-16', date_field: 'occurred' })).toMatchObject({ items: [], unchecked: { count: 5, dates: ['occurred', 'received', 'approved'] } });
     expect(await desk.search({ source: 'meeting', query: 'Decision', since: '2026-10-16', until: '2026-10-16' })).toMatchObject({ unchecked: { count: 5 } });
-    // A document read reads no meeting record, so only its own half counts.
     expect(await desk.list({ source: 'document', since: '2026-10-16', until: '2026-10-16', date_field: 'any' })).toMatchObject({ unchecked: { count: 2, dates: ['occurred', 'received'] } });
     expect(await desk.list({ source: 'meeting' })).not.toHaveProperty('unchecked');
     // Each source takes the dates its capabilities declare; another is refused before either half is read.
@@ -718,7 +709,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     expect(owner.has(`${w.digest('r2')} approver_only`)).toBe(true);
     expect(owner.get(`${w.digest('r2')} approver_only`)).toBeUndefined();
     expect(owner.get(`${w.digest('r3')} projects`)).toEqual([SHARED]);
-    // A client that does not read where sources are filed is told nothing of it.
     expect([...(await filed('emp_a', false)).values()].every((projects) => projects === undefined)).toBe(true);
   });
 });
@@ -760,7 +750,6 @@ describe('Person evidence desk: exclusions (an impact run\'s fence, ADR-0046)', 
     const desk = createPersonEvidenceDeskV1({ access_token: 'emp_a', scope: { kind: 'global' }, originals, records, exclude: { records: siblings, sources: [SIBLING_SOURCE] } });
     for (const read of [() => desk.search({ query: 'Decision' }), () => desk.search({}), () => desk.list({ source: 'meeting' })]) {
       const { items } = await read();
-      // Other records still come back, but never a sibling or the meeting's own notes.
       expect(recordsOf(items).length).toBeGreaterThan(0);
       expect(recordsOf(items).filter((record) => new Set<string>(siblings).has(record))).toEqual([]);
       expect(items.filter((item) => item.citation.kind === 'source_revision').map((item) => item.ref)).toEqual([`note:ctx_${'f'.repeat(64)}`]);

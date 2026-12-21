@@ -58,7 +58,6 @@ export function cleanReleaseRecord({
   };
 }
 
-/** The canonical runtime-profile document for these files, with its digest. */
 export function cleanRuntimeProfile(sourceSha: string, files: Readonly<Record<string, string>>) {
   const bytes = `${canonicalJsonForTest({
     schema_version: 1,
@@ -69,7 +68,6 @@ export function cleanRuntimeProfile(sourceSha: string, files: Readonly<Record<st
   return { bytes, digest: createHash("sha256").update(bytes).digest("hex"), files };
 }
 
-/** The repository's runtime-profile files from deploy/organization-authority. */
 export function deployRuntimeProfileFiles() {
   return Object.fromEntries(
     CLEAN_V1_RUNTIME_PROFILE_FILES.map((name) => [name, readFileSync(resolve(DEPLOYMENT, name), "utf8")]),

@@ -170,7 +170,6 @@ describe('people by connected account', () => {
       connect(jira, twin!, 'account-okafor');
       expect([...jira.peopleForSubject(cloud, 'account-okafor')].sort((a, b) => a.membership_id.localeCompare(b.membership_id)))
         .toEqual([okafor, twin]);
-      // A reconnect in progress has no active binding.
       jira.begin(mina!);
       expect(jira.peopleForSubject(cloud, 'account-mina')).toEqual([]);
     } finally { database.close(); }

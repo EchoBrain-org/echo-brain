@@ -14,7 +14,6 @@ const whichItems = caseOf("which-items");
 const byMeaning = caseOf("part-by-meaning");
 const ids = (count) => Array.from({ length: count }, (_, at) => `E${at + 1}`);
 
-/** A writer's reply: one sentence citing E1, then `blocks`. */
 const replyWith = (...blocks) => ({ blocks: [{ block: "answer", sentences: [{ text: "THERM-601 needs a second probe tip supplier.", evidence: ["E1"] }] }, ...blocks], not_found: [] });
 const wholeReply = replyWith({ block: "list", list: "L1" });
 /** A released answer read as blocks: an answer that says `lead`, then one table captioned `caption` whose rows cite `rows`. */
@@ -90,7 +89,6 @@ test("passes a part only on exactly its members and a caption that says shown of
   const lead = "Only 6 of the 9 tickets were read in full; these mention the probe recall.";
   const passing = gradeTrial(byMeaning, { reply, read: readWith("3 of the 9 Jira tickets created on October 4, 2026", ["E1", "E3", "E6"], lead), response, fallbacks: 0 });
   assert.deepEqual([passing.checks, passing.passed], [{ released: true, own_reply: true, placed: true, shown: true, says: true }, true]);
-  // The whole list captioned with its count, or a part with another member, does not show the part.
   assert.equal(gradeTrial(byMeaning, { reply, read: readWith("9 Jira tickets created on October 4, 2026", ["E1", "E3", "E6"], lead), response, fallbacks: 0 }).checks.shown, false);
   assert.equal(gradeTrial(byMeaning, { reply, read: readWith("3 of the 9 Jira tickets created on October 4, 2026", ["E1", "E3", "E7"], lead), response, fallbacks: 0 }).checks.shown, false);
   // A whole list placed is not a part; an answer that does not say how many were read fails `says`.

@@ -19,7 +19,6 @@ export interface PersonItemPositionV1 { readonly added_at: string; readonly id: 
 export type PersonStoreVisibilityV1 = "only_me" | "team" | "project" | "projects" | "approver_only";
 interface PersonStoreRowBaseV1 {
   readonly id: string;
-  /** Raw; the route bounds it and falls back. */
   readonly title: string | null;
   /** Canonical YYYY-MM-DDTHH:MM:SS.mmmZ. */
   readonly added_at: string;

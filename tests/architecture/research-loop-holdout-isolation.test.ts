@@ -19,7 +19,6 @@ const held = (JSON.parse(readFileSync(resolve(REPOSITORY_ROOT, HOLDOUT), 'utf8')
 function words(text: string): string {
   return ` ${text.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean).join(' ')} `;
 }
-/** A tracked file's words, or undefined for one that is not text or not on disk. */
 function trackedWords(path: string): string | undefined {
   try {
     const bytes = readFileSync(resolve(REPOSITORY_ROOT, path));

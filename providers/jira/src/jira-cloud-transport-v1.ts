@@ -30,7 +30,6 @@ export function createJiraCloudTransportV1(authenticated: JiraCloudAuthenticated
     const suffix = input.path.startsWith(prefix) ? input.path.slice(prefix.length) : '';
     const resources = input.path === '/oauth/token/accessible-resources';
     const postRead = suffix === 'search/jql' || suffix === 'issue/bulkfetch';
-    // The asker's browsable projects, as tool containers (research tool contract v1).
     const projectSearch = suffix === 'project/search';
     if (!(resources || /^(?:myself|project\/(?:[1-9][0-9]{0,19}|[A-Z][A-Z0-9_]{0,63}|search)|issue\/(?:[1-9][0-9]{0,19}|bulkfetch)|search\/jql)$/.test(suffix)) ||
         (postRead ? method !== 'POST' : method !== 'GET') || (method === 'GET' && input.body !== undefined)) jiraFailure('invalid_request');

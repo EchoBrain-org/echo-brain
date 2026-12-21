@@ -45,7 +45,6 @@ interface UpdatePresentation {
 interface UpdateResultPresentation extends UpdatePresentation {
   mode: Exclude<UpdateCliMode, 'configure'>;
   automatic: boolean;
-  /** The managed command a mismatched launcher should run instead. */
   command?: string;
 }
 
@@ -100,7 +99,6 @@ function updateProblem(code: string): string {
 }
 function runningReleaseMismatch(result: ClientUpdateResult, command: string | undefined): string {
   const running = safeRelease(result.running_release);
-  // Shell-quoted for pasting into a launcher; the Mac root always contains a space.
   const managed = command && !/[\p{Cc}\p{Cf}]/u.test(command) ? `'${command.replaceAll("'", "'\\''")}'` : 'the bin/echo-brain command in this ECHO installation';
   return [
     'This command ran ECHO release ' + running + ', but the managed ECHO command selects ' + safeRelease(result.installed_release) + '.',
@@ -154,7 +152,6 @@ export function renderClientUpdateResult(result: ClientUpdateResult, presentatio
 function releaseRootOf(moduleUrl: string): string {
   return resolve(dirname(fileURLToPath(moduleUrl)), '../..');
 }
-/** The release folder this code runs from; meaningful once installedUpdateRoot() accepted it. */
 function runningRelease(): string {
   return basename(releaseRootOf(import.meta.url));
 }
@@ -214,7 +211,6 @@ export async function runClientUpdateCli(argv: readonly string[]): Promise<numbe
   }
 }
 
-/** Announces availability before the caller dispatches its Person command once. */
 export async function updateBeforePersonCommand(): Promise<void> {
   if (process.env.ECHO_CLIENT_UPDATE_DISPATCH === '1') return;
   try {

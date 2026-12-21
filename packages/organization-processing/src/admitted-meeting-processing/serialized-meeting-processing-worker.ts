@@ -1,7 +1,6 @@
 import { annotateCoreRuntimeV1, observeCoreRuntimeRootV1, observeCoreRuntimeV1, type CoreRuntimeObservationScopeV1 } from "@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1";
 export const DEFAULT_MEETING_PROCESSING_WORKER_INTERVAL_MS = 30_000;
 
-/** Runs one operation through the worker's single-file writer gate. */
 export type MeetingProcessingExclusiveV1 = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 
 export interface SerializedMeetingProcessingWorkerOptions {
@@ -62,7 +61,6 @@ export class SerializedMeetingProcessingWorker {
     this.loop = this.run();
   }
 
-  /** Aborts the active cycle or delay and resolves only after it has stopped. */
   async close(): Promise<void> {
     this.controller.abort();
     await this.loop;

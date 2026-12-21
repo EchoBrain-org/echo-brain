@@ -31,7 +31,6 @@ export interface AgenticEvidenceBundleItemV1 {
   /** Research read its complete released text: a planner step was shown it. */
   readonly full: boolean;
   readonly opened: boolean;
-  /** Loaded before round 1: starting evidence. */
   readonly preloaded: boolean;
   /** When research last used it; larger is more recent. */
   readonly touched: number;

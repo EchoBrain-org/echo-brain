@@ -22,7 +22,6 @@ function fixture(text: string) {
   const fetch = vi.fn(async (_url: string, init: RequestInit) => Response.json({ jsonrpc: '2.0', id: JSON.parse(init.body as string).id, result: { content: [{ type: 'text', text }] } }));
   return { fetch, adapter: createGranolaMcpV1({ binding, fetch }) };
 }
-/** Answers each call with the next text, and records each call's tool and arguments. */
 function scripted(...texts: string[]) {
   const fetch = vi.fn(async (_url: string, init: RequestInit) => {
     const text = texts.shift();
@@ -167,9 +166,7 @@ describe('verified Granola MCP contract', () => {
     const people = (known: string) => normalizeMcp({ ...listed, known_participants: known }).participants.map(person => [person.display_name, person.identities ?? []]);
     const email = (value: string) => [{ kind: 'email', value }];
     expect(people('Alice (alice@x.test), Bob (bob@x.test)')).toEqual([['Alice', email('alice@x.test')], ['Bob', email('bob@x.test')]]);
-    // A line without an email never borrows the next line's, and ` from …` never reaches past its own line.
     expect(people('Alice from Acme\nBob <bob@x.test>')).toEqual([['Alice', []], ['Bob', email('bob@x.test')]]);
-    // A bracket without an @ is part of its entry's name, not the end of it.
     expect(people('Dana <Ops lead> Kim <dana@x.test>, Lee')).toEqual([['Dana Kim', email('dana@x.test')], ['Lee', []]]);
     expect(people('Pat (Ops) Lee (pat@x.test)\nSam (sam@x.test) Ross')).toEqual([['Pat (Ops) Lee', email('pat@x.test')], ['Sam (sam@x.test) Ross', []]]);
   });
@@ -231,22 +228,18 @@ describe('verified Granola MCP contract', () => {
     expect(keywords[2]).toEqual(['supplier', 'contract', 'deadline', 'renewal', 'October', 'decide', 'review', 'follow', 'before', 'about',
       'What', 'team', 'pump', 'test', 'plan', 'owns', 'did', 'the', 'and', 'who']);
     expect(keywords[3]).toEqual(keywords[2]);
-    // At most 20 entries: the longest words.
     const many = Array.from({ length: 30 }, (_, index) => `w${'o'.repeat(index % 10)}rd${index}`).join(' '), capped = scripted(found);
     await capped.adapter.searchTranscripts({ query: many, ...range, limit: 20 });
     const sent = capped.calls()[0].arguments.keywords as string[];
     expect(sent).toHaveLength(20);
     expect(Math.min(...sent.map(entry => entry.length))).toBeGreaterThanOrEqual(Math.max(...many.split(' ').filter(word => !sent.includes(word)).map(word => word.length)));
-    // Short words are kept: one-letter words as themselves.
     const tiny = 'a b c '.repeat(30);
     const next = scripted(found);
     await next.adapter.searchTranscripts({ query: tiny, ...range, limit: 20 });
     expect(next.calls()[0].arguments.keywords).toEqual(['a', 'b', 'c']);
-    // Short names with a capital or a digit are the most selective words, kept ahead of long ones.
     const named = `What did we decide on Q3 AI pricing and the UX review for the enterprise renewals ${'considerations '.repeat(20)}`, acronyms = scripted(found);
     await acronyms.adapter.searchTranscripts({ query: named, ...range, limit: 20 });
     expect((acronyms.calls()[0].arguments.keywords as string[]).slice(0, 3)).toEqual(['Q3', 'AI', 'UX']);
-    // A single word over 100 characters is cut to 100.
     const word = 'x'.repeat(150), cut = scripted(found);
     await cut.adapter.searchTranscripts({ query: word, ...range, limit: 20 });
     expect(cut.calls()[0].arguments.keywords).toEqual(['x'.repeat(100)]);
@@ -277,7 +270,6 @@ describe('one meeting\'s large or unnormalized fields never fail its read', () =
   const invitees = Array.from({ length: 400 }, (_, index) => `Person ${index} from Lumen (person${index}@example.test)`);
   const allHands = (meeting: string) => `<meeting id="${meeting}" title="All hands" date="Oct 20, 2026 9:00 AM PDT" updated_at="2026-10-20T10:31:00.000-07:00" url="https://notes.granola.ai/d/${meeting}">`
     + `<known_participants total="400" omitted="0">\n${invitees.join('\n')}\n</known_participants><private_notes>Owner notes</private_notes><summary>Ship it.</summary></meeting>`;
-  /** Every invitee line, as the reader keeps them. */
   const kept = (text: string) => {
     const lines = text.split('\n');
     expect(lines).toEqual(invitees);
@@ -418,7 +410,6 @@ describe('Granola list contract, as observed live', () => {
     }
   });
   it('lists a window of any number of meetings, and fails a page that promises more without moving on', async () => {
-    // A watch window has no meeting count of its own: every page of Granola's 100 is followed, past 200 and past ten pages.
     const rows = (from: number) => Array.from({ length: 100 }, (_, index) => plainRow(numbered(from + index)));
     const pages = Array.from({ length: 12 }, (_, page) => listPage(rows(page * 100), page === 11 ? '' : `<pagination has_more="true" next_cursor="page-${page + 1}" />`));
     const paged = scripted(...pages);
@@ -444,7 +435,6 @@ describe('Granola list contract, as observed live', () => {
       .rejects.toMatchObject({ code: 'unavailable' });
     const cycle = scripted(...['a', 'b', 'a'].map(cursor => listPage([], `<pagination has_more="true" next_cursor="${cursor}" />`)));
     await expect(cycle.adapter.meetings(input)).rejects.toMatchObject({ code: 'invalid_output' });
-    // Empty pages with fresh cursors are Granola's to send; a run of them is followed to the last page, with no count of its own.
     const empties = scripted(...Array.from({ length: 12 }, (_, index) => listPage([], `<pagination has_more="true" next_cursor="page-${index}" />`)), listPage([weeklyRow]));
     expect(await empties.adapter.meetings(input)).toHaveLength(1);
   });

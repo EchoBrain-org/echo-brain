@@ -75,7 +75,6 @@ describe('Granola external meeting evidence', () => {
     const result = await reader.search({ query: 'access', limit: 20 });
     expect(result.items).toHaveLength(20);
     expect(result.truncated).toBe(true);
-    // Each long chunk has many matching slices; the first slice of each passage comes before any passage's second.
     expect(new Set(result.items.map(item => item.citation.page_id)).size).toBe(20);
     expect(calls.filter(name => name === 'search_transcripts')).toHaveLength(1);
     expect(calls.filter(name => name === 'get_meetings')).toHaveLength(20);
@@ -186,7 +185,6 @@ describe('Granola external meeting evidence', () => {
       authorization: { assertCurrent() {} }, audit: { async record(value) { receipts.push(value); return canonicalSha256(value); } } });
     const result = await source.search({ query: 'access check', limit: 2 });
     expect(result.items[0]!.text).toContain('access check failed');
-    // Only the slice that names a term is a search passage; the rest of the chunk is read by opening it.
     expect(result.items.map(item => item.citation.section_id)).toEqual(['transcript:2:2400', 'inventory']);
     expect(result.truncated).toBe(false);
     for (const item of result.items) expect(Buffer.byteLength(item.text ?? '', 'utf8')).toBeLessThanOrEqual(3_072);

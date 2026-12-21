@@ -1,5 +1,4 @@
 # CloudFormation Guard 3.2.1 policy for the interim current-host recovery floor.
-# These rules intentionally bind the small stack to its reviewed exact shape.
 
 let all_resources = Resources.*
 let backup_plans = Resources.*[ Type == 'AWS::Backup::BackupPlan' ]

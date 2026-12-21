@@ -119,7 +119,6 @@ test("rules: never guess, 90% routed, 90% left new, never a wrong merge; ECHO pi
   // Rule 5 is reported for the founder: it has no threshold and decides nothing, even when no duplicate was merged.
   assert.deepEqual(passing.rules.merge_the_obvious, { rule: 5, passed_trials: 9, trials: 12, rate: 0.75 });
   assert.equal(decide(wholeRun({ same_subject_twice: 12 })).echo_picks_threads, true);
-  // One trial that names a single thread where several fit, and ECHO does not pick threads.
   const guessed = decide(wholeRun({ several_others: 1 }));
   assert.deepEqual([guessed.rules.never_guess, guessed.echo_picks_threads], [{ rule: 1, named_all_trials: 17, trials: 18, passed: false }, false]);
   // One merge outside the same-subject-twice group, in any group, and ECHO does not pick threads.
@@ -163,7 +162,6 @@ test("only the whole registered run decides: every case once, three trials each"
   // The single case with one passing trial that used to set the gate.
   const single = decide([{ case_id: "several_others-1", trial: 1, group: "several_others", ...met("several_others") }]);
   assert.deepEqual([single.rules.never_guess.passed, single.echo_picks_threads], [true, false]);
-  // A registered set that names a case twice has no whole run.
   assert.equal(threadRunIsComplete(whole, [...REGISTERED, REGISTERED[0]]), false);
 });
 

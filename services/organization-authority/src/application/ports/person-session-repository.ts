@@ -53,7 +53,6 @@ export function isOidcRedemptionClaimInNamespace(
 
 export interface ClaimedOidcLoginAttempt {
   attempt: StoredOidcLoginAttempt;
-  /** True only when the persisted one-retry reservation was atomically used. */
   bootstrap_email_mismatch_retry_reserved: boolean;
 }
 

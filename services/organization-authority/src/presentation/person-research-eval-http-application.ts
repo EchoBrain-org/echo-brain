@@ -9,6 +9,5 @@ import type {
 export interface PersonResearchEvalHttpApplicationV1 {
   start(input: { readonly access_token: string; readonly request: PersonResearchEvalStartRequestV1; readonly signal?: AbortSignal }): Promise<PersonResearchEvalStartReceiptV1>;
   read(input: { readonly access_token: string; readonly request: PersonResearchEvalReadRequestV1; readonly signal?: AbortSignal }): Promise<PersonResearchEvalReadResponseV1>;
-  /** Stops running research when the Authority shuts down. */
   close(): void;
 }

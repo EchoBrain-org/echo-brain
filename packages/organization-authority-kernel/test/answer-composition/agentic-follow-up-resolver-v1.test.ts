@@ -42,7 +42,6 @@ const PREVIOUS: PersonAnswerPreviousV1 = {
 };
 const RESOLVED = { resolution: "resolved", question: "What are the details on THERM-482?", about: [1] };
 
-/** What a call ran under the request's observer: the corrections its span counted. */
 async function observed<T>(operation: () => Promise<T>): Promise<{ readonly value: T; readonly corrections: Readonly<Record<string, number>>; readonly events: readonly CoreRuntimeObservationV1[] }> {
   const events: CoreRuntimeObservationV1[] = [];
   const value = await observeCoreRuntimeV1("research_run", operation, { observer: event => { events.push(event); } });

@@ -14,7 +14,6 @@ export interface MeetingTask { task: string; context?: string; owner: string; du
 export function meetingTaskLine({ task, context }: MeetingTask): string {
   return context ? task + (/[.!?…:;,]$/u.test(task) ? ' ' : '. ') + context : task;
 }
-/** A follow-up's line is NFC and holds no line break or control character. */
 const oneLine = (value: unknown) => typeof value === 'string' ? value.normalize('NFC').replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim() : '';
 
 /**
@@ -72,7 +71,6 @@ export async function readMeetingModel(binding: AnswerCompositionGenerationBindi
   return { tasks: answer.tasks.flatMap((entry: unknown): MeetingTask[] => {
     const proposed = (entry ?? {}) as Record<string, unknown>;
     const task = oneLine(proposed.task);
-    // A card's day is a calendar day; anything else written there is left out.
     return task ? [{ task, context: oneLine(proposed.context), owner: oneLine(proposed.owner), due: isCalendarDay(proposed.due) ? proposed.due : '' }] : [];
   }) };
 }

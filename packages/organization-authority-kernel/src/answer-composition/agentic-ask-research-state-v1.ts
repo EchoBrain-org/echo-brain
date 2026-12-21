@@ -72,13 +72,11 @@ export function askQuestionCompletionProblemsV1(
 ): readonly string[] {
   return completionProblems(parts, observations, true, (need, label) => {
     const kind = need.kind ?? "content";
-    // A found which_say or content need needs text read in full.
     const read = need.status !== "found" || kind === "which_items" || need.evidence.some(citable) ? [] : [`${label} is found but cites no item whose full text you have read${CONTENT_HINT}`];
     if (!agenticNeedReadsListV1(need)) return read;
     const cited = lists.filter(value => need.evidence.some(id => parseAgenticListIdV1(id) === value.id));
     const holders = cited.length > 0 ? [] : lists.filter(value => need.evidence.some(id => member_in(value.id, id) !== undefined));
     const unlisted = cited.length > 0 ? [] : [`${label} cites no list: cite the id of the list that holds its items${holders.length === 0 ? " (from lists), or list them first" : ` (${holders.map(value => value.id).join(" or ")})`}`];
-    // Only which_items waits for its lists' end.
     const unfinished = kind !== "which_items" ? [] : [...cited, ...holders].flatMap(value => value.ended ? [] : [`${label}: list ${value.id} is unfinished: keep reading the list (repeat list with ${JSON.stringify(value.args)})`]);
     return [...unlisted, ...unfinished, ...read];
   });

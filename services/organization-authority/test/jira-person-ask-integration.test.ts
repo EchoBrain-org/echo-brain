@@ -103,7 +103,6 @@ it('connects Jira for the authenticated Person, audits tickets before Ask, and r
     expect(await tools(employee)).toEqual(expect.arrayContaining([expect.objectContaining({ tool_id: 'jira', personal_status: 'unlinked', external_subject_id: null })]));
     telemetry.length = 0;
     const response = await post('/v7/person/ask', { schema_version: 3, question: 'When should ECHO-1 ship?' }); expect(response.status).toBe(200);
-    // A named key is read exactly through the bulk issue read, not JQL.
     expect(jiraFetch.mock.calls.filter(([url]) => String(url).endsWith('/search/jql'))).toEqual([]);
     const exactSearch = jiraFetch.mock.calls.find(([url]) => String(url).endsWith('/issue/bulkfetch'))!;
     expect(JSON.parse(exactSearch[1]!.body as string).issueIdsOrKeys).toEqual(['ECHO-1']);

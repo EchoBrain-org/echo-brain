@@ -6,7 +6,6 @@ import { activeMemberNamedV1, type ImpactOwnerPeopleV1 } from './impact-owner-ma
 
 export interface CreateAskFollowUpSinksV1Options {
   readonly items: Pick<SqliteImpactItemsV1, 'insertForAsk'>;
-  /** ECHO's member directory, as impact owner matching reads it. */
   readonly people: Pick<ImpactOwnerPeopleV1, 'activeByName'>;
 }
 

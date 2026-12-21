@@ -606,7 +606,6 @@ describe("Slack organization setup workflow v1", () => {
       await expect(workflow.installStatus({ attempt_id: begun.attempt_id }, "demoted")).rejects.toMatchObject({ code: "unauthorized" });
       expect(verifier.verifyConnection).toHaveBeenCalledOnce();
       expect(readActiveSlackConnectionV1(database)).toBeUndefined();
-      // The attempt ended, so another owner may begin at once.
       await expect(workflow.beginInstall({ ...BEGIN_REQUEST, request_id: `osi_${uuid(2)}` }, "owner")).resolves.toMatchObject({ attempt_id: expect.stringMatching(/^ssi_/) });
     } finally {
       delete SESSIONS.demoted;
@@ -679,7 +678,6 @@ describe("Slack organization setup workflow v1", () => {
     await expect(workflow.installStatus({ attempt_id: begun.attempt_id }, "owner")).resolves.toMatchObject({ status: "failed", failure_reason: "workspace_mismatch" });
     expect(readActiveSlackConnectionV1(database)?.state_sha256).toBe(before.state_sha256);
     expect(linkRows(database)).toEqual(frozen);
-    // Nango's connection now holds the other workspace, so the owner sees it at once.
     expect(workflow.organizationSetup()).toBe("needs_reinstall");
 
     const again = await workflow.beginInstall({ ...BEGIN_REQUEST, request_id: `osi_${uuid(3)}` }, "owner");
@@ -694,8 +692,6 @@ describe("Slack organization setup workflow v1", () => {
     const { workflow, connections, connect, nango, health } = setup();
     const before = await connect();
     const begun = await workflow.beginInstall({ ...BEGIN_REQUEST, request_id: `osi_${uuid(2)}` }, "owner");
-    // It existed at begin, so this was a reconnect, but disappears before the
-    // first status read can observe the completed session.
     connections.delete("nango-conn-1");
 
     await expect(workflow.installStatus({ attempt_id: begun.attempt_id }, "owner")).resolves.toMatchObject({

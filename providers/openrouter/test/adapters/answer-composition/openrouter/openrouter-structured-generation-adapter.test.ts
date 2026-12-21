@@ -88,7 +88,6 @@ describe("OpenRouter structured generation", () => {
       } },
     });
     expect(JSON.parse(request?.body as string)).not.toHaveProperty("temperature");
-    // No host is ignored and no order is pinned.
     expect(JSON.parse(request?.body as string).provider).toEqual({ require_parameters: true, data_collection: "deny", sort: "throughput" });
     expect(request?.headers).toMatchObject({ "x-openrouter-metadata": "enabled" });
   });
@@ -110,7 +109,6 @@ describe("OpenRouter structured generation", () => {
     });
     await expect(adapter.generate_with_observation!({ ...structuredRequest, schema })).resolves.toMatchObject({ value: { f0: "from the tool" }, finish_reason: "stop" });
     await expect(adapter.generate({ ...structuredRequest, schema })).resolves.toEqual({ f0: "from text" });
-    // The schema travels whole, bounds included, and no grammar is requested.
     expect(bodies[0]).not.toHaveProperty("response_format");
     expect(bodies[0]).not.toHaveProperty("tool_choice");
     expect(bodies[0]?.tools).toEqual([{ type: "function", function: { name: "StructuredOutput", description: expect.any(String), parameters: schema } }]);
@@ -529,7 +527,6 @@ describe("OpenRouter structured generation", () => {
     expect(await corrected('{"queries":[]}')).toEqual([]);
     expect(await corrected('```json\n{"queries":[]}\n```')).toEqual([["model_parse", { model_json_fence_stripped: 1 }]]);
     expect(await corrected('Here is the JSON:\n{"queries":[]}')).toEqual([["model_parse", { model_json_outer_text_dropped: 1 }]]);
-    // A reply that stays unreadable is a failure, not a correction.
     expect(await corrected("```json\n{\"queries\":\n```")).toEqual([]);
     expect(await corrected("no json here")).toEqual([]);
   });

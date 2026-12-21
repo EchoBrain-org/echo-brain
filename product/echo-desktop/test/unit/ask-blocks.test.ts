@@ -41,7 +41,6 @@ function pagesAnswer(count: number): Answer {
     blocks: [{ kind: 'answer', statements: [0] }, { kind: 'points', ordered: false, statements: statements.slice(1).map((_, at) => at + 1) }],
   }] }), GLOBAL);
 }
-/** The fixture's answer with its blocks changed by `change`. */
 const changed = (change: (blocks: ArrangedBlock[]) => ArrangedBlock[], answer = therm()): Answer =>
   ({ ...answer, parts: [{ ...answer.parts[0]!, blocks: change([...answer.parts[0]!.blocks!]) }] });
 const NOW = new Date(2026, 10, 2, 12);

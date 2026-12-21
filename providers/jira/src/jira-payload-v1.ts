@@ -69,7 +69,6 @@ function relatedIssueIds(value: unknown, anchorId: string): readonly string[] {
   return Object.freeze([...ids].sort((left, right) => left.length - right.length || (left < right ? -1 : left > right ? 1 : 0)));
 }
 
-/** An issue's summary: one non-blank line, as long as the response that carried it. */
 function issueSummary(fields: Record<string, unknown>): string {
   if (typeof fields.summary !== 'string' || fields.summary.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(fields.summary)) jiraFailure('invalid_output');
   return fields.summary;
@@ -82,7 +81,6 @@ function issueDescription(fields: Record<string, unknown>): { readonly text: str
   return { text: normalized.text.trim(), incomplete: normalized.incomplete };
 }
 
-/** An issue's status name, its assignee's display name and its due day, when it has them. */
 function issueState(fields: Record<string, unknown>): { readonly status: string; readonly owner?: string; readonly due_at?: string } {
   const status = jiraString(jiraRecord(fields.status).name, 128);
   const owner = fields.assignee === null ? undefined : jiraString(jiraRecord(fields.assignee).displayName, 128);
@@ -99,7 +97,6 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
   const project = parseJiraProject(fields.project, input.origin, apiPrefix);
   if (!key.startsWith(`${project.key}-`)) jiraFailure('invalid_output');
   const summary = issueSummary(fields);
-  // The row's title within the evidence label bound; the whole summary stays in the ticket's text.
   const label = jiraBoundText(`${key}: ${summary}`, PERSON_EVIDENCE_LABEL_MAX_BYTES_V1);
   const rawCreated = jiraString(fields.created, 64, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/);
   jiraDay(rawCreated.slice(0, 10));
@@ -114,7 +111,6 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
   // A field that is present must still have the expected safe array shape.
   const related_issue_ids = input.related && fields.issuelinks !== undefined ? relatedIssueIds(fields.issuelinks, id) : Object.freeze([]);
   const description = input.inventory ? undefined : issueDescription(fields);
-  // The whole ticket text in lossless sections of the evidence text size, the way a Confluence page is read.
   const sections = description === undefined ? Object.freeze([]) : splitAtlassianTextV1(jiraBoundText(`${key}: ${summary}\n\n${description.text}`.trim(), Number.MAX_SAFE_INTEGER).text);
   const content = sections[0];
   const citation: PersonTicketCitationV1 = Object.freeze({ kind: 'ticket', tool_id: 'jira', external_scope_id: input.cloudid,

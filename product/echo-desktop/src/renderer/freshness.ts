@@ -78,7 +78,6 @@ interface Surfaces {
 
 /** Why a check ran. */
 type Trigger = 'start' | 'timer' | 'came-back' | 'navigation' | 'wake' | 'approved';
-/** How a check went: read and acted on, or failed; and, read, the screen areas that moved. */
 interface Checked { outcome: 'ok' | 'failed'; moved: readonly ScreenArea[] }
 
 /** One account's loop, from sign-in (or start) to sign-out or a switch. */
@@ -140,8 +139,6 @@ function latest(...times: readonly (string | null | undefined)[]): string | null
   for (const at of times) if (at != null && (newest === null || Date.parse(at) > Date.parse(newest))) newest = at;
   return newest;
 }
-
-// ---- the loop ---------------------------------------------------------------------
 
 /**
  * Signed in, or switched to another account: a new loop. Every project you belong to is read at once (it also fills the
@@ -236,8 +233,6 @@ async function once(run: Loop, trigger: Trigger): Promise<Checked> {
   return { outcome: 'ok', moved: news.filter((area): area is ScreenArea => area !== 'projects') };
 }
 
-// ---- triggers ---------------------------------------------------------------------
-
 /**
  * ECHO came back: the window on screen and in front again, on either platform
  * (from another app, the tray, minimized, or covered by other windows). The
@@ -272,8 +267,6 @@ export function approved(): void { void check('approved'); }
 
 /** A project made on this desktop: never news (N2). */
 export function createdHere(projectId: string): void { loop?.created.add(projectId); }
-
-// ---- projects ------------------------------------------------------------------------
 
 /**
  * The projects you were added to: those in the full read (`now`) that were not
@@ -311,8 +304,6 @@ async function projectsMoved(run: Loop): Promise<ProjectSummary[] | null> {
 export function toldProject(projectId: string): ProjectSummary | null {
   return loop?.told.projects.get(projectId) ?? null;
 }
-
-// ---- follow-ups -------------------------------------------------------------------
 
 type Person = OpenItemView['approver'];
 
@@ -447,8 +438,6 @@ async function followUpsMoved(run: Loop): Promise<FollowUpEvent[] | null> {
   learnSeen(run, [...open, ...closedNow, ...readRows]);
   return events;
 }
-
-// ---- notifications ------------------------------------------------------------------
 
 /** A name or a title as a notification shows it: one line, clipped as today. */
 function line(text: string): string { return clip(text.replace(/\p{Cc}+/gu, ' ').trim(), NOTICE_TEXT_MAX); }

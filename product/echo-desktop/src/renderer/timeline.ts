@@ -388,7 +388,6 @@ export function threadIds(turns: readonly TimelineTurn[]): ReadonlyMap<string, s
 
 /** One thread (ADR-0056): the turns that share its id. */
 export interface Thread {
-  /** The id of its first turn. */
   readonly id: string;
   /** Its turns, oldest first, as the timeline keeps them. */
   readonly turns: readonly TimelineTurn[];

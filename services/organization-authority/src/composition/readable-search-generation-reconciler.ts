@@ -71,7 +71,6 @@ export interface ReadableSearchGenerationReconcilerV1Options<
   readonly prepare_generation?: (
     generation: BuiltReadableSearchGenerationV1,
   ) => void;
-  /** True when this process already holds the generation's validated rows. */
   readonly is_generation_warm?: (
     generation: BuiltReadableSearchGenerationV1,
   ) => boolean;

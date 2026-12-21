@@ -62,7 +62,6 @@ describe('person runs HTTP transport', () => {
     expect((await post(base, quiet)).status).toBe(200);
     expect(methods.home).toHaveBeenLastCalledWith({ access_token: 'fixture', request: quiet, signal: expect.any(AbortSignal) });
     expect((await post(base, { ...quiet, read: 'counts' })).status).toBe(400);
-    // A request the API refuses never reaches a method.
     expect((await post(base, { schema_version: 1, operation: 'set_state', item_id: ITEM, state: 'unsent' })).status).toBe(400);
     expect(methods.set_state).toHaveBeenCalledTimes(1);
   });

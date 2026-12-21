@@ -154,7 +154,6 @@ export function createPersonLiveListV1<R, S>(prefix: string, failure: (code: 'in
       readonly selection: string;
       readonly wanted: number;
       readonly value: (row: R) => LiveValueV1;
-      /** The next provider page, from `state` (undefined for the first). */
       readonly read: (state: S | undefined) => Promise<PersonLiveListReadV1<R, S>>;
     }): Promise<{ readonly rows: readonly R[]; readonly state: S; readonly truncated: boolean; readonly page_full: boolean; readonly next_cursor?: string }> {
       const current = input.previous !== undefined && input.previous.rows.length > 0 ? input.previous : await input.read(input.previous?.state);
@@ -171,7 +170,6 @@ export function createPersonLiveListV1<R, S>(prefix: string, failure: (code: 'in
   });
 }
 
-/** `operation` over each value, four at a time, results in order: bounded provider fan-out. */
 export async function inBatchesOfFourV1<T, R>(values: readonly T[], operation: (value: T) => Promise<R>): Promise<R[]> {
   const result: R[] = [];
   for (let offset = 0; offset < values.length; offset += 4) result.push(...await Promise.all(values.slice(offset, offset + 4).map(operation)));

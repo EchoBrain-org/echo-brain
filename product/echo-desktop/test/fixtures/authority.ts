@@ -194,7 +194,6 @@ function found(query: unknown, name: string): boolean {
 
 /** The modes whose project list comes ten at a time. */
 const LIST_PAGES = new Set(['many-projects']);
-/** A project ID, as the API writes one. */
 const PROJECT_ID = /^prj_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** A digest, as the Authority writes one, of any text. */
@@ -329,9 +328,6 @@ function longReadout(question: string): Record<string, unknown> {
   return { citations: THERM_BLOCK_CITATIONS.slice(0, 1), parts: [{ question, status: 'answered', statements, blocks: [{ kind: 'text', statements: statements.map((_, index) => index) }] }] };
 }
 
-// ---- Ask threads (ADR-0056) --------------------------------------------------------
-
-/** The subjects `ask-threads` knows a question, and a thread, to be about. */
 const THREAD_SUBJECTS = ['billing', 'pilot', 'tests', 'ledger'] as const;
 
 /**
@@ -1884,7 +1880,6 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         const [part] = desktop.answer.parts as Record<string, unknown>[];
         const plain = mode === 'ask-threads-checked' && /\bdrafted\b/iu.test(question)
           ? timelineV8(question, scope, [TRACE_FOLLOW_UP], [cites([TRACE_FOLLOW_UP], 'Confirm the trace is still open.', [0])])
-          // A "long readout" is an answer long enough to scroll, as `ask-scroll` answers.
           : /\blong readout\b/iu.test(question) ? { ...answer, scope, ...longReadout(question) } : { ...answer, scope, parts: [{ ...part, question: question.replace(/\s+/gu, ' ') }] };
         return answered(threadsAnswer(request, plain));
       }
@@ -1904,7 +1899,6 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
             gap: 'The list did not reach the end. Unchecked entries and sentences did not fit.', gap_details: { unsupported_action: true } }],
         });
       }
-      // `ask-ticket` answers from one Jira ticket read live.
       if (mode === 'ask-ticket') {
         return placed({ ...answer, scope, outcome: 'answered', citations: [thermTicket('ECHO-7', 'Jira launch', '10007')],
           parts: [{ question, status: 'answered', statements: [{ text: 'ECHO-7 is titled Jira launch.', citation_indexes: [0], private: true }], blocks: [{ kind: 'text', statements: [0] }] }] });

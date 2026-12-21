@@ -3,7 +3,6 @@ import { lstat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { userInfo } from 'node:os';
 
-/** The exact native Anthropic model used for personal-account model work. */
 export const CLAUDE_ACCOUNT_MODEL_V1 = 'claude-sonnet-5-5' as const;
 /** That model's own context window, in tokens (Anthropic's model table). */
 export const CLAUDE_ACCOUNT_MODEL_CONTEXT_TOKENS_V1 = 1_000_000;

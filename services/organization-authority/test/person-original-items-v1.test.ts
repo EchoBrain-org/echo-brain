@@ -178,7 +178,6 @@ describe("person original items store", () => {
     expect(new Set(member.map((row) => row.id))).toEqual(new Set([
       ownerTeam, ownerAlpha, ownerV3Projects, ownerReady, ownerExtracting, memberPrivate, memberReady,
     ]));
-    // Associations are filtered to the reader's own grants.
     expect(member.find((row) => row.id === ownerV3Projects)?.association_project_ids).toEqual([PROJECT_ALPHA]);
     expect(member.find((row) => row.id === memberPrivate)?.association_project_ids).toEqual([PROJECT_ALPHA]);
     expect(owner.map((row) => row.id)).not.toContain(memberPrivate);
@@ -208,7 +207,6 @@ describe("person original items store", () => {
     for (const row of onlyMe) expect(f.items.open({ access_token: "member", ref: row.kind !== "document" ? { kind: row.kind, id: row.id } : { kind: "document", id: row.id } }).row).toEqual(row);
     const alpha = f.ids("member", inProject(PROJECT_ALPHA));
     for (const id of [team, project, projectDocument]) expect(alpha).toContain(id);
-    // The filed ones show in their project, for the caller alone.
     expect(alpha).toEqual(expect.arrayContaining([filed, filedDocument]));
     expect(new Set(f.ids("owner", ONLY_ME))).toEqual(new Set([ownerFiled, ownerDocument]));
     for (const scope of [ONLY_ME, inProject(PROJECT_ALPHA), inProject(PROJECT_BETA)]) {
@@ -246,7 +244,6 @@ describe("person original items store", () => {
     f.projects.leaveProject("member", { schema_version: 1, kind: "echo-project-leave-v1", request_id: randomUUID(), project_id: PROJECT_ALPHA });
     expect(failure(() => f.walk("member", inProject(PROJECT_ALPHA))).code).toBe("unauthorized");
     expect(f.ids("member", ONLY_ME)).toEqual([]);
-    // The team note stays readable, filed in no project the caller holds.
     expect(f.items.open({ access_token: "member", ref: { kind: "note", id: teamNote } }).row).toMatchObject({ visibility: "team", association_project_ids: [] });
     expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "note", id: alphaNote } })).code).toBe("not_found");
     expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "document", id: alphaDocument } })).code).toBe("not_found");
@@ -406,7 +403,6 @@ describe("person original items store", () => {
       VALUES (?,?,?,?,?,3,?,?,?,?,'only_me',NULL,'[]','[]',NULL,?)`).run(MEMBER.organization_id, MEMBER.principal_id, MEMBER.membership_id, MEMBER.membership_type, request_id, context_id, canonicalSha256("not the request"), "Tampered", "tampered text", PROJECT_CONTEXT_NOW);
     expect(failure(() => f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, notes: { after: null } })).code).toBe("unavailable");
     expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "note", id: context_id as `ctx_${string}` } })).code).toBe("unavailable");
-    // Documents alone still list.
     expect(f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, documents: { after: null } }).documents).toEqual([]);
   });
 
@@ -431,7 +427,6 @@ describe("person original items store", () => {
     expect(JSON.parse(audits[0]!)).toMatchObject({ kind: AUDIT_KIND, operation: "person_list", scope: inProject(PROJECT_ALPHA), released_count: 2, released_items_sha256: canonicalSha256([...second.notes, ...second.documents]) });
     expect(canonicalSha256(JSON.parse(audits[0]!))).toBe(release.receipt);
 
-    // Single use, and only on the issuing store.
     expect(failure(() => f.items.commit({ access_token: "member", handle: second.handle, notes: 1, documents: 1 })).code).toBe("unavailable");
     const other = new SqlitePersonOriginalItemsV1(f.database, f.sessions, OWNER.organization_id);
     expect(failure(() => other.commit({ access_token: "member", handle: all().handle, notes: 0, documents: 0 })).code).toBe("unavailable");

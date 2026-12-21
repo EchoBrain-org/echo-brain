@@ -7,7 +7,6 @@ import { canonicalJsonForTest } from "./test-canonical-json.js";
 
 export type DesktopTarget = "macos-app" | "linux-deb";
 type Release = { release_id: string; source_sha: string; person_client: { version: string; artifact_sha256: string } };
-/** Bytes of a repository path at the release commit. */
 type Committed = (path: string) => Buffer;
 interface DesktopFixtureInputs {
   root: string;
@@ -21,9 +20,7 @@ interface DesktopFixtureInputs {
 }
 interface DesktopArtifact {
   path: string;
-  /** echo-desktop-identity.v1.json inside the unpacked tree. */
   identity: string;
-  /** The embedded person-client directory inside the unpacked tree. */
   client: string;
   /** Repackages the unpacked tree after a test edits it. */
   rebuild: () => void;
@@ -234,7 +231,6 @@ const CLI_KITS = {
 } as const;
 export type CliKitTarget = keyof typeof CLI_KITS;
 interface CliKit {
-  /** The unpacked kit folder. */
   directory: string;
   zip: string;
   /** Rezips the folder after a test edits it. */

@@ -170,7 +170,6 @@ describe('project activity: what it answers', () => {
     const first = await app.read({ access_token: 'mina' });
     expect(Object.keys(first).sort()).toEqual(['items', 'kind', 'schema_version']);
     expect(first).toEqual({ schema_version: 1, kind: 'echo-person-project-activity-v1', items: [{ project_id: f.projectA, latest_at: arrivalOf(f) }] });
-    // The same rows, the same answer.
     expect(await read('mina')).toEqual(first);
     // Ari approved the only meeting, so nothing in A or B came from anyone else; C is another person's; Okafor is in nothing.
     expect((await read('ari')).items).toEqual([{ project_id: f.projectA, latest_at: null }, { project_id: f.projectB, latest_at: null }]);
@@ -249,7 +248,6 @@ describe('project activity: what moves it', () => {
     expect(second).not.toBe(f.record);
     expect(await latest('mina')).toEqual({ [f.projectA]: arrivalOf(f, second) });
     expect(await latest('rafael')).toEqual({ [f.projectA]: arrivalOf(f, second) });
-    // Both are Ari's own approvals.
     expect(await latest('ari')).toEqual({ [f.projectA]: null, [f.projectB]: null });
     // A meeting approved into B only: Mina and Rafael are not in B, and to Ari it is his own.
     await approveAnother(f, [f.projectB], 'note-3');
@@ -260,7 +258,6 @@ describe('project activity: what moves it', () => {
   it("knows the caller's own approval by their published decision, and by the approver its signed record names before the decision's receipt is written", async () => {
     const f = await openItemsFixture();
     const nothingPublished = { approvedRecords: () => new Set<string>() };
-    // The decision alone, with no approver projectors in the records route.
     expect(await activityOf(f, { records: recordRoute(f, { record_approver: undefined }) }).latest('ari')).toEqual({ [f.projectA]: null, [f.projectB]: null });
     // The signed record alone, as while the publisher has appended the record but not yet written the decision's receipt.
     expect(await activityOf(f, { approvals: nothingPublished }).latest('ari')).toEqual({ [f.projectA]: null, [f.projectB]: null });
@@ -275,13 +272,11 @@ describe('project activity: what moves it', () => {
     const { all } = activityOf(f);
     const recordAt = arrivalOf(f);
     await f.finishImpactRun();
-    // The impact run found the items: none was moved by anyone yet.
     expect(await all()).toEqual({ ari: { [f.projectA]: null, [f.projectB]: null }, mina: { [f.projectA]: recordAt }, rafael: { [f.projectA]: recordAt }, okafor: {} });
     const unsent = (await f.runItems()).items;
     const ticket = unsent.find(item => item.kind === 'ticket')!.item_id;
     const sentAt = tick(f);
     await sendAll(f, unsent);
-    // Ari sent them: news to Mina, who owns the ticket, and to Rafael, who reads the decision; Ari's own send is not.
     expect(await all()).toEqual({ ari: { [f.projectA]: null, [f.projectB]: null }, mina: { [f.projectA]: sentAt }, rafael: { [f.projectA]: sentAt }, okafor: {} });
     const doneAt = tick(f);
     await setState(f, 'mina', ticket, 'done');
@@ -332,7 +327,6 @@ describe('project activity: only what the caller can read', () => {
     originals.document('mina', { kind: 'only_me' }, [f.projectA]);
     const shared = tick(f);
     originals.document('mina', { kind: 'project', project_id: f.projectB }, [f.projectA]);
-    // Rafael, in A but not in B, reads neither; Ari, in B, reads the document shared with B.
     expect(await latest('rafael')).toEqual(before.rafael);
     expect(await latest('ari')).toEqual({ [f.projectA]: shared, [f.projectB]: null });
     expect(await latest('mina')).toEqual({ [f.projectA]: recordAt, [f.projectB]: null });
@@ -347,7 +341,6 @@ describe('project activity: only what the caller can read', () => {
 
   it('counts a meeting only through the exact record check', async () => {
     const f = await openItemsFixture();
-    // A records route that reads no project audience: project A's meeting is no longer readable, so it is not news.
     expect(await activityOf(f, { records: recordRoute(f, { capture_projects: undefined }) }).latest('mina')).toEqual({ [f.projectA]: null });
     expect(await activityOf(f).latest('mina')).toEqual({ [f.projectA]: arrivalOf(f) });
   });
@@ -434,7 +427,6 @@ describe('project activity: only what the caller can read', () => {
     // Projects Rafael and Okafor are not in are renamed and joined.
     f.db.prepare("UPDATE authority_projects_v1 SET name='Renamed C' WHERE project_id=?").run(f.projectC);
     grant(f, 'mina', f.projectC);
-    // The organization's authorization revision moved; nothing that stands in for it reached Rafael or Okafor.
     expect(revision()).toBeGreaterThan(startRevision);
     expect(await latest('rafael')).toEqual(rafael);
     expect(await latest('okafor')).toEqual(okafor);
@@ -475,7 +467,6 @@ describe('project activity: cost', () => {
     const before = { audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length };
     for (const who of PEOPLE) await app.read({ access_token: who });
     expect({ audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length }).toEqual(before);
-    // Every database read after the session check runs inside the one read transaction.
     expect([...inTransactionBy.keys()].sort()).toEqual(['approvals', 'decisions', 'items', 'leads', 'originals', 'people', 'projects', 'records', 'sessions']);
     expect([...inTransactionBy.values()].flat().every(Boolean)).toBe(true);
     expect(f.db.inTransaction).toBe(false);
@@ -505,12 +496,9 @@ describe('project activity: cost', () => {
     items.slice(101).forEach((item, index) => move.closed(item, 'ari', at(300 + index)));
     const counted = countingItems(f.items);
     const { latest } = activityOf(f, { items: counted.port as never });
-    // To Ari, the newest move by someone else is Rafael's; his own later closes are not news to him.
     expect(await latest('ari')).toEqual({ [f.projectA]: at(200), [f.projectB]: null });
-    // To Mina and Rafael, Ari's last close is.
     expect(await latest('mina')).toEqual({ [f.projectA]: at(318) });
     expect(await latest('rafael')).toEqual({ [f.projectA]: at(318) });
-    // Each read took one page of the newest moves, never the project's 123 follow-ups.
     expect(counted.read.rows).toBeLessThanOrEqual(3 * 50);
   });
 
@@ -573,7 +561,6 @@ describe('project activity HTTP route', () => {
     expect(validatePersonProjectActivityV1(body)).toEqual(body);
     expect(body).toEqual(await read('mina'));
     expect((await get('Bearer mina', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(400);
-    // The session is checked before the request's shape.
     expect((await get('Bearer stranger', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(401);
     const withBody = (authorization: string) => new Promise<number>((resolve, reject) => {
       const url = new URL(`${base}${PERSON_PROJECT_ACTIVITY_PATH_V1}`);
@@ -584,7 +571,6 @@ describe('project activity HTTP route', () => {
     });
     expect(await withBody('Bearer mina')).toBe(400);
     expect(await withBody('Bearer stranger')).toBe(401);
-    // Only GET is served; another method finds no route.
     expect((await fetch(`${base}${PERSON_PROJECT_ACTIVITY_PATH_V1}`, { method: 'POST', headers: { authorization: 'Bearer mina', 'content-type': 'application/json' }, body: '{}' })).status).toBe(404);
   });
 
@@ -639,11 +625,9 @@ describe('records route: what was filed in a person\'s projects (Ask timeline v1
       const filed = w.record.prepare('SELECT record_sha256 FROM organization_record_project_association_v1 WHERE project_id = ? ORDER BY record_position DESC').pluck().all(SHARED) as string[];
       const newest = filed.slice(0, 500);
       const arrival = (name: string) => w.record.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
-      // EMP_A's r4 is the 501st newest: past OWNER's newest 500, all his own, it is still found, and every record is listed.
       expect(filed.length).toBeGreaterThan(500);
       expect(activity('owner')).toEqual({ meeting_at: arrival('r4'), filed });
       expect(activity('owner', newest)).toEqual({ meeting_at: arrival('r4'), filed });
-      // To EMP_A, OWNER's newest is news.
       expect(activity('emp_a')).toEqual({ meeting_at: arrival('own-499'), filed });
       // The history comes a page at a time, each read as it is taken: never all of it at once.
       const pages = [...route.projectRecordActivity({ access_token: 'owner', projects: projectsOf('owner'), project_ids: [SHARED], own: new Set() }).get(SHARED)!.filed()];
