@@ -38,6 +38,7 @@ export interface AgenticBriefV1 {
      * own terms, never whole inventories.
      */
     readonly list?: boolean;
+    readonly starting_only?: boolean;
   };
 }
 
