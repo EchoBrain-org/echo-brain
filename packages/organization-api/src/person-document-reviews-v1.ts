@@ -1,0 +1,98 @@
+import { validatePersonDocumentIdV1 } from './person-documents-v1.js';
+import { validatePersonUpdateRequestId, validatePersonUploadContextId } from './person-updates.js';
+import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, fail } from './validation.js';
+
+export const REVIEW_DOCUMENT_BYTES_V1 = 16 * 1024;
+export const PERSON_DOCUMENT_REVIEWS_PATH_V1 = '/v1/person/document-reviews';
+export type DocumentReviewRequestV1 = { context_id: string } & (
+  | { op: 'open' }
+  | { op: 'prepare'; document_id: string }
+  | { op: 'correct'; token: string; replacement: string }
+  | { op: 'discard'; token: string }
+  | { op: 'approve' | 'undo'; token: string; request_id: string }
+);
+export type ReviewTargetV1 = { document_id: string; filename: string; title: string; version: number };
+export type DocumentReviewResultV1 =
+  | { kind: 'choose'; documents: ReviewTargetV1[] }
+  | { kind: 'draft'; token: string; document: ReviewTargetV1; original: string; expected: string; replacement: string }
+  | { kind: 'saved' | 'restored'; token: string; document: ReviewTargetV1; text: string; current: boolean }
+  | { kind: 'stopped'; message: string };
+
+function line(value: unknown): string {
+  assertBoundedText(value, 'review line', REVIEW_DOCUMENT_BYTES_V1, true);
+  if (/[\r\n\u2028\u2029]/u.test(value)) fail('Expected a single line');
+  return value;
+}
+
+export function validateDocumentReviewRequestV1(value: unknown): DocumentReviewRequestV1 {
+  const request = asEnumerableRecord(value, 'document review');
+  const context_id = validatePersonUploadContextId(request.context_id);
+  const { op } = request;
+  const keys = (...extra: string[]) => assertExactKeys(request, ['op', 'context_id', ...extra], 'document review');
+  switch (op) {
+    case 'open':
+      keys();
+      return { op, context_id };
+    case 'prepare':
+      keys('document_id');
+      return { op, context_id, document_id: validatePersonDocumentIdV1(request.document_id) };
+    case 'correct':
+      keys('token', 'replacement');
+      return { op, context_id, token: validatePersonUpdateRequestId(request.token), replacement: line(request.replacement) };
+    case 'discard':
+      keys('token');
+      return { op, context_id, token: validatePersonUpdateRequestId(request.token) };
+    case 'approve':
+    case 'undo':
+      keys('token', 'request_id');
+      return { op, context_id, token: validatePersonUpdateRequestId(request.token), request_id: validatePersonUpdateRequestId(request.request_id) };
+    default:
+      return fail('Unknown review operation');
+  }
+}
+
+function target(value: unknown): ReviewTargetV1 {
+  const record = asEnumerableRecord(value, 'document');
+  assertExactKeys(record, ['document_id', 'title', 'filename', 'version'], 'document');
+  const { title, filename, version } = record;
+  assertBoundedText(title, 'title', Number.POSITIVE_INFINITY);
+  assertBoundedText(filename, 'filename', 255);
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) fail('Invalid document version');
+  return { document_id: validatePersonDocumentIdV1(record.document_id), title, filename, version };
+}
+
+export function validateDocumentReviewResultV1(value: unknown): DocumentReviewResultV1 {
+  const result = asEnumerableRecord(value, 'review result');
+  const { kind } = result;
+  const keys = (...extra: string[]) => assertExactKeys(result, ['kind', ...extra], 'review result');
+  switch (kind) {
+    case 'choose': {
+      keys('documents');
+      if (!Array.isArray(result.documents)) fail('Missing documents');
+      const documents = result.documents.map(target);
+      assertUnique(documents.map(doc => doc.document_id), 'documents');
+      return { kind, documents };
+    }
+    case 'stopped':
+      keys('message');
+      assertBoundedText(result.message, 'review message', 2048, true);
+      return { kind, message: result.message };
+    case 'draft': {
+      keys('token', 'document', 'original', 'expected', 'replacement');
+      const { original } = result;
+      assertBoundedText(original, 'original', REVIEW_DOCUMENT_BYTES_V1, true);
+      const expected = line(result.expected);
+      const replacement = line(result.replacement);
+      if (expected === replacement || original.split(/\r\n|[\r\n]/u).filter(text => text === expected).length !== 1) fail('Invalid line change');
+      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), original, expected, replacement };
+    }
+    case 'saved':
+    case 'restored':
+      keys('token', 'document', 'text', 'current');
+      assertBoundedText(result.text, 'saved document', REVIEW_DOCUMENT_BYTES_V1, true);
+      if (typeof result.current !== 'boolean') fail('Missing version status');
+      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), text: result.text, current: result.current };
+    default:
+      return fail('Invalid review result');
+  }
+}
