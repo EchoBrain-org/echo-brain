@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
 import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import { assertPersonDocumentOriginalV1, PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
+import { REVIEW_DOCUMENT_BYTES_V1, assertPersonDocumentOriginalV1, PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -21,7 +21,6 @@ export { PERSON_DOCUMENT_MEMBER_QUOTA_BYTES, PERSON_DOCUMENT_ORGANIZATION_QUOTA_
 const DOCUMENT_COLUMNS = 'd.*, w.extraction_state,w.extraction_detail,w.extractor,w.extracted_text_bytes';
 const SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
 const CURRENT_SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_current_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
-const REVIEW_MAX_BYTES = 16_384;
 const REVIEW_ELIGIBILITY = `d.organization_id=? AND d.principal_id=? AND d.membership_id=? AND d.membership_type=?
   AND d.audience_kind='only_me' AND d.detected_media_type='text/markdown' AND d.original_size<=?
   AND NOT EXISTS (SELECT 1 FROM authority_person_document_associations_v1 a WHERE a.document_id=d.document_id)`;
@@ -158,7 +157,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
       WHERE ${REVIEW_ELIGIBILITY} AND w.extraction_state='ready'
       ORDER BY d.received_at DESC,d.document_id`).all(
-        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_MAX_BYTES,
+        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_DOCUMENT_BYTES_V1,
       ) as { document_id: string; filename: string; title: string; version: number }[];
   }
 
@@ -171,7 +170,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       JOIN authority_person_document_work_v1 w USING(document_id)
       LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
       WHERE ${REVIEW_ELIGIBILITY} AND d.document_id=?`).get(
-        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_MAX_BYTES, documentId,
+        actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_DOCUMENT_BYTES_V1, documentId,
       ) as ReviewRow | undefined;
     if (row === undefined) fail();
     return row;
@@ -196,7 +195,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const revision = this.authorizationRevision(actor.organization_id);
     const base = this.reviewRow(permission, input.document_id);
     if (base.is_current !== 1 || base.original_sha256 !== input.sha256 || (base.version === 1 && base.extraction_state !== 'ready')) fail('conflict');
-    if (input.bytes.byteLength > REVIEW_MAX_BYTES) fail('invalid_request');
+    if (input.bytes.byteLength > REVIEW_DOCUMENT_BYTES_V1) fail('invalid_request');
 
     let value: PersonDocumentUploadMetadataV2;
     let media: PersonDocumentMediaTypeV1;

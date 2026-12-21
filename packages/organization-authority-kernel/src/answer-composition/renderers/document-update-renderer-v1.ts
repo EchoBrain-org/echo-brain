@@ -1,5 +1,5 @@
 import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
-import type { PersonAnswerCitationV3 } from "@echo-brain/organization-api";
+import { REVIEW_DOCUMENT_BYTES_V1, type PersonAnswerCitationV3 } from "@echo-brain/organization-api";
 import { AgenticAskOutputErrorV1 } from "../agentic-ask-v1-model-protocol.js";
 import type { AgenticEvidenceBundleV1 } from "../agentic-evidence-bundle-v1.js";
 import { object } from "../agentic-model-gate-v1.js";
@@ -14,8 +14,6 @@ export interface DocumentUpdateEventV1 {
 export type DocumentProposalV1 =
   | { kind: "edit"; expected: string; replacement: string }
   | { kind: "stopped"; message: string };
-
-export const DOCUMENT_REVIEW_MAX_BYTES_V1 = 16_384;
 
 const PROMPT = [
   "Propose one exact line replacement in the provided Markdown document, based only on the provided note.",
@@ -92,7 +90,7 @@ export const DOCUMENT_UPDATE_RENDERER_V1: AgenticRendererV1<DocumentUpdateEventV
     if (documentText.split(/\r\n|[\r\n]/u).filter(line => line === edit.expected).length !== 1) {
       return result({ kind: "stopped", message: "The proposed line does not identify a unique, complete line. Specify a unique line in the document." }, cited);
     }
-    if (Buffer.byteLength(documentText) - Buffer.byteLength(edit.expected) + Buffer.byteLength(edit.replacement) > DOCUMENT_REVIEW_MAX_BYTES_V1) {
+    if (Buffer.byteLength(documentText) - Buffer.byteLength(edit.expected) + Buffer.byteLength(edit.replacement) > REVIEW_DOCUMENT_BYTES_V1) {
       return result({ kind: "stopped", message: "The proposed change would make the document too large for review." }, cited);
     }
     return result(edit, cited);

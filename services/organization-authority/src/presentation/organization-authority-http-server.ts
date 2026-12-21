@@ -66,6 +66,8 @@ import {
 import type { PersonSourceEvidenceHttpApplicationV1 } from "./person-source-evidence-http-application.js";
 import type { PersonAnswerV7HttpApplication } from "./person-live-answer-http-application.js";
 import type { PersonResearchEvalHttpApplicationV1 } from "./person-research-eval-http-application.js";
+import type { PersonDocumentReviewsHttpApplicationV1 } from './person-document-reviews-http-application.js';
+import { PERSON_DOCUMENT_REVIEWS_PATH_V1, validateDocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type { PersonTriggerRunsHttpApplicationV1 } from './person-trigger-runs-http-application.js';
 import { PERSON_ASK_CHECK_PATH_V1, validatePersonAskCheckRequestV1 } from '@echo-brain/organization-api';
 import type { PersonAskCheckHttpApplicationV1 } from './person-ask-check-http-application.js';
@@ -118,6 +120,7 @@ const ORGANIZATION_AUTHORITY_HTTP_ROUTES = new Set<string>([
   `GET ${PERSON_RECORDS_PATH_V1}`,
   `POST ${PERSON_RECORDS_PATH_V1}`,
   `POST ${PERSON_ANSWER_PATH_V7}`,
+  `POST ${PERSON_DOCUMENT_REVIEWS_PATH_V1}`,
   `POST ${PERSON_ASK_CHECK_PATH_V1}`,
   // Composed only on staging, but reserved everywhere so no adapter can shadow them.
   `POST ${PERSON_RESEARCH_EVAL_START_PATH_V1}`,
@@ -170,6 +173,7 @@ export interface OrganizationAuthorityHttpServerOptions {
   /** Project activity (Ask timeline v1, C2); like the change check, it needs no answer model and reads only the database. */
   readonly person_project_activity: PersonProjectActivityHttpApplicationV1;
   readonly project_context: ProjectContextApplicationV1;
+  readonly person_document_reviews?: PersonDocumentReviewsHttpApplicationV1;
   readonly person_documents: PersonDocumentApplicationV1;
   readonly document_upload_staging: PersonDocumentUploadStagingV1;
 }
@@ -743,6 +747,9 @@ export function createOrganizationAuthorityHttpServer(
   );
   const personReadPosts: ReadonlyMap<string, PersonPostHandler> = new Map([
     [PERSON_ANSWER_PATH_V7, personAskV7Post(options.person_answer_v7)],
+    ...(options.person_document_reviews === undefined ? [] : [
+      [PERSON_DOCUMENT_REVIEWS_PATH_V1, personCancellablePost(options.person_document_reviews, validateDocumentReviewRequestV1, (application, input) => application.review(input))],
+    ] as const),
     [PERSON_ASK_CHECK_PATH_V1, personCancellablePost(options.person_ask_check, validatePersonAskCheckRequestV1, (application, input) => application.check(input))],
     ...(options.person_research_eval === undefined ? [] : [
       [PERSON_RESEARCH_EVAL_START_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalStartRequestV1, (application, input) => application.start(input))],

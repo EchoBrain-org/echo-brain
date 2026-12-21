@@ -154,4 +154,4 @@ export const AGENTIC_TRIGGER_DEFINITIONS_V1: readonly AgenticTriggerDefinitionV1
 /** The triggers an audit record may name: every definition but Ask, whose audit records carry no trigger. */
 export const AGENTIC_TRIGGER_NAMES_V1: readonly string[] = Object.freeze(AGENTIC_TRIGGER_DEFINITIONS_V1.filter(definition => definition !== ask).map(definition => definition.name));
 
-export { DOCUMENT_REVIEW_MAX_BYTES_V1, type DocumentProposalV1 } from "./renderers/document-update-renderer-v1.js";
+export type { DocumentProposalV1 } from "./renderers/document-update-renderer-v1.js";

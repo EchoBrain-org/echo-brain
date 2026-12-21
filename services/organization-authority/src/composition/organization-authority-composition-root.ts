@@ -210,6 +210,7 @@ export async function openOrganizationAuthorityService(
       ) => ReturnType<typeof runStagingSyntheticPersonalCanaryV1>)
     | undefined;
   const apiDependencies: Partial<OrganizationAuthorityApiRuntimeDependencies> = {
+    ...(process.env.ECHO_DOCUMENT_REVIEWS === '1' ? { document_reviews_v1: true as const } : {}),
     ...dependencies.api,
     person_http_runtime_factory: (sessions, resources) => {
       const existing = dependencies.api?.person_http_runtime_factory?.(

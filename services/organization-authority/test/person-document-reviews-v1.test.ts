@@ -1,0 +1,161 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sha256Digest } from '@echo-brain/federation-protocol';
+import {
+  PERSON_DOCUMENT_REVIEWS_PATH_V1, type DocumentReviewRequestV1, validateDocumentReviewResultV1,
+} from '@echo-brain/organization-api';
+import { SqlitePersonAgenticAskAuditV1 } from '../src/adapters/persistence/sqlite/person-agentic-ask-audit-v1.js';
+import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
+import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
+import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
+import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
+import { createPersonDocumentReviewsV1 } from '../src/composition/person-document-reviews-v1.js';
+import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
+import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { authorization, MEMBER, OWNER, projectContextDatabase } from './fixtures/project-context-sqlite.js';
+
+const close: (() => void)[] = [];
+afterEach(() => { for (const fn of close.splice(0).reverse()) fn(); });
+const expected = '- Review: Wednesday';
+const original = '# Calendar\r\n' + expected + '\r\n- Training: Monday  \n';
+const replacement = '- Review: Thursday';
+const corrected = '- Review: Friday $&';
+const access_token = 'A'.repeat(43);
+
+function setup() {
+  const directory = mkdtempSync(join(tmpdir(), 'echo-review-'));
+  const file = join(directory, 'fixture.sqlite');
+  let db = projectContextDatabase(file);
+  close.push(() => { db.close(); rmSync(directory, { recursive: true, force: true }); });
+  const authenticate = (token: string) => authorization(token === access_token ? OWNER : MEMBER);
+  const sessions = { authenticateAccess: ({ access_token }: { access_token: string }) => authenticate(access_token) };
+  const uploadNote = (kind: 'only_me' | 'team' = 'only_me') => createProjectContextApplicationV1({
+    authenticate, repository: new SqliteProjectContextRepositoryV1(db),
+  }).submitUploadV3(access_token, {
+    schema_version: 3, kind: 'echo-person-update-submit-v3', request_id: randomUUID(), title: 'Schedule',
+    text: 'Move the review to Thursday. Leave training on Monday.', audience: { kind }, association_project_ids: [],
+  }).context_id;
+  const context_id = uploadNote();
+  const bytes = Buffer.from(original);
+  const repo = new SqlitePersonDocumentRepositoryV1(db);
+  const { document_id } = repo.uploadV2(authorization(), {
+    schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: randomUUID(),
+    filename: 'schedule.md', title: 'Calendar', content_length: bytes.length, sha256: sha256Digest(bytes),
+    audience: { kind: 'only_me' }, association_project_ids: [],
+  }, bytes, () => authorization());
+  const claim = repo.claimExtraction()!;
+  repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
+    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text: original }], message: null });
+  const evidence = ['E1', 'E2'];
+  const generate = vi.fn(async ({ system_prompt }: { system_prompt: string }) => system_prompt.startsWith('Research the task')
+    ? { parts: [{ question: 'What changed?', needs: [{ need: 'Review day', status: 'found', evidence }], notes: '' }], actions: [{ tool: 'finish', args: {} }] }
+    : { kind: 'edit', expected, replacement, evidence });
+  const onSaved = vi.fn();
+  function service() {
+    return createPersonDocumentReviewsV1({
+      database: db, documents: new SqlitePersonDocumentRepositoryV1(db),
+      originalItems: new SqlitePersonOriginalItemsV1(db, sessions, OWNER.organization_id), onSaved,
+      answerOptions: {
+        sessions, authority_id: 'authority_1', state_lineage_id: 'lineage_1', organization_id: OWNER.organization_id,
+        audit: new SqlitePersonAgenticAskAuditV1(db), model: { generate },
+        generation: { generation_adapter_id: 'fixture', planner_model: 'fixture', answer_model: 'fixture', timeout_ms: 30000, context_tokens: 32768, max_output_tokens: 8000 },
+      },
+    });
+  }
+  const run = (request: DocumentReviewRequestV1, token = access_token) =>
+    service().review({ request, access_token: token, signal: new AbortController().signal });
+  async function prepare(note = context_id) {
+    const result = await run({ op: 'prepare', document_id, context_id: note });
+    if (result.kind !== 'draft') throw new Error(JSON.stringify(result));
+    return result;
+  }
+  const restart = () => { db.close(); db = new Database(file); db.pragma('foreign_keys = ON'); };
+  return { run, prepare, service, restart, uploadNote, onSaved, document_id, context_id, generate, db: () => db };
+}
+
+describe('document review across capture, inference and durable revisions', () => {
+  it('binds the corrected draft across restart and verifies an interrupted commit once', async () => {
+    const f = setup();
+    const { context_id } = f;
+    const draft = await f.prepare();
+    expect(draft.original).toBe(original);
+    const fix = await f.run({ op: 'correct', context_id, token: draft.token, replacement: corrected });
+    if (fix.kind !== 'draft') throw new Error('missing draft');
+    expect(fix.token).not.toEqual(draft.token);
+    f.restart();
+    expect(await f.run({ op: 'open', context_id })).toEqual(fix);
+    const save = { op: 'approve' as const, context_id, token: fix.token, request_id: randomUUID() };
+    await expect(f.run({ ...save, token: draft.token })).rejects.toMatchObject({ code: 'conflict' });
+    f.onSaved.mockImplementationOnce(() => { throw new Error('lost reply'); });
+    await expect(f.run(save)).rejects.toThrow('lost reply');
+    f.restart();
+    const receipt = await f.run(save);
+    if (receipt.kind !== 'saved') throw new Error('missing receipt');
+    expect(receipt).toMatchObject({ text: original.replace(expected, () => corrected), current: true, document: { version: 2 } });
+    for (let i = 0; i < 10; i++) expect(await f.run(save)).toEqual(receipt);
+    await expect(f.run({ ...save, token: draft.token })).rejects.toMatchObject({ code: 'conflict' });
+    const undo = { op: 'undo' as const, context_id, token: receipt.token, request_id: randomUUID() };
+    expect(await f.run(undo)).toMatchObject({ kind: 'restored', text: original, document: { version: 3 } });
+    expect(await f.run(save)).toEqual({ ...receipt, current: false });
+    expect(await f.run(undo)).toEqual(await f.run({ op: 'open', context_id }));
+    expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(3);
+    expect(f.db().prepare('SELECT count(*) FROM authority_document_review_receipts_v1').pluck().get()).toBe(2);
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    const audit = f.db().prepare('SELECT body_json FROM authority_person_document_read_audit_v1').pluck().all().join('');
+    expect(audit).not.toContain('Friday');
+    expect(audit).not.toContain('Calendar');
+  });
+
+  it('rejects another draft even when Undo made the original bytes current again', async () => {
+    const f = setup();
+    const other = f.uploadNote();
+    const left = await f.prepare(), right = await f.prepare(other);
+    const saved = await f.run({ op: 'approve', context_id: f.context_id, token: left.token, request_id: randomUUID() });
+    if (saved.kind !== 'saved') throw new Error('missing receipt');
+    await f.run({ op: 'undo', context_id: f.context_id, token: saved.token, request_id: randomUUID() });
+    await expect(f.run({ op: 'approve', context_id: other, token: right.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
+    expect(await f.run({ op: 'open', context_id: other })).toMatchObject({ kind: 'stopped' });
+    expect(await f.run({ op: 'open', context_id: other })).toEqual({ kind: 'choose', documents: [] });
+  });
+
+  it('never sends an unreadable note or an absent document to a model', async () => {
+    const f = setup();
+    const request = { op: 'prepare' as const, context_id: f.context_id, document_id: f.document_id };
+    await expect(f.run(request, 'B'.repeat(43))).rejects.toMatchObject({ code: 'not_found' });
+    await expect(f.run({ ...request, context_id: f.uploadNote('team') })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(f.run({ ...request, document_id: 'doc_' + 'f'.repeat(64) })).rejects.toMatchObject({ code: 'not_found' });
+    expect(f.generate).not.toHaveBeenCalled();
+  });
+
+  it('serves the private route only when enabled, and discard never writes the file', async () => {
+    const f = setup();
+    async function bind(enabled: boolean) {
+      const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions(enabled ? { person_document_reviews: f.service() } : {}));
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      close.push(() => { server.closeAllConnections(); server.close(); });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('No local port');
+      return (request: object) => fetch('http://127.0.0.1:' + address.port + PERSON_DOCUMENT_REVIEWS_PATH_V1, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + access_token },
+        body: JSON.stringify({ context_id: f.context_id, ...request }),
+      });
+    }
+    const off = await bind(false);
+    expect((await off({ op: 'open' })).status).toBe(404);
+    const call = await bind(true);
+    expect((await call({ op: 'approve', replacement: 'unreviewed' })).status).toBe(400);
+    const prepared = await call({ op: 'prepare', document_id: f.document_id });
+    expect(prepared.status).toBe(200);
+    const draft = validateDocumentReviewResultV1(await prepared.json());
+    if (draft.kind !== 'draft') throw new Error('missing draft');
+    expect(await (await call({ op: 'discard', token: draft.token })).json()).toMatchObject({ kind: 'choose', documents: [{ version: 1 }] });
+    expect((await call({ op: 'approve', token: draft.token, request_id: randomUUID() })).status).toBe(409);
+    expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(1);
+  });
+});

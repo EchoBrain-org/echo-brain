@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import { detectPersonDocumentMediaTypeV1, validatePersonDocumentIdV1, validatePersonUploadContextId } from '@echo-brain/organization-api';
+import { REVIEW_DOCUMENT_BYTES_V1, detectPersonDocumentMediaTypeV1, validatePersonDocumentIdV1, validatePersonUploadContextId } from '@echo-brain/organization-api';
 import { AgenticAskStalledErrorV1, createAgenticResearchV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
-import { DOCUMENT_REVIEW_MAX_BYTES_V1, DOCUMENT_UPDATE_TRIGGER_V1, type DocumentProposalV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-trigger-definitions-v1';
+import { DOCUMENT_UPDATE_TRIGGER_V1, type DocumentProposalV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-trigger-definitions-v1';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { EvidenceDeskItemV2, EvidenceDeskPortV2, EvidenceDeskResultV2 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v2';
@@ -71,7 +71,7 @@ export async function proposeDocumentChangeV1(options: ProposalOptions, input: P
   input.recheck();
   const bytes = Buffer.from(input.text);
   if (!input.note.trim() || /[\x00\p{Surrogate}]/u.test(input.note) || !input.text.trim() ||
-      bytes.length > DOCUMENT_REVIEW_MAX_BYTES_V1 || bytes.toString('utf8') !== input.text) {
+      bytes.length > REVIEW_DOCUMENT_BYTES_V1 || bytes.toString('utf8') !== input.text) {
     return { kind: 'stopped', message: 'Review requires a complete note and a small UTF-8 Markdown document.' };
   }
   let contextId: string;

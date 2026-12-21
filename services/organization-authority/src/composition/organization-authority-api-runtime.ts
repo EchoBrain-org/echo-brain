@@ -4,6 +4,7 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
 import { createPersonDocumentApplicationV1 } from '../application/document-v1.js';
 import { SqlitePersonDocumentRepositoryV1 } from '../adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonTextSourceInboxV1 } from '../adapters/persistence/sqlite/person-text-source-v1.js';
+import { createPersonDocumentReviewsV1 } from './person-document-reviews-v1.js';
 import { createPersonDocumentUploadStagingV1 } from '../adapters/files/document-upload-staging-v1.js';
 import { startPersonDocumentProcessingV1 } from './person-document-processing-v1.js';
 import { createPersonResearchEvalV1 } from './person-research-eval-v1.js';
@@ -112,6 +113,7 @@ interface PersonHttpRuntimeV1 {
   close(): void;
 }
 export interface OrganizationAuthorityApiRuntimeDependencies {
+  readonly document_reviews_v1?: true;
   /** Selected HTTP capabilities independent of ticket retrieval or Ask. The selecting root owns their lifecycle. */
   readonly person_http_runtime_factory?: (authentication: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>, resources: PersonHttpRuntimeResourcesV1) => PersonHttpRuntimeV1;
   /** Selected capabilities; adding a provider does not add a runtime or Ask slot. */
@@ -450,6 +452,9 @@ export async function startOrganizationAuthorityApiRuntime(
       person_ask_check: askCheck,
       person_changes: personChanges,
       person_project_activity: projectActivity,
+      ...(dependencies.document_reviews_v1 ? { person_document_reviews: createPersonDocumentReviewsV1({
+        database, documents, originalItems, answerOptions, onSaved: () => documentWorker?.wake(),
+      }) } : {}),
       person_documents: createPersonDocumentApplicationV1({
         authenticate: accessToken => sessions.authenticateAccess({ access_token: accessToken }),
         repository: documents,
