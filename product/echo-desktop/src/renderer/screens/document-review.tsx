@@ -3,7 +3,7 @@ import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brai
 import type { Expect } from '../../shared/protocol.js';
 import { retainReviewLink, reviewLink, targetLabel } from '../document-reviews.js';
 import { message } from '../messages.js';
-import { openCapture, reviewNote } from '../store.js';
+import { openCapture, reviewNote, setReviewCorrection, type ReaderState } from '../store.js';
 import { Page } from './icons.js';
 
 type Draft = Extract<DocumentReviewResultV1, { kind: 'draft' }>;
@@ -26,14 +26,14 @@ function Diff({ draft }: { draft: Draft }) {
   </div>;
 }
 
-export function DocumentReview({ account, contextId }: { account: Expect; contextId: string }) {
+export function DocumentReview({ account, contextId, correction }: { account: Expect; contextId: string; correction: ReaderState['correction'] }) {
   const [link, setLink] = useState(() => reviewLink(account, contextId));
   const [view, setView] = useState<DocumentReviewResultV1 | null>(null);
   const [visible, setVisible] = useState(false);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState<DocumentReviewRequestV1['op'] | null>(null);
   const [error, setError] = useState('');
-  const [edit, setEdit] = useState<string | null>(null);
+  const edit = view?.kind === 'draft' && correction?.token === view.token ? correction.replacement : null;
   const [undo, setUndo] = useState(false);
   const working = useRef(false);
   const mounted = useRef(true);
@@ -87,7 +87,6 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
       setView(next);
       setSelected('');
     }
-    setEdit(null);
     setUndo(false);
     requestAnimationFrame(() => summary.current?.scrollIntoView({ block: 'nearest' }));
   }
@@ -99,7 +98,7 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
     return () => { mounted.current = false; };
   }, []);
 
-  const close = () => { setVisible(false); setView(null); setError(''); setEdit(null); setUndo(false); };
+  const close = () => { setVisible(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
   const validCorrection = view?.kind === 'draft' && edit !== null && edit.trim() !== '' && !/[\r\n\u2028\u2029]/u.test(edit)
@@ -153,17 +152,17 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
         {edit !== null && <label class="review-target">
           <span class="section-label">Replacement line</span>
           <textarea class="field review-replacement" rows={2} value={edit} autoFocus
-            onInput={event => setEdit(event.currentTarget.value)} />
+            onInput={event => setReviewCorrection({ token: view.token, replacement: event.currentTarget.value })} />
           {/[\r\n\u2028\u2029]/u.test(edit) && <span class="notice">Keep the replacement to one line.</span>}
         </label>}
         <div class="actions review-actions">
           {edit !== null ? <>
             <button type="button" class="primary-button small" disabled={!validCorrection}
               onClick={() => void run({ op: 'correct', context_id: contextId, token: view.token, replacement: edit })}>Apply correction</button>
-            <button type="button" class="plain-button small" onClick={() => setEdit(null)}>Cancel edit</button>
+            <button type="button" class="plain-button small" onClick={() => setReviewCorrection(undefined)}>Cancel edit</button>
           </> : <>
             <button type="button" class="primary-button small" onClick={() => void run({ op: 'approve', context_id: contextId, token: view.token, request_id: crypto.randomUUID() })}>Approve &amp; save</button>
-            <button type="button" class="plain-button small" onClick={() => setEdit(view.replacement)}>Edit one line</button>
+            <button type="button" class="plain-button small" onClick={() => setReviewCorrection({ token: view.token, replacement: view.replacement })}>Edit one line</button>
             <button type="button" class="plain-button small" onClick={() => void run({ op: 'discard', context_id: contextId, token: view.token })}>Discard draft</button>
             <button type="button" class="link-button" onClick={close}>Close</button>
           </>}

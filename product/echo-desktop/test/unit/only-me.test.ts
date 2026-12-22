@@ -76,6 +76,56 @@ describe('Only me reads and changes', () => {
     expect(store.getState().list?.items).toEqual([meeting, note]);
   });
 
+  it('a recovered document receipt after Back replaces older pages and invalidates an outstanding More', async () => {
+    override('app.status', () => ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    const old = row('Schedule', { ref: { kind: 'document', id: 'doc_old' } });
+    const saved = row('Schedule', { ref: { kind: 'document', id: 'doc_saved' } });
+    const store = await startStore();
+    held.hold('list.page')(ok({ items: [note], next_cursor: 'page2' }));
+    await store.openOnlyMe();
+    held.hold('list.page')(ok({ items: [old], next_cursor: 'page3' }));
+    await store.moreList();
+    await store.openListItem(note);
+    const receipt = held.hold('documents.review');
+    const opening = store.reviewNote({ op: 'open', context_id: note.ref.id });
+    store.closeReader();
+    const third = held.hold('list.page');
+    const more = store.moreList();
+    const fresh = held.hold('list.page');
+    receipt(ok({ kind: 'saved', document: { document_id: saved.ref.id } }));
+    await opening;
+    expect(store.getState().list?.items).toEqual([]);
+    fresh(ok({ items: [saved, note], next_cursor: null }));
+    await flush();
+    third(ok({ items: [meeting], next_cursor: 'page4' }));
+    await more;
+    expect(store.getState().list).toMatchObject({ items: [saved, note], next: null });
+    expect(store.getState().reader).toBeNull();
+  });
+
+  it('drops an unsent correction when the draft changes and keeps a late receipt out of another account', async () => {
+    let member: string = ACCOUNT.membership_id;
+    override('app.status', () => ok({ signed_in: true, account: { ...ACCOUNT, membership_id: member }, document_reviews: true }));
+    const store = await startStore();
+    await store.openPrivateNoteFromHome(note.ref.id, ACCOUNT);
+    const open = { op: 'open', context_id: note.ref.id } as const;
+    store.setReviewCorrection({ token: 'original', replacement: 'Friday' });
+    held.hold('documents.review')(ok({ kind: 'draft', token: 'new' }));
+    await store.reviewNote(open);
+    expect(store.getState().reader?.correction).toBeUndefined();
+    store.setReviewCorrection({ token: 'new', replacement: 'Saturday' });
+    const receipt = held.hold('documents.review');
+    const opening = store.reviewNote(open);
+    member = 'other';
+    await store.refreshStatus();
+    expect(store.getState().reader).toBeNull();
+    await store.openOnlyMe();
+    const reads = calls('list.page').length;
+    receipt(ok({ kind: 'saved' }));
+    await opening;
+    expect(calls('list.page')).toHaveLength(reads);
+  });
+
   it('signing out clears Only me and its reader; signing in again lands on Home', async () => {
     const store = await startStore(); await store.openOnlyMe(); await store.openListItem(note);
     signedIn = false; await store.refreshStatus(); await flush();

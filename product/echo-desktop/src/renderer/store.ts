@@ -368,6 +368,7 @@ export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only
  */
 export interface ReaderState {
   readonly draftCapture?: boolean;
+  correction?: { token: string; replacement: string };
   ref: ItemRef;
   from: ReaderFrom;
   loading: boolean;
@@ -779,7 +780,7 @@ function applyStatus(status: AppStatus): void {
     if (state.route.page === 'only-me') {
       readSeq += 1;
       set({ route: { page: 'home' }, list: null, reader: null, ask: null, sources: null, barScope: { kind: 'global' } });
-    }
+    } else if (state.reader?.correction) setReviewCorrection(undefined);
     unresolvedChanged();
     return;
   }
@@ -1632,6 +1633,10 @@ export function newOnVisit(current: State, projectId: string, addedAt: string): 
   return visit?.project_id === projectId && visit.since !== null && Date.parse(addedAt) > Date.parse(visit.since);
 }
 
+function newOnlyMeList(): ListState {
+  return { scope: { kind: 'only-me' }, opened: ++seq, items: [], next: null, loading: true };
+}
+
 /**
  * Only me, from the sidebar or a toast (ADR-0049, One place to look v1):
  * everything only you can read, filed in a project or not, newest first. Its
@@ -1642,7 +1647,7 @@ export async function openOnlyMe(): Promise<void> {
   readSeq += 1;
   set({
     route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
-    list: { scope: { kind: 'only-me' }, opened: ++seq, items: [], next: null, loading: true },
+    list: newOnlyMeList(),
   });
   freshness.navigated();
   await loadList('first');
@@ -4752,6 +4757,11 @@ export async function openExternalSource(source: ExternalAnswerSource): Promise<
   return !state.concealed && (await rpc('source.openExternal', { kind: source.kind, permalink: source.permalink })).ok;
 }
 
+export function setReviewCorrection(correction: ReaderState['correction']): void {
+  const reader = state.reader;
+  if (reader?.ref.kind === 'note') set({ reader: { ...reader, correction } });
+}
+
 export async function reviewNote(request: DocumentReviewRequestV1) {
   const account = expect();
   const reader = state.reader;
@@ -4759,7 +4769,16 @@ export async function reviewNote(request: DocumentReviewRequestV1) {
     || reader.ref.id !== request.context_id || reader.content?.audience !== 'only-me' || reader.importedNext) return null;
   const result = await rpc('documents.review', { request, expect: account })
     .catch(() => ({ ok: false as const, failure: { code: 'unavailable', retryable: true } }));
-  if (!sameExpect(account, expect()) || state.reader?.ref !== reader.ref) return null;
+  if (!sameAccount(account)) return null;
+  if (result.ok && (result.value.kind === 'saved' || result.value.kind === 'restored') && state.list?.scope.kind === 'only-me') {
+    set({ list: newOnlyMeList() });
+    void loadList('first');
+  }
+  if (state.reader?.ref !== reader.ref) return null;
+  const correction = state.reader.correction;
+  if (correction && (result.ok
+    ? result.value.kind !== 'draft' || result.value.token !== correction.token || request.op === 'correct'
+    : result.failure.code === 'conflict' || result.failure.code === 'not_found')) setReviewCorrection(undefined);
   if (!result.ok) accountLost(result.failure);
   return result;
 }

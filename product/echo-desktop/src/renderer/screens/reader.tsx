@@ -109,7 +109,9 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
   const received = content?.received_at ?? document?.document.received_at ?? record?.approved_at;
   const audience = content?.audience ?? document?.document.audience ?? (record ? RECORD_AUDIENCE[record.visibility] : undefined);
   const meta = [readersWord(audience), received ? when(received) : null,
-    document ? documentDetail(document.document) : null].filter(Boolean).join(' · ');
+    document ? documentDetail(document.document) : null,
+    state.status?.document_reviews && audience === 'only-me' && document?.document.type === 'markdown'
+      ? document.document.document_id.slice(-8) : null].filter(Boolean).join(' · ');
   const saving = saveLine(reader);
   const account = state.status?.account;
   const reviewAccount = state.status?.document_reviews && account && content?.audience === 'only-me'
@@ -144,7 +146,7 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {reader.ref.kind === 'imported_meeting' && reader.importedNext && <button class="plain-button" disabled={reader.loading} onClick={moreImportedMeeting}>More notes</button>}
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
       {reviewAccount && <div class="review-entry"><DocumentReview key={JSON.stringify([reviewAccount.authority, reviewAccount.membership_id, reader.ref.id])}
-        account={reviewAccount} contextId={reader.ref.id} /></div>}
+        account={reviewAccount} contextId={reader.ref.id} correction={reader.correction} /></div>}
       {document && (document.chunks.length === 0 ? (
         <div class="body notice" data-testid="reader-text">Original saved · {EXTRACTION[document.document.extraction]}.</div>
       ) : (
