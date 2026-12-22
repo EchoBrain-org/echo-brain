@@ -1754,6 +1754,46 @@ import json, os, pathlib, sys, tempfile`;
     }
   });
 
+  it.each(["four-meeting", "connector"] as const)("refuses a changed %s receipt identity before preparation", (mode) => {
+    const fixture = preparedStatusFixture();
+    const operationId = "onboarding-rehearsal-receipt-identity";
+    const { nonsecret, meetings, stage } = rehearsalInputs(fixture, operationId, mode === "connector");
+    configureReusableProviderInputs(fixture);
+    const sourceArgs = mode === "connector" ? ["--staging-connector-rehearsal"] : ["--staging-synthetic-meetings-dir", meetings];
+    const staged = fixture.run("stage-rehearsal-inputs", {}, [
+      "--operation-id", operationId, "--artifact-sha256", "b".repeat(64), "--input-dir", nonsecret, ...sourceArgs,
+    ]);
+    expect(staged.status, staged.stderr).toBe(0);
+    const replaced = fixture.run("replace-rehearsal", {}, ["--confirm-no-live-users", "--reuse-provider-inputs", operationId]);
+    expect(replaced.status, replaced.stderr).toBe(0);
+
+    const receipt = join(stage, "stage.json");
+    const original = readFileSync(receipt, "utf8");
+    const marker = JSON.parse(original);
+    const prepareArgs = ["--operation-id", operationId];
+    for (const [key, value] of Object.entries({
+      owner_email: "other@example.com",
+      runtime_user: "other_runtime",
+      authority_host: "authority.example.com",
+      aws_region: "us-east-2",
+      nango_integration_key: "other-provider",
+    })) {
+      writeFileSync(receipt, JSON.stringify({ ...marker, [key]: value }));
+      const before = directorySnapshot(fixture.deploy);
+      const rejected = fixture.run("prepare-rehearsal", {}, prepareArgs);
+      expect(rejected.status, key).toBe(1);
+      expect(rejected.stderr).toContain("staged rehearsal inputs no longer match the transfer receipt");
+      expect(directorySnapshot(fixture.deploy)).toEqual(before);
+      expect(existsSync(join(stage, "input", "llm-credential"))).toBe(true);
+    }
+
+    writeFileSync(receipt, original);
+    const prepared = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(prepared.status, prepared.stderr).toBe(0);
+    const retried = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(retried.status, retried.stderr).toBe(0);
+  });
+
   it("binds all staged rehearsal material through reset and retains it for a safe retry", () => {
     const fixture = preparedStatusFixture();
     const operationId = "onboarding-rehearsal-tamper";

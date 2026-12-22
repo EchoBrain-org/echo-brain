@@ -361,10 +361,11 @@ except Exception:
 PY
 }
 
-stage_material_matches_marker() {
-  local stage="$1"
-  require_safe_rehearsal_stage "$stage" && read_rehearsal_stage_marker "$stage" >/dev/null || return 1
-  python3 -I - "$(rehearsal_stage_marker "$stage")" "$stage" <<'PY'
+stage_material_matches_marker() (
+  local stage="$1" marker_values manifest_identity
+  require_safe_rehearsal_stage "$stage" || return 1
+  marker_values="$(read_rehearsal_stage_marker "$stage")" || return 1
+  python3 -I - "$(rehearsal_stage_marker "$stage")" "$stage" <<'PY' || return 1
 import hashlib, json, os, stat, sys
 try:
     value = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -388,7 +389,11 @@ try:
 except Exception:
     raise SystemExit(1)
 PY
-}
+  input_dir="$stage/nonsecret"
+  read_input_manifest || return 1
+  manifest_identity="$(printf '%s\n' "$input_runtime_user" "$input_owner_email" "$input_authority_host" "$input_aws_region" "$input_nango_integration")"
+  [[ "$manifest_identity" == "$(sed -n '4,8p' <<< "$marker_values")" ]]
+)
 
 select_rehearsal_meeting_input() {
   local stage="$1" connector_mode="$2"
