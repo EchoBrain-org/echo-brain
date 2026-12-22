@@ -43,6 +43,8 @@ services:
       ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE: "${ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE:-}"
       # An absent or expired private selection disables hosted research tracing.
       ECHO_STAGING_LANGSMITH_TRACING_FILE: /echo-clean/private/langsmith-tracing.json
+      # Private document reviews (ADR-0060) are served only with 1. Staging selects it in its overlay.
+      ECHO_DOCUMENT_REVIEWS: "${ECHO_DOCUMENT_REVIEWS:-}"
     restart: unless-stopped
     stop_grace_period: 45s
     volumes:
