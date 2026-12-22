@@ -140,6 +140,11 @@ type DocumentRow = {
 };
 type DocumentMeta = Omit<DocumentRow, "ordinal" | "anchor_kind" | "anchor_start" | "text">;
 type DeskKind = "note" | "document_passage" | "imported_meeting";
+/**
+ * Which versions of a reviewed document a read reaches (ADR-0060): research reads only the current one, while an earlier
+ * answer's check and its source pane read the exact version that answer cited, which stays its owner's.
+ */
+type DocumentVersions = "current" | "any";
 type DeskEntry = { readonly atom: ReleasedSourceContextAtomV1; readonly item: () => OriginalContextDeskItemV1 };
 
 interface Sessions {
@@ -408,7 +413,15 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     // a later desk call cannot mix this caller's project-association
     // snapshots. Not the org-wide revision: anyone's note or rename moves it.
     if (this.grantsSha256(actor) !== input.release.release.grants_sha256) denied();
-    if (input.items_checked === true) return checked;
+    if (input.items_checked === true) {
+      const documents = new Set(input.release.release.released_atoms.map(atom => atom.document_id));
+      documents.delete(undefined);
+      if (documents.size > 0) {
+        const current = this.database.prepare('SELECT 1 FROM authority_current_person_documents_v1 WHERE organization_id=? AND document_id=?');
+        for (const documentId of documents) if (!current.get(actor.organization_id, documentId)) denied();
+      }
+      return checked;
+    }
     // Each source's current row is read once, however many of its packets the release holds.
     const rows = new Map<string, SourceRow | DocumentRow>();
     for (const item of input.release.items) {
@@ -444,7 +457,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
 
   read(input: { readonly access_token: string; readonly scope: PersonAskScopeV2; readonly citation: OriginalContextCitationV1 }) {
     const actor = this.reader(input.access_token, input.scope);
-    const found = this.sourcePackets(actor, input.scope, input.citation)?.find(({ atom }) => this.citationMatches(atom, input.citation)) ?? denied();
+    const found = this.sourcePackets(actor, input.scope, input.citation, 'any')?.find(({ atom }) => this.citationMatches(atom, input.citation)) ?? denied();
     const { row, atom } = found;
     const imported_meeting_review: PersonImportedMeetingReviewV1 | undefined =
       !("document_id" in row) && row.api_version === 0 ? this.imported.reviewState(actor, row) : undefined;
@@ -693,7 +706,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);
     return this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,d.document_id,d.filename AS title,t.ordinal,t.anchor_kind,t.anchor_start,t.text,t.extractor,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_text_v1 t ON t.document_id=d.document_id
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial') AND work.extractor=t.extractor
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
@@ -721,7 +734,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const dates = receivedDateSql(query, "d");
     const excluded = excludedSql("d", query.exclude);
     const sql = `SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,d.document_id,d.filename AS title,d.filename,d.original_sha256,d.original_size,d.detected_media_type,t.ordinal,t.anchor_kind,t.anchor_start,t.text,t.extractor,representation.content_json AS representation_json,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_text_v1 t ON t.document_id=d.document_id
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial') AND work.extractor=t.extractor
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
@@ -801,7 +814,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
    * A cited source revision's packets in source order, each with its row, as the caller may read them now (its integrity
    * verified); undefined when the caller cannot read that revision. Every open, proof read and recheck goes through it.
    */
-  private sourcePackets(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, citation: OriginalContextCitationV1): readonly { readonly row: SourceRow | DocumentRow; readonly atom: ReleasedSourceContextAtomV1 }[] | undefined {
+  private sourcePackets(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, citation: OriginalContextCitationV1, versions: DocumentVersions = 'current'): readonly { readonly row: SourceRow | DocumentRow; readonly atom: ReleasedSourceContextAtomV1 }[] | undefined {
     if (citation.document_id === undefined) {
       const row = this.textByCitation(actor, scope, citation);
       if (row === undefined) return undefined;
@@ -809,7 +822,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       const label = presentationLabel(row.title);
       return packets(packetTitle(row), row.text).map((text, index) => ({ row, atom: originalPacketAtomV1(row, { index, text }, label) }));
     }
-    const meta = this.documentSourceMeta(actor, scope, citation.source_id, citation.revision_id, citation.document_id, citation.representation_sha256);
+    const meta = this.documentSourceMetaRead(actor, scope, versions)(citation.source_id, citation.revision_id, citation.document_id, citation.representation_sha256);
     if (meta === undefined) return undefined;
     this.assertIntegrity(meta);
     this.assertDocumentSourceRevision(meta as DocumentRow);
@@ -847,7 +860,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   checkSourceRevisions(input: { readonly access_token: string; readonly citations: readonly OriginalContextCitationV1[] }): readonly ("same" | "unreadable")[] {
     const actor = this.reader(input.access_token, GLOBAL_SCOPE);
     const text = this.textSourceRead(actor, GLOBAL_SCOPE);
-    const documentMeta = this.documentSourceMetaRead(actor, GLOBAL_SCOPE);
+    const documentMeta = this.documentSourceMetaRead(actor, GLOBAL_SCOPE, 'any');
     const check = (citation: OriginalContextCitationV1): "same" | "unreadable" => {
       if (citation.document_id !== undefined) {
         return documentMeta(citation.source_id, citation.revision_id, citation.document_id, citation.representation_sha256)?.source_sha256 === citation.source_sha256 ? "same" : "unreadable";
@@ -891,11 +904,11 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   }
 
   /** One document source revision's metadata through the caller's ACL and `scope`, prepared once for any number of reads. */
-  private documentSourceMetaRead(actor: PersonAccessAuthorization, scope: PersonAskScopeV2): (sourceId: string, revisionId: string, documentId: string, representationSha256: Sha256Digest) => DocumentMeta | undefined {
+  private documentSourceMetaRead(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, versions: DocumentVersions = 'current'): (sourceId: string, revisionId: string, documentId: string, representationSha256: Sha256Digest) => DocumentMeta | undefined {
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);
     const statement = this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,d.document_id,d.filename AS title,d.filename,d.original_sha256,d.original_size,d.detected_media_type,work.extractor,representation.content_json AS representation_json,d.received_at,d.audience_kind AS visibility
-      FROM authority_person_documents_v1 d
+      FROM ${versions === 'any' ? 'authority_person_documents_v1' : 'authority_current_person_documents_v1'} d
       JOIN authority_person_document_work_v1 work ON work.document_id=d.document_id AND work.state='complete' AND work.extraction_state IN ('ready','partial')
       JOIN authority_sources_v1 s ON s.organization_id=d.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=d.document_id
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id AND r.revision_id=d.original_sha256

@@ -2360,6 +2360,11 @@ import json, os, pathlib, sys, tempfile`;
     );
   });
 
+  it("passes the document review switch to the Authority in both Compose lanes", () => {
+    expect(deploymentFile("compose.clean-v1.yaml")).toContain('ECHO_DOCUMENT_REVIEWS: "${ECHO_DOCUMENT_REVIEWS:-}"');
+    expect(deploymentFile("compose.clean-v1.ec2.yaml")).toContain('ECHO_DOCUMENT_REVIEWS: "${ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE:+1}"');
+  });
+
   it("does not override immutable image identity in the Compose profiles", () => {
     const composeProfiles = [
       deploymentFile("compose.clean-v1.yaml"),

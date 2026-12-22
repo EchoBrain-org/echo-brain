@@ -46,7 +46,7 @@ export class SqlitePersonProjectActivityV1 {
       ORDER BY association.associated_at DESC LIMIT 1`).pluck();
     const document = this.database.prepare(`SELECT MAX(${canonical('association.associated_at')})
       FROM authority_person_document_associations_v1 AS association
-      CROSS JOIN authority_person_documents_v1 d ON d.document_id = association.document_id AND d.organization_id = association.organization_id
+      CROSS JOIN authority_current_person_documents_v1 d ON d.document_id = association.document_id AND d.organization_id = association.organization_id
       WHERE association.project_id = ? AND association.organization_id = ? AND d.membership_id != ? AND ${documents.sql}`).pluck();
     for (const projectId of new Set(projectIds)) {
       const times = [

@@ -11,6 +11,7 @@ created_at: 2026-08-13
 reviewed_at: 2026-09-27
 reviewed_ref: 83c8eb63aed78ba760678294ecf7fef863743e06
 decision_ids:
+  - ADR-0060
   - ADR-0059
   - ADR-0058
   - ADR-0057
@@ -86,6 +87,12 @@ after it quits. The updater keeps one set of pinning, signature, freshness,
 checkpoint, lock and download rules for both installations.
 
 ## Data authority
+
+For [private document reviews](../decisions/ADR-0060-private-document-reviews.md),
+`person document-review` reads a single JSON request from standard input.
+Retry an unconfirmed approval or Undo with the same request ID and body.
+A `prepare` reply may arrive as a kept-alive stream; the client reads either
+form.
 
 The Person client's authorization state is its private Person session and the
 Authority descriptor verified while installing that session. Bounded,

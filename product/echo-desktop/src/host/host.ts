@@ -1,3 +1,4 @@
+import { validateDocumentReviewRequestV1, validateDocumentReviewResultV1 } from '@echo-brain/organization-api';
 import {
   PERSON_UPDATE_REQUEST_MAX_BYTES_V1, validatePersonChangesV1, validatePersonDocumentIdV1, validatePersonItemRefV1, validatePersonMeetingRequestV2,
   validatePersonMeetingResultV2, validatePersonRunsRequestV1, validatePersonRunsResultV1, validatePersonUpdateRequestId, validatePersonUploadContextId, validateProjectIdV1,
@@ -232,14 +233,17 @@ function sameAccount(current: AppStatus | null, expect: Expect): boolean {
  */
 async function forAccount<T>(
   method: HostMethodName, expect: Expect, argv: readonly string[], view: (stdout: string) => T, requestId?: string, abortSignal?: AbortSignal,
-  write = WRITE_METHODS.has(method), onLine?: (line: string) => void,
+  write = WRITE_METHODS.has(method), onLine?: (line: string) => void, stdin?: string,
 ): Promise<Result<T>> {
   if (write && requestId !== undefined) inFlight.add(requestId);
   let run: CliRun;
   let refused: ReturnType<typeof pinRefusal>;
   try {
     for (let attempt = 0; ; attempt += 1) {
-      run = await cli([...argv, ...expected(expect)], onLine, abortSignal === undefined ? {} : { abort_signal: abortSignal });
+      run = await cli([...argv, ...expected(expect)], onLine, {
+        ...(abortSignal === undefined ? {} : { abort_signal: abortSignal }),
+        ...(stdin === undefined ? {} : { read_input: () => stdin }),
+      });
       refused = pinRefusal(run);
       if (refused?.code !== 'signed_out' || refused.sent || attempt >= 6 || !(await refreshRunningElsewhere())) break;
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -254,7 +258,7 @@ async function forAccount<T>(
       ...(requestId === undefined ? {} : { request_id: requestId }) });
   }
   if (run.overflow) return code('invalid_output', write, requestId);
-  if (__ECHO_TEST_HOOK__ && run.exit !== 0) console.error(`[client] ${argv[0]} ${argv[1] ?? ''} failed: ${run.stderr.slice(0, 600)}`);
+  if (__ECHO_TEST_HOOK__ && run.exit !== 0 && stdin === undefined) console.error(`[client] ${argv[0]} ${argv[1] ?? ''} failed: ${run.stderr.slice(0, 600)}`);
   if (run.exit !== 0) return fail(failureView(lastJson(run.stderr), 'failed', write, requestId));
   try {
     return ok(view(run.stdout));
@@ -452,6 +456,16 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       if (argument === null || ref.kind === 'meeting' || !cursorOk(cursor)) return code('invalid_request');
       const asked = { kind: ref.kind, id: ref.id };
       return forAccount(method, expect, ['open', argument, ...(cursor ? [option('cursor', cursor)] : [])], stdout => openView(lastJson(stdout), asked));
+    }
+    case 'documents.review': {
+      const { expect, request: raw } = params as Params<'documents.review'>;
+      let request: ReturnType<typeof validateDocumentReviewRequestV1>;
+      try { request = validateDocumentReviewRequestV1(raw); }
+      catch { return code('invalid_request'); }
+      return forAccount(method, expect, ['document-review'], stdout => {
+        try { return validateDocumentReviewResultV1(unwrap(lastJson(stdout))); }
+        catch { throw new ViewError(); }
+      }, 'request_id' in request ? request.request_id : undefined, undefined, request.op !== 'open', undefined, JSON.stringify(request));
     }
     case 'documents.save': {
       // Main put the chosen file here in place of the page's handle.

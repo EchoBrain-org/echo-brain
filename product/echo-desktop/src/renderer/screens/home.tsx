@@ -1,12 +1,15 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { Expect } from '../../shared/protocol.js';
+import { reviewsForHome, watchReviewLinks } from '../document-reviews.js';
 import { identity, initial, when } from '../format.js';
 import { message } from '../messages.js';
 import { actionCount, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
 import {
-  awaitingLive, categoryOf, homeCategories, homeRows, loadHome, needAt, needsCount, openCategory, openDecision, openFollowUp, openFollowUps, openNewProject,
+  awaitingLive, categoryOf, homeCategories, homeRows, loadHome, needAt, needsCount, openCategory, openDecision, openFollowUp, openFollowUps, openNewProject, openPrivateNoteFromHome,
   type HomeCategory, type NeedCategory, type NeedRow, type State,
 } from '../store.js';
 import { Altitude, MyProjects } from './altitude.js';
-import { Chevron, KindMark, Plus } from './icons.js';
+import { Chevron, KindMark, Page, Plus } from './icons.js';
 // A follow-up of yours from a chat, not sent yet (ADR-0053).
 import { draftLine } from '../needs.js';
 
@@ -193,6 +196,12 @@ export function Home({ state }: { state: State }) {
   );
 }
 
+function useReviewLinks(account: Expect | null) {
+  const [, redraw] = useState(0);
+  useEffect(() => watchReviewLinks(() => redraw(count => count + 1)), []);
+  return account ? reviewsForHome(account) : [];
+}
+
 /**
  * Home's top: what needs you, then your projects. With no projects and
  * nothing waiting it is the first run, with New project alone.
@@ -202,7 +211,11 @@ function Top({ state }: { state: State }) {
   const rows = homeRows(state);
   const noProjects = !state.projects.loading && !state.projects.failure && state.projects.items.length === 0 &&
     !state.archivedProjects.loading && !state.archivedProjects.failure && state.archivedProjects.items.length === 0;
-  if (noProjects && rows.length === 0 && !home?.loading && !home?.failure) {
+  const account = state.status?.document_reviews ? state.status.account : null;
+  const notes = account ? state.privateNotes : [];
+  const reviews = new Map(useReviewLinks(account));
+  const privateNotes = [...new Set([...reviews.keys(), ...notes.map(note => note.ref.id)])];
+  if (noProjects && privateNotes.length === 0 && rows.length === 0 && !home?.loading && !home?.failure) {
     return (
       <div class="alt-level-body alt-empty" data-testid="home-empty">
         <button type="button" class="empty-capture" data-testid="empty-new-project" onClick={openNewProject}>
@@ -215,6 +228,22 @@ function Top({ state }: { state: State }) {
   return (
     <div class="alt-level-body home-top">
       <NeedsYou state={state} rows={rows} />
+      {account && privateNotes.length > 0 && <section class="needs-section" aria-labelledby="private-notes-head">
+        <h2 class="home-label" id="private-notes-head">Private notes</h2>
+        {privateNotes.map(id => {
+          const entry = reviews.get(id);
+          const note = notes.find(item => item.ref.id === id);
+          const action = entry?.kind === 'pending' ? 'Verify' : entry ? 'Review' : 'Open';
+          return <button key={id} type="button" class={entry ? "need-row approve" : "need-row"} data-testid={entry ? 'document-review-link' : 'private-note-link'}
+            data-alt-nav={`private-note:${id}`} onClick={() => void openPrivateNoteFromHome(id, account)}>
+            <span class="need-kind"><Page />{action}</span>
+            <span class="need-text">
+              <span class="need-title">{note?.title ?? (entry?.kind === 'pending' ? 'Check last document change' : 'Resume document draft')}</span>
+              {note && <span class="need-detail">{when(note.added_at)}</span>}
+            </span><Chevron />
+          </button>;
+        })}
+      </section>}
       <MyProjects state={state} />
     </div>
   );

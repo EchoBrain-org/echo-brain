@@ -1,7 +1,7 @@
 import { parseAgenticDriverFinishV1, type AgenticResearchDriverV1 } from './agentic-research-driver-v1.js';
 import { calendarDateV1, EVIDENCE_ANY_DATE_V1, evidenceDateFilterV1, matchedEvidenceDatesV1, validateEvidenceDateFilterV1, type EvidenceDateFilterV1, type EvidenceDateFieldV1, type EvidenceDateSelectionV1 } from "../shared/temporal-query-v1.js";
 import { askQuestionCompletionProblemsV1, askResearchCompletionProblemsV1, type AskResearchListV1, type AskResearchObservationV1 } from './agentic-ask-research-state-v1.js';
-import { canonicalSha256, type Sha256Digest } from "@echo-brain/federation-protocol";
+import { canonicalSha256, sha256Digest, type Sha256Digest } from "@echo-brain/federation-protocol";
 import { isPersonAnswerLabelV1, PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, PERSON_EVIDENCE_TEXT_MAX_BYTES_V1, type PersonAnswerEvidenceCitationV8, type PersonAnswerResponseV8 } from "@echo-brain/organization-api";
 import {
   evidenceDeskSourceV2,
@@ -474,6 +474,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   const { prompt: researchPrompt, prompt_budget: researchBudget } = options;
   const { by_id: sourcesById, resolve: readSource } = options.catalog;
   const listAvailable = brief.options.list !== false;
+  const startingOnly = brief.options.starting_only === true;
   const ask = brief.goal.kind === "question";
   // Only Ask is shown sources' capabilities (research tool contract v1). A task goal's catalog says a connected tool's date
   // fields in its description, as the tool's description did before its capabilities said them; nothing else changes.
@@ -481,7 +482,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const dates = entry.tool_id === undefined || capabilities === undefined ? [] : Object.keys(capabilities.dates);
     return Object.freeze(dates.length === 0 ? entry : { ...entry, description: `${entry.description} Date filters support date_field ${dates.length === 1 ? dates[0] : `${dates.slice(0, -1).join(', ')} or ${dates.at(-1)}`}.` });
   });
-  const sourceCatalog: readonly AgenticResearchCatalogEntryV1[] = listAvailable ? Object.freeze(askedCatalog)
+  const sourceCatalog: readonly AgenticResearchCatalogEntryV1[] = startingOnly ? [] : listAvailable ? Object.freeze(askedCatalog)
     : Object.freeze(askedCatalog.map(({ metadata_only_list: _metadata, ...entry }) => Object.freeze(entry)));
   const wallNow = options.wall_now ?? Date.now;
   const stepCall: AgenticModelCallV1 = Object.freeze({ role: "step", span: options.step_span });
@@ -1025,7 +1026,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       ({ id: `N${++ids}`, need, ...(kind === undefined ? {} : { kind }), status, evidence, observations_before: researchObservations.length });
     const newPart = (part: StepPart): PartState => ({
       question: part.question, notes: part.notes,
-      needs: part.needs.length > 0 ? part.needs.map(need => newNeed(need.need, need.status, need.evidence, need.kind)) : [newNeed(part.question, "open", [], ask ? "content" : undefined)],
+      needs: startingOnly || part.needs.length > 0 ? part.needs.map(need => newNeed(need.need, need.status, need.evidence, need.kind)) : [newNeed(part.question, "open", [], ask ? "content" : undefined)],
     });
     if (parts.length === 0) return next;
     if (next.length === 0) return parts.map(newPart);
@@ -1312,6 +1313,14 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           return raceAbort(signal, desk.openCitation({ citation, signal }));
         }, releasedView);
         released[index] = opened;
+        if (startingOnly) {
+          const [item] = opened.items;
+          if (opened.truncated || opened.anchor_truncated || opened.notice || opened.next_cursor ||
+              opened.items.length !== 1 || item?.text === undefined || canonicalSha256(item.citation) !== canonicalSha256(citation) ||
+              (item.citation.kind === "source_revision" && sha256Digest(item.text) !== item.citation.source_sha256)) {
+            throw new AuthorityOperationError("not_found", "The exact starting evidence is unavailable");
+          }
+        }
         const readable = opened.items.filter(item => item.text !== undefined);
         const anchor = selectedLabel === undefined
           ? readable.find(item => citationIdentity(item.citation) === citationIdentity(citation)) ?? readable[0]
@@ -1375,6 +1384,9 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
 
   const research = async (gate: AgenticModelGateV1, resolved: Pick<AgenticBriefV1, 'goal' | 'starting'>): Promise<void> => {
     const startingIds = await openStarting(resolved.starting);
+    if (startingOnly && new Set(startingIds).size !== startingIds.length) {
+      throw new AuthorityOperationError("invalid_request", "Starting evidence must be distinct");
+    }
     if (resolved.goal.kind === "task") goal = Object.freeze({ kind: "task", task: fillAgenticTaskV1(resolved.goal.task, startingIds) });
     else goal = selectedSubjects.length ? { kind: "question", question: `${resolved.goal.question} (${selectedSubjects.map(subject => subject.label).join(', ')})` } : resolved.goal;
 
@@ -1408,24 +1420,32 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       if (pad.left_out.length > 0) {
         pad = scratchpad(room - bytes(JSON.stringify({ left_out: { ids: [...entries.values()].map(entry => entry.short), note: LEFT_OUT_NOTE } })), latest);
       }
+      if (startingOnly && pad.opened.length !== startingIds.length) break;
       researchPromptEntries = pad.read; researchPromptShown = pad.entries;
       const leftOut = pad.left_out.length === 0 ? {} : { left_out: { ids: pad.left_out, note: LEFT_OUT_NOTE } };
       const user = { ...head, opened: pad.opened, seen: pad.seen, ...leftOut, ...tailWith(new Set(pad.entries)) };
       const openIds = [...entries.values()].map(entry => entry.short);
       const finishAvailable = researchObservations.length > 0 || pad.read.length > 0 || [...entries.values()].some(entry => entry.full);
       const subjects = subjectEvidence([...pad.opened, ...pad.seen]);
-      const stepSchema = createStepSchema(sourceCatalog.map(source => source.source), openIds, finishAvailable, listAvailable, ask, subjects.map(row => row.id));
+      const stepSchema = createStepSchema(sourceCatalog.map(source => source.source), openIds, finishAvailable, listAvailable, ask, subjects.map(row => row.id), startingOnly);
       let step: Step | { readonly clarification: PersonAnswerResponseV8 };
       // A count only: the names wait for the access check before this call (the gate's before_call).
       report?.before_check(pad.read.filter(entry => entry.direct === true).map(entry => entry.item));
       try {
         step = await gate.withRepair(stepCall, researchPrompt, user, stepSchema, value => {
           const actions = object(value)?.actions;
+          if (startingOnly && (!Array.isArray(actions) || actions.length !== 1 || object(actions[0])?.tool !== 'finish' ||
+              Object.keys(object(object(actions[0])?.args) ?? { invalid: true }).length !== 0)) {
+            throw new AgenticAskOutputErrorV1('Only a single finish action with empty args is allowed');
+          }
           const clarification = Array.isArray(actions) && actions.find(action => object(action)?.tool === 'clarify');
           if (clarification) {
             return { clarification: clarifyFrom(object(clarification)?.args, subjects, actions.length === 1) };
           }
           const parsed = parseStep(value, { lists: ask });
+          if (startingOnly && parsed.parts.some(part => part.needs.some(need => need.evidence.some(id => !openIds.includes(id))))) {
+            throw new AgenticAskOutputErrorV1('Evidence must cite the supplied starting items');
+          }
           if (parsed.actions.length === 0) throw new AgenticAskOutputErrorV1('actions must contain a read action or a valid finish');
           for (const action of parsed.actions) {
             if (action.tool === 'list' && !listAvailable) throw new AgenticAskOutputErrorV1(LIST_UNAVAILABLE);

@@ -1,3 +1,4 @@
+import type { DocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type {
   PersonImpactStageV1, PersonMeetingOperationV2, PersonMeetingResultsV2, PersonMeetingReviewV2, PersonReviewOperationV1, PersonReviewResultsV1, PersonOpenItemStateV1, PersonRunV1, PersonRunsRequestV1,
 } from '@echo-brain/organization-api';
@@ -367,6 +368,7 @@ export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only
  */
 export interface ReaderState {
   readonly draftCapture?: boolean;
+  correction?: { token: string; replacements: string[] };
   ref: ItemRef;
   from: ReaderFrom;
   loading: boolean;
@@ -542,6 +544,8 @@ export interface State {
    */
   employeeWrite: { id: number; action: 'invite' | 'reissue' | 'revoke' } | null;
   home: HomeState | null;
+  /** Home's newest Only me notes, shown with document reviews (ADR-0060): read when Home is, never by a timer of their own. */
+  privateNotes: readonly ListItem[];
   decision: DecisionState | null;
   /** Follow-up lists and item pages, over the page they were opened from. */
   followUps: FollowUpsState | null;
@@ -613,7 +617,7 @@ let state: State = {
   archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
   barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
-  employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
+  employeeWrite: null, home: null, privateNotes: [], decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
   update: { state: 'none' }, updateFailure: null, altitude: emptyAltitude(), askCards: { cards: {}, picker: null },
 };
 const listeners = new Set<() => void>();
@@ -770,7 +774,7 @@ function applyStatus(status: AppStatus): void {
     // change check, nothing checks in for no one either.
     freshness.stop();
     forgetTimeline();
-    set({ news: new Set(), visit: null });
+    set({ news: new Set(), visit: null, privateNotes: [] });
     emptyBar();
     // New project with work on its way stays, out of sight behind the sign-in page: its outcome is still owed, and the
     // same person signing back in finds it as it is. Another account's sign-in forgets it.
@@ -778,7 +782,7 @@ function applyStatus(status: AppStatus): void {
     if (state.route.page === 'only-me') {
       readSeq += 1;
       set({ route: { page: 'home' }, list: null, reader: null, ask: null, sources: null, barScope: { kind: 'global' } });
-    }
+    } else if (state.reader?.correction) setReviewCorrection(undefined);
     unresolvedChanged();
     return;
   }
@@ -827,8 +831,8 @@ function forgetAccount(): void {
   emptyBar();
   set({ route: { page: 'home' }, list: null, roster: null, reader: null, ask: null, sources: null, sheet: null, toast: null,
     barScope: { kind: 'global' }, projects: { items: [], next: null, loading: false }, archivedProjects: { items: [], next: null, loading: false },
-    projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null,
-    projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
+    projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, privateNotes: [], decision: null, followUps: null, impactLine: null,
+    projectLine: null, projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
   forgetSeen();
   listChanged();
   setCompose(null);
@@ -1631,6 +1635,10 @@ export function newOnVisit(current: State, projectId: string, addedAt: string): 
   return visit?.project_id === projectId && visit.since !== null && Date.parse(addedAt) > Date.parse(visit.since);
 }
 
+function newOnlyMeList(): ListState {
+  return { scope: { kind: 'only-me' }, opened: ++seq, items: [], next: null, loading: true };
+}
+
 /**
  * Only me, from the sidebar or a toast (ADR-0049, One place to look v1):
  * everything only you can read, filed in a project or not, newest first. Its
@@ -1641,7 +1649,7 @@ export async function openOnlyMe(): Promise<void> {
   readSeq += 1;
   set({
     route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
-    list: { scope: { kind: 'only-me' }, opened: ++seq, items: [], next: null, loading: true },
+    list: newOnlyMeList(),
   });
   freshness.navigated();
   await loadList('first');
@@ -1760,6 +1768,11 @@ export async function openCapturedSummary(contextId: string, draft: boolean, own
   if (!sameExpect(owner, expect()) || state.route.page !== 'only-me') return;
   await openReader({ kind: 'note', id: contextId }, { kind: 'only-me' }, undefined, undefined, draft);
 }
+export function openPrivateNoteFromHome(contextId: string, owner: Expect): Promise<void> {
+  if (state.route.page !== 'home' || !sameExpect(owner, expect())) return Promise.resolve();
+  return openReader({ kind: 'note', id: contextId }, { kind: 'only-me' });
+}
+
 export function openListItem(item: ListItem): Promise<void> {
   const route = state.route;
   if (route.page === 'only-me') return openReader(item.ref, { kind: 'only-me' });
@@ -4746,6 +4759,31 @@ export async function openExternalSource(source: ExternalAnswerSource): Promise<
   return !state.concealed && (await rpc('source.openExternal', { kind: source.kind, permalink: source.permalink })).ok;
 }
 
+export function setReviewCorrection(correction: ReaderState['correction']): void {
+  const reader = state.reader;
+  if (reader?.ref.kind === 'note') set({ reader: { ...reader, correction } });
+}
+
+export async function reviewNote(request: DocumentReviewRequestV1) {
+  const account = expect();
+  const reader = state.reader;
+  if (!state.status?.document_reviews || state.concealed || account === null || reader?.ref.kind !== 'note'
+    || reader.ref.id !== request.context_id || reader.content?.audience !== 'only-me' || reader.importedNext) return null;
+  const lost: Failure = { code: 'unavailable', retryable: true };
+  const result = await rpc('documents.review', { request, expect: account }).catch(() => ({ ok: false as const, failure: lost }));
+  if (!sameAccount(account)) return null;
+  if (result.ok && (result.value.kind === 'saved' || result.value.kind === 'restored') && state.list?.scope.kind === 'only-me') {
+    set({ list: newOnlyMeList() });
+    void loadList('first');
+  }
+  const correction = state.reader?.ref === reader.ref ? state.reader.correction : undefined;
+  if (correction && (result.ok
+    ? result.value.kind !== 'draft' || result.value.token !== correction.token || request.op === 'correct'
+    : result.failure.code === 'conflict' || result.failure.code === 'not_found')) setReviewCorrection(undefined);
+  if (!result.ok) accountLost(result.failure);
+  return result;
+}
+
 export function closeSources(): void {
   const sources = state.sources;
   if (sources) set({ sources: { ...sources, open: null, focus: null, evidence: null } });
@@ -5122,6 +5160,7 @@ function saved(compose: ComposeState, extraction: Extraction | undefined): void 
   set({ toast: savedLabel(compose, extraction) });
   const route = state.route;
   if (route.page === 'only-me' && audienceOf(compose).kind === 'only-me') refreshList({ kind: 'only-me' });
+  if (route.page === 'home' && audienceOf(compose).kind === 'only-me') void loadPrivateNotes();
   if (route.page === 'project' && filedIn(compose).includes(route.project.project_id)) refreshList({ kind: 'project', project_id: route.project.project_id });
 }
 
@@ -5864,7 +5903,19 @@ async function loadHomeOnce(fresh: boolean): Promise<void> {
   const previous: Omit<HomeState, 'seq' | 'loading'> = state.home ?? { settled: false, reviews: [], runs: [], open: null, live: {}, reading: false };
   // An earlier load's live read, still on its way, is no longer Home's: it says nothing of this one's.
   set({ home: { ...previous, seq: mine, loading: true, failure: undefined, reading: false } });
+  void loadPrivateNotes();
   await readHome(mine, fresh);
+}
+
+let privateNotesSeq = 0;
+
+async function loadPrivateNotes(): Promise<void> {
+  const account = expect();
+  if (!account || !state.status?.document_reviews || state.concealed || state.route.page !== 'home') return;
+  const mine = ++privateNotesSeq;
+  const result = await rpc('list.page', { expect: account, scope: { kind: 'only-me' } }).catch(() => null);
+  if (mine !== privateNotesSeq || !sameAccount(account) || !result?.ok) return;
+  set({ privateNotes: result.value.items.filter(note => note.ref.kind === 'note' && note.visibility === 'only-me').slice(0, 4) });
 }
 
 /**

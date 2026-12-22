@@ -140,6 +140,10 @@ the profile is present:
   for the implementation boundary and remaining live qualification.
 - `ECHO_STAGING_RESEARCH_EVAL_V1=true` serves the staging research evaluation
   (`npm run eval:research-loop`).
+- `ECHO_DOCUMENT_REVIEWS=1` serves private document reviews
+  ([ADR-0060](../../docs/decisions/ADR-0060-private-document-reviews.md)) on
+  any Authority. The staging overlay sets it with the connector rehearsal;
+  the base Compose profile passes the operator's own value.
 
 ### Reconnect Jira after the rehearsal root was retired
 
@@ -440,7 +444,7 @@ directory atomically and records a lineage root plus role-specific manifests.
 Startup verifies the root and every persisted database identity, schema
 version, and baseline digest before opening the Authority runtime.
 
-Current state uses six byte-pinned baselines, one per role: Authority V18,
+Current state uses six byte-pinned baselines, one per role: Authority V19,
 control-plane V4, record-log V6, retrieval facts V3, retrieval lexical V2 and
 retrieval content V2. The V2 root binds exactly these six roles. Per-database manifests remain V1; schema versions and digests identify
 each role's current baseline. Each baseline applies only to a completely empty
@@ -453,8 +457,10 @@ creator of such a row change its one line and due date until it is closed. A
 row from an impact run keeps its V16 rules, and may carry a meeting action's
 day as its `due_on`, fixed from its insert. Authority V18 holds no size of
 its own on an open item's line, a note's text or a decision's owners
-(ADR-0055): the request that carries them is their bound. V17 state cannot be
-upgraded in place; use the
+(ADR-0055): the request that carries them is their bound. V19 adds immutable
+document versions and review receipts for the
+[private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md).
+V18 and earlier state cannot be upgraded in place. For an approved rehearsal, use the
 [authorized fresh-state setup](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state)
 under the operator playbook.
 

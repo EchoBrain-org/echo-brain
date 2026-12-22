@@ -1,3 +1,4 @@
+import { DocumentReview } from './document-review.js';
 import type { ApprovedRecord, Visibility } from '../../shared/protocol.js';
 import { documentDetail, when } from '../format.js';
 import { message } from '../messages.js';
@@ -108,8 +109,15 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
   const received = content?.received_at ?? document?.document.received_at ?? record?.approved_at;
   const audience = content?.audience ?? document?.document.audience ?? (record ? RECORD_AUDIENCE[record.visibility] : undefined);
   const meta = [readersWord(audience), received ? when(received) : null,
-    document ? documentDetail(document.document) : null].filter(Boolean).join(' · ');
+    document ? documentDetail(document.document) : null,
+    state.status?.document_reviews && audience === 'only-me' && document?.document.type === 'markdown'
+      ? document.document.document_id.slice(-8) : null].filter(Boolean).join(' · ');
   const saving = saveLine(reader);
+  const account = state.status?.account;
+  const reviewAccount = state.status?.document_reviews && account && content?.audience === 'only-me'
+    && reader.ref.kind === 'note' && !reader.importedNext && !reader.failure ? account : null;
+  const titleIsNote = reviewAccount !== null && content?.text === title && !/[\r\n]/u.test(title ?? '')
+    && !state.recordedMeetings.has(reader.ref.id);
   const readable = Boolean(content || document || record);
   return (
     <article class="reader" data-testid="reader" aria-busy={reader.loading} onClick={event => {
@@ -119,7 +127,7 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {readable && (
         <div class="reader-head">
           <div class="reader-title">
-            <h1>{title}</h1>
+            <h1 class={titleIsNote ? "selectable" : undefined} data-testid={titleIsNote ? "reader-text" : undefined}>{title}</h1>
             <div class="notice" data-testid="reader-meta">{meta}</div>
           </div>
           {hasReaderMenu(reader) && (
@@ -134,9 +142,11 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {saving && <div class={saving.error ? 'error' : 'notice'} data-testid="reader-save-status" aria-live="polite">{saving.text}</div>}
       {reader.failure && <div class="error">{message(reader.failure)}</div>}
       {content && reader.ref.kind !== 'note' && <div class="body selectable" data-testid="reader-text">{content.text}</div>}
-      {content && reader.ref.kind === 'note' && <MeetingActions text={content.text} key={reader.ref.id} state={state} contextId={reader.ref.id} start={reader.draftCapture === true} />}
+      {content && reader.ref.kind === 'note' && <MeetingActions text={content.text} omitBody={titleIsNote} key={reader.ref.id} state={state} contextId={reader.ref.id} start={reader.draftCapture === true} />}
       {reader.ref.kind === 'imported_meeting' && reader.importedNext && <button class="plain-button" disabled={reader.loading} onClick={moreImportedMeeting}>More notes</button>}
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
+      {reviewAccount && <div class="review-entry"><DocumentReview key={JSON.stringify([reviewAccount.authority, reviewAccount.membership_id, reader.ref.id])}
+        account={reviewAccount} contextId={reader.ref.id} correction={reader.correction} /></div>}
       {document && (document.chunks.length === 0 ? (
         <div class="body notice" data-testid="reader-text">Original saved · {EXTRACTION[document.document.extraction]}.</div>
       ) : (

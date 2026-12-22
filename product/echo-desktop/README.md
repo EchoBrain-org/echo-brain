@@ -383,6 +383,34 @@ single meetings; both stay private until you approve their items. Home and
 decision content is covered while another app is in front, and is read again,
 unfinished checks included, when ECHO returns.
 
+## Update a document from a note
+
+The [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md)
+is off by default. Use a fresh V19 Authority instance and set
+`ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. For a local
+Authority, export it before `npm run authority:local`. Staging selects it
+with the connector rehearsal. Keep older databases on their matching release.
+
+1. Open a note from **Private notes** on Home or from **Only me**.
+2. Choose **Update document**. Select a private Markdown file that you have
+   not filed in a project. For identical names, match the last
+   eight characters of the file ID to those in the document reader.
+   Choose **Load more files** to see older uploads.
+3. Choose **Prepare draft** to send the note and the full file to Echo's
+   hosted model.
+4. Review the proposed changes. A draft can change, add or remove lines in
+   several places. Choose **Edit change** to correct them or **Discard
+   draft** to leave the file unchanged.
+5. Choose **Approve & save** to update your copy in Echo. If confirmation
+   fails, choose **Check save**. Echo shows the saved version, or the draft
+   again if nothing was saved.
+
+Reopen the review from the note to read the verified text. **Undo** restores
+the previous contents as a new version while your saved version is current
+and unfiled. Filing it in a project keeps the receipt and disables **Undo**.
+Choose **Start another update** to use the same note again. That ends
+**Undo** for the earlier save.
+
 ## Transcribe a meeting on Mac
 
 On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.

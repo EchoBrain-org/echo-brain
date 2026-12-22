@@ -468,6 +468,13 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // What Ari added: notes they saved (the fixture's own among them, except in only-me-empty), documents they uploaded,
   // and meetings they approved.
   const ownNotes = new Set<string>((desktop.notes.map(note => note.context_id)));
+  const phoneNote = join(home, 'phone-note');
+  if (mode === 'document-review' && existsSync(phoneNote)) {
+    const text = readFileSync(phoneNote, 'utf8');
+    const contextId = 'ctx_' + createHash('sha256').update(text).digest('hex');
+    catalog.set(contextId, { received_at: '2026-09-22T00:00:00.000Z', title: text, text, audience: { kind: 'only_me' } });
+    ownNotes.add(contextId);
+  }
   let meetingTasksExtracted = false;
   let meetingDraftFailed = false;
   const MEETING_TASK = 'itm_' + 'e'.repeat(32);
@@ -1051,6 +1058,36 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       check_again_after_seconds: seconds };
   };
 
+  const reviewTarget = (version: number) => ({
+    filename: 'field-schedule.md', title: 'Field schedule', document_id: 'doc_' + String(version).repeat(64), version,
+  });
+  const schedule = '# Field schedule\r\nTraining: Monday\r\nReview: Wednesday\r\nKeep the visitor log.\r\n';
+  type ReviewState = {
+    draft?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'draft' }>;
+    receipt?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'saved' | 'restored' }>;
+    /** The last finished review, closed to start another: its document stays the current one. */
+    closed?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'saved' | 'restored' }>;
+    savedRequest?: string;
+  };
+  const reviewStatePath = join(home, 'fixture-document-review.json');
+  let { draft, receipt, closed, savedRequest }: ReviewState = existsSync(reviewStatePath)
+    ? JSON.parse(readFileSync(reviewStatePath, 'utf8')) : {};
+  const scheduleIndex = documents.length;
+  const showSchedule = () => {
+    const target = (receipt ?? closed)?.document ?? reviewTarget(1);
+    const original = (receipt ?? closed)?.text ?? schedule;
+    documents[scheduleIndex] = {
+      ...target, original, request_id: '00000000-0000-4000-8000-0000000000d8', detected_media_type: 'text/markdown',
+      audience: { kind: 'only_me' }, association_project_ids: [], received_at: NOW, extraction_state: 'ready',
+      pages: [[{ ordinal: 0, anchor_kind: 'paragraph', anchor_start: 1, text: original }]],
+    };
+    ownDocuments.add(target.document_id);
+  };
+  if (mode === 'document-review') showSchedule();
+  const persistReview = () => {
+    writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, closed, savedRequest }));
+    showSchedule();
+  };
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const method = init?.method ?? 'GET';
@@ -1067,6 +1104,51 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       store.install(AUTHORITY, 'oau_00000000-0000-4000-8000-000000000001', { ...session, membership_id: 'mem_55555555-5555-4555-8555-555555555555', display_name: 'Kim' });
     }
 
+    if (method === 'POST' && path === organizationApi.PERSON_DOCUMENT_REVIEWS_PATH_V1 && mode === 'document-review') {
+      const request = organizationApi.validateDocumentReviewRequestV1(body);
+      if (!ownNotes.has(request.context_id) || catalog.get(request.context_id)?.audience.kind !== 'only_me') return failure('not_found', 404);
+      const notes = { ...reviewTarget(5), filename: 'notes.md', title: 'Notes', version: 1 };
+      const choose = request.op === 'open' && request.cursor === 'bmV4dA'
+        ? { kind: 'choose', documents: [notes, { ...reviewTarget(4), version: 1 }] }
+        : { kind: 'choose', documents: [reviewTarget(1), notes], next_cursor: 'bmV4dA' };
+      switch (request.op) {
+        case 'open':
+          return json(receipt ? { ...receipt, current: !elsewhere('superseded'), can_undo: receipt.can_undo && !elsewhere('superseded') } : draft ?? choose);
+        case 'prepare':
+          if (request.document_id !== reviewTarget(1).document_id) return failure('not_found', 404);
+          if (elsewhere('slow-prepare')) await new Promise(resolve => setTimeout(resolve, 1500));
+          draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, changes: elsewhere('several')
+            ? [{ line: 2, before: [], after: ['Bring badges'] }, { line: 3, before: ['Review: Wednesday'], after: ['Review: Thursday', 'Room: 4'] }, { line: 5, before: [], after: ['Sign out.'] }]
+            : [{ line: 3, before: ['Review: Wednesday'], after: ['Review: Thursday'] }] };
+          persistReview();
+          return json(draft);
+        case 'correct':
+          if (request.token !== draft?.token) return failure('conflict', 409);
+          draft = { ...draft, changes: organizationApi.correctedReviewChangesV1(draft.changes, request.replacements), token: randomUUID() };
+          persistReview();
+          return json(draft);
+        case 'discard':
+          if (request.token !== (receipt ?? draft)?.token) return failure('conflict', 409);
+          closed = receipt ?? closed;
+          draft = receipt = undefined;
+          persistReview();
+          return json(choose);
+        case 'approve':
+          if (savedRequest === JSON.stringify(request)) return json(receipt);
+          if (elsewhere('unsent')) throw new TypeError('Fixture never received the request');
+          if (elsewhere('full')) return failure('quota_exceeded', 409);
+          if (request.token !== draft?.token || receipt) return failure('conflict', 409);
+          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: organizationApi.applyReviewChangesV1(schedule, draft.changes), current: true, can_undo: true };
+          savedRequest = JSON.stringify(request);
+          persistReview();
+          throw new TypeError('Fixture lost the first response after commit');
+        case 'undo':
+          if (request.token !== receipt?.token || elsewhere('superseded')) return failure('conflict', 409);
+          receipt = { kind: 'restored', token: randomUUID(), document: reviewTarget(3), text: schedule, current: true, can_undo: false };
+          persistReview();
+          return json(receipt);
+      }
+    }
     if (method === 'GET' && path === '/v1/authority-descriptor') return json({ authority_descriptor: descriptor });
     if (method === 'POST' && path === '/v2/session/oidc/begin') {
       const handoff = body?.loopback_handoff as { url: string; token: string } | undefined;

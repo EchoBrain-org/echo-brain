@@ -1,10 +1,9 @@
--- Authority baseline V18: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
+-- Authority baseline V19: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
 -- plus project context, raw Person uploads, and optional search enrichment.
 -- An open item may come from a chat answer (ADR-0053): it has no run and no record, and its creator may change its one
 -- line and its due date until it is closed. Any open item may carry a due date, a calendar day.
--- V18 holds no size of its own on follow-up lines, notes or decision owners: the request that carries them bounds them (ADR-0055).
--- Fresh initialization only; no V17-to-V18 transition or backfill exists, and
--- this file is never an in-place upgrade.
+-- The schema holds no size of its own on follow-up lines, notes or decision owners: the request that carries them bounds them (ADR-0055).
+-- Private Markdown reviews retain immutable document versions. Fresh initialization only.
 
 CREATE TABLE authority_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -2329,7 +2328,62 @@ BEGIN
    WHERE organization_id = OLD.organization_id;
 END;
 
-PRAGMA user_version = 18;
+CREATE TABLE authority_person_document_versions_v1 (
+  document_id TEXT PRIMARY KEY REFERENCES authority_person_documents_v1(document_id),
+  root_document_id TEXT NOT NULL REFERENCES authority_person_documents_v1(document_id),
+  previous_document_id TEXT NOT NULL UNIQUE REFERENCES authority_person_documents_v1(document_id),
+  version INTEGER NOT NULL CHECK(version BETWEEN 2 AND 9007199254740991),
+  UNIQUE(root_document_id, version),
+  CHECK(document_id != root_document_id AND document_id != previous_document_id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER authority_person_document_version_chain_v1 BEFORE INSERT ON authority_person_document_versions_v1
+WHEN NOT EXISTS (
+  SELECT 1 FROM authority_person_documents_v1 next
+  JOIN authority_person_documents_v1 prior ON prior.document_id = NEW.previous_document_id
+  LEFT JOIN authority_person_document_versions_v1 version ON version.document_id = prior.document_id
+  WHERE next.document_id = NEW.document_id
+    AND (next.organization_id, next.principal_id, next.membership_id, next.membership_type) =
+        (prior.organization_id, prior.principal_id, prior.membership_id, prior.membership_type)
+    AND next.audience_kind = 'only_me' AND prior.audience_kind = 'only_me'
+    AND next.detected_media_type = 'text/markdown' AND prior.detected_media_type = 'text/markdown'
+    AND next.original_size <= 16384 AND prior.original_size <= 16384
+    AND NEW.root_document_id = coalesce(version.root_document_id, prior.document_id)
+    AND NEW.version = coalesce(version.version, 1) + 1
+    AND NOT EXISTS (SELECT 1 FROM authority_person_document_versions_v1 chain WHERE chain.root_document_id = next.document_id)
+    AND NOT EXISTS (SELECT 1 FROM authority_person_document_associations_v1 association WHERE association.document_id IN (next.document_id, prior.document_id))
+)
+BEGIN SELECT RAISE(ABORT, 'invalid document version chain'); END;
+CREATE TRIGGER authority_person_document_versions_v1_update_denied BEFORE UPDATE ON authority_person_document_versions_v1
+BEGIN SELECT RAISE(ABORT, 'document versions are immutable'); END;
+CREATE TRIGGER authority_person_document_versions_v1_delete_denied BEFORE DELETE ON authority_person_document_versions_v1
+BEGIN SELECT RAISE(ABORT, 'document versions are immutable'); END;
+CREATE VIEW authority_current_person_documents_v1 AS
+SELECT d.*
+FROM authority_person_documents_v1 d
+WHERE NOT EXISTS (SELECT 1 FROM authority_person_document_versions_v1 next WHERE next.previous_document_id = d.document_id);
+
+CREATE TABLE authority_document_reviews_v1 (
+  organization_id TEXT NOT NULL,
+  membership_id TEXT NOT NULL,
+  context_id TEXT NOT NULL,
+  token TEXT NOT NULL,
+  body_json TEXT NOT NULL CHECK(json_valid(body_json)),
+  PRIMARY KEY(organization_id, membership_id, context_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE authority_document_review_receipts_v1 (
+  organization_id TEXT NOT NULL,
+  membership_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  payload_sha256 TEXT NOT NULL,
+  body_json TEXT NOT NULL CHECK(json_valid(body_json)),
+  PRIMARY KEY(organization_id, membership_id, request_id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER authority_document_review_receipts_v1_update_denied BEFORE UPDATE ON authority_document_review_receipts_v1
+BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
+CREATE TRIGGER authority_document_review_receipts_v1_delete_denied BEFORE DELETE ON authority_document_review_receipts_v1
+BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
+
+PRAGMA user_version = 19;
 
 -- A malformed legacy retained note must not pin the source-admission worker.
 -- The disposition carries no title, body, request ID or exception text.

@@ -81,6 +81,8 @@ let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 /** A save or a project change whose outcome is unknown: quitting asks first. */
+const documentReviews = process.env.ECHO_DOCUMENT_REVIEWS === '1';
+
 let unresolved: 'note' | 'file' | 'change' | null = null;
 const shortcutProblems: string[] = [];
 let accountStatus: AppStatus | null = null;
@@ -411,7 +413,9 @@ ipcMain.handle('rpc', async (event, request: unknown): Promise<Result<unknown>> 
   // A runs call names its operation ("runs.items rows"), so a slow live read can be told from a quick rows one.
   log(`${rpcLogName(method, (request as { params?: unknown })?.params)} ${result.ok ? 'ok' : result.failure.code}` +
     `${typeof requestId === 'string' && /^[0-9a-f-]{36}$/.test(requestId) ? ` ${requestId}` : ''} ${Date.now() - started}ms`);
-  return result;
+  return documentReviews && result.ok && STATUS_METHODS.has(method)
+    ? { ok: true, value: { ...(result.value as AppStatus), document_reviews: true } }
+    : result;
 });
 
 // A dropped file's path comes only from the preload, which reads it off a real
@@ -435,6 +439,7 @@ async function broker(event: IpcMainInvokeEvent, request: unknown): Promise<Resu
   if (typeof value !== 'object' || value === null || plainJsonBytes(value, paramsLimit(method)) === null) return refused();
   if (mainMethods.has(method)) return mainMethod(method as keyof MainMethods, value as never);
   if (!hostMethods.has(method) || method === 'capture.submit') return refused(); // Only the recorder supplies its private file.
+  if (method === 'documents.review' && !documentReviews) return refused('unavailable');
   if (method === 'documents.upload') {
     const { file_handle: fileHandle, ...rest } = value as { file_handle?: unknown };
     const file = resolveHandle(fileHandle, 'document');

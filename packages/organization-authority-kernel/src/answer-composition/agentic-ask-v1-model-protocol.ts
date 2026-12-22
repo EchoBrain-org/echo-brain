@@ -153,7 +153,7 @@ export type StepSource = string;
  * With `ask` (Ask's step, ADR-0041) every need declares its kind and the arguments have explicit contracts; a task goal
  * retains its existing schema and runtime compatibility with legacy date ages and filter aliases.
  */
-export function createStepSchema(sources: readonly StepSource[], openIds?: readonly string[], finishAvailable = true, listAvailable = true, ask = false, subjects: readonly string[] = []): StructuredGenerationJsonSchema { return Object.freeze({
+export function createStepSchema(sources: readonly StepSource[], openIds?: readonly string[], finishAvailable = true, listAvailable = true, ask = false, subjects: readonly string[] = [], startingOnly = false): StructuredGenerationJsonSchema { return Object.freeze({
   type: "object", additionalProperties: false, required: ["parts", "actions"], properties: {
     parts: { type: "array", minItems: subjects.length > 0 ? 0 : 1, items: {
       type: "object", additionalProperties: false, required: ["question", "needs", "notes"], properties: {
@@ -171,7 +171,7 @@ export function createStepSchema(sources: readonly StepSource[], openIds?: reado
       },
     } },
     actions: { type: "array", minItems: 1, items: {
-      anyOf: [...Object.entries(actionArgs(ask)).filter(([name]) => (name !== 'open' || openIds?.length !== 0) && (name !== 'finish' || finishAvailable) && (name !== 'list' || listAvailable)).map(([name, names]) => ({
+      anyOf: [...Object.entries(actionArgs(ask)).filter(([name]) => (!startingOnly || name === 'finish') && (name !== 'open' || openIds?.length !== 0) && (name !== 'finish' || finishAvailable) && (name !== 'list' || listAvailable)).map(([name, names]) => ({
         type: "object", additionalProperties: false, required: ["tool", "args"], properties: {
           tool: closedString([name]),
           args: { type: "object", additionalProperties: false, required: names.slice(0, 1), properties: Object.fromEntries(names.map(argument => [argument, ask ? argumentSchema(argument, sources, openIds) : argument === 'source' ? closedString(sources) : argument === 'id' && openIds !== undefined ? closedString(openIds) : argString])) },

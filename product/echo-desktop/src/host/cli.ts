@@ -52,8 +52,7 @@ export async function runCli(
       return true;
     },
   };
-  // Commands never read the host's stdin: it is not a terminal.
-  const readInput = () => { throw new Error('No input is available to the desktop client'); };
+  const readInput = dependencies.read_input ?? (() => { throw new Error('No input is available to the desktop client'); });
   let exit: number;
   try {
     exit = await cli(argv, { ...dependencies, stdout: out, stderr: err, read_input: readInput });

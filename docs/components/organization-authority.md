@@ -11,6 +11,7 @@ created_at: 2026-08-13
 reviewed_at: 2026-09-27
 reviewed_ref: 83c8eb63aed78ba760678294ecf7fef863743e06
 decision_ids:
+  - ADR-0060
   - ADR-0059
   - ADR-0058
   - ADR-0057
@@ -197,8 +198,13 @@ protected Authority custody/backups; they are not appended as approved decision
 records. See the [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md)
 for provisional transport limits and indefinite retention.
 The [PC-01 persistence handoff](../product/2026-09-21-project-context-pc01-persistence.md)
-describes the original V7 project storage. The current Authority is V18, which
-accepts only fresh state, and its project routes and client operations are live.
+describes the original V7 project storage. Authority V19 accepts only fresh
+state. It stores private document drafts, revisions, and approval receipts.
+The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)
+exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.
+Compose passes that switch: the operator's own value in the local lane, and
+on with the connector rehearsal on staging. A draft's reply is kept alive
+while the model works.
 
 Ask is specified by [ADR-0019](../decisions/ADR-0019-agentic-ask-v1.md) as
 updated by [ADR-0022](../decisions/ADR-0022-agentic-ask-only.md), on `/v7`

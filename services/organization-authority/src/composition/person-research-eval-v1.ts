@@ -97,6 +97,7 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
       const request = input.request;
       const definition = AGENTIC_TRIGGER_DEFINITIONS_V1.find(value => value.name === request.trigger);
       if (definition === undefined) throw new AuthorityOperationError('invalid_request', 'Research evaluation trigger is not known');
+      if (definition.scope === 'starting_only') throw new AuthorityOperationError('invalid_request', 'Use the dedicated review workflow for this trigger');
       const event = definition.parseEvent(request.input);
       // Checked as the widest scope would brief it; the run rebuilds its brief for the scope it reads.
       const defined = definition.brief(event, { kind: 'global' });

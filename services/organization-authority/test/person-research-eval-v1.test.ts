@@ -79,6 +79,18 @@ function harness(options: { readonly generate?: (input: StructuredGenerationInpu
 }
 
 describe('staging research evaluation runs', () => {
+  it('does not bind broad evidence or accept client citations for the document update task', async () => {
+    const h = harness();
+    try {
+      await expect(h.application.start({ access_token: 'token-a', request: {
+        schema_version: 1, trigger: 'document_update', input: { note: record, document: record },
+      } })).rejects.toMatchObject({ code: 'invalid_request', message: 'Use the dedicated review workflow for this trigger' });
+      expect(h.deskAuthorize).not.toHaveBeenCalled();
+      expect(h.openDeskCitation).not.toHaveBeenCalled();
+      expect(h.generate).not.toHaveBeenCalled();
+    } finally { h.application.close(); }
+  });
+
   it('injects the candidate harness only after binding the authenticated person and retains result ownership', async () => {
     const catalogs: string[][] = [];
     const run = vi.fn(async (session: Parameters<NonNullable<CreatePersonResearchEvalOptionsV1['research_driver']>['run']>[0]) => {

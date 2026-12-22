@@ -303,7 +303,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
         ? { sql: "ORDER BY d.received_at DESC,d.document_id ASC LIMIT ?", args: [selection.limit] }
         : { sql: "AND (d.received_at < ? OR (d.received_at = ? AND d.document_id > ?)) ORDER BY d.received_at DESC,d.document_id ASC LIMIT ?", args: [selection.after.added_at, selection.after.added_at, selection.after.id, selection.limit] };
     const rows = this.database.prepare(`SELECT d.document_id,d.title,d.filename,d.received_at,d.audience_kind,d.detected_media_type,d.original_size,w.extraction_state
-      FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w ON w.document_id=d.document_id
+      FROM authority_current_person_documents_v1 d JOIN authority_person_document_work_v1 w ON w.document_id=d.document_id
       WHERE d.organization_id=? AND ${acl.sql} ${scoped.sql} ${tail.sql}`)
       .all(actor.organization_id, ...acl.args, ...scoped.args, ...tail.args) as DocumentCustodyRow[];
     // The keyset compares stored text, so a non-canonical time would misorder the list.
