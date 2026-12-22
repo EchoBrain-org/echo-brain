@@ -10,6 +10,7 @@ type Draft = Extract<DocumentReviewResultV1, { kind: 'draft' }>;
 
 const textOf = (lines: readonly string[]) => lines.join('\n');
 const linesOf = (text: string) => (text === '' ? [] : text.split('\n'));
+const sameLines = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((line, at) => line === b[at]);
 
 function Diff({ draft }: { draft: Draft }) {
   const lines = draft.original.split(/\r\n|[\r\n]/u);
@@ -113,8 +114,11 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   const close = () => { setVisible(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
+  const replacements = view?.kind === 'draft' && edit !== null
+    ? view.changes.map(({ after }, at) => edit[at] === textOf(after) ? after : linesOf(edit[at]!)) : [];
   const validCorrection = view?.kind === 'draft' && edit !== null && edit.every(text => !/[\0\r\p{Surrogate}]/u.test(text))
-    && view.changes.some((change, at) => edit[at] !== textOf(change.after)) && view.changes.some((change, at) => edit[at] !== textOf(change.before));
+    && view.changes.some(({ after }, at) => !sameLines(after, replacements[at]!))
+    && view.changes.some(({ before }, at) => !sameLines(before, replacements[at]!));
   const isReceipt = view?.kind === 'saved' || view?.kind === 'restored';
   const title = isReceipt ? `${view.kind === 'saved' ? 'Saved' : 'Restored'} version ${view.document.version}`
     : view?.kind === 'draft' && !pending ? 'Review document change' : 'Update document';
@@ -163,14 +167,15 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
         <Diff draft={view} />
         {edit !== null && view.changes.map((change, at) => <label key={change.line} class="review-target">
           <span class="section-label">Replacement at line {change.line}</span>
-          <textarea class="field review-replacement" rows={Math.max(2, linesOf(edit[at]!).length + 1)} value={edit[at]} autoFocus={at === 0}
-            placeholder={change.before.length > 0 ? 'Leave empty to remove these lines' : 'Leave empty to add nothing here'}
+          <textarea class="field review-replacement" rows={Math.max(2, replacements[at]!.length + 1)} value={edit[at]} autoFocus={at === 0}
+            placeholder={change.after.length === 1 && change.after[0] === '' ? 'Leave empty to keep one blank line'
+              : change.before.length > 0 ? 'Leave empty to remove these lines' : 'Leave empty to add nothing here'}
             onInput={event => setReviewCorrection({ token: view.token, replacements: edit.map((text, index) => index === at ? event.currentTarget.value : text) })} />
         </label>)}
         <div class="actions review-actions">
           {edit !== null ? <>
             <button type="button" class="primary-button small" disabled={!validCorrection}
-              onClick={() => void run({ op: 'correct', context_id: contextId, token: view.token, replacements: edit.map(linesOf) })}>Apply correction</button>
+              onClick={() => void run({ op: 'correct', context_id: contextId, token: view.token, replacements })}>Apply correction</button>
             <button type="button" class="plain-button small" onClick={() => setReviewCorrection(undefined)}>Cancel edit</button>
           </> : <>
             <button type="button" class="primary-button small" onClick={() => void run({ op: 'approve', context_id: contextId, token: view.token, request_id: crypto.randomUUID() })}>Approve &amp; save</button>
