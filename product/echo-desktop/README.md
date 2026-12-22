@@ -387,8 +387,9 @@ unfinished checks included, when ECHO returns.
 
 The [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md)
 is off by default. Use a fresh V19 Authority instance and set
-`ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. Keep older databases
-on their matching release.
+`ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. For a local
+Authority, export it before `npm run authority:local`. Staging selects it
+with the connector rehearsal. Keep older databases on their matching release.
 
 1. Open a note from **Private notes** on Home or from **Only me**.
 2. Choose **Update document**. Select a private Markdown file up to 16 KiB
@@ -400,11 +401,14 @@ on their matching release.
 4. Review the proposed line. Choose **Edit one line** to correct it or
    **Discard draft** to leave the file unchanged.
 5. Choose **Approve & save** to update your copy in Echo. If confirmation
-   fails, choose **Check save**.
+   fails, choose **Check save**. Echo shows the saved version, or the draft
+   again if nothing was saved.
 
 Reopen the review from the note to read the verified text. **Undo** restores
 the previous contents as a new version while your saved version is current
 and unfiled. Filing it in a project keeps the receipt and disables **Undo**.
+Choose **Start another update** to use the same note again. That ends
+**Undo** for the earlier save.
 
 ## Transcribe a meeting on Mac
 

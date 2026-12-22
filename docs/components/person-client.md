@@ -91,6 +91,8 @@ checkpoint, lock and download rules for both installations.
 For [private document reviews](../decisions/ADR-0060-private-document-reviews.md),
 `person document-review` reads a single JSON request from standard input.
 Retry an unconfirmed approval or Undo with the same request ID and body.
+A `prepare` reply may arrive as a kept-alive stream; the client reads either
+form.
 
 The Person client's authorization state is its private Person session and the
 Authority descriptor verified while installing that session. Bounded,
