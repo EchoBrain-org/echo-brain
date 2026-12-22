@@ -172,6 +172,36 @@ test('reviews several changed places, edits them and saves added and removed lin
     .toBe('# Field schedule\r\nBring badges\r\nBring water\r\nTraining: Monday\r\nKeep the visitor log.\r\n');
 });
 
+test('keeps a proposed blank line when reverting another change', async () => {
+  const draft = {
+    kind: 'draft', token: crypto.randomUUID(),
+    document: { filename: 'field-schedule.md', title: 'Field schedule', document_id: 'doc_' + '1'.repeat(64), version: 1 },
+    original: '# Field schedule\r\nTraining: Monday\r\nReview: Wednesday\r\nKeep the visitor log.\r\n',
+    changes: [
+      { line: 2, before: [], after: [''] },
+      { line: 3, before: ['Review: Wednesday'], after: ['Review: Thursday'] },
+    ],
+  };
+  run = await launch('document-review', {
+    'phone-note': NOTE, 'fixture-document-review.json': JSON.stringify({ draft }),
+  }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('button', { name: 'Edit changes' }).click();
+  const apply = review.getByRole('button', { name: 'Apply correction' });
+  await expect(apply).toBeDisabled();
+  await review.getByRole('textbox', { name: 'Replacement at line 3' }).fill('Review: Wednesday');
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await review.getByRole('button', { name: 'Check save' }).click();
+  await review.getByText('Read verified Markdown').click();
+  expect(await review.locator('pre').textContent())
+    .toBe('# Field schedule\r\n\r\nTraining: Monday\r\nReview: Wednesday\r\nKeep the visitor log.\r\n');
+});
+
 test('the privacy cover keeps an unsent correction only for the open note', async () => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
   const { page, app } = run;
