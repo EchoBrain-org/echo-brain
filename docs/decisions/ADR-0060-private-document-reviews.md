@@ -1,0 +1,65 @@
+---
+schema_version: 1
+id: ADR-0060
+kind: decision
+title: Review a private document change from a note
+component_ids:
+  - CMP-ORGANIZATION-AUTHORITY
+  - CMP-PERSON-CLIENT
+  - CMP-DESKTOP-APP
+created_at: 2026-12-21
+reviewed_at: 2026-12-21
+reviewed_ref: f47e887d00179ec9115ca3905f104d71d7a6d8df
+status: proposed
+supersedes: []
+superseded_by: []
+updates: []
+---
+
+# ADR-0060: Review a private document change from a note
+
+## Context and options
+
+A person who records a change in a note has to find the matching line in a
+document and copy the change by hand. Asking a model to edit a file directly
+would give it control over both the target and the write. The pilot separates
+those decisions. The person chooses the file and approves the exact change.
+Echo edits only the private copy it holds. Whether that copy should become
+the official document remains open.
+
+## Decision and consequences
+
+1. Start with an **Only me** note and one unfiled private Markdown upload.
+   **Prepare draft** sends the note and the entire file to Echo's hosted
+   model. The document task uses the existing research engine. It can read
+   only those two inputs. An incomplete read stops the proposal.
+2. Show the original line and its replacement. The line must occur exactly
+   once. A correction creates a new draft and invalidates the old approval
+   token. Discard leaves the file unchanged.
+3. On approval, Authority checks the owner, note, draft, and current document
+   revision in one transaction. It stores a new immutable upload and a
+   receipt. Repeating the same request returns the recorded result. A reader
+   can verify the saved text even after another version becomes current.
+4. Undo writes the previous bytes as another version. It requires storage
+   quota and a current, unfiled revision. Restoring identical bytes never
+   revives an old approval. Search and lists show the current version.
+
+The pilot supports one line per change and files up to 16 KiB. The line
+rule lets the reviewer check one exact replacement. The size limit is a
+pilot constraint, separate from the model's actual context budget. Revisit
+both under [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) before wider use.
+Test whether reviewing representative changes saves time over editing by hand.
+
+## Migration, rollback, and evidence
+
+Authority V19 requires fresh state even when the pilot is off. Keep existing
+V18 data with its matching release. Neither version opens the other's state.
+Use a separate fresh instance for trials. Turning off
+`ECHO_DOCUMENT_REVIEWS` on Authority and desktop stops further reviews and
+preserves saved versions. It does not revert the schema.
+
+The [Authority tests](../../services/organization-authority/test/person-document-reviews-v1.test.ts)
+exercise SQLite, access checks, stale approvals, and retry after restart.
+The [desktop tests](../../product/echo-desktop/test/e2e/document-review.spec.ts)
+drive Electron with a simulated Authority. These checks use synthetic data.
+Hosted model quality and live release qualification remain open.

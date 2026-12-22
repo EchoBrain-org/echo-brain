@@ -10,11 +10,18 @@ component_ids:
 created_at: 2026-10-30
 reviewed_at: 2026-10-30
 reviewed_ref: aa92138e4a7d8386b2ff51a95c7d2f82e86236be
+decision_ids:
+  - ADR-0060
 ---
 
 # Desktop app
 
 ## Responsibility
+
+In the [private document pilot](../decisions/ADR-0060-private-document-reviews.md),
+the app shows the proposed change and asks for approval. It keeps review
+links and pending request IDs per account so a person can check an
+interrupted save. Authority owns the draft and document versions.
 
 `product/echo-desktop/` owns the Electron app team members use: the window,
 tray, global shortcuts, system notifications, the device-only Ask timeline, the

@@ -385,7 +385,26 @@ unfinished checks included, when ECHO returns.
 
 ## Update a document from a note
 
-With the private document pilot enabled in desktop and Authority, open a note from **Private notes** on Home or the **Only me** list and choose **Update document**. Choose a private Markdown upload (up to 16 KiB, with no project associations). Preparing a draft sends the note and the full selected file to Echo's hosted model. Check the change, edit the replacement line if needed, and approve to update your copy in Echo. Use **Check save** for an unconfirmed save. Reopen the review from the note to see the verified version and restore the previous contents while the saved version is current. Set `ECHO_DOCUMENT_REVIEWS=1` in both the desktop and Authority processes on a fresh pilot instance. Existing Authority databases use a different schema. Keep them on their matching release. Filing a document in a project preserves its receipt and disables Undo.
+The [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md)
+is off by default. Use a fresh V19 Authority instance and set
+`ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. Keep older databases
+on their matching release.
+
+1. Open a note from **Private notes** on Home or from **Only me**.
+2. Choose **Update document**. Select a private Markdown file up to 16 KiB
+   that you have not filed in a project. For identical names, match the last
+   eight characters of the file ID to those in the document reader.
+   Choose **Load more files** to see older uploads.
+3. Choose **Prepare draft** to send the note and the full file to Echo's
+   hosted model.
+4. Review the proposed line. Choose **Edit one line** to correct it or
+   **Discard draft** to leave the file unchanged.
+5. Choose **Approve & save** to update your copy in Echo. If confirmation
+   fails, choose **Check save**.
+
+Reopen the review from the note to read the verified text. **Undo** restores
+the previous contents as a new version while your saved version is current
+and unfiled. Filing it in a project keeps the receipt and disables **Undo**.
 
 ## Transcribe a meeting on Mac
 
