@@ -114,11 +114,10 @@ It is accepted only for `authority-staging.echobrain.org`, and cannot be used
 with the four synthetic-meeting input. The installed wrapper canonicalizes the
 object into `clean-data/private/staging-connector-rehearsal.json`, mode `0600`,
 and writes its digest to setup while binding the fixed file path in the
-release-bound environment snapshots. The
-ordinary seven-file preparation carries the profile inside the existing
-nonsecret manifest. The four-synthetic-meeting provider-reuse transfer rejects
-an enabled connector profile; it cannot be used as an alternate connector
-input lane. The profile is fixed for the life of the rehearsal: a different
+release-bound environment snapshots. Both ordinary seven-file preparation and
+[provider reuse](#reuse-provider-credentials-for-a-fresh-staging-rehearsal)
+carry the profile in the onboarding manifest. Provider reuse also requires
+`stagingConnectorRehearsal: true` in the transfer controller. A different
 Atlassian site or Jira integration needs a fresh rehearsal.
 
 The profile contains no Nango secret or Slack token. The Authority continues to
@@ -539,8 +538,15 @@ healthy before capturing provider inputs. Host tooling may advance independently
 server image, Person client and runtime profile selected for the new rehearsal.
 
 Create a private input directory containing only `onboarding.clean-v1.json`,
-`release.json` and `runtime-profile.json`. Supply the separately prepared four
-meeting files and select the reuse mode in the private transfer controller:
+`release.json` and `runtime-profile.json`. Set `reuseCurrentProviderInputs`
+to `true` in the private transfer controller. Choose exactly one rehearsal.
+
+| Rehearsal | Transfer controller | Onboarding manifest |
+| --- | --- | --- |
+| Connectors and private document reviews | Set `stagingConnectorRehearsal` to `true`. Omit `stagingSyntheticMeetingsDir`. | Include the [staging connector profile](#optional-staging-connector-rehearsal). |
+| Four synthetic meetings | Set `stagingSyntheticMeetingsDir` to the [fixture directory](#fresh-four-meeting-staging-rehearsal). Omit `stagingConnectorRehearsal`. | Omit `staging_connector_rehearsal`. |
+
+This example selects the four meetings. Use a fresh operation ID for each transfer.
 
 ```json
 {
@@ -554,15 +560,17 @@ meeting files and select the reuse mode in the private transfer controller:
 }
 ```
 
-Run the same transfer `preflight`, `plan`, change-set review and `execute`
-sequence. This mode sends exactly three configuration/release files and four
-meeting files. The bounded remote action stages them under the operation ID;
-it does not capture credentials, stop the Authority, reset data or prepare a
-new organization. The transfer retains a nonsecret completion receipt after
+Run the transfer `preflight`, `plan`, change-set review and `execute`
+sequence. Preflight checks file metadata only. The connector transfer sends
+the three input files. The four-meeting transfer adds the four fixtures.
+The host stages the files under the operation ID and leaves the current
+Authority running. The transfer retains a nonsecret completion receipt after
 removing its temporary S3 object and access grant.
 
-After that transfer completes, the human host operator runs the named wrapper
-commands in Session Manager, using the operation ID from the receipt:
+Before retirement, [verify a current recovery point](../../docs/operations/RB-OPERATIONS-004-authority-staging-data-volume-backup.md#4-keep-the-protection-checked)
+and confirm the rehearsal is disposable and has no live users. Once the
+transfer completes, the human host operator runs the following commands in
+Session Manager. Substitute the operation ID from the receipt in both commands.
 
 ```sh
 sudo ./onboard-clean-v1.sh replace-rehearsal --confirm-no-live-users \
@@ -601,8 +609,10 @@ into the new rehearsal, so the retired staging content telemetry switch, which
 earlier rehearsals could carry, is dropped; the wrapper no longer accepts
 `--content-telemetry`. A wrapper from before 2026-10-19 refuses a runtime
 profile without that switch, so install the current host tooling first, as
-above. Continue with the browser login and four-meeting permission
-proof above.
+above. Continue with browser login. For connectors, follow
+[ordinary onboarding](#resumable-initial-owner-onboarding) and approve the
+single synthetic canary. For fixtures, complete the
+[four-meeting permission checks](#fresh-four-meeting-staging-rehearsal).
 
 ## Resumable initial-owner onboarding
 
