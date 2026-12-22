@@ -5,6 +5,14 @@ import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, b
 export const REVIEW_DOCUMENT_BYTES_V1 = 16 * 1024;
 export const REVIEW_TARGET_PAGE_SIZE_V1 = 20;
 export const PERSON_DOCUMENT_REVIEWS_PATH_V1 = '/v1/person/document-reviews';
+/**
+ * Preparing a draft waits on a model, and a proxy drops a response that stays silent for 100 s (ADR-0022). So that reply
+ * is kept alive: server-sent event comments while the model works, then one `data:` line holding the status and body the
+ * request would otherwise have had.
+ */
+export const DOCUMENT_REVIEW_KEEP_ALIVE_V1 = ': keep-alive\n\n';
+export const DOCUMENT_REVIEW_KEEP_ALIVE_MS_V1 = 10_000;
+export const DOCUMENT_REVIEW_KEPT_ALIVE_CONTENT_TYPE_V1 = 'text/event-stream';
 export type DocumentReviewRequestV1 = { context_id: string } & (
   | { op: 'open'; cursor?: string }
   | { op: 'prepare'; document_id: string }
@@ -18,6 +26,23 @@ export type DocumentReviewResultV1 =
   | { kind: 'draft'; token: string; document: ReviewTargetV1; original: string; expected: string; replacement: string }
   | { kind: 'saved' | 'restored'; token: string; document: ReviewTargetV1; text: string; current: boolean; can_undo: boolean }
   | { kind: 'stopped'; message: string };
+
+export function formatDocumentReviewKeptAliveReplyV1(status: number, body: unknown): string {
+  return `data: ${JSON.stringify({ status, body })}\n\n`;
+}
+
+export function parseDocumentReviewKeptAliveReplyV1(text: string): { status: number; body: unknown } {
+  const lines = text.split('\n').filter(line => line !== '' && !line.startsWith(':'));
+  const [data] = lines;
+  if (lines.length !== 1 || data === undefined || !data.startsWith('data: ') || !text.endsWith('\n\n')) fail('Kept-alive reply is invalid');
+  let value: unknown;
+  try { value = JSON.parse(data.slice('data: '.length)); } catch { fail('Kept-alive reply is invalid'); }
+  const reply = asEnumerableRecord(value, 'kept-alive reply');
+  assertExactKeys(reply, ['status', 'body'], 'kept-alive reply');
+  const { status } = reply;
+  if (typeof status !== 'number' || !Number.isSafeInteger(status) || (status !== 200 && (status < 400 || status > 599))) fail('Kept-alive reply is invalid');
+  return { status, body: reply.body };
+}
 
 function reviewCursor(value: unknown): string {
   assertBoundedText(value, 'review cursor', 1024);

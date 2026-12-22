@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { validateDocumentReviewRequestV1 as request, validateDocumentReviewResultV1 as response } from '../src/person-document-reviews-v1.js';
+import {
+  DOCUMENT_REVIEW_KEEP_ALIVE_V1, formatDocumentReviewKeptAliveReplyV1 as kept, parseDocumentReviewKeptAliveReplyV1 as parseKept,
+  validateDocumentReviewRequestV1 as request, validateDocumentReviewResultV1 as response,
+} from '../src/person-document-reviews-v1.js';
 
 const document = { document_id: 'doc_' + 'a'.repeat(64), title: 'Schedule', filename: 'schedule.md', version: 1 };
 const context_id = 'ctx_' + 'b'.repeat(64);
@@ -22,6 +25,15 @@ describe('private document review protocol', () => {
     for (const text of ['\0', '\uD800', ' \r\n', 'x'.repeat(16385)]) expect(() => response({ ...saved, text })).toThrow();
     for (const expected of ['   ', 'Wed\u2028nesday']) {
       expect(() => response({ ...draft, original: '# Review\r\n' + expected + '\r\n', expected })).toThrow();
+    }
+  });
+  it('carries one reply after any number of keep-alive comments and nothing else', () => {
+    const refusal = { error: { code: 'conflict', message: 'request failed' } };
+    expect(parseKept(DOCUMENT_REVIEW_KEEP_ALIVE_V1.repeat(3) + kept(200, draft))).toEqual({ status: 200, body: draft });
+    expect(parseKept(kept(409, refusal))).toEqual({ status: 409, body: refusal });
+    for (const text of ['', DOCUMENT_REVIEW_KEEP_ALIVE_V1, kept(200, draft) + kept(200, draft), kept(200, draft).trimEnd(), kept(204, null),
+      kept(302, draft), 'data: {"status":200}\n\n', 'data: not json\n\n', 'event: reply\n' + kept(200, draft)]) {
+      expect(() => parseKept(text)).toThrow();
     }
   });
   it('accepts bounded cursors only when opening and listing eligible files', () => {

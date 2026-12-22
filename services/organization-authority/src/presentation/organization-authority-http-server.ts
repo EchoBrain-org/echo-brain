@@ -67,6 +67,7 @@ import type { PersonSourceEvidenceHttpApplicationV1 } from "./person-source-evid
 import type { PersonAnswerV7HttpApplication } from "./person-live-answer-http-application.js";
 import type { PersonResearchEvalHttpApplicationV1 } from "./person-research-eval-http-application.js";
 import type { PersonDocumentReviewsHttpApplicationV1 } from './person-document-reviews-http-application.js';
+import { startDocumentReviewKeptAliveReplyV1, type DocumentReviewKeptAliveReplyV1 } from './document-review-kept-alive-reply-v1.js';
 import { PERSON_DOCUMENT_REVIEWS_PATH_V1, validateDocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type { PersonTriggerRunsHttpApplicationV1 } from './person-trigger-runs-http-application.js';
 import { PERSON_ASK_CHECK_PATH_V1, validatePersonAskCheckRequestV1 } from '@echo-brain/organization-api';
@@ -530,6 +531,35 @@ function personCancellablePost<Application, Request>(
 }
 
 /**
+ * `POST /v1/person/document-reviews`. Once a model is asked for a draft the reply is kept alive (ADR-0060); a failure
+ * before that is the JSON error, and one after it travels in the kept-alive reply with its own status.
+ */
+function personDocumentReviewPost(application: PersonDocumentReviewsHttpApplicationV1): PersonPostHandler {
+  return async (request, response) => {
+    const access_token = accessToken(request.headers.authorization);
+    const disconnect = disconnectSignal(request, response);
+    const kept: { reply?: DocumentReviewKeptAliveReplyV1 } = {};
+    try {
+      const requestBody = await personBody(request, validateDocumentReviewRequestV1);
+      const result = await application.review({
+        access_token, request: requestBody, signal: disconnect.signal,
+        on_model_start: () => { kept.reply ??= startDocumentReviewKeptAliveReplyV1(response); },
+      });
+      if (kept.reply === undefined) json(response, 200, result);
+      else kept.reply.end(200, result);
+    } catch (error) {
+      if (kept.reply === undefined) throw error;
+      if (disconnect.signal.aborted) kept.reply.close();
+      else {
+        const { status, code, message } = failureOf(error);
+        streamedFailureStatus.set(response, status);
+        kept.reply.end(status, { error: { code, message } });
+      }
+    } finally { disconnect.dispose(); }
+  };
+}
+
+/**
  * The status a streamed Ask's terminal error event carried, by its response.
  * Once the stream starts the HTTP status is 200, so the request's span
  * records this one instead, as the JSON route's failure would (ADR-0039).
@@ -748,7 +778,7 @@ export function createOrganizationAuthorityHttpServer(
   const personReadPosts: ReadonlyMap<string, PersonPostHandler> = new Map([
     [PERSON_ANSWER_PATH_V7, personAskV7Post(options.person_answer_v7)],
     ...(options.person_document_reviews === undefined ? [] : [
-      [PERSON_DOCUMENT_REVIEWS_PATH_V1, personCancellablePost(options.person_document_reviews, validateDocumentReviewRequestV1, (application, input) => application.review(input))],
+      [PERSON_DOCUMENT_REVIEWS_PATH_V1, personDocumentReviewPost(options.person_document_reviews)],
     ] as const),
     [PERSON_ASK_CHECK_PATH_V1, personCancellablePost(options.person_ask_check, validatePersonAskCheckRequestV1, (application, input) => application.check(input))],
     ...(options.person_research_eval === undefined ? [] : [

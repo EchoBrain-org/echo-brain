@@ -37,7 +37,7 @@ import {
   type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolGetRequestV1, type PersonToolJsonRequestV1, type PersonToolTransportV1,
   type PersonUpdateSubmitV3, type ProjectIdV1,
 } from "@echo-brain/organization-api";
-import { PERSON_DOCUMENT_REVIEWS_PATH_V1, validateDocumentReviewRequestV1, validateDocumentReviewResultV1, type DocumentReviewRequestV1 } from '@echo-brain/organization-api';
+import { PERSON_DOCUMENT_REVIEWS_PATH_V1, parseDocumentReviewKeptAliveReplyV1, validateDocumentReviewRequestV1, validateDocumentReviewResultV1, type DocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type { DocumentSnapshot } from './document-file.js';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -208,8 +208,26 @@ function isJsonResponse(response: Response): boolean {
   return /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get("content-type") ?? "");
 }
 
-function isAskProgressStream(response: Response): boolean {
+function isEventStream(response: Response): boolean {
   return /^text\/event-stream(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get("content-type") ?? "");
+}
+
+const DOCUMENT_REVIEW_REPLY_MAX_BYTES = 1024 * 1024;
+
+/** A kept-alive document review reply as the plain JSON reply it stands for: its comments are dropped, its one reply read. */
+async function keptAliveDocumentReply(response: Response): Promise<Response> {
+  const malformed = () => new PersonAuthorityClientError("invalid_response", response.status, "Person Authority returned a malformed document review reply");
+  if (response.status !== 200) throw malformed();
+  const text = await readBoundedBody(response, 2 * DOCUMENT_REVIEW_REPLY_MAX_BYTES).catch((error: unknown) => {
+    throw error instanceof PersonAuthorityClientError ? error : new PersonAuthorityClientError("transport_failed", null, "Person Authority request failed");
+  });
+  try {
+    const { status, body } = parseDocumentReviewKeptAliveReplyV1(text);
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+  } catch (error) {
+    if (!isOrganizationApiValidationError(error)) throw error;
+    throw malformed();
+  }
 }
 
 function requestSignal(timeoutMs: number, signal: AbortSignal | undefined): AbortSignal {
@@ -659,9 +677,10 @@ export class PersonAuthorityClient {
 
   async documentReview(accessToken: string, input: DocumentReviewRequestV1, signal?: AbortSignal) {
     const request = validateDocumentReviewRequestV1(input);
-    const response = await this.post({ path: PERSON_DOCUMENT_REVIEWS_PATH_V1, body: request, validate_request: validateDocumentReviewRequestV1, access_token: accessToken },
+    const sent = await this.post({ path: PERSON_DOCUMENT_REVIEWS_PATH_V1, body: request, validate_request: validateDocumentReviewRequestV1, access_token: accessToken },
       requestSignal(request.op === 'prepare' ? CAPTURE_MODEL_TIMEOUT_MS : this.timeoutMs, signal));
-    const result = await closedReply(response, DOCUMENT_FAMILY, 1024 * 1024, validateDocumentReviewResultV1, 200);
+    const response = isEventStream(sent) ? await keptAliveDocumentReply(sent) : sent;
+    const result = await closedReply(response, DOCUMENT_FAMILY, DOCUMENT_REVIEW_REPLY_MAX_BYTES, validateDocumentReviewResultV1, 200);
     if (result.kind === 'stopped' || request.op === 'open'
       || (request.op === 'prepare' && result.kind === 'draft' && result.document.document_id === request.document_id)
       || (request.op === 'correct' && result.kind === 'draft' && result.token !== request.token && result.replacement === request.replacement)
@@ -854,7 +873,7 @@ export class PersonAuthorityClient {
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
       watch.alive();
-      if (!isAskProgressStream(response)) {
+      if (!isEventStream(response)) {
         await this.jsonValue(response, MAXIMUM_ORDINARY_RESPONSE_BYTES);
         throw new PersonAuthorityClientError("invalid_response", response.status, "Person Authority answered the Ask without its stream");
       }

@@ -60,7 +60,7 @@ function checkIdentity(actor: PersonAccessAuthorization, current: PersonAccessAu
 
 export function createPersonDocumentReviewsV1(options: Options): PersonDocumentReviewsHttpApplicationV1 {
   const { database, documents, originalItems, answerOptions } = options;
-  async function review({ access_token, request, signal }: ReviewInput): Promise<DocumentReviewResultV1> {
+  async function review({ access_token, request, signal, on_model_start }: ReviewInput): Promise<DocumentReviewResultV1> {
     signal.throwIfAborted();
     const authenticate = () => answerOptions.sessions.authenticateAccess({ access_token });
     const actor = authenticate();
@@ -117,6 +117,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         const now = read(request.document_id);
         if (state.latest() || now.filed || !now.current || now.metadata.sha256 !== base.metadata.sha256) conflict();
       };
+      on_model_start?.();
       const edit = await proposeDocumentChangeV1(answerOptions, {
         actor, context_id: request.context_id, note: note.text, document_id: request.document_id,
         filename: base.metadata.filename, text: content(base), recheck, signal,

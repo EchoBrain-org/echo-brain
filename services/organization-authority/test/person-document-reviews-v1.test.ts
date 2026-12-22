@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  PERSON_DOCUMENT_REVIEWS_PATH_V1, type DocumentReviewRequestV1, validateDocumentReviewResultV1,
+  PERSON_DOCUMENT_REVIEWS_PATH_V1, type DocumentReviewRequestV1, parseDocumentReviewKeptAliveReplyV1, validateDocumentReviewResultV1,
 } from '@echo-brain/organization-api';
 import { SqlitePersonAgenticAskAuditV1 } from '../src/adapters/persistence/sqlite/person-agentic-ask-audit-v1.js';
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
@@ -273,10 +273,23 @@ describe('document review across capture, inference and durable revisions', () =
     const call = await bind(true);
     expect((await call({ op: 'approve', replacement: 'unreviewed' })).status).toBe(400);
     const prepared = await call({ op: 'prepare', document_id: f.document_id });
-    expect(prepared.status).toBe(200);
-    const draft = validateDocumentReviewResultV1(await prepared.json());
+    expect(prepared.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    const reply = parseDocumentReviewKeptAliveReplyV1(await prepared.text());
+    expect(reply.status).toBe(200);
+    const draft = validateDocumentReviewResultV1(reply.body);
     if (draft.kind !== 'draft') throw new Error('missing draft');
+    const refused = await call({ op: 'prepare', document_id: f.document_id });
+    expect([refused.status, refused.headers.get('content-type')]).toEqual([409, 'application/json; charset=utf-8']);
     expect(await (await call({ op: 'discard', token: draft.token })).json()).toMatchObject({ kind: 'choose', documents: [{ version: 1 }] });
+    f.generate.mockImplementationOnce(async () => {
+      f.db().prepare('INSERT INTO authority_document_reviews_v1 (organization_id,membership_id,context_id,token,body_json) VALUES (?,?,?,?,?)')
+        .run(OWNER.organization_id, OWNER.membership_id, f.context_id, draft.token, JSON.stringify(draft));
+      return {};
+    });
+    const late = await call({ op: 'prepare', document_id: f.document_id });
+    expect(late.status).toBe(200);
+    expect(parseDocumentReviewKeptAliveReplyV1(await late.text())).toEqual({ status: 409, body: { error: { code: 'conflict', message: 'request failed' } } });
+    f.db().prepare('DELETE FROM authority_document_reviews_v1').run();
     expect((await call({ op: 'approve', token: draft.token, request_id: randomUUID() })).status).toBe(409);
     expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(1);
   });

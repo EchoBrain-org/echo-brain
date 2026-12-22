@@ -69,3 +69,20 @@ it('withholds an unchanged token and suppresses replies after switching accounts
   expect(switched).toMatchObject({ code: 1, stdout: '' });
   expect(JSON.parse(switched.stderr)).toMatchObject({ code: 'account_changed', sent: true });
 });
+
+it('reads a prepared draft and a late refusal from a kept-alive reply, and refuses a broken one', async () => {
+  const PREPARE = { op: 'prepare', context_id: CONTEXT, document_id: DRAFT.document.document_id };
+  const stream = (text: string) => new Response(text, { headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+  const frame = (status: number, body: unknown) => `data: ${JSON.stringify({ status, body })}\n\n`;
+  const prepared = await run(JSON.stringify(PREPARE), async () => stream(': keep-alive\n\n: keep-alive\n\n' + frame(200, DRAFT)));
+  expect(prepared).toMatchObject({ code: 0, stderr: '' });
+  expect(JSON.parse(prepared.stdout)).toEqual({ ok: true, result: DRAFT });
+  const refused = await run(JSON.stringify(PREPARE), async () => stream(frame(409, { error: { code: 'conflict', message: 'request failed' } })));
+  expect(refused).toMatchObject({ code: 1, stdout: '' });
+  expect(JSON.parse(refused.stderr)).toMatchObject({ code: 'conflict' });
+  for (const broken of [': keep-alive\n\n', frame(200, DRAFT) + frame(200, DRAFT), 'data: {}\n\n']) {
+    const result = await run(JSON.stringify(PREPARE), async () => stream(broken));
+    expect(result).toMatchObject({ code: 1, stdout: '' });
+    expect(JSON.parse(result.stderr)).toMatchObject({ code: 'invalid_response' });
+  }
+});
