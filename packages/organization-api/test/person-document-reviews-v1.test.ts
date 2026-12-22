@@ -13,6 +13,18 @@ describe('private document review protocol', () => {
     expect(response(draft)).toEqual(draft);
     expect(response({ kind: 'choose', documents: [document] })).toHaveProperty('documents', [document]);
   });
+  it('accepts bounded cursors only when opening and listing eligible files', () => {
+    const open = { op: 'open', context_id, cursor: 'YWJj' };
+    const page = { kind: 'choose', documents: [document], next_cursor: open.cursor };
+    expect(request(open)).toEqual(open);
+    expect(response(page)).toEqual(page);
+    for (const cursor of ['', 'abc=', 'a'.repeat(1028), null]) {
+      expect(() => request({ ...open, cursor })).toThrow();
+      expect(() => response({ ...page, next_cursor: cursor })).toThrow();
+    }
+    expect(() => request({ ...open, op: 'discard', token })).toThrow();
+    expect(() => response({ ...draft, next_cursor: open.cursor })).toThrow();
+  });
   it('binds approval to the issued draft and a distinct request identifier', () => {
     const approve = { op: 'approve', context_id, token, request_id: randomUUID() };
     expect(request(approve)).toEqual(approve);

@@ -1090,7 +1090,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'POST' && path === organizationApi.PERSON_DOCUMENT_REVIEWS_PATH_V1 && mode === 'document-review') {
       const request = organizationApi.validateDocumentReviewRequestV1(body);
       if (!ownNotes.has(request.context_id) || catalog.get(request.context_id)?.audience.kind !== 'only_me') return failure('not_found', 404);
-      const choose = { kind: 'choose', documents: [reviewTarget(1), { ...reviewTarget(4), version: 1 }] };
+      const notes = { ...reviewTarget(5), filename: 'notes.md', title: 'Notes', version: 1 };
+      const choose = request.op === 'open' && request.cursor === 'bmV4dA'
+        ? { kind: 'choose', documents: [notes, { ...reviewTarget(4), version: 1 }] }
+        : { kind: 'choose', documents: [reviewTarget(1), notes], next_cursor: 'bmV4dA' };
       switch (request.op) {
         case 'open':
           return json(receipt ? { ...receipt, current: !elsewhere('superseded'), can_undo: receipt.can_undo && !elsewhere('superseded') } : draft ?? choose);

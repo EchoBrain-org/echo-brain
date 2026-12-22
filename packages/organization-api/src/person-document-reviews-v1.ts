@@ -1,11 +1,12 @@
 import { validatePersonDocumentIdV1 } from './person-documents-v1.js';
 import { validatePersonUpdateRequestId, validatePersonUploadContextId } from './person-updates.js';
-import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, fail } from './validation.js';
+import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, boundedList, fail, pageCursor } from './validation.js';
 
 export const REVIEW_DOCUMENT_BYTES_V1 = 16 * 1024;
+export const REVIEW_TARGET_PAGE_SIZE_V1 = 20;
 export const PERSON_DOCUMENT_REVIEWS_PATH_V1 = '/v1/person/document-reviews';
 export type DocumentReviewRequestV1 = { context_id: string } & (
-  | { op: 'open' }
+  | { op: 'open'; cursor?: string }
   | { op: 'prepare'; document_id: string }
   | { op: 'correct'; token: string; replacement: string }
   | { op: 'discard'; token: string }
@@ -13,10 +14,15 @@ export type DocumentReviewRequestV1 = { context_id: string } & (
 );
 export type ReviewTargetV1 = { document_id: string; filename: string; title: string; version: number };
 export type DocumentReviewResultV1 =
-  | { kind: 'choose'; documents: ReviewTargetV1[] }
+  | { kind: 'choose'; documents: ReviewTargetV1[]; next_cursor?: string }
   | { kind: 'draft'; token: string; document: ReviewTargetV1; original: string; expected: string; replacement: string }
   | { kind: 'saved' | 'restored'; token: string; document: ReviewTargetV1; text: string; current: boolean; can_undo: boolean }
   | { kind: 'stopped'; message: string };
+
+function reviewCursor(value: unknown): string {
+  assertBoundedText(value, 'review cursor', 1024);
+  return pageCursor(value, 'review cursor');
+}
 
 function line(value: unknown): string {
   assertBoundedText(value, 'review line', REVIEW_DOCUMENT_BYTES_V1, true);
@@ -31,6 +37,10 @@ export function validateDocumentReviewRequestV1(value: unknown): DocumentReviewR
   const keys = (...extra: string[]) => assertExactKeys(request, ['op', 'context_id', ...extra], 'document review');
   switch (op) {
     case 'open':
+      if (Object.hasOwn(request, 'cursor')) {
+        keys('cursor');
+        return { op, context_id, cursor: reviewCursor(request.cursor) };
+      }
       keys();
       return { op, context_id };
     case 'prepare':
@@ -54,9 +64,10 @@ export function validateDocumentReviewRequestV1(value: unknown): DocumentReviewR
 function target(value: unknown): ReviewTargetV1 {
   const record = asEnumerableRecord(value, 'document');
   assertExactKeys(record, ['document_id', 'title', 'filename', 'version'], 'document');
-  const { title, filename, version } = record;
-  assertBoundedText(title, 'title', Number.POSITIVE_INFINITY);
+  const { filename, version } = record;
   assertBoundedText(filename, 'filename', 255);
+  const title = typeof record.title === 'string' && /^[\p{Z}\uFEFF]+$/u.test(record.title) ? filename : record.title;
+  assertBoundedText(title, 'title', Number.POSITIVE_INFINITY);
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) fail('Invalid document version');
   return { document_id: validatePersonDocumentIdV1(record.document_id), title, filename, version };
 }
@@ -67,11 +78,11 @@ export function validateDocumentReviewResultV1(value: unknown): DocumentReviewRe
   const keys = (...extra: string[]) => assertExactKeys(result, ['kind', ...extra], 'review result');
   switch (kind) {
     case 'choose': {
-      keys('documents');
-      if (!Array.isArray(result.documents)) fail('Missing documents');
-      const documents = result.documents.map(target);
+      const hasMore = Object.hasOwn(result, 'next_cursor');
+      keys('documents', ...(hasMore ? ['next_cursor'] : []));
+      const documents = boundedList(result.documents, 'documents', REVIEW_TARGET_PAGE_SIZE_V1, hasMore ? 1 : 0).map(target);
       assertUnique(documents.map(doc => doc.document_id), 'documents');
-      return { kind, documents };
+      return { kind, documents, ...(hasMore ? { next_cursor: reviewCursor(result.next_cursor) } : {}) };
     }
     case 'stopped':
       keys('message');

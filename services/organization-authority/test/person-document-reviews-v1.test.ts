@@ -18,7 +18,7 @@ import { createProjectContextApplicationV1 } from '../src/application/project-co
 import { createPersonDocumentReviewsV1 } from '../src/composition/person-document-reviews-v1.js';
 import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
-import { authorization, MEMBER, OWNER, projectContextDatabase, PROJECT_ALPHA, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
+import { authorization, MEMBER, OWNER, projectContextDatabase, PROJECT_ALPHA, PROJECT_CONTEXT_NOW, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const close: (() => void)[] = [];
 afterEach(() => { for (const fn of close.splice(0).reverse()) fn(); });
@@ -28,7 +28,20 @@ const replacement = '- Review: Thursday';
 const corrected = '- Review: Friday $&';
 const access_token = 'A'.repeat(43);
 
-function setup(editLine = expected) {
+function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string) {
+  const bytes = Buffer.from(original);
+  const { document_id } = repo.uploadV2(authorization(), {
+    schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: randomUUID(),
+    filename: 'schedule.md', title, content_length: bytes.length, sha256: sha256Digest(bytes),
+    audience: { kind: 'only_me' }, association_project_ids: [],
+  }, bytes, () => authorization());
+  const claim = repo.claimExtraction()!;
+  repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
+    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text: original }], message: null });
+  return document_id;
+}
+
+function setup(editLine = expected, title = 'Calendar') {
   const directory = mkdtempSync(join(tmpdir(), 'echo-review-'));
   const file = join(directory, 'fixture.sqlite');
   let db = projectContextDatabase(file);
@@ -42,16 +55,7 @@ function setup(editLine = expected) {
     text: 'Move the review to Thursday. Leave training on Monday.', audience: { kind }, association_project_ids: [],
   }).context_id;
   const context_id = uploadNote();
-  const bytes = Buffer.from(original);
-  const repo = new SqlitePersonDocumentRepositoryV1(db);
-  const { document_id } = repo.uploadV2(authorization(), {
-    schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: randomUUID(),
-    filename: 'schedule.md', title: 'Calendar', content_length: bytes.length, sha256: sha256Digest(bytes),
-    audience: { kind: 'only_me' }, association_project_ids: [],
-  }, bytes, () => authorization());
-  const claim = repo.claimExtraction()!;
-  repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
-    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text: original }], message: null });
+  const document_id = uploadDocument(new SqlitePersonDocumentRepositoryV1(db, () => PROJECT_CONTEXT_NOW), title);
   const evidence = ['E1', 'E2'];
   const generate = vi.fn(async ({ system_prompt }: { system_prompt: string }) => system_prompt.startsWith('Research the task')
     ? { parts: [{ question: 'What changed?', needs: [{ need: 'Review day', status: 'found', evidence }], notes: '' }], actions: [{ tool: 'finish', args: {} }] }
@@ -80,6 +84,42 @@ function setup(editLine = expected) {
 }
 
 describe('document review across capture, inference and durable revisions', () => {
+  it('pages a large private picker through tied timestamps and older files within the Person client limit', async () => {
+    const f = setup();
+    const repo = new SqlitePersonDocumentRepositoryV1(f.db(), () => '2026-09-22T00:00:00.000Z');
+    const ids = Array.from({ length: 210 }, () => uploadDocument(repo, 'x'.repeat(5 * 1024))).sort();
+    ids.push(f.document_id);
+    const open = { op: 'open' as const, context_id: f.context_id };
+    const first = await f.run(open);
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(1024 * 1024);
+    if (first.kind !== 'choose' || !first.next_cursor) throw new Error('missing first page');
+    expect(first.documents.map(doc => doc.document_id)).toEqual(ids.slice(0, 20));
+    let page = first;
+    for (let offset = 20; offset < ids.length; offset += 20) {
+      if (!page.next_cursor) throw new Error('missing next page');
+      const next = await f.run({ ...open, cursor: page.next_cursor });
+      if (next.kind !== 'choose') throw new Error('missing choices');
+      expect(next.documents.map(doc => doc.document_id)).toEqual(ids.slice(offset, offset + 20));
+      page = next;
+    }
+    expect(page.next_cursor).toBeUndefined();
+    await expect(f.run({ ...open, context_id: f.uploadNote(), cursor: first.next_cursor })).rejects.toMatchObject({ code: 'invalid_request' });
+    const draft = await f.prepare();
+    expect(await f.run({ ...open, cursor: first.next_cursor })).toEqual(draft);
+    expect(await f.run({ op: 'discard', context_id: f.context_id, token: draft.token })).toEqual(first);
+  });
+
+  it('displays the filename for a blank upload title throughout review without renaming the document', async () => {
+    const f = setup(expected, '   ');
+    const { context_id } = f;
+    const document = { title: 'schedule.md' };
+    expect(await f.run({ op: 'open', context_id })).toMatchObject({ kind: 'choose', documents: [document] });
+    const draft = await f.prepare();
+    expect(draft.document).toMatchObject(document);
+    expect(await f.run({ op: 'approve', context_id, token: draft.token, request_id: randomUUID() })).toMatchObject({ kind: 'saved', document });
+    expect(f.db().prepare('SELECT title FROM authority_person_documents_v1').pluck().all()).toEqual(['   ', '   ']);
+  });
+
   it('binds the corrected draft across restart and verifies an interrupted commit once', async () => {
     const f = setup();
     const { context_id } = f;

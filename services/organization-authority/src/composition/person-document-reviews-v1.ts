@@ -80,7 +80,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
       state.audit(request, result);
       return result;
     };
-    const choose = () => release({ kind: 'choose', documents: documents.reviewTargets(actor) });
+    const choose = (cursor?: string) => release(documents.reviewTargets(actor, request.context_id, cursor));
     const read = (documentId: string) => documents.reviewOriginal(actor, documentId);
     const verify = (receipt: ReviewReceipt) => {
       const saved = read(receipt.document_id);
@@ -162,7 +162,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
       reauthorize();
       const latest = state.latest();
       if (request.op === 'open') {
-        if (!latest) return choose();
+        if (!latest) return choose(request.cursor);
         if (latest.kind !== 'draft') return verify(latest);
       } else if (!latest || latest.kind !== 'draft' || latest.token !== request.token) conflict();
       if (request.op === 'discard') {

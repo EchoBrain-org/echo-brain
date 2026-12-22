@@ -13,6 +13,7 @@ import {
 } from './fixtures/project-context-sqlite.js';
 
 const databases: Database.Database[] = [];
+const contextId = 'ctx_' + 'a'.repeat(64);
 const onlyMe = { kind: 'only_me' } as const;
 const globalScope = { kind: 'global' } as const;
 
@@ -66,7 +67,7 @@ describe('Private Markdown document history', () => {
   it('offers only ready current private Markdown owned by the exact member and without associations', () => {
     const f = setup();
     const eligible = f.upload('Wednesday');
-    expect(f.repository.reviewTargets(f.owner())).toEqual([]);
+    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([]);
     expect(() => f.append(eligible.document_id, 'Wednesday', 'Thursday')).toThrow(expect.objectContaining({ code: 'conflict' }));
     f.extract(eligible.document_id);
     const unsuitable = [
@@ -79,9 +80,9 @@ describe('Private Markdown document history', () => {
       if (index < 3) f.extract(doc.document_id);
       expect(() => f.repository.reviewVersion(f.owner(), doc.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
     }
-    expect(f.repository.reviewTargets(f.member())).toEqual([]);
+    expect(f.repository.reviewTargets(f.member(), contextId).documents).toEqual([]);
     expect(() => f.repository.reviewOriginal(f.member(), eligible.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
-    expect(f.repository.reviewTargets(f.owner())).toEqual([{
+    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([{
       document_id: eligible.document_id, filename: 'schedule.md', title: 'Schedule', version: 1,
     }]);
     expect(f.database.prepare('SELECT count(*) FROM authority_person_document_versions_v1').pluck().get()).toBe(0);
@@ -114,12 +115,12 @@ describe('Private Markdown document history', () => {
     expect(() => f.retrieval.deskOpen({ access_token: 'owner', scope: globalScope, citation })).toThrow();
     expect(() => f.retrieval.revalidate({ access_token: 'owner', release: deskRelease.release })).toThrow();
     expect(() => f.retrieval.revalidateDeskRelease({ access_token: 'owner', release: deskRelease, items_checked: true })).toThrow();
-    expect(f.repository.reviewTargets(f.owner())).toEqual([]);
+    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([]);
 
     f.extract(next, 'malformed');
     expect(f.search().map(row => row.extraction_state)).toEqual(['malformed']);
     expect(f.ask().items).toEqual([]);
-    expect(f.repository.reviewTargets(f.owner())).toEqual([]);
+    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([]);
   });
 
   it('restores identical bytes as a new version without merging uploads that share a filename and contents', () => {

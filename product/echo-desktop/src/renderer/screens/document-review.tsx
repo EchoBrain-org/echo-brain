@@ -79,10 +79,16 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
     saveLink(next.kind === 'draft' ? { kind: 'draft' }
       : next.kind === 'saved' || next.kind === 'restored' ? { kind: 'receipt' } : undefined);
     if (!mounted.current) return;
-    setView(next);
+    if (request.op === 'open' && request.cursor && view?.kind === 'choose' && next.kind === 'choose') {
+      const files = new Map(view.documents.map(file => [file.document_id, file]));
+      for (const file of next.documents) files.set(file.document_id, file);
+      setView({ ...next, documents: [...files.values()] });
+    } else {
+      setView(next);
+      setSelected('');
+    }
     setEdit(null);
     setUndo(false);
-    if (next.kind === 'choose') setSelected('');
     requestAnimationFrame(() => summary.current?.scrollIntoView({ block: 'nearest' }));
   }
 
@@ -121,9 +127,11 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
             <span class="section-label">Private Markdown file</span>
             <select class="field small" value={selected} onChange={event => setSelected(event.currentTarget.value)}>
               <option value="">Choose a file</option>
-              {choices.map(choice => <option key={choice.document_id} value={choice.document_id}>{targetLabel(choice, choices)}</option>)}
+              {choices.map(choice => <option key={choice.document_id} value={choice.document_id}>{targetLabel(choice)}</option>)}
             </select>
           </label>
+          {view.next_cursor && <button type="button" class="link-button"
+            onClick={() => void run({ ...open, cursor: view.next_cursor })}>Load more files</button>}
           <p class="notice">To prepare a draft, Echo sends this note and the full selected file (up to 16 KiB) to its hosted model.
             The update is saved to your private copy in Echo.</p>
           <div class="actions review-actions">
@@ -140,7 +148,7 @@ export function DocumentReview({ account, contextId }: { account: Expect; contex
           </div>
         </>}
       </> : view?.kind === 'draft' ? <>
-        <p class="review-file" title={view.document.document_id}>{targetLabel(view.document, [view.document])} · {view.document.document_id.slice(-8)} · Only me</p>
+        <p class="review-file" title={view.document.document_id}>{targetLabel(view.document)} · Only me</p>
         <Diff draft={view} />
         {edit !== null && <label class="review-target">
           <span class="section-label">Replacement line</span>

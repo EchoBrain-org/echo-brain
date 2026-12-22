@@ -265,6 +265,7 @@ Reads one item under your current access: a note's text, an imported meeting's n
   "document-review": `usage: echo-brain person document-review < request.json
 
 Reads one JSON object from standard input. Supply context_id and op (open, prepare, correct, discard, approve or undo).
+When open returns a list with next_cursor, pass that value as cursor with the same context_id to see more files.
 Prepare takes document_id. Correct takes token and replacement. Discard takes token. Approve and undo take token and a UUIDv4 request_id.
 If a save or undo is unconfirmed, resend the identical request, including request_id, or reopen the review.
 Prints {ok:true,result:<document review result>}.

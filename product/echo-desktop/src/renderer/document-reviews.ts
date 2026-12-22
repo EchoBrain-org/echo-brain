@@ -33,8 +33,7 @@ export function reviewsForHome(account: Expect) {
   return Object.entries(links(account)).filter(([, link]) => link.kind !== 'receipt');
 }
 
-export function targetLabel(target: ReviewTargetV1, choices: readonly ReviewTargetV1[]): string {
+export function targetLabel(target: ReviewTargetV1): string {
   const name = target.filename === target.title ? target.filename : `${target.title} · ${target.filename}`;
-  const duplicate = choices.filter(other => other.filename === target.filename).length > 1;
-  return `${name} · v${target.version}${duplicate ? ' · ' + target.document_id.slice(-8) : ''}`;
+  return `${name} · v${target.version} · ${target.document_id.slice(-8)}`;
 }

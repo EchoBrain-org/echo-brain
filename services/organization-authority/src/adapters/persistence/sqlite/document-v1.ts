@@ -3,7 +3,8 @@ import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
 import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import { REVIEW_DOCUMENT_BYTES_V1, assertPersonDocumentOriginalV1, PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
+import { REVIEW_DOCUMENT_BYTES_V1, REVIEW_TARGET_PAGE_SIZE_V1, type ReviewTargetV1, type DocumentReviewResultV1,
+  assertPersonDocumentOriginalV1, PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -148,17 +149,27 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     return receipt;
   }
 
-  reviewTargets(actor: PersonAccessAuthorization): { document_id: string; filename: string; title: string; version: number }[] {
-    this.permissions(actor);
-    return this.database.prepare(`
-      SELECT d.document_id,d.filename,d.title,coalesce(v.version,1) AS version
+  reviewTargets(actor: PersonAccessAuthorization, contextId: string, cursor?: string): Extract<DocumentReviewResultV1, { kind: 'choose' }> {
+    const scope = canonicalSha256({ kind: 'document-review-targets-v1', actor: this.permissions(actor).actor, context_id: contextId });
+    const position = searchCursorDecode(cursor ?? null, scope);
+    const rows = this.database.prepare(`
+      SELECT d.document_id,d.filename,d.title,d.received_at,coalesce(v.version,1) AS version
       FROM authority_current_person_documents_v1 d
       JOIN authority_person_document_work_v1 w USING(document_id)
       LEFT JOIN authority_person_document_versions_v1 v USING(document_id)
       WHERE ${REVIEW_OWNER} AND ${UNFILED} AND w.extraction_state='ready'
-      ORDER BY d.received_at DESC,d.document_id`).all(
+      ${position ? 'AND (d.received_at<? OR (d.received_at=? AND d.document_id>?))' : ''}
+      ORDER BY d.received_at DESC,d.document_id LIMIT ?`).all(
         actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, REVIEW_DOCUMENT_BYTES_V1,
-      ) as { document_id: string; filename: string; title: string; version: number }[];
+        ...(position ? [position.received_at, position.received_at, position.document_id] : []), REVIEW_TARGET_PAGE_SIZE_V1 + 1,
+      ) as (ReviewTargetV1 & { received_at: string })[];
+    const page = rows.slice(0, REVIEW_TARGET_PAGE_SIZE_V1);
+    const documents = page.map(({ received_at: _, ...document }) => document);
+    const last = page.at(-1);
+    if (last && rows.length > page.length) {
+      return { kind: 'choose', documents, next_cursor: cursorEncode({ scope, received_at: last.received_at, document_id: last.document_id }) };
+    }
+    return { kind: 'choose', documents };
   }
 
   private reviewRow(permission: Permissions, documentId: string): ReviewRow {
