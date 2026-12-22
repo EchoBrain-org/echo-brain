@@ -1117,12 +1117,14 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         case 'prepare':
           if (request.document_id !== reviewTarget(1).document_id) return failure('not_found', 404);
           if (elsewhere('slow-prepare')) await new Promise(resolve => setTimeout(resolve, 1500));
-          draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, expected: 'Review: Wednesday', replacement: 'Review: Thursday' };
+          draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, changes: elsewhere('several')
+            ? [{ line: 2, before: [], after: ['Bring badges'] }, { line: 3, before: ['Review: Wednesday'], after: ['Review: Thursday', 'Room: 4'] }, { line: 5, before: [], after: ['Sign out.'] }]
+            : [{ line: 3, before: ['Review: Wednesday'], after: ['Review: Thursday'] }] };
           persistReview();
           return json(draft);
         case 'correct':
           if (request.token !== draft?.token) return failure('conflict', 409);
-          draft = { ...draft, replacement: request.replacement, token: randomUUID() };
+          draft = { ...draft, changes: organizationApi.correctedReviewChangesV1(draft.changes, request.replacements), token: randomUUID() };
           persistReview();
           return json(draft);
         case 'discard':
@@ -1136,7 +1138,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           if (elsewhere('unsent')) throw new TypeError('Fixture never received the request');
           if (elsewhere('full')) return failure('quota_exceeded', 409);
           if (request.token !== draft?.token || receipt) return failure('conflict', 409);
-          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: schedule.replace(draft.expected, draft.replacement), current: true, can_undo: true };
+          receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: organizationApi.applyReviewChangesV1(schedule, draft.changes), current: true, can_undo: true };
           savedRequest = JSON.stringify(request);
           persistReview();
           throw new TypeError('Fixture lost the first response after commit');

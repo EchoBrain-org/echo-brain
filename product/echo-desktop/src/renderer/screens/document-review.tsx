@@ -8,20 +8,33 @@ import { Page } from './icons.js';
 
 type Draft = Extract<DocumentReviewResultV1, { kind: 'draft' }>;
 
+const textOf = (lines: readonly string[]) => lines.join('\n');
+const linesOf = (text: string) => (text === '' ? [] : text.split('\n'));
+
 function Diff({ draft }: { draft: Draft }) {
-  const original = draft.original.split(/\r\n|[\r\n]/u);
-  if (original.at(-1) === '') original.pop();
-  const line = original.indexOf(draft.expected);
-  const shown = original.slice(Math.max(0, line - 2), line + 3);
-  return <div class="review-diff selectable" aria-label="Proposed Markdown change">
-    {shown.map((text, index) => {
-      const number = Math.max(0, line - 2) + index + 1;
-      return number === line + 1
-        ? <div key={number} data-testid="review-change">
-          <div class="review-line before"><span aria-hidden="true">− {number}</span><code aria-label="Before">{draft.expected}</code></div>
-          <div class="review-line after"><span aria-hidden="true">+ {number}</span><code aria-label="After">{draft.replacement}</code></div>
+  const lines = draft.original.split(/\r\n|[\r\n]/u);
+  if (lines.at(-1) === '') lines.pop();
+  const row = (number: number, text: string) => <div key={`same-${number}`} class="review-line"><span aria-hidden="true">{number}</span><code>{text || ' '}</code></div>;
+  let shown = 0;
+  return <div class="review-diff selectable" aria-label="Proposed Markdown changes">
+    {draft.changes.map((change, index) => {
+      const first = change.line - 1;
+      const end = first + change.before.length;
+      const from = Math.max(first - 2, shown);
+      const to = Math.min(end + 2, lines.length, (draft.changes[index + 1]?.line ?? Infinity) - 1);
+      const gap = from > shown;
+      shown = to;
+      return <div key={change.line}>
+        {gap && <div class="review-gap" aria-hidden="true">⋯</div>}
+        {lines.slice(from, first).map((text, at) => row(from + at + 1, text))}
+        <div data-testid="review-change">
+          {change.before.map((text, at) => <div key={`before-${at}`} class="review-line before">
+            <span aria-hidden="true">− {change.line + at}</span><code aria-label="Before">{text || ' '}</code></div>)}
+          {change.after.map((text, at) => <div key={`after-${at}`} class="review-line after">
+            <span aria-hidden="true">+</span><code aria-label="After">{text || ' '}</code></div>)}
         </div>
-        : <div key={number} class="review-line"><span aria-hidden="true">{number}</span><code>{text || ' '}</code></div>;
+        {lines.slice(end, to).map((text, at) => row(end + at + 1, text))}
+      </div>;
     })}
   </div>;
 }
@@ -33,7 +46,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState<DocumentReviewRequestV1['op'] | null>(null);
   const [error, setError] = useState('');
-  const edit = view?.kind === 'draft' && correction?.token === view.token ? correction.replacement : null;
+  const edit = view?.kind === 'draft' && correction?.token === view.token ? correction.replacements : null;
   const [undo, setUndo] = useState(false);
   const working = useRef(false);
   const mounted = useRef(true);
@@ -100,8 +113,8 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   const close = () => { setVisible(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
-  const validCorrection = view?.kind === 'draft' && edit !== null && edit.trim() !== '' && !/[\0\r\n\u2028\u2029\p{Surrogate}]/u.test(edit)
-    && edit !== view.expected && edit !== view.replacement && new TextEncoder().encode(edit).length <= 16 * 1024;
+  const validCorrection = view?.kind === 'draft' && edit !== null && edit.every(text => !/[\0\r\p{Surrogate}]/u.test(text))
+    && view.changes.some((change, at) => edit[at] !== textOf(change.after)) && view.changes.some((change, at) => edit[at] !== textOf(change.before));
   const isReceipt = view?.kind === 'saved' || view?.kind === 'restored';
   const title = isReceipt ? `${view.kind === 'saved' ? 'Saved' : 'Restored'} version ${view.document.version}`
     : view?.kind === 'draft' && !pending ? 'Review document change' : 'Update document';
@@ -130,7 +143,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
           </label>
           {view.next_cursor && <button type="button" class="link-button"
             onClick={() => void run({ ...open, cursor: view.next_cursor })}>Load more files</button>}
-          <p class="notice">To prepare a draft, Echo sends this note and the full selected file (up to 16 KiB) to its hosted model.
+          <p class="notice">To prepare a draft, Echo sends this note and the full selected file to its hosted model.
             The update is saved to your private copy in Echo.</p>
           <div class="actions review-actions">
             <button type="button" class="primary-button small" disabled={!target}
@@ -138,7 +151,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
             <button type="button" class="plain-button small" onClick={close}>Close</button>
           </div>
         </> : <>
-          <p class="notice">To start, upload a Markdown file up to 16 KiB as Only me, without adding it to a project. Try again when Echo finishes reading the file.</p>
+          <p class="notice">To start, upload a Markdown file as Only me, without adding it to a project. Try again when Echo finishes reading the file.</p>
           <div class="actions review-actions">
             <button type="button" class="primary-button small" onClick={openCapture}>Open Capture</button>
             <button type="button" class="plain-button small" onClick={() => void run(open)}>Check for files</button>
@@ -148,20 +161,20 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
       </> : view?.kind === 'draft' ? <>
         <p class="review-file" title={view.document.document_id}>{targetLabel(view.document)} · Only me</p>
         <Diff draft={view} />
-        {edit !== null && <label class="review-target">
-          <span class="section-label">Replacement line</span>
-          <textarea class="field review-replacement" rows={2} value={edit} autoFocus
-            onInput={event => setReviewCorrection({ token: view.token, replacement: event.currentTarget.value })} />
-          {/[\r\n\u2028\u2029]/u.test(edit) && <span class="notice">Keep the replacement to one line.</span>}
-        </label>}
+        {edit !== null && view.changes.map((change, at) => <label key={change.line} class="review-target">
+          <span class="section-label">Replacement at line {change.line}</span>
+          <textarea class="field review-replacement" rows={Math.max(2, linesOf(edit[at]!).length + 1)} value={edit[at]} autoFocus={at === 0}
+            placeholder={change.before.length > 0 ? 'Leave empty to remove these lines' : 'Leave empty to add nothing here'}
+            onInput={event => setReviewCorrection({ token: view.token, replacements: edit.map((text, index) => index === at ? event.currentTarget.value : text) })} />
+        </label>)}
         <div class="actions review-actions">
           {edit !== null ? <>
             <button type="button" class="primary-button small" disabled={!validCorrection}
-              onClick={() => void run({ op: 'correct', context_id: contextId, token: view.token, replacement: edit })}>Apply correction</button>
+              onClick={() => void run({ op: 'correct', context_id: contextId, token: view.token, replacements: edit.map(linesOf) })}>Apply correction</button>
             <button type="button" class="plain-button small" onClick={() => setReviewCorrection(undefined)}>Cancel edit</button>
           </> : <>
             <button type="button" class="primary-button small" onClick={() => void run({ op: 'approve', context_id: contextId, token: view.token, request_id: crypto.randomUUID() })}>Approve &amp; save</button>
-            <button type="button" class="plain-button small" onClick={() => setReviewCorrection({ token: view.token, replacement: view.replacement })}>Edit one line</button>
+            <button type="button" class="plain-button small" onClick={() => setReviewCorrection({ token: view.token, replacements: view.changes.map(change => textOf(change.after)) })}>Edit change{view.changes.length > 1 ? 's' : ''}</button>
             <button type="button" class="plain-button small" onClick={() => void run({ op: 'discard', context_id: contextId, token: view.token })}>Discard draft</button>
             <button type="button" class="link-button" onClick={close}>Close</button>
           </>}

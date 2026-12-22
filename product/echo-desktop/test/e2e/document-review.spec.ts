@@ -23,7 +23,7 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   await page.getByRole('button', { name: 'Update document' }).click();
   const prepare = review.getByRole('button', { name: 'Prepare draft' });
   await expect(prepare).toBeDisabled();
-  await expect(review).toContainText('this note and the full selected file (up to 16 KiB)');
+  await expect(review).toContainText('this note and the full selected file to its hosted model');
   const files = review.getByRole('combobox', { name: 'Private Markdown file' });
   const schedules = files.getByRole('option', { name: /field-schedule.md/ });
   await expect(schedules).toHaveText(['Field schedule · field-schedule.md · v1 · 11111111']);
@@ -41,8 +41,8 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   await expect(change).toContainText('Review: Wednesday');
   await expect(change).toContainText('Review: Thursday');
   await expect(review).toContainText('Training: Monday');
-  await review.getByRole('button', { name: 'Edit one line' }).click();
-  await review.getByRole('textbox', { name: 'Replacement line' }).fill('Review: Friday');
+  await review.getByRole('button', { name: 'Edit change' }).click();
+  await review.getByRole('textbox', { name: 'Replacement at line 3' }).fill('Review: Friday');
   await review.getByRole('button', { name: 'Apply correction' }).click();
   await expect(change).toContainText('Review: Friday');
   await page.screenshot({ path: info.outputPath('02-exact-change.png') });
@@ -118,7 +118,7 @@ test('a save that never left returns to the editable draft after one check', asy
   await review.getByRole('button', { name: 'Approve & save' }).click();
   await expect(review.getByRole('alert')).toBeVisible();
   await review.getByRole('button', { name: 'Check save' }).click();
-  await expect(review.getByRole('button', { name: 'Edit one line' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Edit change' })).toBeVisible();
   await expect(review.getByRole('button', { name: 'Discard draft' })).toBeVisible();
   expect(run.calls().filter(call => call.path === REVIEW_PATH && call.body?.op === 'approve')).toHaveLength(1);
   unlinkSync(join(run.home, 'unsent'));
@@ -142,6 +142,36 @@ test('a draft that arrives after its note was left waits on Home', async () => {
   await expect(review.getByTestId('review-change')).toContainText('Review: Thursday');
 });
 
+test('reviews several changed places, edits them and saves added and removed lines together', async ({}, info) => {
+  run = await launch('document-review', { 'phone-note': NOTE, several: 'yes' }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  const changes = review.getByTestId('review-change');
+  await expect(changes).toHaveCount(3);
+  await expect(changes.nth(0)).toHaveText('+Bring badges');
+  await expect(changes.nth(1)).toHaveText('− 3Review: Wednesday+Review: Thursday+Room: 4');
+  await expect(changes.nth(2)).toHaveText('+Sign out.');
+  await page.screenshot({ path: info.outputPath('01-several-changes.png') });
+  await review.getByRole('button', { name: 'Edit change' }).click();
+  await review.getByRole('textbox', { name: 'Replacement at line 2' }).fill('Bring badges\nBring water');
+  await review.getByRole('textbox', { name: 'Replacement at line 3' }).fill('');
+  await review.getByRole('textbox', { name: 'Replacement at line 5' }).fill('');
+  await page.screenshot({ path: info.outputPath('02-editing-changes.png') });
+  await review.getByRole('button', { name: 'Apply correction' }).click();
+  await expect(changes).toHaveCount(2);
+  await expect(changes.nth(0)).toHaveText('+Bring badges+Bring water');
+  await expect(changes.nth(1)).toHaveText('− 3Review: Wednesday');
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await review.getByRole('button', { name: 'Check save' }).click();
+  await review.getByText('Read verified Markdown').click();
+  expect(await review.locator('pre').textContent())
+    .toBe('# Field schedule\r\nBring badges\r\nBring water\r\nTraining: Monday\r\nKeep the visitor log.\r\n');
+});
+
 test('the privacy cover keeps an unsent correction only for the open note', async () => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
   const { page, app } = run;
@@ -151,8 +181,8 @@ test('the privacy cover keeps an unsent correction only for the open note', asyn
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
-  const edit = review.getByRole('button', { name: 'Edit one line' });
-  const replacement = review.getByRole('textbox', { name: 'Replacement line' });
+  const edit = review.getByRole('button', { name: 'Edit change' });
+  const replacement = review.getByRole('textbox', { name: 'Replacement at line 3' });
   await edit.click();
   await replacement.fill('Review: Friday');
   await emit(app, 'echo-test:conceal');

@@ -368,7 +368,7 @@ export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only
  */
 export interface ReaderState {
   readonly draftCapture?: boolean;
-  correction?: { token: string; replacement: string };
+  correction?: { token: string; replacements: string[] };
   ref: ItemRef;
   from: ReaderFrom;
   loading: boolean;

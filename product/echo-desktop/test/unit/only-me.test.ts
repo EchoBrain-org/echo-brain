@@ -109,11 +109,11 @@ describe('Only me reads and changes', () => {
     const store = await startStore();
     await store.openPrivateNoteFromHome(note.ref.id, ACCOUNT);
     const open = { op: 'open', context_id: note.ref.id } as const;
-    store.setReviewCorrection({ token: 'original', replacement: 'Friday' });
+    store.setReviewCorrection({ token: 'original', replacements: ['Friday'] });
     held.hold('documents.review')(ok({ kind: 'draft', token: 'new' }));
     await store.reviewNote(open);
     expect(store.getState().reader?.correction).toBeUndefined();
-    store.setReviewCorrection({ token: 'new', replacement: 'Saturday' });
+    store.setReviewCorrection({ token: 'new', replacements: ['Saturday'] });
     const receipt = held.hold('documents.review');
     const opening = store.reviewNote(open);
     member = 'other';

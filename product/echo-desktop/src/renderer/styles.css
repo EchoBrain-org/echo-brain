@@ -1238,6 +1238,7 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 .review-line code, .review-readback pre { padding: 5px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-line.before { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .review-line.after { color: var(--done); background: color-mix(in srgb, var(--done) 9%, transparent); }
+.review-gap { padding: 2px 10px; text-align: center; color: var(--faint); border-block: 1px solid var(--line); }
 .review-replacement.field { width: 100%; min-height: 58px; height: auto; padding: 8px 10px; resize: vertical; font: 13px/1.5 "Geist Mono", monospace; }
 .review-actions { flex-wrap: wrap; }
 .review-readback summary { cursor: pointer; color: var(--soft); }
