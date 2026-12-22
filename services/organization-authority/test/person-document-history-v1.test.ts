@@ -28,7 +28,7 @@ function setup() {
   seedProjectMember(database, PROJECT_ALPHA, OWNER, 'lead');
   const owner = () => authorization(OWNER);
   const member = () => authorization(MEMBER);
-  const sessions = { authenticateAccess: () => owner() };
+  const sessions = { authenticateAccess: ({ access_token }: { access_token: string }) => access_token === 'other' ? member() : owner() };
   let time = Date.parse(PROJECT_CONTEXT_NOW);
   const repository = new SqlitePersonDocumentRepositoryV1(database, () => new Date(time++).toISOString());
   const app = createPersonDocumentApplicationV1({ repository, authenticate: token => token === 'owner' ? owner() : member() });
@@ -88,7 +88,7 @@ describe('Private Markdown document history', () => {
     expect(f.database.prepare('SELECT count(*) FROM authority_person_document_versions_v1').pluck().get()).toBe(0);
   });
 
-  it('keeps exact bytes yet hides the superseded version from search, original items, and every Ask recheck', () => {
+  it('keeps exact bytes yet hides the superseded version from search, original items and new research, while an earlier answer still reads what it cited', () => {
     const f = setup();
     const original = f.upload('Wednesday\r\nTraining stays Monday.\r\n');
     f.extract(original.document_id);
@@ -111,7 +111,10 @@ describe('Private Markdown document history', () => {
     expect(() => f.items.revalidate({ access_token: 'owner', release: listRelease })).toThrow();
     expect(f.ask('Wednesday').items).toEqual([]);
     expect(f.ask().items).toEqual([]);
-    expect(f.retrieval.checkSourceRevisions({ access_token: 'owner', citations: [citation] })).toEqual(['unreadable']);
+    expect(f.retrieval.checkSourceRevisions({ access_token: 'owner', citations: [citation] })).toEqual(['same']);
+    expect(f.retrieval.read({ access_token: 'owner', scope: globalScope, citation }).atom.text).toContain('Wednesday');
+    expect(f.retrieval.checkSourceRevisions({ access_token: 'other', citations: [citation] })).toEqual(['unreadable']);
+    expect(() => f.retrieval.read({ access_token: 'other', scope: globalScope, citation })).toThrow();
     expect(() => f.retrieval.deskOpen({ access_token: 'owner', scope: globalScope, citation })).toThrow();
     expect(() => f.retrieval.revalidate({ access_token: 'owner', release: deskRelease.release })).toThrow();
     expect(() => f.retrieval.revalidateDeskRelease({ access_token: 'owner', release: deskRelease, items_checked: true })).toThrow();
@@ -144,7 +147,7 @@ describe('Private Markdown document history', () => {
     expect(f.search(initialText).map(row => row.document_id)).toEqual([restored, duplicate.document_id]);
     expect(f.search('Thursday')).toEqual([]);
     expect(f.ask('Thursday').items).toEqual([]);
-    expect(f.retrieval.checkSourceRevisions({ access_token: 'owner', citations: [oldCitation] })).toEqual(['unreadable']);
+    expect(f.retrieval.checkSourceRevisions({ access_token: 'owner', citations: [oldCitation] })).toEqual(['same']);
     expect(() => f.append(original.document_id, initialText, 'Friday')).toThrow(expect.objectContaining({ code: 'conflict' }));
     expect(() => f.append(restored, 'not the base', 'Friday')).toThrow(expect.objectContaining({ code: 'conflict' }));
     expect(() => f.database.prepare('DELETE FROM authority_person_document_versions_v1').run()).toThrow('immutable');
