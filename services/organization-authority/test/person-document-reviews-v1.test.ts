@@ -42,11 +42,11 @@ function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string, t
 function finishReading(repo: SqlitePersonDocumentRepositoryV1, text = original) {
   for (let claim = repo.claimExtraction(); claim; claim = repo.claimExtraction()) {
     repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
-      chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text }], message: null });
+      chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text: text.slice(0, 1_000) }], message: null });
   }
 }
 
-function setup(editLine = expected, title = 'Calendar', text = original) {
+function setup(editLine = expected, title = 'Calendar', text = original, edits = [{ old: editLine, new: replacement }]) {
   const directory = mkdtempSync(join(tmpdir(), 'echo-review-'));
   const file = join(directory, 'fixture.sqlite');
   let db = projectContextDatabase(file);
@@ -64,7 +64,7 @@ function setup(editLine = expected, title = 'Calendar', text = original) {
   const evidence = ['E1', 'E2'];
   const generate = vi.fn(async ({ system_prompt }: { system_prompt: string }) => system_prompt.startsWith('Research the task')
     ? { parts: [{ question: 'What changed?', needs: [{ need: 'Review day', status: 'found', evidence }], notes: '' }], actions: [{ tool: 'finish', args: {} }] }
-    : { kind: 'edit', expected: editLine, replacement, evidence });
+    : { kind: 'edit', edits, evidence });
   const onSaved = vi.fn();
   function service() {
     return createPersonDocumentReviewsV1({
@@ -130,7 +130,7 @@ describe('document review across capture, inference and durable revisions', () =
     const { context_id } = f;
     const draft = await f.prepare();
     expect(draft.original).toBe(original);
-    const fix = await f.run({ op: 'correct', context_id, token: draft.token, replacement: corrected });
+    const fix = await f.run({ op: 'correct', context_id, token: draft.token, replacements: [[corrected]] });
     if (fix.kind !== 'draft') throw new Error('missing draft');
     expect(fix.token).not.toEqual(draft.token);
     f.restart();
@@ -161,23 +161,55 @@ describe('document review across capture, inference and durable revisions', () =
     const converted = '# Calendar\f\r\n' + expected + '\u0085\r\n- Training: Monday\u001b\n';
     const f = setup(expected + '\u0085', 'Calendar', converted);
     const draft = await f.prepare();
-    expect(draft).toMatchObject({ original: converted, expected: expected + '\u0085' });
+    expect(draft).toMatchObject({ original: converted, changes: [{ line: 2, before: [expected + '\u0085'], after: [replacement] }] });
     expect(await f.run({ op: 'approve', context_id: f.context_id, token: draft.token, request_id: randomUUID() }))
       .toMatchObject({ kind: 'saved', text: converted.replace(expected + '\u0085', replacement) });
   });
 
-  it('refuses a correction that leaves the line unchanged or blank as a bad request and keeps the draft', async () => {
+  it('refuses a correction that changes nothing or misses a change as a bad request and keeps the draft', async () => {
     const f = setup();
     const draft = await f.prepare();
-    const correct = (line: string) => f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacement: line });
-    await expect(correct(expected)).rejects.toMatchObject({ code: 'invalid_request' });
-    expect(await f.run({ op: 'open', context_id: f.context_id })).toEqual(draft);
+    const correct = (replacements: string[][]) => f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacements });
+    await expect(correct([[expected]])).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(correct([[corrected], [corrected]])).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(correct([[]])).resolves.toMatchObject({ changes: [{ line: 2, before: [expected], after: [] }] });
+    await expect(correct([[corrected]])).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('saves added, removed and rewritten lines in several places, takes a correction to one, and Undo restores the exact bytes', async () => {
+    const text = '# Plan\r\n\r\n- one\r\n- two\r\n- three\r\n\r\nNotes\r\nold note\r\nlast line';
+    const f = setup(expected, 'Calendar', text, [
+      { old: '- two\r\n', new: '' }, { old: '# Plan', new: '# Plan B' }, { old: 'old note', new: 'new note\nsecond note' },
+    ]);
+    const { context_id } = f;
+    const draft = await f.prepare();
+    expect(draft.changes).toEqual([
+      { line: 1, before: ['# Plan'], after: ['# Plan B'] }, { line: 4, before: ['- two'], after: [] },
+      { line: 8, before: ['old note'], after: ['new note', 'second note'] },
+    ]);
+    const fix = await f.run({ op: 'correct', context_id, token: draft.token, replacements: [['# Plan C', ''], [], ['new note', 'second note']] });
+    if (fix.kind !== 'draft') throw new Error('missing draft');
+    const saved = await f.run({ op: 'approve', context_id, token: fix.token, request_id: randomUUID() });
+    if (saved.kind !== 'saved') throw new Error('missing receipt');
+    expect(saved.text).toBe('# Plan C\r\n\r\n\r\n- one\r\n- three\r\n\r\nNotes\r\nnew note\r\nsecond note\r\nlast line');
+    expect(await f.run({ op: 'undo', context_id, token: saved.token, request_id: randomUUID() })).toMatchObject({ kind: 'restored', text });
+  });
+
+  it('reviews a file far past 16 KiB, and stops before any model call for one too large to show', async () => {
+    const body = Array.from({ length: 4_000 }, (_, at) => `- item ${at}`).join('\n');
+    const f = setup(expected, 'Calendar', body + '\n' + expected + '\n');
+    expect(Buffer.byteLength(body)).toBeGreaterThan(40_000);
+    const draft = await f.prepare();
+    expect(draft.changes).toEqual([{ line: 4_001, before: [expected], after: [replacement] }]);
+    const huge = setup(expected, 'Calendar', 'x'.repeat(1_500_000) + '\n' + expected + '\n');
+    await expect(huge.run({ op: 'prepare', context_id: huge.context_id, document_id: huge.document_id })).resolves.toMatchObject({ kind: 'stopped' });
+    expect(huge.generate).not.toHaveBeenCalled();
   });
 
   it('rejects a correction that would change the document type and keeps the editable draft', async () => {
     const f = setup('# Calendar');
     const draft = await f.prepare();
-    await expect(f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacement: '%PDF-notation' }))
+    await expect(f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacements: [['%PDF-notation']] }))
       .rejects.toMatchObject({ code: 'invalid_request' });
     expect(await f.run({ op: 'open', context_id: f.context_id })).toEqual(draft);
   });
@@ -229,7 +261,7 @@ describe('document review across capture, inference and durable revisions', () =
     await expect(f.run({ op: 'discard', context_id, token: saved.token })).rejects.toMatchObject({ code: 'conflict' });
     expect(await f.run({ op: 'discard', context_id, token: restored.token }))
       .toMatchObject({ kind: 'choose', documents: [{ document_id: restored.document.document_id, version: 3 }] });
-    expect(await f.run(again)).toMatchObject({ kind: 'draft', document: { version: 3 }, expected, replacement });
+    expect(await f.run(again)).toMatchObject({ kind: 'draft', document: { version: 3 }, changes: [{ line: 2, before: [expected], after: [replacement] }] });
   });
 
   it('ends Undo for a saved change once its review is closed, and keeps the saved file', async () => {
@@ -241,7 +273,7 @@ describe('document review across capture, inference and durable revisions', () =
     expect(await f.run({ op: 'discard', context_id, token: saved.token })).toMatchObject({ kind: 'choose' });
     expect(await f.run({ op: 'open', context_id })).toMatchObject({ kind: 'choose' });
     await expect(f.run({ op: 'undo', context_id, token: saved.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
-    await expect(f.run({ op: 'correct', context_id, token: saved.token, replacement: corrected })).rejects.toMatchObject({ code: 'conflict' });
+    await expect(f.run({ op: 'correct', context_id, token: saved.token, replacements: [[corrected]] })).rejects.toMatchObject({ code: 'conflict' });
     expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(2);
   });
 

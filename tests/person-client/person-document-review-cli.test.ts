@@ -10,11 +10,11 @@ const MEMBER = 'mem_00000000-0000-4000-8000-000000000001';
 const OTHER = 'mem_00000000-0000-4000-8000-000000000002';
 const CONTEXT = 'ctx_' + 'a'.repeat(64);
 const TOKEN = '00000000-0000-4000-8000-000000000001';
-const CORRECT = { op: 'correct', context_id: CONTEXT, token: TOKEN, replacement: '  Review on Friday' };
+const CORRECT = { op: 'correct', context_id: CONTEXT, token: TOKEN, replacements: [['  Review on Friday', '  Room 4']] };
 const DRAFT = {
   kind: 'draft', token: '00000000-0000-4000-8000-000000000002',
   document: { document_id: 'doc_' + 'b'.repeat(64), filename: 'schedule.md', title: 'Schedule', version: 1 },
-  original: '# Schedule\r\n  Review on Wednesday\r\n', expected: '  Review on Wednesday', replacement: CORRECT.replacement,
+  original: '# Schedule\r\n  Review on Wednesday\r\n', changes: [{ line: 2, before: ['  Review on Wednesday'], after: CORRECT.replacements[0] }],
 };
 
 let home: string;
@@ -46,7 +46,7 @@ it('sends the exact correction from stdin and validates the rotated draft', asyn
 
 it('rejects invalid input without input text or network activity', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
-  const bad = await run(JSON.stringify({ ...CORRECT, replacement: 'Private fixture line\nSecond line' }), fetch);
+  const bad = await run(JSON.stringify({ ...CORRECT, replacements: [['Private fixture line\nSecond line']] }), fetch);
   expect(bad).toMatchObject({ code: 2, stdout: '' });
   expect(JSON.parse(bad.stderr)).toMatchObject({ code: 'invalid_request' });
   expect(bad.stderr).not.toContain('Private fixture line');
@@ -85,4 +85,16 @@ it('reads a prepared draft and a late refusal from a kept-alive reply, and refus
     expect(result).toMatchObject({ code: 1, stdout: '' });
     expect(JSON.parse(result.stderr)).toMatchObject({ code: 'invalid_response' });
   }
+});
+
+it('sends a correction longer than 64 KiB, up to the request bound', async () => {
+  const long = { ...CORRECT, replacements: [['x'.repeat(200_000)]] };
+  const reply = { ...DRAFT, changes: [{ ...DRAFT.changes[0], after: long.replacements[0] }] };
+  const sent = await run(JSON.stringify(long), async (_url, init) => {
+    expect(JSON.parse(String(init?.body))).toEqual(long);
+    return json(reply);
+  });
+  expect(sent).toMatchObject({ code: 0, stderr: '' });
+  const refused = await run(JSON.stringify({ ...CORRECT, replacements: [['x'.repeat(1_100_000)]] }), async () => json(reply));
+  expect(refused).toMatchObject({ code: 2, stdout: '' });
 });

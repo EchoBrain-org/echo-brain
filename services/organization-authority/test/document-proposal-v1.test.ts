@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
+import { applyReviewChangesV1 } from '@echo-brain/organization-api';
 import { openAuthorityDatabase } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database';
 import { applyAuthorityBaseline } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { createAgenticResearchV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
@@ -13,7 +14,8 @@ import { proposeDocumentChangeV1 } from '../src/composition/document-proposal-v1
 
 const note = 'Move the review to Thursday. Leave training on Monday.';
 const text = '# Schedule\r\n  Review: Wednesday  \r\nTraining: Monday\n';
-const scheduleEdit = { kind: 'edit', expected: '  Review: Wednesday  ', replacement: '  Review: Thursday  ', evidence: ['E1', 'E2'] };
+const line = '  Review: Wednesday  ';
+const scheduleEdit = { kind: 'edit', edits: [{ old: line, new: '  Review: Thursday  ' }], evidence: ['E1', 'E2'] };
 const research = (evidence = ['E1', 'E2']) => ({
   parts: [{ question: 'Find one requested review date change.', needs: [{ need: 'Single line edit', status: 'found', evidence }], notes: '' }],
   actions: [{ tool: 'finish', args: {} }],
@@ -55,9 +57,9 @@ describe('private document proposal', () => {
   it('proposes one exact complete line and releases it through the content-free SQLite audit', async () => {
     const h = harness();
     const proposal = await h.propose();
-    expect(proposal).toEqual({ kind: 'edit', expected: scheduleEdit.expected, replacement: scheduleEdit.replacement });
+    expect(proposal).toEqual({ kind: 'edit', changes: [{ line: 2, before: [line], after: ['  Review: Thursday  '] }] });
     if (proposal.kind !== 'edit') throw new Error('Expected a proposal');
-    expect(text.replace(proposal.expected, proposal.replacement)).toBe('# Schedule\r\n  Review: Thursday  \r\nTraining: Monday\n');
+    expect(applyReviewChangesV1(text, proposal.changes)).toBe('# Schedule\r\n  Review: Thursday  \r\nTraining: Monday\n');
     expect(h.generate).toHaveBeenCalledTimes(2);
     const [planner, writer] = h.generate.mock.calls.map(([input]) => input);
     expect(JSON.parse(planner!.user_prompt)).toMatchObject({ scope: 'the supplied starting items', source_catalog: [], opened: [
@@ -79,16 +81,28 @@ describe('private document proposal', () => {
   });
 
   it.each([
-    { text: text + scheduleEdit.expected + '\n', expected: scheduleEdit.expected, replacement: scheduleEdit.replacement },
-    { text, expected: 'Review: Wednesday', replacement: 'Review: Thursday' },
-    { text, expected: scheduleEdit.expected, replacement: scheduleEdit.expected },
-    { text, expected: scheduleEdit.expected, replacement: 'Review: Thursday\nTraining: Tuesday' },
-    { text, expected: scheduleEdit.expected, replacement: 'x'.repeat(16_384) },
-    { text, expected: scheduleEdit.expected, replacement: '   ' },
-    { text, expected: scheduleEdit.expected, replacement: 'Review:\u2028Thursday' },
-    { text: '# Schedule\r\n   \r\nTraining: Monday\n', expected: '   ', replacement: 'Review: Thursday' },
-  ])('stops for a duplicate, partial, unchanged, multiline, oversized or blank edit', async ({ text, expected, replacement }) => {
-    const h = harness({ edit: { ...scheduleEdit, expected, replacement } });
+    { edits: [{ old: 'Wednesday', new: 'Thursday' }], result: '# Schedule\r\n  Review: Thursday  \r\nTraining: Monday\n' },
+    { edits: [{ old: line, new: line + '\n  Room: 4' }], result: '# Schedule\r\n' + line + '\r\n  Room: 4\r\nTraining: Monday\n' },
+    { edits: [{ old: line + '\r\n', new: '' }], result: '# Schedule\r\nTraining: Monday\n' },
+    { edits: [{ old: 'Training: Monday', new: 'Training: Tuesday' }, { old: '# Schedule', new: '# Plan' }], result: '# Plan\r\n' + line + '\r\nTraining: Tuesday\n' },
+    { edits: [{ old: line, new: 'x'.repeat(40_000) }], result: '# Schedule\r\n' + 'x'.repeat(40_000) + '\r\nTraining: Monday\n' },
+    { edits: [{ old: line, new: '   ' }], result: '# Schedule\r\n   \r\nTraining: Monday\n' },
+  ])('proposes part of a line, added lines, a removed line, several places and a long or blank line', async ({ edits, result }) => {
+    const h = harness({ edit: { ...scheduleEdit, edits } });
+    const proposal = await h.propose();
+    if (proposal.kind !== 'edit') throw new Error(JSON.stringify(proposal));
+    expect(applyReviewChangesV1(text, proposal.changes)).toBe(result);
+  });
+
+  it.each([
+    { text: text + line + '\n', edits: scheduleEdit.edits },
+    { text, edits: [{ old: 'Review: Friday', new: 'Review: Thursday' }] },
+    { text, edits: [{ old: line, new: line }] },
+    { text, edits: [{ old: '', new: 'Review: Thursday' }] },
+    { text, edits: [{ old: '# Schedule\r\n' + line, new: 'a' }, { old: line + '\r\nTraining', new: 'b' }] },
+    { text, edits: [] },
+  ])('stops for a repeated, missing, unchanged, empty or overlapping edit', async ({ text, edits }) => {
+    const h = harness({ edit: { ...scheduleEdit, edits } });
     await expect(proposeDocumentChangeV1(h.options, { ...h.input, text })).resolves.toMatchObject({ kind: 'stopped' });
     expect(JSON.parse(h.rows()[0]!.body_json)).toMatchObject({ trigger: 'document_update', outcome: 'not_found' });
   });
@@ -98,7 +112,7 @@ describe('private document proposal', () => {
     await expect(unknown.propose()).resolves.toMatchObject({ kind: 'stopped' });
     expect(unknown.generate).toHaveBeenCalledTimes(3);
 
-    const conflicted = harness({ edit: { kind: 'stopped', expected: '', replacement: '', evidence: [] } });
+    const conflicted = harness({ edit: { kind: 'stopped', edits: [], evidence: [] } });
     conflicted.input.note = 'Move the review to Thursday. Move the review to Friday.';
     await expect(conflicted.propose()).resolves.toMatchObject({ kind: 'stopped' });
     expect(conflicted.generate).toHaveBeenCalledTimes(2);
@@ -107,7 +121,7 @@ describe('private document proposal', () => {
   it('accepts a planner abstention and skips the writer', async () => {
     const h = harness({ plan: { ...research(), parts: [{ question: 'Conflicting instructions', needs: [], notes: '' }] } });
     h.input.note = 'Move the review to Thursday. Move the review to Friday.';
-    await expect(h.propose()).resolves.toMatchObject({ kind: 'stopped', message: 'No clear single-line change was found. Specify one line and what should change.' });
+    await expect(h.propose()).resolves.toMatchObject({ kind: 'stopped', message: 'No clear change was found. Say what should change and where.' });
     expect(h.generate).toHaveBeenCalledOnce();
   });
 
@@ -119,10 +133,9 @@ describe('private document proposal', () => {
     expect(JSON.parse(h.rows()[0]!.body_json)).toMatchObject({ citation_count: 0, outcome: 'not_found' });
   });
 
-  it('stops before inference when a complete input is missing, exceeds the file bound or cannot fit the model', async () => {
+  it('stops before inference when a complete input is missing or cannot fit the model', async () => {
     const h = harness();
     await expect(proposeDocumentChangeV1(h.options, { ...h.input, note: '' })).resolves.toMatchObject({ kind: 'stopped' });
-    await expect(proposeDocumentChangeV1(h.options, { ...h.input, text: 'x'.repeat(16_385) })).resolves.toMatchObject({ kind: 'stopped' });
     await expect(proposeDocumentChangeV1({ ...h.options, generation: { ...generation, context_tokens: 10_000 } },
       { ...h.input, text: 'x'.repeat(4_000) })).resolves.toMatchObject({ kind: 'stopped' });
     expect(h.generate).not.toHaveBeenCalled();

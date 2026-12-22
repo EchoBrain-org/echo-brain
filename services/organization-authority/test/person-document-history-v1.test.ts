@@ -48,7 +48,7 @@ function setup() {
     if (!claim || claim.document_id !== documentId) throw new Error('Expected extraction claim for the document');
     expect(repository.completeExtraction(claim, {
       status, sourceSha256: claim.source_sha256, extractorVersion: 'history-test-v1', message: null,
-      chunks: status === 'ready' ? [{ anchor_kind: 'paragraph', anchor_start: 1, text: Buffer.from(claim.bytes).toString('utf8') }] : [],
+      chunks: status === 'ready' ? [{ anchor_kind: 'paragraph', anchor_start: 1, text: Buffer.from(claim.bytes).toString('utf8').slice(0, 1_000) }] : [],
     })).toBe(true);
   };
   const append = (document_id: string, base: string, text: string, request_id: string = randomUUID(), reauthenticate = owner) =>
@@ -74,17 +74,19 @@ describe('Private Markdown document history', () => {
       f.upload('shared', { audience: { kind: 'team' } }),
       f.upload('associated', { association_project_ids: [PROJECT_ALPHA] }),
       f.upload('plain', { filename: 'schedule.txt' }),
-      f.upload('x'.repeat(16_385)),
     ];
-    for (const [index, doc] of unsuitable.entries()) {
-      if (index < 3) f.extract(doc.document_id);
+    for (const doc of unsuitable) {
+      f.extract(doc.document_id);
       expect(() => f.repository.reviewVersion(f.owner(), doc.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
     }
+    const long = f.upload('x'.repeat(200_000));
+    f.extract(long.document_id);
+    expect(f.repository.reviewVersion(f.owner(), long.document_id)).toEqual({ version: 1, current: true });
     expect(f.repository.reviewTargets(f.member(), contextId).documents).toEqual([]);
     expect(() => f.repository.reviewOriginal(f.member(), eligible.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
-    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([{
-      document_id: eligible.document_id, filename: 'schedule.md', title: 'Schedule', version: 1,
-    }]);
+    expect(f.repository.reviewTargets(f.owner(), contextId).documents).toEqual([long, eligible].map(({ document_id }) => ({
+      document_id, filename: 'schedule.md', title: 'Schedule', version: 1,
+    })));
     expect(f.database.prepare('SELECT count(*) FROM authority_person_document_versions_v1').pluck().get()).toBe(0);
   });
 
@@ -164,7 +166,7 @@ describe('Private Markdown document history', () => {
     }, f.owner)).toThrow('requires a review transaction');
 
     expect(() => f.append(original.document_id, 'Wednesday', 'Thursday', original.request_id)).toThrow(expect.objectContaining({ code: 'conflict' }));
-    expect(() => f.append(original.document_id, 'Wednesday', 'x'.repeat(16_385))).toThrow(expect.objectContaining({ code: 'invalid_request' }));
+    expect(() => f.append(original.document_id, 'Wednesday', '%PDF-1.7')).toThrow(expect.objectContaining({ code: 'invalid_request' }));
     expect(() => f.append(original.document_id, 'Wednesday', 'Thursday', requestId, () => {
       f.database.prepare('INSERT INTO authority_person_document_associations_v1 VALUES (?,?,?,?)')
         .run(original.document_id, PROJECT_ALPHA, OWNER.organization_id, PROJECT_CONTEXT_NOW);

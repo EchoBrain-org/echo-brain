@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
-import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brain/organization-api';
+import type { DocumentReviewRequestV1, DocumentReviewResultV1, ReviewChangeV1 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import { appendAuditRowV1 } from './audit-row-v1.js';
@@ -13,7 +13,7 @@ interface ReviewIdentity {
   sha256: string;
 }
 
-export type ReviewDraft = ReviewIdentity & { kind: 'draft'; expected: string; replacement: string; result_sha256: string };
+export type ReviewDraft = ReviewIdentity & { kind: 'draft'; changes: ReviewChangeV1[]; result_sha256: string };
 export type ReviewReceipt = ReviewIdentity & { kind: 'saved' | 'restored'; previous_id: string };
 export type ReviewCommand = Extract<DocumentReviewRequestV1, { op: 'approve' | 'undo' }>;
 

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  REVIEW_DOCUMENT_BYTES_V1, detectPersonDocumentMediaTypeV1, isReviewLineV1, validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewTargetV1,
+  DOCUMENT_REVIEW_REPLY_MAX_BYTES_V1, applyReviewChangesV1, correctedReviewChangesV1, detectPersonDocumentMediaTypeV1,
+  validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewChangeV1, type ReviewTargetV1,
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
@@ -40,16 +41,8 @@ function content(revision: Revision): string {
   return text;
 }
 
-function changed(text: string, expected: string, replacement: string): Buffer {
-  if (expected === replacement || !isReviewLineV1(replacement)) throw new AuthorityOperationError('invalid_request', 'The replacement must be one changed line');
-  const parts = text.split(/(\r\n|\r|\n)/u);
-  const index = parts.indexOf(expected);
-  if (index < 0 || index % 2 !== 0 || parts.lastIndexOf(expected) !== index) conflict();
-  parts[index] = replacement;
-  const result = Buffer.from(parts.join(''));
-  if (result.length > REVIEW_DOCUMENT_BYTES_V1) throw new AuthorityOperationError('invalid_request', 'The reviewed file is too large');
-  return result;
-}
+/** A draft reply holds the file and, at most, each of its lines once more as a changed line: a file past a third of the reply's bound may not fit it. */
+const fitsReply = (text: string) => 3 * Buffer.byteLength(JSON.stringify(text)) <= DOCUMENT_REVIEW_REPLY_MAX_BYTES_V1;
 
 function checkIdentity(actor: PersonAccessAuthorization, current: PersonAccessAuthorization) {
   if (current.organization_id !== actor.organization_id || current.membership_id !== actor.membership_id ||
@@ -89,18 +82,18 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         can_undo: receipt.kind === 'saved' && saved.current && !saved.filed });
     };
     const preview = (draft: ReviewDraft, original: string, document: ReviewTargetV1) =>
-      release({ kind: 'draft', token: draft.token, document, original, expected: draft.expected, replacement: draft.replacement });
-    const propose = (revision: Revision, expected: string, replacement: string) => {
+      release({ kind: 'draft', token: draft.token, document, original, changes: draft.changes });
+    const propose = (revision: Revision, changes: ReviewChangeV1[]) => {
       const original = content(revision);
-      const bytes = changed(original, expected, replacement);
+      const text = applyReviewChangesV1(original, changes);
+      const bytes = Buffer.from(text);
       try {
-        detectPersonDocumentMediaTypeV1(bytes, revision.metadata.filename);
+        if (changes.length === 0 || text.trim() === '' || detectPersonDocumentMediaTypeV1(bytes, revision.metadata.filename) !== 'text/markdown') throw new Error();
       } catch {
-        throw new AuthorityOperationError('invalid_request', 'The proposed file must remain valid Markdown');
+        throw new AuthorityOperationError('invalid_request', 'The change must leave a different, valid Markdown file');
       }
-      const result_sha256 = sha256Digest(bytes);
       const draft: ReviewDraft = {
-        kind: 'draft', token: randomUUID(), note_sha256, expected, replacement, result_sha256,
+        kind: 'draft', token: randomUUID(), note_sha256, changes, result_sha256: sha256Digest(bytes),
         document_id: revision.metadata.document_id, sha256: revision.metadata.sha256,
       };
       const result = preview(draft, original, target(revision));
@@ -117,14 +110,16 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         const now = read(request.document_id);
         if (state.latest() || now.filed || !now.current || now.metadata.sha256 !== base.metadata.sha256) conflict();
       };
+      const text = content(base);
+      if (!fitsReply(text)) return release({ kind: 'stopped', message: 'This file is too large for Echo to show its review.' });
       on_model_start?.();
       const edit = await proposeDocumentChangeV1(answerOptions, {
         actor, context_id: request.context_id, note: note.text, document_id: request.document_id,
-        filename: base.metadata.filename, text: content(base), recheck, signal,
+        filename: base.metadata.filename, text, recheck, signal,
       });
       return database.transaction(() => {
         recheck();
-        return edit.kind === 'stopped' ? release(edit) : propose(base, edit.expected, edit.replacement);
+        return edit.kind === 'stopped' ? release(edit) : propose(base, edit.changes);
       }).immediate();
     }
 
@@ -139,7 +134,7 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         if (current.filed || !current.current || current.metadata.sha256 !== latest.sha256) conflict();
         let bytes: Uint8Array;
         if (request.op === 'approve' && latest.kind === 'draft') {
-          bytes = changed(content(current), latest.expected, latest.replacement);
+          bytes = Buffer.from(applyReviewChangesV1(content(current), latest.changes));
           if (sha256Digest(bytes) !== latest.result_sha256) conflict();
         } else if (request.op === 'undo' && latest.kind === 'saved') {
           bytes = read(latest.previous_id).bytes;
@@ -174,9 +169,14 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
         state.discard(latest.token);
         return release({ kind: 'stopped', message: 'The document changed. Reopen the note and review its current version.' });
       }
-      return request.op === 'correct'
-        ? propose(revision, latest.expected, request.replacement)
-        : preview(latest, content(revision), target(revision));
+      if (request.op !== 'correct') return preview(latest, content(revision), target(revision));
+      let changes: ReviewChangeV1[];
+      try {
+        changes = correctedReviewChangesV1(latest.changes, request.replacements);
+      } catch {
+        throw new AuthorityOperationError('invalid_request', 'Give one replacement for each change');
+      }
+      return propose(revision, changes);
     }).immediate();
   }
   return { review };

@@ -1,5 +1,5 @@
 import { personReviewCommandV1, validatePersonReviewRequestV1, type PersonReviewRequestV1 } from '@echo-brain/organization-api';
-import { validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
+import { MAX_ORGANIZATION_API_BODY_BYTES, validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
 import { DocumentFileError } from './document-file.js';
 import { validatePersonDocumentSearchV2, parseCanonicalAssociationProjectIdsJsonV1, validatePersonUploadAudienceV3 } from '@echo-brain/organization-api';
 import { readUpdateFile } from './update-file.js';
@@ -266,7 +266,7 @@ Reads one item under your current access: a note's text, an imported meeting's n
 
 Reads one JSON object from standard input. Supply context_id and op (open, prepare, correct, discard, approve or undo).
 When open returns a list with next_cursor, pass that value as cursor with the same context_id to see more files.
-Prepare takes document_id. Correct takes token and replacement. Discard takes token. Approve and undo take token and a UUIDv4 request_id.
+Prepare takes document_id. A draft lists changes, each with line, before and after lines. Correct takes token and replacements: for each change, in order, the lines to use in place of its after lines. Discard takes token. Approve and undo take token and a UUIDv4 request_id.
 If a save or undo is unconfirmed, resend the identical request, including request_id, or reopen the review.
 Prints {ok:true,result:<document review result>}.
 `,
@@ -692,7 +692,7 @@ async function readDocumentReviewInput(input = process.stdin): Promise<string> {
   for await (const chunk of input) {
     const bytes = Buffer.from(chunk);
     size += bytes.length;
-    if (size > MAXIMUM_INPUT_BYTES) throw new Error('Person client input exceeds 64 KiB');
+    if (size > MAX_ORGANIZATION_API_BODY_BYTES) throw new Error('Person client input exceeds the request bound');
     chunks.push(bytes);
   }
   return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
@@ -1206,7 +1206,7 @@ export async function runPersonClientCli(
         let request: ReturnType<typeof validateDocumentReviewRequestV1>;
         try {
           const json = await (dependencies.read_input?.() ?? readDocumentReviewInput());
-          if (Buffer.byteLength(json, 'utf8') > MAXIMUM_INPUT_BYTES) throw new Error();
+          if (Buffer.byteLength(json, 'utf8') > MAX_ORGANIZATION_API_BODY_BYTES) throw new Error();
           request = validateDocumentReviewRequestV1(JSON.parse(json));
         } catch {
           print(stderr, { ok: false, action, code: 'invalid_request', error: 'Supply a valid document review request on standard input.' });
