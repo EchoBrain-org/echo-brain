@@ -1070,7 +1070,22 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   const reviewStatePath = join(home, 'fixture-document-review.json');
   let { draft, receipt, savedRequest }: ReviewState = existsSync(reviewStatePath)
     ? JSON.parse(readFileSync(reviewStatePath, 'utf8')) : {};
-  const persistReview = () => writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, savedRequest }));
+  const scheduleIndex = documents.length;
+  const showSchedule = () => {
+    const target = receipt?.document ?? reviewTarget(1);
+    const original = receipt?.text ?? schedule;
+    documents[scheduleIndex] = {
+      ...target, original, request_id: '00000000-0000-4000-8000-0000000000d8', detected_media_type: 'text/markdown',
+      audience: { kind: 'only_me' }, association_project_ids: [], received_at: NOW, extraction_state: 'ready',
+      pages: [[{ ordinal: 0, anchor_kind: 'paragraph', anchor_start: 1, text: original }]],
+    };
+    ownDocuments.add(target.document_id);
+  };
+  if (mode === 'document-review') showSchedule();
+  const persistReview = () => {
+    writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, savedRequest }));
+    showSchedule();
+  };
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const method = init?.method ?? 'GET';

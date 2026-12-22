@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, type Launched } from './launch.js';
+import { emit, launch, type Launched } from './launch.js';
 
 let run: Launched;
 test.afterEach(async () => { await run?.close(); });
@@ -105,6 +105,71 @@ test('a definite refusal keeps the draft editable without retrying the save', as
   await review.getByRole('button', { name: 'Discard draft' }).click();
   await expect(review.getByRole('combobox')).toBeVisible();
   expect(run.calls().filter(call => call.path === REVIEW_PATH && call.body?.op === 'approve')).toHaveLength(1);
+});
+
+test('the privacy cover keeps an unsent correction only for the open note', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page, app } = run;
+  const note = page.getByTestId('private-note-link').filter({ hasText: NOTE });
+  await note.click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  const edit = review.getByRole('button', { name: 'Edit one line' });
+  const replacement = review.getByRole('textbox', { name: 'Replacement line' });
+  await edit.click();
+  await replacement.fill('Review: Friday');
+  await emit(app, 'echo-test:conceal');
+  await expect(page.getByTestId('concealed')).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Review: Friday');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('Review: Friday');
+  await emit(app, 'echo-test:resume');
+  await expect(replacement).toHaveValue('Review: Friday');
+  await review.getByRole('button', { name: 'Cancel edit' }).click();
+  await edit.click();
+  await expect(replacement).toHaveValue('Review: Thursday');
+  await replacement.fill('Review: Saturday');
+  await page.getByRole('button', { name: 'Back to Home' }).click();
+  await page.getByTestId('document-review-link').click();
+  await expect(edit).toBeVisible();
+  await expect(replacement).toHaveCount(0);
+});
+
+test('Only me opens the current Markdown file after a retried save and undo', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('sidebar-only-me').click();
+  const rows = page.getByTestId('only-me-row');
+  const note = rows.filter({ hasText: NOTE });
+  const file = rows.filter({ hasText: 'Field schedule' });
+  const back = page.getByRole('button', { name: 'Back to Only me' });
+  const review = page.getByTestId('document-review');
+  await file.click();
+  await expect(page.getByTestId('reader-text')).toContainText('Review: Wednesday');
+  await expect(page.getByTestId('reader-meta')).toContainText('11111111');
+  await back.click();
+  await note.click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await review.getByRole('button', { name: 'Check save' }).click();
+  await expect(review.getByRole('heading')).toHaveText('Saved version 2');
+  await back.click();
+  await file.click();
+  await expect(page.getByTestId('reader-text')).toContainText('Review: Thursday');
+  await expect(page.getByTestId('reader-meta')).toContainText('22222222');
+  await back.click();
+  await note.click();
+  await review.getByRole('button', { name: 'Undo' }).click();
+  await review.getByRole('button', { name: 'Restore previous version' }).click();
+  await expect(review.getByRole('heading')).toHaveText('Restored version 3');
+  await back.click();
+  await file.click();
+  await expect(page.getByTestId('reader-text')).toContainText('Review: Wednesday');
+  await expect(page.getByTestId('reader-meta')).toContainText('33333333');
 });
 
 test('keeps document review off by default', async () => {
