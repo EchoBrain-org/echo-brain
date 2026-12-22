@@ -1,6 +1,6 @@
 import { validatePersonDocumentIdV1 } from './person-documents-v1.js';
 import { validatePersonUpdateRequestId, validatePersonUploadContextId } from './person-updates.js';
-import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, boundedList, fail, pageCursor } from './validation.js';
+import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, boundedList, fail, pageCursor, utf8ByteLength } from './validation.js';
 
 export const REVIEW_DOCUMENT_BYTES_V1 = 16 * 1024;
 export const REVIEW_TARGET_PAGE_SIZE_V1 = 20;
@@ -24,9 +24,19 @@ function reviewCursor(value: unknown): string {
   return pageCursor(value, 'review cursor');
 }
 
+export function isReviewLineV1(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && !/[\0\r\n\u2028\u2029\p{Surrogate}]/u.test(value) &&
+    utf8ByteLength(value) <= REVIEW_DOCUMENT_BYTES_V1;
+}
+
 function line(value: unknown): string {
-  assertBoundedText(value, 'review line', REVIEW_DOCUMENT_BYTES_V1, true);
-  if (/[\r\n\u2028\u2029]/u.test(value)) fail('Expected a single line');
+  if (!isReviewLineV1(value)) fail('Expected a single line');
+  return value;
+}
+
+function fileText(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim() === '' || /[\0\p{Surrogate}]/u.test(value) ||
+      utf8ByteLength(value) > REVIEW_DOCUMENT_BYTES_V1) fail(`${label} is invalid`);
   return value;
 }
 
@@ -90,8 +100,7 @@ export function validateDocumentReviewResultV1(value: unknown): DocumentReviewRe
       return { kind, message: result.message };
     case 'draft': {
       keys('token', 'document', 'original', 'expected', 'replacement');
-      const { original } = result;
-      assertBoundedText(original, 'original', REVIEW_DOCUMENT_BYTES_V1, true);
+      const original = fileText(result.original, 'original');
       const expected = line(result.expected);
       const replacement = line(result.replacement);
       if (expected === replacement || original.split(/\r\n|[\r\n]/u).filter(text => text === expected).length !== 1) fail('Invalid line change');
@@ -100,10 +109,10 @@ export function validateDocumentReviewResultV1(value: unknown): DocumentReviewRe
     case 'saved':
     case 'restored':
       keys('token', 'document', 'text', 'current', 'can_undo');
-      assertBoundedText(result.text, 'saved document', REVIEW_DOCUMENT_BYTES_V1, true);
+      const text = fileText(result.text, 'saved document');
       if (typeof result.current !== 'boolean' || typeof result.can_undo !== 'boolean' ||
           (result.can_undo && (!result.current || kind !== 'saved'))) fail('Invalid version status');
-      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), text: result.text, current: result.current, can_undo: result.can_undo };
+      return { kind, document: target(result.document), token: validatePersonUpdateRequestId(result.token), text, current: result.current, can_undo: result.can_undo };
     default:
       return fail('Invalid review result');
   }

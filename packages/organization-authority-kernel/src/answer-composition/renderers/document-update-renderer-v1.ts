@@ -1,5 +1,5 @@
 import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
-import { REVIEW_DOCUMENT_BYTES_V1, type PersonAnswerCitationV3 } from "@echo-brain/organization-api";
+import { REVIEW_DOCUMENT_BYTES_V1, isReviewLineV1, type PersonAnswerCitationV3 } from "@echo-brain/organization-api";
 import { AgenticAskOutputErrorV1 } from "../agentic-ask-v1-model-protocol.js";
 import type { AgenticEvidenceBundleV1 } from "../agentic-evidence-bundle-v1.js";
 import { object } from "../agentic-model-gate-v1.js";
@@ -36,16 +36,12 @@ function exactEvidence(bundle: AgenticEvidenceBundleV1, citation: Citation, kind
     item.text !== undefined && canonicalSha256(item.citation) === fingerprint && sha256Digest(item.text) === citation.source_sha256);
 }
 
-function isLine(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && !/[\0\r\n\p{Surrogate}]/u.test(value);
-}
-
 function parseEdit(value: unknown, cited: readonly string[]) {
   const body = object(value);
   const evidence = body?.evidence;
   if (body?.kind === "stopped" && Object.keys(body).length === 4 && body.expected === "" && body.replacement === "" &&
       Array.isArray(evidence) && evidence.length === 0) return { kind: "stopped" as const };
-  if (body?.kind !== "edit" || Object.keys(body).length !== 4 || !isLine(body.expected) || !isLine(body.replacement) ||
+  if (body?.kind !== "edit" || Object.keys(body).length !== 4 || !isReviewLineV1(body.expected) || !isReviewLineV1(body.replacement) ||
       !Array.isArray(evidence) || evidence.length !== cited.length || !cited.every((id, index) => evidence[index] === id)) {
     throw new AgenticAskOutputErrorV1("Return one complete expected line and replacement, with the exact note and document evidence ids");
   }

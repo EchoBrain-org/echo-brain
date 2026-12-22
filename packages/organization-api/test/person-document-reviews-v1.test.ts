@@ -13,6 +13,17 @@ describe('private document review protocol', () => {
     expect(response(draft)).toEqual(draft);
     expect(response({ kind: 'choose', documents: [document] })).toHaveProperty('documents', [document]);
   });
+  it('keeps every character an uploaded Markdown file may hold, in the file and in a line', () => {
+    const converted = { ...draft, original: '# Review\f\r\n  Wednesday\u0085\r\n', expected: '  Wednesday\u0085', replacement: '  Thursday\u001b' };
+    expect(response(converted)).toEqual(converted);
+    const saved = { kind: 'saved', token, document, text: 'page one\fpage two\u009b', current: true, can_undo: true };
+    expect(response(saved)).toEqual(saved);
+    expect(request({ op: 'correct', context_id, token, replacement: 'Friday\f' })).toHaveProperty('replacement', 'Friday\f');
+    for (const text of ['\0', '\uD800', ' \r\n', 'x'.repeat(16385)]) expect(() => response({ ...saved, text })).toThrow();
+    for (const expected of ['   ', 'Wed\u2028nesday']) {
+      expect(() => response({ ...draft, original: '# Review\r\n' + expected + '\r\n', expected })).toThrow();
+    }
+  });
   it('accepts bounded cursors only when opening and listing eligible files', () => {
     const open = { op: 'open', context_id, cursor: 'YWJj' };
     const page = { kind: 'choose', documents: [document], next_cursor: open.cursor };

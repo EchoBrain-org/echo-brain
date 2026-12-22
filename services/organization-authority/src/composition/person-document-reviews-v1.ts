@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  REVIEW_DOCUMENT_BYTES_V1, detectPersonDocumentMediaTypeV1, validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewTargetV1,
+  REVIEW_DOCUMENT_BYTES_V1, detectPersonDocumentMediaTypeV1, isReviewLineV1, validateDocumentReviewResultV1, type DocumentReviewResultV1, type ReviewTargetV1,
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
@@ -41,10 +41,10 @@ function content(revision: Revision): string {
 }
 
 function changed(text: string, expected: string, replacement: string): Buffer {
+  if (expected === replacement || !isReviewLineV1(replacement)) throw new AuthorityOperationError('invalid_request', 'The replacement must be one changed line');
   const parts = text.split(/(\r\n|\r|\n)/u);
   const index = parts.indexOf(expected);
-  if (index < 0 || index % 2 !== 0 || parts.lastIndexOf(expected) !== index || expected === replacement ||
-      !replacement.trim() || /[\r\n\u2028\u2029]/u.test(replacement)) conflict();
+  if (index < 0 || index % 2 !== 0 || parts.lastIndexOf(expected) !== index) conflict();
   parts[index] = replacement;
   const result = Buffer.from(parts.join(''));
   if (result.length > REVIEW_DOCUMENT_BYTES_V1) throw new AuthorityOperationError('invalid_request', 'The reviewed file is too large');

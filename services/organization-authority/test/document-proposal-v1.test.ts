@@ -84,7 +84,10 @@ describe('private document proposal', () => {
     { text, expected: scheduleEdit.expected, replacement: scheduleEdit.expected },
     { text, expected: scheduleEdit.expected, replacement: 'Review: Thursday\nTraining: Tuesday' },
     { text, expected: scheduleEdit.expected, replacement: 'x'.repeat(16_384) },
-  ])('stops for a duplicate, partial, unchanged, multiline, or oversized edit', async ({ text, expected, replacement }) => {
+    { text, expected: scheduleEdit.expected, replacement: '   ' },
+    { text, expected: scheduleEdit.expected, replacement: 'Review:\u2028Thursday' },
+    { text: '# Schedule\r\n   \r\nTraining: Monday\n', expected: '   ', replacement: 'Review: Thursday' },
+  ])('stops for a duplicate, partial, unchanged, multiline, oversized or blank edit', async ({ text, expected, replacement }) => {
     const h = harness({ edit: { ...scheduleEdit, expected, replacement } });
     await expect(proposeDocumentChangeV1(h.options, { ...h.input, text })).resolves.toMatchObject({ kind: 'stopped' });
     expect(JSON.parse(h.rows()[0]!.body_json)).toMatchObject({ trigger: 'document_update', outcome: 'not_found' });

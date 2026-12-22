@@ -28,8 +28,8 @@ const replacement = '- Review: Thursday';
 const corrected = '- Review: Friday $&';
 const access_token = 'A'.repeat(43);
 
-function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string) {
-  const bytes = Buffer.from(original);
+function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string, text = original) {
+  const bytes = Buffer.from(text);
   const { document_id } = repo.uploadV2(authorization(), {
     schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: randomUUID(),
     filename: 'schedule.md', title, content_length: bytes.length, sha256: sha256Digest(bytes),
@@ -37,11 +37,11 @@ function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string) {
   }, bytes, () => authorization());
   const claim = repo.claimExtraction()!;
   repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
-    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text: original }], message: null });
+    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text }], message: null });
   return document_id;
 }
 
-function setup(editLine = expected, title = 'Calendar') {
+function setup(editLine = expected, title = 'Calendar', text = original) {
   const directory = mkdtempSync(join(tmpdir(), 'echo-review-'));
   const file = join(directory, 'fixture.sqlite');
   let db = projectContextDatabase(file);
@@ -55,7 +55,7 @@ function setup(editLine = expected, title = 'Calendar') {
     text: 'Move the review to Thursday. Leave training on Monday.', audience: { kind }, association_project_ids: [],
   }).context_id;
   const context_id = uploadNote();
-  const document_id = uploadDocument(new SqlitePersonDocumentRepositoryV1(db, () => PROJECT_CONTEXT_NOW), title);
+  const document_id = uploadDocument(new SqlitePersonDocumentRepositoryV1(db, () => PROJECT_CONTEXT_NOW), title, text);
   const evidence = ['E1', 'E2'];
   const generate = vi.fn(async ({ system_prompt }: { system_prompt: string }) => system_prompt.startsWith('Research the task')
     ? { parts: [{ question: 'What changed?', needs: [{ need: 'Review day', status: 'found', evidence }], notes: '' }], actions: [{ tool: 'finish', args: {} }] }
@@ -150,6 +150,23 @@ describe('document review across capture, inference and durable revisions', () =
     const audit = f.db().prepare('SELECT body_json FROM authority_person_document_read_audit_v1').pluck().all().join('');
     expect(audit).not.toContain('Friday');
     expect(audit).not.toContain('Calendar');
+  });
+
+  it('reviews a file that holds control characters left by a conversion', async () => {
+    const converted = '# Calendar\f\r\n' + expected + '\u0085\r\n- Training: Monday\u001b\n';
+    const f = setup(expected + '\u0085', 'Calendar', converted);
+    const draft = await f.prepare();
+    expect(draft).toMatchObject({ original: converted, expected: expected + '\u0085' });
+    expect(await f.run({ op: 'approve', context_id: f.context_id, token: draft.token, request_id: randomUUID() }))
+      .toMatchObject({ kind: 'saved', text: converted.replace(expected + '\u0085', replacement) });
+  });
+
+  it('refuses a correction that leaves the line unchanged or blank as a bad request and keeps the draft', async () => {
+    const f = setup();
+    const draft = await f.prepare();
+    const correct = (line: string) => f.run({ op: 'correct', context_id: f.context_id, token: draft.token, replacement: line });
+    await expect(correct(expected)).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(await f.run({ op: 'open', context_id: f.context_id })).toEqual(draft);
   });
 
   it('rejects a correction that would change the document type and keeps the editable draft', async () => {
