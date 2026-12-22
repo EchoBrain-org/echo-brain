@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem } from '../../src/shared/protocol.js';
-import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, startStore, storeLifecycle } from './harness.js';
+import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, show, startStore, storeLifecycle } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -124,6 +124,45 @@ describe('Only me reads and changes', () => {
     receipt(ok({ kind: 'saved' }));
     await opening;
     expect(calls('list.page')).toHaveLength(reads);
+  });
+
+  it('hands back a review call that finished after its note was left, without touching another note', async () => {
+    override('app.status', () => ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    const store = await startStore();
+    await store.openPrivateNoteFromHome(note.ref.id, ACCOUNT);
+    const draft = ok({ kind: 'draft', token: 'new' });
+    const reply = held.hold('documents.review');
+    const preparing = store.reviewNote({ op: 'prepare', context_id: note.ref.id, document_id: 'doc_schedule' });
+    store.goHome();
+    reply(draft);
+    expect(await preparing).toEqual(draft);
+    expect(store.getState().reader).toBeNull();
+  });
+
+  it('reads Home\'s private notes with Home, on a return and after a private save here, never on a timer', async () => {
+    override('app.status', () => ok(signedIn ? { signed_in: true, account: ACCOUNT, document_reviews: true } : { signed_in: false, account: null }));
+    const store = await startStore();
+    const reads = () => calls('list.page').filter(params => (params.scope as { kind: string }).kind === 'only-me').length;
+    expect(store.getState().privateNotes).toEqual([note]);
+    expect(reads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reads()).toBe(1);
+    await show(store); await flush();
+    expect(reads()).toBe(2);
+    store.openCapture(); store.setComposeText('Move the review to Thursday.'); await store.sendCompose(); await flush();
+    expect(reads()).toBe(3);
+    override('list.page', () => fail('unavailable'));
+    await show(store); await flush();
+    expect(store.getState().privateNotes).toEqual([note]);
+    signedIn = false; await store.refreshStatus(); await flush();
+    expect(store.getState().privateNotes).toEqual([]);
+  });
+
+  it('leaves Home\'s private notes unread while document reviews are off', async () => {
+    const store = await startStore();
+    await show(store); await flush();
+    expect(calls('list.page')).toEqual([]);
+    expect(store.getState().privateNotes).toEqual([]);
   });
 
   it('signing out clears Only me and its reader; signing in again lands on Home', async () => {

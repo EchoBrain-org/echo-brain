@@ -64,9 +64,9 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   const expected = '# Field schedule\nTraining: Monday\nReview: Friday\nKeep the visitor log.\n';
   expect(await review.locator('pre').textContent()).toBe(expected.replaceAll('\n', '\r\n'));
   await page.screenshot({ path: info.outputPath('03-verified.png') });
+  await expect(review).toContainText('Starting another update ends Undo for this one.');
   const approvals = calls().filter(call => call?.op === 'approve');
-  expect(approvals).toHaveLength(2);
-  expect(approvals[0]).toEqual(approvals[1]);
+  expect(approvals).toHaveLength(1);
   expect(approvals[0]?.token).not.toBe(calls().find(call => call?.op === 'correct')?.token);
   expect(calls().filter(call => call?.op === 'prepare')).toHaveLength(1);
   expect(run.calls().filter(call => call.path === REVIEW_PATH).every(call => call.query === '')).toBe(true);
@@ -107,6 +107,41 @@ test('a definite refusal keeps the draft editable without retrying the save', as
   expect(run.calls().filter(call => call.path === REVIEW_PATH && call.body?.op === 'approve')).toHaveLength(1);
 });
 
+test('a save that never left returns to the editable draft after one check', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE, unsent: 'yes' }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await expect(review.getByRole('alert')).toBeVisible();
+  await review.getByRole('button', { name: 'Check save' }).click();
+  await expect(review.getByRole('button', { name: 'Edit one line' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Discard draft' })).toBeVisible();
+  expect(run.calls().filter(call => call.path === REVIEW_PATH && call.body?.op === 'approve')).toHaveLength(1);
+  unlinkSync(join(run.home, 'unsent'));
+  await review.getByRole('button', { name: 'Approve & save' }).click();
+  await review.getByRole('button', { name: 'Check save' }).click();
+  await expect(review.getByRole('heading')).toHaveText('Saved version 2');
+});
+
+test('a draft that arrives after its note was left waits on Home', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE, 'slow-prepare': 'yes' }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+  await review.getByRole('button', { name: 'Prepare draft' }).click();
+  await page.getByRole('button', { name: 'Back to Home' }).click();
+  const link = page.getByTestId('document-review-link');
+  await expect(link).toContainText('Review');
+  await link.click();
+  await expect(review.getByTestId('review-change')).toContainText('Review: Thursday');
+});
+
 test('the privacy cover keeps an unsent correction only for the open note', async () => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
   const { page, app } = run;
@@ -137,7 +172,7 @@ test('the privacy cover keeps an unsent correction only for the open note', asyn
   await expect(replacement).toHaveCount(0);
 });
 
-test('Only me opens the current Markdown file after a retried save and undo', async () => {
+test('Only me opens the current Markdown file after a checked save and undo, and the note can start another update', async () => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
   const { page } = run;
   await page.getByTestId('sidebar-only-me').click();
@@ -170,6 +205,12 @@ test('Only me opens the current Markdown file after a retried save and undo', as
   await file.click();
   await expect(page.getByTestId('reader-text')).toContainText('Review: Wednesday');
   await expect(page.getByTestId('reader-meta')).toContainText('33333333');
+  await back.click();
+  await note.click();
+  await review.getByRole('button', { name: 'Start another update' }).click();
+  await expect(review.getByRole('combobox')).toBeVisible();
+  await review.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Update document' })).toBeVisible();
 });
 
 test('keeps document review off by default', async () => {

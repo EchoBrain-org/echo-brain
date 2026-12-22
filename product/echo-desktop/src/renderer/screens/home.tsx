@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { sameExpect, type Expect, type ListItem } from '../../shared/protocol.js';
-import { rpc } from '../api.js';
-import { reviewsForHome } from '../document-reviews.js';
+import type { Expect } from '../../shared/protocol.js';
+import { reviewsForHome, watchReviewLinks } from '../document-reviews.js';
 import { identity, initial, when } from '../format.js';
 import { message } from '../messages.js';
 import { actionCount, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
@@ -197,24 +196,10 @@ export function Home({ state }: { state: State }) {
   );
 }
 
-function usePrivateNotes(account: Expect | null): readonly ListItem[] {
-  const [loaded, setLoaded] = useState<{ account: Expect; notes: readonly ListItem[] } | null>(null);
-  useEffect(() => {
-    if (!account) return;
-    let active = true;
-    let next: ReturnType<typeof setTimeout>;
-    const read = async () => {
-      const result = await rpc('list.page', { expect: account, scope: { kind: 'only-me' } }).catch(() => null);
-      if (!active) return;
-      setLoaded({ account, notes: result?.ok
-        ? result.value.items.filter(note => note.ref.kind === 'note' && note.visibility === 'only-me').slice(0, 4)
-        : [] });
-      next = setTimeout(read, 15_000);
-    };
-    void read();
-    return () => { active = false; clearTimeout(next); };
-  }, [account?.authority, account?.membership_id]);
-  return loaded && sameExpect(loaded.account, account) ? loaded.notes : [];
+function useReviewLinks(account: Expect | null) {
+  const [, redraw] = useState(0);
+  useEffect(() => watchReviewLinks(() => redraw(count => count + 1)), []);
+  return account ? reviewsForHome(account) : [];
 }
 
 /**
@@ -227,8 +212,8 @@ function Top({ state }: { state: State }) {
   const noProjects = !state.projects.loading && !state.projects.failure && state.projects.items.length === 0 &&
     !state.archivedProjects.loading && !state.archivedProjects.failure && state.archivedProjects.items.length === 0;
   const account = state.status?.document_reviews ? state.status.account : null;
-  const notes = usePrivateNotes(account);
-  const reviews = new Map(account ? reviewsForHome(account) : []);
+  const notes = account ? state.privateNotes : [];
+  const reviews = new Map(useReviewLinks(account));
   const privateNotes = [...new Set([...reviews.keys(), ...notes.map(note => note.ref.id)])];
   if (noProjects && privateNotes.length === 0 && rows.length === 0 && !home?.loading && !home?.failure) {
     return (

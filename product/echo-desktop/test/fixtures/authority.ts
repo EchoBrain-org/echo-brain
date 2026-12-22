@@ -1065,15 +1065,17 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   type ReviewState = {
     draft?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'draft' }>;
     receipt?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'saved' | 'restored' }>;
+    /** The last finished review, closed to start another: its document stays the current one. */
+    closed?: Extract<organizationApi.DocumentReviewResultV1, { kind: 'saved' | 'restored' }>;
     savedRequest?: string;
   };
   const reviewStatePath = join(home, 'fixture-document-review.json');
-  let { draft, receipt, savedRequest }: ReviewState = existsSync(reviewStatePath)
+  let { draft, receipt, closed, savedRequest }: ReviewState = existsSync(reviewStatePath)
     ? JSON.parse(readFileSync(reviewStatePath, 'utf8')) : {};
   const scheduleIndex = documents.length;
   const showSchedule = () => {
-    const target = receipt?.document ?? reviewTarget(1);
-    const original = receipt?.text ?? schedule;
+    const target = (receipt ?? closed)?.document ?? reviewTarget(1);
+    const original = (receipt ?? closed)?.text ?? schedule;
     documents[scheduleIndex] = {
       ...target, original, request_id: '00000000-0000-4000-8000-0000000000d8', detected_media_type: 'text/markdown',
       audience: { kind: 'only_me' }, association_project_ids: [], received_at: NOW, extraction_state: 'ready',
@@ -1083,7 +1085,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   };
   if (mode === 'document-review') showSchedule();
   const persistReview = () => {
-    writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, savedRequest }));
+    writeFileSync(reviewStatePath, JSON.stringify({ draft, receipt, closed, savedRequest }));
     showSchedule();
   };
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -1114,6 +1116,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           return json(receipt ? { ...receipt, current: !elsewhere('superseded'), can_undo: receipt.can_undo && !elsewhere('superseded') } : draft ?? choose);
         case 'prepare':
           if (request.document_id !== reviewTarget(1).document_id) return failure('not_found', 404);
+          if (elsewhere('slow-prepare')) await new Promise(resolve => setTimeout(resolve, 1500));
           draft = { kind: 'draft', token: randomUUID(), document: reviewTarget(1), original: schedule, expected: 'Review: Wednesday', replacement: 'Review: Thursday' };
           persistReview();
           return json(draft);
@@ -1123,12 +1126,14 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           persistReview();
           return json(draft);
         case 'discard':
-          if (request.token !== draft?.token) return failure('conflict', 409);
-          draft = undefined;
+          if (request.token !== (receipt ?? draft)?.token) return failure('conflict', 409);
+          closed = receipt ?? closed;
+          draft = receipt = undefined;
           persistReview();
           return json(choose);
         case 'approve':
           if (savedRequest === JSON.stringify(request)) return json(receipt);
+          if (elsewhere('unsent')) throw new TypeError('Fixture never received the request');
           if (elsewhere('full')) return failure('quota_exceeded', 409);
           if (request.token !== draft?.token || receipt) return failure('conflict', 409);
           receipt = { kind: 'saved', token: randomUUID(), document: reviewTarget(2), text: schedule.replace(draft.expected, draft.replacement), current: true, can_undo: true };

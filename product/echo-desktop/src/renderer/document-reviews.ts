@@ -54,6 +54,14 @@ export function retainReviewLink(account: Expect, contextId: string, link?: Revi
   try { localStorage.setItem(key, JSON.stringify(next)); }
   catch { latest.unsaved = true; }
   memory.set(key, latest);
+  for (const watcher of watchers) watcher();
+}
+
+const watchers = new Set<() => void>();
+
+export function watchReviewLinks(watcher: () => void): () => void {
+  watchers.add(watcher);
+  return () => { watchers.delete(watcher); };
 }
 
 export function reviewsForHome(account: Expect) {

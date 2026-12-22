@@ -64,8 +64,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
       if (code === 'conflict' || code === 'not_found') {
         saveLink();
         if (mounted.current) setView(null);
-      }
-      if ('request_id' in request && (code === 'invalid_request' || code === 'quota_exceeded')) {
+      } else if ('request_id' in request && result.failure.mutation_outcome === 'not_submitted') {
         saveLink({ kind: request.op === 'approve' ? 'draft' : 'receipt' });
         if (mounted.current) setUndo(false);
       }
@@ -101,7 +100,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   const close = () => { setVisible(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
-  const validCorrection = view?.kind === 'draft' && edit !== null && edit.trim() !== '' && !/[\r\n\u2028\u2029]/u.test(edit)
+  const validCorrection = view?.kind === 'draft' && edit !== null && edit.trim() !== '' && !/[\0\r\n\u2028\u2029\p{Surrogate}]/u.test(edit)
     && edit !== view.expected && edit !== view.replacement && new TextEncoder().encode(edit).length <= 16 * 1024;
   const isReceipt = view?.kind === 'saved' || view?.kind === 'restored';
   const title = isReceipt ? `${view.kind === 'saved' ? 'Saved' : 'Restored'} version ${view.document.version}`
@@ -117,7 +116,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
       {pending ? <>
         <p class="notice" role="status">{pending.op === 'approve' ? 'Save' : 'Undo'} is awaiting confirmation. Check its outcome before making another change.</p>
         <div class="actions review-actions">
-          <button type="button" class="primary-button small" onClick={() => void run(pending)}>Check {pending.op === 'approve' ? 'save' : 'undo'}</button>
+          <button type="button" class="primary-button small" onClick={() => void run(open)}>Check {pending.op === 'approve' ? 'save' : 'undo'}</button>
           <button type="button" class="plain-button small" onClick={close}>Close</button>
         </div>
       </> : view?.kind === 'choose' ? <>
@@ -176,11 +175,13 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
           <pre class="selectable">{view.text}</pre>
         </details>
         {undo && <p class="notice">This restores the previous contents as a new version if this version is still current.</p>}
+        {!undo && view.can_undo && <p class="notice">Starting another update ends Undo for this one.</p>}
         <div class="actions review-actions">
           {view.can_undo && (undo
             ? <button type="button" class="primary-button small" onClick={() => void run({ op: 'undo', context_id: contextId, token: view.token, request_id: crypto.randomUUID() })}>Restore previous version</button>
             : <button type="button" class="plain-button small" onClick={() => setUndo(true)}>Undo</button>)}
           <button type="button" class="plain-button small" onClick={() => undo ? setUndo(false) : close()}>{undo ? 'Cancel' : 'Done'}</button>
+          {!undo && <button type="button" class="link-button" onClick={() => void run({ op: 'discard', context_id: contextId, token: view.token })}>Start another update</button>}
         </div>
       </> : (view?.kind === 'stopped' || error) && <>
         {view?.kind === 'stopped' && <p class="notice" role="status">{view.message}</p>}
