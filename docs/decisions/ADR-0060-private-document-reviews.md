@@ -9,7 +9,7 @@ component_ids:
   - CMP-DESKTOP-APP
 created_at: 2026-12-21
 reviewed_at: 2026-12-21
-reviewed_ref: 82c6f55f3e55edaefa90f10239c8992a3cd9b0ee
+reviewed_ref: 9cd87bb76c8166d620d5ae0da616911f99591a98
 status: proposed
 supersedes: []
 superseded_by: []
@@ -33,9 +33,10 @@ the official document remains open.
    **Prepare draft** sends the note and the entire file to Echo's hosted
    model. The document task uses the existing research engine. It can read
    only those two inputs. An incomplete read stops the proposal.
-2. Show the original line and its replacement. The line must occur exactly
-   once. A correction creates a new draft and invalidates the old approval
-   token. Discard leaves the file unchanged.
+2. Show each changed place with the lines it removes and the lines it adds.
+   A correction gives the reviewer's own lines for a change. It creates a new
+   draft and invalidates the old approval token. Discard leaves the file
+   unchanged.
 3. On approval, Authority checks the owner, note, draft, and current document
    revision in one transaction. It stores a new immutable upload and a
    receipt. Repeating the same request returns the recorded result. A reader
@@ -55,13 +56,20 @@ the official document remains open.
 8. If a save or Undo ends without a confirmed outcome, the desktop asks
    Authority what stands and shows it. It does not send the change again.
 
-The pilot supports one line per change and files up to 16 KiB. The line
-rule lets the reviewer check one exact replacement. A line is non-blank
-text without a line break, and one rule decides that for the model, the
-service and the API. A file may hold any character a Markdown upload
-accepts. The size limit is a pilot constraint, separate from the model's
-actual context budget. Revisit both limits under
-[ADR-0055](ADR-0055-a-limit-needs-a-reason.md) before wider use.
+A review sets no limit of its own on how much changes or on the file's size
+([ADR-0055](ADR-0055-a-limit-needs-a-reason.md)). The first pilot allowed one
+changed line in a file up to 16 KiB; neither came from something Echo cannot
+do, so both are gone. A draft lists changed places. At each one, some of the
+file's lines give way to new lines, and either side may be empty, so lines
+can be changed, added or removed. The model returns exact edits. Each names
+text that occurs once in the file, and Echo turns the edits into whole-line
+changes. A new line takes the line ending of the lines it replaces or
+follows. A file may hold any character a Markdown upload accepts.
+
+Two limits remain, and both are things Echo cannot do. The model must be
+able to read the note and the whole file. One reply must carry the file with
+its changed lines, within 4 MiB; Authority checks this before it asks the
+model.
 Test whether reviewing representative changes saves time over editing by hand.
 
 ## Migration, rollback, and evidence

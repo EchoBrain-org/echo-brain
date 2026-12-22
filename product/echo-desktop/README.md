@@ -392,14 +392,15 @@ Authority, export it before `npm run authority:local`. Staging selects it
 with the connector rehearsal. Keep older databases on their matching release.
 
 1. Open a note from **Private notes** on Home or from **Only me**.
-2. Choose **Update document**. Select a private Markdown file up to 16 KiB
-   that you have not filed in a project. For identical names, match the last
+2. Choose **Update document**. Select a private Markdown file that you have
+   not filed in a project. For identical names, match the last
    eight characters of the file ID to those in the document reader.
    Choose **Load more files** to see older uploads.
 3. Choose **Prepare draft** to send the note and the full file to Echo's
    hosted model.
-4. Review the proposed line. Choose **Edit one line** to correct it or
-   **Discard draft** to leave the file unchanged.
+4. Review the proposed changes. A draft can change, add or remove lines in
+   several places. Choose **Edit change** to correct them or **Discard
+   draft** to leave the file unchanged.
 5. Choose **Approve & save** to update your copy in Echo. If confirmation
    fails, choose **Check save**. Echo shows the saved version, or the draft
    again if nothing was saved.
