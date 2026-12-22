@@ -35,10 +35,15 @@ function uploadDocument(repo: SqlitePersonDocumentRepositoryV1, title: string, t
     filename: 'schedule.md', title, content_length: bytes.length, sha256: sha256Digest(bytes),
     audience: { kind: 'only_me' }, association_project_ids: [],
   }, bytes, () => authorization());
-  const claim = repo.claimExtraction()!;
-  repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
-    chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text }], message: null });
+  finishReading(repo, text);
   return document_id;
+}
+
+function finishReading(repo: SqlitePersonDocumentRepositoryV1, text = original) {
+  for (let claim = repo.claimExtraction(); claim; claim = repo.claimExtraction()) {
+    repo.completeExtraction(claim, { status: 'ready', sourceSha256: claim.source_sha256, extractorVersion: 'test',
+      chunks: [{ anchor_kind: 'paragraph', anchor_start: 1, text }], message: null });
+  }
 }
 
 function setup(editLine = expected, title = 'Calendar', text = original) {
@@ -208,6 +213,36 @@ describe('document review across capture, inference and durable revisions', () =
     await expect(f.run({ op: 'approve', context_id: other, token: right.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
     expect(await f.run({ op: 'open', context_id: other })).toMatchObject({ kind: 'stopped' });
     expect(await f.run({ op: 'open', context_id: other })).toEqual({ kind: 'choose', documents: [] });
+  });
+
+  it('closes a finished review so the same note can prepare another change', async () => {
+    const f = setup();
+    const { context_id } = f;
+    const draft = await f.prepare();
+    const saved = await f.run({ op: 'approve', context_id, token: draft.token, request_id: randomUUID() });
+    if (saved.kind !== 'saved') throw new Error('missing receipt');
+    const restored = await f.run({ op: 'undo', context_id, token: saved.token, request_id: randomUUID() });
+    if (restored.kind !== 'restored') throw new Error('missing receipt');
+    finishReading(new SqlitePersonDocumentRepositoryV1(f.db()));
+    const again = { op: 'prepare' as const, context_id, document_id: restored.document.document_id };
+    await expect(f.run(again)).rejects.toMatchObject({ code: 'conflict' });
+    await expect(f.run({ op: 'discard', context_id, token: saved.token })).rejects.toMatchObject({ code: 'conflict' });
+    expect(await f.run({ op: 'discard', context_id, token: restored.token }))
+      .toMatchObject({ kind: 'choose', documents: [{ document_id: restored.document.document_id, version: 3 }] });
+    expect(await f.run(again)).toMatchObject({ kind: 'draft', document: { version: 3 }, expected, replacement });
+  });
+
+  it('ends Undo for a saved change once its review is closed, and keeps the saved file', async () => {
+    const f = setup();
+    const { context_id } = f;
+    const draft = await f.prepare();
+    const saved = await f.run({ op: 'approve', context_id, token: draft.token, request_id: randomUUID() });
+    if (saved.kind !== 'saved') throw new Error('missing receipt');
+    expect(await f.run({ op: 'discard', context_id, token: saved.token })).toMatchObject({ kind: 'choose' });
+    expect(await f.run({ op: 'open', context_id })).toMatchObject({ kind: 'choose' });
+    await expect(f.run({ op: 'undo', context_id, token: saved.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
+    await expect(f.run({ op: 'correct', context_id, token: saved.token, replacement: corrected })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.db().prepare('SELECT count(*) FROM authority_person_documents_v1').pluck().get()).toBe(2);
   });
 
   it('never sends an unreadable note or an absent document to a model', async () => {

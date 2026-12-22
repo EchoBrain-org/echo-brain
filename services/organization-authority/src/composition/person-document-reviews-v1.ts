@@ -161,14 +161,13 @@ export function createPersonDocumentReviewsV1(options: Options): PersonDocumentR
     return database.transaction(() => {
       reauthorize();
       const latest = state.latest();
-      if (request.op === 'open') {
-        if (!latest) return choose(request.cursor);
-        if (latest.kind !== 'draft') return verify(latest);
-      } else if (!latest || latest.kind !== 'draft' || latest.token !== request.token) conflict();
+      if (request.op === 'open' && !latest) return choose(request.cursor);
+      if (!latest || (request.op !== 'open' && latest.token !== request.token)) conflict();
       if (request.op === 'discard') {
         state.discard(latest.token);
         return choose();
       }
+      if (latest.kind !== 'draft') return request.op === 'open' ? verify(latest) : conflict();
       const revision = read(latest.document_id);
       if (revision.filed || !revision.current || latest.sha256 !== revision.metadata.sha256 || latest.note_sha256 !== note_sha256) {
         state.discard(latest.token);
