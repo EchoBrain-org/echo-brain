@@ -284,7 +284,7 @@ describe('document review across capture, inference and durable revisions', () =
     f.generate.mockImplementationOnce(async () => {
       f.db().prepare('INSERT INTO authority_document_reviews_v1 (organization_id,membership_id,context_id,token,body_json) VALUES (?,?,?,?,?)')
         .run(OWNER.organization_id, OWNER.membership_id, f.context_id, draft.token, JSON.stringify(draft));
-      return {};
+      return { parts: [], actions: [{ tool: 'finish', args: {} }] };
     });
     const late = await call({ op: 'prepare', document_id: f.document_id });
     expect(late.status).toBe(200);
