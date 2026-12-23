@@ -2578,9 +2578,25 @@ import json, os, pathlib, sys, tempfile`;
     );
   });
 
-  it("passes the document review switch to the Authority in both Compose lanes", () => {
+  it("passes the local document review switch to the Authority", () => {
     expect(deploymentFile("compose.clean-v1.yaml")).toContain('ECHO_DOCUMENT_REVIEWS: "${ECHO_DOCUMENT_REVIEWS:-}"');
-    expect(deploymentFile("compose.clean-v1.ec2.yaml")).toContain('ECHO_DOCUMENT_REVIEWS: "${ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE:+1}"');
+  });
+
+  it.each([
+    { mode: "ordinary", meetings: "", connector: "", reviews: "", atlassian: "" },
+    { mode: "four-meeting", meetings: "/echo-clean/meetings", connector: "", reviews: "1", atlassian: "" },
+    { mode: "connector", meetings: "", connector: "/echo-clean/private/staging-connector-rehearsal.json", reviews: "1", atlassian: "true" },
+  ])("selects document reviews and Atlassian sources for the $mode EC2 profile", ({ meetings, connector, reviews, atlassian }) => {
+    const env: Record<string, string> = {
+      ECHO_STAGING_SYNTHETIC_MEETINGS_DIR: meetings,
+      ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE: connector,
+    };
+    const overlay = deploymentFile("compose.clean-v1.ec2.yaml");
+    const interpolatedSetting = (name: string) => overlay.match(new RegExp(`^ +${name}: "([^"]*)"$`, "m"))?.[1]
+      .replace(/\$\{(\w+):\+(\w+)\}/g, (_, key: string, value: string) => env[key] ? value : "");
+    expect(interpolatedSetting("ECHO_DOCUMENT_REVIEWS")).toBe(reviews);
+    expect(interpolatedSetting("ECHO_STAGING_JIRA_ASK_V1")).toBe(atlassian);
+    expect(interpolatedSetting("ECHO_STAGING_CONFLUENCE_ASK_V1")).toBe(atlassian);
   });
 
   it("does not override immutable image identity in the Compose profiles", () => {
