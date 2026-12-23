@@ -142,8 +142,9 @@ the profile is present:
   (`npm run eval:research-loop`).
 - `ECHO_DOCUMENT_REVIEWS=1` serves private document reviews
   ([ADR-0060](../../docs/decisions/ADR-0060-private-document-reviews.md)) on
-  any Authority. The staging overlay sets it with the connector rehearsal;
-  the base Compose profile passes the operator's own value.
+  any Authority. The staging overlay also enables reviews for the four
+  synthetic meetings, which leave Jira and Confluence off. The base Compose
+  profile passes the operator's own value.
 
 ### Reconnect Jira after the rehearsal root was retired
 

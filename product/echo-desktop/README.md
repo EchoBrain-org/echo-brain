@@ -388,8 +388,9 @@ unfinished checks included, when ECHO returns.
 The [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md)
 is off by default. Use a fresh V19 Authority instance and set
 `ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. For a local
-Authority, export it before `npm run authority:local`. Staging selects it
-with the connector rehearsal. Keep older databases on their matching release.
+Authority, export it before `npm run authority:local`. On staging, the
+Authority enables reviews for both the connector rehearsal and the four
+synthetic meetings. Keep older databases on their matching release.
 
 1. Open a note from **Private notes** on Home or from **Only me**.
 2. Choose **Update document**. Select a private Markdown file that you have

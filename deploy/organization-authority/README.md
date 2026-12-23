@@ -540,10 +540,13 @@ server image, Person client and runtime profile selected for the new rehearsal.
 Create a private input directory containing only `onboarding.clean-v1.json`,
 `release.json` and `runtime-profile.json`. Set `reuseCurrentProviderInputs`
 to `true` in the private transfer controller. Choose exactly one rehearsal.
+Both enable private document reviews on the Authority. For reviews without
+Jira or Confluence, choose the four synthetic meetings. Launch the matching
+desktop with `ECHO_DOCUMENT_REVIEWS=1` to use the review UI.
 
 | Rehearsal | Transfer controller | Onboarding manifest |
 | --- | --- | --- |
-| Connectors and private document reviews | Set `stagingConnectorRehearsal` to `true`. Omit `stagingSyntheticMeetingsDir`. | Include the [staging connector profile](#optional-staging-connector-rehearsal). |
+| Connectors and the ordinary canary | Set `stagingConnectorRehearsal` to `true`. Omit `stagingSyntheticMeetingsDir`. | Include the [staging connector profile](#optional-staging-connector-rehearsal). |
 | Four synthetic meetings | Set `stagingSyntheticMeetingsDir` to the [fixture directory](#fresh-four-meeting-staging-rehearsal). Omit `stagingConnectorRehearsal`. | Omit `staging_connector_rehearsal`. |
 
 This example selects the four meetings. Use a fresh operation ID for each transfer.

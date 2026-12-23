@@ -80,8 +80,9 @@ Use a separate fresh instance for trials. Turning off
 `ECHO_DOCUMENT_REVIEWS` on Authority and desktop stops further reviews and
 preserves saved versions. It does not revert the schema. The base Compose
 profile passes the operator's own `ECHO_DOCUMENT_REVIEWS` to Authority, which
-serves the local lane. The staging overlay sets it with the reviewed
-connector rehearsal. The desktop reads it from its own environment.
+serves the local lane. The staging overlay enables reviews for either the
+connector rehearsal or the four synthetic meetings. The desktop reads the
+switch from its own environment.
 
 The [Authority tests](../../services/organization-authority/test/person-document-reviews-v1.test.ts)
 exercise SQLite, access checks, stale approvals, and retry after restart.
