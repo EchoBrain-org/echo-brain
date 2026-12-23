@@ -6,9 +6,6 @@
  * courier only: one uploaded object version is granted to the host for one
  * bounded SSM command, then the object, local archive, receipt, and IAM grant
  * are removed.
- *
- * This tool never parses or prints onboarding values. The established host
- * wrapper remains the authority for semantic input validation and preparation.
  */
 
 import {
@@ -57,8 +54,9 @@ const MAXIMUM_INPUT_TOTAL_BYTES = 40 * 1024 * 1024;
 // one at 256 KiB. Reject earlier so a plan cannot courier an input that the
 // approved host command will necessarily refuse.
 const MAXIMUM_STAGING_SYNTHETIC_MEETING_FILE_BYTES = 256 * 1024;
+const ONBOARDING_MANIFEST = "onboarding.clean-v1.json";
 const INPUT_FILES = Object.freeze([
-  "onboarding.clean-v1.json",
+  ONBOARDING_MANIFEST,
   "release.json",
   "runtime-profile.json",
   "oidc-config.json",
@@ -68,7 +66,7 @@ const INPUT_FILES = Object.freeze([
 ]);
 // Provider reuse carries only the non-secret inputs; the host keeps its current secrets.
 const REUSABLE_STAGING_INPUT_FILES = Object.freeze([
-  "onboarding.clean-v1.json",
+  ONBOARDING_MANIFEST,
   "release.json",
   "runtime-profile.json",
 ]);
@@ -179,11 +177,39 @@ function exactPrivateInputLeaves({ sourceDir, names, prefix = "", directoryCode,
   }));
 }
 
-export function createOnboardingInputArchive({ sourceDir, stagingSyntheticMeetingsDir, reuseCurrentProviderInputs, output }) {
+function rehearsalSelectionError({ stagingSyntheticMeetings, reuseCurrentProviderInputs, stagingConnectorRehearsal }) {
   if (reuseCurrentProviderInputs !== undefined && reuseCurrentProviderInputs !== true)
-    refuse("reuse_current_provider_inputs_invalid");
-  if (reuseCurrentProviderInputs === true && stagingSyntheticMeetingsDir === undefined)
-    refuse("reuse_current_provider_inputs_requires_staging_synthetic_meetings");
+    return "reuse_current_provider_inputs_invalid";
+  if (stagingConnectorRehearsal !== undefined && stagingConnectorRehearsal !== true)
+    return "staging_connector_rehearsal_invalid";
+  if (stagingConnectorRehearsal === true && stagingSyntheticMeetings)
+    return "staging_rehearsal_sources_conflict";
+  if (stagingConnectorRehearsal === true && reuseCurrentProviderInputs !== true)
+    return "staging_connector_rehearsal_requires_provider_reuse";
+  if (reuseCurrentProviderInputs === true && !stagingSyntheticMeetings && stagingConnectorRehearsal !== true)
+    return "reuse_current_provider_inputs_requires_staging_rehearsal_source";
+  return undefined;
+}
+
+function requireConnectorRehearsalManifest(content) {
+  const code = "staging_connector_rehearsal_manifest_required";
+  let profile;
+  try {
+    profile = JSON.parse(content.toString("utf8"))?.staging_connector_rehearsal;
+  } catch {
+    refuse(code);
+  }
+  if (profile === null || typeof profile !== "object" || Array.isArray(profile))
+    refuse(code);
+}
+
+export function createOnboardingInputArchive({ sourceDir, stagingSyntheticMeetingsDir, reuseCurrentProviderInputs, stagingConnectorRehearsal, output }) {
+  const selectionError = rehearsalSelectionError({
+    stagingSyntheticMeetings: stagingSyntheticMeetingsDir !== undefined,
+    reuseCurrentProviderInputs,
+    stagingConnectorRehearsal,
+  });
+  if (selectionError !== undefined) refuse(selectionError);
   const inputLeaves = exactPrivateInputLeaves({
     sourceDir,
     names: reuseCurrentProviderInputs === true ? REUSABLE_STAGING_INPUT_FILES : INPUT_FILES,
@@ -213,7 +239,10 @@ export function createOnboardingInputArchive({ sourceDir, stagingSyntheticMeetin
     if (state.size > leaf.maximumFileBytes) refuse("input_file_too_large");
     totalBytes += state.size;
     if (totalBytes > MAXIMUM_INPUT_TOTAL_BYTES) refuse("input_total_too_large");
-    entries.push({ name: archiveName, content: readFileSync(path), mode: 0o600 });
+    const content = readFileSync(path);
+    if (stagingConnectorRehearsal === true && archiveName === ONBOARDING_MANIFEST)
+      requireConnectorRehearsalManifest(content);
+    entries.push({ name: archiveName, content, mode: 0o600 });
   }
   const archive = deterministicTarGz(entries, { invalid: () => refuse("archive_header_invalid") });
   writeFileSync(destination, archive, { encoding: undefined, flag: "wx", mode: 0o600 });
@@ -238,23 +267,27 @@ function parseConfig(path) {
     "privateInputDir",
     "stagingSyntheticMeetingsDir",
     "reuseCurrentProviderInputs",
+    "stagingConnectorRehearsal",
     "archiveDir",
   ]);
   if (Object.keys(value).some((key) => !allowed.has(key)))
     refuse("transfer_input_property_not_allowed");
-  const reuseCurrentProviderInputs = value.reuseCurrentProviderInputs;
-  if (reuseCurrentProviderInputs !== undefined && reuseCurrentProviderInputs !== true)
-    refuse("reuse_current_provider_inputs_invalid");
-  if (reuseCurrentProviderInputs === true && value.stagingSyntheticMeetingsDir === undefined)
-    refuse("reuse_current_provider_inputs_requires_staging_synthetic_meetings");
+  const { stagingSyntheticMeetingsDir, reuseCurrentProviderInputs, stagingConnectorRehearsal } = value;
+  const selectionError = rehearsalSelectionError({
+    stagingSyntheticMeetings: stagingSyntheticMeetingsDir !== undefined,
+    reuseCurrentProviderInputs,
+    stagingConnectorRehearsal,
+  });
+  if (selectionError !== undefined) refuse(selectionError);
   return Object.freeze({
     archiveDir: exact(value.archiveDir, /^\/.+/, "archive_directory_invalid"),
     operationId: exact(value.operationId, OPERATION, "operation_id_invalid"),
     privateInputDir: exact(value.privateInputDir, /^\/.+/, "input_directory_invalid"),
-    stagingSyntheticMeetingsDir: value.stagingSyntheticMeetingsDir === undefined
+    stagingSyntheticMeetingsDir: stagingSyntheticMeetingsDir === undefined
       ? undefined
-      : exact(value.stagingSyntheticMeetingsDir, /^\/.+/, "staging_synthetic_meetings_directory_invalid"),
+      : exact(stagingSyntheticMeetingsDir, /^\/.+/, "staging_synthetic_meetings_directory_invalid"),
     reuseCurrentProviderInputs,
+    stagingConnectorRehearsal,
     region: exact(value.region, REGION, "region_invalid"),
     stackName: exact(value.stackName, STACK, "stack_name_invalid"),
   });
@@ -612,11 +645,19 @@ function clearParameters() {
 }
 
 /** The only remote code path. It emits one fixed success marker and nothing else. */
-export function onboardingTransferSsmCommands({ artifact, region, stagingSyntheticMeetings = false, reuseCurrentProviderInputs = false, operationId }) {
+export function onboardingTransferSsmCommands({ artifact, region, stagingSyntheticMeetings = false, reuseCurrentProviderInputs, stagingConnectorRehearsal, operationId }) {
+  if (typeof stagingSyntheticMeetings !== "boolean") refuse("staging_synthetic_meetings_invalid");
+  const selectionError = rehearsalSelectionError({
+    stagingSyntheticMeetings,
+    reuseCurrentProviderInputs: reuseCurrentProviderInputs === false ? undefined : reuseCurrentProviderInputs,
+    stagingConnectorRehearsal,
+  });
+  if (selectionError !== undefined) refuse(selectionError);
   const selectedSyntheticMeetings = stagingSyntheticMeetings === true;
   const reuseCurrentProvider = reuseCurrentProviderInputs === true;
-  if (reuseCurrentProvider && !selectedSyntheticMeetings)
-    refuse("reuse_current_provider_inputs_requires_staging_synthetic_meetings");
+  const syntheticMeetingsArgument = selectedSyntheticMeetings
+    ? ' --staging-synthetic-meetings-dir "$meetings"'
+    : "";
   const stageOperationId = reuseCurrentProvider
     ? exact(operationId, OPERATION, "operation_id_invalid")
     : undefined;
@@ -694,16 +735,16 @@ ${meetingChecks}`;
     'input="$workdir/input"',
     extraction,
     ...(reuseCurrentProvider
-      ? [`/srv/echo-authority-clean-v1/onboard-clean-v1.sh stage-rehearsal-inputs --operation-id '${stageOperationId}' --artifact-sha256 '${artifact.sha256}' --input-dir "$input" --staging-synthetic-meetings-dir "$meetings" >/dev/null 2>&1`]
+      ? [`/srv/echo-authority-clean-v1/onboard-clean-v1.sh stage-rehearsal-inputs --operation-id '${stageOperationId}' --artifact-sha256 '${artifact.sha256}' --input-dir "$input"${stagingConnectorRehearsal === true ? " --staging-connector-rehearsal" : syntheticMeetingsArgument} >/dev/null 2>&1`]
       : [
-        `/srv/echo-authority-clean-v1/onboard-clean-v1.sh doctor --input-dir "$input"${selectedSyntheticMeetings ? ' --staging-synthetic-meetings-dir "$meetings"' : ""} >/dev/null 2>&1`,
-        `/srv/echo-authority-clean-v1/onboard-clean-v1.sh prepare --input-dir "$input"${selectedSyntheticMeetings ? ' --staging-synthetic-meetings-dir "$meetings"' : ""} >/dev/null 2>&1`,
+        `/srv/echo-authority-clean-v1/onboard-clean-v1.sh doctor --input-dir "$input"${syntheticMeetingsArgument} >/dev/null 2>&1`,
+        `/srv/echo-authority-clean-v1/onboard-clean-v1.sh prepare --input-dir "$input"${syntheticMeetingsArgument} >/dev/null 2>&1`,
       ]),
     `printf '${SUCCESS.trim()}\\n'`,
   ]);
 }
 
-function submitSsmTransfer({ artifact, instanceId, region, stagingSyntheticMeetings, reuseCurrentProviderInputs, operationId }, aws) {
+function submitSsmTransfer({ artifact, instanceId, region, stagingSyntheticMeetings, reuseCurrentProviderInputs, stagingConnectorRehearsal, operationId }, aws) {
   const sent = awsJson([
     "ssm",
     "send-command",
@@ -722,6 +763,7 @@ function submitSsmTransfer({ artifact, instanceId, region, stagingSyntheticMeeti
         region,
         stagingSyntheticMeetings,
         reuseCurrentProviderInputs,
+        stagingConnectorRehearsal,
         operationId,
       }),
       executionTimeout: ["300"],
@@ -859,10 +901,11 @@ function readReceipt(path) {
     exact(receipt.sha256, SHA256, "receipt_invalid") === undefined ||
     (receipt.staging_synthetic_meetings !== undefined &&
       receipt.staging_synthetic_meetings !== true) ||
-    (receipt.reuse_current_provider_inputs !== undefined &&
-      receipt.reuse_current_provider_inputs !== true) ||
-    (receipt.reuse_current_provider_inputs === true &&
-      receipt.staging_synthetic_meetings !== true) ||
+    rehearsalSelectionError({
+      stagingSyntheticMeetings: receipt.staging_synthetic_meetings === true,
+      reuseCurrentProviderInputs: receipt.reuse_current_provider_inputs,
+      stagingConnectorRehearsal: receipt.staging_connector_rehearsal,
+    }) !== undefined ||
     typeof receipt.object_key !== "string" ||
     !/^authority-staging\/onboarding\/onboarding-[a-z0-9][a-z0-9-]{7,63}\.tar\.gz$/.test(receipt.object_key) ||
     (receipt.state === "uploading" && (
@@ -911,6 +954,9 @@ function rehearsalStageCompletion(receipt, courierCleanupState) {
     region: receipt.region,
     stack_name: receipt.stack_name,
     instance_id: receipt.instance_id,
+    ...(receipt.staging_connector_rehearsal === true
+      ? { staging_connector_rehearsal: true }
+      : {}),
     host_stage_path: `/srv/echo-authority-clean-v1/rehearsal-inputs/${receipt.operation_id}`,
     next_human_action: `./onboard-clean-v1.sh replace-rehearsal --confirm-no-live-users --reuse-provider-inputs ${receipt.operation_id} && ./onboard-clean-v1.sh prepare-rehearsal --operation-id ${receipt.operation_id}`,
   });
@@ -934,6 +980,7 @@ function persistRehearsalStageCompletion(receiptPathname, receipt, courierCleanu
     prior?.region !== completion.region ||
     prior?.stack_name !== completion.stack_name ||
     prior?.instance_id !== completion.instance_id ||
+    prior?.staging_connector_rehearsal !== completion.staging_connector_rehearsal ||
     prior?.host_stage_path !== completion.host_stage_path
   ) {
     refuse("rehearsal_stage_completion_conflict");
@@ -1145,6 +1192,7 @@ export function planOnboardingTransfer(configPath, { aws = DEFAULT_AWS, writeRec
       sourceDir: config.privateInputDir,
       stagingSyntheticMeetingsDir: config.stagingSyntheticMeetingsDir,
       reuseCurrentProviderInputs: config.reuseCurrentProviderInputs,
+      stagingConnectorRehearsal: config.stagingConnectorRehearsal,
       output: resolve(config.archiveDir, `${config.operationId}.tar.gz`),
     });
     const stack = checkedStack(config.region, config.stackName, aws);
@@ -1189,6 +1237,9 @@ export function planOnboardingTransfer(configPath, { aws = DEFAULT_AWS, writeRec
       ...(config.reuseCurrentProviderInputs === undefined
         ? {}
         : { reuse_current_provider_inputs: true }),
+      ...(config.stagingConnectorRehearsal === true
+        ? { staging_connector_rehearsal: true }
+        : {}),
     });
     path = persistReceipt(plannedReceiptPath, receipt);
     const artifact = uploadExactObject({
@@ -1321,7 +1372,8 @@ export function executeOnboardingTransfer(receiptPathname, {
       instanceId: receipt.instance_id,
       region: receipt.region,
       stagingSyntheticMeetings: receipt.staging_synthetic_meetings === true,
-      reuseCurrentProviderInputs: receipt.reuse_current_provider_inputs === true,
+      reuseCurrentProviderInputs: receipt.reuse_current_provider_inputs,
+      stagingConnectorRehearsal: receipt.staging_connector_rehearsal,
       operationId: receipt.operation_id,
     }, aws);
     const submitted = Object.freeze({ ...receipt, state: "ssm_submitted", command_id: commandId });
@@ -1505,6 +1557,9 @@ export function preflightOnboardingInput(configPath) {
     ...(config.reuseCurrentProviderInputs === undefined
       ? {}
       : { reuse_current_provider_inputs: true }),
+    ...(config.stagingConnectorRehearsal === true
+      ? { staging_connector_rehearsal: true }
+      : {}),
     directory_private: input.directoryPrivate,
     required_files: input.files,
     // Names can themselves be sensitive or misleading operational metadata.

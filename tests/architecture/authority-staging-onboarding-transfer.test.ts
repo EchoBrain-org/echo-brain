@@ -32,6 +32,7 @@ const createOnboardingInputArchive = createArchive as (options: {
   sourceDir: string;
   stagingSyntheticMeetingsDir?: string;
   reuseCurrentProviderInputs?: boolean;
+  stagingConnectorRehearsal?: boolean;
   output: string;
 }) => ReturnType<typeof createArchive>;
 const onboardingTransferSsmCommands = ssmCommands as (options: {
@@ -39,6 +40,7 @@ const onboardingTransferSsmCommands = ssmCommands as (options: {
   artifact: Readonly<Record<string, string>>;
   stagingSyntheticMeetings?: boolean;
   reuseCurrentProviderInputs?: boolean;
+  stagingConnectorRehearsal?: boolean;
   operationId?: string;
 }) => ReturnType<typeof ssmCommands>;
 
@@ -86,6 +88,32 @@ function inputDirectory() {
 
 function reusableStagingInputDirectory() {
   return privateFiles("echo-authority-rehearsal-input-", REUSABLE_INPUT_FILES);
+}
+
+function connectorRehearsalInputDirectory() {
+  const source = reusableStagingInputDirectory();
+  writeFileSync(join(source, "onboarding.clean-v1.json"), JSON.stringify({
+    kind: "echo-clean-v1-onboarding-input-v1",
+    schema_version: 1,
+    runtime_user: "synthetic",
+    organization_name: "Synthetic Organization",
+    owner_display_name: "Synthetic Owner",
+    owner_email: "owner@example.test",
+    authority_host: "authority-staging.echobrain.org",
+    aws_region: "us-west-2",
+    nango_integration_key: "synthetic",
+    staging_connector_rehearsal: {
+      schema_version: 3,
+      kind: "echo-staging-connector-rehearsal-profile-v3",
+      read_policy: "initial-owner-jira-pointer-v3",
+      jira: {
+        cloud_id: "00000000-0000-4000-8000-000000000001",
+        integration_key: "synthetic-jira",
+        project: "TEST",
+      },
+    },
+  }), { mode: 0o600 });
+  return source;
 }
 
 function stagingSyntheticMeetingsDirectory() {
@@ -272,6 +300,7 @@ function privateConfig(
   archive: string,
   stagingSyntheticMeetingsDir?: string,
   reuseCurrentProviderInputs?: boolean | string,
+  stagingConnectorRehearsal?: unknown,
 ) {
   const path = join(archive, "input.json");
   writeFileSync(path, JSON.stringify({
@@ -286,13 +315,16 @@ function privateConfig(
     ...(reuseCurrentProviderInputs === undefined
       ? {}
       : { reuseCurrentProviderInputs }),
+    ...(stagingConnectorRehearsal === undefined
+      ? {}
+      : { stagingConnectorRehearsal }),
   }), { mode: 0o600 });
   chmodSync(path, 0o600);
   return path;
 }
 
 describe("Authority staging onboarding input preflight", () => {
-  it("accepts server-local provider input reuse only for the selected four-fixture rehearsal", () => {
+  it("accepts server-local provider input reuse for the selected four-fixture rehearsal", () => {
     const source = reusableStagingInputDirectory();
     const archive = privateDirectory("echo-authority-onboarding-archive-");
     const meetings = stagingSyntheticMeetingsDirectory();
@@ -306,6 +338,55 @@ describe("Authority staging onboarding input preflight", () => {
       reuse_current_provider_inputs: true,
       required_files: REUSABLE_INPUT_FILES.map((name) => ({ name, state: "ready" })),
     });
+    expect(report).not.toHaveProperty("staging_connector_rehearsal");
+  });
+
+  it("reports connector reuse from file metadata alone", () => {
+    const source = reusableStagingInputDirectory();
+    const archive = privateDirectory("echo-authority-onboarding-archive-");
+    const report = preflightOnboardingInput(
+      privateConfig(source, archive, undefined, true, true),
+    );
+
+    expect(report).toMatchObject({
+      ready: true,
+      reuse_current_provider_inputs: true,
+      staging_connector_rehearsal: true,
+      required_files: REUSABLE_INPUT_FILES.map((name) => ({ name, state: "ready" })),
+    });
+    expect(report).not.toHaveProperty("staging_synthetic_meetings");
+  });
+
+  it.each([false, "true", null, 1, {}])('rejects stagingConnectorRehearsal=%j', (selection) => {
+    const source = reusableStagingInputDirectory();
+    const archive = privateDirectory("echo-authority-onboarding-archive-");
+    expect(() => preflightOnboardingInput(
+      privateConfig(source, archive, undefined, true, selection),
+    )).toThrow("staging_connector_rehearsal_invalid");
+  });
+
+  it("requires provider reuse for the connector selector", () => {
+    const source = inputDirectory();
+    const archive = privateDirectory("echo-authority-onboarding-archive-");
+    expect(() => preflightOnboardingInput(
+      privateConfig(source, archive, undefined, undefined, true),
+    )).toThrow("staging_connector_rehearsal_requires_provider_reuse");
+  });
+
+  it("rejects selecting both rehearsal sources", () => {
+    const source = reusableStagingInputDirectory();
+    const archive = privateDirectory("echo-authority-onboarding-archive-");
+    const meetings = stagingSyntheticMeetingsDirectory();
+    expect(() => preflightOnboardingInput(
+      privateConfig(source, archive, meetings, true, true),
+    )).toThrow("staging_rehearsal_sources_conflict");
+    expect(() => createOnboardingInputArchive({
+      sourceDir: source,
+      stagingSyntheticMeetingsDir: meetings,
+      reuseCurrentProviderInputs: true,
+      stagingConnectorRehearsal: true,
+      output: join(archive, "onboarding.tar.gz"),
+    })).toThrow("staging_rehearsal_sources_conflict");
   });
 
   it.each([false, "true"])('rejects reuseCurrentProviderInputs=%j', (reuseCurrentProviderInputs) => {
@@ -317,12 +398,12 @@ describe("Authority staging onboarding input preflight", () => {
     )).toThrow("reuse_current_provider_inputs_invalid");
   });
 
-  it("rejects provider input reuse without the selected four-fixture source", () => {
+  it("rejects provider input reuse without either selected rehearsal source", () => {
     const source = reusableStagingInputDirectory();
     const archive = privateDirectory("echo-authority-onboarding-archive-");
     expect(() => preflightOnboardingInput(
       privateConfig(source, archive, undefined, true),
-    )).toThrow("reuse_current_provider_inputs_requires_staging_synthetic_meetings");
+    )).toThrow("reuse_current_provider_inputs_requires_staging_rehearsal_source");
   });
   it("reports the selected four-fixture directory alongside the ordinary private input", () => {
     const source = inputDirectory();
@@ -603,18 +684,16 @@ function count(
   ).length;
 }
 
-// Fresh private input, archive, and fake AWS, planned as the ordinary complete
-// transfer or as the four-fixture rehearsal that reuses provider inputs.
 function planned(
   fakeOptions: Parameters<typeof fakeAws>[0] = {},
-  mode: "complete" | "reuse" = "complete",
+  mode: "complete" | "reuse" | "connector" = "complete",
 ) {
-  const reuse = mode === "reuse";
-  const source = reuse ? reusableStagingInputDirectory() : inputDirectory();
   const archive = privateDirectory("echo-authority-onboarding-archive-");
-  const config = reuse
-    ? privateConfig(source, archive, stagingSyntheticMeetingsDirectory(), true)
-    : privateConfig(source, archive);
+  const config = mode === "connector"
+    ? privateConfig(connectorRehearsalInputDirectory(), archive, undefined, true, true)
+    : mode === "reuse"
+      ? privateConfig(reusableStagingInputDirectory(), archive, stagingSyntheticMeetingsDirectory(), true)
+      : privateConfig(inputDirectory(), archive);
   const fake = fakeAws(fakeOptions);
   return { archive, fake, plan: planOnboardingTransfer(config, fake) };
 }
@@ -770,10 +849,20 @@ describe("Authority staging onboarding transfer", () => {
       stagingSyntheticMeetingsDir: stagingSyntheticMeetingsDirectory(),
       output: join(output, "fixtures.tar.gz"),
     });
-    const extract = (stagingSyntheticMeetings: boolean, archive: string) => {
+    const connector = createOnboardingInputArchive({
+      sourceDir: connectorRehearsalInputDirectory(),
+      reuseCurrentProviderInputs: true,
+      stagingConnectorRehearsal: true,
+      output: join(output, "connector.tar.gz"),
+    });
+    const extract = (archive: string, mode: Pick<
+      Parameters<typeof onboardingTransferSsmCommands>[0],
+      "stagingSyntheticMeetings" | "reuseCurrentProviderInputs" | "stagingConnectorRehearsal"
+    >) => {
       const commands = onboardingTransferSsmCommands({
         region: "us-west-2",
-        stagingSyntheticMeetings,
+        ...mode,
+        operationId: "onboarding-transfer-001",
         artifact: { bucket: "echo-authority-staging-onboarding", keyArn: KEY_ARN, key: "onboarding.tar.gz", version: "version-0001", sha256: "a".repeat(64) },
       });
       const workdir = privateDirectory("echo-authority-onboarding-extract-");
@@ -782,13 +871,49 @@ describe("Authority staging onboarding transfer", () => {
       return { status, files: (readdirSync(workdir, { recursive: true }) as string[]).sort() };
     };
     const inputs = ["input", ...INPUT_FILES.map((name) => `input/${name}`)];
-    expect(extract(false, plain.path)).toEqual({ status: 0, files: inputs.sort() });
-    expect(extract(true, fixtures.path)).toEqual({
+    expect(extract(plain.path, { stagingSyntheticMeetings: false, reuseCurrentProviderInputs: false })).toEqual({ status: 0, files: inputs.sort() });
+    expect(extract(fixtures.path, { stagingSyntheticMeetings: true })).toEqual({
       status: 0,
       files: [...inputs, "meetings", ...STAGING_SYNTHETIC_MEETING_FILES.map((name) => `meetings/${name}`)].sort(),
     });
-    expect(extract(false, fixtures.path)).toEqual({ status: 1, files: [] });
-    expect(extract(true, plain.path)).toEqual({ status: 1, files: [] });
+    expect(extract(fixtures.path, {})).toEqual({ status: 1, files: [] });
+    expect(extract(plain.path, { stagingSyntheticMeetings: true })).toEqual({ status: 1, files: [] });
+    const connectorMode = { reuseCurrentProviderInputs: true, stagingConnectorRehearsal: true };
+    expect(extract(connector.path, connectorMode)).toEqual({
+      status: 0,
+      files: ["input", ...REUSABLE_INPUT_FILES.map((name) => `input/${name}`)].sort(),
+    });
+    expect(extract(plain.path, connectorMode)).toEqual({ status: 1, files: [] });
+    expect(extract(fixtures.path, connectorMode)).toEqual({ status: 1, files: [] });
+  });
+
+  it.each(["{}", '{"staging_connector_rehearsal":null}', "not JSON"])(
+    "refuses a missing connector profile before uploading the archive (%s)",
+    (manifest) => {
+      const source = reusableStagingInputDirectory();
+      writeFileSync(join(source, "onboarding.clean-v1.json"), manifest);
+      const archive = privateDirectory("echo-authority-onboarding-archive-");
+      const config = privateConfig(source, archive, undefined, true, true);
+      const fake = fakeAws();
+
+      expect(() => planOnboardingTransfer(config, fake)).toThrow(
+        "staging_connector_rehearsal_manifest_required",
+      );
+      expect(fake.calls).toEqual([]);
+      expect(readdirSync(archive)).toEqual(["input.json"]);
+    },
+  );
+
+  it("refuses provider files in the connector reuse input directory", () => {
+    const source = connectorRehearsalInputDirectory();
+    writeFileSync(join(source, "nango-secret-key"), "synthetic-placeholder", { mode: 0o600 });
+    const archive = privateDirectory("echo-authority-onboarding-archive-");
+    const config = privateConfig(source, archive, undefined, true, true);
+    const fake = fakeAws();
+
+    expect(preflightOnboardingInput(config)).toMatchObject({ ready: false, unexpected_file_count: 1 });
+    expect(() => planOnboardingTransfer(config, fake)).toThrow("input_directory_shape_invalid");
+    expect(fake.calls).toEqual([]);
   });
 
   it("archives only the three non-secret rehearsal inputs with the four fixed fixtures", () => {
@@ -824,6 +949,7 @@ describe("Authority staging onboarding transfer", () => {
       staging_synthetic_meetings: true,
       reuse_current_provider_inputs: true,
     });
+    expect(receipt).not.toHaveProperty("staging_connector_rehearsal");
     const result = executeOnboardingTransfer(plan.receipt_path, fake);
     expect(result).toMatchObject({
       action: "execute",
@@ -844,16 +970,116 @@ describe("Authority staging onboarding transfer", () => {
       host_stage_path: "/srv/echo-authority-clean-v1/rehearsal-inputs/onboarding-transfer-001",
     });
     expect(completion.next_human_action).toContain("replace-rehearsal --confirm-no-live-users --reuse-provider-inputs onboarding-transfer-001");
+    expect(completion).not.toHaveProperty("staging_connector_rehearsal");
     expect(existsSync(plan.receipt_path)).toBe(false);
     const send = fake.calls.find((args) => args[0] === "ssm" && args[1] === "send-command")!;
     const parameters = JSON.parse(send[send.indexOf("--parameters") + 1]!) as { commands: string[] };
     const command = parameters.commands.join("\n");
     expect(command).toContain("stage-rehearsal-inputs --operation-id 'onboarding-transfer-001'");
     expect(command).toContain(`--artifact-sha256 '${receipt.sha256}'`);
+    expect(command).toContain('--input-dir "$input" --staging-synthetic-meetings-dir "$meetings"');
+    expect(command).not.toContain("--staging-connector-rehearsal");
     expect(command).not.toContain(" doctor ");
     expect(command).not.toContain(" prepare ");
     expect(command).not.toContain("nango-secret-key");
     expect(command).not.toContain("llm-credential");
+  });
+
+  it("transfers only the three nonsecret connector inputs and runs the exact staging wrapper", () => {
+    const { archive, fake, plan } = planned({}, "connector");
+    const receipt = JSON.parse(readFileSync(plan.receipt_path, "utf8"));
+    const archivePath = join(archive, "onboarding-transfer-001.tar.gz");
+    expect(tarEntries(archivePath).map((entry) => entry.name)).toEqual(REUSABLE_INPUT_FILES);
+    expect(receipt).toMatchObject({
+      staging_connector_rehearsal: true,
+      reuse_current_provider_inputs: true,
+    });
+    expect(receipt).not.toHaveProperty("staging_synthetic_meetings");
+    rmSync(join(archive, "input.json"));
+
+    const result = executeOnboardingTransfer(plan.receipt_path, fake);
+    expect(result).toMatchObject({ action: "execute", state: "staged_awaiting_human" });
+    const completionPath = join(archive, "rehearsal-inputs-onboarding-transfer-001.json");
+    expect(JSON.parse(readFileSync(completionPath, "utf8"))).toMatchObject({
+      state: "remote_staged",
+      courier_cleanup_state: "complete",
+      staging_connector_rehearsal: true,
+      artifact_sha256: receipt.sha256,
+    });
+    expect(existsSync(plan.receipt_path)).toBe(false);
+    expect(existsSync(archivePath)).toBe(false);
+    expect(count(fake, "s3api", "delete-object")).toBe(1);
+    const send = fake.calls.find((args) => args[0] === "ssm" && args[1] === "send-command")!;
+    const { commands } = JSON.parse(send[send.indexOf("--parameters") + 1]!) as { commands: string[] };
+    const wrapper = "/srv/echo-authority-clean-v1/onboard-clean-v1.sh";
+    const lines = commands.filter((line) => line.includes(wrapper));
+    expect(lines).toEqual([
+      `${wrapper} stage-rehearsal-inputs --operation-id '${receipt.operation_id}' --artifact-sha256 '${receipt.sha256}' --input-dir "$input" --staging-connector-rehearsal >/dev/null 2>&1`,
+    ]);
+    const argsPath = join(archive, "wrapper-args");
+    const inputPath = join(archive, "extracted input");
+    const shell = spawnSync("bash", ["-c", [
+      "set -eu",
+      'input="$1"',
+      'capture="$2"',
+      'capture_wrapper_args() { printf "%s\\n" "$@" > "$capture"; }',
+      lines[0]!.replace(wrapper, "capture_wrapper_args"),
+    ].join("\n"), "capture", inputPath, argsPath]);
+    expect(shell.status).toBe(0);
+    expect(readFileSync(argsPath, "utf8").trimEnd().split("\n")).toEqual([
+      "stage-rehearsal-inputs",
+      "--operation-id", receipt.operation_id,
+      "--artifact-sha256", receipt.sha256,
+      "--input-dir", inputPath,
+      "--staging-connector-rehearsal",
+    ]);
+  });
+
+  it.each([
+    { staging_connector_rehearsal: false },
+    { staging_connector_rehearsal: "true" },
+    { staging_synthetic_meetings: true },
+    { reuse_current_provider_inputs: undefined },
+    { staging_connector_rehearsal: undefined },
+  ])("refuses an invalid connector transfer receipt before execution or cleanup (%j)", (override) => {
+    const { fake, plan } = planned({}, "connector");
+    const receipt = JSON.parse(readFileSync(plan.receipt_path, "utf8"));
+    writeFileSync(plan.receipt_path, JSON.stringify({ ...receipt, ...override }));
+    const callCount = fake.calls.length;
+
+    expect(() => executeOnboardingTransfer(plan.receipt_path, fake)).toThrow("receipt_invalid");
+    expect(() => cleanupOnboardingTransfer(plan.receipt_path, fake)).toThrow("receipt_invalid");
+    expect(fake.calls).toHaveLength(callCount);
+  });
+
+  it("retains connector selection through cleanup retry without resending the command", () => {
+    const { archive, fake, plan } = planned({ deleteFailsOnce: true }, "connector");
+    const completionPath = join(archive, "rehearsal-inputs-onboarding-transfer-001.json");
+
+    expect(() => executeOnboardingTransfer(plan.receipt_path, fake)).toThrow("onboarding_transfer_cleanup_required");
+    expect(JSON.parse(readFileSync(plan.receipt_path, "utf8"))).toMatchObject({
+      state: "remote_prepared",
+      staging_connector_rehearsal: true,
+    });
+    const pending = JSON.parse(readFileSync(completionPath, "utf8"));
+    expect(pending).toMatchObject({
+      courier_cleanup_state: "pending",
+      staging_connector_rehearsal: true,
+    });
+    writeFileSync(completionPath, JSON.stringify({ ...pending, staging_connector_rehearsal: undefined }));
+    expect(() => cleanupOnboardingTransfer(plan.receipt_path, fake)).toThrow("rehearsal_stage_completion_unproven");
+    writeFileSync(completionPath, JSON.stringify(pending));
+
+    expect(cleanupOnboardingTransfer(plan.receipt_path, fake)).toMatchObject({
+      action: "cleanup",
+      state: "staged_awaiting_human",
+    });
+    expect(JSON.parse(readFileSync(completionPath, "utf8"))).toEqual({
+      ...pending,
+      courier_cleanup_state: "complete",
+    });
+    expect(existsSync(plan.receipt_path)).toBe(false);
+    expect(count(fake, "ssm", "send-command")).toBe(1);
   });
 
   it("keeps the remote-prepared transfer receipt when rehearsal completion cannot be written", () => {

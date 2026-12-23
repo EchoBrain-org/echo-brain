@@ -116,6 +116,7 @@ usage:
   onboard-clean-v1.sh doctor --input-dir <absolute-private-input-directory> [--staging-synthetic-meetings-dir <absolute-private-four-note-directory>]
   onboard-clean-v1.sh prepare --input-dir <absolute-private-input-directory> [--staging-synthetic-meetings-dir <absolute-private-four-note-directory>]
   onboard-clean-v1.sh stage-rehearsal-inputs --operation-id <onboarding-id> --artifact-sha256 <sha256> --input-dir <absolute-private-nonsecret-input-directory> --staging-synthetic-meetings-dir <absolute-private-four-note-directory>
+  onboard-clean-v1.sh stage-rehearsal-inputs --operation-id <onboarding-id> --artifact-sha256 <sha256> --input-dir <absolute-private-nonsecret-input-directory> --staging-connector-rehearsal
   onboard-clean-v1.sh prepare-rehearsal --operation-id <onboarding-id>
   onboard-clean-v1.sh activate-provider-credentials --input-dir <absolute-private-provider-directory>
   onboard-clean-v1.sh replace-rehearsal --confirm-no-live-users [--reuse-provider-inputs <onboarding-id>]
@@ -217,13 +218,26 @@ check_rehearsal_nonsecret_input_dir() {
   input_runtime_profile="$input_dir/$INPUT_RUNTIME_PROFILE_NAME"
 }
 
-check_rehearsal_meeting_input() {
+check_rehearsal_source_selection() {
+  local connector_mode="$1"
+  validate_staging_connector_rehearsal_selection || return 1
+  [[ "$input_staging_connector_rehearsal_enabled" == "$connector_mode" ]] || return 1
+  if [[ "$connector_mode" == true ]]; then
+    runtime_profile_supports_staging_connector_rehearsal "$input_runtime_profile"
+    return
+  fi
   [[ -n "$input_staging_synthetic_meetings_dir" ]] || return 1
   check_staging_meeting_input
 }
 
+validate_rehearsal_inputs() {
+  read_input_manifest && check_rehearsal_source_selection "$1" && \
+    python3 "$RELEASE_TOOL" validate "$input_release" >/dev/null && \
+    validate_runtime_profile_tuple "$input_release" "$input_runtime_profile"
+}
+
 runtime_profile_supports_staging_connector_rehearsal() {
-  python3 - "$1" <<'PY'
+  python3 -I - "$1" <<'PY'
 import json, sys
 try:
     value = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -249,64 +263,86 @@ require_safe_rehearsal_stage() {
 }
 
 write_rehearsal_stage_marker() {
-  local stage="$1" state="$2" operation_id="$3" artifact_sha256="$4"
+  local stage="$1" state="$2" operation_id="${3:-}" artifact_sha256="${4:-}" connector_mode="${5:-}"
   local temporary marker
   marker="$(rehearsal_stage_marker "$stage")"
+  if [[ -z "$operation_id" ]]; then
+    stage_material_matches_marker "$stage" || return 1
+  fi
   temporary="$(mktemp "$stage/.stage.XXXXXX")" || return 1
-  chmod 0600 "$temporary"
-  python3 - "$temporary" "$stage" "$state" "$operation_id" "$artifact_sha256" \
+  if ! python3 - "$temporary" "$stage" "$state" "$operation_id" "$artifact_sha256" "$connector_mode" \
     "$input_runtime_user" "$input_owner_email" "$input_authority_host" "$input_aws_region" "$input_nango_integration" <<'PY'
 import hashlib, json, os, stat, sys
-path, stage, state, operation_id, artifact, runtime_user, owner_email, host, region, integration = sys.argv[1:]
+path, stage, state, operation_id, artifact, connector_mode, runtime_user, owner_email, host, region, integration = sys.argv[1:]
 if state not in {'staged', 'captured', 'reset', 'completed'}:
     raise SystemExit(1)
-files = {}
-for directory, names in {
-    'nonsecret': ['onboarding.clean-v1.json', 'release.json', 'runtime-profile.json'],
-    'meetings': ['01-revenue-signal-calibration.json', '02-data-handling-review.json', '03-implementation-capacity-triage.json', '04-commercial-exception-review.json'],
-}.items():
-    for name in names:
-        item = os.path.join(stage, directory, name)
-        status = os.lstat(item)
-        if not stat.S_ISREG(status.st_mode) or stat.S_IMODE(status.st_mode) != 0o600 or status.st_nlink != 1:
+try:
+    if operation_id:
+        if state != 'staged' or connector_mode not in {'true', 'false'}:
             raise SystemExit(1)
-        with open(item, 'rb') as source:
-            files[f'{directory}/{name}'] = hashlib.sha256(source.read()).hexdigest()
-value = {
-    'schema_version': 1,
-    'kind': 'echo-clean-v1-rehearsal-stage-v1',
-    'state': state,
-    'operation_id': operation_id,
-    'artifact_sha256': artifact,
-    'runtime_user': runtime_user,
-    'owner_email': owner_email,
-    'authority_host': host,
-    'aws_region': region,
-    'nango_integration_key': integration,
-    'file_sha256': files,
-}
-with open(path, 'w', encoding='utf-8') as target:
-    json.dump(value, target, sort_keys=True, separators=(',', ':'))
-    target.write('\n')
-os.chmod(path, 0o600)
+        directories = ['nonsecret'] if connector_mode == 'true' else ['nonsecret', 'meetings']
+        files = {}
+        for directory in directories:
+            for name in sorted(os.listdir(os.path.join(stage, directory))):
+                item = os.path.join(stage, directory, name)
+                status = os.lstat(item)
+                if not stat.S_ISREG(status.st_mode) or status.st_uid != os.geteuid() or stat.S_IMODE(status.st_mode) != 0o600 or status.st_nlink != 1:
+                    raise SystemExit(1)
+                with open(item, 'rb') as source:
+                    files[f'{directory}/{name}'] = hashlib.sha256(source.read()).hexdigest()
+        value = {
+            'schema_version': 1,
+            'kind': 'echo-clean-v1-rehearsal-stage-v1',
+            'operation_id': operation_id,
+            'artifact_sha256': artifact,
+            'runtime_user': runtime_user,
+            'owner_email': owner_email,
+            'authority_host': host,
+            'aws_region': region,
+            'nango_integration_key': integration,
+            'file_sha256': files,
+        }
+        if connector_mode == 'true':
+            value['staging_connector_rehearsal'] = True
+    else:
+        with open(os.path.join(stage, 'stage.json'), encoding='utf-8') as source:
+            value = json.load(source)
+        value.pop('content_telemetry', None)
+    value['state'] = state
+    with open(path, 'w', encoding='utf-8') as target:
+        json.dump(value, target, sort_keys=True, separators=(',', ':'))
+        target.write('\n')
+    os.chmod(path, 0o600)
+except (OSError, ValueError):
+    raise SystemExit(1)
 PY
-  mv -f "$temporary" "$marker"
+  then
+    rm -f -- "$temporary"
+    return 1
+  fi
+  mv -f -- "$temporary" "$marker" || { rm -f -- "$temporary"; return 1; }
 }
 
 read_rehearsal_stage_marker() {
   local stage="$1"
-  python3 - "$(rehearsal_stage_marker "$stage")" <<'PY'
-import json, sys
+  python3 -I - "$(rehearsal_stage_marker "$stage")" <<'PY'
+import json, re, sys
 try:
     value = json.load(open(sys.argv[1], encoding='utf-8'))
     expected = {'schema_version', 'kind', 'state', 'operation_id', 'artifact_sha256', 'runtime_user', 'owner_email', 'authority_host', 'aws_region', 'nango_integration_key', 'file_sha256'}
     # Receipts written before 2026-10-19 also carry the retired content telemetry setting.
-    assert set(value) - {'content_telemetry'} == expected
+    connector_mode = 'staging_connector_rehearsal' in value
+    if connector_mode:
+        assert value['staging_connector_rehearsal'] is True and 'content_telemetry' not in value
+    assert set(value) - {'content_telemetry', 'staging_connector_rehearsal'} == expected
     assert isinstance(value.get('content_telemetry'), (bool, type(None)))
     assert value['schema_version'] == 1 and value['kind'] == 'echo-clean-v1-rehearsal-stage-v1'
     assert value['state'] in {'staged', 'captured', 'reset', 'completed'}
+    assert re.fullmatch(r'onboarding-[a-z0-9][a-z0-9-]{7,63}', value['operation_id'])
     assert len(value['artifact_sha256']) == 64 and all(char in '0123456789abcdef' for char in value['artifact_sha256'])
-    names = {'nonsecret/onboarding.clean-v1.json', 'nonsecret/release.json', 'nonsecret/runtime-profile.json', 'meetings/01-revenue-signal-calibration.json', 'meetings/02-data-handling-review.json', 'meetings/03-implementation-capacity-triage.json', 'meetings/04-commercial-exception-review.json'}
+    names = {'nonsecret/onboarding.clean-v1.json', 'nonsecret/release.json', 'nonsecret/runtime-profile.json'}
+    if not connector_mode:
+        names.update({'meetings/01-revenue-signal-calibration.json', 'meetings/02-data-handling-review.json', 'meetings/03-implementation-capacity-triage.json', 'meetings/04-commercial-exception-review.json'})
     assert set(value['file_sha256']) == names
     assert all(isinstance(item, str) and len(item) == 64 and all(char in '0123456789abcdef' for char in item) for item in value['file_sha256'].values())
     for key in expected - {'schema_version', 'file_sha256'}:
@@ -319,32 +355,72 @@ try:
     print(value['authority_host'])
     print(value['aws_region'])
     print(value['nango_integration_key'])
+    print('true' if connector_mode else 'false')
 except Exception:
     raise SystemExit(1)
 PY
 }
 
-stage_material_matches_marker() {
-  python3 - "$(rehearsal_stage_marker "$1")" "$1" <<'PY'
+stage_material_matches_marker() (
+  local stage="$1" marker_values manifest_identity
+  require_safe_rehearsal_stage "$stage" || return 1
+  marker_values="$(read_rehearsal_stage_marker "$stage")" || return 1
+  python3 -I - "$(rehearsal_stage_marker "$stage")" "$stage" <<'PY' || return 1
 import hashlib, json, os, stat, sys
 try:
     value = json.load(open(sys.argv[1], encoding='utf-8'))
     stage = sys.argv[2]
+    expected = {'nonsecret': set()}
+    for relative in value['file_sha256']:
+        directory, name = relative.split('/')
+        expected.setdefault(directory, set()).add(name)
+    if 'meetings' not in expected:
+        assert not os.path.lexists(os.path.join(stage, 'meetings'))
+    for directory, names in expected.items():
+        path = os.path.join(stage, directory)
+        status = os.lstat(path)
+        assert stat.S_ISDIR(status.st_mode) and stat.S_IMODE(status.st_mode) == 0o700 and status.st_uid == os.geteuid()
+        assert set(os.listdir(path)) == names
     for relative, digest in value['file_sha256'].items():
         item = os.path.join(stage, relative)
         status = os.lstat(item)
-        assert stat.S_ISREG(status.st_mode) and stat.S_IMODE(status.st_mode) == 0o600 and status.st_nlink == 1
+        assert stat.S_ISREG(status.st_mode) and stat.S_IMODE(status.st_mode) == 0o600 and status.st_nlink == 1 and status.st_uid == os.geteuid()
         assert hashlib.sha256(open(item, 'rb').read()).hexdigest() == digest
 except Exception:
     raise SystemExit(1)
 PY
+  input_dir="$stage/nonsecret"
+  read_input_manifest || return 1
+  manifest_identity="$(printf '%s\n' "$input_runtime_user" "$input_owner_email" "$input_authority_host" "$input_aws_region" "$input_nango_integration")"
+  [[ "$manifest_identity" == "$(sed -n '4,8p' <<< "$marker_values")" ]]
+)
+
+select_rehearsal_meeting_input() {
+  local stage="$1" connector_mode="$2"
+  input_staging_synthetic_meetings_dir=''
+  if [[ "$connector_mode" == false ]]; then
+    input_staging_synthetic_meetings_dir="$stage/meetings"
+  fi
 }
 
 prepared_rehearsal_matches_stage() {
-  local stage="$1" name
+  local stage="$1" connector_mode="$2" name
   stage_material_matches_marker "$stage" || return 1
+  input_dir="$stage/nonsecret"
+  select_rehearsal_meeting_input "$stage" "$connector_mode"
+  check_rehearsal_nonsecret_input_dir && validate_rehearsal_inputs "$connector_mode" || return 1
   cmp -s "$stage/nonsecret/$INPUT_RELEASE_NAME" "$RELEASE_FILE" || return 1
   cmp -s "$stage/nonsecret/$INPUT_RUNTIME_PROFILE_NAME" "$ACTIVE_RUNTIME_PROFILE_FILE" || return 1
+  if [[ "$connector_mode" == true ]]; then
+    local prepared_meetings
+    [[ "$input_staging_connector_rehearsal_sha256" == "$(setup_value staging_connector_rehearsal_profile_sha256)" ]] || return 1
+    select_runtime_identity "$input_runtime_user"
+    require_runtime_private_file "$STAGING_CONNECTOR_REHEARSAL_PROFILE_PATH" 'prepared connector profile'
+    staging_connector_rehearsal_matches_prepared_tuple || return 1
+    prepared_meetings="$(staging_meetings_directory)" || return 1
+    [[ -z "$prepared_meetings" && ! -e "$DATA_DIR/meetings" && ! -L "$DATA_DIR/meetings" ]]
+    return
+  fi
   for name in "${STAGING_MEETING_FILES[@]}"; do
     cmp -s "$stage/meetings/$name" "$DATA_DIR/meetings/$name" || return 1
   done
@@ -357,7 +433,7 @@ stage_marker_matches_current_preparation() {
   local marker_line
   local -a _rehearsal_marker_values=()
   while IFS= read -r marker_line; do _rehearsal_marker_values+=("$marker_line"); done <<< "$values"
-  [[ ${#_rehearsal_marker_values[@]} -eq 8 ]] || return 1
+  [[ ${#_rehearsal_marker_values[@]} -eq 9 ]] || return 1
   state="${_rehearsal_marker_values[0]}"; operation="${_rehearsal_marker_values[1]}"; artifact="${_rehearsal_marker_values[2]}"
   runtime="${_rehearsal_marker_values[3]}"; owner="${_rehearsal_marker_values[4]}"; host="${_rehearsal_marker_values[5]}"
   region="${_rehearsal_marker_values[6]}"; integration="${_rehearsal_marker_values[7]}"
@@ -754,16 +830,21 @@ doctor() {
 }
 
 stage_rehearsal_inputs() {
-  [[ $# -eq 8 && "$1" == --operation-id && "$3" == --artifact-sha256 && "$5" == --input-dir && "$7" == --staging-synthetic-meetings-dir && "$2" != '' && "$4" != '' && "$6" = /* && "$8" = /* ]] || usage
+  [[ $# -ge 7 && "$1" == --operation-id && "$3" == --artifact-sha256 && "$5" == --input-dir && "$2" != '' && "$4" != '' && "$6" = /* ]] || usage
   local operation_id="$2" artifact_sha256="$4" stage temporary name
+  local connector_mode=false marker_values
+  if [[ $# -eq 7 && "$7" == --staging-connector-rehearsal ]]; then
+    connector_mode=true
+  elif [[ $# -eq 8 && "$7" == --staging-synthetic-meetings-dir && "$8" = /* ]]; then
+    input_staging_synthetic_meetings_dir="$8"
+  else
+    usage
+  fi
   require_rehearsal_operation_id "$operation_id"
   require_rehearsal_artifact_sha256 "$artifact_sha256"
   input_dir="$6"
-  input_staging_synthetic_meetings_dir="$8"
   require_host_prerequisites
-  check_rehearsal_nonsecret_input_dir && read_input_manifest && validate_staging_connector_rehearsal_selection && check_rehearsal_meeting_input && \
-    python3 "$RELEASE_TOOL" validate "$input_release" >/dev/null && \
-    validate_runtime_profile_tuple "$input_release" "$input_runtime_profile" || \
+  check_rehearsal_nonsecret_input_dir && validate_rehearsal_inputs "$connector_mode" || \
     fail 'rehearsal transfer inputs are invalid or incomplete'
   acquire_operation_lock
   trap 'release_operation_lock' EXIT
@@ -777,27 +858,37 @@ stage_rehearsal_inputs() {
   if [[ -e "$stage" || -L "$stage" ]]; then
     require_safe_rehearsal_stage "$stage" || fail 'existing rehearsal stage is unsafe'
     stage_marker_matches_current_preparation "$stage" staged || fail 'existing rehearsal stage is not reusable for the current Authority'
-    [[ "$(read_rehearsal_stage_marker "$stage" | sed -n '3p')" == "$artifact_sha256" ]] || fail 'existing rehearsal stage has a different artifact binding'
+    marker_values="$(read_rehearsal_stage_marker "$stage")" || fail 'existing rehearsal stage receipt is invalid'
+    [[ "$(sed -n '2p' <<< "$marker_values")" == "$operation_id" && "$(sed -n '3p' <<< "$marker_values")" == "$artifact_sha256" ]] || fail 'existing rehearsal stage has a different artifact binding'
+    [[ "$(sed -n '9p' <<< "$marker_values")" == "$connector_mode" ]] || fail 'existing rehearsal stage has a different source selection'
     for name in "$INPUT_MANIFEST_NAME" "$INPUT_RELEASE_NAME" "$INPUT_RUNTIME_PROFILE_NAME"; do
       cmp -s "$input_dir/$name" "$stage/nonsecret/$name" || fail 'existing rehearsal stage has different non-secret inputs'
     done
-    for name in "${STAGING_MEETING_FILES[@]}"; do
-      cmp -s "$input_staging_synthetic_meetings_dir/$name" "$stage/meetings/$name" || fail 'existing rehearsal stage has different synthetic meetings'
-    done
+    if [[ "$connector_mode" == false ]]; then
+      for name in "${STAGING_MEETING_FILES[@]}"; do
+        cmp -s "$input_staging_synthetic_meetings_dir/$name" "$stage/meetings/$name" || fail 'existing rehearsal stage has different synthetic meetings'
+      done
+    fi
     printf 'rehearsal_inputs_staged=true\noperation_id=%s\nnext_action=Run the human replace-rehearsal action with this operation id.\n' "$operation_id"
     return
   fi
   temporary="$(mktemp -d "$REHEARSAL_INPUTS_DIR/.${operation_id}.XXXXXX")" || fail 'could not create rehearsal input staging directory'
   chmod 0700 "$temporary"
-  install -d -m 0700 "$temporary/nonsecret" "$temporary/meetings" || { rm -rf -- "$temporary"; fail 'could not create rehearsal input staging directories'; }
+  install -d -m 0700 "$temporary/nonsecret" || { rm -rf -- "$temporary"; fail 'could not create rehearsal input staging directories'; }
   for name in "$INPUT_MANIFEST_NAME" "$INPUT_RELEASE_NAME" "$INPUT_RUNTIME_PROFILE_NAME"; do
     install -m 0600 "$input_dir/$name" "$temporary/nonsecret/$name" || { rm -rf -- "$temporary"; fail 'could not stage rehearsal non-secret input'; }
   done
-  for name in "${STAGING_MEETING_FILES[@]}"; do
-    install -m 0600 "$input_staging_synthetic_meetings_dir/$name" "$temporary/meetings/$name" || { rm -rf -- "$temporary"; fail 'could not stage rehearsal synthetic meeting'; }
-  done
-  REHEARSAL_STAGE_DIRECTORY="$temporary"
-  write_rehearsal_stage_marker "$temporary" staged "$operation_id" "$artifact_sha256" || {
+  if [[ "$connector_mode" == false ]]; then
+    install -d -m 0700 "$temporary/meetings" || { rm -rf -- "$temporary"; fail 'could not create rehearsal meeting staging directory'; }
+    for name in "${STAGING_MEETING_FILES[@]}"; do
+      install -m 0600 "$input_staging_synthetic_meetings_dir/$name" "$temporary/meetings/$name" || { rm -rf -- "$temporary"; fail 'could not stage rehearsal synthetic meeting'; }
+    done
+  fi
+  input_dir="$temporary/nonsecret"
+  select_rehearsal_meeting_input "$temporary" "$connector_mode"
+  check_rehearsal_nonsecret_input_dir && validate_rehearsal_inputs "$connector_mode" && \
+    write_rehearsal_stage_marker "$temporary" staged "$operation_id" "$artifact_sha256" "$connector_mode" && \
+    stage_material_matches_marker "$temporary" || {
     rm -rf -- "$temporary"
     fail 'could not write rehearsal stage receipt'
   }
@@ -805,7 +896,6 @@ stage_rehearsal_inputs() {
     rm -rf -- "$temporary"
     fail 'could not finalize rehearsal input stage'
   }
-  REHEARSAL_STAGE_DIRECTORY=''
   printf 'rehearsal_inputs_staged=true\noperation_id=%s\nnext_action=Run the human replace-rehearsal action with this operation id.\n' "$operation_id"
 }
 
@@ -1454,10 +1544,9 @@ bootstrap() {
 }
 
 capture_rehearsal_provider_inputs() {
-  local stage destination name source
-  stage="$1"
-  destination="$stage/input"
+  local stage="$1" connector_mode="$2" destination="$1/input" name source
   [[ ! -e "$destination" && ! -L "$destination" ]] || return 1
+  REHEARSAL_STAGE_CAPTURED=true
   install -d -m 0700 "$destination" || return 1
   for name in "$INPUT_MANIFEST_NAME" "$INPUT_RELEASE_NAME" "$INPUT_RUNTIME_PROFILE_NAME"; do
     install -m 0600 "$stage/nonsecret/$name" "$destination/$name" || return 1
@@ -1475,26 +1564,47 @@ capture_rehearsal_provider_inputs() {
     install -m 0600 "$source" "$destination/$name" || return 1
   done
   input_dir="$destination"
-  check_input_dir && read_input_manifest && validate_staging_connector_rehearsal_selection && validate_input_oidc_callback && validate_input_nango_secret_key && \
-    check_staging_meeting_input && validate_runtime_profile_tuple "$input_release" "$input_runtime_profile" || return 1
+  check_input_dir && validate_rehearsal_inputs "$connector_mode" && validate_input_oidc_callback && validate_input_nango_secret_key && \
+    captured_rehearsal_matches_stage "$stage"
+}
+
+captured_rehearsal_matches_stage() {
+  local stage="$1" name
+  for name in "$INPUT_MANIFEST_NAME" "$INPUT_RELEASE_NAME" "$INPUT_RUNTIME_PROFILE_NAME"; do
+    cmp -s "$stage/input/$name" "$stage/nonsecret/$name" || return 1
+  done
 }
 
 remove_rehearsal_captured_inputs() {
-  local stage destination
-  stage="$1"
-  destination="$stage/input"
+  local stage="$1" destination="$1/input" path
+  stage_material_matches_marker "$stage" || return 1
+  [[ -e "$destination" || -L "$destination" ]] || return 0
   [[ -d "$destination" && ! -L "$destination" && "$(portable_stat_uid "$destination")" == "$(id -u)" && "$(portable_stat_mode "$destination")" == 700 ]] || return 1
-  rm -f "$destination/$INPUT_MANIFEST_NAME" "$destination/$INPUT_RELEASE_NAME" "$destination/$INPUT_RUNTIME_PROFILE_NAME" \
-    "$destination/$INPUT_OIDC_CONFIG_NAME" "$destination/$INPUT_OIDC_SECRET_NAME" "$destination/$INPUT_NANGO_SECRET_KEY_NAME" \
-    "$destination/$INPUT_LLM_CREDENTIAL_NAME" || return 1
+  shopt -s nullglob dotglob
+  local -a entries=("$destination"/*)
+  shopt -u nullglob dotglob
+  if [[ -z "${entries[*]-}" ]]; then
+    rmdir "$destination"
+    return
+  fi
+  for path in "${entries[@]}"; do
+    case "${path##*/}" in
+      "$INPUT_MANIFEST_NAME"|"$INPUT_RELEASE_NAME"|"$INPUT_RUNTIME_PROFILE_NAME")
+        require_regular_private_file "$path" && cmp -s "$path" "$stage/nonsecret/${path##*/}" || return 1 ;;
+      "$INPUT_OIDC_CONFIG_NAME"|"$INPUT_OIDC_SECRET_NAME"|"$INPUT_NANGO_SECRET_KEY_NAME"|"$INPUT_LLM_CREDENTIAL_NAME")
+        require_regular_private_file "$path" || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
+  rm -- "${entries[@]}" || return 1
   rmdir "$destination"
 }
 
 restore_rehearsal_stage_after_failed_replace() {
-  local stage="$1" operation="$2" artifact="$3"
+  local stage="$1"
   [[ -n "$stage" && "$REHEARSAL_STAGE_CAPTURED" == true ]] || return 0
   remove_rehearsal_captured_inputs "$stage" >/dev/null 2>&1 || return 1
-  write_rehearsal_stage_marker "$stage" staged "$operation" "$artifact" >/dev/null 2>&1
+  write_rehearsal_stage_marker "$stage" staged >/dev/null 2>&1
 }
 
 replace_rehearsal_rollback_on_exit() {
@@ -1543,7 +1653,7 @@ replace_rehearsal_rollback_on_exit() {
     fi
   fi
   if [[ "$restored" == true ]]; then
-    restore_rehearsal_stage_after_failed_replace "$REHEARSAL_STAGE_DIRECTORY" "${REHEARSAL_OPERATION_ID:-}" "${REHEARSAL_ARTIFACT_SHA256:-}" || \
+    restore_rehearsal_stage_after_failed_replace "$REHEARSAL_STAGE_DIRECTORY" || \
       printf 'onboard-clean-v1: captured rehearsal provider inputs were retained for manual secure recovery\n' >&2
   fi
   release_operation_lock
@@ -1557,8 +1667,7 @@ disarm_rehearsal_rollback() {
 }
 
 replace_rehearsal() {
-  local reuse_operation_id='' reuse_stage=''
-  local -a marker_values=()
+  local reuse_operation_id='' reuse_stage='' connector_mode
   if [[ $# -eq 1 && "$1" == --confirm-no-live-users ]]; then
     :
   elif [[ $# -eq 3 && "${1:-}" == --confirm-no-live-users && "${2:-}" == --reuse-provider-inputs ]]; then
@@ -1591,21 +1700,19 @@ replace_rehearsal() {
     terminal_green "$status_json" || refuse_provider_reuse "$status_json"
     reuse_stage="$(rehearsal_stage_dir "$reuse_operation_id")"
     require_safe_rehearsal_stage "$reuse_stage" || fail 'rehearsal input stage is missing or unsafe'
+    local marker_values
+    marker_values="$(read_rehearsal_stage_marker "$reuse_stage")" || fail 'staged rehearsal receipt is invalid'
+    [[ "$(sed -n '2p' <<< "$marker_values")" == "$reuse_operation_id" ]] || fail 'staged rehearsal receipt is invalid'
+    connector_mode="$(sed -n '9p' <<< "$marker_values")"
     input_dir="$reuse_stage/nonsecret"
-    input_staging_synthetic_meetings_dir="$reuse_stage/meetings"
-    check_rehearsal_nonsecret_input_dir && read_input_manifest && validate_staging_connector_rehearsal_selection && check_rehearsal_meeting_input && \
-      python3 "$RELEASE_TOOL" validate "$input_release" >/dev/null && \
-      validate_runtime_profile_tuple "$input_release" "$input_runtime_profile" || \
+    select_rehearsal_meeting_input "$reuse_stage" "$connector_mode"
+    check_rehearsal_nonsecret_input_dir && validate_rehearsal_inputs "$connector_mode" || \
       fail 'staged rehearsal inputs are invalid or incomplete'
     stage_marker_matches_current_preparation "$reuse_stage" staged || \
       fail 'staged rehearsal inputs do not match the current Authority owner, host, runtime, region, and Nango integration'
-    local marker_line
-    marker_values=()
-    while IFS= read -r marker_line; do marker_values+=("$marker_line"); done <<< "$(read_rehearsal_stage_marker "$reuse_stage")"
-    [[ ${#marker_values[@]} -eq 8 && "${marker_values[1]}" == "$reuse_operation_id" ]] || fail 'staged rehearsal receipt is invalid'
     REHEARSAL_STAGE_DIRECTORY="$reuse_stage"
-    REHEARSAL_OPERATION_ID="$reuse_operation_id"
-    REHEARSAL_ARTIFACT_SHA256="${marker_values[2]}"
+    [[ -d "$PRIVATE_DIR" && ! -L "$PRIVATE_DIR" && "$(portable_stat_uid "$PRIVATE_DIR")" == "$RUNTIME_UID" && "$(portable_stat_mode "$PRIVATE_DIR")" == 700 ]] || \
+      fail 'existing provider input directory is unsafe'
     local required_source
     for required_source in \
       "$PRIVATE_DIR/oidc-config.json" "$PRIVATE_DIR/oidc-client-secret" "$PRIVATE_DIR/nango-secret-key" \
@@ -1615,15 +1722,18 @@ replace_rehearsal() {
   fi
   REHEARSAL_ROLLBACK_ARMED=true
   if [[ -n "$reuse_operation_id" ]]; then
-    REHEARSAL_STAGE_CAPTURED=true
-    capture_rehearsal_provider_inputs "$reuse_stage" || \
+    capture_rehearsal_provider_inputs "$reuse_stage" "$connector_mode" || \
       fail 'could not securely capture the current provider inputs before rehearsal replacement'
+    local -a capture_args=(--input-dir "$input_dir")
+    if [[ -n "$input_staging_synthetic_meetings_dir" ]]; then
+      capture_args+=(--staging-synthetic-meetings-dir "$input_staging_synthetic_meetings_dir")
+    fi
     local capture_doctor
-    capture_doctor="$(doctor --input-dir "$reuse_stage/input" --staging-synthetic-meetings-dir "$reuse_stage/meetings")" || \
+    capture_doctor="$(doctor "${capture_args[@]}")" || \
       fail 'captured rehearsal inputs did not pass the preparation preflight'
     [[ "$capture_doctor" == '{"ok":true,'* ]] || \
       fail 'captured rehearsal inputs did not pass the preparation preflight'
-    write_rehearsal_stage_marker "$reuse_stage" captured "$reuse_operation_id" "$REHEARSAL_ARTIFACT_SHA256" || \
+    write_rehearsal_stage_marker "$reuse_stage" captured || \
       fail 'could not bind captured provider inputs to the rehearsal receipt'
   fi
   REHEARSAL_RUNTIME_STOPPED=true
@@ -1658,7 +1768,7 @@ replace_rehearsal() {
     fail 'could not clear the retired rehearsal; automatic rollback will run'
   fi
   if [[ -n "$reuse_operation_id" ]]; then
-    write_rehearsal_stage_marker "$reuse_stage" reset "$reuse_operation_id" "$REHEARSAL_ARTIFACT_SHA256" || \
+    write_rehearsal_stage_marker "$reuse_stage" reset || \
       fail 'rehearsal was reset but the captured-input receipt could not be updated; retain the private stage for recovery'
   fi
   disarm_rehearsal_rollback
@@ -1671,8 +1781,7 @@ replace_rehearsal() {
 
 prepare_rehearsal() {
   [[ $# -eq 2 && "$1" == --operation-id ]] || usage
-  local operation_id="$2" stage artifact state
-  local -a marker_values=()
+  local operation_id="$2" stage state connector_mode marker_values
   require_rehearsal_operation_id "$operation_id"
   require_host_prerequisites
   acquire_operation_lock
@@ -1682,16 +1791,15 @@ prepare_rehearsal() {
   trap 'exit 143' TERM
   stage="$(rehearsal_stage_dir "$operation_id")"
   require_safe_rehearsal_stage "$stage" || fail 'rehearsal input stage is missing or unsafe'
-  local marker_line
-  marker_values=()
-  while IFS= read -r marker_line; do marker_values+=("$marker_line"); done <<< "$(read_rehearsal_stage_marker "$stage")"
-  [[ ${#marker_values[@]} -eq 8 && "${marker_values[1]}" == "$operation_id" ]] || fail 'rehearsal stage receipt is invalid'
-  state="${marker_values[0]}"; artifact="${marker_values[2]}"
+  marker_values="$(read_rehearsal_stage_marker "$stage")" || fail 'rehearsal stage receipt is invalid'
+  [[ "$(sed -n '2p' <<< "$marker_values")" == "$operation_id" ]] || fail 'rehearsal stage receipt is invalid'
+  state="$(sed -n '1p' <<< "$marker_values")"
+  connector_mode="$(sed -n '9p' <<< "$marker_values")"
   if [[ "$state" == completed ]]; then
     require_prepared
     stage_marker_matches_current_preparation "$stage" completed || \
       fail 'completed rehearsal receipt does not match the prepared Authority'
-    prepared_rehearsal_matches_stage "$stage" || \
+    prepared_rehearsal_matches_stage "$stage" "$connector_mode" || \
       fail 'completed rehearsal material does not match the prepared Authority'
     if [[ -e "$stage/input" || -L "$stage/input" ]]; then
       remove_rehearsal_captured_inputs "$stage" || \
@@ -1703,17 +1811,21 @@ prepare_rehearsal() {
   [[ "$state" == reset ]] || fail 'rehearsal inputs must be captured and the prior rehearsal reset before preparation'
   stage_material_matches_marker "$stage" || fail 'staged rehearsal inputs no longer match the transfer receipt'
   input_dir="$stage/input"
-  input_staging_synthetic_meetings_dir="$stage/meetings"
-  check_input_dir && read_input_manifest && validate_staging_connector_rehearsal_selection && check_rehearsal_meeting_input && \
-    python3 "$RELEASE_TOOL" validate "$input_release" >/dev/null && \
-    validate_runtime_profile_tuple "$input_release" "$input_runtime_profile" || \
+  select_rehearsal_meeting_input "$stage" "$connector_mode"
+  check_input_dir && validate_rehearsal_inputs "$connector_mode" || \
     fail 'captured rehearsal inputs are invalid or incomplete'
-  cmp -s "$stage/input/$INPUT_MANIFEST_NAME" "$stage/nonsecret/$INPUT_MANIFEST_NAME" && \
-    cmp -s "$stage/input/$INPUT_RELEASE_NAME" "$stage/nonsecret/$INPUT_RELEASE_NAME" && \
-    cmp -s "$stage/input/$INPUT_RUNTIME_PROFILE_NAME" "$stage/nonsecret/$INPUT_RUNTIME_PROFILE_NAME" || \
+  captured_rehearsal_matches_stage "$stage" || \
     fail 'captured rehearsal non-secret inputs no longer match the staged transfer material'
-  prepare --input-dir "$input_dir" --staging-synthetic-meetings-dir "$input_staging_synthetic_meetings_dir"
-  write_rehearsal_stage_marker "$stage" completed "$operation_id" "$artifact" || \
+  local -a prepare_args=(--input-dir "$input_dir")
+  if [[ -n "$input_staging_synthetic_meetings_dir" ]]; then
+    prepare_args+=(--staging-synthetic-meetings-dir "$input_staging_synthetic_meetings_dir")
+  fi
+  prepare "${prepare_args[@]}"
+  if [[ "$connector_mode" == true ]]; then
+    prepared_rehearsal_matches_stage "$stage" "$connector_mode" || \
+      fail 'prepared connector rehearsal does not match the staged material'
+  fi
+  write_rehearsal_stage_marker "$stage" completed || \
     fail 'rehearsal prepared but its completion receipt could not be written'
   remove_rehearsal_captured_inputs "$stage" || \
     fail 'rehearsal prepared but captured provider inputs could not be securely removed; rerun prepare-rehearsal to finish cleanup'

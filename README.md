@@ -486,12 +486,12 @@ accepts exactly the seven established regular input files, including
 permanently deletes that exact S3 version. The private local archive and receipt
 are removed only after both remote cleanup steps are proved.
 
-For a fresh four-meeting rehearsal, the controller also accepts the fixed
-fixture directory. If the original provider input folder is unavailable,
-the [server-local provider reuse path](deploy/organization-authority/README.md#reuse-provider-credentials-for-a-fresh-staging-rehearsal)
-transfers only the three new configuration/release files and four meeting
-files. It stages them for human host replacement and preparation, preserves a
-nonsecret completion receipt, and keeps provider credentials on EC2.
+If the original provider input folder is unavailable, you can
+[reuse the provider credentials on EC2](deploy/organization-authority/README.md#reuse-provider-credentials-for-a-fresh-staging-rehearsal).
+For a connector rehearsal, the controller stages only the onboarding
+manifest, release record and runtime profile. For a four-meeting rehearsal,
+it also stages the four fixture files. Both paths preserve a nonsecret
+receipt. A human replaces the rehearsal and prepares the new organization.
 
 Before it sends the SSM command, the controller atomically records an
 `ssm_submitting` receipt; immediately after SSM returns an exact command ID it

@@ -407,10 +407,21 @@ sys.exit(os.waitstatus_to_exitcode(status))
 
 // Only the fixture notes: a local .DS_Store in demo/meetings is no meeting.
 const REHEARSAL_MEETING_FILES = readdirSync(resolve(REPO, "demo/meetings")).filter((name) => name.endsWith(".json")).sort();
+const STAGING_CONNECTOR_PROFILE = {
+  schema_version: 3,
+  kind: "echo-staging-connector-rehearsal-profile-v3",
+  read_policy: "initial-owner-jira-pointer-v3",
+  jira: {
+    cloud_id: "A8C0E112-6F72-4A0E-9C12-B7D8439F0ABC",
+    integration_key: "Jira_Staging",
+    project: "ECHO_CORE",
+  },
+};
 
 function rehearsalInputs(
   fixture: ReturnType<typeof preparedStatusFixture>,
   operationId: string,
+  connector = false,
 ) {
   const nonsecret = join(fixture.root, `${operationId}-nonsecret`);
   const meetings = join(fixture.root, `${operationId}-meetings`);
@@ -426,6 +437,7 @@ function rehearsalInputs(
     runtime_user: execFileSync("id", ["-un"]).toString().trim(),
     schema_version: 1,
     nango_integration_key: "slack",
+    ...(connector ? { staging_connector_rehearsal: STAGING_CONNECTOR_PROFILE } : {}),
   };
   writeFileSync(join(nonsecret, "onboarding.clean-v1.json"), `${JSON.stringify(manifest)}\n`, { mode: 0o600 });
   writeFileSync(join(nonsecret, "release.json"), readFileSync(join(fixture.releaseDir, "current.clean-v1.json")), { mode: 0o600 });
@@ -1508,6 +1520,181 @@ import json, os, pathlib, sys, tempfile`;
     }
   });
 
+  it("reuses provider inputs for connector staging with the ordinary canary and no fixture source", () => {
+    const fixture = preparedStatusFixture();
+    const operationId = "onboarding-connector-reuse";
+    configureReusableProviderInputs(fixture);
+    writeFileSync(join(fixture.privateDir, "llm-credential-source"), providerSentinel);
+    const { nonsecret, stage } = rehearsalInputs(fixture, operationId, true);
+    const stageArgs = [
+      "--operation-id", operationId, "--artifact-sha256", "b".repeat(64),
+      "--input-dir", nonsecret, "--staging-connector-rehearsal",
+    ];
+    const first = fixture.run("stage-rehearsal-inputs", {}, stageArgs);
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stdout).toContain("rehearsal_inputs_staged=true");
+    expect(readdirSync(stage).sort()).toEqual(["nonsecret", "stage.json"]);
+    expect(statSync(stage).mode & 0o777).toBe(0o700);
+    const markerPath = join(stage, "stage.json");
+    const marker = JSON.parse(readFileSync(markerPath, "utf8"));
+    expect(marker.staging_connector_rehearsal).toBe(true);
+    expect(Object.keys(marker.file_sha256).sort()).toEqual([
+      "nonsecret/onboarding.clean-v1.json",
+      "nonsecret/release.json",
+      "nonsecret/runtime-profile.json",
+    ]);
+
+    const restaged = fixture.run("stage-rehearsal-inputs", {}, stageArgs);
+    expect(restaged.status, restaged.stderr).toBe(0);
+    const replaceArgs = ["--confirm-no-live-users", "--reuse-provider-inputs", operationId];
+    const interrupted = fixture.run("replace-rehearsal", { ECHO_FAKE_FAIL_REHEARSAL_ARCHIVE: "true" }, replaceArgs);
+    expect(interrupted.status).toBe(1);
+    expect(interrupted.stderr).toContain("the prior runtime was restarted");
+    expect(JSON.parse(readFileSync(markerPath, "utf8"))).toEqual(marker);
+    expect(existsSync(join(stage, "input"))).toBe(false);
+    expect(readFileSync(fixture.durableSentinel, "utf8")).toBe("durable-work-must-survive");
+
+    const replace = fixture.run("replace-rehearsal", {}, replaceArgs);
+    expect(replace.status, replace.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(markerPath, "utf8"))).toEqual({ ...marker, state: "reset" });
+    expect(readFileSync(join(stage, "input", "nango-secret-key"), "utf8")).toBe(NANGO_SECRET_KEY);
+
+    const prepareArgs = ["--operation-id", operationId];
+    const capturedManifestPath = join(stage, "input", "onboarding.clean-v1.json");
+    const capturedManifest = readFileSync(capturedManifestPath, "utf8");
+    writeFileSync(capturedManifestPath, capturedManifest.replace("ECHO_CORE", "OTHER_CORE"));
+    const drifted = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(drifted.status).toBe(1);
+    expect(drifted.stderr).toContain("captured rehearsal non-secret inputs no longer match");
+    expect(readFileSync(join(stage, "input", "nango-secret-key"), "utf8")).toBe(NANGO_SECRET_KEY);
+    writeFileSync(capturedManifestPath, capturedManifest);
+    const prepared = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(prepared.status, prepared.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(markerPath, "utf8"))).toEqual({ ...marker, state: "completed" });
+    expect(existsSync(join(stage, "input"))).toBe(false);
+    expect(existsSync(join(fixture.deploy, "clean-data", "meetings"))).toBe(false);
+    expect(readFileSync(join(fixture.privateDir, "nango-secret-key"), "utf8")).toBe(NANGO_SECRET_KEY);
+    expect(readFileSync(join(fixture.privateDir, "llm-credential-source"), "utf8")).toBe(providerSentinel);
+    const installedProfile = join(fixture.privateDir, "staging-connector-rehearsal.json");
+    const expectedProfile = canonicalJson(STAGING_CONNECTOR_PROFILE);
+    expect(readFileSync(installedProfile, "utf8")).toBe(`${expectedProfile}\n`);
+    const environment = readFileSync(join(fixture.deploy, ".env.clean-v1"), "utf8");
+    expect(environment).toContain("ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE=/echo-clean/private/staging-connector-rehearsal.json");
+    expect(environment).not.toContain("ECHO_STAGING_SYNTHETIC_MEETINGS_DIR");
+    const leftover = join(stage, "input", "nango-secret-key");
+    mkdirSync(join(stage, "input"), { mode: 0o700 });
+    writeFileSync(leftover, NANGO_SECRET_KEY, { mode: 0o600 });
+    const setup = join(fixture.privateDir, "onboard-clean-v1.conf");
+    const originalSetup = readFileSync(setup, "utf8");
+    const changedProfile = expectedProfile.replace("ECHO_CORE", "OTHER_CORE");
+    const changedDigest = createHash("sha256").update(changedProfile).digest("hex");
+    writeFileSync(installedProfile, `${changedProfile}\n`);
+    writeFileSync(setup, originalSetup.replace(/staging_connector_rehearsal_profile_sha256=sha256:[a-f0-9]{64}/, `staging_connector_rehearsal_profile_sha256=sha256:${changedDigest}`));
+    const driftedInstalled = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(driftedInstalled.status).toBe(1);
+    expect(driftedInstalled.stderr).toContain("completed rehearsal material does not match the prepared Authority");
+    expect(existsSync(leftover)).toBe(true);
+    writeFileSync(installedProfile, `${expectedProfile}\n`);
+    writeFileSync(setup, originalSetup);
+    chmodSync(leftover, 0o644);
+    const unsafeCleanup = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(unsafeCleanup.status).toBe(1);
+    expect(unsafeCleanup.stderr).toContain("completed rehearsal still has unsafe captured provider inputs");
+    expect(existsSync(leftover)).toBe(true);
+    chmodSync(leftover, 0o600);
+    const retry = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(retry.stdout).toContain("rehearsal_prepared=true");
+    expect(existsSync(leftover)).toBe(false);
+    mkdirSync(join(stage, "input"), { mode: 0o700 });
+    const emptyCleanup = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(emptyCleanup.status, emptyCleanup.stderr).toBe(0);
+    expect(existsSync(join(stage, "input"))).toBe(false);
+    const resumed = fixture.run("resume", { ECHO_FAKE_SETUP_STATUS: '{"next_step":"ready_to_start"}' });
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(resumed.stdout).toContain("./update-clean-v1.sh canary");
+    expect(resumed.stdout).not.toContain("Approve the four synthetic meetings");
+    for (const result of [first, restaged, interrupted, replace, drifted, prepared, driftedInstalled, unsafeCleanup, retry, emptyCleanup, resumed]) {
+      expect(result.stdout + result.stderr).not.toContain(NANGO_SECRET_KEY);
+      expect(result.stdout + result.stderr).not.toContain(providerSentinel);
+    }
+    expect(readFileSync(fixture.calls, "utf8")).not.toContain(NANGO_SECRET_KEY);
+    expect(readFileSync(fixture.calls, "utf8")).not.toContain(providerSentinel);
+  });
+
+  it("requires explicit and compatible connector staging inputs", () => {
+    const fixture = preparedStatusFixture();
+    const operationId = "onboarding-connector-refusals";
+    const { nonsecret, meetings, stage } = rehearsalInputs(fixture, operationId, true);
+    const manifest = join(nonsecret, "onboarding.clean-v1.json");
+    const enabled = JSON.parse(readFileSync(manifest, "utf8"));
+    const stageArgs = ["--operation-id", operationId, "--artifact-sha256", "b".repeat(64), "--input-dir", nonsecret];
+    const connectorArgs = [...stageArgs, "--staging-connector-rehearsal"];
+    const meetingsArgs = [...stageArgs, "--staging-synthetic-meetings-dir", meetings];
+    expect(fixture.run("stage-rehearsal-inputs", {}, stageArgs).status).toBe(2);
+    expect(fixture.run("stage-rehearsal-inputs", {}, [...meetingsArgs, "--staging-connector-rehearsal"]).status).toBe(2);
+    expect(fixture.run("stage-rehearsal-inputs", {}, meetingsArgs).status).toBe(1);
+    writeFileSync(manifest, JSON.stringify({ ...enabled, staging_connector_rehearsal: undefined }));
+    expect(fixture.run("stage-rehearsal-inputs", {}, connectorArgs).status).toBe(1);
+    writeFileSync(manifest, JSON.stringify({ ...enabled, authority_host: "authority.example.com" }));
+    expect(fixture.run("stage-rehearsal-inputs", {}, connectorArgs).status).toBe(1);
+    writeFileSync(manifest, JSON.stringify(enabled));
+    const release = JSON.parse(readFileSync(join(nonsecret, "release.json"), "utf8"));
+    const files = deployRuntimeProfileFiles();
+    const compose = files["compose.clean-v1.yaml"];
+    files["compose.clean-v1.yaml"] = compose.split("\n").filter((line) => !line.includes("ECHO_STAGING_CONNECTOR_REHEARSAL_PROFILE_FILE:")).join("\n");
+    const incompatible = cleanRuntimeProfile(release.source_sha, files);
+    release.runtime_profile.artifact_sha256 = incompatible.digest;
+    writeFileSync(join(nonsecret, "release.json"), `${canonicalJson(release)}\n`);
+    writeFileSync(join(nonsecret, "runtime-profile.json"), incompatible.bytes);
+    expect(fixture.run("stage-rehearsal-inputs", {}, connectorArgs).status).toBe(1);
+    expect(existsSync(stage)).toBe(false);
+  });
+
+  it("refuses connector stage drift before capture or shutdown", () => {
+    const fixture = preparedStatusFixture();
+    const operationId = "onboarding-connector-tamper";
+    configureReusableProviderInputs(fixture);
+    const { nonsecret, meetings, stage } = rehearsalInputs(fixture, operationId, true);
+    const stageArgs = ["--operation-id", operationId, "--artifact-sha256", "b".repeat(64), "--input-dir", nonsecret];
+    const staged = fixture.run("stage-rehearsal-inputs", {}, [...stageArgs, "--staging-connector-rehearsal"]);
+    expect(staged.status, staged.stderr).toBe(0);
+    const args = ["--confirm-no-live-users", "--reuse-provider-inputs", operationId];
+    const markerPath = join(stage, "stage.json");
+    const originalMarker = readFileSync(markerPath, "utf8");
+    const stagedManifest = join(stage, "nonsecret", "onboarding.clean-v1.json");
+    const originalManifest = readFileSync(stagedManifest, "utf8");
+    const refuse = () => {
+      const rejected = fixture.run("replace-rehearsal", {}, args);
+      expect(rejected.status).toBe(1);
+      expect(rejected.stdout + rejected.stderr).not.toContain(NANGO_SECRET_KEY);
+      expect(existsSync(join(stage, "input"))).toBe(false);
+    };
+
+    writeFileSync(join(nonsecret, "onboarding.clean-v1.json"), JSON.stringify({
+      ...JSON.parse(originalManifest), staging_connector_rehearsal: undefined,
+    }));
+    const legacyRetry = fixture.run("stage-rehearsal-inputs", {}, [...stageArgs, "--staging-synthetic-meetings-dir", meetings]);
+    expect(legacyRetry.status).toBe(1);
+    expect(legacyRetry.stderr).toContain("different source selection");
+
+    writeFileSync(markerPath, JSON.stringify({ ...JSON.parse(originalMarker), staging_connector_rehearsal: undefined }));
+    refuse();
+    writeFileSync(markerPath, originalMarker);
+    writeFileSync(stagedManifest, originalManifest.replace("ECHO_CORE", "OTHER_CORE"));
+    refuse();
+    writeFileSync(stagedManifest, originalManifest);
+    symlinkSync(meetings, join(stage, "meetings"));
+    refuse();
+    unlinkSync(join(stage, "meetings"));
+    chmodSync(join(fixture.privateDir, "nango-secret-key"), 0o644);
+    refuse();
+    expect(readFileSync(markerPath, "utf8")).toBe(originalMarker);
+    expect(existsSync(join(fixture.deploy, "retired-rehearsals"))).toBe(false);
+    expect(readFileSync(fixture.calls, "utf8")).not.toContain(" down --remove-orphans");
+    expect(readFileSync(fixture.durableSentinel, "utf8")).toBe("durable-work-must-survive");
+  });
+
   it("stages non-secret rehearsal inputs and removes captured credentials only after prepare", () => {
     const fixture = preparedStatusFixture();
     const operationId = "onboarding-rehearsal-20260908";
@@ -1565,6 +1752,46 @@ import json, os, pathlib, sys, tempfile`;
       expect(retry.status).toBe(0);
       expect(retry.stdout).toContain("rehearsal_prepared=true");
     }
+  });
+
+  it.each(["four-meeting", "connector"] as const)("refuses a changed %s receipt identity before preparation", (mode) => {
+    const fixture = preparedStatusFixture();
+    const operationId = "onboarding-rehearsal-receipt-identity";
+    const { nonsecret, meetings, stage } = rehearsalInputs(fixture, operationId, mode === "connector");
+    configureReusableProviderInputs(fixture);
+    const sourceArgs = mode === "connector" ? ["--staging-connector-rehearsal"] : ["--staging-synthetic-meetings-dir", meetings];
+    const staged = fixture.run("stage-rehearsal-inputs", {}, [
+      "--operation-id", operationId, "--artifact-sha256", "b".repeat(64), "--input-dir", nonsecret, ...sourceArgs,
+    ]);
+    expect(staged.status, staged.stderr).toBe(0);
+    const replaced = fixture.run("replace-rehearsal", {}, ["--confirm-no-live-users", "--reuse-provider-inputs", operationId]);
+    expect(replaced.status, replaced.stderr).toBe(0);
+
+    const receipt = join(stage, "stage.json");
+    const original = readFileSync(receipt, "utf8");
+    const marker = JSON.parse(original);
+    const prepareArgs = ["--operation-id", operationId];
+    for (const [key, value] of Object.entries({
+      owner_email: "other@example.com",
+      runtime_user: "other_runtime",
+      authority_host: "authority.example.com",
+      aws_region: "us-east-2",
+      nango_integration_key: "other-provider",
+    })) {
+      writeFileSync(receipt, JSON.stringify({ ...marker, [key]: value }));
+      const before = directorySnapshot(fixture.deploy);
+      const rejected = fixture.run("prepare-rehearsal", {}, prepareArgs);
+      expect(rejected.status, key).toBe(1);
+      expect(rejected.stderr).toContain("staged rehearsal inputs no longer match the transfer receipt");
+      expect(directorySnapshot(fixture.deploy)).toEqual(before);
+      expect(existsSync(join(stage, "input", "llm-credential"))).toBe(true);
+    }
+
+    writeFileSync(receipt, original);
+    const prepared = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(prepared.status, prepared.stderr).toBe(0);
+    const retried = fixture.run("prepare-rehearsal", {}, prepareArgs);
+    expect(retried.status, retried.stderr).toBe(0);
   });
 
   it("binds all staged rehearsal material through reset and retains it for a safe retry", () => {
@@ -2264,16 +2491,7 @@ import json, os, pathlib, sys, tempfile`;
       expect(execFileSync("bash", [
         join(deploy, "onboard-clean-v1.sh"), "replace-rehearsal", "--confirm-no-live-users",
       ], commandEnvironment).toString()).toContain("rehearsal_replaced=true");
-      const stagingProfile = {
-        schema_version: 3,
-        kind: "echo-staging-connector-rehearsal-profile-v3",
-        read_policy: "initial-owner-jira-pointer-v3",
-        jira: {
-          cloud_id: "A8C0E112-6F72-4A0E-9C12-B7D8439F0ABC",
-          integration_key: "Jira_Staging",
-          project: "ECHO_CORE",
-        },
-      };
+      const stagingProfile = STAGING_CONNECTOR_PROFILE;
       const enabledManifest = {
         ...JSON.parse(readFileSync(manifest, "utf8")),
         staging_connector_rehearsal: stagingProfile,
