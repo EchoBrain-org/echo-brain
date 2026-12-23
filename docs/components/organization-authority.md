@@ -202,9 +202,9 @@ describes the original V7 project storage. Authority V19 accepts only fresh
 state. It stores private document drafts, revisions, and approval receipts.
 The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)
 exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.
-Compose passes that switch: the operator's own value in the local lane, and
-on with the connector rehearsal on staging. A draft's reply is kept alive
-while the model works.
+Local Compose passes the operator's value. On staging, both the connector
+rehearsal and the four synthetic meetings enable reviews. A draft's reply
+is kept alive while the model works.
 
 Ask is specified by [ADR-0019](../decisions/ADR-0019-agentic-ask-v1.md) as
 updated by [ADR-0022](../decisions/ADR-0022-agentic-ask-only.md), on `/v7`
