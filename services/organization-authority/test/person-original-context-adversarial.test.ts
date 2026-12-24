@@ -226,7 +226,7 @@ describe("adversarial original-context retrieval", () => {
     const f = fixture();
     const worker = new PersonDocumentProcessingV1(f.repository);
     for (const filename of ["SCOUT-MRD-v0.1.md", "SCOUT-PRD-v0.2.md"]) {
-      const bytes = readFileSync(new URL(`../../../docs/simulations/scout/${filename}`, import.meta.url));
+      const bytes = readFileSync(new URL(`./fixtures/scout/${filename}`, import.meta.url));
       f.documents.uploadV2("owner", {
         schema_version: 2, kind: "echo-person-document-upload-v2", request_id: randomUUID(),
         filename, title: filename, content_length: bytes.length, sha256: sha256Digest(bytes),
