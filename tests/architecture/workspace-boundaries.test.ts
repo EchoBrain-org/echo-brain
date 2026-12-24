@@ -619,6 +619,7 @@ describe("workspace source boundaries", () => {
     // A test-named folder inside shipped source is still production source.
     const bridge = "packages/federation-protocol/src/test/bridge.ts";
     const asset = "packages/federation-protocol/src/asset-probe.ts";
+    const assetModule = "providers/openrouter/assets/probe.mjs";
     const unregistered = "packages/unregistered/src/index.ts";
     const swift = "product/unregistered.swift";
     let ownership: BoundaryResult;
@@ -632,6 +633,7 @@ describe("workspace source boundaries", () => {
       mkdirSync(dirname(join(fixture, bridge)));
       write(bridge, `import '${processor}';\n`);
       write(asset, "export const asset = new URL('../../../providers/openrouter/assets/telemetry-vocabulary.v1.json', import.meta.url);\n");
+      write(assetModule, "import 'node:vm';\n");
       mkdirSync(dirname(join(fixture, unregistered)), { recursive: true });
       write(unregistered, "export const value = 1;\n");
       write(swift, "struct Unregistered {}\n");
@@ -645,6 +647,7 @@ describe("workspace source boundaries", () => {
       ["a provider export behind an unused name in a shared barrel", reaches(barrel)],
       ["a provider edge from a test-named folder inside shipped source", reaches(bridge)],
       ["a provider asset URL", reaches(asset, "providers/openrouter/assets/telemetry-vocabulary.v1.json")],
+      ["a module inside a shipped asset folder", `production module has no architecture owner: ${assetModule}`],
       ["a production module without an architecture owner", `production module has no architecture owner: ${unregistered}`],
       ["retired Swift source", `Swift source is retired and has no builder: ${swift}`],
     ])("refuses %s", (_label, message) => {

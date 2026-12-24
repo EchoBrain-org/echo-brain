@@ -50,8 +50,8 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   }
   const workspaceOf = path => workspaces.find(({ root, source, packageJson }) =>
     within(path, source) || path === `${root}/package.json` ||
-    // A runtime asset is owned by the package that ships it.
-    packageJson.files.some(pattern => posix.matchesGlob(path, `${root}/${pattern}`)));
+    // A runtime asset is owned by the package that ships it. The import rules never read a module there.
+    (!MODULE.test(path) && packageJson.files.some(pattern => posix.matchesGlob(path, `${root}/${pattern}`))));
   const provider = path => allProviderRoots.find(root => within(path, root));
   const production = [...tree.keys()].filter(path => {
     if (!MODULE.test(path)) return false;
