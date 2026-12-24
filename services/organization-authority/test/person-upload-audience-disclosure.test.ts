@@ -6,6 +6,7 @@ import type { AuthorityPersonMembershipBinding } from "@echo-brain/organization-
 import {
   validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateStatusResultV3,
   type PersonUploadAudienceV3,
+  type ProjectIdV1,
 } from "@echo-brain/organization-api";
 import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sqlite/document-v1.js";
 import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
@@ -43,7 +44,7 @@ function fixture() {
   const documents = createPersonDocumentApplicationV1({ repository: new SqlitePersonDocumentRepositoryV1(database, () => PROJECT_CONTEXT_NOW), authenticate });
   const updates = createProjectContextApplicationV1({ repository: new SqliteProjectContextRepositoryV1(database, () => PROJECT_CONTEXT_NOW), authenticate });
   const bytes = Buffer.from("shared interface requirements");
-  const uploadV2 = (token: string, project_ids: readonly string[]) => documents.uploadV2(token, {
+  const uploadV2 = (token: string, project_ids: readonly ProjectIdV1[]) => documents.uploadV2(token, {
     schema_version: 2, kind: "echo-person-document-upload-v2", request_id: randomUUID(), filename: "interface.md", title: "Interface",
     content_length: bytes.byteLength, sha256: sha256Digest(bytes), association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   }, bytes);
@@ -51,7 +52,7 @@ function fixture() {
   const storedV1 = (token: string) => insertStoredDocumentV1(database, token === "member" ? MEMBER : OWNER, {
     filename: "team.md", title: "Team", audience: { kind: "team" }, project_id: null,
   }, bytes);
-  const submitV3 = (token: string, project_ids: readonly string[]) => updates.submitUploadV3(token, {
+  const submitV3 = (token: string, project_ids: readonly ProjectIdV1[]) => updates.submitUploadV3(token, {
     schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: "Interface note",
     text: "shared interface note", association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   });

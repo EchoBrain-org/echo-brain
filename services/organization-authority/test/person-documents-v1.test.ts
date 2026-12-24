@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import { validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, type PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
+import { validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, type PersonDocumentSearchV2, type PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
@@ -26,7 +26,7 @@ function grant(db:Database.Database,project:string,actor:AuthorityPersonMembersh
 function input(bytes:Uint8Array,changes:Partial<PersonDocumentUploadMetadataV2>={}):PersonDocumentUploadMetadataV2{return {schema_version:2,kind:'echo-person-document-upload-v2',request_id:randomUUID(),filename:'SCOUT-PRD.md',title:'SCOUT product requirements',content_length:bytes.byteLength,sha256:sha256Digest(bytes),audience:{kind:'team'},association_project_ids:[PROJECT_ALPHA],...changes};}
 /** A document the retired V1 upload stored (ADR-0048): by default a team document whose single project link is Alpha. */
 function storedV1(db:Database.Database,actor:AuthorityPersonMembershipBinding,bytes:Uint8Array,changes:Partial<Parameters<typeof insertStoredDocumentV1>[2]>={}){return insertStoredDocumentV1(db,actor,{filename:'SCOUT-PRD.md',title:'SCOUT product requirements',audience:{kind:'team'},project_id:PROJECT_ALPHA,...changes},bytes);}
-function search(project_id:typeof PROJECT_ALPHA|null=null,query=''){return {schema_version:2,kind:'echo-person-document-search-v2',project_id,query,limit:20,cursor:null};}
+function search(project_id:typeof PROJECT_ALPHA|null=null,query=''):PersonDocumentSearchV2{return {schema_version:2,kind:'echo-person-document-search-v2',project_id,query,limit:20,cursor:null};}
 function result(claim:{source_sha256:string},text:string){return {status:'ready' as const,sourceSha256:claim.source_sha256,extractorVersion:'fixture-1',chunks:[{anchor_kind:'paragraph' as const,anchor_start:1,text}],message:null};}
 /** A document's extracted text as `person open --ref document:<id>` reads it (ADR-0024): every page's chunk texts, in order. */
 function opened(db:Database.Database,token:string,documentId:string):string[][]{

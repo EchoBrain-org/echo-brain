@@ -16,6 +16,7 @@ import {
   validateProjectContextAssociateV1, validateProjectContextDissociateV1,
   validatePersonUpdateRequestId,
   validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateStatusResultV3,
+  type ProjectPageRequestV2,
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
@@ -678,7 +679,7 @@ async function projectBody(request: IncomingMessage, maximum = MAX_ORGANIZATION_
   } catch { throw new AuthorityOperationError('invalid_request', 'request failed'); }
 }
 
-function projectPage(url: URL): unknown {
+function projectPage(url: URL): ProjectPageRequestV2 {
   const page: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
     if ((key !== 'limit' && key !== 'cursor' && key !== 'status') || Object.hasOwn(page, key)) {
@@ -705,14 +706,15 @@ function projectResponse(response: ServerResponse, status: number, value: unknow
 }
 
 type ProjectBodyOperation = Exclude<keyof ProjectContextApplicationV1, 'listProjectsV2' | 'readProjectV2'>;
-const PROJECT_BODY_ROUTES: ReadonlyMap<string, {
-  readonly operation: ProjectBodyOperation;
-  readonly request: (value: unknown) => unknown;
-  readonly response: (value: unknown) => unknown;
+type ProjectBodyRoute = { [Operation in ProjectBodyOperation]: {
+  readonly operation: Operation;
+  readonly request: (value: unknown) => Parameters<ProjectContextApplicationV1[Operation]>[1];
+  readonly response: (value: unknown) => ReturnType<ProjectContextApplicationV1[Operation]>;
   readonly status: number;
-  /** The route's request body bound, an abuse bound; the organization API's 16 KiB when absent. */
+  /** The route's request body bound, an abuse bound; the organization API's 1 MiB when absent. */
   readonly maximum_body_bytes?: number;
-}> = new Map([
+} }[ProjectBodyOperation];
+const PROJECT_BODY_ROUTES: ReadonlyMap<string, ProjectBodyRoute> = new Map<string, ProjectBodyRoute>([
   [PERSON_PROJECTS_PATH_V1, { operation: 'createProject', request: validateProjectCreateV1, response: validateProjectCreateReceiptV1, status: 201 }],
   [PERSON_PROJECT_RENAME_PATH_V1, { operation: 'renameProject', request: validateProjectRenameV1, response: validateProjectSettingsReceiptV1, status: 200 }],
   [PERSON_PROJECT_ARCHIVE_PATH_V1, { operation: 'archiveProject', request: validateProjectArchiveV1, response: validateProjectSettingsReceiptV1, status: 200 }],
@@ -738,8 +740,8 @@ async function projectRoute(
   if (method === 'POST' && route !== undefined) {
     const token = accessToken(request.headers.authorization);
     if (url.search !== '') throw new AuthorityOperationError('invalid_request', 'request failed');
-    const input = projectInput(route.request, await projectBody(request, route.maximum_body_bytes));
-    return response => projectResponse(response, route.status, application[route.operation](token, input), route.response);
+    const input = projectInput<unknown>(route.request, await projectBody(request, route.maximum_body_bytes));
+    return response => projectResponse(response, route.status, application[route.operation](token, input as never), route.response);
   }
   if (method !== 'GET') return undefined;
   // Static POST paths cannot be misinterpreted as project/request identifiers.

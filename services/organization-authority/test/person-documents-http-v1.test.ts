@@ -186,9 +186,10 @@ describe('document binary HTTP boundary and real service integration',()=>{
   expect((await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}`,{headers:auth})).status).toBe(200);
   h.db.prepare('DELETE FROM authority_person_document_associations_v1 WHERE document_id=?').run(receipt.document_id);await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}?project_id=${PROJECT_ALPHA}`,{headers:{authorization:`Bearer ${token}`}}),404,'not_found');
  });
- it('rejects duplicate/unknown read query fields and duplicate JSON search keys',async()=>{
+ it('rejects duplicate/unknown read query fields, duplicate JSON search keys and a search past its bound',async()=>{
   const h=await fixture();const receipt=await upload(h.origin,Buffer.from('query'));const auth={authorization:`Bearer ${token}`};for(const suffix of ['','/original'])for(const query of ['project_id=bad','project_id='+PROJECT_ALPHA+'&project_id='+PROJECT_ALPHA,'cursor=x','unknown=x'])await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}${suffix}?${query}`,{headers:auth}));
   await failure(await fetch(`${h.origin}/v2/person/documents/search`,{method:'POST',headers:{...auth,'content-type':'application/json'},body:'{"schema_version":2,"schema_version":2,"kind":"echo-person-document-search-v2","project_id":null,"query":"","limit":20,"cursor":null}'}));
+  await failure(await fetch(`${h.origin}/v2/person/documents/search`,{method:'POST',headers:{...auth,'content-type':'application/json'},body:'{"schema_version":2,"kind":"echo-person-document-search-v2","project_id":null,"query":"","limit":21,"cursor":null}'}));
  });
  it('rejects invalid application output before release',async()=>{
   const h=await fixture({decorate:app=>({...app,readV2(...args){return {...app.readV2(...args),private_extra:'must not release'} as never;}})});const receipt=await upload(h.origin,Buffer.from('output guard'));await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');

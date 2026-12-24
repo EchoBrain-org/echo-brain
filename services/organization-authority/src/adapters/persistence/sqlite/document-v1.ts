@@ -103,9 +103,9 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const audience = value.audience.kind === 'projects' ? value.audience.project_ids : value.audience.kind === 'project' ? [value.audience.project_id] : [];
     return [...value.association_project_ids, ...audience];
   }
-  preflightV2(actor: PersonAccessAuthorization, value?: PersonDocumentUploadMetadataV2): void {
-    const permission = this.permissions(actor); if (!value) return;
-    const input = validatePersonDocumentUploadMetadataV2(value); assertPersonRequestNamespaceV1(this.database, actor, input.request_id, 'document');
+  preflightV2(actor: PersonAccessAuthorization, input?: PersonDocumentUploadMetadataV2): void {
+    const permission = this.permissions(actor); if (!input) return;
+    assertPersonRequestNamespaceV1(this.database, actor, input.request_id, 'document');
     if (this.priorReceiptV2(actor, input) === undefined) {
       this.coordinatesV2(permission, input);
       this.requireActiveCoordinates(permission, this.coordinateProjectsV2(input));
@@ -120,9 +120,9 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const audienceIds = value.audience.kind === 'projects' ? value.audience.project_ids : value.audience.kind === 'project' ? [value.audience.project_id] : [];
     return [...value.association_project_ids, ...audienceIds].every((project_id) => permission.grants.some((grant) => grant.project_id === project_id));
   }
-  uploadV2(actor: PersonAccessAuthorization, input: PersonDocumentUploadMetadataV2, bytes: Uint8Array, reauthenticate: () => PersonAccessAuthorization): PersonDocumentUploadResultV2 {
-    let value: PersonDocumentUploadMetadataV2; let media: PersonDocumentMediaTypeV1;
-    try { value=validatePersonDocumentUploadMetadataV2(input); media=assertPersonDocumentOriginalV1(value,bytes); } catch { return fail('invalid_request'); }
+  uploadV2(actor: PersonAccessAuthorization, value: PersonDocumentUploadMetadataV2, bytes: Uint8Array, reauthenticate: () => PersonAccessAuthorization): PersonDocumentUploadResultV2 {
+    let media: PersonDocumentMediaTypeV1;
+    try { media=assertPersonDocumentOriginalV1(value,bytes); } catch { return fail('invalid_request'); }
     return this.transaction(() => {
       const permission = this.permissions(actor);
       assertPersonRequestNamespaceV1(this.database, actor, value.request_id, 'document');

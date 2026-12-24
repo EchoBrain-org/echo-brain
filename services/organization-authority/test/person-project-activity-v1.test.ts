@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalSha256, sha256Digest, type Sha256Digest } from '@echo-brain/federation-protocol';
-import { PERSON_PROJECT_ACTIVITY_PATH_V1, validatePersonProjectActivityV1 } from '@echo-brain/organization-api';
+import { PERSON_PROJECT_ACTIVITY_PATH_V1, validatePersonProjectActivityV1, type PersonUploadAudienceV3, type ProjectIdV1 } from '@echo-brain/organization-api';
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import type { ImpactItemDraftV1, SqliteImpactItemsV1 } from '../src/adapters/persistence/sqlite/impact-items-v1.js';
 import { SqlitePersonProjectActivityV1 } from '../src/adapters/persistence/sqlite/person-project-activity-v1.js';
@@ -29,7 +29,6 @@ import { serveAuthority } from './fixtures/authority-http-server.js';
  * project.
  */
 const PEOPLE: readonly FixturePerson[] = ['ari', 'mina', 'rafael', 'okafor'];
-type Audience = { readonly kind: 'only_me' | 'team' } | { readonly kind: 'project'; readonly project_id: string } | { readonly kind: 'projects'; readonly project_ids: readonly string[] };
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -66,20 +65,20 @@ function originalsOf(f: OpenItemsFixtureV1) {
   const projects = createProjectContextApplicationV1({ authenticate, repository: new SqliteProjectContextRepositoryV1(f.db, now) });
   const documents = createPersonDocumentApplicationV1({ authenticate, repository: new SqlitePersonDocumentRepositoryV1(f.db, now) });
   return {
-    note: (who: FixturePerson, audience: Audience, association_project_ids: readonly string[]) => projects.submitUploadV3(who, {
+    note: (who: FixturePerson, audience: PersonUploadAudienceV3, association_project_ids: readonly ProjectIdV1[]) => projects.submitUploadV3(who, {
       schema_version: 3, kind: 'echo-person-update-submit-v3', request_id: randomUUID(), title: 'Pilot note', text: 'The pilot moves a week.', association_project_ids, audience,
     }).context_id,
-    document: (who: FixturePerson, audience: Audience, association_project_ids: readonly string[]) => {
+    document: (who: FixturePerson, audience: PersonUploadAudienceV3, association_project_ids: readonly ProjectIdV1[]) => {
       const bytes = Buffer.from('The pilot plan.');
       const saved = documents.uploadV2(who, { schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: randomUUID(), filename: 'plan.md', title: 'Pilot plan',
         content_length: bytes.byteLength, sha256: sha256Digest(bytes), audience, association_project_ids }, bytes);
-      return (saved as { readonly document_id: string }).document_id;
+      return saved.document_id;
     },
-    fileNote: (who: FixturePerson, context_id: string, project_id: string) =>
+    fileNote: (who: FixturePerson, context_id: string, project_id: ProjectIdV1) =>
       projects.associateContext(who, { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: randomUUID(), project_id, context_id }),
-    unfileNote: (who: FixturePerson, context_id: string, project_id: string) =>
+    unfileNote: (who: FixturePerson, context_id: string, project_id: ProjectIdV1) =>
       projects.dissociateContext(who, { schema_version: 1, kind: 'echo-project-context-dissociate-v1', request_id: randomUUID(), project_id, context_id }),
-    fileDocument: (who: FixturePerson, document_id: string, project_id: string) =>
+    fileDocument: (who: FixturePerson, document_id: `doc_${string}`, project_id: ProjectIdV1) =>
       documents.associate(who, { schema_version: 1, kind: 'echo-person-document-associate-v1', request_id: randomUUID(), document_id, project_id }),
   };
 }

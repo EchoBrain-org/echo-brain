@@ -224,11 +224,11 @@ describe('document review across capture, inference and durable revisions', () =
     const docs = createPersonDocumentApplicationV1({
       repository: new SqlitePersonDocumentRepositoryV1(f.db()), authenticate: () => authorization(),
     });
-    const file = (document_id: string) => docs.associate(access_token, {
+    const file = (document_id: `doc_${string}`) => docs.associate(access_token, {
       schema_version: 1, kind: 'echo-person-document-associate-v1', request_id: randomUUID(), document_id, project_id: PROJECT_ALPHA,
     });
     expect(() => file(f.document_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
-    file(saved.document.document_id);
+    file(saved.document.document_id as typeof f.document_id);
     expect(await f.run(save)).toEqual({ ...saved, can_undo: false });
     await expect(f.run({ op: 'undo', context_id: f.context_id, token: saved.token, request_id: randomUUID() })).rejects.toMatchObject({ code: 'conflict' });
   });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
+import type { ProjectIdV1, ProjectMemberSetV1 } from '@echo-brain/organization-api';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
 import { MEMBER, OWNER, PROJECT_CONTEXT_NOW, RETURNED_MEMBER, addMembership, authorization, projectContextDatabase, revokeMembership } from './fixtures/project-context-sqlite.js';
@@ -8,7 +9,7 @@ const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) if (database.open) database.close(); });
 
 function requestId(value: number): string { return `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`; }
-function memberSet(number: number, project_id: string, membership_id: string, role: 'lead' | 'member') {
+function memberSet(number: number, project_id: ProjectIdV1, membership_id: string, role: 'lead' | 'member'): ProjectMemberSetV1 {
   return { schema_version: 1, kind: 'echo-project-member-set-v1', request_id: requestId(number), project_id, membership_id, role };
 }
 function fixture() {

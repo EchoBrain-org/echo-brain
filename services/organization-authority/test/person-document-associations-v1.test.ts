@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import type { PersonDocumentAssociateV1, PersonDocumentDissociateV1, PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
+import type { PersonDocumentAssociateV1, PersonDocumentDissociateV1, PersonDocumentSearchV2, PersonDocumentUploadMetadataV2, ProjectIdV1 } from '@echo-brain/organization-api';
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
@@ -37,7 +37,7 @@ function associate(document_id: `doc_${string}`, project_id: typeof PROJECT_ALPH
 function dissociate(request: PersonDocumentAssociateV1): PersonDocumentDissociateV1 {
   return { ...request, kind: 'echo-person-document-dissociate-v1', request_id: randomUUID() };
 }
-function search(project_id: typeof PROJECT_ALPHA | typeof PROJECT_BETA) {
+function search(project_id: ProjectIdV1): PersonDocumentSearchV2 {
   return { schema_version: 2, kind: 'echo-person-document-search-v2', project_id, query: '', limit: 20, cursor: null };
 }
 

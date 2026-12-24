@@ -1,12 +1,11 @@
-import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseCanonicalJson } from '@echo-brain/federation-protocol';
 import {
-  PERSON_DOCUMENTS_PATH_V2, PERSON_DOCUMENT_MAX_ORIGINAL_BYTES, PERSON_DOCUMENT_JSON_MAX_BYTES,
+  PERSON_DOCUMENTS_PATH_V2, PERSON_DOCUMENT_JSON_MAX_BYTES,
   PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, PERSON_DOCUMENT_TRANSFER_IDLE_TIMEOUT_MS,
   validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, validatePersonUpdateRequestId,
   validateProjectIdV1, validatePersonDocumentUploadResultV2, validatePersonDocumentStatusV2, validatePersonDocumentMetadataV2,
-  validatePersonDocumentSearchResultV2,
+  validatePersonDocumentSearchV2, validatePersonDocumentSearchResultV2,
   type PersonDocumentUploadMetadataV2,
   validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1, validatePersonDocumentAssociationReceiptV1,
 } from '@echo-brain/organization-api';
@@ -65,13 +64,12 @@ async function smallBody(request: IncomingMessage, maximum: number): Promise<Buf
   }
   return Buffer.concat(chunks, size);
 }
-function output<T>(value: T, check: (value: unknown) => unknown, binding = true): T {
+function output(value: unknown, check: (value: unknown) => unknown, binding: boolean): void {
   try { check(value); if (!binding) throw new Error('Document response identity mismatch'); }
   catch { throw new AuthorityOperationError('invalid_output', 'request failed'); }
-  return value;
 }
-function json(response: ServerResponse, status: number, value: unknown, check: (value: unknown) => unknown): void {
-  output(value, check);
+function json(response: ServerResponse, status: number, value: unknown, check: (value: unknown) => unknown, binding = true): void {
+  output(value, check, binding);
   const bytes = Buffer.from(JSON.stringify(value));
   if (bytes.length > PERSON_DOCUMENT_JSON_MAX_BYTES) throw new AuthorityOperationError('invalid_output', 'request failed');
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': String(bytes.length), 'cache-control': 'no-store' });
@@ -143,8 +141,7 @@ export function createPersonDocumentsHttpHandlerV1(
         if (!request.complete) invalid();
         current();
         const receipt = application.uploadV2(token, metadata, bytes);
-        output(receipt, validatePersonDocumentUploadResultV2, receipt.request_id === metadata.request_id);
-        json(response, 201, receipt, validatePersonDocumentUploadResultV2);
+        json(response, 201, receipt, validatePersonDocumentUploadResultV2, receipt.request_id === metadata.request_id);
       } finally { uploading -= 1; }
       return true;
     }
@@ -157,9 +154,9 @@ export function createPersonDocumentsHttpHandlerV1(
       const command = validate(() => path[1] === 'associate' ? validatePersonDocumentAssociateV1(input) : validatePersonDocumentDissociateV1(input));
       if (command.document_id !== id) invalid();
       current();
-      const receipt = path[1] === 'associate' ? application.associate(token, command) : application.dissociate(token, command);
-      output(receipt, validatePersonDocumentAssociationReceiptV1, receipt.document_id === id && receipt.project_id === command.project_id && receipt.request_id === command.request_id && receipt.operation === path[1]);
-      json(response, 200, receipt, validatePersonDocumentAssociationReceiptV1);
+      const receipt = command.kind === 'echo-person-document-associate-v1' ? application.associate(token, command) : application.dissociate(token, command);
+      json(response, 200, receipt, validatePersonDocumentAssociationReceiptV1,
+        receipt.document_id === id && receipt.project_id === command.project_id && receipt.request_id === command.request_id && receipt.operation === path[1]);
       return true;
     }
     if (search) {
@@ -167,7 +164,7 @@ export function createPersonDocumentsHttpHandlerV1(
       const bytes = await smallBody(request, 4096);
       const input = validate(() => uniqueMemberJsonV1(bytes));
       current();
-      json(response, 200, application.searchV2(token, input), validatePersonDocumentSearchResultV2);
+      json(response, 200, application.searchV2(token, validate(() => validatePersonDocumentSearchV2(input))), validatePersonDocumentSearchResultV2);
       return true;
     }
     if ((await smallBody(request, 0)).length !== 0) invalid();
@@ -175,8 +172,7 @@ export function createPersonDocumentsHttpHandlerV1(
     if (status) {
       const id = validate(() => validatePersonUpdateRequestId(path[1]));
       const value = application.statusV2(token, id);
-      output(value, validatePersonDocumentStatusV2, value.request_id === id);
-      json(response, 200, value, validatePersonDocumentStatusV2);
+      json(response, 200, value, validatePersonDocumentStatusV2, value.request_id === id);
       return true;
     }
     const id = validate(() => validatePersonDocumentIdV1(path[0]));
@@ -206,9 +202,6 @@ export function createPersonDocumentsHttpHandlerV1(
       try {
       const result = application.originalV2(token, id, scope);
       output(result.metadata, validatePersonDocumentMetadataV2, result.metadata.document_id === id);
-      if (result.bytes.length !== result.metadata.content_length || result.bytes.length > PERSON_DOCUMENT_MAX_ORIGINAL_BYTES || `sha256:${createHash('sha256').update(result.bytes).digest('hex')}` !== result.metadata.sha256) {
-        throw new AuthorityOperationError('invalid_output', 'request failed');
-      }
       response.writeHead(200, {
         'content-type': result.metadata.detected_media_type,
         'content-length': String(result.bytes.length),
@@ -221,8 +214,7 @@ export function createPersonDocumentsHttpHandlerV1(
       } catch (error) { release(); throw error; }
     } else {
       const value = application.readV2(token, id, scope);
-      output(value, validatePersonDocumentMetadataV2, value.document_id === id);
-      json(response, 200, value, validatePersonDocumentMetadataV2);
+      json(response, 200, value, validatePersonDocumentMetadataV2, value.document_id === id);
     }
     return true;
   };

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
+import type { OrganizationPersonToolV4, ProjectIdV1 } from '@echo-brain/organization-api';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -66,7 +66,7 @@ function world() {
     now = at;
     return application.createProject(by, { schema_version: 1, kind: 'echo-project-create-v1', request_id: requestId(++request), name }).project_id;
   };
-  const set = (by: Name, project_id: string, who: Name, role: 'lead' | 'member') => application.setMember(by, {
+  const set = (by: Name, project_id: ProjectIdV1, who: Name, role: 'lead' | 'member') => application.setMember(by, {
     schema_version: 1, kind: 'echo-project-member-set-v1', request_id: requestId(++request), project_id, membership_id: PEOPLE[who].membership_id, role });
   const atlas = create('ari', 'Atlas', '2026-10-01T09:00:00.000Z'); set('ari', atlas, 'mina', 'member'); set('ari', atlas, 'rafael', 'member');
   const beacon = create('ari', 'Beacon', '2026-10-05T09:00:00.000Z'); set('ari', beacon, 'mina', 'lead');
@@ -106,9 +106,9 @@ function world() {
     database, application, sources, auditFor, tools, atlas, beacon, comet, echo, delta,
     set, create,
     /** Adds an organization member to a project, as Ari. */
-    join: (project_id: string, binding: AuthorityPersonMembershipBinding) => application.setMember('ari', {
+    join: (project_id: ProjectIdV1, binding: AuthorityPersonMembershipBinding) => application.setMember('ari', {
       schema_version: 1, kind: 'echo-project-member-set-v1', request_id: requestId(++request), project_id, membership_id: binding.membership_id, role: 'member' }),
-    leave: (who: Name, project_id: string) => application.leaveProject(who, { schema_version: 1, kind: 'echo-project-leave-v1', request_id: requestId(++request), project_id }),
+    leave: (who: Name, project_id: ProjectIdV1) => application.leaveProject(who, { schema_version: 1, kind: 'echo-project-leave-v1', request_id: requestId(++request), project_id }),
     /** A person's session now belongs to another membership. */
     move: (who: Name, to: AuthorityPersonMembershipBinding) => { sessions.set(who, authorization(to)); },
     /** More people in the organization, in no project. */

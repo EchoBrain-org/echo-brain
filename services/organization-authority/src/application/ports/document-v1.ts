@@ -31,10 +31,10 @@ export interface PersonDocumentRepositoryV1 extends PersonDocumentAssociationRep
 }
 export interface PersonDocumentApplicationV1 extends PersonDocumentAssociationApplicationV1 {
   /** With no metadata, only the session and its active membership are checked. */
-  preflightV2(accessToken: string, metadata?: unknown): void;
-  uploadV2(accessToken: string, metadata: unknown, bytes: Uint8Array): PersonDocumentUploadResultV2;
-  searchV2(accessToken: string, request: unknown): PersonDocumentSearchResultV2;
-  statusV2(accessToken: string, requestId: unknown): PersonDocumentStatusV2;
-  readV2(accessToken: string, documentId: unknown, scope?: { readonly project_id?: unknown }): PersonDocumentMetadataV2;
-  originalV2(accessToken: string, documentId: unknown, scope?: { readonly project_id?: unknown }): PersonDocumentOriginalV2;
+  preflightV2(accessToken: string, metadata?: PersonDocumentUploadMetadataV2): void;
+  uploadV2(accessToken: string, metadata: PersonDocumentUploadMetadataV2, bytes: Uint8Array): PersonDocumentUploadResultV2;
+  searchV2(accessToken: string, request: PersonDocumentSearchV2): PersonDocumentSearchResultV2;
+  statusV2(accessToken: string, requestId: string): PersonDocumentStatusV2;
+  readV2(accessToken: string, documentId: string, scope?: { readonly project_id?: string }): PersonDocumentMetadataV2;
+  originalV2(accessToken: string, documentId: string, scope?: { readonly project_id?: string }): PersonDocumentOriginalV2;
 }

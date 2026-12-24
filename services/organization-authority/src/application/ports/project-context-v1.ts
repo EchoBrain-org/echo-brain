@@ -31,35 +31,33 @@ import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 
 /**
- * PC-00 contracts only. No implementation, route or project capability is
- * installed by this module. HTTP owns transport; the application authenticates
- * each call and validates unknown input before calling the repository.
+ * HTTP owns transport and parses each request; the application authenticates each call.
  */
 export interface ProjectContextApplicationV1 {
-  createProject(accessToken: string, request: unknown): ProjectCreateReceiptV1;
-  listProjectsV2(accessToken: string, request: unknown): ProjectListV2;
-  readProjectV2(accessToken: string, projectId: unknown): ProjectSummaryV2;
+  createProject(accessToken: string, request: ProjectCreateV1): ProjectCreateReceiptV1;
+  listProjectsV2(accessToken: string, request: ProjectPageRequestV2): ProjectListV2;
+  readProjectV2(accessToken: string, projectId: ProjectIdV1): ProjectSummaryV2;
   /** Current project members may see their project's active roster. */
-  listMembers(accessToken: string, request: unknown): ProjectMembersV1;
+  listMembers(accessToken: string, request: ProjectContextBrowseV1): ProjectMembersV1;
   /** Lead-only directory for selecting active organization membership targets. */
-  searchDirectory(accessToken: string, request: unknown): ProjectDirectoryV1;
+  searchDirectory(accessToken: string, request: ProjectDirectorySearchV1): ProjectDirectoryV1;
   /**
    * The same active-member rows for any active member of the caller's
    * organization, with no project or lead grant (ADR-0016). It lets a person
    * pick people before a project exists.
    */
-  searchOrganizationDirectory(accessToken: string, request: unknown): OrganizationDirectoryV1;
+  searchOrganizationDirectory(accessToken: string, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1;
   /** Add as a member without changing an already-active project's role. */
-  addMember(accessToken: string, request: unknown): ProjectMutationReceiptV1;
-  setMember(accessToken: string, request: unknown): ProjectMutationReceiptV1;
-  removeMember(accessToken: string, request: unknown): ProjectMutationReceiptV1;
-  associateContext(accessToken: string, request: unknown): ProjectMutationReceiptV1;
-  dissociateContext(accessToken: string, request: unknown): ProjectMutationReceiptV1;
-  renameProject(accessToken: string, request: unknown): ProjectSettingsReceiptV1;
-  archiveProject(accessToken: string, request: unknown): ProjectSettingsReceiptV1;
-  leaveProject(accessToken: string, request: unknown): ProjectSettingsReceiptV1;
-  submitUploadV3(accessToken: string, request: unknown): PersonUpdateReceiptV3;
-  uploadStatusV3(accessToken: string, requestId: unknown): PersonUpdateStatusResultV3;
+  addMember(accessToken: string, request: ProjectMemberAddV1): ProjectMutationReceiptV1;
+  setMember(accessToken: string, request: ProjectMemberSetV1): ProjectMutationReceiptV1;
+  removeMember(accessToken: string, request: ProjectMemberRemoveV1): ProjectMutationReceiptV1;
+  associateContext(accessToken: string, request: ProjectContextAssociateV1): ProjectMutationReceiptV1;
+  dissociateContext(accessToken: string, request: ProjectContextDissociateV1): ProjectMutationReceiptV1;
+  renameProject(accessToken: string, request: ProjectRenameV1): ProjectSettingsReceiptV1;
+  archiveProject(accessToken: string, request: ProjectArchiveV1): ProjectSettingsReceiptV1;
+  leaveProject(accessToken: string, request: ProjectLeaveV1): ProjectSettingsReceiptV1;
+  submitUploadV3(accessToken: string, request: PersonUpdateSubmitV3): PersonUpdateReceiptV3;
+  uploadStatusV3(accessToken: string, requestId: string): PersonUpdateStatusResultV3;
 }
 
 /** `project_list` is captured for its grants (records, the workspace), never released by a route. */
