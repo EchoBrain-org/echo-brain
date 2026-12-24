@@ -22,7 +22,7 @@ import { MEMBER, OWNER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, author
 const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });
 
-function fixture() {
+function fixture(tick = 1_000) {
   const database = projectContextDatabase();
   databases.push(database);
   for (const projectId of [PROJECT_ALPHA, PROJECT_BETA]) {
@@ -31,7 +31,7 @@ function fixture() {
   }
   seedProjectMember(database, PROJECT_ALPHA, MEMBER, "member");
   let milliseconds = Date.parse(PROJECT_CONTEXT_NOW);
-  const now = () => new Date(milliseconds += 1_000).toISOString();
+  const now = () => new Date(milliseconds += tick).toISOString();
   const repository = new SqlitePersonDocumentRepositoryV1(database, now);
   const documents = createPersonDocumentApplicationV1({
     repository,
@@ -195,6 +195,28 @@ describe("adversarial original-context retrieval", () => {
     const audit = JSON.parse((f.database.prepare('SELECT body_json FROM authority_person_upload_read_audit_v1 WHERE row_sha256=?').get(release.receipt) as { body_json: string }).body_json) as Record<string, unknown>;
     expect(audit.unchecked).toEqual({ count: 2, dates: ['received'] });
     expect(() => f.retrieval.revalidateDeskRelease({ access_token: 'member', release })).not.toThrow();
+  });
+
+  it("lists the newest arrival first, and on a tie notes before documents, each by source id", async () => {
+    const list = (f: ReturnType<typeof fixture>, limit?: number) => f.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, source: "document", ...(limit === undefined ? {} : { limit }) });
+    const newest = fixture();
+    newest.upload("First", "first body");
+    await newest.admitTeamNote("Second", "second body");
+    newest.upload("Third", "third body");
+    expect(list(newest).items.map(item => item.label)).toEqual(["Third.md", "Second", "First.md"]);
+
+    const tied = fixture(0);
+    for (const title of ["One", "Two", "Three"]) { tied.upload(title, `${title} body`); await tied.admitTeamNote(`Note ${title}`, `${title} text`); }
+    const listed = list(tied).items;
+    expect(new Set(listed.map(item => item.received_at)).size).toBe(1);
+    expect(listed.map(item => item.kind)).toEqual(["note", "note", "note", "document_passage", "document_passage", "document_passage"]);
+    for (const kind of ["note", "document_passage"]) {
+      const ids = listed.filter(item => item.kind === kind).map(item => item.citation.source_id);
+      expect(ids).toEqual([...ids].sort());
+    }
+    const page = list(tied, 4);
+    expect(page.truncated).toBe(true);
+    expect(page.items.map(item => item.citation.source_id)).toEqual(listed.slice(0, 4).map(item => item.citation.source_id));
   });
 
   it("supplies SCOUT evidence for all seven recorded questions using real upload, extraction and scoped retrieval", async () => {
