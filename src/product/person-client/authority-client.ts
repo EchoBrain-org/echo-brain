@@ -53,6 +53,7 @@ export const ASK_SILENCE_MS = 4 * PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1;
  */
 export const ASK_CHECK_TIMEOUT_MS = 2 * DEFAULT_TIMEOUT_MS;
 const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
+const MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES = 128 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
 export type { EmployeeRosterV1, PersonRecordListItemV1, PersonRecordListV1, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
@@ -848,7 +849,7 @@ export class PersonAuthorityClient {
     if (includeOwnNotes) {
       try {
         return await this.getJson({ path: `${PERSON_PROJECT_ACTIVITY_PATH_V1}${PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY}`, access_token: accessToken,
-          validate_response: value => validatePersonProjectActivityV1(value, true), maximum_response_bytes: MAXIMUM_ORDINARY_RESPONSE_BYTES, signal });
+          validate_response: value => validatePersonProjectActivityV1(value, true), maximum_response_bytes: MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES, signal });
       } catch (error) {
         // Earlier Authorities reject every query on this route.
         if (!(error instanceof PersonAuthorityClientError && error.code === 'invalid_request' && error.status === 400)) throw error;

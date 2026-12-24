@@ -823,7 +823,7 @@ function forgetAccount(): void {
   // A Home load on its way is the last account's: the next one starts afresh.
   homeLoading = null;
   homeToken += 1;
-  owed.delete(hiddenBadge);
+  owed.delete(deferredBadgeRefresh);
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
@@ -1610,11 +1610,18 @@ function ownSeenAt(at: string | null, last?: string): string {
   return last === undefined || Date.parse(at) > Date.parse(last) ? at : last;
 }
 
-function seeOwnNote(destination: string): void {
-  const at = ownArrivals.get(destination);
+function visibleFeed(): string | null {
+  if (!canSee() || askOnScreen() || followUpShown() || state.reader) return null;
+  const route = state.route;
+  return route.page === 'project' ? route.project.project_id : route.page === 'only-me' ? ONLY_ME_NEWS : null;
+}
+
+function seeOwnNote(destination: string, at = ownArrivals.get(destination)): void {
   if (seen === null || at === undefined) return;
   const key = ownSeenKey(destination);
-  seen = { ...seen, [key]: ownSeenAt(at, seen[key]) };
+  const latest = ownSeenAt(at, seen[key]);
+  if (latest === seen[key]) return;
+  seen = { ...seen, [key]: latest };
   storeSeen();
 }
 
@@ -1656,7 +1663,7 @@ async function readActivity(due: boolean): Promise<void> {
   }
   const route = state.route;
   const open = route.page === 'project' && !state.concealed ? route.project.project_id : null;
-  const ownOpen = canSee() ? (route.page === 'project' ? route.project.project_id : route.page === 'only-me' ? ONLY_ME_NEWS : null) : null;
+  const ownOpen = visibleFeed();
   const kept: Record<string, string> = {};
   const news = new Set<string>();
   const previousOwn = ownArrivals;
@@ -1767,6 +1774,7 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     if (result.value.meetings_held && current.items.some(item => item.ref.kind === 'meeting')) return;
     const rows = reread({ items: current.items, next: current.next }, { items: result.value.items, next: result.value.next_cursor }, refKey);
     if (captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
+    if (destination === visibleFeed()) seeFeedNotes(destination, rows.items);
     set({ list: { ...current, items: rows.items, next: rows.next } });
     return;
   }
@@ -1781,8 +1789,14 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     return;
   }
   const page = result.value;
+  if (how === 'first' && destination === visibleFeed()) seeFeedNotes(destination, page.items);
   if (how === 'first' && captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
   set({ list: { ...current, loading: false, items: appendPage(how === 'first' ? [] : current.items, page.items, refKey), next: page.next_cursor } });
+}
+
+function seeFeedNotes(destination: string, rows: readonly ListItem[]): void {
+  const newest = rows.find(row => row.ref.kind === 'note');
+  if (newest) seeOwnNote(destination, newest.added_at);
 }
 
 function refKey(item: ListItem): string { return `${item.ref.kind}:${item.ref.id}`; }
@@ -5232,27 +5246,30 @@ export function toastOpensOnlyMe(toast: string): boolean {
   return toast === SAVED_FOR_YOU || toast.startsWith(`${SAVED_FOR_YOU} · `);
 }
 
+function acknowledgeSavedNote(compose: ComposeState, receivedAt: string): void {
+  if (seen === null) return;
+  const destinations = [...filedIn(compose), ...(audienceOf(compose).kind === 'only-me' ? [ONLY_ME_NEWS] : [])];
+  const news = new Set(state.news);
+  for (const destination of destinations) {
+    const key = ownSeenKey(destination);
+    const last = seen[key];
+    if (ownUnread(destination) && ownArrivals.get(destination) !== receivedAt) continue;
+    if (last !== undefined && Date.parse(last) >= Date.parse(receivedAt)) continue;
+    seen = { ...seen, [key]: receivedAt };
+    const otherAt = arrivals.get(destination);
+    if (otherAt == null || Date.parse(otherAt) <= Date.parse(seen[destination] ?? receivedAt)) news.delete(destination);
+  }
+  storeSeen();
+  set({ news });
+}
+
 /**
  * The Authority confirmed it: the sheet closes itself, and the toast says
  * where it went. The list on screen that holds it is read again: Only me
  * holds every save only you can read, a project page what is filed in it.
  */
 function saved(compose: ComposeState, extraction: Extraction | undefined, receivedAt?: string): void {
-  if (!compose.file && receivedAt !== undefined && seen !== null) {
-    const destinations = [...filedIn(compose), ...(audienceOf(compose).kind === 'only-me' ? [ONLY_ME_NEWS] : [])];
-    const news = new Set(state.news);
-    for (const destination of destinations) {
-      const key = ownSeenKey(destination);
-      const last = seen[key];
-      if (ownUnread(destination) && ownArrivals.get(destination) !== receivedAt) continue;
-      if (last !== undefined && Date.parse(last) >= Date.parse(receivedAt)) continue;
-      seen = { ...seen, [key]: receivedAt };
-      const otherAt = arrivals.get(destination);
-      if (otherAt == null || Date.parse(otherAt) <= Date.parse(seen[destination] ?? receivedAt)) news.delete(destination);
-    }
-    storeSeen();
-    set({ news });
-  }
+  if (!compose.file && receivedAt !== undefined) acknowledgeSavedNote(compose, receivedAt);
   setCompose(null);
   set({ toast: savedLabel(compose, extraction) });
   const route = state.route;
@@ -6060,7 +6077,7 @@ async function readHome(mine: number, fresh: boolean): Promise<void> {
   updateDecisionRuns(home.runs);
 }
 
-let waitingSeq = 0;
+let latestWaitingRead = 0;
 
 /**
  * What waits on you: its rows at once, rows only from ECHO's own fields;
@@ -6069,10 +6086,10 @@ let waitingSeq = 0;
  * failed read keeps the rows Home had, and says nothing.
  */
 function readWaiting(mine: number, fresh: boolean, forBadge = false): Promise<void> {
-  const read = ++waitingSeq;
+  const read = ++latestWaitingRead;
   return runsCommand({ schema_version: 1, operation: 'home', read: 'rows' }).then(value => {
     const home = forBadge ? state.home : homeShown(mine);
-    if (read !== waitingSeq || home?.seq !== mine) return;
+    if (read !== latestWaitingRead || home?.seq !== mine) return;
     set({ home: { ...home, open: value } });
     // Started as soon as the rows are in, before whoever waits on them goes on.
     if (homeInSight()) void readHomeLive(mine, fresh);
@@ -6913,14 +6930,14 @@ function changeFailed(failure: Failure): Said {
   return { words: failure.code === 'conflict' ? 'That changed meanwhile.' : message(failure), error: true };
 }
 
-const hiddenBadge: Surface = {
+const deferredBadgeRefresh: Surface = {
   areas: [], shows: () => state.home !== null && !homeUnder(),
   read: () => readWaiting(state.home!.seq, false, true),
 };
 
 function refreshHomeAfterFollowUp(items: readonly OpenItemView[] = []): void {
   if (!expect()) return;
-  if (!canSee()) { owed.set(hiddenBadge, false); return; }
+  if (!canSee()) { owed.set(deferredBadgeRefresh, false); return; }
   if (state.home) void readWaiting(state.home.seq, false, true);
   if (state.route.page !== 'home') return;
   const projects = items.flatMap(item => item.decision?.project_ids ?? []);
