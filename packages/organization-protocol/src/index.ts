@@ -54,7 +54,6 @@ export type { ApprovedDecisionSnapshotV2 } from "./approved-decision-snapshot-v2
 export {
   RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-  restrictedReviewerPersonConsequenceSha256,
   restrictedReviewerPersonPolicyContractSha256,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
   projectMembersReadablePersonPolicyContract,

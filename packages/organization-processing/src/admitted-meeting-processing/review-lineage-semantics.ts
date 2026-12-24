@@ -138,7 +138,7 @@ export function reviewSemanticSha256V1(input: {
         return {
           value,
           // This key is intentionally canonical and stable across source order.
-          key: canonicalJson(value as never),
+          key: canonicalJson(value),
         };
       })
       .sort((left, right) => lexicalCompare(left.key, right.key))
@@ -162,7 +162,7 @@ function semanticSignal(
         }
         return semanticSignalBase(supported);
       })
-      .map((value) => ({ value, key: canonicalJson(value as never) }))
+      .map((value) => ({ value, key: canonicalJson(value) }))
       .sort((left, right) => lexicalCompare(left.key, right.key))
       .map(({ value }) => value),
   };

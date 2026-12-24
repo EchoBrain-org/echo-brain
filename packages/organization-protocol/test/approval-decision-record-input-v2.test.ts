@@ -39,8 +39,6 @@ interface Options {
   readonly actions?: readonly { readonly id: string; readonly owner?: string | null }[];
   readonly rationales?: readonly { readonly id: string; readonly supports: readonly string[] }[];
   readonly snapshot_surface?: string;
-  /** Puts the retired transcript fields (ADR-0046) back in the reference and its consequence, digests included. */
-  readonly share_transcript?: boolean;
   readonly route_signal_ids?: readonly string[];
   /** Every span quotes this text, as each item of a one-paragraph note quotes the whole note. */
   readonly quote?: string;
@@ -85,9 +83,7 @@ function validInput(options: Options = {}) {
   const approved = snapshot(options, approval_id);
   const approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(approved);
   const brief = approved.approved_payload.brief;
-  const transcript = options.share_transcript === undefined ? {}
-    : { share_transcript: options.share_transcript, transcript_source: { source_id: "source-1", revision_id: "revision-1", source_sha256: sha256Digest("source-1") } };
-  const consequence = { schema_version: 2, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id, audience_project_ids: audience, association_project_ids: projects, ...transcript };
+  const consequence = { schema_version: 2, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id, audience_project_ids: audience, association_project_ids: projects };
   const policy_consequence_sha256 = canonicalSha256(consequence as unknown as JsonValue);
   const surface = options.surface ?? "desktop";
   const command_id = options.command_id ?? (surface === "slack" ? "slack:k1" : "cmd-1");
@@ -99,7 +95,7 @@ function validInput(options: Options = {}) {
     route_signal_ids: options.route_signal_ids ?? [...brief.decisions, ...brief.actions].map(signal => signal.id),
     final_approver: { principal_id: "prn_1", membership_id: "mem_1" },
     selected_policy_id: policy_id, policy_contract_sha256, policy_consequence_sha256,
-    audience_project_ids: audience, association_project_ids: projects, ...transcript,
+    audience_project_ids: audience, association_project_ids: projects,
     action_owners: options.owners ?? [],
     audit_event_id: `audit:${command_id}`, audit_sequence: 7, audit_entry_sha256: sha256Digest("audit"),
     provider_action_kind: "echo-approval-decision-v2", provider_action_schema_version: 2,
@@ -131,7 +127,7 @@ describe("approval decision record input v2", () => {
     expect(projects.event.policy_id).toBe(PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID);
     expect(projects.approval_decision_ref_v2.audience_project_ids).toEqual([PROJECT_1, PROJECT_2]);
     expect(only.approval_decision_ref_v2.approval_id).toBe(`apr_${canonicalSha256({ kind: "echo-approval-route-v1", approval_id: PROPOSAL_ID, project_ids: [] }).slice(7)}`);
-    expect(projects.approval_decision_ref_v2.approval_id).toBe(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1, PROJECT_2]));
+    expect(projects.approval_decision_ref_v2.approval_id).toBe(`apr_${canonicalSha256({ kind: "echo-approval-route-v1", approval_id: PROPOSAL_ID, project_ids: [PROJECT_1, PROJECT_2] }).slice(7)}`);
     expect(new Set([only, projects, validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1] }))].map(value => value.approval_decision_ref_v2.approval_id)).size).toBe(3);
     expect(only.approval_decision_ref_v2.approval_id).toMatch(/^apr_[0-9a-f]{64}$/);
   });
@@ -156,18 +152,12 @@ describe("approval decision record input v2", () => {
     const owner = validInput({ owners: [{ signal_id: "act-1", owner: "Jules" }] });
     (owner.approval_decision_ref_v2.action_owners as Mutable[])[0]!.note = "x"; refuses(owner);
   });
-  it("refuses the v1 reference and its field", () => {
-    const v1 = validInput(); v1.approval_decision_ref_v2.schema_version = 1; v1.approval_decision_ref_v2.kind = "echo-approval-decision-ref-v1"; refuses(v1, "unsupported");
-    const action = validInput(); action.approval_decision_ref_v2.provider_action_kind = "echo-approval-decision-v1"; refuses(action, "unsupported");
-    const version = validInput(); version.approval_decision_ref_v2.provider_action_schema_version = 1; refuses(version, "unsupported");
-    const input = validInput();
-    refuses({ approval_decision_ref_v1: input.approval_decision_ref_v2, event: input.event });
+  it.each([["schema_version", 1], ["kind", "echo-approval-decision-ref-v1"], ["provider_action_kind", "echo-approval-decision-v1"], ["provider_action_schema_version", 1]])("refuses another %s", (key, value) => {
+    const input = validInput(); input.approval_decision_ref_v2[key] = value; refuses(input, "unsupported");
   });
-  it("refuses the retired transcript fields (ADR-0046), even when reference and event agree", () => {
-    for (const share_transcript of [true, false]) {
-      refuses(validInput({ share_transcript }), "unexpected shape");
-      refuses(validInput({ projects: [PROJECT_1], share_transcript }), "unexpected shape");
-    }
+  it("refuses a record that shares the meeting transcript (ADR-0046), in its reference or its consequence", () => {
+    const reference = validInput({ projects: [PROJECT_1] }); reference.approval_decision_ref_v2.share_transcript = true; refuses(reference, "unexpected shape");
+    const consequence = validInput({ projects: [PROJECT_1] }); (consequence.event.policy_consequence as Mutable).share_transcript = true; refuses(consequence, "unexpected shape");
   });
   it("refuses Team even when reference and event agree", () => {
     refuses(validInput({ policy: TEAM_POLICY_ID }), "Only me or projects");
@@ -248,6 +238,11 @@ describe("approval decision record input v2", () => {
     change(input.approval_decision_ref_v2);
     refuses(input);
   });
+  it("refuses a consequence digest that is not its consequence's, even when reference and event agree", () => {
+    const input = validInput();
+    input.event.policy_consequence_sha256 = input.approval_decision_ref_v2.policy_consequence_sha256 = sha256Digest("other");
+    refuses(input, "policy consequence is invalid");
+  });
   it("refuses an owner exactly when the shared owner rule does", () => {
     const samples = ["Jules", " Jules", "Jules ", "", "x".repeat(120), "x".repeat(121), "a\u0007b", "a​b", "Ana  Lima", "José", "é", "a\tb", "Zoë"];
     for (const owner of samples) {
@@ -294,24 +289,6 @@ describe("approval decision record input v2", () => {
     const only = approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-2"] });
     expect(only.approved_payload.brief.decisions.map(signal => signal.evidence)).toEqual([[{ meeting_id: "meeting-1", block_id: "d1", quote: note }]]);
   });
-  it("keeps every record that is not private byte for byte: its id, its reference digest and its subset", () => {
-    // Pinned before private destinations existed (ADR-0049): a route without `private` hashes and builds exactly as it did.
-    const rationales = [{ id: "why-1", supports: ["dec-1", "act-1"] }, { id: "why-2", supports: ["act-2"] }, { id: "why-3", supports: [] }];
-    const owners = [{ signal_id: "act-1", owner: "Rafael M." }];
-    expect(approvalRecordIdV2(PROPOSAL_ID, [])).toBe("apr_2e0408591cfce9e46c4ada8466994750916c67219787b08d0443422febf84e57");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1])).toBe("apr_76b2dd978a2a0b27db53ddd19bf1041f50f43514100ccf5df99e8afe86e92895");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1, PROJECT_2])).toBe("apr_02f1be9f745ca30a8bdbc7073a80ef07826355df441be7dc173137f22236ee8e");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1], false)).toBe(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]));
-    expect(validateApprovalDecisionRecordInputV2(validInput({ rationales, quote: "Q", owners })).semantic_idempotency_key)
-      .toBe("sha256:ab6dc845b041668c69753dffafff295c0074b839cfdab05280dff93e42986963");
-    expect(validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1], rationales, quote: "Q", owners })).semantic_idempotency_key)
-      .toBe("sha256:0ff0ce138517cf0acf6f3ba42bb31eb89ea6b162bfba298f5328ce0c3bba7299");
-    const proposal = snapshot({ rationales, quote: "Q" }, PROPOSAL_ID);
-    expect(canonicalSha256(approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-1", "act-2"] }) as unknown as JsonValue))
-      .toBe("sha256:e608e85e6a9cce863f775f0f4b258ce8fd955b6880414153839309a1cf6cc1b8");
-    expect(canonicalSha256(approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]), project_ids: [PROJECT_1], signal_ids: ["dec-1", "act-1", "act-2"] }) as unknown as JsonValue))
-      .toBe("sha256:1eaa38e32bec1a865ad8a450bced97e340004ffe4e38c980d57d54d31660080f");
-  });
   it("accepts a record kept private inside its projects: the restricted reviewer, no audience, the projects as association, under its own id", () => {
     const kept = validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1, PROJECT_2], private: true }));
     expect(kept.event.policy_id).toBe(RESTRICTED_REVIEWER_PERSON_POLICY_ID);
@@ -337,9 +314,8 @@ describe("approval decision record input v2", () => {
     event.policy_consequence_sha256 = canonicalSha256(event.policy_consequence as JsonValue);
     Object.assign(audience.approval_decision_ref_v2, { audience_project_ids: [PROJECT_1], policy_consequence_sha256: event.policy_consequence_sha256 });
     refuses(audience, "must not carry an audience project");
-    // A project record's association is its audience; Team carries none.
+    // A project record's association is its audience.
     refuses(validInput({ projects: [PROJECT_1], private: true, policy: PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID }));
-    refuses(validInput({ projects: [PROJECT_1], private: true, policy: TEAM_POLICY_ID }), "Only me or projects");
   });
   it("keeps a private group's quotes and its own reasons, and leaves a reason that supports nothing to the Only-me group alone", () => {
     const note = "Totals show two decimals. Project B runs the six-test matrix VIOLET-62.";

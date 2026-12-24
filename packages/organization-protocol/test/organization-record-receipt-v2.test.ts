@@ -185,7 +185,7 @@ describe("private D3-3 organization record receipt v2", () => {
         "utf8",
       ),
     ).toBe(
-      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-receipt-signature-v2","organization_id":"org_00000000-0000-4000-8000-000000000002","receipt_sha256":"sha256:9727e2fec45f0fc9cd99ccb694652d456a207207dae6dfbe9dd21f7537773c14","schema_version":2,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
+      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-receipt-signature-v2","organization_id":"org_00000000-0000-4000-8000-000000000002","receipt_sha256":"sha256:66b5aa5c22adba0d4045f8c487caa2481d61cdf1f2cd320fe4bc810687223e20","schema_version":2,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
     );
   });
 

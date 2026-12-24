@@ -69,7 +69,7 @@ export function readStagingSyntheticCheckpointV1(cursor: string): StagingSynthet
 }
 
 export function writeStagingSyntheticCheckpointV1(checkpoint: StagingSyntheticCheckpointV1): string {
-  const cursor = CURSOR_PREFIX + canonicalJson(checkpoint as never);
+  const cursor = CURSOR_PREFIX + canonicalJson(checkpoint);
   readStagingSyntheticCheckpointV1(cursor);
   return cursor;
 }
@@ -137,7 +137,7 @@ export function stagingSyntheticCanaryMeetingV1(releaseId: string): MeetingDocum
     provenance: {
       source: { kind: "meeting-source", adapter_id: STAGING_SYNTHETIC_SOURCE_ADAPTER_ID_V1, instance_id: "staging-synthetic", version: VERSION },
       external_id: STAGING_SYNTHETIC_CANARY_MEETING_ID_V1,
-      canonical_revision: canonicalSha256({ kind: "echo-staging-synthetic-canary-meeting-v1", body } as never),
+      canonical_revision: canonicalSha256({ kind: "echo-staging-synthetic-canary-meeting-v1", body }),
       observed_at: "2026-10-07T00:00:00.000Z",
       normalizer_version: NORMALIZER_VERSION,
       metadata: { synthetic: true, environment: "staging", release_id: releaseId },

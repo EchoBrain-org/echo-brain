@@ -209,12 +209,6 @@ function normalizedScopes(header: string): readonly string[] {
   return scopes;
 }
 
-/**
- * Slack web identity provider: the identity side of the one Slack Web API
- * client (`shared/slack-web-api-v1.ts`), with this provider's outcome
- * vocabulary. It deliberately omits reaction verification and therefore never
- * loads retained installation/lease policy grammars.
- */
 export class SlackWebIdentityProviderV1 implements SlackIdentityProviderV1 {
   private readonly fetchImpl: typeof fetch;
 

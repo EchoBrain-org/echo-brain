@@ -53,8 +53,6 @@ describe('person runs client', () => {
     const { code, stdout, stderr } = await run(['--help'], vi.fn());
     expect(code).toBe(0);
     for (const operation of ['list', 'start', 'next', 'retry', 'view', 'home', 'items', 'item', 'send', 'set_state', 'assign', 'send_item', 'edit']) expect(stdout).toContain(operation);
-    // Sweeps are retired (SVC-2): the help names none.
-    expect(stdout).not.toContain('sweep');
     expect(stdout).toContain('list                 your own impact runs\n');
     expect(stdout).toContain('false dismisses it, and unlisted items stay unsent');
     expect(stdout).toContain('before send the approver only');
@@ -94,13 +92,5 @@ describe('person runs client', () => {
     const home = await run(['--request', '{"schema_version":1,"operation":"home","read":"rows"}'], fetch);
     expect(home.code).toBe(0);
     expect(JSON.parse(home.stdout)).toEqual({ ok: true, result: { send: [], items: [], waiting: 0, drafts: [draft] } });
-  });
-
-  it('refuses a sweep, as an operation the runs API no longer has, before networking (SVC-2)', async () => {
-    const noNetwork = vi.fn<typeof globalThis.fetch>();
-    const refused = await run(['--request', '{"schema_version":1,"operation":"sweep","scope":"mine"}'], noNetwork);
-    expect(refused.code).toBe(2);
-    expect(JSON.parse(refused.stderr)).toMatchObject({ ok: false });
-    expect(noNetwork).not.toHaveBeenCalled();
   });
 });

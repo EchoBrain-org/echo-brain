@@ -1,11 +1,4 @@
-/**
- * Pure, closed D2 contracts for one organization-owned Slack tool connection
- * and one Person-to-Slack external identity link.
- *
- * This module owns no persistence and performs no hashing. A boundary that
- * owns canonical JSON must persist each validated body and independently
- * compute every digest supplied to the builders below.
- */
+/** The builders check a digest's form only: the caller computes each digest it passes. */
 
 import { SLACK_PRIVATE_APP_BOT_SCOPES_V1 } from "./slack-integration-contracts.js";
 import type { ApprovalContractSha256 } from "@echo-brain/organization-control-plane/record-visibility-policy-contracts-v1";

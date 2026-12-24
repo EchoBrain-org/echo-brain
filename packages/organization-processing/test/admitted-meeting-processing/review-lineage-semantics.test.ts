@@ -182,6 +182,14 @@ describe("admitted review lineage semantics", () => {
     expect(semanticHash(value, [INVITE_ACTION, SHIP_DECISION])).toBe(semanticHash(value, [SHIP_DECISION, INVITE_ACTION]));
   });
 
+  it("treats a rationale's reordered supported signals as the same semantic review", () => {
+    const value = meeting();
+    const supporting = (ids: readonly string[]) =>
+      semanticHash(value, [SHIP_DECISION, INVITE_ACTION, rationale("signal-rationale", ids)]);
+
+    expect(supporting([INVITE_ACTION.id, SHIP_DECISION.id])).toBe(supporting([SHIP_DECISION.id, INVITE_ACTION.id]));
+  });
+
   it("changes the semantic review hash for a meaningful signal change", () => {
     const value = meeting();
     const changed = { ...SHIP_DECISION, status: "unresolved" as const };

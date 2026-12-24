@@ -209,6 +209,11 @@ describe('citations of every kind', () => {
     for (const places of [false, 'true', 1, null]) expect(() => validatePersonAnswerRequestV3({ ...ask, places })).toThrow('Ask request places must be true');
   });
 
+  it('refuse an approved record under any policy but the two in use, such as an organization-wide one', () => {
+    const { citation, ...cited } = ROWS[0]!.cited;
+    expect(() => validatePersonAnswerCitationV8({ ...cited, citation: { ...citation, policy_id: 'organization-member-readable-person-v2' } })).toThrow('policy_id is invalid');
+  });
+
   it('refuse a malformed ref', () => {
     const [meeting, project, tool] = ['approved record', 'project', 'tool'].map(name => ROWS.find(row => row.name === name)!.cited);
     // The retired transcript ref (ADR-0046) is no ref at all.

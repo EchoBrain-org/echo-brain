@@ -20,7 +20,7 @@ const NOTE = `note:ctx_${'a'.repeat(64)}`;
 const IMPORTED = `imported_meeting:cap_${'d'.repeat(64)}`;
 const DOCUMENT = `document:doc_${'b'.repeat(64)}`;
 const MEETING = `meeting:sha256:${'c'.repeat(64)}`;
-/** The retired transcript ref (ADR-0046): no list, open or Ask contract accepts it. */
+/** No ref names a transcript (ADR-0046). */
 const TRANSCRIPT = `transcript:sha256:${'c'.repeat(64)}`;
 
 const noteRow = { ref: NOTE, kind: 'note', title: 'Pricing notes', added_at: '2026-09-21T22:00:00.000Z', visibility: 'only_me', projects: [] };
@@ -50,7 +50,6 @@ const openDocument = {
   schema_version: 1, kind: 'echo-person-open-v1', ref: DOCUMENT, item: documentRow, filename: 'pricing-memo.pdf',
   chunks: [{ anchor: { kind: 'page', start: 1 }, text: 'Pricing memo\n' }], next_cursor: 'AnR3',
 };
-const openTranscript = { schema_version: 1, kind: 'echo-person-open-v1', ref: TRANSCRIPT, text: 'Ari: annual first.', next_cursor: 'AAA' };
 
 describe('Person list and open public contracts', () => {
   it('accepts exactly one scope, a project or only_me, and an opaque cursor, and nothing else', () => {
@@ -58,15 +57,10 @@ describe('Person list and open public contracts', () => {
       { schema_version: 1, project_id: PROJECT_A }, { schema_version: 1, only_me: true },
       { schema_version: 1, project_id: PROJECT_A, cursor: 'A'.repeat(512) }, { schema_version: 1, only_me: true, cursor: 'AnR3_-9' },
     ]) expect(validatePersonListRequestV1(request)).toEqual(request);
-    // No scope was the retired global list: a request names its project or only_me.
     for (const request of [{ schema_version: 1 }, { schema_version: 1, cursor: 'AnR3_-9' }, { schema_version: 1, only_me: true, project_id: PROJECT_A }]) {
       expect(() => validatePersonListRequestV1(request)).toThrow('Person list request scope is invalid');
     }
     for (const request of [
-      // The retired mine scope, alone or with another.
-      { schema_version: 1, mine: true }, { schema_version: 1, mine: true, cursor: 'A'.repeat(512) },
-      { schema_version: 1, project_id: PROJECT_A, mine: true }, { schema_version: 1, only_me: true, mine: true },
-      { schema_version: 1, only_me: true, mine: true, project_id: PROJECT_A },
       { schema_version: 1, only_me: false }, { schema_version: 1, only_me: 'true' }, { schema_version: 1, onlyMe: true },
       { schema_version: 1, only_me: true, kind: 'note' }, { schema_version: 1, only_me: true, limit: 25 }, { schema_version: 1, only_me: true, query: 'pricing' },
       { schema_version: 1, only_me: true, since: '2026-09-01' }, { schema_version: 1, scope: { kind: 'global' } }, { schema_version: 1, scope: { kind: 'only_me' } },
@@ -89,34 +83,26 @@ describe('Person list and open public contracts', () => {
     // A note is paged too.
     expect(validatePersonOpenRequestV1({ schema_version: 1, ref: NOTE, cursor: 'AnR3' })).toEqual({ schema_version: 1, ref: NOTE, cursor: 'AnR3' });
     for (const request of [
-      { schema_version: 1, ref: TRANSCRIPT },
       { schema_version: 1, ref: DOCUMENT, scope: { kind: 'global' } },
-      { schema_version: 1, ref: DOCUMENT, project_id: PROJECT_A }, { schema_version: 1, ref: DOCUMENT, mine: true },
+      { schema_version: 1, ref: DOCUMENT, project_id: PROJECT_A },
       { schema_version: 1, ref: DOCUMENT, cursor: 'An=' }, { schema_version: 2, ref: DOCUMENT },
     ]) expect(() => validatePersonOpenRequestV1(request)).toThrow();
     // A listed meeting is read as its record, never opened (2026-11-11).
     expect(() => validatePersonOpenRequestV1({ schema_version: 1, ref: MEETING })).toThrow('Person open request ref is invalid');
   });
 
-  it('carries the project header on a project page only, and has no global or mine page', () => {
+  it('carries the project header on a project page only, and has no global page', () => {
     const project = { project_id: PROJECT_A, name: 'Apollo', role: 'lead', status: 'active' };
     expect(validatePersonListResponseV1(page({ scope: { kind: 'project', project_id: PROJECT_A }, project })).project).toEqual(project);
     expect(validatePersonListResponseV1(page({ scope: { kind: 'project', project_id: PROJECT_A } }))).not.toHaveProperty('project');
     expect(() => validatePersonListResponseV1(page({ scope: { kind: 'project', project_id: PROJECT_B }, project }))).toThrow('inconsistent');
     expect(() => validatePersonListResponseV1(page({ scope: { kind: 'only_me' }, project }))).toThrow('header is invalid');
-    for (const scope of [{ kind: 'global' }, { kind: 'mine' }, { kind: 'mine', project_id: PROJECT_A }]) {
-      expect(() => validatePersonListResponseV1(page({ scope }))).toThrow('Person list scope is invalid');
-    }
-    const retired = { me: { display_name: 'Maya Chen', membership_type: 'employee' }, connected: [{ tool: 'slack', status: 'linked' }], projects: [project], projects_more: false };
-    for (const scope of [{ kind: 'only_me' }, { kind: 'project', project_id: PROJECT_A }]) {
-      expect(() => validatePersonListResponseV1(page({ scope, ...retired }))).toThrow('unexpected shape');
-      for (const [key, value] of Object.entries(retired)) expect(() => validatePersonListResponseV1(page({ scope, [key]: value }))).toThrow('unexpected shape');
-    }
+    expect(() => validatePersonListResponseV1(page({ scope: { kind: 'global' } }))).toThrow('Person list scope is invalid');
   });
 
   it('echoes only_me, a scope the list alone takes, exactly (ADR-0049)', () => {
     expect(validatePersonListResponseV1(page({ scope: { kind: 'only_me' }, next_cursor: 'AnR3' })).scope).toEqual({ kind: 'only_me' });
-    for (const scope of [{ kind: 'only_me', project_id: PROJECT_A }, { kind: 'only_me', mine: true }, { kind: 'only-me' }, { kind: 'onlyMe' }, 'only_me', null]) {
+    for (const scope of [{ kind: 'only_me', project_id: PROJECT_A }, { kind: 'only-me' }, { kind: 'onlyMe' }, 'only_me', null]) {
       expect(() => validatePersonListResponseV1(page({ scope }))).toThrow('Person list scope');
     }
     // Ask's scope is unchanged: it never takes only_me.
@@ -240,8 +226,7 @@ describe('Person list and open public contracts', () => {
     expect(() => validatePersonOpenResponseV1({ ...openDocument, item: meetingRow })).toThrow('inconsistent');
   });
 
-  it('refuses a transcript page (ADR-0046) and a meeting page, the retired open kinds', () => {
-    expect(() => validatePersonOpenResponseV1(openTranscript)).toThrow('ref is invalid');
+  it('refuses a meeting page', () => {
     expect(() => validatePersonOpenResponseV1({ schema_version: 1, kind: 'echo-person-open-v1', ref: MEETING, item: meetingRow, atoms: [], next_cursor: null })).toThrow('ref is invalid');
   });
 

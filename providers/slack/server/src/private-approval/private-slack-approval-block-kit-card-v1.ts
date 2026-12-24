@@ -31,11 +31,7 @@ type Block = Readonly<Record<string, unknown>>;
 
 const MAX_TITLE = 150;
 const MAX_SECTION = 3_000;
-/**
- * Slack's 40,000-character message limit once covered this review plus the
- * 96 characters of the original card's closing instructions. The review keeps
- * that bound, so exactly the same reviews fail closed.
- */
+/** Slack's message limit is 40,000 characters. */
 const MAX_REVIEW_TEXT = 40_000 - 96;
 const MAX_APPROVAL_ID = 256;
 const MAX_BLOCKS = 50;
@@ -119,10 +115,6 @@ function collapsed(blockIdValue: string, title: string, subtitle: string | undef
   };
 }
 
-/**
- * The group title is legacy presentation metadata. What the reviewer sees is always a (bounded) excerpt of the exact
- * decision they authorize, numbered by position.
- */
 function decisionContainer(approvalId: string, group: PrivateSlackApprovalDecisionGroupV1, position: number): Block {
   const prefix = `${position} · `;
   const available = MAX_TITLE - prefix.length;

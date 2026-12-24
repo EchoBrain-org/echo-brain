@@ -17,7 +17,7 @@ export const PERSON_SOURCE_EVIDENCE_PATH_V1 = '/v2/person/ask/source';
 export const PERSON_EVIDENCE_TEXT_MAX_BYTES_V1 = 16 * 1024;
 
 /** `nothing_to_review`: its notes hold no decision or action. No state approves the source notes themselves. */
-export const PERSON_IMPORTED_MEETING_REVIEWS_V1 = Object.freeze(['not_reviewed', 'reviewed', 'nothing_to_review'] as const);
+const PERSON_IMPORTED_MEETING_REVIEWS_V1 = Object.freeze(['not_reviewed', 'reviewed', 'nothing_to_review'] as const);
 export type PersonImportedMeetingReviewV1 = (typeof PERSON_IMPORTED_MEETING_REVIEWS_V1)[number];
 
 export type PersonAnswerScopeV3 =

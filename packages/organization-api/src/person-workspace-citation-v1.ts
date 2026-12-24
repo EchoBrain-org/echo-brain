@@ -36,7 +36,7 @@ export interface PersonToolContainerCitationV1 {
 }
 
 export type PersonWorkspaceCitationV1 = PersonProjectCitationV1 | PersonMemberCitationV1 | PersonToolCitationV1 | PersonToolContainerCitationV1;
-export const PERSON_WORKSPACE_CITATION_KINDS_V1 = Object.freeze(['project', 'person', 'tool', 'tool_container'] as const);
+const PERSON_WORKSPACE_CITATION_KINDS_V1 = Object.freeze(['project', 'person', 'tool', 'tool_container'] as const);
 
 const LINE = /^[^\p{Cc}\p{Zl}\p{Zp}]+$/u;
 

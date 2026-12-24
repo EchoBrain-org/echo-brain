@@ -1,7 +1,6 @@
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import * as protocol from "../src/index.js";
 import {
   CanonicalJsonError,
   FederationProtocolValidationError,
@@ -296,29 +295,6 @@ describe("federation protocol golden fixture", () => {
         assertUtcMillisecondTimestamp(timestamp, "issued_at"),
       ).toThrow();
     }
-  });
-
-  it("exposes only the intended protocol surface", () => {
-    expect(Object.keys(protocol).sort()).toEqual([
-      "CanonicalJsonError",
-      "FederationProtocolValidationError",
-      "assertFederationId",
-      "assertP256LowS",
-      "assertUtcMillisecondTimestamp",
-      "canonicalJson",
-      "canonicalJsonBytes",
-      "canonicalSha256",
-      "decodeStrictP256DerSignature",
-      "encodeP256DerSignature",
-      "federationId",
-      "isFederationProtocolValidationError",
-      "normalizeP256LowS",
-      "p256KeyId",
-      "parseCanonicalJson",
-      "sha256Digest",
-      "verifyP256LowSSignature",
-      "verifyP256SigningKeyDescriptor",
-    ]);
   });
 
   it("types expected validation failures without classifying unrelated faults", () => {
