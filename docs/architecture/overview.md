@@ -355,8 +355,7 @@ Owners: [deploy/organization-authority/README.md](../../deploy/organization-auth
 
 ## Where to go deeper
 
-- [Workspace boundaries](organization-workspace-boundaries.md) and the
-  [component naming taxonomy](component-naming-taxonomy.md)
+- [Workspace boundaries and naming](organization-workspace-boundaries.md)
 - [Component catalog](../components/README.md)
 - [Decisions](../decisions/README.md), [invariants](../invariants/README.md),
   [failure patterns](../failure-patterns/README.md)

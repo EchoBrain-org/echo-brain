@@ -13,6 +13,19 @@ vocabulary, command/UI fragments, tests, and runtime assets. Slack, Jira and
 Confluence have separate client and server workspaces because the Person
 artifact must remain free of Authority code and native SQLite.
 
+## Naming
+
+- Name a component for its responsibility, not for the provider, operator,
+  environment or sprint that first used it.
+- Use a provider name only in code that implements that provider, and an
+  environment name only where behavior differs by environment.
+- `create` builds a value without acquiring durable resources, `open` acquires
+  or restores one and returns its handle, `start` begins a long-lived service,
+  and `run` finishes a bounded command or cycle.
+- An adapter translates an external provider or storage boundary, a service
+  exposes a domain capability, and a runtime owns opened resources and their
+  lifecycle.
+
 ## Dependency direction
 
 Neutral modules can import other neutral modules. A neutral library cannot
