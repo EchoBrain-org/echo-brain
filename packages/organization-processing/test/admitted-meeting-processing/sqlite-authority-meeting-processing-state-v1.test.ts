@@ -11,6 +11,8 @@ import {
 import type Database from "better-sqlite3";
 import { EXTRACTION_FAILURE_STAGES_V1 } from "../../src/admitted-meeting-processing/extraction-failure-stage-v1.js";
 import type { AdmittedMeetingProcessingAdmissionV1 } from "../../src/admitted-meeting-processing/meeting-processing-cycle-v1.js";
+import { reviewInputSha256V1, reviewLineageIdV1 } from "../../src/admitted-meeting-processing/review-lineage-semantics.js";
+import { canonicalSourceContentV1, meetingSourceEnvelopeV1, sourceContentSha256V1 } from "../../src/core/index.js";
 import type {
   DecisionSet,
   MeetingDocument,
@@ -79,6 +81,23 @@ async function stageOtherMeeting(state: SqliteAuthorityMeetingProcessingStateV1,
     signals: [{ ...decisions.signals[0]!, evidence: [{ meeting_id: other.id, block_id: "block-1" }] }] } });
   assertActionable(candidate);
   return candidate;
+}
+/** Parks the fixture meeting's revision over `retained`, written as source custody writes it: with valid digests and no meeting check. */
+async function holdOverCustody(retained: MeetingDocument) {
+  const { value, state } = stateFixture();
+  const { item, revision, content } = meetingSourceEnvelopeV1(retained);
+  const { captured_at, ...immutable } = revision;
+  value.prepare("INSERT INTO authority_sources_v1 VALUES ('org_test', ?, ?, ?, ?, 'organization:org_test', 'meeting-source:fixture', 'automatic')")
+    .run(item.source_id, item.adapter.adapter_id, item.adapter.instance_id, item.external_id);
+  value.prepare("INSERT INTO authority_source_revisions_v1 VALUES ('org_test', ?, ?, ?, ?, ?, ?, ?)")
+    .run(item.source_id, revision.revision_id, item.adapter.version, captured_at, revision.content_sha256, sourceContentSha256V1(immutable), canonicalSourceContentV1(revision));
+  value.prepare("INSERT INTO authority_source_contents_v1 VALUES ('org_test', ?, ?, ?)").run(item.source_id, revision.revision_id, canonicalSourceContentV1(content));
+  const { processor } = await state.readAdmission();
+  const { source: { adapter_id, instance_id }, external_id } = meeting.provenance;
+  await state.holdExtraction({ meeting, attempt: 1, failure_stage: "unknown",
+    key: { admission_sha256: SHA, review_lineage_id: reviewLineageIdV1({ adapter_id, instance_id, external_id }), review_input_sha256: reviewInputSha256V1({ meeting, processor }) } });
+  const [held] = await state.listHeldExtractions();
+  return { state, held: held! };
 }
 const rows = (value: Database.Database, table: string) => value.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
 
@@ -815,6 +834,14 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     expect(other.review_lineage_id).not.toBe(first.review_lineage_id);
     // Neither supersedes the other: both stay pending.
     expect(state.listPendingApprovalDeliveries().map(item => item.approval_id).sort()).toEqual([first.approval_id, other.approval_id].sort());
+  });
+
+  it.each([
+    ["is not a canonical meeting", { ...meeting, content: [{ ...meeting.content[0]!, text: 7 }] }, "meeting.content[0].text"],
+    ["names another source version", { ...meeting, provenance: { ...meeting.provenance, source: { ...meeting.provenance.source, version: "2.1.0" } } }, "does not match the meeting-source adapter instance"],
+  ])("refuses a held meeting whose custody %s", async (_label, retained, message) => {
+    const { state, held } = await holdOverCustody(retained as MeetingDocument);
+    await expect(state.readHeldMeeting(held)).rejects.toThrow(message);
   });
 
   it("pins the held-extraction failure_stage CHECK to the TypeScript allowlist", () => {
