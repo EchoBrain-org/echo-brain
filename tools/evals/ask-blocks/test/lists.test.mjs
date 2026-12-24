@@ -148,4 +148,9 @@ test("runs a list case through the kernel and grades it from the writer's reply 
   assert.deepEqual(trial.grade.released_lists, [{ caption: "5 Jira tickets created on October 4, 2026", shown: 5, total: 5 }]);
   // The trial keeps full traces: the writer's raw reply and the released answer.
   assert.deepEqual([trial.attempts.length, trial.attempts[0].value.blocks.at(-1), trial.response.outcome], [1, wholeReply.blocks.at(-1), "answered"]);
+  // The kernel rejects this reply and its repair, so code answers with the whole list: shown, but not the writer's own.
+  const unusable = { async generate_with_observation() { return { value: { not_found: [] }, finish_reason: "stop", usage: null, provider_latency_ms: 1 }; } };
+  const [fallback] = (await run(options, { loaded: { structured_output: unusable, generation }, progress: () => undefined })).report.trials;
+  assert.deepEqual(fallback.attempts.map((attempt) => [attempt.kind, attempt.value]), [["first", { not_found: [] }], ["repair", { not_found: [] }]]);
+  assert.deepEqual(fallback.grade.checks, { released: true, own_reply: false, placed: false, shown: true });
 });
