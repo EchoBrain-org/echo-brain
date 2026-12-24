@@ -17,6 +17,7 @@ const RECORD = followUp(1).decision!.record_sha256;
 let rows: OpenItemView[];
 let sends: { items: { item_id: string; include: boolean }[] }[];
 let changedStates: { item_id: string; state: OpenItemView['state'] }[];
+let laterDismissal: string | null;
 let stateFailure: string | null;
 let readFailure: string | null;
 let pageSize: number;
@@ -27,6 +28,7 @@ beforeEach(() => {
   rows = [unsent(1, MINA), unsent(2, MINA), unsent(3, RAFAEL), unsent(4, ME, 'approver')];
   sends = [];
   changedStates = [];
+  laterDismissal = null;
   stateFailure = null;
   readFailure = null;
   pageSize = Infinity;
@@ -64,7 +66,8 @@ beforeEach(() => {
         changedStates.push({ item_id: request.item_id!, state: request.state! });
         if (stateFailure === request.item_id) return fail('timeout', { retryable: true, mutation_outcome: 'unknown' });
         rows = rows.map(item => (item.item_id === request.item_id ? { ...item, state: request.state!, state_set_at: '2026-10-14T11:00:00.000Z', state_set_by: ME } : item));
-        return ok({});
+        if (laterDismissal === request.item_id) rows[0] = { ...rows[0]!, state_set_at: '2026-10-14T11:01:00.000Z' };
+        return ok({ state: request.state, state_set_at: '2026-10-14T11:00:00.000Z' });
       }
       return fail('unavailable', { retryable: true });
     },
@@ -288,6 +291,17 @@ describe('selection and bulk dismissal', () => {
     await store.sendTicked(false);
     expect(changedStates).toEqual([]);
     expect(list(store).said).toEqual({ words: 'That changed meanwhile.', error: true });
+  });
+
+  it('never reopens a later dismissal by the same person on another device', async () => {
+    rows = [sent(1, MINA)];
+    const store = await yours();
+    store.selectFollowUps(true);
+    laterDismissal = id(1);
+    await store.sendTicked(false);
+    expect(list(store).said?.undo).toBeUndefined();
+    await store.undoFollowUp();
+    expect(changedStates).toEqual([{ item_id: id(1), state: 'not_relevant' }]);
   });
 
   it('does not count a failed preflight read as a dismissal whose reply was lost', async () => {

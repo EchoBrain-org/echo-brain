@@ -196,7 +196,7 @@ describe('Only me reads and changes', () => {
     expect(store.getState().news.has('only-me')).toBe(false);
   });
 
-  it('keeps a private arrival unread if Ask covers the feed', async () => {
+  it.each([true, false])('acknowledges an arrival under Ask only if the feed becomes visible (revealed %s)', async revealed => {
     let latest: string | null = null;
     override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
     override('list.page', () => ok({ items: latest ? [note] : [], next_cursor: null, meetings_held: false }));
@@ -207,8 +207,13 @@ describe('Only me reads and changes', () => {
     expect(store.askOnScreen()).toBe(true);
     latest = note.added_at;
     await wake(); await flush();
-    store.goHome();
     expect(store.getState().news.has('only-me')).toBe(true);
+    if (revealed) {
+      store.closeAsk();
+      expect(store.getState().list?.items).toEqual([note]);
+    }
+    store.goHome();
+    expect(store.getState().news.has('only-me')).toBe(!revealed);
   });
 
   it('retries a failed capture feed read at the next activity check', async () => {

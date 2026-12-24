@@ -496,12 +496,13 @@ describe('open items: send, update, reassign', () => {
   it('dismisses and reopens a matching item, and checks the snapshot even when the requested state is already set', async () => {
     const f = await sentFixture();
     const request = guardedChange(f.ticket);
-    await expect(f.app.set_state({ access_token: 'mina', request })).resolves.toEqual({ state: 'not_relevant' });
+    const result = await f.app.set_state({ access_token: 'mina', request });
     const dismissed = (await item(f, 'ari', f.ticket.item_id)).item;
+    expect(result).toEqual({ state: 'not_relevant', state_set_at: dismissed.state_set_at });
     f.advance(1_000);
     await expect(f.app.set_state({ access_token: 'ari', request })).rejects.toMatchObject({ code: 'conflict' });
     expect(f.items.read(f.ticket.item_id)).toMatchObject({ state_set_at: dismissed.state_set_at, state_set_by: f.membership('mina') });
-    await expect(f.app.set_state({ access_token: 'ari', request: guardedChange(dismissed) })).resolves.toEqual({ state: 'open' });
+    await expect(f.app.set_state({ access_token: 'ari', request: guardedChange(dismissed) })).resolves.toEqual({ state: 'open', state_set_at: expect.any(String) });
   });
 
   it('refuses a stale dismissal after completion, even if the item is later reopened', async () => {
