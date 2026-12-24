@@ -1,6 +1,5 @@
-// A file that cannot be read is kept aside, never erased by a put: a hand edit with a mistake in it, or a file a newer desktop
-// wrote. A turn the page cannot show stays in the file as it was, as a newer desktop may read it.
-// Reading one account's timeline deletes any other account's, so an account change leaves nothing of the last one here.
+// A file that cannot be read is kept aside, never erased by a put: it may be a hand edit, or a newer desktop's. For the same
+// reason a turn the page cannot show stays in the file as it was.
 import { isPersonAnswerLabelV1, validatePersonAnswerEvidenceCitationV8, validatePersonAnswerGapDetailsV1, validateProjectIdV1 } from '@echo-brain/organization-api';
 import { subjectCitation } from '../shared/protocol.js';
 import { constants as buffer } from 'node:buffer';
@@ -13,10 +12,7 @@ import {
 
 const TIMELINE_FOLDER = 'ask-timeline-v1';
 const KIND = 'echo-desktop-ask-timeline-v1';
-/**
- * The file is read back whole as one string, and no string can be longer than MAX_STRING_LENGTH. A UTF-8 file of at most that
- * many bytes always decodes into one, so a bigger file is not one a put wrote.
- */
+/** The file is read back as one string, and a UTF-8 file of at most MAX_STRING_LENGTH bytes always decodes into one. */
 export const MAX_TIMELINE_FILE_BYTES = buffer.MAX_STRING_LENGTH;
 export const TIMELINE_FILE_FRAME_BYTES = Buffer.byteLength(JSON.stringify({ schema_version: 1, kind: KIND, turns: [] }));
 
@@ -24,15 +20,11 @@ export function timelinePath(personDirectory: string, account: Expect): string {
   return join(personDirectory, TIMELINE_FOLDER, `${createHash('sha256').update(`${account.authority} ${account.membership_id}`).digest('hex')}.json`);
 }
 
-/** No timeline, temporary file or other account's kept file has this name. */
 export function keptTimelinePath(personDirectory: string, account: Expect): string {
   return timelinePath(personDirectory, account).replace(/\.json$/, '.unread.json');
 }
 
-/**
- * A folder that is a link, or not yours, is never used. One open to others is never read from, but a timeline in it still goes
- * on `delete`: its mode never keeps one that our own sign-out or an account change removes.
- */
+/** Never a link, nor a folder someone else owns. `delete` ignores the mode: an open folder never keeps a timeline past sign-out. */
 function folder(personDirectory: string, use: 'read' | 'write' | 'delete'): string | null {
   const path = join(personDirectory, TIMELINE_FOLDER);
   try {
@@ -50,11 +42,9 @@ function folder(personDirectory: string, use: 'read' | 'write' | 'delete'): stri
   }
 }
 
-/** A turn as the file holds it, whether or not this page can show it. */
 type StoredTurn = Json & { readonly id: string; readonly asked_at: string };
 const stored = (value: unknown): value is StoredTurn => record(value) && typeof value.id === 'string' && time(value.asked_at);
 
-/** `null` when the file cannot be read or is not a timeline file: the next put keeps it aside and starts a new one. */
 function storedTurns(personDirectory: string, account: Expect, strict = false): StoredTurn[] | null {
   const unread = (why: string): null => { if (strict) throw new Error(why); return null; };
   if (folder(personDirectory, 'read') === null) return unread('The Ask timeline folder cannot be read');
@@ -74,7 +64,6 @@ function storedTurns(personDirectory: string, account: Expect, strict = false): 
   }
 }
 
-/** One turn the page cannot show is skipped, never the others. A label not in form is dropped, never the answer it came with. */
 export function readTimeline(personDirectory: string, account: Expect): TimelineEntry[] {
   return (storedTurns(personDirectory, account) ?? []).map(({ label, ...row }) => {
     if (record(row.answer) && 'quote_only' in row.answer) row.answer = row.answer.quote_only;
@@ -94,19 +83,19 @@ export function pruneTurns<T>(turns: readonly T[], bytes = MAX_TIMELINE_FILE_BYT
   return turns.slice(from);
 }
 
-/** A `known` update skips a turn that has since been pruned. A late pending save cannot overwrite a completed answer. */
+/** A late pending save never overwrites a completed answer. */
 export function putTimeline(personDirectory: string, account: Expect, turn: TimelineEntry, known = false): void {
   const directory = folder(personDirectory, 'write');
   if (directory === null) throw new Error('The Ask timeline folder is not private');
   const read = storedTurns(personDirectory, account, known);
   const turns = read ?? [];
-  // Older readers preserve this envelope until a desktop that checks the selected sources can display the reply.
+  // Older desktops keep this envelope unshown, as they do not check the selected sources.
   let put = turn as unknown as StoredTurn;
   if ('subject_citations' in turn && turn.subject_citations) {
     const { answer: reply, subject_citations, ...row } = turn;
     put = { ...row, answer: { subject_citations: subject_citations.map(subjectCitation), reply } };
   }
-  // Earlier desktops preserve opaque rows. An empty reply would otherwise tell the asker that nothing matched.
+  // Older desktops keep this envelope unshown: an empty reply would tell the asker that nothing matched.
   if ('recalled' in turn && turn.recalled !== undefined && turn.answer.parts.length === 0) put = { ...put, answer: { quote_only: put.answer } };
   const at = turns.findIndex(kept => kept.id === turn.id);
   if (at < 0) {
@@ -137,7 +126,7 @@ function keepUnread(path: string, kept: string): void {
 function writeTimeline(directory: string, path: string, turns: StoredTurn[]): void {
   const bytes = Buffer.from(JSON.stringify({ schema_version: 1, kind: KIND, turns }), 'utf8');
   const temporary = join(directory, `.${randomBytes(12).toString('hex')}.tmp`);
-  // Created here, owner-only, never through a link: then its bytes on disk before it takes the name.
+  // The bytes reach the disk before the file takes its name.
   const descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
     try {
@@ -175,7 +164,7 @@ export function deleteTimeline(personDirectory: string, account: Expect): void {
   rmSync(keptTimelinePath(personDirectory, account), { force: true });
 }
 
-/** Every other account's file, the one kept for it, and anything a put left half done. */
+/** An account change leaves nothing of the last account on this computer. */
 export function deleteOtherTimelines(personDirectory: string, account: Expect): void {
   const directory = folder(personDirectory, 'delete');
   if (directory === null) return;
@@ -240,7 +229,6 @@ const each = (block: Json, items: unknown, item: (entry: Json) => boolean) => Ar
 const ARRANGED: Readonly<Record<ArrangedBlock['kind'], (block: Json) => boolean>> = {
   answer: () => true, text: () => true, points: block => typeof block.ordered === 'boolean', table,
   timeline: block => each(block, block.events, event => string(event.date) && string(event.text) && (event.who === undefined || string(event.who))),
-  // Any entity the answer named: the page words one it does not know by its own name.
   card: block => string(block.title) && string(block.entity) && each(block, block.facts, fact => string(fact.label) && string(fact.value)),
   quote: block => (block.statements as unknown[]).length === 1 && string(block.text) && (block.from === undefined || string(block.from)),
 };
@@ -256,7 +244,7 @@ function gapDetails(value: unknown): boolean {
   try { validatePersonAnswerGapDetailsV1(value); return true; } catch { return false; }
 }
 
-/** Ids alone: the page reads each card live whenever the turn shows, so a saved turn never keeps what one said. */
+/** Ids alone, so a saved turn never keeps what a card said. */
 const followUps = (value: unknown): boolean => Array.isArray(value) && value.length >= 1
   && value.every(id => string(id) && ITEM_ID.test(id)) && new Set(value).size === value.length;
 
@@ -270,10 +258,7 @@ function answer(value: unknown): value is TimelineAnswer {
     && (part.blocks === undefined ? part.statements.length === 0 : part.statements.length > 0 && arranged(part.blocks, part.statements.length)));
 }
 
-/**
- * A turn an older desktop saved that no page draws now: one asked in Mine, or one whose statements have no blocks. Release
- * 1441d68 still keeps and rewrites Mine turns; the first put after them leaves them out.
- */
+/** Older desktops saved these and no page draws them: a turn asked in Mine, or statements without blocks. */
 function retired(turn: unknown): boolean {
   const parts = record(turn) && record(turn.answer) && Array.isArray(turn.answer.parts) ? turn.answer.parts : [];
   return (record(turn) && record(turn.scope) && turn.scope.kind === 'mine')
@@ -286,7 +271,6 @@ function validClarification({ clarification, clarification_breaks: cuts }: Json)
     && at < clarification.length - 1 && clarification[at] === '\n'));
 }
 
-/** A pending submission has no answer or thread assignment. Other unknown shapes stay hidden. */
 export function timelineEntry(value: unknown): TimelineEntry | null {
   if (!record(value) || !validClarification(value) || (value.authored !== undefined && typeof value.authored !== 'boolean')) return null;
   if ('answer' in value) return timelineTurn(value);
@@ -323,7 +307,7 @@ export function timelineTurn(value: unknown): TimelineTurn | null {
     if (!Array.isArray(subjects) || subjects.length === 0) return null;
     try { subjects.forEach(subject => validatePersonAnswerEvidenceCitationV8(subject)); } catch { return null; }
   }
-  // Subject dependencies follow the numbered answer sources in the access check.
+  // An access check numbers the subject citations after the answer's sources.
   const sources = (value.answer as TimelineAnswer).sources.length + (subjects?.length ?? 0);
   if (value.unreadable !== undefined && !(indexes(value.unreadable) && new Set(value.unreadable).size === value.unreadable.length
       && value.unreadable.every(at => at < sources))) {

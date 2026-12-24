@@ -1,39 +1,21 @@
 import type { AnswerSource, AskReceipt, AskStage, AskStep } from '../shared/protocol.js';
 import { documentName, groupKey } from './answer.js';
 
-/**
- * What Ask shows while it works (Ask progress and internal links v1,
- * ADR-0039; the quiet line, 2026-10-19): one line that names the step now
- * and, while it reads, what. Everything here is built from the steps the
- * Authority reported, never from model text, and none of it outlives the
- * Ask: a cancel, a timeout or a refused answer drops it.
- */
+/** Built only from the steps the Authority reports, never from model text. */
 export interface AskProgress {
-  /** When the question was asked, by the page's clock. */
   readonly started: number;
-  /** The stage now; null until the first step comes (an answer that does not stream sends none). */
   readonly stage: AskStage | null;
-  /** Items about to be read whose names have not come yet. */
   readonly pending: number;
-  /** The items read since the last search, in order: what the line names while it reads. */
   readonly read: readonly AnswerSource[];
 }
 
-/** Nothing extra shows for an Ask answered sooner: the line says only "Thinking…", and leaves no receipt. */
 export const PROGRESS_AFTER_MS = 3_000;
-/** The shortest time between two announcements to a screen reader. */
 export const ANNOUNCE_MS = 5_000;
 
 export function startProgress(now: number): AskProgress {
   return { started: now, stage: null, pending: 0, read: [] };
 }
 
-/**
- * One step more. A search starts the names over: they wait for the next
- * read. A read's items all stay, so the line counts what the Authority
- * counts: it names each citation once, and two the page shows alike (two
- * sections of one page) are two items read.
- */
 export function withStep(progress: AskProgress, step: AskStep): AskProgress {
   if (step.type === 'stage') return { ...progress, stage: step.stage, pending: step.stage === 'reading' ? step.pending ?? 0 : 0 };
   if (step.type === 'searched') return { ...progress, read: [] };
@@ -44,56 +26,34 @@ export function withStep(progress: AskProgress, step: AskStep): AskProgress {
 
 const VERBS: Record<AskStage, string> = { searching: 'Searching', reading: 'Reading', checking_access: 'Checking access', writing: 'Writing' };
 
-/**
- * The line's words: the stage, and while it reads, what. "Reading Tuesday
- * sync and 3 more" names the first place of what it read since the last
- * search and counts the other places. Before any step came, what Ask always
- * said.
- */
 export function headline(progress: AskProgress | null): string {
   if (!progress?.stage) return 'Thinking…';
   if (progress.stage === 'writing') return 'Writing the answer';
   if (progress.stage !== 'reading') return VERBS[progress.stage];
   if (progress.pending > 0) return `Reading ${progress.pending} ${progress.pending === 1 ? 'item' : 'items'}`;
   if (progress.read.length === 0) return VERBS.reading;
-  // One name per place, as an answer's sources are grouped: two decisions of one meeting, or two sections of one page,
-  // are one place. The first item read names the first place.
   const others = new Set(progress.read.map(groupKey)).size - 1;
   return `Reading ${placeLabel(progress.read[0]!)}${others > 0 ? ` and ${others} more` : ''}`;
 }
 
-/** What a named place is called: a file's name as a person says it, otherwise its label. */
 export function placeLabel(source: AnswerSource): string {
   return source.kind === 'original' ? documentName(source.label).name : source.label;
 }
 
-/** "48s", "1m 12s": whole seconds gone, as the live timer counts them. */
 export function duration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/**
- * What an answer looked through: "Looked through 58 items", every item Ask
- * looked through as the Authority counted it (since progress V3, ADR-0043,
- * the rows it was shown as well as what it read in full). The line under the
- * answer adds the wait the person watched (by the page's clock), never the
- * Authority's own `elapsed_ms`, which leaves out the client and the network.
- */
 export function lookedThrough(receipt: AskReceipt): string {
   return `Looked through ${receipt.looked_through.toLocaleString('en-US')} ${receipt.looked_through === 1 ? 'item' : 'items'}`;
 }
 
-/** What a screen reader hears while Ask works: the stage, and how many items it is reading. */
 export function announcement(progress: AskProgress | null): string {
   if (!progress?.stage) return '';
   return progress.stage === 'reading' && progress.pending > 0 ? `Reading ${progress.pending} ${progress.pending === 1 ? 'item' : 'items'}` : VERBS[progress.stage];
 }
 
-/**
- * When to announce `text`, last announced `last` at `at`: now, after `wait`
- * ms (the latest text then), or never (it was already said).
- */
 export function announceAfter(text: string, last: { text: string; at: number } | null, now: number): number | null {
   if (text === '' || text === last?.text) return null;
   return last === null ? 0 : Math.max(0, last.at + ANNOUNCE_MS - now);
