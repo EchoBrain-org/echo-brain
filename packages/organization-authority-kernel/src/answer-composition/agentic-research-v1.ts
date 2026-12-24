@@ -1,17 +1,8 @@
 import type { AgenticListEvidenceV1 } from "./agentic-list-evidence-v1.js";
 import type { AskFollowUpDraftV1 } from "./ask-follow-ups-v1.js";
 
-/**
- * The research loop's types, separate from any one consumer (research loop
- * evaluation v1). Every trigger hands the loop a brief (agentic-brief-v1.ts);
- * Ask asks a question, every other trigger a task written from its definition.
- */
 
-/**
- * Who waits on a research run: a person in the app (`live`) or nobody (`background`). It sets no limit: research runs
- * while it makes progress, and only a model call or read that stays silent past its silence period stops it
- * (agentic-model-gate-v1.ts, agentic-ask-v1.ts). The audit row records a background run as such.
- */
+/** Who waits on a run: a person in the app (`live`) or nobody (`background`). The audit records it; it sets no limit. */
 export interface AgenticResearchBudgetV1 {
   readonly profile: "live" | "background";
 }
@@ -20,7 +11,6 @@ export const AGENTIC_RESEARCH_LIVE_BUDGET_V1: AgenticResearchBudgetV1 = Object.f
 
 export const AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1: AgenticResearchBudgetV1 = Object.freeze({ profile: "background" });
 
-/** The one place a profile's label becomes its value: trigger definitions and the staging request's override both read it. */
 export const AGENTIC_RESEARCH_BUDGETS_V1: Readonly<Record<"live" | "background", AgenticResearchBudgetV1>> = Object.freeze({
   live: AGENTIC_RESEARCH_LIVE_BUDGET_V1, background: AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1,
 });
@@ -33,18 +23,15 @@ export type AgenticResearchGoalV1 =
 export type AgenticResearchStopReasonV1 = "finished" | "empty_catalog" | "no_progress" | "stalled" | "unusable_step";
 
 /**
- * What an Ask need asks (ADR-0041), declared by research: `which_items`, which items exist in a source or in a set
- * picked by list facts (a list answers it); `which_say`, which members of such a set say something (it cites the list
- * it checks); `content`, anything else (text read in full answers it). A task goal's needs have no kind.
+ * `which_items`: which items exist, answered by a list. `which_say`: which members of a list say something. `content`:
+ * anything else, answered by text read in full.
  */
 export const AGENTIC_RESEARCH_NEED_KINDS_V1 = Object.freeze(["which_items", "which_say", "content"] as const);
 export type AgenticResearchNeedKindV1 = (typeof AGENTIC_RESEARCH_NEED_KINDS_V1)[number];
 
 /**
- * `evidence` holds item ids (`E4`) and, for Ask, list ids (`L1`, ADR-0041). A found which_items need records its
- * inventory L ids and every requested member E id, preserving selection independently of answer presentation.
- * An L-only found need declares the list as its fallback when the writer supplies no selection. Supporting facts
- * unrelated to the requested membership belong in a separate content need. A need without `kind` is content.
+ * A found which_items need records its list ids and every requested member id; with list ids alone the whole list is its
+ * fallback when the writer selects none. A need without `kind` is content.
  */
 export interface AgenticResearchNeedV1 { readonly need: string; readonly kind?: AgenticResearchNeedKindV1; readonly status: "open" | "found" | "not_found"; readonly evidence: readonly string[] }
 export interface AgenticResearchPartV1 { readonly part: number; readonly question: string; readonly notes: string; readonly needs: readonly AgenticResearchNeedV1[] }
@@ -72,15 +59,12 @@ export interface AgenticResearchActionV1 {
   readonly result: {
     readonly items: readonly string[];
     readonly opened: readonly string[];
-    /** Ask only (ADR-0041): the item an open resolved to, by its short id, whatever form the model gave it (a title too). */
+    /** Ask only: the item an open resolved to, whatever form the model gave its id. */
     readonly id?: string;
     readonly note?: string;
     readonly error?: string;
     readonly truncated?: boolean;
-    /**
-     * Ask only (ADR-0041): false when a truncated open left the opened item's own text whole, the cut being only what
-     * came beside it; absent, `truncated` covers the item.
-     */
+    /** Ask only: a truncated open left the opened item's own text whole. Absent, `truncated` covers the item. */
     readonly anchor_truncated?: false;
     readonly more?: boolean;
     readonly notice?: boolean;
@@ -98,21 +82,16 @@ export interface AgenticResearchRoundV1 {
   readonly rejected: readonly string[];
 }
 
-/**
- * The trimmed evidence bundle (`trimAgenticEvidenceBundleV1`): everything the
- * loop knows when it stops, in the eval view, without the server records.
- * Every item in it was already released to the person running the trigger.
- */
+/** Every item in it was already released to the person running the trigger. */
 export interface AgenticResearchResultV1 {
   readonly schema_version: 1;
   readonly kind: "echo-agentic-research-result-v1";
   readonly trigger: string;
-  /** The goal as research worked on it: a task with its starting ids filled in. */
   readonly goal: AgenticResearchGoalV1;
   readonly budget: AgenticResearchBudgetV1;
   readonly plan: readonly AgenticResearchPartV1[];
   readonly items: readonly AgenticResearchItemV1[];
-  /** Ask only (ADR-0041): every list research read, unchanged from the bundle; absent for a task goal. */
+  /** Ask only. */
   readonly lists?: readonly AgenticListEvidenceV1[];
   readonly unreadable_starting?: readonly unknown[];
   readonly rounds: readonly AgenticResearchRoundV1[];
@@ -125,7 +104,7 @@ export interface AgenticResearchResultV1 {
     readonly reason: AgenticResearchStopReasonV1;
     readonly completed: boolean;
     readonly unsupported_action?: true;
-    /** Ask only (ADR-0053): the person asked for a task to be handed to someone or tracked, which Ask's writer may draft. */
+    /** Ask only: the person asked for a task to be handed to someone or tracked. */
     readonly follow_up_requested?: true;
   };
   readonly cost: {
@@ -145,8 +124,6 @@ export interface AgenticResearchResultV1 {
 export interface AgenticAskWithResearchV1<R> {
   readonly response: R;
   readonly research: AgenticResearchResultV1;
-  /** Short ids handed to the writer, in order: items it read, then list rows it saw (ADR-0041); empty when the writer was not called. */
   readonly writer_evidence: readonly string[];
-  /** The follow-ups the answer drafted and its release saved (ADR-0053); absent for none. */
   readonly follow_ups?: readonly AskFollowUpDraftV1[];
 }

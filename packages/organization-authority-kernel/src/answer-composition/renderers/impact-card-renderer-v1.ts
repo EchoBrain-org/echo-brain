@@ -14,14 +14,9 @@ import type { StructuredGenerationJsonSchema } from "../structured-generation-v1
 import { observeCoreModelCorrectionV1 } from "../../shared/core-runtime-observation-v1.js";
 
 /**
- * The approved record's impact card (research trigger contract v1, section
- * 5). One model call through the request's gate writes the one-line
- * summaries and each item's relation. Code keeps only items the model was
- * shown, lays the card out, builds its citations, takes owners and the people
- * to tell from item details alone, and writes what research could not
- * confirm. With no usable reply, what was decided is the record's own
- * approved text, and the items research cited are listed with their details
- * and owners, not yet assessed.
+ * The approved record's impact card. The model writes one-line summaries and each item's relation. Code takes owners and the
+ * people to tell from item details alone. With no usable reply, what was decided is the record's own approved text and the
+ * cited items are listed, not yet assessed.
  */
 
 type Entry = AgenticEvidenceBundleItemV1;
@@ -33,11 +28,7 @@ type Draft = {
 
 const RENDER_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "research_render" });
 const RELATIONS: readonly PersonImpactRelationV1[] = ["conflicts", "needs_updating", "confirms"];
-/**
- * A suggested edit: an instruction, a change made in a tool, or a change something
- * should, must or needs to get. The card describes; people decide what to change.
- * A false match costs one repair, then the honest fallback.
- */
+/** The card describes; people decide what to change. A false match costs one repair, then the honest fallback. */
 const SUGGESTED_EDIT: readonly RegExp[] = [
   /^(?:please\s+)?(?:change|update|edit|rewrite|replace|amend|modify|set)\b/giu,
   /\b(?:chang|updat|edit|rewrit|amend|modif)\w*\b.{0,80}?\b(?:in|on)\s+(?:jira|confluence)\b/giu,
@@ -92,19 +83,14 @@ const IMPACT_CARD_SCHEMA: StructuredGenerationJsonSchema = Object.freeze({
 });
 
 function bytes(value: string): number { return Buffer.byteLength(value, "utf8"); }
-const WHOLE = Number.POSITIVE_INFINITY;
-const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value, WHOLE));
+const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value));
 
-/** A screen a line fails: an edit or an ownership claim, and the words of the line it matched. */
 export interface ImpactLineScreenFailureV1 { readonly screen: "edit" | "ownership"; readonly words: string }
 const folded = (value: string): string => value.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 const bare = (value: string): string => value.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-/** Where a sentence ends: a stop, colon or semicolon before a space or the end, a line break, or a bullet. "0.01" stays whole. */
+/** "0.01" stays whole. */
 const SENTENCE_END = /[.!?;:]+(?=\s|$)|[\n•]+/u;
-/**
- * Words a quote reaches past to the nearest word of its own: articles, pronouns, auxiliaries, prepositions and conjunctions. So
- * "the owner", "assigned to" or "is responsible for", which many texts hold, never excuse a claim around them.
- */
+/** "the owner" or "assigned to", which many texts hold, must never excuse a claim around them. */
 const FUNCTION_WORDS: ReadonlySet<string> = new Set([
   "a", "an", "the", "this", "that", "these", "those", "it", "its", "he", "she", "they", "we", "you", "i", "him", "her", "them", "us", "his", "their", "our", "your", "my",
   "is", "are", "was", "were", "be", "been", "being", "am", "has", "have", "had", "do", "does", "did", "will", "would", "shall", "should", "can", "could", "may", "might", "must",
@@ -118,13 +104,10 @@ function occursIn(source: string, phrase: string): boolean {
   return false;
 }
 /**
- * Whether one of `sources` quotes the screened words of `text` from `start` to `end`. One source holds the words the match
- * touches together with the words around them, on each side up to the nearest word of the line's own (not a function word), or
- * the line's start or end: "verify owner approval", "requirement and fix-owner links". So a line never adds a name to a quoted
- * "assigned to" or "the owner". "owner" or "owners" ending a word and followed by a word of the line's own is a noun naming a
- * thing, and is quoted with that word alone: "owner approval", "fix-owner links". A match that opens the line is quoted only with
- * the whole of its sentence, which must open a sentence of the source, so neither a record's "Mara will update the PRD" nor a
- * ticket's "Update the display firmware" lets a line instruct "Update the PRD".
+ * One source must hold the matched words together with the nearest word of the line's own on each side, so a line never adds
+ * a name to a quoted "assigned to" or "the owner". "owner" before a word of the line's own names a thing and is quoted with
+ * that word alone: "owner approval". A match that opens the line is quoted only with its whole sentence, which must open a
+ * sentence of the source, so a ticket's "Update the display firmware" never lets a line instruct "Update the PRD".
  */
 function quoted(text: string, start: number, end: number, sources: readonly string[]): boolean {
   const tokens = [...text.matchAll(/\S+/gu)].map(token => ({ start: token.index, end: token.index + token[0].length, word: bare(folded(token[0])) }));
@@ -151,11 +134,7 @@ function quoted(text: string, start: number, end: number, sources: readonly stri
   if (to + 1 < tokens.length) { to += 1; while (to < tokens.length - 1 && !own(to)) to += 1; }
   return quotes(phrase(from, to));
 }
-/**
- * The screen a line a model wrote fails, or null. A match the line quotes from `sources` (the record's own words, or the title
- * and text of the item the line describes) is excused: the record may say "owner approval" and a ticket "fix-owner links".
- * A new ownership claim or suggested edit still fails.
- */
+/** A match the line quotes from `sources` is excused. A new ownership claim or suggested edit still fails. */
 export function screenImpactLineV1(text: string, sources: readonly string[]): ImpactLineScreenFailureV1 | null {
   const unquoted = (rule: RegExp) => [...text.matchAll(rule)].find(match => match[0].length > 0 && !quoted(text, match.index, match.index + match[0].length, sources));
   for (const rule of SUGGESTED_EDIT) {
@@ -166,16 +145,10 @@ export function screenImpactLineV1(text: string, sources: readonly string[]): Im
   return match === undefined ? null : Object.freeze({ screen: "ownership" as const, words: match[0] });
 }
 
-/**
- * Where a line may quote from: a decided line its record item's text; what an item says now, and its milestone, the item's title
- * and text; what the record expects of an item, in the record's own terms, the record's text.
- */
+/** A decided line quotes its record item's text; `affected`, the item's title and text; `expected`, the record's text. */
 type QuoteSources = (id: string, part: "decided" | "affected" | "expected") => readonly string[];
 
-/**
- * A usable reply, normalized. A line telling someone to edit a tool, or saying who owns something, that it does not quote from
- * its sources is sent back for one repair, which names the line and the words.
- */
+/** A line that fails the screen is sent back for one repair, which names the line and the words. */
 function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   const body = object(value);
   if (body === null || !Array.isArray(body.decided) || !Array.isArray(body.affected)) throw new AgenticAskOutputErrorV1("the reply must be a JSON object with \"decided\" and \"affected\" arrays");
@@ -186,17 +159,15 @@ function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   });
   const affected = body.affected.flatMap((raw: unknown) => {
     const entry = object(raw); const id = cleanModelId(entry?.id); const saysNow = line(entry?.says_now);
-    const relation = RELATIONS.find(value => value === cleanLine(entry?.relation, WHOLE).toLowerCase().replace(/[\s-]+/gu, "_"));
+    const relation = RELATIONS.find(value => value === cleanLine(entry?.relation).toLowerCase().replace(/[\s-]+/gu, "_"));
     if (id === null || saysNow.length === 0 || relation === undefined) { observeCoreModelCorrectionV1("model_entry_dropped"); return []; }
     if (relation !== entry?.relation) observeCoreModelCorrectionV1("model_enum_respelled");
     const expected = relation === "confirms" ? "" : line(entry?.expected);
-    const date = cleanLine(entry?.date_at_risk, WHOLE); const milestone = line(entry?.milestone);
+    const date = cleanLine(entry?.date_at_risk); const milestone = line(entry?.milestone);
     const atRisk = isPersonImpactCardDateV1(date) && milestone.length > 0;
     if (date.length > 0 && !atRisk) observeCoreModelCorrectionV1("card_date_dropped");
     return [{ id, says_now: saysNow, relation, ...(expected.length > 0 ? { expected } : {}), ...(atRisk ? { date_at_risk: { date, milestone } } : {}) }];
   });
-  // The free text a model writes: decided lines, what items say now, what the record expects of them, milestones. The relation is a closed value.
-  // A decided line may quote its record item's text, what the record expects the record's text, and an item's other lines its title and text.
   const lines = [
     ...decided.map(entry => ({ text: entry.text, sources: sourcesOf(entry.id, "decided") })),
     ...affected.flatMap(entry => [
@@ -221,35 +192,29 @@ export interface ImpactItemFactsV1 {
 /** An owner from the item's details (a ticket's assignee, an action's owner), never from model text. */
 export function ownerOfImpactItemV1(item: ImpactItemFactsV1): string | undefined {
   const owner = item.attributes?.owner;
-  return owner !== undefined && owner.length > 0 && cleanLine(owner, WHOLE) === owner ? owner : undefined;
+  return owner !== undefined && owner.length > 0 && cleanLine(owner) === owner ? owner : undefined;
 }
-/** A date the item itself states: its due date, or the date written in its title or text (spec section 2: details and text prove themselves). */
+/** Its due date, or the date written in its title or text. */
 export function statesImpactDateV1(item: ImpactItemFactsV1, date: string): boolean {
   return [item.attributes?.due_at, item.label, item.text].some(value => value?.includes(date) === true);
 }
 export function detailsOfImpactItemV1(item: ImpactItemFactsV1): string {
   const { status, due_at: due } = item.attributes ?? {};
-  return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "), WHOLE);
+  return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "));
 }
-/**
- * A record item as a decided line with no model: its approved text on one line, without the " Owner: <name>." the record adds to
- * an action with a confirmed owner (owners come from item details). Rationale, and a decision still proposed or unresolved, make none.
- */
+/** The record adds " Owner: <name>." to an action with a confirmed owner. Rationale and an undecided decision make no line. */
 function approvedLineOf(item: Entry["item"]): string {
   if (item.kind !== "decision" && item.kind !== "action") return "";
   if (item.kind === "decision" && item.attributes?.status !== undefined && item.attributes.status !== "decided") return "";
   const text = item.text ?? "";
   const owned = item.kind === "action" && item.attributes?.owner !== undefined ? ` Owner: ${item.attributes.owner}.` : undefined;
-  return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text, WHOLE);
+  return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text);
 }
 /** How many items research saw and could not read, as a note: a count, never a title. */
 export function impactUnreadNoteV1(count: number): string {
   return count === 1 ? "1 item could not be read." : `${count} items could not be read.`;
 }
-/**
- * Couldn't confirm: code-observed retrieval limits, never the planner's invented needs. Every viewer of the record reads
- * these, so they name no item: an item research saw may be one only the approver can read.
- */
+/** Every viewer of the record reads these, so they name no item: one research saw may be one only the approver can read. */
 function unconfirmedOf(bundle: AgenticEvidenceBundleV1): string[] {
   const byShort = new Map(bundle.items.map(entry => [entry.short, entry]));
   // A desk refusal on an id research had seen and never read; a mistyped id is the model's error, not an unreadable item.
@@ -267,7 +232,7 @@ function unconfirmedOf(bundle: AgenticEvidenceBundleV1): string[] {
       ? "A source representation notice limited this assessment."
       : `${bundle.coverage.notices.length} source representation notices limited this assessment.`]),
   ];
-  return [...new Set(notes.map(note => cleanLine(note, WHOLE)).filter(note => note.length > 0))];
+  return [...new Set(notes.map(note => cleanLine(note)).filter(note => note.length > 0))];
 }
 
 export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1, PersonImpactCardV1> = Object.freeze({
@@ -293,8 +258,7 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
     ])].filter(fits);
     input.on_context?.(Object.freeze([...record, ...items].map(entry => entry.short)));
     const shown = new Map([...record, ...items].map(entry => [entry.short, entry]));
-    // A decided line quotes its record item's text; what the record expects of an item quotes the record (it is stored, and shown
-    // to whoever sees the open item); an item's other lines quote its title and text. An id the model was not shown quotes nothing.
+    // `expected` is stored and shown to whoever sees the open item, so it quotes the record alone.
     const textOf = (entry: Entry) => (entry.item.text === undefined ? [] : [entry.item.text]);
     const sourcesOf: QuoteSources = (id, part) => {
       const entry = shown.get(id);
@@ -314,7 +278,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
     let decided: PersonImpactCardV1["decided"] = [];
     let rows: { readonly entry: Entry; readonly says_now: string; readonly relation?: PersonImpactRelationV1; readonly expected?: string; readonly date_at_risk?: PersonImpactAffectedV1["date_at_risk"] }[];
     if (draft !== null) {
-      // Only items the model was shown: a record item is decided, any other may be affected, each once.
       const isRecord = (id: string) => record.some(entry => entry.short === id);
       const recorded = draft.decided.filter(value => isRecord(value.id));
       if (recorded.length < draft.decided.length) observeCoreModelCorrectionV1("card_unknown_id_dropped", draft.decided.length - recorded.length);
@@ -332,7 +295,6 @@ export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1
         return { entry, ...value, ...(stated ? { date_at_risk: risk } : {}) };
       });
     } else {
-      // What was decided needs no model: the record's own approved words. Then possibly affected, not yet assessed: what research cited, with its details.
       decided = bundle.items.filter(inRecord).flatMap(entry => { const text = approvedLineOf(entry.item); return text.length === 0 ? [] : [{ entry, text }]; })
         .map(({ entry, text }) => ({ text, citation_index: cite(entry) }));
       rows = others.filter(entry => entry.cited_by_plan).map(entry => ({ entry, says_now: detailsOfImpactItemV1(entry.item) }));

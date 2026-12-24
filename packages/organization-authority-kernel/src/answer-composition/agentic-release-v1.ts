@@ -5,14 +5,10 @@ import { raceAbort, revalidateWithTransientRetryV1, type AgenticAskGenerationObs
 import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
 
 /**
- * The shared release step (research trigger contract v1, section 4): every
- * trigger's result leaves a request here, in this order. A final access
- * check, one content-free audit record for the whole request, a second access
- * check after the audit write, then hand over. On timeout or cancel the
- * request writes a terminal witness instead and releases nothing.
+ * Every trigger's result leaves a request here, in this order: a final access check, one content-free audit record, a second
+ * access check, then hand over. A stopped request writes a terminal witness instead and releases nothing.
  */
 
-/** Content-free terminal witness. Route adapters bind identity and storage details. */
 export interface AgenticAskAuditEntryV1 {
   readonly kind: "echo-agentic-ask-audit-v1";
   readonly trigger?: string;
@@ -34,10 +30,8 @@ export interface AgenticAskAuditEntryV1 {
   readonly generation_usage: { readonly input_tokens: number | null; readonly output_tokens: number | null; readonly total_tokens: number | null };
   readonly finish_reason_counts: Readonly<Record<string, number>>;
   /**
-   * Present exactly when the request streamed progress (ADR-0039), on a
-   * release and on a cancelled or timed-out witness alike: `canonicalSha256`
-   * of each named item's citation, in the order the items were first named,
-   * each once; empty when nothing was named. Commitments only, never labels.
+   * Present exactly when the request streamed progress, on a witness too: `canonicalSha256` of each named item's citation, in
+   * naming order. Commitments only, never labels.
    */
   readonly named_citation_digests?: readonly Sha256Digest[];
 }
@@ -46,38 +40,33 @@ export interface AgenticAskAuditPortV1 {
   append(entry: AgenticAskAuditEntryV1): Promise<unknown> | unknown;
 }
 
-/** What every audit record of one request carries: taken when the release or terminal witness starts, the gate's stats when the record is written. */
 export interface AgenticAuditContextV1 {
   readonly audit: AgenticAskAuditPortV1;
   readonly generation_adapter_id: string;
-  /** The request's model gate; read when the record is written, after the final check. */
+  /** Read when the record is written, after the final check. */
   readonly gate_stats: () => AgenticModelGateStatsV1;
   readonly trigger?: string;
   readonly background: boolean;
   readonly receipts: readonly Sha256Digest[];
   readonly rounds: number;
   readonly fallbacks: number;
-  /** A streamed request's named items (ADR-0039), copied into the record; absent when the request did not stream. */
   readonly named_citation_digests?: readonly Sha256Digest[];
 }
 
 export interface ReleaseAgenticResultV1Options<R> extends AgenticAuditContextV1 {
-  /** The request's access-checked desk; only its cumulative revalidation is used. */
   readonly desk: { revalidate(input: { readonly signal: AbortSignal }): Promise<{ readonly checked_at: string }> };
   readonly outcome: PersonAnswerResponseV8["outcome"];
   readonly citation_count: number;
-  /** What is handed over once every check has passed; the audit binds its fingerprint. */
   readonly result: R;
   readonly answer_sha256: Sha256Digest;
   readonly signal: AbortSignal;
   readonly assert_live: () => void;
-  /** Receives each access check's time; the audit binds the final check's. */
   readonly on_checked: (checked_at: string) => void;
   /** The audit record is durable; the request must not write a terminal witness after this. */
   readonly on_audited: () => void;
   /**
-   * Runs once every check has passed, just before the result is handed over: an Ask answer's follow-ups are saved here
-   * (ADR-0053), so a cancelled, refused or failed request saves nothing. What it throws fails the request.
+   * Runs once every check has passed, so a cancelled, refused or failed request saves nothing. What it throws fails the
+   * request.
    */
   readonly on_released?: () => void;
 }
@@ -108,16 +97,13 @@ export async function releaseAgenticResultV1<R>(options: ReleaseAgenticResultV1O
   return observeAgenticLifecycleV1('release', 'research_release', { outcome: options.outcome }, async () => {
   const { desk, signal, assert_live: assertLive } = options;
   assertLive();
-  // A transient failure of either check is retried once (the same full check).
   const fenced = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'before_audit' },
     () => raceAbort(signal, desk.revalidate({ signal })), value => ({ checked_at: value.checked_at })), { signal, assert_live: assertLive });
   options.on_checked(fenced.checked_at);
   await observeAgenticLifecycleV1('audit', 'research_audit', { outcome: options.outcome },
     async () => { await options.audit.append(auditEntry(options, options.outcome, options.citation_count, fenced.checked_at, options)); });
   options.on_audited();
-  // 3. A disconnect or membership change during the durable append still
-  // suppresses release. Checking liveness first never leaves a desk call
-  // started on an already-stopped request.
+  // A disconnect or a membership change during the durable append still suppresses release.
   assertLive();
   const released = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'after_audit' },
     () => raceAbort(signal, desk.revalidate({ signal })), value => ({ checked_at: value.checked_at })), { signal, assert_live: assertLive });
@@ -129,7 +115,6 @@ export async function releaseAgenticResultV1<R>(options: ReleaseAgenticResultV1O
   }, result => ({ outcome: options.outcome, result }));
 }
 
-/** The witness a request that timed out or was cancelled writes in place of a release. */
 export async function auditAgenticTerminalV1(kind: "timed_out" | "cancelled", context: AgenticAuditContextV1 & { readonly checked_at: string | null }): Promise<void> {
   await observeAgenticLifecycleV1('audit', 'research_audit', { outcome: kind },
     async () => { await context.audit.append(auditEntry(context, kind, 0, context.checked_at, null)); });

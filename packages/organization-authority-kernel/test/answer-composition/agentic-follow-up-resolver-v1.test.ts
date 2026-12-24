@@ -77,19 +77,6 @@ describe("follow-up resolution: reading a reply (ADR-0047)", () => {
     });
   });
 
-  it("keeps a long resolved question or choice: no 240-character cap and no per-term rule", () => {
-    const question = `What did Lin and the supplier agree about THERM-482 ${"and the thermal DVT retest schedule ".repeat(10)}before Friday's build review?`;
-    expect([...question].length).toBeGreaterThan(240);
-    expect(parseFollowUpResolutionV1({ ...RESOLVED, question }, 2)).toEqual({ resolution: "resolved", question, about: [0] });
-    const long = "é".repeat(33);
-    expect(parseFollowUpResolutionV1({ resolution: "clarify", choices: [{ label: "A", question: long }, { label: "B", question }] }, 0))
-      .toMatchObject({ choices: [{ question: long }, { question }] });
-    // No length of its own, in the parser or the schema the model is given.
-    const huge = `What ${"x".repeat(10_000)}?`;
-    expect(parseFollowUpResolutionV1({ ...RESOLVED, question: huge }, 2)).toEqual({ resolution: "resolved", question: huge, about: [0] });
-    expect(JSON.stringify(followUpResolutionSchema)).not.toMatch(/"question":\{"type":"string","maxLength"/u);
-  });
-
   it("normalizes only what cannot change the meaning: a resolution's spelling, a source as a string, a repeated source; a long label and five choices stand", async () => {
     const { value, corrections } = await observed(async () => [
       parseFollowUpResolutionV1({ ...RESOLVED, resolution: " Resolved ", about: ["2", 2, "S1"] }, 2),

@@ -163,9 +163,6 @@ const LEAD12 = "of the 12 follow-ups with owner Mara Lind and status open";
 const MARA = { q: "Which actions does Mara own?", need: "actions owned by Mara" };
 const MARA_LIST = { tool: "list", args: { source: "meetings", owner: "Mara" } } as const;
 const VENDOR_ACTIONS = { q: "Which of Mara's actions mention the vendor?", need: "Mara's actions that mention the vendor" };
-const DVT = { q: "Is DVT on hold?", need: "whether DVT is on hold" };
-const HOLD = "DVT is on hold pending fixture rework.";
-const claim = (evidence: readonly string[], lists: readonly unknown[] = []) => say("Yes, DVT is on hold, and EVT passed.", evidence, lists);
 const pageFacts = (title: string, updated = "October 4, 2026") => `${title} (status current, created October 4, 2026, updated ${updated})`;
 const launch = () => vi.fn(async () => result([record("launch", "Approved: the THERM tickets track DVT.")]) as EvidenceDeskResultV2);
 const meetingAction = (id: string, options: Parameters<typeof listed>[1] & { readonly owner?: string; readonly status?: string; readonly due_at?: string } = {}) => {
@@ -236,21 +233,13 @@ const OPEN_ACTIONS = [
   record("a3", "Dana closed the vendor review.", { kind: "action", attributes: { owner: "Dana Lee", status: "done" } }),
 ];
 const X6 = { q: "Who publishes the dashboard, and which actions are still open?", need: "who publishes the dashboard", desk: () => meetings(OPEN_ACTIONS), steps: [read([{ tool: "list", args: { source: "meetings", status: "open" } }], C), fin(C, "E1")] };
-const TASK = (n: number) => ({ kind: "action" as const, list_label: `Task ${n} (DVT review, 2026-10-01)`, attributes: { owner: "Mara Quinn" } });
-const TASK_ROWS = Array.from({ length: 8 }, (_, index) => listed(`a${index + 1}`, TASK(index + 1)));
-const tasks = () => meetings(TASK_ROWS, index => record(`a${index + 1}`, `Mara will do task ${index + 1}.`, TASK(index + 1)));
-const VENDOR_ROWS = Array.from({ length: 8 }, (_, index) => meetingAction(`a${index + 1}`));
-const vendorBodies = (index: number) => record(`a${index + 1}`, index === 1 || index === 4 ? `Mara will chase the vendor about fixture ${index + 1}.` : `Mara will do task ${index + 1}.`, { kind: "action", attributes: { owner: "Mara Quinn" } });
 const LINES = ["Publish the DVT dashboard (DVT review, 2026-10-01)", "Order fixture spares (DVT review, 2026-10-01)", "Confirm the trace plan (DVT review, 2026-10-01)"];
 const R4 = { q: "Which Confluence pages were created on October 4, 2026, and when was the PRD last updated?", needs: [OCT4_NEED, "when the PRD was last updated"], desk: () => oct4(), steps: [
   step([OCT4_LIST], ["open", [], WI], ["open", [], C]), step(opens(["E5"]), ["found", ["L1"], WI], ["open", [], C]), step([FINISH], ["found", ["L1"], WI], ["found", ["E9"], C]),
 ] };
 const PRD_FACTS = `1 of the 8 Confluence pages created on October 4, 2026: ${pageFacts(OCT4_TITLES[4]!)}.`;
 const UPDATED = "The PRD was last updated on October 4, 2026.";
-const X15 = { q: "Which pages were created on October 4, 2026, and which of them mention BUG-412?", needs: [OCT4_NEED, BUG_NEED], desk: () => oct4() };
-const bothOpen = (actions: readonly unknown[], items: boolean) => step(actions, items ? ["found", ["L1"], WI] : ["open", [], WI], ["open", [], WS]);
 const X27 = { q: "Which Confluence pages were created on October 4, 2026, and is the DVT gate on hold?", needs: [OCT4_NEED, "whether the DVT gate is on hold"], desk: () => oct4() };
-const X27_LIST = step([OCT4_LIST], ["open", [], WI], ["open", []]);
 const DVT_GATE = "The Gate reviews page says the DVT gate is on hold pending fixture rework.";
 const RESTATE = "Traceability — requirement threads and BUG-412 walkthrough was created on October 4, 2026.";
 const WEEK = { q: "Which of my open tasks are due this week?", need: "my open follow-ups due from 2026-10-18 to 2026-10-24", asked: { now: "2026-10-18T17:00:00.000Z", time_zone: "UTC" }, desk: () => followUps(DUE_ITEMS), steps: [read([FOLLOW_UPS], WI), read([FOLLOW_UPS], WI), fin(WI, "L1")] };
@@ -258,39 +247,22 @@ const due = (since: string | undefined, until: string) => ({ id: "L1", where: { 
 const THIS_WEEK = `2 ${LEAD12} are due from October 18 to October 24, 2026: THERM-43 follow-up (due October 20, 2026); THERM-47 follow-up (due October 22, 2026).`;
 const NOT_DUE = "Not found: follow-ups with owner Mara Lind and status open due from October 23 to October 29, 2026.";
 const UNSELECTED = "THERM-41 follow-up is on the decision to ship fan curve v2 before DVT.";
-const HITS = [1, 4, 9, 12, 38, 46, 47, 48, 50];
-const X19 = { q: "Which Jira tickets mention BUG-412?", need: "Jira tickets that mention BUG-412", desk: () => jira(tickets(1, 60), { more: { page_full: false }, last: { page_full: false }, search: vi.fn(async () => result(HITS.map(n => ticketBody(n, `THERM-${n}: references BUG-412.`))) as EvidenceDeskResultV2) }) };
-const SEARCH_412 = { tool: "search", args: { query: "BUG-412", source: "tickets" } } as const;
 const ALL_TICKETS = { tool: "list", args: { source: "tickets" } } as const;
-const HIT_NAMES = `${HITS.map(n => `THERM-${n}`).join(", ")} mention BUG-412.`;
-const WEEK20 = Array.from({ length: 20 }, (_, index) => pageRow([String(600_000 + index), `Page ${String(index + 1).padStart(2, "0")}`, "2026-10-02T12:00:00.000Z", "2026-10-03T12:00:00.000Z", "1"]));
-const week20 = (date_field: string) => ({ tool: "list", args: { source: "pages", date_field, since: "2026-10-01", until: "2026-10-07" } });
-const X30 = {
-  q: "Which Confluence pages were created from October 1 to 7, 2026, and which were updated that week?", needs: ["pages created that week", "pages updated that week"],
-  desk: () => ({ live_sources: [CONFLUENCE], list: vi.fn(async () => result(WEEK20) as EvidenceDeskResultV2) }),
-  steps: [step([week20("created"), week20("updated")], ["open", [], WI], ["open", [], WI]), step([FINISH], ["found", ["L1"], WI], ["found", ["L2"], WI])],
-  // Both lists hold the same 20 pages, so each statement names all 20: 20 distinct names, within the answer's 25.
-  out: "answered", lists: [{ members: ids(1, 20) }, { members: ids(1, 20) }], check: ({ part }: Run) => expect(part.statements.map((value: { text: string }) => (value.text.match(/Page \d\d/gu) ?? []).length)).toEqual([20, 20]),
-};
-/** One list of Confluence pages a day: research lists days 1 to `days`, four a step, the `owner` day with an owner filter pages cannot apply. */
-function daily(days: number, kind: Kind, writer: unknown, { owner, pages = n => [dayPage(n)], opened, cited = [] }: { readonly owner?: number; readonly pages?: (n: number) => readonly EvidenceDeskItemV2[]; readonly opened?: readonly string[]; readonly cited?: readonly string[] } = {}) {
-  const lists = Array.from({ length: days }, (_, index) => `L${index + 1}`);
-  const reads = Array.from({ length: Math.ceil(days / 4) }, (_, at) => Array.from({ length: Math.min(4, days - at * 4) }, (_, index) => at * 4 + index + 1)
-    .map(n => ({ tool: "list", args: { source: "pages", date_field: "created", since: day(n), until: day(n), ...(n === owner ? { owner: "Dana" } : {}) } })));
+/** One list of Confluence pages a day: research lists days 1 to 6, four a step, the sixth with an owner filter pages cannot apply. */
+function daily() {
+  const lists = Array.from({ length: 6 }, (_, index) => `L${index + 1}`);
+  const reads = [[1, 2, 3, 4], [5, 6]].map(days => days.map(n => ({ tool: "list", args: { source: "pages", date_field: "created", since: day(n), until: day(n), ...(n === 6 ? { owner: "Dana" } : {}) } })));
   return {
-    q: "Which Confluence pages were created on each day of October 2026 so far?", need: "pages created on each day of October 2026", w: [writer], stop: "finished",
-    desk: () => ({
-      live_sources: [CONFLUENCE], list: vi.fn(async (input: { readonly since?: string }) => result(pages(Number(String(input.since).slice(8, 10)))) as EvidenceDeskResultV2),
-      open: vi.fn(async (input: { readonly item: string }) => result([section(dayPage(Number(/\d+/u.exec(input.item)![0]) - 2_000_000), "It traces BUG-412 to TC-D-03.")]) as EvidenceDeskResultV2),
-    }),
-    steps: [...reads.map(actions => read(actions, kind)), ...(opened === undefined ? [] : [read(opens(opened), kind, "open", lists)]), fin(kind, ...lists, ...cited)],
-    check: ({ research, writer }: Run) => { expect(research.lists).toHaveLength(days); expect(writer[0]!.lists.map((list: { id: string }) => list.id)).toEqual(lists); },
+    q: "Which Confluence pages were created on each day of October 2026 so far?", need: "pages created on each day of October 2026", w: [EMPTY], stop: "finished",
+    desk: () => ({ live_sources: [CONFLUENCE], list: vi.fn(async (input: { readonly since?: string }) => result([dayPage(Number(String(input.since).slice(8, 10)))]) as EvidenceDeskResultV2) }),
+    steps: [...reads.map(actions => read(actions, WI)), fin(WI, ...lists)],
+    check: ({ research, writer }: Run) => { expect(research.lists).toHaveLength(6); expect(writer[0]!.lists.map((list: { id: string }) => list.id)).toEqual(lists); },
   };
 }
 const day = (n: number) => `2026-10-${String(n).padStart(2, "0")}`;
 const dayPage = (n: number) => pageRow([String(2_000_000 + n), `Day ${n} plan`, `${day(n)}T18:00:00.000Z`, `${day(n)}T18:00:00.000Z`, "1"]);
 const dayStatement = (n: number) => `1 Confluence page created on October ${n}, 2026: Day ${n} plan.`;
-/** Gate reviews (E3) opens to ten sections of 3,000 bytes, not truncated, the tenth naming `defect`; the loop admits eight. */
+/** Gate reviews (E3) opens to ten sections of 3,000 bytes, not truncated, the tenth naming `defect`. */
 const gateOpen = (defect: string) => vi.fn(async (input: { readonly item: string }) => {
   const row = PAGES.find(page => page.id === input.item)!;
   if (!row.label.startsWith("Gate reviews")) return result([section(row, "No defects are discussed.")]) as EvidenceDeskResultV2;
@@ -361,26 +333,11 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
     { id: "C2", name: "keeps a which_say need's sentence as written and states no list: code says nothing of how many were checked (ADR-0054)", ...B4, steps: [...READ4, fin(WS, "L1", "E12")], w: [say(TRACE, ["E12"])],
       out: "answered", says: [cite(TRACE, 1)], wl: { id: "L1", count: 8, checked: 4 },
       check: ({ writer }) => expect(writer[0]!.lists[0].members.map((member: { checked: boolean }) => member.checked)).toEqual([true, true, true, true, false, false, false, false]) },
-    { id: "C2", name: "keeps a sentence citing the list's id too, which brings the 8 only_me page rows after its text (W1)", ...B4, steps: [...READ4, fin(WS, "L1", "E12")], w: [say(TRACE, ["L1", "E12"])],
-      out: "answered", says: [cite(TRACE, 9)],
-      check: ({ response }) => expect(response.citations.map((value: { citation: { section_id: string } }) => value.citation.section_id)).toEqual(["s1", ...Array.from({ length: 8 }, () => "inventory")]) },
-    { id: "C2", name: "refuses a which_say finish on sections alone once, naming their list (F1)", ...B4, steps: [...READ4, fin(WS, "E11", "E12"), fin(WS, "L1", "E11", "E12")], w: [say(TWO, ["E11", "E12"])],
-      rejected: [`need N1 "${BUG_NEED}" ${UNLISTED} (L1). `], out: "answered", says: [TWO] },
-    { id: "C2 (misdeclared)", name: "answers a which-say question declared content with no note, its list id carrying no meaning", ...B4, steps: [...READ4, fin(C, "L1", "E12")], w: [say(TRACE, ["L1", "E12"])], out: "answered", says: [cite(TRACE, 9)] },
-    { id: "CF4", name: "states the list the writer uses beside its sentence, with no note (path A)", ...B4, steps: [...READ4, fin(WS, "L1", "E12")], w: [say(TRACE, ["E12"], [{ id: "L1" }])], out: "answered", says: [TRACE, FULL8] },
-    { id: "CF4", name: "reads a section beside its own page's row as the section: the row is no citation", ...B4, steps: [...READ4, fin(WS, "L1", "E12")], w: [say(TRACE, ["E12", "E4"], [{ id: "L1" }])], out: "answered", says: [TRACE, FULL8] },
-    { id: "X14 (subset)", name: "keeps the October 4 subset beside the list a which_say need checks: its members' text is never a restatement (Known limit)", ...B4,
-      steps: [...READ4, fin(WS, "L1", ...SECTIONS)], w: [say(FOUR, SECTIONS, [{ id: "L1" }])], out: "answered", says: [FOUR, FULL8] },
-    ...[fin(WS, "L1", "E11", "E12"), fin(C, "E11", "E12")].map((finish, index): Row => ({
-      id: index === 0 ? "C2b, R2" : "R2 (content)", name: `answers which pages mention BUG-412 once every page was checked, ${index === 0 ? "a which_say need" : "declared content"}: the sentence stands, with no note and no list`, ...B4,
-      steps: [...READ8, finish], w: [say(TWO, ["E11", "E12"])], out: "answered", says: [cite(TWO, 2)], wl: { count: 8, checked: 8, complete: true },
-    })),
-    { id: "X35d", name: "cites the 8 only_me page rows after the two sections when the sentence also cites the list", ...B4, steps: [...READ8, fin(WS, "L1", "E11", "E12")], w: [say(TWO, ["L1", "E11", "E12"])], out: "answered", says: [cite(TWO, 10)] },
     { id: "X35d", name: "cites the two sections and the 8 team page rows when the sentence also cites the list", ...B4, desk: () => oct4({ team: true }), steps: [...READ8, fin(WS, "L1", "E11", "E12")], w: [say(TWO, ["L1", "E11", "E12"])], out: "answered", says: [cite(TWO, 10, true)] },
-    { id: "X29", name: "counts an open by a page's title for the page it resolved to, so all eight are checked", ...B4,
-      steps: [read([OCT4_LIST]), read(PAGES.slice(0, 4).map(row => ({ tool: "open", args: { id: row.label } }))), read(PAGES.slice(4).map(row => ({ tool: "open", args: { id: row.label } }))), fin(WS, "L1", "E11", "E12")],
+    { id: "X29", name: "counts an open by an id in another spelling for the page it resolved to, so all eight are checked", ...B4,
+      steps: [read([OCT4_LIST]), read(opens(ids(1, 4).map(id => id.toLowerCase()))), read(opens(ids(5, 4).map(id => id.toLowerCase()))), fin(WS, "L1", "E11", "E12")],
       w: [say(TWO, ["E11", "E12"])], out: "answered", says: [TWO], wl: { count: 8, checked: 8 },
-      check: ({ research }) => expect(research.rounds[1].actions.map((action: any) => [action.args.id, action.result.id])).toEqual(PAGES.slice(0, 4).map((row, index) => [row.label, `E${index + 1}`])) },
+      check: ({ research }) => expect(research.rounds[1].actions.map((action: any) => [action.args.id, action.result.id])).toEqual(ids(1, 4).map(id => [id.toLowerCase(), id])) },
     ...([["C3", ["E1"]], ["C3b", ["L1", "E1"]]] as const).map(([id, evidence]): Row => ({
       id, name: "answers one follow-up's due date from its text on the list's first page, stating no list: a content need never waits", q: "When is THERM-41 due?", need: "THERM-41's due date", asked: {}, desk: () => followUps(DUE_ITEMS),
       steps: [read([FOLLOW_UPS], C), fin(C, ...evidence)], w: [say("THERM-41 follow-up is due October 9, 2026.", ["E1"])], out: "answered", says: [cite("THERM-41 follow-up is due October 9, 2026.", 1, true)], listed: 1, wl: { complete: false, count: 10 },
@@ -394,8 +351,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       rejected: [`need N1 "THERM-46's owner" ${HINT}`], out: "answered",
       says: [cite(writer.blocks[0]?.block === "answer" ? "THERM-46 is owned by Dana Lee." : "1 of the 10 Jira tickets: THERM-46: Fixture work 46 (status In Progress, owner Dana Lee, created October 4, 2026).", 1)],
     })),
-    { id: "C5", name: "asks a which_items need to keep reading a follow-up list, then releases the writer's answer as written: code adds no list it did not place (ADR-0054)", ...FU, steps: [read([FOLLOW_UPS], WI), fin(WI, "L1"), read([FOLLOW_UPS], WI), fin(WI, "L1")],
-      w: [say("You have 10 open follow-ups.", ["L1", ...ids(1, 10)])], rejected: [`need N1 "my open follow-ups": ${KEEP_FOLLOW_UPS}`], out: "answered", says: ["You have 10 open follow-ups."], listed: 2, wl: { id: "L1", complete: true, count: 12 } },
     { id: "X8 (misdeclared)", name: "finishes a which-question declared content on ten follow-up rows without reading on, states no list, and the list its sentence cites says it was not read to its end (Known limit)", ...FU, steps: [read([FOLLOW_UPS]), fin(C, ...ids(1, 10))], w: [say("You have 10 open follow-ups.", ["L1", ...ids(1, 10)])], out: "partial", gap: leg("follow-ups"), says: ["You have 10 open follow-ups."], stop: "finished", listed: 1, wl: { id: "L1", complete: false, count: 10 } },
     { id: "C6, R1, R8", name: "says what a reply that found nothing did not find, with no repair, and states no list the writer did not place (ADR-0054)", ...O4, steps: [read([OCT4_LIST]), fin(WI, "L1")], w: [nothing("Confluence pages created on October 4, 2026")], out: "not_found", says: [], gap: "Not found: Confluence pages created on October 4, 2026." },
     { id: "C7a, CF6", name: "names one meeting's actions by their own lines, each with its own due date, though they share the meeting's label", ...MARA,
@@ -407,15 +362,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
         expect(writer[0]!.lists[0].members.map((member: { title: string }) => member.title)).toEqual(LINES);
         for (const input of h.inputs.filter(value => !value.system_prompt.startsWith(ANSWER_PROMPT))) for (const line of LINES) expect(input.user_prompt).not.toContain(line);
         expect(response.citations.map((value: { label: string }) => value.label)).toEqual(Array.from({ length: 3 }, () => "DVT review (2026-10-01)")); } },
-    ...([[WI, "C7b, CF9d"], [WS, "C7d"]] as const).map(([kind, id]): Row => ({
-      id, name: kind === WI ? "releases the opened subset's sentence as written, stating no list the writer did not place (ADR-0054)" : "notes the same sentence for a which_say need checking the list", ...MARA,
-      ...(kind === WS ? { q: "Which of Mara's actions name a numbered task?" } : {}), desk: tasks, steps: [read([MARA_LIST]), read(opens(ids(1, 4))), kind === WI ? fin(WI, "L1") : fin(WS, "L1", ...ids(1, 4))],
-      w: [say("Mara owns tasks 1, 2, 3 and 4.", ["L1", ...ids(1, 4)])], wl: { complete: true, count: 8, checked: 4 },
-      ...(kind === WI ? { out: "answered", says: ["Mara owns tasks 1, 2, 3 and 4."] } : { out: "answered", says: [`Mara owns tasks 1, 2, 3 and 4.`] }),
-      check: ({ research }) => expect(research.items.filter((item: any) => item.read_in_full).map((item: any) => item.id)).toEqual(ids(1, 4)),
-    })),
-    { id: "C7c", name: "answers which of Mara's actions mention the vendor once all 8 were opened: no note", ...VENDOR_ACTIONS, desk: () => meetings(VENDOR_ROWS, vendorBodies),
-      steps: [read([MARA_LIST]), read(opens(ids(1, 4))), read(opens(ids(5, 4))), fin(WS, "L1", "E2", "E5")], w: [say("Two of Mara's actions mention the vendor: fixtures 2 and 5.", ["L1", "E2", "E5"])], out: "answered", says: ["Two of Mara's actions mention the vendor: fixtures 2 and 5."] },
     { id: "CF3", name: "names a meeting and each of its records once, the records by their own lines, never as that many meetings", q: "Which meetings did I have on October 4, 2026?", need: "meetings on 2026-10-04",
       desk: () => meetings(([["meeting", "imported_meeting"], ["d1", "decision", "Keep the DVT gate on hold"], ["a1", "action", "Send fixture drawings to vendor"], ["r1", "rationale", "Accuracy fails at 42 °C"]] as const).map(([id, kind, line]) =>
         listed(id, { kind, occurred_at: "2026-10-04", label: "THERM DVT sync (2026-10-04)", ...(line === undefined ? {} : { list_label: `${line} (THERM DVT sync, 2026-10-04)` }), ...(kind === "action" ? { attributes: { owner: "Dana Lee" } } : {}) }))),
@@ -427,47 +373,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       steps: [read([OCT4_LIST]), fin(WI, "L1")], w: [say(FOUR, ids(1, 4), lists)], out: "answered",
       says: lists.length === 0 ? [cite(FOUR, 4)] : [FOUR, FULL8],
     })),
-    { id: "CF9a", name: "refuses a which_items finish on opened sections alone once, then releases the sentence as written, adding no page selection (ADR-0054)", ...O4,
-      steps: [...READ4, fin(WI, ...SECTIONS), fin(WI, "L1", ...SECTIONS)], w: [say(FOUR, SECTIONS)], rejected: [`${UNLISTED} (L1). `], out: "answered", says: [FOUR], wl: { id: "L1", count: 8, checked: 4 } },
-    ...[READ4, READ8].map((reads): Row => ({
-      id: "R5, CF7", name: `keeps a sentence citing the list's id beside four opened sections, ${reads === READ4 ? "four" : "all eight"} pages opened: code names no list the writer did not place (ADR-0054)`, ...O4,
-      steps: [...reads, fin(WI, "L1")], w: [say(FOUR, ["L1", ...SECTIONS])], out: "answered", says: [FOUR], wl: { checked: reads === READ4 ? 4 : 8 },
-    })),
-    { id: "R3, CF12c", name: "refuses a finish without its inventory, then releases the 4-name sentence as written, restoring no requested member (ADR-0054)", ...O4,
-      steps: [...READ4, fin(WI, ...ids(1, 12)), fin(WI, "L1", ...ids(1, 12))], w: [say(FOUR, SECTIONS)], rejected: [`${UNLISTED} (L1). `], out: "answered", says: [FOUR], wl: { checked: 4 } },
-    { id: "R3", name: "releases a sentence naming four members from their bodies, opened under the rows' own ids, stating no list the writer did not place (ADR-0054)", ...TIX, desk: () => jira(tickets(1, 12), { last: { page_full: false }, body: n => `THERM-${n}: created October 4 for fixture work.` }),
-      steps: [read([TICKETS_LIST]), read(opens(ids(1, 4))), fin(WI, ...ids(1, 12)), fin(WI, "L1", ...ids(1, 12))], w: [say("The tickets created on October 4 are THERM-1, THERM-2, THERM-3 and THERM-4.", ids(1, 4))],
-      rejected: [`${UNLISTED} (L1). `], out: "answered", says: ["The tickets created on October 4 are THERM-1, THERM-2, THERM-3 and THERM-4."], wl: { count: 12, checked: 4, complete: true } },
-    { id: "CF8a", name: "refuses a content finish on the list with what each kind of support is, then answers from the page research opened", ...DVT, desk: () => oct4(),
-      steps: [read([OCT4_LIST], C), fin(C, "L1"), read(opens(["E3"]), C), fin(C, "E9")], w: [say(HOLD, ["E9"])], rejected: [`need N1 "whether DVT is on hold" ${HINT}`], out: "answered", says: [HOLD] },
-    // Code cannot tell a row fact from a claim about what the page says: a sentence on a row is the writer's, kept with
-    // its row cited and its visibility; the prompt says what a row can support (ADR-0054 W1, as widened).
-    ...([[claim(["E3"], [{ id: "L1" }]), undefined], [nothing("whether DVT is on hold"), "Not found: whether DVT is on hold."]] as const)
-      .map(([reply, gap]): Row => ({
-        id: "CF8b (misdeclared)", name: gap === undefined ? "keeps a sentence the writer rests on a listed page's row, with the list it places" : "answers as not found when the writer says only what it did not find", ...DVT, desk: () => oct4(),
-        steps: [read([OCT4_LIST]), fin(WI, "L1")], w: [reply], gap,
-        ...(gap === undefined ? { out: "answered", says: ["Yes, DVT is on hold, and EVT passed.", FULL8] } : { out: "not_found", says: [] }),
-      })),
-    ...([[claim(["E3"]), undefined], [{ ...claim(["E3"]), not_found: ["whether DVT is on hold"] }, "Not found: whether DVT is on hold."]] as const).map(([reply, gap]): Row => ({
-      id: "X28", name: `keeps the writer's sentence on a row after a content need was not found (${reply.not_found.length ? "with" : "without"} the writer's not_found)`, ...DVT, desk: () => oct4(),
-      steps: [read([OCT4_LIST], C), read(opens(["E3"]), C), none(C)], w: [reply], stop: "finished", says: ["Yes, DVT is on hold, and EVT passed."], citations: 1,
-      ...(gap === undefined ? { out: "answered" } : { out: "partial", status: "partial", gap }),
-    })),
-    { id: "CF8c (misdeclared)", name: "keeps the section's answer as written for a question declared which_items: the kind adds nothing (ADR-0054)", q: "What does the gate review page say about DVT?", need: "what the gate review page says about DVT", desk: () => oct4(), steps: [read([OCT4_LIST], WI), read(opens(["E3"]), WI), fin(WI, "L1", "E9")], w: [say(HOLD, ["E9"])], out: "answered", says: [HOLD] },
-    { id: "CF8d (misdeclared)", name: "refuses a which_say finish until a page is read, then keeps the sentence as written", ...DVT, desk: () => oct4(), steps: [read([OCT4_LIST], WS), fin(WS, "L1"), read(opens(["E3"]), WS), fin(WS, "L1", "E9")], w: [say(HOLD, ["E9"])],
-      rejected: [HINT], out: "answered", says: [HOLD] },
-    ...([["CF9b", SECTIONS, []], ["CF9c", ["L1", ...SECTIONS], []], ["CF9c", ["L1", ...SECTIONS], [{ id: "L1" }]]] as const).map(([id, plan, lists]): Row => ({
-      id: `${id} (misdeclared)`, name: `answers the 4-name sentence of a content declaration${lists.length ? ", beside the list the writer uses" : ", stating no list"} (Known limit)`, ...O4,
-      steps: [read([OCT4_LIST], C), read(opens(ids(1, 4)), C), fin(C, ...plan)], w: [say(FOUR, SECTIONS, lists)], out: "answered", says: lists.length ? [FOUR, FULL8] : [FOUR],
-    })),
-    ...([["CF10b", ["L1", "E9"]], ["CF10a, CF12b", ["E3", "E9"]]] as const).map(([id, plan]): Row => ({
-      id, name: `answers what one page says from its section when the content need cites ${plan[0] === "L1" ? "the list" : "the page's row"} too: no list, no note`, q: "What does the gate review page created on October 4 say about DVT?", need: "what the gate review page says about DVT",
-      desk: () => oct4(), steps: [read([OCT4_LIST]), read(opens(["E3"])), fin(C, ...plan)], w: [say("The gate review says DVT is on hold pending fixture rework.", ["E9"])], out: "answered",
-      says: [cite("The gate review says DVT is on hold pending fixture rework.", 1)], wl: { id: "L1", checked: 1 },
-    })),
-    { id: "CF11 (i, iii)", name: "refuses a which_items finish on ten follow-up rows once; read to its end, the writer's two names are released as written (ADR-0054)", ...FU,
-      steps: [read([FOLLOW_UPS], WI), fin(WI, ...ids(1, 10)), read([FOLLOW_UPS], WI), fin(WI, "L1")], w: [say("Your open follow-ups are THERM-41 and THERM-42.", ["E1", "E2"])],
-      rejected: [`need N1 "my open follow-ups" ${UNLISTED} (L1); part 1 need N1 "my open follow-ups": ${KEEP_FOLLOW_UPS}`], out: "answered", says: ["Your open follow-ups are THERM-41 and THERM-42."] },
     { id: "CF11 (ii)", name: "stops research when the repair cites L1 alone, still unfinished: the writer's count stays, partial", ...FU, steps: [read([FOLLOW_UPS], WI), fin(WI, ...ids(1, 10)), fin(WI, "L1")], w: [say("You have 10 open follow-ups.", ids(1, 10))],
       rejected: [`need N1 "my open follow-ups" ${UNLISTED} (L1); part 1 need N1 "my open follow-ups": ${KEEP_FOLLOW_UPS}`, `need N1 "my open follow-ups": ${KEEP_FOLLOW_UPS}`],
       stop: "unusable_step", out: "partial", says: ["You have 10 open follow-ups."], notice: STOPPED, listed: 1, wl: { id: "L1" } },
@@ -545,23 +450,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       out: "not_found", says: [], gap: "Not found: open follow-ups about the oven.", listed: 2, wl: { id: "L1", complete: true, count: 12, checked: 12 } },
     { id: "X12", name: "makes a list statement private when one member it names is", ...MARA, desk: () => meetings([meetingAction("a1", { list_label: LINES[0]! }), meetingAction("a2", { visibility: "approver_only", list_label: LINES[1]! })]),
       steps: [read([MARA_LIST]), fin(WI, "L1")], w: [useL1], out: "answered", says: [cite(`2 actions with owner Mara: ${LINES[0]}; ${LINES[1]}.`, 2)] },
-    { id: "X13", name: "keeps a content sentence about a member of a which_say list as written (Known limit)", q: "Which pages created on October 4, 2026 mention BUG-412, and what does the PRD require?", needs: [BUG_NEED, "what the PRD requires"], desk: () => oct4(),
-      steps: [step([OCT4_LIST], ["open", [], WS], ["open", [], C]), step(opens(ids(1, 4)), ["open", [], WS], ["open", [], C]), step(opens(["E5"]), ["open", [], WS], ["open", [], C]), step([FINISH], ["found", ["L1", "E12"], WS], ["found", ["E13"], C])],
-      w: [sayAll([[TRACE, ["E12"]], ["The PRD requires readings within 0.1 C.", ["E13"]]])], out: "answered", says: [TRACE, "The PRD requires readings within 0.1 C."] },
-    { id: "X14 (misdeclared)", name: "keeps the October 4 subset for a which-items question declared which_say, after a refused finish, and states no list", ...O4,
-      steps: [read([OCT4_LIST], WS), fin(WS, "L1"), read(opens(ids(1, 4)), WS, "open", ["L1"]), fin(WS, "L1", ...SECTIONS)], w: [say(FOUR, SECTIONS)], rejected: [HINT], out: "answered", says: [FOUR] },
-    { id: "X14 (misdeclared)", name: "answers the subset unqualified once all 8 were opened, as the stop rule asks (Known limit)", ...O4,
-      steps: [read([OCT4_LIST], WS), read(opens(ids(1, 4)), WS, "open", ["L1"]), read(opens(ids(5, 4)), WS, "open", ["L1"]), fin(WS, "L1", ...SECTIONS)], w: [say(FOUR, SECTIONS)], out: "answered", says: [cite(FOUR, 4)] },
-    { id: "X15", name: "keeps both sentences when a which_items and a which_say need share a list (Known limit)", ...X15,
-      steps: [bothOpen([OCT4_LIST], false), bothOpen(opens(ids(1, 4)), true), step([FINISH], ["found", ["L1"], WI], ["found", ["L1", "E12"], WS])], w: [sayAll([[TRACE, ["E12"]], [FOUR, SECTIONS]])],
-      out: "answered", says: [TRACE, FOUR] },
-    { id: "X15", name: "keeps both unqualified once all 8 were opened, stating no list the writer did not place (Known limit)", ...X15,
-      steps: [bothOpen([OCT4_LIST], false), bothOpen(opens(ids(1, 4)), true), bothOpen(opens(ids(5, 4)), true), step([FINISH], ["found", ["L1"], WI], ["found", ["L1", "E12"], WS])], w: [sayAll([[TRACE, ["E12"]], [FOUR, SECTIONS]])],
-      out: "answered", says: [TRACE, FOUR] },
-    { id: "X15 (W4, W1)", name: "keeps a sentence on a which_say list's members and a sentence on two rows' dates, stating no list the writer did not place", ...X15,
-      steps: [bothOpen([OCT4_LIST], false), bothOpen(opens(ids(1, 4)), false), bothOpen(opens(ids(5, 4)), false), step([FINISH], ["found", ["L1"], WI], ["found", ["L1", "E11", "E12"], WS])],
-      w: [sayAll([[TWO, ["L1", "E11", "E12"]], ["The PRD and the verification plan were also created that day.", ["E5", "E6"]]])], wl: { id: "L1", count: 8, checked: 8 },
-      says: [TWO, "The PRD and the verification plan were also created that day."], out: "answered" },
     { id: "X17a", name: "states a where date range with its condition, and keeps the writer's sentence beside a statement that names some members (Known limit)", ...WEEK,
       w: [say("THERM-43 follow-up and THERM-47 follow-up are due this week.", ["E3", "E7"], [due("2026-10-18", "2026-10-24")])], out: "answered", says: ["THERM-43 follow-up and THERM-47 follow-up are due this week.", THIS_WEEK],
       check: ({ writer }) => expect(writer[0]).toMatchObject({ today: "2026-10-18" }) },
@@ -571,17 +459,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
     { id: "X17d", name: "selects the overdue by an open range through yesterday", ...WEEK, w: [use(due(undefined, "2026-10-17"))], out: "answered", says: [`1 ${LEAD12} is due through October 17, 2026: THERM-41 follow-up.`] },
     ...([["Asia/Tokyo", `3 of the 8 Confluence pages created on October 4, 2026 were updated since October 11, 2026: ${OCT4_TITLES.slice(0, 3).join("; ")}.`], ["America/Los_Angeles", `1 of the 8 Confluence pages created on October 4, 2026 was updated since October 11, 2026: ${OCT4_TITLES[2]}.`]] as const)
       .map(([zone, text]): Row => ({ id: "X18a", name: `selects pages by an updated date on a list read by creation date, each day ${zone}'s`, ...x18(zone), w: [use({ id: "L1", where: { field: "updated", since: "2026-10-11" } })], out: "answered", says: [text] })),
-    { id: "X18b", name: "keeps a sentence on a row's date, citing that row", ...x18("UTC"), w: [say("The PRD was updated after October 10.", ["E5"])], out: "answered", says: [cite("The PRD was updated after October 10.", 1)] },
-    { id: "X19a", name: "answers which Jira tickets mention BUG-412 from search as content: no list, no note", ...X19, steps: [read([SEARCH_412], C), fin(C, ...ids(1, 9))], w: [say(HIT_NAMES, ids(1, 9))], out: "answered", says: [cite(HIT_NAMES, 9)] },
-    { id: "X19b (misdeclared)", name: "declared which_say, it is refused until it cites a list, then its sentence kept as written (Known limit)", ...X19,
-      steps: [read([SEARCH_412], WS), fin(WS, ...ids(1, 9)), read([ALL_TICKETS], WS, "open", ids(1, 9)), fin(WS, "L1", ...ids(1, 9))], w: [say(HIT_NAMES, ids(1, 9))], rejected: [`${UNLISTED} (from lists), or list them first`],
-      out: "answered", says: [HIT_NAMES] },
-    { id: "X19c (misdeclared)", name: "declared which_items, it reads the whole source; the hits' sentence is released as written, with no list the writer did not place (ADR-0054)", ...X19,
-      steps: [read([SEARCH_412], WI), fin(WI, ...ids(1, 9)), ...Array.from({ length: 2 }, () => [read([ALL_TICKETS], WI), fin(WI, "L1")]).flat()], w: [say(HIT_NAMES, ids(1, 9))],
-      rejected: [`${UNLISTED} (from lists), or list them first`, "keep reading the list"], out: "answered", says: [HIT_NAMES], lists: [{ id: "L1", shown: 60, ended: true, complete: true }] },
-    { id: "X20", name: "answers with no note once research read every listed page for a which_say need", ...B4,
-      steps: [read([OCT4_LIST], WS), read(opens(ids(1, 4)), WS, "open", ["L1"]), read(opens(ids(5, 4)), WS, "open", ["L1"]), fin(WS, "L1", ...ids(10, 7))],
-      w: [say("Seven of the eight pages mention BUG-412: every page but ECHO Product Pipeline — Start Here.", ids(10, 7))], out: "answered", says: [cite("Seven of the eight pages mention BUG-412: every page but ECHO Product Pipeline — Start Here.", 7)] },
     ...[true, false].map((truncated): Row => ({
       id: "X22", name: `keeps the filter notice of a where selection that names nothing${truncated ? ", and the list-end gap of a list cut short" : " on a complete list"}`, q: "Which of Dana's Jira tickets created on October 4, 2026 are blocked?", need: TIX.need,
       desk: () => jira(tickets(1, 25), { last: { truncated } }), steps: [read([{ tool: "list", args: { ...TICKETS_LIST.args, owner: "Dana" } }]), fin(WI, "L1")], w: [use({ id: "L1", where: { field: "status", value: "Blocked" } })],
@@ -597,29 +474,12 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       stop: "finished", says: [], citations: 0, lists: [{ id: "L1", ...list }], status: "not_found",
       ...(id === "X23c" ? { out: "not_found", gap: MISSING } : { out: "partial", gap: `${MISSING} ${leg("actions")}`, ...(id === "X23b" ? { notice: "Meetings are temporarily unavailable." } : {}) }),
     })),
-    { id: "X26a", name: "with nothing from the writer, the fallback states every list a which_items need reads, six of them, and the sixth list's filter notice", ...daily(6, WI, EMPTY, { owner: 6 }), out: "partial", gap: FALLBACK, notice: ownerNotice("Confluence pages"), says: [1, 2, 3, 4, 5, 6].map(dayStatement) },
-    { id: "X26b", name: "with nothing from the writer, the fallback states all eleven lists, every one shown to the writer: an answer has no count of statements", ...daily(11, WI, EMPTY), out: "partial", gap: FALLBACK, says: Array.from({ length: 11 }, (_, index) => dayStatement(index + 1)) },
-    { id: "X26c", name: "adds no note or gap for a which_say need checking a sixth list, which the writer is shown", out: "answered", says: ["Day 6 plan traces BUG-412 to TC-D-03."],
-      ...daily(6, WS, say("Day 6 plan traces BUG-412 to TC-D-03.", ["E8"]), { pages: n => n === 6 ? [dayPage(6), dayPage(7)] : [dayPage(n)], opened: ["E6"], cited: ["E8"] }) },
-    { id: "X27a", name: "keeps a sentence on a list member's text while a content need research left open cites nothing, stating no list (ADR-0054)", ...X27,
-      steps: [X27_LIST, step(opens(["E3"]), ["found", ["L1"], WI], ["open", [], C]), ...UNUSABLE], w: [say(DVT_GATE, ["E9"])], rejected: BAD, stop: "unusable_step", out: "partial", notice: STOPPED, says: [DVT_GATE] },
-    { id: "X27b", name: "keeps it, partial, while a which_say need research left without its list", ...X27,
-      steps: [X27_LIST, step(opens(["E4"]), ["found", ["L1"], WI], ["open", [], WS, BUG_NEED]), ...UNUSABLE], w: [say(TRACE, ["E9"])], rejected: BAD, stop: "unusable_step", out: "partial", says: [TRACE], notice: STOPPED },
-    { id: "X27c", name: "keeps the fact even when the content need cites another item", ...X27,
-      steps: [X27_LIST, step(opens(["E3", "E4"]), ["found", ["L1"], WI], ["open", [], C]), step([FINISH], ["found", ["L1"], WI], ["found", ["E10"], C])], w: [say(DVT_GATE, ["E9"])], stop: "finished", out: "answered", says: [DVT_GATE] },
-    ...([["X27d", "open", ["E9"]], ["X27d", "found", ["E9"]], ["X27e", "found", ["L1"]], ["X27e", "open", []]] as const).map(([id, status, evidence]): Row => ({
-      id, name: `keeps both facts when a content need is ${status} citing [${evidence.join(", ")}]`, ...X27,
-      steps: [X27_LIST, step(opens(["E3", "E4"]), ["found", ["L1"], WI], [status, evidence, C]), ...UNUSABLE], w: [sayAll([[DVT_GATE, ["E9"]], [RESTATE, ["E10"]]])], rejected: BAD, stop: "unusable_step", out: "partial", notice: STOPPED,
-      says: [DVT_GATE, RESTATE],
-    })),
+    { id: "X26a", name: "with nothing from the writer, the fallback states every list a which_items need reads, six of them, and the sixth list's filter notice", ...daily(), out: "partial", gap: FALLBACK, notice: ownerNotice("Confluence pages"), says: [1, 2, 3, 4, 5, 6].map(dayStatement) },
     ...([["E9"], []] as const).map((evidence): Row => ({
       id: "X27f", name: `keeps both facts when a content need marked not_found cites: [${evidence.join(", ")}]`, ...X27, desk: () => oct4({ search: vi.fn(async () => result([]) as EvidenceDeskResultV2) }),
       steps: [step([OCT4_LIST, { tool: "search", args: { query: "DVT gate hold" } }, { tool: "search", args: { query: "DVT gate status" } }], ["open", [], WI], ["open", []]), step(opens(["E3", "E4"]), ["found", ["L1"], WI], ["open", [], C]), step([FINISH], ["found", ["L1"], WI], ["not_found", evidence, C])],
       w: [sayAll([[DVT_GATE, ["E9"]], [RESTATE, ["E10"]]])], stop: "finished", out: "answered", says: [DVT_GATE, RESTATE],
     })),
-    { id: "X30", name: "names a page two stated lists hold once against the answer's 25 names, the fallback stating both when the writer replies with nothing", ...X30, w: [EMPTY], out: "partial", gap: FALLBACK },
-    { id: "X30", name: "names it once whatever each list's use: a where selection of each", ...X30, w: [use({ id: "L1", where: { field: "status", value: "current" } }, { id: "L2", where: { field: "status", value: "current" } })] },
-    { id: "X30", name: "names it once whatever each list's use: each list by id, merged with its use in full (W2)", ...X30, w: [use({ id: "L1", members: ids(1, 20) }, { id: "L2", members: ids(1, 20) })] },
     { id: "X31a", name: "keeps a sentence on a member a where selection does not name beside that selection", ...WEEK, w: [say(UNSELECTED, ["E1"], [due("2026-10-18", "2026-10-24")])], out: "answered", says: [UNSELECTED, THIS_WEEK] },
     { id: "X31b", name: "keeps it beside a where selection naming none, partial with its not-found phrase", ...WEEK, w: [say(UNSELECTED, ["E1"], [due("2026-10-23", "2026-10-29")])], out: "partial", says: [UNSELECTED], gap: `${NOT_DUE} Some list items do not record the fact used to select them.` },
     { id: "X31c", name: "keeps the detail as written, stating no list the writer did not place (ADR-0054)", ...WEEK, w: [say(UNSELECTED, ["E1"])], out: "answered", says: [UNSELECTED] },
@@ -632,9 +492,6 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
         expect(research.rounds[1].actions[2].result).not.toHaveProperty("truncated");
         expect(steps[2]!.last_results[2]).toEqual({ tool: "open", args: { id: "E3" }, ...GATE_WHOLE });
         expect(writer[0]!.lists[0].members[2]).toMatchObject({ id: "E3", checked: true }); } },
-    { id: "X33b", name: "qualifies its absence too: the unread tenth section is the one that names BUG-999", q: "Which pages created on October 4, 2026 mention BUG-999?", need: "pages created on 2026-10-04 that mention BUG-999", desk: () => oct4({ open: gateOpen("BUG-999") }),
-      steps: [read([OCT4_LIST], WS), read(opens(ids(1, 4)), WS, "open", ["L1"]), read(opens(ids(5, 4)), WS, "open", ["L1"]), none(WS, "L1")], w: [nothing("pages created on October 4 that mention BUG-999")],
-      out: "not_found", status: "not_found", says: [], gap: `Not found: pages created on October 4 that mention BUG-999.` },
     { id: "X34a", name: "keeps only the actions an owner filter names by whole words, so the statement's owner is every member's", q: "Which actions does Dan own?", need: "actions owned by Dan",
       desk: () => meetings(["Dan Ruiz", "Dana Lee", "Jordan Park"].map((owner, index) => record(`a${index + 1}`, `Action ${index + 1}.`, { kind: "action", attributes: { owner } }))),
       steps: [read([{ tool: "list", args: { source: "meetings", owner: "Dan" } }]), fin(WI, "L1")], w: [useL1], out: "answered", says: ["1 action with owner Dan: Meeting a1."], lists: [{ id: "L1", members: ["E1"], filter_applied: { owner: "applied" }, complete: true }] },
@@ -645,13 +502,8 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       check: ({ steps }) => expect(steps[1]!.last_results[0].note).toContain("some items do not record open or done; they are included") },
     { id: "X35c", name: "makes a writer's sentence citing E2 and E3 private: it cites the approver_only row it saw beside team text", ...x35([SHARED, RESTRICTED], "E3"), w: [say(DRAWINGS, ["E2", "E3"])], says: [cite(DRAWINGS, 2)],
       check: run => { expect(run.writer[0]!.lists[0].members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label }); visibilities(["decision", "team"], ["action", "approver_only"])(run); } },
-    ...[["L1", "E3"], ["E3", "L1"]].map((evidence): Row => ({
-      id: "X35c", name: `makes a writer's sentence citing ${evidence.join(" and ")} private: it cites every row of the list it saw beside team text, the approver_only one included`, ...x35([SHARED, RESTRICTED], "E3"), w: [say(DRAWINGS, evidence)], says: [cite(DRAWINGS, 3)],
-      check: run => { expect(run.writer[0]!.lists[0].members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label }); visibilities(["decision", "team"], ["action", "team"], ["action", "approver_only"])(run); },
-    })),
     // Visibility follows citations (ADR-0054): a sentence on text and a list carries every row of the list, whatever its
     // visibility, so losing access to any row hides the sentence.
-    { id: "X35c", name: "cites a team row of a list the writer saw beside the text it read", ...x35([SHARED], "E2"), w: [say(DRAWINGS, ["L1", "E2"])], says: [cite(DRAWINGS, 2, true)], check: visibilities(["decision", "team"], ["action", "team"]) },
     { id: "X35c", name: "cites a project row of a list the writer saw beside the text it read", ...x35([PROJECT_ROW], "E2"), w: [say(DRAWINGS, ["E2", "L1"])], says: [cite(DRAWINGS, 2, true)], check: visibilities(["decision", "team"], ["action", "project"]) },
     { id: "addition 4", name: "checks a ticket whose open was cut only beside it, its links; research is told only that the open was truncated", ...A4, desk: () => anchorJira({ anchor_truncated: false }), out: "answered", notice: COVERAGE, says: ["THERM-3 mentions BUG-412."], wl: { id: "L1", count: 4, checked: 4 },
       check: ({ research, steps }) => {

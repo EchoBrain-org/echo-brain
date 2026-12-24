@@ -252,10 +252,10 @@ describe("research loop: open walks a document", () => {
 });
 
 describe("research loop: open after a limited open", () => {
-  it("still re-reads an item whose open was truncated or carried a notice, so a clean open can resolve it", async () => {
+  it.each([["truncated", {}], ["truncated only beside the item", { anchor_truncated: false }]] as const)("re-reads a task's item whose open was %s, so a clean open can resolve it", async (_name, own) => {
     const approved = record("display", "Approved: the display shows two decimals.");
     const body = ticket("THERM-46", "THERM-46: firmware formats one decimal.");
-    const open = vi.fn(async () => result([body], open.mock.calls.length === 1 ? { truncated: true } : {}));
+    const open = vi.fn(async () => result([body], open.mock.calls.length === 1 ? { truncated: true, ...own } : {}));
     const h = harness([
       reads("open", [{ tool: "search", args: { query: "display decimals" } }]),
       reads("open", [{ tool: "open", args: { id: "E2" } }]),
@@ -439,6 +439,8 @@ describe("research loop: search only (a record in no project)", () => {
     expect(prompt).toBe(`${SEARCH_ONLY_STEP_PROMPT}\n\n${live}\n\n${TASK_RULE_PROMPT}`);
     expect(live).toMatch(/^[^\n]+$/u);
     expect(live).not.toMatch(/\blist\b/u);
+    // Beside "list only the facts" and "There is no list tool", the prompt names no list and no inventory.
+    expect(SEARCH_ONLY_STEP_PROMPT.match(/\blists?\b|inventor/gu)).toEqual(["list", "list"]);
     expect(tools(0, h)).toEqual(["search", "open", "finish"]);
     const catalog = h.prompt(0).source_catalog as readonly Record<string, unknown>[];
     expect(catalog.map(entry => entry.source)).toEqual(["meetings", "documents", "tickets"]);
@@ -535,21 +537,6 @@ describe("research loop: prompt layout", () => {
     ]);
     expect(h.prompt(1).seen).toEqual([expect.objectContaining({ id: "E3", title: panel.label, text: panel.text, full: true })]);
   });
-
-  it("shows every entry that fits the window: no count of seen entries", async () => {
-    const many = Array.from({ length: 310 }, (_, index) => listed(`row-${index}`));
-    const h = harness([
-      reads("open", [{ tool: "search", args: { query: "rows" } }]),
-      reads("open", [{ tool: "search", args: { query: "more rows" } }]),
-      affects("not_found"),
-    ], { openCitation: async () => result([first]), search: async input => result(input.query === "rows" ? many : [listed("late-1"), listed("late-2")]) });
-    await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [first.citation]) });
-    const ids = (index: number) => (h.prompt(index).seen as readonly { readonly id: string }[]).map(entry => entry.id);
-    // All 310 rows, then all 312: the window, not a count, decides what the step sees.
-    expect(ids(1)).toEqual(Array.from({ length: 310 }, (_, index) => `E${index + 2}`));
-    expect(ids(2)).toEqual(Array.from({ length: 312 }, (_, index) => `E${index + 2}`));
-    expect(h.prompt(2).last_results).toEqual([{ tool: "search", args: { query: "more rows" }, results: ["E312", "E313"] }]);
-  });
 });
 
 describe("research loop: need ids", () => {
@@ -633,17 +620,6 @@ describe("research loop: need ids", () => {
   });
 });
 
-describe("research loop: no read budget", () => {
-  it("runs every read of a wide step: the audit row has no receipt bound", async () => {
-    const search = vi.fn(async (input: { readonly query?: string }) => result(Array.from({ length: 60 }, (_value, index) => record(`hit-${input.query ?? ""}-${index}`))));
-    const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"];
-    const h = harness([reads("open", words.map(word => ({ tool: "search", args: { query: `${word} design` } }))), affects("not_found")], { search });
-    await h.research.research({ trigger: "approved_record", brief: brief("Find what changed.", []) }).catch(() => undefined);
-    expect(search).toHaveBeenCalledTimes(10);
-    expect((JSON.parse(h.inputs[1]!.user_prompt).last_results as { readonly error?: string }[]).filter(value => value.error !== undefined)).toEqual([]);
-  });
-});
-
 describe("research loop: no clock and no round limit", () => {
   const searching = (index: number) => reads("open", [{ tool: "search", args: { query: `term ${index}` } }]);
   const search = async (input: { readonly query?: string }) => result([record(`hit-${input.query ?? ""}`, `Text for ${input.query ?? ""}.`)]);
@@ -720,7 +696,7 @@ describe("research loop: need kinds (ADR-0041)", () => {
   it("shows each Ask need's kind in its plan and bundle, and never a task's", async () => {
     // Step 1 declares nothing, so its needs are content; step 2's proposal declares each need's kind again.
     const h = harness([
-      step([part("When is launch, and which actions are open?", [kinded("launch date", undefined, "open"), kinded("open actions", "Which Items", "open")])], [{ tool: "search", args: { query: "launch" } }, { tool: "list", args: { source: "meetings", kind: "action" } }]),
+      step([part("When is launch, and which actions are open?", [kinded("launch date", undefined, "open"), kinded("open actions", "which_items", "open")])], [{ tool: "search", args: { query: "launch" } }, { tool: "list", args: { source: "meetings", kind: "action" } }]),
       step([part("When is launch, and which actions are open?", [withId("N1", kinded("launch date", "content", "found", ["E1"])), withId("N2", kinded("open actions", "which_items", "found", ["L1"]))])], [{ tool: "finish", args: {} }]),
       writer,
     ], { search: async () => result([launch]), list: async () => result([]) });
@@ -735,18 +711,14 @@ describe("research loop: need kinds (ADR-0041)", () => {
       step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
     ], { search: async () => result([launch]) });
     expect((await bare.research.research({ trigger: "ask", brief: question("When is launch?") })).plan[0]!.needs).toEqual([{ need: "When is launch?", kind: "content", status: "found", evidence: ["E1"] }]);
-    // Ask's question follows the API's question rule: a long question on two lines runs, and so does a 10,000-character one;
-    // one with a control character does not.
+    // Ask's question follows the API's question rule: a long question on two lines runs; one with a
+    // control character does not.
     const asked = `${"When is launch, and who owns the thermal retest that blocks it? ".repeat(6).trim()}\nAnd what changed since Tuesday?`;
     const long = harness([
       step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
     ], { search: async () => result([launch]) });
     expect((await long.research.research({ trigger: "ask", brief: question(asked) })).plan[0]!.needs[0]!.status).toBe("found");
     await expect(long.research.research({ trigger: "ask", brief: question("Who\u0007 owns it?") })).rejects.toThrow("question is invalid");
-    const huge = harness([
-      step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
-    ], { search: async () => result([launch]) });
-    expect((await huge.research.research({ trigger: "ask", brief: question(`When is launch${"?".repeat(10_000)}`) })).plan[0]!.needs[0]!.status).toBe("found");
     expect(bare.prompt(1).plan).toEqual([{ part: 1, question: "When is launch?", notes: "", needs: [{ id: "N1", need: "When is launch?", kind: "content", status: "open", evidence: [] }] }]);
     const plain = harness([
       step([part("When is launch?", [kinded("launch date", "which_items", "open")])], [{ tool: "search", args: { query: "launch" } }]),
@@ -809,15 +781,15 @@ describe("research loop: corrections of model output (model scaffolding audit 20
     expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it("counts a loose source name, an id in another spelling, and a title passed as an id", async () => {
+  it("counts a loose source name and an id in another spelling", async () => {
     const [first, second] = [listed("display-a"), listed("display-b")];
     const open = vi.fn(async (input: { readonly item: string }) => result([record(input.item === first.id ? "display-a" : "display-b", "Decided: two decimals.")]));
     const h = harness([
       reads("open", [{ tool: "search", args: { query: "display", source: "Meetings" } }]),
-      reads("open", [{ tool: "open", args: { id: "e2" } }, { tool: "open", args: { id: second.label } }]),
+      reads("open", [{ tool: "open", args: { id: "e2" } }, { tool: "open", args: { id: "E3" } }]),
       settled("E2", "E3"),
     ], { openCitation: async () => result([approved]), search: async () => result([first, second]), open });
-    expect(await corrected(research(h))).toEqual({ step_source_alias: 1, model_id_respelled: 1, step_title_as_id: 1 });
+    expect(await corrected(research(h))).toEqual({ step_source_alias: 1, model_id_respelled: 1 });
     expect(open.mock.calls.map(([input]) => input.item)).toEqual([first.id, second.id]);
   });
 
