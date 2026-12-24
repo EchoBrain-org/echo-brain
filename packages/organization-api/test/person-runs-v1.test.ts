@@ -358,6 +358,23 @@ describe('runs API open-item requests', () => {
     expect(Object.isFrozen(sent.items) && sent.items.every(entry => Object.isFrozen(entry))).toBe(true);
   });
 
+  it('accepts set_state with or without a complete snapshot of the selected state and owner', () => {
+    const request = { schema_version: 1, operation: 'set_state', item_id: ITEM, state: 'not_relevant' };
+    const open = { state: 'open', state_set_at: NOW, owner_membership_id: MINA, owner_set_at: null };
+    const dismissed = { state: 'not_relevant', state_set_at: null, owner_membership_id: ARI, owner_set_at: LATER };
+    expect(validatePersonRunsRequestV1(request)).not.toHaveProperty('expected');
+    for (const value of [{ ...request, expected: open }, { ...request, state: 'open', expected: dismissed }]) {
+      const validated = validatePersonRunsRequestV1(value);
+      expect(validated).toEqual(value);
+      expect(validated.operation === 'set_state' && Object.isFrozen(validated.expected)).toBe(true);
+    }
+    for (const expected of [
+      null, undefined, 'open', ...Object.keys(open).map(key => without(open, key)), { ...open, extra: true },
+      { ...open, state: 'done' }, { ...open, state: 'unsent' }, { ...open, owner_membership_id: ITEM },
+      { ...open, state_set_at: '2026-02-30T00:00:00.000Z' }, { ...open, owner_set_at: 'now' },
+    ]) refused(() => validatePersonRunsRequestV1({ ...request, expected }), JSON.stringify(expected) ?? 'undefined');
+  });
+
   it('accepts ids, command ids, cursors and sends at their limits', () => {
     for (const request of [
       { schema_version: 1, operation: 'item', item_id: `itm_${'a'.repeat(4)}` },

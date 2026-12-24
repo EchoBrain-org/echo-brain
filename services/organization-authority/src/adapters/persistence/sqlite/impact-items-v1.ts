@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import type { PersonOpenItemStateGuardV1 } from '@echo-brain/organization-api';
 import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, type Sha256Digest } from '@echo-brain/federation-protocol';
 import type { TriggerRunRowV1 } from './trigger-runs-v1.js';
@@ -388,12 +389,14 @@ export class SqliteImpactItemsV1 {
     });
   }
 
-  /** undefined when the item is missing or still unsent. */
-  setState(itemId: string, state: 'open' | 'done' | 'not_relevant', by: string): ImpactItemRowV1 | undefined {
+  /** Undefined when the item is missing, still unsent or no longer matches the caller's selection. */
+  setState(itemId: string, state: 'open' | 'done' | 'not_relevant', by: string, expected?: PersonOpenItemStateGuardV1): ImpactItemRowV1 | undefined {
     return this.immediate(() => {
       const timestamp = this.timestamp();
+      const guard = expected === undefined ? '' : ' AND state=? AND state_set_at IS ? AND owner_membership_id=? AND owner_set_at IS ?';
+      const params = expected === undefined ? [] : [expected.state, expected.state_set_at, expected.owner_membership_id, expected.owner_set_at];
       const changes = this.database.prepare(`UPDATE authority_impact_items_v1 SET state=?, state_set_by=?, state_set_at=?, updated_at=?
-        WHERE item_id=? AND state!='unsent'`).run(state, by, timestamp, timestamp, itemId).changes;
+        WHERE item_id=? AND state!='unsent'${guard}`).run(state, by, timestamp, timestamp, itemId, ...params).changes;
       return changes === 1 ? this.read(itemId) : undefined;
     });
   }

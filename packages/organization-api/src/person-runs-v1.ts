@@ -60,6 +60,17 @@ export type PersonRunErrorCodeV1 = 'no_access' | 'unavailable' | 'timed_out' | '
  */
 export type PersonOpenItemsReadV1 = 'rows' | 'counts';
 
+/**
+ * The state and owner when the caller selected a follow-up to dismiss or reopen. A guarded change
+ * answers `conflict` if either value or the time it was set has changed.
+ */
+export interface PersonOpenItemStateGuardV1 {
+  readonly state: 'open' | 'not_relevant';
+  readonly state_set_at: string | null;
+  readonly owner_membership_id: string;
+  readonly owner_set_at: string | null;
+}
+
 // `list` and `home` are separate variants so `Extract<…, { operation: 'list' }>` still names one.
 export type PersonRunsRequestV1 =
   | { readonly schema_version: 1; readonly operation: 'list' }
@@ -92,7 +103,8 @@ export type PersonRunsRequestV1 =
        * sent answers its first counts again when it lists the same items, and `conflict` when it lists any others.
        */
       readonly items: readonly { readonly item_id: string; readonly include: boolean; readonly owner_membership_id?: string }[] }
-  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant' }
+  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant';
+      readonly expected?: PersonOpenItemStateGuardV1 }
   /**
    * Changes an item's owner to an active member. Before Send only its approver may (the owner is stored at once, `picked`;
    * follow-ups thread v1, F2); once sent, its approver, its owner or a lead of one of the decision's active projects
@@ -343,6 +355,17 @@ function sendItems(value: unknown): Extract<PersonRunsRequestV1, { readonly oper
   return Object.freeze(items);
 }
 
+function stateGuard(value: unknown): PersonOpenItemStateGuardV1 {
+  const expected = asEnumerableRecord(value, 'Runs request expected item');
+  assertExactKeys(expected, ['state', 'state_set_at', 'owner_membership_id', 'owner_set_at'], 'Runs request expected item');
+  return Object.freeze({
+    state: oneOf(expected.state, ['open', 'not_relevant'], 'Runs request expected state'),
+    state_set_at: timestampOrNull(expected.state_set_at, 'Runs request expected state time'),
+    owner_membership_id: membershipId(expected.owner_membership_id, 'Runs request expected owner'),
+    owner_set_at: timestampOrNull(expected.owner_set_at, 'Runs request expected owner time'),
+  });
+}
+
 export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1 {
   const request = asEnumerableRecord(value, 'Runs request');
   const operation = request.operation;
@@ -351,7 +374,7 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
   // `items` may leave out its scope id and its cursor, and may ask for items in some states only; `home`, `items` and `item` may
   // say how much to read.
   const optional = (kind === 'items' ? ['id', 'cursor', 'read', 'states', 'changed_since'] : kind === 'home' || kind === 'item' ? ['read']
-    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'edit' ? ['expected', 'due_on'] : [])
+    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'set_state' ? ['expected'] : kind === 'edit' ? ['expected', 'due_on'] : [])
     .filter(key => Object.hasOwn(request, key));
   assertExactKeys(request, ['schema_version', 'operation', ...REQUEST_KEYS[kind], ...optional], 'Runs request');
   if (request.schema_version !== 1) fail('Runs request version is invalid');
@@ -397,7 +420,11 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
         command_id: matching(request.command_id, COMMAND_ID, 'Runs request command id'), items: sendItems(request.items),
       });
     case 'set_state':
-      return Object.freeze({ schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'), state: oneOf(request.state, SET_STATES, 'Runs request state') });
+      return Object.freeze({
+        schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'),
+        state: oneOf(request.state, SET_STATES, 'Runs request state'),
+        ...(Object.hasOwn(request, 'expected') ? { expected: stateGuard(request.expected) } : {}),
+      });
     case 'send_item': {
       const picked = Object.hasOwn(request, 'owner_membership_id');
       if (typeof request.include !== 'boolean') fail('Runs request send include is invalid');
