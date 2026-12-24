@@ -23,7 +23,7 @@ const REQUIRED_SCOPES = Object.freeze({
 /**
  * Combine only checks queued before their remote I/O begins. Every later
  * fence starts fresh, even while the preceding verification remains in flight.
- * A reader owns this helper; callers retain their own local grant fences.
+ * A reader owns this helper.
  */
 export function createAtlassianVerificationBatchV1<T>(verify: (signal?: AbortSignal) => Promise<T>): (signal?: AbortSignal) => Promise<T> {
   const queued = new Map<AbortSignal | undefined, Promise<T>>();
