@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  asEnumerableRecord, assertDigest, assertExactKeys, assertId, assertTimestamp, assertUnique, boundedLine, boundedList, oneOf, openItemId, pageCursor,
+  asEnumerableRecord, assertDigest, assertExactKeys, assertId, assertString, assertTimestamp, assertUnique, boundedLine, boundedList, oneOf, openItemId, pageCursor,
 } from '../src/validation.js';
 
 const UUID = '0f6c1a2e-3b4d-4c5e-8f90-123456789abc';
@@ -21,6 +21,8 @@ describe('the checks every contract shares', () => {
       [`sha256:${HEX}`], [HEX, `sha256:${HEX.toUpperCase()}`, `sha256:${HEX.slice(1)}`, `sha256:${HEX}0`, `sha256:${'g'.repeat(64)}`, 7]],
     ['an open item id', value => openItemId(value, 'Value'),
       ['itm_abcd', `itm_${'Z-9'.repeat(20)}`], ['item_abcd', 'itm_abc', `itm_${'a'.repeat(61)}`, 'itm_abcd_efgh', 7]],
+    ['a trimmed string of at most five characters with no control character', value => assertString(value, 'Value', 5),
+      ['a b', 'abcde'], ['', ' a', 'a ', 'a\u0000b', 'a\u001bb', 'a\u007fb', 'abcdef', 7]],
     ['one trimmed NFC line of at most five characters', value => boundedLine(value, 'Value', 5),
       ['a b', '😀😀😀😀😀'], ['', ' a', 'a ', 'a\nb', 'a\u2028b', 'e\u0301', 'abcdef', 7]],
     ['a list of one or two entries', value => boundedList(value, 'Value', 2, 1), [[1], [1, 2]], [[], [1, 2, 3], 'ab', { 0: 1 }, null]],
