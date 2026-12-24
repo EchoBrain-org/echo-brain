@@ -106,14 +106,6 @@ export interface ReadableSearchCorpusStatistics {
   readonly document_frequency: ReadonlyMap<string, number>;
 }
 
-export function readableSearchDocumentLength(
-  frequencies: ReadonlyMap<string, number>,
-): number {
-  let length = 0;
-  for (const frequency of frequencies.values()) length += frequency;
-  return length;
-}
-
 /** Fixed-point IDF: round(ln(1 + (N - df + 0.5) / (df + 0.5)) * scale). */
 export function readableSearchInverseDocumentFrequency(
   documentFrequency: number,
