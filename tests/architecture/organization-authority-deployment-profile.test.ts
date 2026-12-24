@@ -2347,6 +2347,7 @@ import json, os, pathlib, sys, tempfile`;
         expect(metadata.mode & 0o777).toBe(0o600);
       }
       writeFileSync(manifest, readFileSync(manifest, "utf8").replace(`"runtime_user":"${RUNTIME_USER}"`, '"runtime_user":"root"'));
+      expect(JSON.parse(doctorResult()).code).toBe("runtime_user_invalid");
       expect(() =>
         execFileSync("bash", prepareArguments, commandEnvironment),
       ).toThrow(/doctor did not report this input directory ready/);
