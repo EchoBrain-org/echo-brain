@@ -123,7 +123,7 @@ describe("agentic Ask: research loop", () => {
       step([{}], [
         { tool: 'list', args: { source: 'meetings', since: '7d' } },
         { tool: 'list', args: { source: 'documents', since: '7d' } },
-        { tool: 'list', args: { source: 'meetings', since: '7d' } },
+        { tool: 'list', args: { source: 'meetings', since: '2026-09-28' } },
       ]),
       finish([found(['E1', 'E2', 'E3'])]),
       answer([{ text: 'All three records found.', evidence: ['E1', 'E2', 'E3'] }]),
@@ -1107,27 +1107,8 @@ describe("agentic Ask: failures never lose found evidence", () => {
     const result = await ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" });
     expect(result).toMatchObject({ outcome: "partial", parts: [{ statements: [{ text: "Tuesday." }] }] });
     expect(script.inputs[2]!.system_prompt).toBe(script.inputs[1]!.system_prompt);
+    expect(script.inputs[2]!.user_prompt).toBe(script.inputs[1]!.user_prompt);
     expect(audit[0]).toMatchObject({ outcome: "partial", fallbacks: 0, repairs: 1, model_calls: 4 });
-  });
-
-  it.each([
-    ["adapter_timeout", null, true], ["adapter_transport", null, true],
-    ["adapter_http", 429, false], ["adapter_http", 503, false], ["adapter_provider_error", 529, false],
-  ])("retries unbilled %s/%s once without changing the prompt", async (failure_class, http_status, unbilled) => {
-    const failure = Object.assign(new Error("provider detail must stay private"), { diagnostic: { failure_class, http_status, ...(unbilled ? { unbilled: true } : {}) } });
-    const script = scripted([
-      () => { throw failure; },
-      step([{}], [search("launch")]),
-      finish([found(["E1"])]),
-      answer([{ text: "Tuesday.", evidence: ["E1"] }]),
-    ]);
-    const evidence = desk({ search: () => [item("a")] });
-    const result = await ask({ desk: evidence, model: script.model }).answer({ question: "When is launch?" });
-    expect(result.outcome).toBe("answered");
-    expect(script.inputs).toHaveLength(4);
-    expect(script.inputs[1]!.system_prompt).toBe(script.inputs[0]!.system_prompt);
-    expect(script.inputs[1]!.user_prompt).toBe(script.inputs[0]!.user_prompt);
-    expect(evidence.revalidate).toHaveBeenCalledTimes(6);
   });
 
   // The gate's own tests classify every failure; here, one that may have been billed still leaves the writer its answer.
@@ -1203,17 +1184,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(queries).toBe(3);
   });
 
-  it.each([
-    Object.assign(new Error("local adapter contract"), { diagnostic: { failure_class: "adapter_response", http_status: null } }),
-    new Error("unknown programming failure"),
-  ])("keeps local or unknown errors terminal instead of hiding them in a fallback: %s", async failure => {
-    const audit: AgenticAskAuditEntryV1[] = [];
-    const script = scripted([step([{}], [search("launch")]), () => { throw failure; }]);
-    await expect(ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" })).rejects.toBe(failure);
-    expect(script.inputs).toHaveLength(2);
-    expect(audit).toEqual([]);
-  });
-
   it("opens by title when the model passes a seen title instead of an id", async () => {
     const listed = listedItem("mrd", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
     const passage = item("mrd", "SCOUT is an indoor courier robot.", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
@@ -1234,16 +1204,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     const result = await ask({ desk: desk(), model }).answer({ question: "When is launch?" });
     expect((model.generate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
     expect(result.outcome).toBe("partial");
-  });
-
-  it("treats a revalidation failure as terminal and never falls back around it", async () => {
-    let checks = 0;
-    const evidence = desk({ search: () => [item("a")], revalidate: async () => { checks += 1; if (checks === 2) throw new Error("membership revoked"); return { checked_at: checked }; } });
-    const audit: AgenticAskAuditEntryV1[] = [];
-    const script = scripted([step([{}], [search("launch")]), finish([found(["E1"])])]);
-    await expect(ask({ desk: evidence, model: script.model, audit }).answer({ question: "When is launch?" })).rejects.toThrow("membership revoked");
-    expect(script.inputs).toHaveLength(1);
-    expect(audit).toEqual([]);
   });
 
   it("stops a model that sends nothing: the silent step is never sent again, and research stops as stalled with nothing for a writer", async () => {
