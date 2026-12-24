@@ -200,7 +200,9 @@ export function citedRecordV1(
   const { meeting, decisions, actions, rationales } = event.approved_snapshot.approved_payload.brief;
   const owners = confirmedOwners(reference);
   const section = (signals: readonly OrganizationRecordSignalV1[]): PersonCitedRecordSectionV1 => Object.freeze({
-    items: Object.freeze(signals.map((signal) => {
+    items: Object.freeze(signals.flatMap((signal) => {
+      const text = personCitedRecordTextV1(signal.text);
+      if (text === undefined) return [];
       const quotes = new Map<string, PersonCitedRecordQuoteV1>();
       for (const { quote: stored = "", started_at } of signal.evidence) {
         const quote = personCitedRecordTextV1(stored);
@@ -208,7 +210,7 @@ export function citedRecordV1(
       }
       const owner = owners.get(signal.id);
       return Object.freeze({
-        atom_id: personRecordAtomIdV1(record_sha256, signal.id), text: personCitedRecordTextV1(signal.text) ?? metadataUnavailable(),
+        atom_id: personRecordAtomIdV1(record_sha256, signal.id), text,
         ...(signal.kind === "decision" ? { status: signal.status } : owner === undefined ? {} : { owner }),
         quotes: Object.freeze([...quotes.values()]),
       });

@@ -142,8 +142,9 @@ bypass. Each item is an allowlist:
   Authority now builds from the stored envelope and the desktop already read.
   It holds the record's digest and policy; the meeting's title, start, time
   zone and participant names; when the record was approved and the approver's
-  current directory name; and every decision, action and rationale, each with
-  its atom id, text, decision status, confirmed owner and quotes.
+  current directory name; and every decision, action and rationale with visible
+  text, each with its atom id, text, decision status, confirmed owner and
+  quotes.
 
 `cited` is stricter than the `policy_id` and approved `brief` this record first
 proposed: the brief also carries signal, block and participant ids, participant

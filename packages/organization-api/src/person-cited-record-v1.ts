@@ -4,11 +4,12 @@ import { asRecord, assertDigest, assertExactKeys, fail, oneOf } from './validati
 /**
  * One approved meeting record as an Ask citation of it reads: what the record
  * list carries of each record, and `person records --record-sha256 <digest>
- * --brief` prints alone. Every decision, action and rationale is kept, each
- * with the atom id Ask citations carry, so a reader can light the ones an
- * answer cites; the signed envelope, its signal and participant ids, identities
- * and provenance never leave the Authority (ADR-0020). Texts are display text
- * (personCitedRecordTextV1), each no longer than the record it comes from.
+ * --brief` prints alone. Every decision, action and rationale with visible text
+ * is kept, each with the atom id Ask citations carry, so a reader can light the
+ * ones an answer cites; the signed envelope, its signal and participant ids,
+ * identities and provenance never leave the Authority (ADR-0020). Texts are
+ * display text (personCitedRecordTextV1), each no longer than the record it
+ * comes from.
  */
 export const PERSON_CITED_RECORD_KIND_V1 = 'echo-person-cited-record-v1';
 /** How a cited record spells its meeting's time zone; one spelled any other way is left out. */
