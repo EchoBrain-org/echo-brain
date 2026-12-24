@@ -1139,6 +1139,7 @@ describe('one Ask transcript per scope', () => {
     if (reply === 'typed') {
       expect(asked().at(-1)).not.toHaveProperty('research_subjects');
       expect(kept()[0]).toHaveProperty('clarification', detail);
+      expect(byTestId(await page(store), 'clarification-reply').map(text)).toEqual([detail]);
     } else {
       expect(asked().at(-1)!.research_subjects).toEqual([selected]);
       expect(asked()).toHaveLength(3);
@@ -1349,6 +1350,11 @@ describe('one Ask transcript per scope', () => {
     const target = elements(tree).find(node => node.props.id === 'ask-original-' + source.id);
     expect(byTestId(tree, 'recalled-message').map(text)).toEqual([source.typed]);
     expect(text(target)).toBe(source.typed);
+    const original = { focus: vi.fn(), scrollIntoView: vi.fn() };
+    vi.stubGlobal('document', { getElementById: (id: string) => (id === target!.props.id ? original : null) });
+    click(elements(tree).find(node => node.type === 'button' && text(node) === 'Earlier message'));
+    expect(original.focus).toHaveBeenCalled();
+    expect(original.scrollIntoView).toHaveBeenCalled();
   });
 
   it('copies the visible loss-of-access explanation alongside an independently available quote', async () => {
@@ -1824,7 +1830,7 @@ describe('one Ask transcript per scope', () => {
     expect(asked()[1]!.question).toBe('Did it ship?\nI meant the June launch.');
     expect(kept().at(-1)).toMatchObject({ id, text: 'Did it ship?', clarification: 'I meant the June launch.', typed: 'Did it ship?\nI meant the June launch.' });
     expect(store.chains().flatMap(chain => chain.questions)).toContain('Did it ship?\nI meant the June launch.');
-    store.toggleTurn(march.id);
+    click(elements(await page(store)).find(node => node.props['aria-label'] === 'Follow up on: March release?'));
     script = params => ok({ scope: GLOBAL, outcome: 'clarify', parts: [], sources: [], receipt: { looked_through: 0 },
       question: params.question, choices: [{ label: 'March', question: 'Did the March release ship?' }] });
     await store.ask('Did it ship?');
