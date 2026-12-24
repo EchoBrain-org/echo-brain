@@ -27,7 +27,7 @@ export function personConnectionJsonV1(request: ProviderHttpRequestV1, displayNa
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(request.raw_body)) as unknown; }
   catch { throw new AuthorityOperationError('invalid_request', `${displayName} connection request is invalid`); }
 }
-export function personConnectionCommandV1(request: ProviderHttpRequestV1, displayName: string): void {
+function personConnectionCommandV1(request: ProviderHttpRequestV1, displayName: string): void {
   try { validatePersonToolCommandV1(personConnectionJsonV1(request, displayName), displayName); }
   catch { throw new AuthorityOperationError('invalid_request', `${displayName} connection request is invalid`); }
 }

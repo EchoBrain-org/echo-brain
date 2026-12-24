@@ -6,7 +6,7 @@ export const MAXIMUM_TERM_UTF8_BYTES = 64;
  * This is an intentionally closed recall family, not a stemmer. Keeping the
  * forms explicit makes both recall and the generation contract reviewable.
  */
-export const READABLE_SEARCH_DECISION_TERM_FAMILY = Object.freeze([
+const READABLE_SEARCH_DECISION_TERM_FAMILY = Object.freeze([
   'decision',
   'decisions',
   'decide',

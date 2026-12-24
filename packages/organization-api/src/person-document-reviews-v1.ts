@@ -52,7 +52,7 @@ function reviewCursor(value: unknown): string {
 
 const UNSAFE = /[\0\p{Surrogate}]/u;
 
-export function isReviewLineV1(value: unknown): value is string {
+function isReviewLineV1(value: unknown): value is string {
   return typeof value === 'string' && !/[\0\r\n\p{Surrogate}]/u.test(value);
 }
 
@@ -77,7 +77,7 @@ function records(text: string): Line[] {
   return lines;
 }
 
-export function reviewLinesV1(text: string): string[] {
+function reviewLinesV1(text: string): string[] {
   return records(text).map(line => line.text);
 }
 

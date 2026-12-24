@@ -393,7 +393,7 @@ function earlierTurn(input: Record<string, unknown>, label: string): PersonAnswe
   return { question, asked_at: input.asked_at as string, statements, citations };
 }
 
-export function validatePersonAnswerResearchSubjectsV1(value: unknown): readonly PersonAnswerResearchSubjectV1[] {
+function validatePersonAnswerResearchSubjectsV1(value: unknown): readonly PersonAnswerResearchSubjectV1[] {
   const subjects = boundedList(value, 'Ask research subjects', Number.MAX_SAFE_INTEGER, 1).map(raw => {
     const item = object(raw, 'Ask research subject');
     assertExactKeys(item, ['label', 'citation'], 'Ask research subject');
