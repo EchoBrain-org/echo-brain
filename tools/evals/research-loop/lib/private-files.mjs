@@ -123,19 +123,10 @@ export function readJson(path) {
 /** Every saved run under `runs/`, in a stable order, with its file name and byte digest. */
 export function savedRunFiles(directory) {
   const root = join(checkedRoot(directory), "runs");
-  const files = [];
-  function walk(folder, prefix = "") {
-    privateFolder(folder);
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      const file = join(prefix, entry.name);
-      if (entry.isSymbolicLink()) throw new Error("Private run files must not contain symlinks");
-      if (entry.isDirectory()) walk(join(folder, entry.name), file);
-      else if (!entry.isFile()) throw new Error("Private run files must be regular files");
-      else if (entry.name.endsWith(".json")) files.push(file);
-    }
-  }
-  walk(root);
-  return files.sort().map(file => {
+  privateFolder(root);
+  const entries = readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory());
+  if (entries.some(entry => !entry.isFile())) throw new Error("Private run files must be regular files, not symlinks");
+  return entries.map(entry => relative(root, join(entry.parentPath, entry.name))).filter(file => file.endsWith(".json")).sort().map(file => {
     const bytes = readRegular(join(root, file));
     return { file, sha256: createHash("sha256").update(bytes).digest("hex"), run: JSON.parse(bytes.toString("utf8")) };
   });
