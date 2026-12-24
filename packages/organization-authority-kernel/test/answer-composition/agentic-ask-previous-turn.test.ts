@@ -213,22 +213,3 @@ describe("Ask again on the V8 Ask (ADR-0047)", () => {
     expect(response.since).toEqual({ statements: [{ text: "The owner changed to Dev Patel.", citation_indexes: [0], private: false }] });
   });
 });
-
-describe("an Ask without the previous turn is today's, byte for byte (ADR-0047)", () => {
-  it("makes no resolver call, and gives the same prompts, schemas and response with previous absent or undefined", async () => {
-    const replies = () => scripted({ steps: [searchFor("Who owns the THERM-482 fix?", "THERM-482"), finishOn("Who owns the THERM-482 fix?", ["E1"])],
-      writer: [writerReply([{ text: "Dev Patel owns the THERM-482 fix.", evidence: ["E1"] }], { since: [{ text: "Ignored.", evidence: ["E1"] }] })] });
-    const plain = replies();
-    const absent = await askV8(desk(), plain).ask.answer({ question: "Who owns the THERM-482 fix?" });
-    const undefinedRun = replies();
-    const undefinedPrevious = await askV8(desk(), undefinedRun).ask.answer({ question: "Who owns the THERM-482 fix?", previous: undefined });
-    expect(JSON.stringify(undefinedPrevious)).toBe(JSON.stringify(absent));
-    expect(undefinedRun.inputs.map(({ signal: _signal, ...input }) => input)).toEqual(plain.inputs.map(({ signal: _signal, ...input }) => input));
-    expect(plain.of("resolver")).toEqual([]);
-    const [writer] = plain.of("writer");
-    expect(writer!.schema).toBe(answerBlocksSchema);
-    expect(writer!.system_prompt).not.toContain(ANSWER_SINCE_PROMPT);
-    expect(JSON.parse(writer!.user_prompt)).not.toHaveProperty("earlier");
-    for (const key of ["question", "since", "choices"]) expect(absent).not.toHaveProperty(key);
-  });
-});

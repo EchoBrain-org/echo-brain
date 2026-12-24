@@ -1095,8 +1095,9 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     const keys = Object.keys(run.prompt(0));
     expect(keys.slice(keys.indexOf("source_catalog"), keys.indexOf("source_catalog") + 2)).toEqual(["source_catalog", "block_catalog"]);
     expect(run.prompt(0).block_catalog).toEqual(ANSWER_BLOCK_CATALOG);
-    const plain = alone({ bundle: therm(), replies: [reply(ANSWER)] });
-    await plain.render("Can PVT start?");
+    // An Ask that compares with no earlier answer never says what changed since, whatever its writer adds.
+    const plain = alone({ bundle: therm(), replies: [{ ...reply(ANSWER), since: [{ text: "Ignored.", evidence: ["E1"] }] }] });
+    expect((await plain.render("Can PVT start?")).result.response).not.toHaveProperty("since");
     const { signal: _plain, ...withoutBlocks } = plain.input(0);
     const { signal: _run, ...inBlocks } = run.input(0);
     expect(withoutBlocks).toEqual(inBlocks);

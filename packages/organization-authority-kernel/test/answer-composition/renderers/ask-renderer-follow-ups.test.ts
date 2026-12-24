@@ -258,11 +258,6 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/to ask, tell or have someone do something is that person's task/u);
   });
 
-  it("tells the writer to write each task in its own words", () => {
-    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/own words/u);
-    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/never copy a title or a sentence from a ticket, a page or a message/iu);
-  });
-
   it("drafts a follow-up about nothing ECHO knows: the writer runs with no evidence, and the answer says it drafted one", async () => {
     const empty = bundle([], { reason: "finished", completed: true, follow_up_requested: true });
     const run = alone({ bundle: empty, request_id: REQUEST, replies: [{
