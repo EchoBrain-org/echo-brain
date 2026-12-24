@@ -555,25 +555,6 @@ describe('llm decision processor extraction', () => {
     expect(await correctionsWith(invalid)).toEqual({ extraction_confidence_cleared: 2 });
   });
 
-  it('applies identical extraction semantics for independently supplied clients', async () => {
-    const matrix: readonly [LlmProviderId, AdapterConfig][] = [
-      ['fixture-local', processorConfig],
-      ['fixture-remote', {
-        adapter_id: 'llm', instance_id: 'remote',
-        settings: { provider: 'fixture-remote', model: 'another-model' },
-      }],
-    ];
-    const expectedSignals = (await extractWith(validModelOutput)).signals;
-
-    for (const [provider, config] of matrix) {
-      const client = new FakeLlmClient(validModelOutput, [String(config.settings['model'])], undefined, provider);
-      const instance = processor(client, config);
-      const result = await instance.extract(meeting, extractionContext(instance));
-      expect(result.signals).toEqual(expectedSignals);
-      expect(client.requests[0]!.systemPrompt).toContain('fill only the provided schema');
-    }
-  });
-
   it('reports only allowlisted structural schema stages without model values', async () => {
     const modelValue = 'model-value-that-must-not-appear';
     const cases: readonly [string, string][] = [

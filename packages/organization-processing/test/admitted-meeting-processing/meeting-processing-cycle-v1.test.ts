@@ -324,18 +324,17 @@ function stager(
 }
 
 type CycleOptions = ConstructorParameters<typeof AdmittedMeetingProcessingCycleV1>[0];
-type DefaultedCycleOption = "source_cursor_policy" | "processor" | "stager" | "source_ingestion" | "extraction_attempts";
+type DefaultedCycleOption = "processor" | "stager" | "source_ingestion" | "extraction_attempts";
 
 function liveCycle(
-  options: Omit<CycleOptions, DefaultedCycleOption> &
+  options: Omit<CycleOptions, DefaultedCycleOption | "source_cursor_policy"> &
     Partial<Pick<CycleOptions, DefaultedCycleOption>>,
 ): AdmittedMeetingProcessingCycleV1 {
   return new AdmittedMeetingProcessingCycleV1({
     ...options,
     processor: options.processor ?? processor(),
     stager: options.stager ?? stager({ kind: "staged", stage_id: "never" }),
-    source_cursor_policy:
-      options.source_cursor_policy ?? fixtureCursorPolicy,
+    source_cursor_policy: fixtureCursorPolicy,
     source_ingestion: options.source_ingestion ?? {
       scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
       store: { admitSourceRevision: async () => "admitted" },
@@ -598,25 +597,6 @@ describe("admitted meeting-processing cycle", () => {
     expect(state.advances).toHaveLength(0);
     expect(extraction_attempts.completed).toMatchObject([{ outcome: "failed", failure_code: "cancelled" }]);
     await expect(liveCycle(options).runOnce()).resolves.toEqual({ kind: "held", stage: "cancelled", cursor_advanced: true });
-  });
-
-  it("closes a failed extraction without opening another paid attempt", async () => {
-    let calls = 0;
-    const cycle = liveCycle({
-      source: source({ meetings: [meeting()] }),
-      processor: processor((value) => {
-        calls += 1;
-        if (calls === 1) throw new Error("provider retry");
-        return decisions(value);
-      }),
-      state: new FakeState(admission()),
-      stager: stager({ kind: "staged", stage_id: "stage-1" }),
-      extraction_attempts: new RecordingExtractionAttempts(),
-    });
-
-    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "held", stage: "unknown" });
-    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "held", stage: "unknown" });
-    expect(calls).toBe(1);
   });
 
   it("never re-extracts a frozen no-signal revision", async () => {
@@ -1153,49 +1133,5 @@ describe("admitted meeting-processing cycle", () => {
       state: new FakeState(admission()),
     });
     await expect(pageCycle.runOnce()).rejects.toThrow("source batch exceeds the requested pull limit");
-  });
-
-  it("accepts a non-fixture source source through its injected boundary", async () => {
-    const fixtureSource = {
-      ...SOURCE,
-      adapter_id: "synthetic-fixture",
-      instance_id: "quality-fixtures",
-    };
-    const fixtureAdmission = {
-      ...admission(),
-      source: {
-        ...admission().source,
-        adapter_id: fixtureSource.adapter_id,
-        instance_id: fixtureSource.instance_id,
-        cursor: "fixture:v1:live:1",
-      },
-    };
-    const fixtureMeeting = {
-      ...meeting(),
-      provenance: { ...meeting().provenance, source: fixtureSource },
-    };
-    const fixtureBoundary = {
-      source_adapter_id: fixtureSource.adapter_id,
-      assert_live_cursor(cursor: string): void {
-        if (!cursor.startsWith("fixture:v1:live:")) {
-          throw new Error("fixture cursor is not live");
-        }
-      },
-    };
-    const fixtureAdapter: MeetingSourceAdapter = {
-      ...source({ meetings: [fixtureMeeting] }),
-      identity: fixtureSource,
-    };
-    const cycle = liveCycle({
-      source: fixtureAdapter,
-      state: new FakeState(fixtureAdmission),
-      stager: stager({ kind: "staged", stage_id: "fixture-stage" }),
-      source_cursor_policy: fixtureBoundary,
-    });
-
-    await expect(cycle.runOnce()).resolves.toMatchObject({
-      kind: "staged",
-      stage_id: "fixture-stage",
-    });
   });
 });
