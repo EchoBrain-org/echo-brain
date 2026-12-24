@@ -24,7 +24,6 @@ type OpenRouterFinishReason =
  */
 interface OpenRouterFailureDiagnostic extends StructuredGenerationFailureDiagnosticV1 {
   readonly adapter_id: "openrouter";
-  readonly adapter_request_id: string | null;
 }
 
 interface OpenRouterFailureGenerationObservation {
@@ -268,7 +267,6 @@ function failureDiagnostic(
     http_status: input.response?.status ?? null,
     adapter_id: "openrouter",
     finish_reason: input.finish_reason ?? null,
-    adapter_request_id: responseGenerationId(input.response, input.root ?? null),
     // Where the model gate reads it: only a failure known to cost nothing earns its one retry.
     ...(input.unbilled === true || unbilledRefusal(input.response) ? { unbilled: true as const } : {}),
   });

@@ -219,10 +219,10 @@ describe("OpenRouter structured generation", () => {
       http_status: 429,
       adapter_id: "openrouter",
       finish_reason: null,
-      adapter_request_id: "gen-1234567890",
       // A rate-limit refusal generated nothing: the gate may send it once more.
       unbilled: true,
     });
+    expect(error.generation_observation.generation_id).toBe("gen-1234567890");
     expect(JSON.stringify(error)).not.toContain("private");
   });
 
@@ -246,7 +246,6 @@ describe("OpenRouter structured generation", () => {
       http_status: 200,
       adapter_id: "openrouter",
       finish_reason: "length",
-      adapter_request_id: "gen-abcdefgh12345678",
     });
     expect(error.generation_observation).toEqual({
       usage: { input_tokens: 31, output_tokens: 13, total_tokens: 44, cached_input_tokens: 7, reasoning_tokens: 5 },
@@ -264,7 +263,6 @@ describe("OpenRouter structured generation", () => {
       choices: [{ finish_reason: "length", message: { content: "{}" } }],
     }));
 
-    expect(error.diagnostic.adapter_request_id).toBeNull();
     expect(error.diagnostic.adapter_id).toBe("openrouter");
     expect(error.generation_observation).toMatchObject({ upstream_provider: "other", generation_id: null });
     expect(JSON.stringify(error)).not.toContain("QUESTIONTOKEN79a3067");
@@ -287,7 +285,7 @@ describe("OpenRouter structured generation", () => {
     const error = await caught(adapter(failing), timeout_ms);
 
     expect(error.message).toBe("OpenRouter request failed");
-    expect(error.diagnostic).toEqual({ failure_class, http_status, adapter_id: "openrouter", finish_reason: null, adapter_request_id: null });
+    expect(error.diagnostic).toEqual({ failure_class, http_status, adapter_id: "openrouter", finish_reason: null });
     expect(JSON.stringify(error)).not.toContain("private detail");
   });
 
