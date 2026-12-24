@@ -1,12 +1,14 @@
 /** Single child process running the existing core through canonical IPC ports. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { bootstrapOrganizationAuthorityState } from "../../../services/organization-authority/dist/composition/organization-authority-state-bootstrap.js";
 import { verifyAuthorityStateLineage } from "../../../packages/organization-authority-kernel/dist/composition/verify-authority-state-lineage.js";
 import { openAuthorityDatabase } from "../../../packages/organization-authority-kernel/dist/adapters/persistence/sqlite/open-authority-database.js";
 import { FileOrganizationAuthoritySigner } from "../../../services/organization-authority/dist/adapters/security/file-organization-authority-signer.js";
 import { SqliteAuthorityMeetingProcessingStateV1 } from "../../../packages/organization-processing/dist/admitted-meeting-processing/sqlite-authority-meeting-processing-state-v1.js";
 import { AdmittedMeetingProcessingCycleV1 } from "../../../packages/organization-processing/dist/admitted-meeting-processing/meeting-processing-cycle-v1.js";
+import { SqliteExtractionAttemptStoreV1 } from "../../../packages/organization-processing/dist/adapters/persistence/sqlite-extraction-attempt-store-v1.js";
 import { DEFAULT_MEETING_PROCESSING_WORKER_INTERVAL_MS } from "../../../packages/organization-processing/dist/admitted-meeting-processing/serialized-meeting-processing-worker.js";
 import { AUTHORITY_RECORD_INPUT_CODECS_V1, authorityRecordPolicyProjectorsV1 } from "../../../services/organization-authority/dist/composition/authority-record-protocols-v1.js";
 import { startOrganizationAuthorityServiceLifecycle } from "../../../services/organization-authority/dist/composition/organization-authority-service-lifecycle.js";
@@ -97,12 +99,12 @@ async function open(state_directory) {
       source: input.source,
     }),
     processor: input.processor, state, stager: approvals.stager,
+    extraction_attempts: new SqliteExtractionAttemptStoreV1(new Database(":memory:"), coordinates),
     source_cursor_policy: input.source_cursor_policy,
   });
   // These delegates mirror the generic composition root. Phase ordering,
   // recovery, exclusion, wake coalescing and default polling remain production.
   const processing = {
-    setWorkerLifecycle: (value) => source.setWorkerLifecycle(value),
     recoverV4Appends: (signal) => approvals.processing.recoverV4Appends(signal),
     pollAndStageAdmittedMeetings: (signal) => source.runOnce(signal),
     appendFinalizedApprovalsToV4: (signal) => approvals.processing.appendFinalizedApprovalsToV4(signal),

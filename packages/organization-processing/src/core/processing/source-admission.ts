@@ -134,10 +134,6 @@ export function assertSourceEnvelopeV1(value: unknown, expectedIdentity: SourceA
   }
 }
 
-export interface AdmittedSourceBatchV1<TContent> extends SourceBatchV1<TContent> {
-  readonly admissions: readonly ("admitted" | "duplicate" | "validated")[];
-}
-
 function assertNotAborted(context?: AdapterOperationContext): void {
   if (context?.signal.aborted === true) throw context.signal.reason instanceof Error ? context.signal.reason : new Error("source admission was cancelled");
 }
@@ -150,9 +146,9 @@ function assertNotAborted(context?: AdapterOperationContext): void {
 export async function pullAndAdmitSourceBatchV1<TContent>(options: {
   readonly source: SourceAdapterV1<TContent>;
   readonly request: SourcePullRequestV1;
-  readonly admission?: SourceAdmissionBindingV1<TContent>;
+  readonly admission: SourceAdmissionBindingV1<TContent>;
   readonly context?: AdapterOperationContext;
-}): Promise<AdmittedSourceBatchV1<TContent>> {
+}): Promise<SourceBatchV1<TContent>> {
   assertNotAborted(options.context);
   // A pull takes any positive count, or none; a source pages the rest through its cursor.
   const limit = options.request.limit;
@@ -166,31 +162,16 @@ export async function pullAndAdmitSourceBatchV1<TContent>(options: {
   if (raw["next_cursor"] !== undefined) text(raw["next_cursor"], "source batch next_cursor");
   // Capture a JSON snapshot so the provider cannot mutate content during an await.
   const batch = JSON.parse(canonicalSourceContentV1(pulled)) as SourceBatchV1<TContent>;
-  const seenIds = new Map<string, string>();
-  const seenExternalIds = new Map<string, string>();
-  const seenRevisions = new Map<string, string>();
-  const scopes: SourceAdmissionScopeV1[] = [];
-  for (const source of batch.sources) {
+  const inputs = batch.sources.map((source) => {
     assertSourceEnvelopeV1(source, options.source.identity);
-    const { source_id: sourceId, external_id: externalId } = source.item;
-    if ((seenIds.has(sourceId) && seenIds.get(sourceId) !== externalId) || (seenExternalIds.has(externalId) && seenExternalIds.get(externalId) !== sourceId)) throw new Error("source batch contains conflicting stable identities");
-    seenIds.set(sourceId, externalId);
-    seenExternalIds.set(externalId, sourceId);
-    const revisionKey = JSON.stringify([sourceId, source.revision.revision_id]);
-    const revisionDigest = sourceContentSha256V1({ content_sha256: source.revision.content_sha256, artifact_refs: source.revision.artifact_refs, representation_refs: source.revision.representation_refs, previous_revision_id: source.revision.previous_revision_id, contributor: source.revision.contributor });
-    if (seenRevisions.has(revisionKey) && seenRevisions.get(revisionKey) !== revisionDigest) throw new Error("source batch contains conflicting immutable revisions");
-    seenRevisions.set(revisionKey, revisionDigest);
-    if (options.admission) {
-      const resolved = typeof options.admission.scope === "function" ? options.admission.scope(source) : options.admission.scope;
-      assertSourceAdmissionScopeV1(resolved);
-      scopes.push({ ...resolved });
-    }
-  }
-  const admissions: ("admitted" | "duplicate" | "validated")[] = [];
-  for (const [index, source] of batch.sources.entries()) {
+    const scope = typeof options.admission.scope === "function" ? options.admission.scope(source) : options.admission.scope;
+    assertSourceAdmissionScopeV1(scope);
+    return { scope: { ...scope }, source };
+  });
+  for (const input of inputs) {
     assertNotAborted(options.context);
-    admissions.push(options.admission ? await options.admission.store.admitSourceRevision({ scope: scopes[index]!, source }, options.context) : "validated");
+    await options.admission.store.admitSourceRevision(input, options.context);
   }
   assertNotAborted(options.context);
-  return { ...batch, admissions };
+  return batch;
 }

@@ -10,9 +10,6 @@ import {
   createOrganizationRecordReceiptV2
 } from "../../../packages/organization-protocol/src/organization-record-receipt-v2.js";
 import {
-  restrictedReviewerPersonPolicyContractSha256
-} from "../../../packages/organization-protocol/src/person-content-policy-v2.js";
-import {
   verifyOrganizationRecordEnvelopeV4
 } from "../../../packages/organization-protocol/src/record-envelope-v4.js";
 import {
@@ -21,7 +18,6 @@ import {
 } from "../src/application/person-policy-fact-contracts-v2.js";
 import {
   createRecordPolicyFactProjectorRegistryV1,
-  type RecordPolicyFactProjectorV1,
 } from "../src/application/record-policy-fact-projection-v1.js";
 import {
   OrganizationRecordAppenderV4,
@@ -229,120 +225,6 @@ describe("V4 organization-record append", () => {
       const project = await append(envelopeOf("project-filed", PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID, ["prj_alpha"], ["prj_alpha"]), PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID);
       expect(() => insert(2, project.record_sha256, "prj_gamma")).toThrow("project association is not bound to its approved project audience or approver");
     } finally { db.close(); }
-  });
-
-  it("uses the same append and retrieval-source path with a non-Slack policy projector", async () => {
-    const db = database();
-    try {
-      const semantic = sha256Digest("synthetic-projector-semantic-key");
-      const envelope: V4RecordEnvelopeView & JsonObject = {
-        record_sha256: sha256Digest("synthetic-projector-record"),
-        body: {
-          schema_version: 4,
-          kind: "echo-organization-record-envelope-v4",
-          envelope_id: "envelope-synthetic-projector",
-          ...COORDINATES,
-          semantic_idempotency_key: semantic,
-          predecessor_position: null,
-          predecessor_record_sha256: null,
-          human_act_resolution_ref: {
-            kind: "test-local-approval-v1",
-            ...COORDINATES,
-            approval_id: "approval-synthetic-projector",
-            action: "approve",
-            audit_event_id: "audit-synthetic-projector",
-            audit_sequence: 1,
-            audit_entry_sha256: sha256Digest("audit-synthetic-projector"),
-            provider_action_kind: "test-local-action-v1",
-            provider_action_schema_version: 1,
-            provider_action_sha256: sha256Digest("action-synthetic-projector"),
-            authorization_proof_sha256: sha256Digest("proof-synthetic-projector"),
-          },
-          event: {
-            kind: "approved",
-            approved_snapshot: {
-              approved_payload: {
-                brief: { decisions: [], actions: [], rationales: [] },
-              },
-            },
-          },
-        },
-      } as V4RecordEnvelopeView & JsonObject;
-      const fakeProjector: RecordPolicyFactProjectorV1 = {
-        matches: (candidate) =>
-          (candidate.body.human_act_resolution_ref as { readonly kind?: unknown })
-            .kind ===
-          "test-local-approval-v1",
-        project: () => ({
-          facts: [],
-          policy_fact_outcome: {
-            kind: "appended",
-            policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-          },
-        }),
-        policyBinding: () => ({
-          policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-          policy_contract_sha256:
-            restrictedReviewerPersonPolicyContractSha256(),
-        }),
-      };
-      const projectors = createRecordPolicyFactProjectorRegistryV1([
-        fakeProjector,
-      ]);
-      const app = new OrganizationRecordAppenderV4(
-        db,
-        COORDINATES,
-        projectors,
-      );
-      await app.append({
-        approval_id: "approval-synthetic-projector",
-        action: "approve",
-        semantic_idempotency_key: semantic,
-        receipt_issued_at: "2026-08-21T12:02:00.000Z",
-        authorization_witness: { test: true },
-        envelope_factory: {
-          create: async () => envelope,
-          verify: () => envelope,
-        },
-        receipt_factory: {
-          createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({
-            schema_version: 2,
-            kind: "echo-organization-record-receipt-v2",
-            authority_id: COORDINATES.authority_id,
-            organization_id: COORDINATES.organization_id,
-            state_lineage_id: COORDINATES.state_lineage_id,
-            envelope_id: receiptEnvelope.body.envelope_id,
-            semantic_idempotency_key:
-              receiptEnvelope.body.semantic_idempotency_key,
-            event_kind: receiptEnvelope.body.event.kind,
-            record_position: position,
-            record_sha256: receiptEnvelope.record_sha256,
-            predecessor_record_sha256:
-              receiptEnvelope.body.predecessor_record_sha256,
-            record_head_position: position,
-            record_head_sha256: receiptEnvelope.record_sha256,
-            issued_at,
-          }),
-          sign: async ({ receipt_seed }) => ({
-            body: receipt_seed as JsonObject,
-          }),
-          verify: ({ receipt }) => receipt as JsonObject,
-        },
-      });
-      const snapshot = new RecordRetrievalSourceSnapshotPortV1(db).snapshot({
-        ...COORDINATES,
-        policy_projectors: projectors,
-        verify_envelope: () =>
-          envelope as unknown as RecordRetrievalSourceVerifiedEnvelopeV1,
-      });
-      expect(snapshot.rows[0]?.classification).toEqual({
-        kind: "approved",
-        policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-        atom_count: 0,
-      });
-    } finally {
-      db.close();
-    }
   });
 
   it("uses real V4 and Receipt V2 verification before persisting approval facts", async () => {

@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import Database from "better-sqlite3";
 import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import {
   OrganizationRecordAppenderV4,
@@ -14,6 +15,7 @@ import { FileOrganizationAuthoritySigner } from "../../../../services/organizati
 import { bootstrapOrganizationAuthorityState } from "../../../../services/organization-authority/dist/composition/organization-authority-state-bootstrap.js";
 import { authorityRecordPolicyProjectorsV1 } from "../../../../services/organization-authority/dist/composition/authority-record-protocols-v1.js";
 import { verifyAuthorityStateLineage } from "../../../../packages/organization-authority-kernel/dist/composition/verify-authority-state-lineage.js";
+import { SqliteExtractionAttemptStoreV1 } from "../../../../packages/organization-processing/dist/adapters/persistence/sqlite-extraction-attempt-store-v1.js";
 import { AdmittedMeetingProcessingCycleV1 } from "../../../../packages/organization-processing/dist/admitted-meeting-processing/meeting-processing-cycle-v1.js";
 import { SqliteAuthorityMeetingProcessingStateV1 } from "../../../../packages/organization-processing/dist/admitted-meeting-processing/sqlite-authority-meeting-processing-state-v1.js";
 import { CORE_APPROVAL_POLICIES, createCoreApproval } from "../core-approval.mjs";
@@ -115,6 +117,7 @@ async function createFixture(on_terminal_action_queued) {
       processor: input.processor,
       state,
       stager: approvals.stager,
+      extraction_attempts: new SqliteExtractionAttemptStoreV1(new Database(":memory:"), coordinates),
       source_cursor_policy: input.source_cursor_policy,
     });
     const staged = await cycle.runOnce(new AbortController().signal);

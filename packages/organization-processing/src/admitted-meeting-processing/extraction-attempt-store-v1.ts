@@ -49,9 +49,9 @@ export interface ExtractionAttemptStoreV1 {
   inspect(key: ExtractionAttemptKeyV1): ExtractionAttemptInspectionV1 | undefined;
   /**
    * Permits exactly one more reservation after the expected latest attempt. Operators grant through the
-   * recovery CLI; the cycle grants only its own unbilled first failure. Without it the cycle parks that too.
+   * recovery CLI; the cycle grants only its own unbilled first failure.
    */
-  authorizeRetry?(input: {
+  authorizeRetry(input: {
     readonly key: ExtractionAttemptKeyV1;
     readonly expected_attempt: number;
     readonly expected_outcome: ExtractionAttemptOutcomeV1;

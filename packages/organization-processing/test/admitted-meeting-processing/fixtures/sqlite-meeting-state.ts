@@ -146,6 +146,12 @@ export function database(path = ":memory:"): Database.Database {
       SHA,
       ADMITTED_AT,
     );
+  insertProgress(value, FIXTURE_SOURCE_KEY, SHA);
   databases.push(value);
   return value;
+}
+
+/** The progress row that intake writes with each admission. */
+export function insertProgress(value: Database.Database, sourceKey: string, admissionSha256: string): void {
+  value.prepare("INSERT INTO authority_live_source_progress_v2 VALUES (?, ?, ?, 0, ?)").run(sourceKey, admissionSha256, sourceCursor, ADMITTED_AT);
 }

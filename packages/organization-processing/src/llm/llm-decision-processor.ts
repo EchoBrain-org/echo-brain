@@ -537,6 +537,7 @@ function stableSignalId(
 }
 
 interface KeptSignal {
+  readonly id: string;
   readonly signal: CheckedSignal;
   readonly spans: EvidenceSpan[];
   readonly supports: readonly KeptSignal[];
@@ -589,7 +590,7 @@ function groundedSignals(
     }
     // A rationale whose decisions did not survive is kept unlinked: the reason still stands on its own evidence.
     const supports = [...new Set(signal.supports)].flatMap((index) => decisions.get(index) ?? []);
-    const entry = { signal, spans, supports };
+    const entry = { id: signalId, signal, spans, supports };
     keptBy.set(key, entry).set(signalId, entry);
     if (signal.kind === 'decision') decisions.set(signal.index, entry);
     kept.push(entry);
@@ -609,30 +610,18 @@ function groundedSignals(
     if (isGroundingStage(first.reason)) extractionGroundingFailure(first.reason, { signal_index: first.index });
     extractionSchemaFailure(first.reason);
   }
-  // Ids hash the final evidence. An item whose id repeats an earlier one is dropped and links to it follow the earlier one.
-  const ids = new Map(kept.map((entry) => [entry, stableSignalId(meeting, entry.signal, entry.spans)]));
-  const seen = new Set<string>();
   return kept
-    .filter((entry) => {
-      const id = ids.get(entry)!;
-      if (seen.has(id)) {
-        observeCoreModelCorrectionV1('extraction_repeat_dropped');
-        return false;
-      }
-      seen.add(id);
-      return true;
-    })
     .sort((left, right) => left.signal.index - right.signal.index)
     .map((entry): ExtractedSignal => {
-      const { signal, spans, supports } = entry;
-      const base = { id: ids.get(entry)!, text: signal.text, subject: null, confidence: signal.confidence, evidence: spans };
+      const { id, signal, spans, supports } = entry;
+      const base = { id, text: signal.text, subject: null, confidence: signal.confidence, evidence: spans };
       switch (signal.kind) {
         case 'decision':
           return { ...base, kind: 'decision', status: signal.status };
         case 'action':
           return { ...base, kind: 'action', owner: signal.owner, due_at: signal.dueAt };
         case 'rationale': {
-          const links = [...new Set(supports.map((decision) => ids.get(decision)!))];
+          const links = [...new Set(supports.map((decision) => decision.id))];
           if (links.length < signal.supports.length) observeCoreModelCorrectionV1('extraction_rationale_link_dropped', signal.supports.length - links.length);
           return { ...base, kind: 'rationale', supports_signal_ids: links };
         }
