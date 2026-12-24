@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
@@ -11,17 +14,19 @@ import { serveAuthority } from './fixtures/authority-http-server.js';
 import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const databases: Database.Database[] = [];
+const directories: string[] = [];
 afterEach(() => {
   databases.splice(0).forEach(db => db.close());
+  directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }));
 });
-function setup() {
-  const db = projectContextDatabase(); databases.push(db);
+function setup(path?: string, now = () => PROJECT_CONTEXT_NOW) {
+  const db = projectContextDatabase(path); databases.push(db);
   for (const project of [PROJECT_ALPHA, PROJECT_BETA]) {
     seedProject(db, project, OWNER);
     seedProjectMember(db, project, OWNER, 'lead');
   }
   seedProjectMember(db, PROJECT_ALPHA, MEMBER, 'member');
-  const repository = new SqlitePersonDocumentRepositoryV1(db, () => PROJECT_CONTEXT_NOW);
+  const repository = new SqlitePersonDocumentRepositoryV1(db, now);
   const app = createPersonDocumentApplicationV1({ repository, authenticate: token => authorization(token === 'member' ? MEMBER : token === 'returned' ? RETURNED_MEMBER : OWNER) });
   const bytes = Buffer.from('immutable SCOUT requirements');
   const upload = (token = 'owner', changes: Partial<PersonDocumentUploadMetadataV2> = {}) => app.uploadV2(token, {
@@ -41,6 +46,24 @@ function search(project_id: ProjectIdV1): PersonDocumentSearchV2 {
 }
 
 describe('document project associations', () => {
+  it('lets no other connection write between the access checks and the first write of an upload or a link', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'echo-document-lock-')); directories.push(directory);
+    const path = join(directory, 'authority.sqlite');
+    const peerWrites: string[] = [];
+    const tryPeerWrite = () => {
+      try { peer.exec('BEGIN IMMEDIATE; ROLLBACK'); peerWrites.push('allowed'); }
+      catch (error) { peerWrites.push((error as { code: string }).code); }
+    };
+    // Each store reads the clock after its access checks and before its first write.
+    const { app, upload } = setup(path, () => { tryPeerWrite(); return PROJECT_CONTEXT_NOW; });
+    const peer = new Database(path, { timeout: 0 }); databases.push(peer);
+    const saved = upload();
+    expect(peerWrites.splice(0)[0]).toBe('SQLITE_BUSY');
+    app.associate('owner', associate(saved.document_id));
+    expect(peerWrites.splice(0)[0]).toBe('SQLITE_BUSY');
+    tryPeerWrite();
+    expect(peerWrites).toEqual(['allowed']);
+  });
   it('keeps independent modern project links, immutable audience and exact replay while removing only the requested link', () => {
     const { app, db, bytes } = setup();
     const input = { schema_version: 2 as const, kind: 'echo-person-document-upload-v2' as const, request_id: randomUUID(),
