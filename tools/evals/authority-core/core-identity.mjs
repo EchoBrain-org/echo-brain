@@ -1,9 +1,3 @@
-/**
- * Core-stage identity setup. The synthetic verified-identity port is outside
- * the timed runtime; Person session issuance, membership authorization, and
- * every durable write remain the production Authority application and SQLite
- * repository paths.
- */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { PersonEmployeeLifecycleApplication } from "../../../services/organization-authority/dist/application/person-employee-lifecycle.js";
@@ -37,7 +31,6 @@ function bearer(session) {
   });
 }
 
-/** A deterministic port that only yields the token bound to the current app attempt. */
 class CoreVerifiedIdentityPort {
   #attempt;
   #identity;
@@ -71,11 +64,6 @@ class CoreVerifiedIdentityPort {
   }
 }
 
-/**
- * Bootstrap durable owner and employee Person sessions for the core
- * checkpoint. This never starts an OIDC client, network listener, or TLS
- * endpoint; that provider work is deliberately outside the timed stage.
- */
 export async function createCoreIdentity({ state_directory, owner_membership_id, pkce_sealing_key } = {}) {
   text(state_directory, "state_directory");
   text(owner_membership_id, "owner_membership_id");
@@ -103,7 +91,6 @@ export async function createCoreIdentity({ state_directory, owner_membership_id,
       expected_email: OWNER.email,
     });
     const ownerSession = await completeBootstrap(ownerGrant.login_grant, OWNER);
-    // No external identity provider runs here, so a removal has no link to end.
     const employees = new PersonEmployeeLifecycleApplication(sessions, {
       next(prefix) { return `${prefix}_${randomUUID()}`; },
     }, { endMembershipLinks() {} });
