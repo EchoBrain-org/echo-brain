@@ -49,7 +49,7 @@ it('waits for another client using the same session before rotating its access c
     // The real Authority revokes the previous access credential on refresh.
     if (events.includes('rotated')) return reply({ error: { code: 'unauthorized', message: 'request failed' } }, 401);
     events.push('read-finished');
-    return reply({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] });
+    return reply({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] });
   };
   const first = new PersonClient({ home_directory: home, now: () => now, fetch });
   const second = new PersonClient({ home_directory: home, now: () => now, fetch });
@@ -91,7 +91,7 @@ it('coordinates a terminal read and desktop refresh in separate processes', asyn
       }
       process.send('reading');
       await new Promise(resolve => process.once('message', resolve));
-      return Response.json({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] });
+      return Response.json({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] });
     }});
     const pending = action === 'read' ? client.records() : client.refresh();
     process.send('started');
@@ -158,7 +158,7 @@ it('refreshes before a read whose remaining access lifetime is shorter than its 
     paths.push(path);
     if (path === '/v2/session/refresh') return Response.json({ ...stored.session, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-11-05T19:00:00.000Z' });
     expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${'B'.repeat(43)}`);
-    return Response.json({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] });
+    return Response.json({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] });
   } });
   try {
     await client.records();
@@ -199,7 +199,7 @@ it('cancels an early refresh waiting for another read without claiming or rotati
     paths.push(path);
     if (path === '/v2/session/refresh') return Response.json({ ...stored.session, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-11-05T19:00:00.000Z' });
     expect(path).toBe('/v1/person/records'); started(); await held;
-    return Response.json({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] });
+    return Response.json({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] });
   };
   const read = new PersonClient({ home_directory: home, now: () => '2026-11-05T07:00:00.000Z', fetch }).records();
   await reading;
@@ -239,7 +239,7 @@ it('finishes an already submitted refresh after cancellation without sending the
   } finally { release(); await Promise.allSettled([ask]); rmSync(home, { recursive: true, force: true }); }
 });
 
-const records = () => Response.json({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] });
+const records = () => Response.json({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] });
 
 it('keeps an entry whose process it may not signal until nobody renews it', async () => {
   const home = signedInHome({ prefix: 'echo-refresh-unsignalled-', now: '2026-11-05T07:00:00.000Z' });

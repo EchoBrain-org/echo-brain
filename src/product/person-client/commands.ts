@@ -8,7 +8,7 @@ import { PersonQueryInputError, personQuestionToSend, validatePersonAnswerPrevio
 import { validatePersonSourceEvidenceReadRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonListRequestV1, validatePersonOpenRequestV1, type PersonListRequestV1, type PersonOpenRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonRunsRequestV1, type PersonRunsRequestV1 } from '@echo-brain/organization-api';
-import { personCitedRecordV1, type PersonCitedRecordV1 } from '@echo-brain/organization-api';
+import type { PersonCitedRecordV1 } from '@echo-brain/organization-api';
 import { validatePersonAskCheckRequestV1, type PersonAskCheckRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3 } from '@echo-brain/organization-api';
 import type { PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerThreadV1 } from '@echo-brain/organization-api';
@@ -318,7 +318,8 @@ Lists active people in your organization by name, or narrows the list with a nam
   records: `usage: echo-brain person records [--limit <1-100>] [--query <text>] [--record-sha256 <sha256:64hex> [--brief]]
 
 Search --limit is 1–10; list --limit is 1–100. Queries use the same text bounds as Ask. Lists recent records, searches the current index, or retrieves one exact readable cited record. --limit can refine --query; --record-sha256 cannot be combined with either.
---brief prints that one record as Ask cites it (echo-person-cited-record-v1) in place of its signed envelope: the meeting, when it was approved, its approver, up to 32 participants and its policy, and every decision, action and rationale, each with the atom id Ask citations carry and up to 3 quotes. A record you cannot read fails with not_found.
+Each listed record has its approval id, its digest, which of your projects it is shared with (audience_project_ids) and filed in (association_project_ids), and the record as Ask cites it (cited).
+--brief prints only the cited part of the one record asked for (echo-person-cited-record-v1): the meeting, when it was approved, its approver, its participants and its policy, and every decision, action and rationale, each with the atom id Ask citations carry and its quotes. A record you cannot read fails with not_found.
 `,
   documents: `usage: echo-brain person documents <upload-v2|status-v2|pending|retry|abandon|search-v2|download-v2|associate|dissociate> [options]
 
@@ -784,16 +785,14 @@ function optionalRecordLimit(
   return Number(value);
 }
 
-/** --brief: the one record asked for, as Ask cites it. None readable is not_found; anything else is not a record Ask cites. */
+/** --brief: the one record asked for, as Ask cites it. None readable is not_found. */
 function citedRecord(listed: Awaited<ReturnType<PersonClient["records"]>>, recordSha256: string): PersonCitedRecordV1 {
-  const records = listed.kind === "echo-clean-person-record-list-v1" ? listed.records : [];
+  const records = listed.kind === "echo-clean-person-record-list-v2" ? listed.records : [];
   if (records.length === 0) throw new PersonAuthorityClientError("not_found", null, "No record you can read has that digest");
-  try {
-    if (records.length !== 1 || records[0]!.record_sha256 !== recordSha256) throw new Error("Another record came back");
-    return personCitedRecordV1(records[0]!);
-  } catch {
-    throw new PersonAuthorityClientError("invalid_response", null, "Person Authority returned a record Ask cannot cite");
+  if (records.length !== 1 || records[0]!.record_sha256 !== recordSha256) {
+    throw new PersonAuthorityClientError("invalid_response", null, "Person Authority returned another record");
   }
+  return records[0]!.cited;
 }
 
 interface BrowserOpenerOptions {

@@ -1,4 +1,4 @@
-import type { PersonRecordListV1 } from "@echo-brain/organization-api";
+import type { PersonRecordListV2 } from "@echo-brain/organization-api";
 
 /** A bearer-only route. Caller identity is never accepted from HTTP input. */
 export interface PersonRecordReadHttpApplicationV1 {
@@ -6,5 +6,5 @@ export interface PersonRecordReadHttpApplicationV1 {
     readonly access_token: string;
     readonly limit?: number;
     readonly record_sha256?: `sha256:${string}`;
-  }): PersonRecordListV1;
+  }): PersonRecordListV2;
 }

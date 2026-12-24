@@ -18,7 +18,7 @@ import {
   validatePersonDocumentDissociateV1, validatePersonDocumentIdV1, validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentSearchV2,
   validatePersonDocumentStatusV2, validatePersonDocumentUploadMetadataV2, validatePersonDocumentUploadResultV2,
   validatePersonListRequestV1, validatePersonListResponseV1, validatePersonOpenRequestV1, validatePersonOpenResponseV1,
-  validatePersonProjectActivityV1, validatePersonRecordListV1, validatePersonRecordSearchRequestV2, validatePersonRecordSearchV2, validatePersonResearchEvalReadRequestV1,
+  validatePersonProjectActivityV1, validatePersonRecordListV2, validatePersonRecordSearchRequestV2, validatePersonRecordSearchV2, validatePersonResearchEvalReadRequestV1,
   validatePersonResearchEvalReadResponseV1, validatePersonResearchEvalStartReceiptV1, validatePersonResearchEvalStartRequestV1, validatePersonRunsRequestV1,
   validatePersonRunsResultV1, validatePersonSourceEvidenceReadRequestV1, validatePersonSourceEvidenceV1, validatePersonUpdateReceiptV3, validatePersonUpdateRequestId,
   validatePersonUpdateStatusResultV3, validatePersonUpdateSubmitV3,
@@ -32,7 +32,7 @@ import {
   type PersonAskCheckRequestV1, type PersonAskCheckV1, type PersonAskProgressStepEventV3, type PersonAskProgressTerminalEventV3, type PersonAskReceiptV3,
   type PersonChangesV1, type PersonDocumentAssociateV1,
   type PersonDocumentDissociateV1, type PersonDocumentSearchV2, type PersonListRequestV1,
-  type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1, type PersonRecordListV1, type PersonRecordSearchV2,
+  type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1, type PersonRecordListV2, type PersonRecordSearchV2,
   type PersonResearchEvalReadResponseV1, type PersonResearchEvalStartReceiptV1, type PersonResearchEvalStartRequestV1, type PersonRunsRequestV1, type PersonRunsResultsV1,
   type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolGetRequestV1, type PersonToolJsonRequestV1, type PersonToolTransportV1,
   type PersonUpdateSubmitV3, type ProjectIdV1,
@@ -54,7 +54,7 @@ export const ASK_SILENCE_MS = 4 * PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1;
 export const ASK_CHECK_TIMEOUT_MS = 2 * DEFAULT_TIMEOUT_MS;
 const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
-export type { EmployeeRosterV1, PersonRecordListItemV1, PersonRecordListV1, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
+export type { EmployeeRosterV1, PersonRecordListItemV2, PersonRecordListV2, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
 export type PersonAnswerV8 = OrganizationPersonAnswerV8;
 export type PersonAskSourceEvidenceV1 = PersonSourceEvidenceV1;
@@ -815,14 +815,14 @@ export class PersonAuthorityClient {
       } });
   }
 
-  records(accessToken: string, limit?: number, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV1> {
+  records(accessToken: string, limit?: number, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV2> {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
       throw new PersonQueryInputError("invalid_limit", "Person record limit must be a positive integer");
     }
     if (recordSha256 !== undefined && !/^sha256:[a-f0-9]{64}$/.test(recordSha256)) throw new Error("Person record SHA-256 is invalid");
     return this.getJson({
       path: recordSha256 !== undefined ? `${PERSON_RECORDS_PATH_V1}?record_sha256=${recordSha256}` : limit === undefined ? PERSON_RECORDS_PATH_V1 : `${PERSON_RECORDS_PATH_V1}?limit=${limit}`,
-      access_token: accessToken, validate_response: validatePersonRecordListV1, maximum_response_bytes: MAXIMUM_RECORDS_RESPONSE_BYTES,
+      access_token: accessToken, validate_response: validatePersonRecordListV2, maximum_response_bytes: MAXIMUM_RECORDS_RESPONSE_BYTES,
     });
   }
 

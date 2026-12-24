@@ -27,7 +27,6 @@ const RECORD_SECTIONS = { decision: "decisions", action: "actions", rationale: "
  * policy. Each kind keeps the record's order, newest record first.
  */
 export async function discoverMeetings(client, additions, projectId) {
-  const { personCitedRecordV1 } = await import("@echo-brain/organization-api");
   const listed = [];
   let cursor;
   do {
@@ -45,7 +44,7 @@ export async function discoverMeetings(client, additions, projectId) {
       const digest = row.ref.slice("meeting:".length);
       const record = (await client.records(undefined, undefined, digest)).records.find(value => value.record_sha256 === digest);
       if (record === undefined) continue;
-      const cited = personCitedRecordV1(record);
+      const { cited } = record;
       for (const [kind, section] of Object.entries(RECORD_SECTIONS)) {
         found[kind].push(...cited[section].items.map(item => ({ kind: "approved_record", atom_id: item.atom_id, record_sha256: cited.record_sha256, policy_id: cited.policy_id })));
       }

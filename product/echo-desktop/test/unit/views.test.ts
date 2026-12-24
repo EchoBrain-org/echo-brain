@@ -5,7 +5,7 @@ import {
   noteTitle, openItemsView, openItemView, openView, revokedView, projectActivityView, projectView, receiptView, recordRead, recordView,
   savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolsView, ViewError, writeStatusView,
 } from '../../src/host/views.js';
-import { personCitedRecordV1, personRecordAtomIdV1, validatePersonRecordListV1 } from '@echo-brain/organization-api';
+import { personRecordAtomIdV1, type PersonCitedRecordItemV1, type PersonCitedRecordV1 } from '@echo-brain/organization-api';
 import { checkOf } from '../../src/shared/protocol.js';
 import { askText } from '../../src/shared/query.js';
 import { blocksAnswer } from '../fixtures/authority.js';
@@ -393,29 +393,22 @@ describe('an approved record shows only what the source pane or the reader needs
   const asked = { record_sha256: sha('5'), policy_id: 'project-members-readable-person-v1' } as const;
   const APPROVED = '2026-09-15T18:30:00.000Z';
   const atom = (signal: string) => personRecordAtomIdV1(sha('5'), signal);
-  const item = (kind: string, id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, kind, text, ...extra });
-  /** What `person records --record-sha256 --brief` prints for one listed record: the client's cited record. */
-  const reply = (brief: Record<string, unknown>, policy = 'project-members-readable-person-v1', approver: string | null = 'Maya Chen') => ({ ok: true,
-    result: JSON.parse(JSON.stringify(personCitedRecordV1(validatePersonRecordListV1({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [{
-      position: 1, approval_id: 'apr_1', record_sha256: sha('5'),
-      envelope: { record_sha256: sha('5'), body: { issued_at: APPROVED, event: { kind: 'approved', policy_id: policy, approved_snapshot: { approved_payload: { brief: {
-        meeting: { id: 'm1', title: 'Tuesday sync' }, decisions: [], actions: [], rationales: [], ...brief,
-      } } } } } },
-      ...(approver === null ? {} : { source_metadata: { record_approved_by: { display_name: approver } } }),
-    }] }).records[0]!))) });
+  const item = (id: string, text: string, extra: Partial<PersonCitedRecordItemV1> = {}): PersonCitedRecordItemV1 => ({ atom_id: atom(id), text, quotes: [], ...extra });
+  /** What `person records --record-sha256 --brief` prints for one listed record: its cited part. */
+  const reply = (cited: Partial<PersonCitedRecordV1>): { readonly ok: true; readonly result: PersonCitedRecordV1 } => ({ ok: true, result: {
+    schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256: sha('5') as `sha256:${string}`, policy_id: 'project-members-readable-person-v1',
+    approved_at: APPROVED, all_day: false, participants: [], participants_more: false,
+    decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] }, ...cited,
+  } });
 
   it('copies the meeting, when it was approved, who approved it, who was there, who can read it, and what was approved', () => {
-    const view = recordView(reply({
-      meeting: {
-        id: 'm1', title: 'Tuesday\u0000sync', time: { scheduled_start_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles' },
-        participants: [{ id: 'p1', display_name: 'Maya Chen' }, { id: 'p2', display_name: 'Ari' }, { id: 'p4', identities: [{ kind: 'email', value: 'private@example.test' }] }],
-      },
-      decisions: [item('decision', 'd1', 'Ship annual plans first.', { status: 'proposed', evidence: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }, { quote: 'Two' }] }),
-        item('decision', 'd2', 'Keep monthly plans.', { status: 'decided' })],
-      actions: [item('action', 'a1', 'Update pricing.')],
-      rationales: [item('rationale', 'r1', 'It funds the launch.')],
-    }), asked);
-    expect(view).toEqual({
+    expect(recordView(reply({
+      title: 'Tuesday sync', started_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles', approved_by: 'Maya Chen', participants: ['Maya Chen', 'Ari'],
+      decisions: { items: [item('d1', 'Ship annual plans first.', { status: 'proposed', quotes: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }, { quote: 'Two' }] }),
+        item('d2', 'Keep monthly plans.', { status: 'decided' })] },
+      actions: { items: [item('a1', 'Update pricing.')] },
+      rationales: { items: [item('r1', 'It funds the launch.')] },
+    }), asked)).toEqual({
       title: 'Tuesday sync', approved_at: APPROVED, started_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles', all_day: false, approved_by: 'Maya Chen',
       participants: ['Maya Chen', 'Ari'], participants_more: false, visibility: 'project',
       // Only a decision still open says so.
@@ -426,15 +419,14 @@ describe('an approved record shows only what the source pane or the reader needs
       actions: { items: [{ text: 'Update pricing.', excerpts: [], atom_id: atom('a1') }] },
       rationales: { items: [{ text: 'It funds the launch.', excerpts: [], atom_id: atom('r1') }] },
     });
-    expect(JSON.stringify(view)).not.toContain('private@example.test');
   });
 
   it('in the pane shows every text whole, every item and every participant', () => {
-    const decisions = Array.from({ length: 40 }, (_, index) => item('decision', `d${index}`, index === 0 ? 'x'.repeat(25_000) : `Decision ${index}`));
-    const participants = Array.from({ length: 40 }, (_, index) => ({ id: `p${index}`, display_name: `Person ${index}` }));
-    const view = recordView(reply({ meeting: { id: 'm1', participants }, decisions }), asked);
+    const decisions = Array.from({ length: 40 }, (_, index) => item(`d${index}`, index === 0 ? 'x'.repeat(25_000) : `Decision ${index}`));
+    const participants = Array.from({ length: 40 }, (_, index) => `Person ${index}`);
+    const view = recordView(reply({ participants, decisions: { items: decisions } }), asked);
     expect(view.title).toBeUndefined();
-    expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => atom(entry.id)));
+    expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => entry.atom_id));
     expect(view.decisions.items[0]!.text).toBe('x'.repeat(25_000));
     expect(view.participants).toHaveLength(40);
     expect(view.participants_more).toBe(false);
@@ -443,36 +435,35 @@ describe('an approved record shows only what the source pane or the reader needs
   it('for the reader, asked by its digest alone, under either policy: every item, each text whole, its approval time, and no quote (ADR-0024)', () => {
     const whole = 'x'.repeat(2_001);
     // A long meeting: more decisions than the brief once kept a section (32).
-    const decisions = [item('decision', 'd0', whole, { status: 'proposed', evidence: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }),
-      ...Array.from({ length: 39 }, (_, index) => item('decision', `d${index + 1}`, `Decision ${index + 1}`))];
-    const brief = { decisions, actions: [item('action', 'a1', 'Update pricing.', { evidence: [{ quote: 'Maya will.' }] })] };
-    for (const policy of ['restricted-reviewer-person-v2', 'project-members-readable-person-v1']) {
-      const view = recordView(reply(brief, policy), { record_sha256: sha('5') });
-      expect(view.visibility).toBe(policy === 'restricted-reviewer-person-v2' ? 'approver' : 'project');
+    const decisions = [item('d0', whole, { status: 'proposed', quotes: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }),
+      ...Array.from({ length: 39 }, (_, index) => item(`d${index + 1}`, `Decision ${index + 1}`))];
+    const cited = { decisions: { items: decisions }, actions: { items: [item('a1', 'Update pricing.', { quotes: [{ quote: 'Maya will.' }] })] } };
+    for (const policy_id of ['restricted-reviewer-person-v2', 'project-members-readable-person-v1'] as const) {
+      const view = recordView(reply({ ...cited, policy_id }), { record_sha256: sha('5') });
+      expect(view.visibility).toBe(policy_id === 'restricted-reviewer-person-v2' ? 'approver' : 'project');
       expect(view.approved_at).toBe(APPROVED);
-      expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => atom(entry.id)));
+      expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => entry.atom_id));
       expect(view.decisions.items[0]).toEqual({ text: whole, status: 'proposed', excerpts: [], atom_id: atom('d0') });
       expect(view.actions.items).toEqual([{ text: 'Update pricing.', excerpts: [], atom_id: atom('a1') }]);
       expect(JSON.stringify(view)).not.toMatch(/Annual first|Maya will/);
     }
     // Still only the record asked for.
-    expect(() => recordView(reply(brief), { record_sha256: sha('6') })).toThrow(ViewError);
+    expect(() => recordView(reply(cited), { record_sha256: sha('6') })).toThrow(ViewError);
   });
 
   it('says who can read it by its policy', () => {
-    const restricted = recordView(reply({}, 'restricted-reviewer-person-v2', null), { ...asked, policy_id: 'restricted-reviewer-person-v2' });
+    const restricted = recordView(reply({ policy_id: 'restricted-reviewer-person-v2' }), { ...asked, policy_id: 'restricted-reviewer-person-v2' });
     expect(restricted.visibility).toBe('approver');
     expect(restricted.approved_by).toBeUndefined();
-    expect(recordView(reply({}, 'project-members-readable-person-v1'), { ...asked, policy_id: 'project-members-readable-person-v1' }).visibility).toBe('project');
+    expect(recordView(reply({}), { ...asked, policy_id: 'project-members-readable-person-v1' }).visibility).toBe('project');
   });
 
   it('refuses a record other than the one asked for, under another policy, or anything that is not a cited record', () => {
     expect(() => recordView(reply({}), { ...asked, record_sha256: sha('6') })).toThrow(ViewError);
     expect(() => recordView(reply({}), { ...asked, policy_id: 'restricted-reviewer-person-v2' })).toThrow(ViewError);
-    // The signed envelope the command prints without --brief is not one.
-    expect(() => recordView({ ok: true, result: { schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] } }, asked)).toThrow(ViewError);
-    const cited = reply({ decisions: [item('decision', 'd1', 'Ship it.')] });
-    expect(() => recordView({ ok: true, result: { ...cited.result, signal_ids: ['d1'] } }, asked)).toThrow(ViewError);
+    // The list the command prints without --brief is not one.
+    expect(() => recordView({ ok: true, result: { schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: [] } }, asked)).toThrow(ViewError);
+    expect(() => recordView({ ok: true, result: { ...reply({}).result, signal_ids: ['d1'] } }, asked)).toThrow(ViewError);
   });
 });
 

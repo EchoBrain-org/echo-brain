@@ -33,6 +33,17 @@ function fixtureId(prefix: string, suffix: number): string {
   return `${prefix}_00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`;
 }
 
+/** One record as the record list carries it. */
+function listedRecord(record_sha256: string) {
+  return {
+    approval_id: "apr_fixture", record_sha256, audience_project_ids: [fixtureId("prj", 1)], association_project_ids: [fixtureId("prj", 1)],
+    cited: {
+      schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256, policy_id: "project-members-readable-person-v1",
+      all_day: false, participants: [], participants_more: false, decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] },
+    },
+  };
+}
+
 const ORGANIZATION_IDS = {
   authority: fixtureId("oau", 1),
   organization: fixtureId("org", 1),
@@ -549,8 +560,8 @@ describe("Person client", () => {
           `Bearer ${ROTATED_SESSION.access_token}`,
         );
         return json({
-          schema_version: 1,
-          kind: "echo-clean-person-record-list-v1",
+          schema_version: 2,
+          kind: "echo-clean-person-record-list-v2",
           records: [],
         });
       };
@@ -592,19 +603,19 @@ describe("Person client", () => {
 
   it("lists and searches any number of Person records: neither has a count of its own", async () => {
     await withHome(async (home) => {
-      const records = Array.from({ length: 150 }, (_, index) => ({ position: 150 - index, approval_id: fixtureId("apr", index + 1),
-        record_sha256: `sha256:${index.toString(16).padStart(64, "0")}`, envelope: { kind: "approved" } }));
+      const records = Array.from({ length: 150 }, (_, index) => listedRecord(`sha256:${index.toString(16).padStart(64, "0")}`));
       const client = await signedInClient(home, async (input) => {
         expect(new URL(String(input)).search).toBe("?limit=150");
-        return json({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records });
+        return json({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records });
       });
-      await expect(client.records(150)).resolves.toMatchObject({ records: expect.arrayContaining([expect.objectContaining({ position: 1 })]) });
+      await expect(client.records(150)).resolves.toMatchObject({ records });
       expect(validatePersonRecordSearchRequestV2({ query: "pricing", limit: 500 })).toEqual({ query: "pricing", limit: 500 });
     });
   });
 
   it("lists Person records for the installed Person without an identity input", async () => {
     await withHome(async (home) => {
+      const records = [listedRecord(`sha256:${"a".repeat(64)}`), listedRecord(`sha256:${"b".repeat(64)}`)];
       const client = await signedInClient(home, async (input, init) => {
           const url = new URL(String(input));
           expect(url.pathname).toBe("/v1/person/records");
@@ -614,38 +625,14 @@ describe("Person client", () => {
           expect(new Headers(init?.headers).get("authorization")).toBe(
             `Bearer ${ROTATED_SESSION.access_token}`,
           );
-          return json({
-            schema_version: 1,
-            kind: "echo-clean-person-record-list-v1",
-            records: [
-              {
-                position: 2,
-                approval_id: fixtureId("apr", 2),
-                record_sha256: `sha256:${"a".repeat(64)}`,
-                envelope: { kind: "approved" },
-              },
-              {
-                position: 1,
-                approval_id: fixtureId("apr", 1),
-                record_sha256: `sha256:${"b".repeat(64)}`,
-                envelope: { kind: "approved" },
-              },
-            ],
-          });
+          return json({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records });
         });
 
-      await expect(client.records(2)).resolves.toMatchObject({
-        kind: "echo-clean-person-record-list-v1",
-        records: [{ position: 2 }, { position: 1 }],
-      });
+      await expect(client.records(2)).resolves.toEqual({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records });
     });
   });
 
-  it.each([
-    { record_approved_by: { display_name: "Maya Chen" } },
-    {},
-    undefined,
-  ])("retrieves one exact readable cited record with the source metadata it carries, asking with no version header: %j", async (metadata) => {
+  it("retrieves one exact readable cited record, asking with no version header", async () => {
     await withHome(async (home) => {
       const recordSha256 = `sha256:${"d".repeat(64)}` as const;
       const client = await signedInClient(home, async (input, init) => {
@@ -653,33 +640,9 @@ describe("Person client", () => {
         expect(url.pathname + url.search).toBe(`/v1/person/records?record_sha256=${recordSha256}`);
         expect(init?.method).toBe("GET");
         expect(new Headers(init?.headers).has("x-echo-person-record-version")).toBe(false);
-        return json({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records: [{
-          position: 1, approval_id: fixtureId("apr", 1), record_sha256: recordSha256,
-          envelope: { approved: true }, ...(metadata === undefined ? {} : { source_metadata: metadata }),
-        }] });
+        return json({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records: [listedRecord(recordSha256)] });
       });
-      const result = await client.records(undefined, undefined, recordSha256);
-      expect(result).toMatchObject({
-        kind: "echo-clean-person-record-list-v1",
-        records: [{ position: 1, record_sha256: recordSha256, envelope: { approved: true } }],
-      });
-      if (result.kind !== "echo-clean-person-record-list-v1") throw new Error("unexpected search result");
-      expect(result.records[0]?.source_metadata).toEqual(metadata);
-    });
-  });
-
-  it.each([
-    { record_approved_by: { display_name: "Maya", email: "private@example.test" } },
-    { record_approved_by: { display_name: "spoof\u202ename" } },
-    { record_approved_by: { display_name: "" } },
-    { participants: [] },
-  ])("rejects malformed source metadata: %j", async (metadata) => {
-    await withHome(async (home) => {
-      const client = await signedInClient(home, async () => json({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records: [{
-        position: 1, approval_id: fixtureId("apr", 1), record_sha256: `sha256:${"d".repeat(64)}`,
-        envelope: {}, source_metadata: metadata,
-      }] }));
-      await expect(client.records()).rejects.toThrow();
+      await expect(client.records(undefined, undefined, recordSha256)).resolves.toMatchObject({ records: [listedRecord(recordSha256)] });
     });
   });
 
@@ -997,15 +960,9 @@ describe("Person client", () => {
   it("rejects malformed Person record responses", async () => {
     await withHome(async (home) => {
       const client = await signedInClient(home, async () => json({
-        schema_version: 1,
-        kind: "echo-clean-person-record-list-v1",
-        records: [{
-          position: 1,
-          approval_id: fixtureId("apr", 1),
-          record_sha256: `sha256:${"z".repeat(64)}`,
-          envelope: {},
-          unexpected: true,
-        }],
+        schema_version: 2,
+        kind: "echo-clean-person-record-list-v2",
+        records: [{ ...listedRecord(`sha256:${"d".repeat(64)}`), unexpected: true }],
       }));
       await expect(client.records()).rejects.toMatchObject({
         code: "invalid_response",
@@ -1021,7 +978,7 @@ describe("Person client", () => {
         const path = new URL(String(input)).pathname;
         expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${ROTATED_SESSION.access_token}`);
         calls.push(path);
-        if (path === "/v1/person/records") return json({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records: [] });
+        if (path === "/v1/person/records") return json({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records: [] });
         if (path === "/v7/person/ask") return askStream(v8Answer());
         expect(path).toBe("/v4/person/tools");
         if (tools === "failure") return new Response("provider raw body", { status: 503 });
