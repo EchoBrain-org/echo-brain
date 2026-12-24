@@ -202,6 +202,11 @@ describe('document binary HTTP boundary and real service integration',()=>{
   await failure(await fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value),body:new Uint8Array(bytes)}),502,'invalid_output');
   for(const path of [`requests/${value.request_id}`,saved.document_id,`${saved.document_id}/original`])await failure(await fetch(`${h.origin}/v2/person/documents/${path}`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');
  });
+ it('withholds an original whose stored bytes no longer match its upload',async()=>{
+  const h=await fixture();const receipt=await upload(h.origin,Buffer.from('saved bytes'));
+  h.db.exec('DROP TRIGGER authority_person_document_originals_v1_update_denied');h.db.prepare('UPDATE authority_person_document_originals_v1 SET original=?').run(Buffer.from('other bytes'));
+  await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}/original`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');
+ });
  it('preserves the legacy 16KiB JSON request cap while admitting larger binary documents',async()=>{
   let calls=0;const h=await fixture({server:{project_context:{createProject(){calls++;return {schema_version:1,kind:'echo-project-create-receipt-v1',request_id:'00000000-0000-4000-8000-000000000001',project_id:PROJECT_ALPHA,name:'SCOUT',created_at:PROJECT_CONTEXT_NOW,role:'lead'};}} as never}});
   const request=JSON.stringify({schema_version:1,kind:'echo-project-create-v1',request_id:'00000000-0000-4000-8000-000000000001',name:'SCOUT'});const body=request+' '.repeat(MAX_ORGANIZATION_API_BODY_BYTES-Buffer.byteLength(request));
