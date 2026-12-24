@@ -167,6 +167,17 @@ describe("private Slack approval interaction V4", () => {
       container: { ...click.container, ...added }, message: { ...click.message, ...added }, state: { ...click.state, ...added }, actions: [{ ...click.actions[0]!, ...added }] };
     expect(parse(widened)).toEqual(parse(click));
   });
+  it.each<[string, (click: ReturnType<typeof payload>) => void]>([
+    ["a payload that is not a block action", (click) => { click.type = "view_submission"; }],
+    ["a container that is not a message", (click) => { click.container.type = "view"; }],
+    ["a container in another channel", (click) => { click.container.channel_id = "D999ABCDEF"; }],
+    ["a container for another message", (click) => { click.container.message_ts = "1712345678.999999"; }],
+    ["a user from another workspace", (click) => { click.user.team_id = "T999ABCDEF"; }],
+    ["a message whose app is not an app ID", (click) => { click.message.app_id = "B012ABCDEF"; }],
+  ])("refuses a signed click with %s", (_case, alter) => {
+    const click = payload(); alter(click);
+    rejected(click);
+  });
   it("needs no state but the owner inputs, and maps a reject to no owners", () => {
     expect(parse(payload())).toMatchObject({ action: "approve", owners: [] });
     expect(parse(payload({ action: "reject", owners: { act_alpha: "Ada" } }))).toMatchObject({ action: "reject", owners: [] });
