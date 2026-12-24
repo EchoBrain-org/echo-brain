@@ -190,6 +190,18 @@ describe('document binary HTTP boundary and real service integration',()=>{
  it('rejects invalid application output before release',async()=>{
   const h=await fixture({decorate:app=>({...app,readV2(...args){return {...app.readV2(...args),private_extra:'must not release'} as never;}})});const receipt=await upload(h.origin,Buffer.from('output guard'));await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');
  });
+ it('withholds a reply that names another request or document',async()=>{
+  const request_id=randomUUID(),document_id=`doc_${'a'.repeat(64)}` as const;
+  const h=await fixture({decorate:app=>({...app,
+   uploadV2(...args){return {...app.uploadV2(...args),request_id};},
+   statusV2(...args){return {...app.statusV2(...args),request_id};},
+   readV2(...args){return {...app.readV2(...args),document_id};},
+   originalV2(...args){const original=app.originalV2(...args);return {...original,metadata:{...original.metadata,document_id}};},
+  })});
+  const bytes=Buffer.from('reply identity');const value=input(bytes);const saved=h.app.uploadV2(token,value,bytes);
+  await failure(await fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value),body:new Uint8Array(bytes)}),502,'invalid_output');
+  for(const path of [`requests/${value.request_id}`,saved.document_id,`${saved.document_id}/original`])await failure(await fetch(`${h.origin}/v2/person/documents/${path}`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');
+ });
  it('preserves the legacy 16KiB JSON request cap while admitting larger binary documents',async()=>{
   let calls=0;const h=await fixture({server:{project_context:{createProject(){calls++;return {schema_version:1,kind:'echo-project-create-receipt-v1',request_id:'00000000-0000-4000-8000-000000000001',project_id:PROJECT_ALPHA,name:'SCOUT',created_at:PROJECT_CONTEXT_NOW,role:'lead'};}} as never}});
   const request=JSON.stringify({schema_version:1,kind:'echo-project-create-v1',request_id:'00000000-0000-4000-8000-000000000001',name:'SCOUT'});const body=request+' '.repeat(MAX_ORGANIZATION_API_BODY_BYTES-Buffer.byteLength(request));
