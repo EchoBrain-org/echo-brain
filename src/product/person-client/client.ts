@@ -608,7 +608,7 @@ export class PersonClient {
     });
   }
 
-  /** An owner's one-time invitation, issued under the owner's session and saved privately; a reissued legacy identity gets a v1 file. */
+  /** An owner's one-time invitation, issued under the owner's session and saved privately. */
   private async issueEmployeeInvitation(outputPath: string, email: string, mode: "invite" | "reissue",
     issue: (stored: StoredPersonClientSessionV1) => Promise<{ login_grant: string; expires_at: string }>): Promise<{ output_path: string; expires_at: string }> {
     return this.withEmployeeSession(async stored => {
@@ -617,11 +617,8 @@ export class PersonClient {
         // A different local writer can win after preflight. O_EXCL leaves its
         // file untouched; the owner can safely reissue the one-time grant.
         try {
-          writePersonOnboardingInvitation(outputPath, mode === "invite" || isExpectedPersonEmail(email)
-            ? { schema_version: 2, kind: "echo-person-onboarding-invitation", authority_url: stored.authority_origin, login_grant: issued.login_grant,
-              expires_at: issued.expires_at, expected_email: email }
-            : { schema_version: 1, kind: "echo-person-onboarding-invitation", authority_url: stored.authority_origin, login_grant: issued.login_grant,
-              expires_at: issued.expires_at });
+          writePersonOnboardingInvitation(outputPath, { schema_version: 2, kind: "echo-person-onboarding-invitation",
+            authority_url: stored.authority_origin, login_grant: issued.login_grant, expires_at: issued.expires_at, expected_email: email });
         } catch (error) {
           throw new EmployeeMutationError("invitation_save_failed", "committed", error instanceof Error ? error.message : "Employee invitation could not be saved");
         }

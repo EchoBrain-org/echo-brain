@@ -124,8 +124,8 @@ test('Open invitation… signs in with the folder the owner sent, and the page n
   // The owner's export: one private, canonical file inside the folder.
   const grant = Buffer.alloc(32, 7).toString('base64url');
   writeFileSync(join(folder, 'person-invitation.json'), `${JSON.stringify({
-    authority_url: 'https://authority.example', expires_at: '2026-09-21T22:15:00.000Z',
-    kind: 'echo-person-onboarding-invitation', login_grant: grant, schema_version: 1,
+    authority_url: 'https://authority.example', expected_email: 'ari@example.com', expires_at: '2026-09-21T22:15:00.000Z',
+    kind: 'echo-person-onboarding-invitation', login_grant: grant, schema_version: 2,
   })}\n`, { mode: 0o600 });
 
   await choose(empty);

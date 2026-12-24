@@ -841,9 +841,9 @@ async function completePersonLogin(input: {
   readonly login_grant?: string;
   readonly invitation_expires_at?: string;
   /**
-   * The address the invitation names, when it carries one. It is sent as an
-   * OIDC `login_hint` to the directly opened browser, but is never written to
-   * the terminal's machine-readable output.
+   * The address the invitation names. It is sent as an OIDC `login_hint` to
+   * the directly opened browser, but is never written to the terminal's
+   * machine-readable output.
    */
   readonly expected_email?: string;
   readonly stdout: Output;
@@ -934,9 +934,7 @@ async function completePersonLogin(input: {
         throw new Error(
           input.login_grant === undefined
             ? "No existing ECHO identity was found. Ask the ECHO owner for an invitation."
-            : input.expected_email === undefined
-              ? "The selected Google account has no active ECHO identity. Select the invited Google account, or ask the ECHO owner to reissue the invitation."
-              : "Sign-in could not be completed with the account named in the private invitation. Ask the ECHO owner to reissue the invitation, then run this command again and choose that account in the Google account chooser.",
+            : "Sign-in could not be completed with the account named in the private invitation. Ask the ECHO owner to reissue the invitation, then run this command again and choose that account in the Google account chooser.",
         );
       }
       if (handoffResult.code === "retryable") {
