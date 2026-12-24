@@ -64,6 +64,13 @@ describe('document project associations', () => {
     tryPeerWrite();
     expect(peerWrites).toEqual(['allowed']);
   });
+  it('refuses an upload or a link inside a transaction its caller already holds', () => {
+    const { db, app, upload } = setup(); const saved = upload();
+    db.transaction(() => {
+      expect(() => upload()).toThrow('not reentrant');
+      expect(() => app.associate('owner', associate(saved.document_id))).toThrow('not reentrant');
+    })();
+  });
   it('keeps independent modern project links, immutable audience and exact replay while removing only the requested link', () => {
     const { app, db, bytes } = setup();
     const input = { schema_version: 2 as const, kind: 'echo-person-document-upload-v2' as const, request_id: randomUUID(),
