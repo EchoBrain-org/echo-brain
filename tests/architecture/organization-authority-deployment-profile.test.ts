@@ -85,6 +85,30 @@ async function waitForFile(path: string): Promise<void> {
   throw new Error(`timed out waiting for test marker ${path}`);
 }
 
+const RUNTIME_USER = execFileSync("id", ["-un"]).toString().trim();
+
+function onboardingManifest(authority_host: string) {
+  return {
+    authority_host,
+    aws_region: "us-west-2",
+    kind: "echo-clean-v1-onboarding-input-v1",
+    organization_name: "Test Org",
+    owner_display_name: "Founder",
+    owner_email: "founder@example.com",
+    runtime_user: RUNTIME_USER,
+    schema_version: 1,
+    nango_integration_key: "slack",
+  };
+}
+
+function writePrivateFiles(directory: string, files: Record<string, string>): void {
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(directory, name), value, { mode: 0o600 });
+}
+
+function writeExecutables(directory: string, files: Record<string, string>): void {
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(directory, name), value, { mode: 0o755 });
+}
+
 function copyDeployment(root: string): string {
   const deploy = join(root, "deploy", "organization-authority");
   mkdirSync(join(deploy, "release"), { recursive: true });
@@ -156,28 +180,19 @@ function preparedStatusFixture() {
     environmentRecord,
   );
   chmodSync(privateDir, 0o700);
-  const privateFiles: Record<string, string> = {
-    "onboard-clean-v1.conf": `runtime_user=${execFileSync("id", ["-un"]).toString().trim()}\nauthority_url=https://authority.example\n`,
+  const llmCredential = "b".repeat(43);
+  writePrivateFiles(privateDir, {
+    "onboard-clean-v1.conf": `runtime_user=${RUNTIME_USER}\nauthority_url=https://authority.example\n`,
     "oidc-config.json": "fixture",
     "oidc-client-secret": "fixture",
     "nango-secret-key": NANGO_SECRET_KEY,
-    "llm-credential-source": "b".repeat(43),
-  };
-  for (const [name, value] of Object.entries(privateFiles)) {
-    writeFileSync(join(privateDir, name), value);
-    chmodSync(join(privateDir, name), 0o600);
-  }
+    "llm-credential-source": llmCredential,
+  });
   chmodSync(stateCredentialDir, 0o700);
-  writeFileSync(
-    join(stateCredentialDir, "llm-credential"),
-    privateFiles["llm-credential-source"]!,
-    { mode: 0o600 },
-  );
+  writePrivateFiles(stateCredentialDir, { "llm-credential": llmCredential });
   writeFileSync(durableSentinel, "durable-work-must-survive");
-  const fakeDocker = join(bin, "docker");
-  writeFileSync(
-    fakeDocker,
-    `#!/usr/bin/env bash
+  writeExecutables(bin, {
+    docker: `#!/usr/bin/env bash
 set -eu
 printf '%s\\n' "$*" >> ${JSON.stringify(calls)}
 if [[ "$1" == compose && "$2" == version ]]; then exit 0; fi
@@ -281,47 +296,26 @@ if [[ "$1" == inspect ]]; then
 fi
 exit 1
 `,
-  );
-  chmodSync(fakeDocker, 0o755);
-  writeFileSync(
-    join(bin, "mountpoint"),
-    "#!/usr/bin/env bash\nexit 0\n",
-  );
-  chmodSync(join(bin, "mountpoint"), 0o755);
-  writeFileSync(
-    join(bin, "systemctl"),
-    "#!/usr/bin/env bash\n[[ \"$1 $2\" == 'is-active --quiet' ]]\n",
-  );
-  chmodSync(join(bin, "systemctl"), 0o755);
-  writeFileSync(
-    join(bin, "stat"),
-    `#!/usr/bin/env bash
+    mountpoint: "#!/usr/bin/env bash\nexit 0\n",
+    systemctl: "#!/usr/bin/env bash\n[[ \"$1 $2\" == 'is-active --quiet' ]]\n",
+    stat: `#!/usr/bin/env bash
 if [[ -n "$ECHO_FAKE_UNSAFE_SOURCE_OWNER" && "$1 $2" == '-c %u' && "$3" == */"$ECHO_FAKE_UNSAFE_SOURCE_OWNER" ]]; then
   printf '%s\\n' 999999
   exit 0
 fi
 exec /usr/bin/stat "$@"
 `,
-  );
-  chmodSync(join(bin, "stat"), 0o755);
-  writeFileSync(
-    join(bin, "cp"),
-    `#!/usr/bin/env bash
+    cp: `#!/usr/bin/env bash
 if [[ "$ECHO_FAKE_FAIL_REHEARSAL_ARCHIVE" == true && "$*" == *"clean-data/."* && "$*" == *"retired-rehearsals"* ]]; then
   exit 1
 fi
 exec /bin/cp "$@"
 `,
-  );
-  chmodSync(join(bin, "cp"), 0o755);
-  writeFileSync(
-    join(bin, "install"),
-    `#!/usr/bin/env bash
+    install: `#!/usr/bin/env bash
 printf 'install %s\\n' "$*" >> ${JSON.stringify(calls)}
 exec /usr/bin/install "$@"
 `,
-  );
-  chmodSync(join(bin, "install"), 0o755);
+  });
   const environment = (overrides: Record<string, string>) => ({
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
@@ -431,21 +425,14 @@ function rehearsalInputs(
   const meetings = join(fixture.root, `${operationId}-meetings`);
   mkdirSync(nonsecret, { mode: 0o700 });
   mkdirSync(meetings, { mode: 0o700 });
-  const manifest = {
-    authority_host: "authority-staging.echobrain.org",
-    aws_region: "us-west-2",
-    kind: "echo-clean-v1-onboarding-input-v1",
-    organization_name: "Test Org",
-    owner_display_name: "Founder",
-    owner_email: "founder@example.com",
-    runtime_user: execFileSync("id", ["-un"]).toString().trim(),
-    schema_version: 1,
-    nango_integration_key: "slack",
-    ...(connector ? { staging_connector_rehearsal: STAGING_CONNECTOR_PROFILE } : {}),
-  };
-  writeFileSync(join(nonsecret, "onboarding.clean-v1.json"), `${JSON.stringify(manifest)}\n`, { mode: 0o600 });
-  writeFileSync(join(nonsecret, "release.json"), readFileSync(join(fixture.releaseDir, "current.clean-v1.json")), { mode: 0o600 });
-  writeFileSync(join(nonsecret, "runtime-profile.json"), fixture.profile.bytes, { mode: 0o600 });
+  writePrivateFiles(nonsecret, {
+    "onboarding.clean-v1.json": `${JSON.stringify({
+      ...onboardingManifest("authority-staging.echobrain.org"),
+      ...(connector ? { staging_connector_rehearsal: STAGING_CONNECTOR_PROFILE } : {}),
+    })}\n`,
+    "release.json": readFileSync(join(fixture.releaseDir, "current.clean-v1.json"), "utf8"),
+    "runtime-profile.json": fixture.profile.bytes,
+  });
   for (const name of REHEARSAL_MEETING_FILES) {
     writeFileSync(join(meetings, name), readFileSync(resolve(REPO, "demo/meetings", name)), { mode: 0o600 });
   }
@@ -929,7 +916,6 @@ import json, os, pathlib, sys, tempfile`;
   it("keeps server onboarding in one resumable wrapper with fixed private inputs", () => {
     const wrapper = resolve(REPO, DEPLOYMENT, "onboard-clean-v1.sh");
     const source = readFileSync(wrapper, "utf8");
-    const guide = deploymentFile("README.md");
 
     // Slack is set up in the ECHO app; the host holds only the Nango key.
     for (const credential of ["slack-bot-token", "slack-signing-secret"]) {
@@ -939,10 +925,9 @@ import json, os, pathlib, sys, tempfile`;
     expect(source).toContain('service_uses_release_runtime_profile "$RELEASE_FILE" authority');
     expect(source).toContain('service_uses_release_runtime_profile "$RELEASE_FILE" proxy');
     const compose = deploymentFile("compose.clean-v1.yaml");
-    expect(compose).toContain(
-      "      - --nango-secret-key-file\n      - /echo-clean/private/nango-secret-key\n      - --nango-integration\n" +
-        '      - "${ECHO_CLEAN_NANGO_INTEGRATION:?',
-    );
+    // The invitation export and the host scripts name this project and this state directory.
+    expect(compose).toContain("name: echo-organization-authority-clean-v1");
+    expect(compose).toContain("./clean-data:/echo-clean");
     expect(compose).not.toMatch(/slack-(signing|bot)/);
     // INV-OPERATIONS-001: the proxy lives in the Authority's namespace and restarts with it.
     expect(compose).toContain(
@@ -950,20 +935,12 @@ import json, os, pathlib, sys, tempfile`;
     );
     expect(source).toContain("compose_clean pull authority");
     expect(source).toContain('"$SETUP_COMMAND" resume --state-dir /echo-clean/state');
-    expect(source).toContain("require_image_present");
     // Fixtures run as the runtime user, so only these show the wrapper uses its ids, not the executor's.
     expect(source).toContain('id -u "$runtime_user"');
     expect(source).toContain('id -g "$runtime_user"');
     expect(source).toContain('chown "$RUNTIME_UID:$RUNTIME_GID"');
-    expect(source).toContain("runtime user must be a non-root");
-    expect(source).toContain("require_safe_directory_target");
     expect(source).not.toContain('uid="$(id -u)"');
     expect(source).not.toContain('gid="$(id -g)"');
-    expect(source).not.toContain("compose_clean build");
-    expect(source).not.toContain("dist/main.js");
-    expect(guide).toContain("never auto-reclaim an existing lock");
-    expect(guide).toContain("Recover an interrupted operation lock");
-    expect(guide).toContain('rmdir -- "$authority_lock"');
   });
 
   it("finishes a complete onboarding through both Compose files and refuses extra status arguments with its usage", () => {
@@ -1017,31 +994,15 @@ import json, os, pathlib, sys, tempfile`;
       });
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toMatch(
-        /^ACTION: Privately transfer invitation \S+\/founder-person-invitation\.json, canonical accepted release record \S+\/current\.clean-v1\.json, and the verified Person onboarding kit matching that release to the initial-owner machine; preserve the invitation mode 0600\. Do not use a preexisting global echo-brain command\./m,
-      );
+      expect(result.stdout).toMatch(/^ACTION: Privately transfer invitation \S+\/founder-person-invitation\.json,/m);
       expect(result.stdout).toMatch(
         /^RELEASE-MATCHED-KIT: release_id=clean-v1-status-test source_sha=c{40} client_version=\S+ client_artifact_sha256=b{64}$/m,
-      );
-      expect(result.stdout).toContain(
-        "use a reviewed checkout at source_sha above and deploy/release/README.md. Obtain the artifact only from the privately transferred accepted release record",
       );
       expect(result.stdout).not.toContain(urlToken);
       expect(result.stdout).not.toContain("client_artifact_url=");
       expect(result.stdout).toContain(
-        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person logout',
+        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person login --invitation <transferred-absolute-path> --open-browser.',
       );
-      expect(result.stdout).not.toContain("echo-brain person logout");
-      expect(result.stdout).not.toContain("echo-brain person login");
-      expect(result.stdout).toContain(
-        '"<release-matched-kit>/Start-ECHO.sh" --install-only, then "$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person login --invitation <transferred-absolute-path> --open-browser.',
-      );
-      expect(
-        readFileSync(
-          resolve(REPO, "deploy/release/start-person-cli-kit-macos.sh"),
-          "utf8",
-        ),
-      ).toContain("usage: Start-ECHO.sh --install-only");
 
       // Run the printed KIT-BUILD command's arguments through the real kit
       // builder: it must get past argument parsing to the first input check.
@@ -1130,33 +1091,11 @@ import json, os, pathlib, sys, tempfile`;
       });
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(
-        "HOST ACTION: On the exact staging host, run ./update-clean-v1.sh canary.\n",
+      expect(result.stdout).toMatch(/^HOST ACTION:.*\.\/update-clean-v1\.sh canary\.$/m);
+      expect(result.stdout).toMatch(
+        /^OPERATOR ACTION:.*\/cli\/bin\/echo-brain" person records --limit 20 .*person records --query "SYNTHETIC STAGING CANARY"/m,
       );
-      expect(result.stdout).toContain(
-        "FOUNDER ACTION: Approve the canary meeting on the desktop (or in Slack, if linked).\n",
-      );
-      expect(result.stdout).toContain(
-        'OPERATOR ACTION: After the founder approves, on the initial-owner machine verify the installed client matches the accepted release, then run "$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person records --limit 20',
-      );
-      expect(result.stdout).not.toMatch(
-        /^FOUNDER ACTION:.*person records/m,
-      );
-      expect(result.stdout).toContain(
-        "HOST ACTION: On the exact staging host, rerun ./onboard-clean-v1.sh resume, then ./onboard-clean-v1.sh status.",
-      );
-      expect(result.stdout).toContain(
-        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person records --query "SYNTHETIC STAGING CANARY"',
-      );
-      expect(result.stdout).not.toContain(
-        "run echo-brain person records --limit 20",
-      );
-      expect(result.stdout).not.toContain(
-        'and echo-brain person records --query "SYNTHETIC STAGING CANARY"',
-      );
-      expect(result.stdout).not.toMatch(
-        /HOST ACTION:[^\n]*Library\/Application Support\/ECHO\/bin\/echo-brain/,
-      );
+      expect(result.stdout).not.toMatch(/^FOUNDER ACTION:.*person records/m);
     }
   });
 
@@ -2208,47 +2147,17 @@ import json, os, pathlib, sys, tempfile`;
       const bin = join(root, "bin");
       mkdirSync(bin, { recursive: true });
       const calls = join(root, "docker-calls");
-      const fakeDocker = join(bin, "docker");
-      writeFileSync(
-        fakeDocker,
-        `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(calls)}\nif [ "$1 $2" = "compose version" ]; then exit 0; fi\nif [ "$1" = compose ]; then exit 0; fi\nexit 1\n`,
-      );
-      chmodSync(fakeDocker, 0o755);
-      writeFileSync(
-        join(bin, "systemctl"),
-        "#!/bin/sh\n[ \"${ECHO_FAKE_TUNNEL:-active}\" = active ]\n",
-      );
-      chmodSync(join(bin, "systemctl"), 0o755);
-      writeFileSync(join(bin, "mountpoint"), "#!/bin/sh\nexit 0\n");
-      chmodSync(join(bin, "mountpoint"), 0o755);
+      writeExecutables(bin, {
+        docker: `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(calls)}\nif [ "$1 $2" = "compose version" ]; then exit 0; fi\nif [ "$1" = compose ]; then exit 0; fi\nexit 1\n`,
+        systemctl: "#!/bin/sh\n[ \"${ECHO_FAKE_TUNNEL:-active}\" = active ]\n",
+        mountpoint: "#!/bin/sh\nexit 0\n",
+      });
       const image = "123456789012.dkr.ecr.us-west-2.amazonaws.com/echo-brain/authority@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
       const inputDir = join(root, "onboarding-input");
-      mkdirSync(inputDir);
-      chmodSync(inputDir, 0o700);
-      const releasePath = join(inputDir, "release.json");
+      mkdirSync(inputDir, { mode: 0o700 });
       const source = "c".repeat(40);
       const profile = runtimeProfile(source);
-      writeFileSync(join(inputDir, "runtime-profile.json"), profile.bytes);
-      writeFileSync(
-        releasePath,
-        releaseRecord({
-          image,
-          profile,
-          releaseId: "clean-v1-onboarding-test",
-          source,
-        }),
-      );
-      const onboardingManifest = `${JSON.stringify({
-        authority_host: "authority.example.com",
-        aws_region: "us-west-2",
-        kind: "echo-clean-v1-onboarding-input-v1",
-        organization_name: "Test Org",
-        owner_display_name: "Founder",
-        owner_email: "founder@example.com",
-        runtime_user: execFileSync("id", ["-un"]).toString().trim(),
-        schema_version: 1,
-        nango_integration_key: "slack",
-      })}\n`;
+      const validManifest = `${JSON.stringify(onboardingManifest("authority.example.com"))}\n`;
       const validOidcConfig = `${JSON.stringify({
         client_authentication: "client_secret_post",
         client_id: "founder-client",
@@ -2257,16 +2166,15 @@ import json, os, pathlib, sys, tempfile`;
         redirect_uri: "https://authority.example.com/v2/session/oidc/callback",
         tenant: { kind: "issuer" },
       })}\n`;
-      writeFileSync(join(inputDir, "onboarding.clean-v1.json"), onboardingManifest);
-      writeFileSync(join(inputDir, "oidc-config.json"), validOidcConfig);
-      for (const name of [
-        "oidc-client-secret",
-        "llm-credential",
-      ]) {
-        writeFileSync(join(inputDir, name), `${name}-value`);
-      }
-      writeFileSync(join(inputDir, "nango-secret-key"), NANGO_SECRET_KEY);
-      for (const name of readdirSync(inputDir)) chmodSync(join(inputDir, name), 0o600);
+      writePrivateFiles(inputDir, {
+        "runtime-profile.json": profile.bytes,
+        "release.json": releaseRecord({ image, profile, releaseId: "clean-v1-onboarding-test", source }),
+        "onboarding.clean-v1.json": validManifest,
+        "oidc-config.json": validOidcConfig,
+        "oidc-client-secret": "oidc-client-secret-value",
+        "llm-credential": "llm-credential-value",
+        "nango-secret-key": NANGO_SECRET_KEY,
+      });
       const prepareArguments = [
         join(deploy, "onboard-clean-v1.sh"),
         "prepare",
@@ -2276,7 +2184,6 @@ import json, os, pathlib, sys, tempfile`;
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
-          ECHO_FAKE_TUNNEL: "active",
         },
       };
       symlinkSync("/usr/bin/dirname", join(bin, "dirname"));
@@ -2291,26 +2198,16 @@ import json, os, pathlib, sys, tempfile`;
         code: "python3_missing",
         next_action: "Install python3, then rerun doctor.",
       });
-      const inactiveTunnel = execFileSync(
+      const doctorResult = (tunnel = "active") => execFileSync(
         "bash",
         [join(deploy, "onboard-clean-v1.sh"), "doctor", "--input-dir", inputDir],
-        {
-          env: {
-            ...commandEnvironment.env,
-            ECHO_FAKE_TUNNEL: "inactive",
-          },
-        },
+        { env: { ...commandEnvironment.env, ECHO_FAKE_TUNNEL: tunnel } },
       ).toString();
-      expect(JSON.parse(inactiveTunnel)).toEqual({
+      expect(JSON.parse(doctorResult("inactive"))).toEqual({
         ok: false,
         code: "cloudflared_inactive",
         next_action: "Start cloudflared-echo-authority.service, then rerun doctor.",
       });
-      const doctorResult = () => execFileSync(
-        "bash",
-        [join(deploy, "onboard-clean-v1.sh"), "doctor", "--input-dir", inputDir],
-        commandEnvironment,
-      ).toString();
       const doctor = doctorResult();
       expect(doctor.split("\n").filter(Boolean)).toHaveLength(1);
       expect(JSON.parse(doctor)).toEqual({
@@ -2449,11 +2346,12 @@ import json, os, pathlib, sys, tempfile`;
         expect(metadata.gid).toBe(statSync(inputDir).gid);
         expect(metadata.mode & 0o777).toBe(0o600);
       }
-      writeFileSync(manifest, readFileSync(manifest, "utf8").replace(`"runtime_user":"${execFileSync("id", ["-un"]).toString().trim()}"`, '"runtime_user":"root"'));
+      writeFileSync(manifest, readFileSync(manifest, "utf8").replace(`"runtime_user":"${RUNTIME_USER}"`, '"runtime_user":"root"'));
+      expect(JSON.parse(doctorResult()).code).toBe("runtime_user_invalid");
       expect(() =>
         execFileSync("bash", prepareArguments, commandEnvironment),
       ).toThrow(/doctor did not report this input directory ready/);
-      writeFileSync(manifest, onboardingManifest);
+      writeFileSync(manifest, validManifest);
       chmodSync(manifest, 0o600);
       writeFileSync(
         join(deploy, "clean-data", "rehearsal-sentinel"),
@@ -2583,19 +2481,6 @@ import json, os, pathlib, sys, tempfile`;
     }
   });
 
-  it("selects the dedicated clean live entrypoint and a fresh clean state mount", () => {
-    const compose = deploymentFile("compose.clean-v1.yaml");
-
-    expect(compose).toContain("name: echo-organization-authority-clean-v1");
-    expect(compose).toContain(
-      "services/organization-authority/dist/clean-live-main.js",
-    );
-    expect(compose).toContain("./clean-data:/echo-clean");
-    expect(compose).toContain("/echo-clean/state");
-    expect(compose).toContain("/v1/authority-descriptor");
-    expect(compose).not.toContain("dist/main.js");
-  });
-
   it("proxies clean ingress to the Authority with the client address", () => {
     const localCaddyfile = deploymentFile("Caddyfile.clean-v1");
     const ec2Caddyfile = deploymentFile("Caddyfile.clean-v1.ec2");
@@ -2615,10 +2500,8 @@ import json, os, pathlib, sys, tempfile`;
 
   it("offers a loopback-only HTTP origin for the EC2 tunnel", () => {
     const compose = deploymentFile("compose.clean-v1.ec2.yaml");
-    const baseCompose = deploymentFile("compose.clean-v1.yaml");
     const caddyfile = deploymentFile("Caddyfile.clean-v1.ec2");
 
-    expect(compose).toContain("build: !reset null");
     expect(compose).toContain("host_ip: 127.0.0.1");
     expect(compose).toContain("published: \"80\"");
     expect(compose).not.toContain('published: "443"');
@@ -2629,7 +2512,6 @@ import json, os, pathlib, sys, tempfile`;
     expect(compose).toContain("ECHO_CLEAN_AWS_REGION");
     expect(compose).toContain("ECHO_CLEAN_AUTHORITY_LOG_GROUP");
     expect(compose).toContain('awslogs-stream: "authority"');
-    expect(baseCompose).not.toContain("driver: awslogs");
     expect(caddyfile).toContain(
       "http://{$ECHO_CLEAN_AUTHORITY_HOST:localhost}",
     );

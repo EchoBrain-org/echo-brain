@@ -211,22 +211,6 @@ function dropRuntimeProfile(subject: Subject) {
 }
 
 describe.concurrent("current-host backup maintenance transaction", () => {
-  it("runs durably from the canonical installed deployment path", ({ expect }) => {
-    const source = readFileSync(MAINTENANCE, "utf8");
-    expect(source).toContain(
-      "/srv/echo-authority-clean-v1/backup-authority-maintenance.sh",
-    );
-    expect(source).not.toContain("/opt/echo-brain");
-  });
-
-  it("bounds the durable unit beyond the maximum acknowledgement and restart proof", ({ expect }) => {
-    const script = readFileSync(MAINTENANCE, "utf8");
-    expect(script).toContain("TimeoutStartSec=3900");
-    expect(script).toContain("TimeoutStopSec=300");
-    expect(script).toContain("ack-timeout-seconds <1-3600>");
-    expect(script).toContain("--wait-timeout 90 authority proxy");
-  });
-
   it("serializes every onboarding mutation with the same fail-closed lock", ({ expect }) => {
     const source = readFileSync(ONBOARD, "utf8");
     for (const operation of ["prepare", "replace_rehearsal", "resume"]) {

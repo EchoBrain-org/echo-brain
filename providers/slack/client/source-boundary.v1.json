@@ -45,15 +45,5 @@
         "buffer"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Person Slack identity-link contract",
-        "path": "providers/slack/client/src/organization-api/person-slack-identity-link.ts",
-        "export": "validateOrganizationPersonSlackIdentityLinkBeginRequest"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

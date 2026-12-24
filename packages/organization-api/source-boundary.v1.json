@@ -23,31 +23,6 @@
   "allowed_external_packages": [],
   "allowed_node_builtins": [],
   "runtime_assets": [],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Organization API public contract",
-        "path": "packages/organization-api/src/index.ts",
-        "export": "validateOrganizationPersonSession"
-      },
-      {
-        "name": "Organization API contract types",
-        "path": "packages/organization-api/src/contracts.ts",
-        "export": "OrganizationPersonSessionV2"
-      },
-      {
-        "name": "Person update contracts",
-        "path": "packages/organization-api/src/person-updates.ts",
-        "export": "validatePersonUpdateRequestId"
-      },
-      {
-        "name": "Project context V1 contracts",
-        "path": "packages/organization-api/src/project-context-v1.ts",
-        "export": "validateProjectCreateV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "organization-api-has-no-implementation-dependencies",

@@ -23,16 +23,6 @@
     "buffer"
   ],
   "runtime_assets": [],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Organization Protocol public API",
-        "path": "packages/organization-protocol/src/index.ts",
-        "export": "createOrganizationRecordEnvelopeV4"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "organization-protocol-depends-only-on-federation-protocol",

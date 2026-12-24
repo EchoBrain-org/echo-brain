@@ -13,16 +13,6 @@
   "allowed_external_packages": [],
   "allowed_node_builtins": ["buffer", "crypto"],
   "runtime_assets": [],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "P-256 signature profile",
-        "path": "packages/federation-protocol/src/signature-profile.ts",
-        "export": "verifyP256LowSSignature"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "federation-protocol-is-self-contained",
