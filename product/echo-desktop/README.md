@@ -118,18 +118,31 @@ Due Nov 20"), each opening its page, and a follow-up with no meeting behind it
 says "From a chat" wherever a meeting's title would be. `npm start --
 ask-follow-ups` answers every Ask with one such draft.
 
-The refresh checks also read what arrived in your projects (`person
-project-activity`): the first check after sign-in, a return to ECHO and a wake
-read it at once; any other check shares one read every two minutes, and no
-check waits for it. A project shows a small signal dot in the sidebar when a
-note or document was filed in it, a meeting record approved into it, or a
-follow-up of its meetings moved, by someone else and readable by you, since you
-last opened it; live Jira and Confluence edits do not count. Opening it clears
-the dot, and its rows added since your previous visit say **New** for that
-visit. When you last opened each project is kept in the window's storage, per
-account under a hash of it, and goes when the timeline does: at our own
-sign-out, or when another account signs in here. A project seen for the first
-time has no dot, and a read that fails leaves the dots as they were.
+When an Ask answer or a recorded meeting has several follow-ups you can
+dismiss, choose **Select follow-ups** to review them together. Dismissed
+cards fold into **Dismissed** under the answer or meeting. Expand it to
+see the history.
+
+After the first activity check, a new note from your iPhone or another
+device puts a dot beside its destination in the sidebar. Open **Only me**
+or the project to clear the dot. If the destination is open, its list
+refreshes in place. Saving a note on this desktop stays quiet. A note alone
+doesn't increase the Home task count.
+
+ECHO checks at sign-in, on return to the app, and on wake. Regular refreshes
+share one activity check every two minutes. The first check establishes a
+baseline for each destination. ECHO tracks the newest readable note time
+per destination, so multiple arrivals share a dot. A newer desktop save
+can cover an earlier arrival between checks.
+
+The Person client asks for these times with `project-activity --include-own-notes`.
+With an older client or Authority, the usual project dots still work for
+other people's notes, documents, approved records, and follow-up changes you
+can read. Live Jira and Confluence edits are excluded. Rows added since
+your previous project visit say **New** for that visit.
+
+ECHO keeps visit times per account in the window's storage. Signing out or
+switching accounts clears them. A failed check leaves existing dots in place.
 
 Home zooms ([Home altitude v1](../../docs/product/2026-10-29-home-altitude-v1.md),
 [One place to look v1](../../docs/product/2026-10-30-one-place-home-v1.md)).
@@ -266,9 +279,21 @@ them just now. A meeting's list says when it was approved:
 "Approved Oct 6", a faint link to its decision page (the whole meeting, each
 destination with its own check; over the list, so Back returns to it, and that
 destination's follow-ups line goes back to the list) when you approved it. A
-meeting sent to several destinations has a record, and so a list, for each. A Not sent row you may send has a tick, and a meeting's list
-ticks them all when it opens; **Send N** sends the ticked rows to their
-owners and **Dismiss N** dismisses them, the rest stay Not sent. The owner
+meeting sent to several destinations has a record, and so a list, for each.
+
+Choose **Select all shown** to select the loaded follow-ups you can dismiss
+under the current owner filter. You can also select individual rows or
+choose **Clear selection**. A meeting list preselects drafts that are ready
+to send. **Send N** counts only selected drafts ready to send. **Dismiss N**
+also includes selected open tasks and drafts without owners.
+
+ECHO stops the batch at the first failure and reports what changed.
+**Reopen N** restores previously open tasks if ECHO confirmed the dismissal
+and the owner and state still match. Review dismissed drafts in **Dismissed** before sending them.
+After a change, the Home badge and affected project and person views
+refresh without switching pages.
+
+The owner
 chip changes the owner at once, before or after sending, from a people picker
 that offers you first ("You"); a dashed **Pick owner** means ECHO found no one
 (faint words when you may not pick). The list stays where it is: after a
