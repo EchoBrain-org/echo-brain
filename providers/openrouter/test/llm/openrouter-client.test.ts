@@ -83,7 +83,7 @@ describe('OpenRouter provider client', () => {
     expect(JSON.stringify(events)).not.toContain('private upstream error');
   });
 
-  it('uses stable Chat Completions with strict required-parameter routing', async () => {
+  it('uses stable Chat Completions with strict required-parameter routing and denied data collection', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const result = await client(
       {
@@ -117,7 +117,7 @@ describe('OpenRouter provider client', () => {
           schema: generationRequest.schema,
         },
       },
-      provider: { require_parameters: true },
+      provider: { require_parameters: true, data_collection: 'deny' },
     });
     expect(result).toEqual({
       content: '{"signals":[]}',
