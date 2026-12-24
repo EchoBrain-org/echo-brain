@@ -9,7 +9,6 @@ import { trapTab } from './compose.js';
 import { Close, Doc, Saved, Warning } from './icons.js';
 import { Face } from './people.js';
 
-/** Where one file stands, in the app's own words. Before the project exists a file is only listed. */
 function fileLabel(file: ProjectFile, halted: boolean, queued: boolean): string {
   switch (file.status) {
     case 'waiting': return !queued ? '' : halted ? 'Not started' : 'Waiting';
@@ -22,7 +21,6 @@ function fileLabel(file: ProjectFile, halted: boolean, queued: boolean): string 
   }
 }
 
-/** Where one person picked stands. Before the project exists they are only listed. */
 function pickLabel(pick: ProjectPick, halted: boolean, queued: boolean): string {
   switch (pick.status) {
     case 'waiting': return !queued ? '' : halted ? 'Not started' : 'Waiting';
@@ -34,7 +32,6 @@ function pickLabel(pick: ProjectPick, halted: boolean, queued: boolean): string 
   }
 }
 
-/** ×: only for a row nothing was sent for. */
 function Remove({ name, testId, id }: { name: string; testId: string; id: number }) {
   return (
     <button type="button" class="icon-button" aria-label={`Remove ${name}`} data-testid={testId} onClick={() => removeRow(id)}><Close /></button>
@@ -63,10 +60,7 @@ function FileRow({ file, halted, queued, busy }: { file: ProjectFile; halted: bo
   );
 }
 
-/**
- * A person picked. An add whose outcome is unknown is resent as it was (Try
- * again), as People does; there is no status to check for a project change.
- */
+/** An add whose outcome is unknown is resent as it was: there is no status to check for a project change. */
 function PickRow({ pick, halted, queued, busy }: { pick: ProjectPick; halted: boolean; queued: boolean; busy: boolean }) {
   const trouble = pick.status === 'unknown' || pick.status === 'failed' || pick.status === 'skipped';
   const label = pickLabel(pick, halted, queued);
@@ -86,11 +80,6 @@ function PickRow({ pick, halted, queued, busy }: { pick: ProjectPick; halted: bo
   );
 }
 
-/**
- * People, from the organization's directory: you, as the project's lead, the
- * people picked, and the people found by name to pick. Picking sends nothing
- * until the project exists.
- */
 function Picker({ state, sheet, field, queued, halted, busy }: {
   state: State; sheet: NewProjectSheet; field: { current: HTMLInputElement | null }; queued: boolean; halted: boolean; busy: boolean;
 }) {
@@ -135,7 +124,6 @@ function Picker({ state, sheet, field, queued, halted, busy }: {
   );
 }
 
-/** Skip…: the person may have been added, or the file saved, so it is asked first. Keep has the focus. */
 function SkipConfirm({ sheet }: { sheet: NewProjectSheet }) {
   const keep = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -156,7 +144,6 @@ function SkipConfirm({ sheet }: { sheet: NewProjectSheet }) {
   );
 }
 
-/** Close, asked first: what may have arrived would no longer be checked or tried again. */
 function CloseQuestion({ what }: { what: string }) {
   return (
     <div class="new-project-foot" aria-live="polite">
@@ -167,7 +154,6 @@ function CloseQuestion({ what }: { what: string }) {
   );
 }
 
-/** What the close question says may have arrived, once the project exists. */
 function mayHave(sheet: NewProjectSheet): string {
   const person = sheet.picks.some(pick => pick.status === 'unknown');
   const file = sheet.files.some(entry => entry.status === 'unknown');
@@ -175,7 +161,6 @@ function mayHave(sheet: NewProjectSheet): string {
     : 'A file may still have been saved.';
 }
 
-/** What the foot of the sheet offers: before the project exists, Create and its recovery; after, Done. */
 function Foot({ sheet }: { sheet: NewProjectSheet }) {
   const busy = newProjectBusy(sheet);
   const { create } = sheet;
@@ -225,14 +210,6 @@ function Foot({ sheet }: { sheet: NewProjectSheet }) {
   );
 }
 
-/**
- * New project, one page: a name, then People and Files, both optional and
- * usable from the start. Nothing is sent before Create. Create makes the
- * project; then, with a status on each row, each person is added and each
- * file saved, one at a time, and the project opens behind the sheet. Done
- * closes it. While another app is in front its people are hidden; files
- * still drop.
- */
 export function NewProject({ state, sheet }: { state: State; sheet: NewProjectSheet }) {
   const box = useRef<HTMLDivElement>(null);
   const name = useRef<HTMLInputElement>(null);
@@ -241,13 +218,11 @@ export function NewProject({ state, sheet }: { state: State; sheet: NewProjectSh
   const made = sheet.project;
   // Whether the focus was last in the people listed, where an Add or a × takes its own button away.
   const inPeople = useRef(false);
-  // The name first. Once the project exists, a control you are in keeps the focus; else the sheet.
   useLayoutEffect(() => {
     const at = document.activeElement;
     if (made && at !== box.current && box.current?.contains(at)) return;
     (made ? box.current : name.current)?.focus();
   }, [made?.project_id]);
-  // What had the focus went (an Add, a ×, Create, a Skip question): it goes back to finding people, or to the sheet, so Tab stays here.
   useEffect(() => {
     if (sheet.skip !== null || !box.current || box.current.contains(document.activeElement)) return;
     ((inPeople.current ? find.current : null) ?? box.current).focus();

@@ -6,7 +6,7 @@ import { loadHome, loadProjects, meetingCommand, useStore } from '../store.js';
 import { Passage } from './ask.js';
 import { Calendar, Caret } from './icons.js';
 
-/** A meeting's day, "Oct 6", from the date Granola gives it: the day its own label states, not that day in UTC. */
+/** The day Granola's own label states, not that day in UTC. */
 function day(date: string): string {
   const label = /^([A-Z][a-z]{2} \d{1,2}),/.exec(date)?.[1];
   if (label !== undefined) return label;
@@ -14,7 +14,6 @@ function day(date: string): string {
   return Number.isNaN(time) ? date : new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** A labelled select, in the sheet's style, named by its label alone (not its options' text). */
 function Select({ label, value, disabled, onChange, children }: {
   label: string; value: string; disabled: boolean; onChange(value: string): void; children: ComponentChildren;
 }) {
@@ -29,11 +28,6 @@ function Select({ label, value, disabled, onChange, children }: {
   );
 }
 
-/**
- * Granola: what ECHO imports by itself (nothing, the meetings you captured, or one folder), and any meeting you add by
- * hand. Browsing never saves meeting content; only Extract for review and automatic import do, with your consent given once.
- * Imported meetings stay yours until you approve items from them: a suggested project only pre-ticks where they go.
- */
 export function Meetings({ toolId }: { toolId: string }) {
   const command = <K extends PersonMeetingOperationV2['operation']>(operation: PersonMeetingOperationV2 & { readonly operation: K }) => meetingCommand<K>(operation, toolId);
   const state = useStore();
@@ -42,13 +36,11 @@ export function Meetings({ toolId }: { toolId: string }) {
   const [meetings, setMeetings] = useState<PersonMeetingResultsV2['browse']['meetings']>([]);
   const [browseState, setBrowseState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   const [preview, setPreview] = useState<PersonMeetingResultsV2['open'] | null>(null);
-  // Automatic extraction: what it watches, its folder, and the project it suggests.
   const [mode, setMode] = useState<PersonMeetingWatchV2>('off'), [watchFolder, setWatchFolder] = useState(''), [suggest, setSuggest] = useState('');
-  // One meeting by hand: from your recent meetings ('') or a folder, and the project it suggests.
   const [from, setFrom] = useState(''), [project, setProject] = useState('');
   const [retain, setRetain] = useState(false);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
-  // The controls show the active watch each time it changes, and Off once it goes; unsaved choices survive a refresh.
+  // Reset only when the watch changes, so unsaved choices survive a refresh.
   const shown = useRef('');
   function show(watch: PersonMeetingHomeV2['sources'][number] | undefined) {
     const key = watch === undefined ? '' : JSON.stringify([watch.source_key, watch.watch, watch.folder_id, watch.project_id]);
@@ -56,7 +48,6 @@ export function Meetings({ toolId }: { toolId: string }) {
     shown.current = key;
     setMode(watch?.watch ?? 'off'); setWatchFolder(watch?.folder_id ?? ''); setSuggest(watch?.project_id ?? '');
   }
-  /** Your recent meetings, or one folder's, newest first. */
   async function browse(folder: string) {
     setMeetings([]); setPreview(null); setBrowseState('loading');
     try {
@@ -90,11 +81,10 @@ export function Meetings({ toolId }: { toolId: string }) {
   const projectOptions = projects.map(p => <option key={p.project_id} value={p.project_id}>{p.name}</option>);
   const moreProjects = state.projects.next && <button type="button" class="link-button" disabled={busy || state.projects.loading} onClick={() => void loadProjects(true)}>More projects</button>;
   const watch = home?.sources.find(s => s.watch !== 'off');
-  // The watch's suggestion stays named while its project is on a page not loaded yet.
+  // The watch's project may be on a page not loaded yet.
   const suggestOptions = suggest !== '' && !projects.some(p => p.project_id === suggest)
     ? [...projectOptions, <option key={suggest} value={suggest}>{projectName(suggest)}</option>] : projectOptions;
   const watchState = !watch ? '' : !watch.baseline ? 'Preparing' : watch.checked_at ? `Checked ${dateTime(watch.checked_at)}` : 'Active';
-  // Save starts a watch, or updates the active one once its controls differ from it.
   const unsaved = mode !== 'off' && (!watch || mode !== watch.watch || (mode === 'folder' && watchFolder !== (watch.folder_id ?? '')) || suggest !== (watch.project_id ?? ''));
 
   const saveWatch = () => void run(async () => {
@@ -103,7 +93,6 @@ export function Meetings({ toolId }: { toolId: string }) {
   });
   const stopWatch = () => void run(async () => {
     await command({ operation: 'watch', watch: 'off', folder_id: null, project_id: null, settings_sha256: home!.settings_sha256, retain: true });
-    // A new watch starts from nothing: no folder and no suggestion.
     await refresh(); if (alive.current) { setMode('off'); setWatchFolder(''); setSuggest(''); }
   });
 

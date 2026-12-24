@@ -15,12 +15,10 @@ const INVITATION: Record<Employee['invitation'], string> = {
   pending: 'Awaiting sign-in', expired: 'Invitation expired', redeemed: 'Onboarded', none: 'No invitation',
 };
 
-/** Membership and invitation are separate: "Active · Awaiting sign-in". */
 function standing(employee: Employee): string {
   return `${employee.membership === 'active' ? 'Active' : 'Revoked'} · ${INVITATION[employee.invitation]}`;
 }
 
-/** Revoke access… cannot be undone, so it is asked first. Cancel has the focus. */
 function ConfirmRevoke({ employee }: { employee: Employee }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -73,7 +71,6 @@ function EmployeeRow({ employee, page }: { employee: Employee; page: Organizatio
   );
 }
 
-/** What the last change did, and what can follow it: Show invitation in Finder, and an invite's Undo. */
 function Status({ page }: { page: OrganizationState }) {
   const { saved, write } = page;
   if (write?.status === 'sending') return <div class="org-status notice" data-testid="org-status" aria-live="polite">Saving</div>;
@@ -99,13 +96,6 @@ function Status({ page }: { page: OrganizationState }) {
   );
 }
 
-/**
- * People & invites: the organization's employees, for its owners. The name
- * and email typed narrow the list (search), then Invite… saves a private
- * invitation folder where main's dialog says, with an Undo. Revoke access is
- * asked first. A change whose outcome is unknown empties the list until
- * Refresh reads it again.
- */
 export function Organization({ state, page }: { state: State; page: OrganizationState }) {
   const account = state.status?.account;
   const shown = shownEmployees(page);
