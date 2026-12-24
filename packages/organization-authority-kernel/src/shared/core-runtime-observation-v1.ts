@@ -8,15 +8,15 @@ export { coreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticErrorKindV1
 /** Fixed core-runtime boundaries carried by the existing journey transport. */
 const CORE_RUNTIME_PHASES_V1 = [
   "person_tools_status", "person_tool_delivery", "person_tool_completion",
-  "worker_request", "worker_gate", "worker_execution", "worker_timer", "source_poll", "source_cursor",
+  "worker_request", "worker_execution", "worker_timer", "source_poll", "source_cursor",
   "source_intake", "extraction", "candidate_persist", "approval_staging", "recovery",
-  "approval_delivery", "approval_review", "approval_observation", "record_append", "approval_action", "approval_terminal_update",
+  "approval_delivery", "approval_review", "approval_observation", "record_append", "approval_action",
   "search_reconciliation", "search_snapshot", "search_build",
   "search_validation", "search_publication", "model_call",
   "model_parse", "model_schema", "model_grounding", "ask_request", "http_request", "ask_planner", "ask_answer",
   "ask_resolve",
   // A research trigger renderer's model call (research trigger contract v1), such as the impact card's.
-  "research_render", "research_run", "research_brief", "research_starting_read", "research_preload", "research_loop", "research_output", "research_output_view", "research_revalidation", "research_audit", "research_release",
+  "research_render", "research_run", "research_brief", "research_starting_read", "research_loop", "research_output", "research_output_view", "research_revalidation", "research_audit", "research_release",
   // One evidence-desk call each (search, open, list, revalidate), from Ask or the evidence doors.
   "evidence_search", "evidence_open", "evidence_list", "evidence_revalidate", "evidence_connection",
 ] as const;
