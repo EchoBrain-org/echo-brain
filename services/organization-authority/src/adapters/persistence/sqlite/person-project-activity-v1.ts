@@ -6,6 +6,7 @@ import {
   PERSON_ORIGINAL_NOTE_NOT_QUARANTINED_V1,
   personOriginalAclV1,
   personOriginalGrantedProjectIdsV1,
+  personOriginalScopeFilterV1,
 } from './person-original-access-v1.js';
 import { publishedRecordsOfApproverV1 } from './published-approval-records-v1.js';
 
@@ -56,6 +57,28 @@ export class SqlitePersonProjectActivityV1 {
       if (times.length > 0) latest.set(projectId, times.at(-1)!);
     }
     return latest;
+  }
+
+  /** Captured notes by the caller, with the same audience and association checks as the list. */
+  ownNotes(actor: PersonAccessAuthorization, projectIds: readonly string[]): { projects: ReadonlyMap<string, string>; privateAt: string | null } {
+    this.assertInTransaction();
+    const grants = personOriginalGrantedProjectIdsV1(this.database, actor);
+    const acl = personOriginalAclV1('u', actor, grants);
+    const scope = personOriginalScopeFilterV1('u', actor, { kind: 'only_me' });
+    const projects = new Map<string, string>();
+    const note = this.database.prepare(`SELECT MAX(u.received_at)
+      FROM authority_project_context_associations_v1 AS association
+      CROSS JOIN ${PERSON_ORIGINAL_NOTE_CUSTODY_V1} u ON u.context_id = association.context_id AND u.organization_id = association.organization_id
+      WHERE association.project_id = ? AND association.organization_id = ? AND u.membership_id = ? AND u.principal_id = ?
+        AND ${acl.sql} AND ${PERSON_ORIGINAL_NOTE_NOT_QUARANTINED_V1}`).pluck();
+    for (const projectId of new Set(projectIds)) {
+      const at = note.get(projectId, actor.organization_id, actor.membership_id, actor.principal_id, ...acl.args);
+      if (typeof at === 'string') projects.set(projectId, at);
+    }
+    const privateAt = this.database.prepare(`SELECT MAX(u.received_at) FROM ${PERSON_ORIGINAL_NOTE_CUSTODY_V1} u
+      WHERE u.organization_id = ? AND ${acl.sql} ${scope.sql} AND ${PERSON_ORIGINAL_NOTE_NOT_QUARANTINED_V1}`).pluck()
+      .get(actor.organization_id, ...acl.args, ...scope.args) as string | null;
+    return { projects, privateAt };
   }
 
   /** The records this person's own published approvals name: theirs, so never news to them. */

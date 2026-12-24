@@ -198,6 +198,35 @@ describe('project activity: what it answers', () => {
 });
 
 describe('project activity: what moves it', () => {
+  it('opts into only the caller’s own readable captures, leaving teammate activity unchanged', async () => {
+    const f = await openItemsFixture();
+    afterArrival(f);
+    const { app, read } = activityOf(f);
+    const originals = originalsOf(f);
+    const sharedAt = tick(f);
+    originals.note('ari', { kind: 'project', project_id: f.projectA }, [f.projectA]);
+    const privateAt = tick(f);
+    const privateNote = originals.note('ari', { kind: 'only_me' }, [f.projectB]);
+    tick(f);
+    originals.note('mina', { kind: 'only_me' }, [f.projectA]);
+    const readOwn = async (access_token: FixturePerson) => validatePersonProjectActivityV1(await app.read({ access_token, include_own_notes: true }), true);
+    const own = await readOwn('ari');
+    expect(own).toMatchObject({ latest_private_note_at: privateAt, items: [
+      { project_id: f.projectA, latest_at: null, latest_own_note_at: sharedAt },
+      { project_id: f.projectB, latest_at: null, latest_own_note_at: privateAt },
+    ] });
+    expect((await readOwn('rafael'))).toMatchObject({ latest_private_note_at: null, items: [{ project_id: f.projectA, latest_at: sharedAt, latest_own_note_at: null }] });
+    expect(await read('ari')).toEqual({ schema_version: 1, kind: 'echo-person-project-activity-v1', items: [
+      { project_id: f.projectA, latest_at: null }, { project_id: f.projectB, latest_at: null },
+    ] });
+    f.archiveProject(f.projectB);
+    expect((await readOwn('ari')).items).toHaveLength(1);
+    expect((await readOwn('ari')).latest_private_note_at).toBe(privateAt);
+    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, api_version, context_id, disposition, recorded_at) VALUES (?, 3, ?, 'invalid_retained_text', ?)")
+      .run(f.person.organization_id, privateNote, f.clock().toISOString());
+    expect((await readOwn('ari')).latest_private_note_at).toBeNull();
+  });
+
   it('moves on a note filed into the project by someone else, when it was filed, and not on the caller\'s own', async () => {
     const f = await openItemsFixture();
     afterArrival(f);
@@ -455,7 +484,7 @@ describe('project activity: cost', () => {
     const { app, read } = activityOf(f, {
       sessions: { authenticateAccess: traced('sessions', f.openItemsOptions.sessions.authenticateAccess) },
       projects: { personChangeView: traced('projects', repository.personChangeView.bind(repository)) },
-      originals: { originals: traced('originals', rows.originals.bind(rows)) },
+      originals: { originals: traced('originals', rows.originals.bind(rows)), ownNotes: rows.ownNotes.bind(rows) },
       approvals: { approvedRecords: traced('approvals', rows.approvedRecords.bind(rows)) },
       items: { movedByOthers: traced('items', f.items.movedByOthers.bind(f.items)) },
       people: { people: traced('people', f.directory.people.bind(f.directory)), leadsAny: traced('leads', f.directory.leadsAny.bind(f.directory)) },
@@ -545,7 +574,7 @@ describe('project activity HTTP route', () => {
     return `http://127.0.0.1:${address.port}`;
   }
 
-  it('authenticates like every Person read, answers the exact shape, and takes no query or body', async () => {
+  it('authenticates like every Person read, answers the exact shape, and accepts only the own-notes query and no body', async () => {
     const f = await openItemsFixture();
     const { app, read } = activityOf(f);
     const base = await origin(app, f.openItemsOptions.sessions);
@@ -560,6 +589,10 @@ describe('project activity HTTP route', () => {
     const body = await response.json();
     expect(validatePersonProjectActivityV1(body)).toEqual(body);
     expect(body).toEqual(await read('mina'));
+    const own = await get('Bearer mina', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?include_own_notes=1`);
+    expect(own.status).toBe(200);
+    expect(validatePersonProjectActivityV1(await own.json(), true)).toMatchObject({ latest_private_note_at: null, items: [{ latest_own_note_at: null }] });
+    expect((await get('Bearer mina', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?include_own_notes=2`)).status).toBe(400);
     expect((await get('Bearer mina', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(400);
     expect((await get('Bearer stranger', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(401);
     const withBody = (authorization: string) => new Promise<number>((resolve, reject) => {

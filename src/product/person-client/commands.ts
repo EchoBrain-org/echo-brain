@@ -91,6 +91,7 @@ const OPTIONS = {
   "record-sha256": { type: "string" },
   brief: { type: "boolean" },
   "only-me": { type: "boolean" },
+  "include-own-notes": { type: "boolean" },
   ref: { type: "string" },
 } as const;
 
@@ -146,7 +147,7 @@ const RULES: Readonly<
   runs: { accepts: ["request"], requires: ["request"] },
   reviews: { accepts: ["request"], requires: ["request"] },
   changes: {},
-  "project-activity": {},
+  "project-activity": { accepts: ["include-own-notes"] },
   "ask-source": {
     accepts: ["source-id", "revision-id", "source-sha256", "representation-sha256", "anchor-sha256", "document-id", "project"],
     requires: ["source-id", "revision-id", "source-sha256", "representation-sha256", "anchor-sha256"],
@@ -295,9 +296,9 @@ Runs a versioned request against approved-record impact runs and the open items 
   edit                 with item_id and expected (one line), due_on (YYYY-MM-DD, or null to clear it) or both: changes a follow-up from a chat; its creator only, until it is done or dismissed
 A follow-up from a chat (an Ask answer drafted it) has run_id null, no decision, and its own due_on; can.edit and can.send say what you may do to it.
 `,
-  "project-activity": `usage: echo-brain person project-activity
+  "project-activity": `usage: echo-brain person project-activity [--include-own-notes]
 
-Reads when something new last arrived in each of your active projects from someone else, with no content: a meeting approved into it, a note or document filed into it, or a follow-up of its meetings sent, handed on or set to a new state. Each counts only when you can read it, and your own never counts. Prints echo-person-project-activity-v1 as its last line: one item per project, latest_at a UTC time or null when nothing arrived.
+Reads when something new last arrived in each of your active projects from someone else, with no content: a meeting approved into it, a note or document filed into it, or a follow-up of its meetings sent, handed on or set to a new state. Each counts only when you can read it, and your own never counts in latest_at. --include-own-notes also reads your newest note in each project and your newest only-me note, as times. Prints echo-person-project-activity-v1 as its last line: one item per project, latest_at a UTC time or null when nothing arrived.
 `,
   changes: `usage: echo-brain person changes
 
@@ -1364,7 +1365,7 @@ export async function runPersonClientCli(
         break;
       case 'project-activity':
         // The bare project activity is the last line, as the desktop reads it.
-        print(stdout, await client.projectActivity(dependencies.abort_signal));
+        print(stdout, await client.projectActivity(dependencies.abort_signal, values["include-own-notes"] === true));
         break;
       case "ask-source": {
         const project_id = optionalProject(values);

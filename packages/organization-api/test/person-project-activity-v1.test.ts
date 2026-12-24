@@ -33,6 +33,15 @@ describe('Person project activity (Ask timeline v1, C2)', () => {
     expect(validatePersonProjectActivityV1(activity({ items: many })).items).toHaveLength(600);
   });
 
+  it('requires the opt-in fields only when own notes were requested', () => {
+    const own = activity({ latest_private_note_at: items[0]!.latest_at, items: items.map(item => ({ ...item, latest_own_note_at: null })) });
+    expect(validatePersonProjectActivityV1(own, true)).toEqual(own);
+    expect(() => validatePersonProjectActivityV1(own)).toThrow();
+    expect(() => validatePersonProjectActivityV1(activity(), true)).toThrow();
+    expect(() => validatePersonProjectActivityV1({ ...own, latest_private_note_at: 1 }, true)).toThrow();
+    expect(() => validatePersonProjectActivityV1({ ...own, items: [{ ...items[0], latest_own_note_at: 'yesterday' }] }, true)).toThrow();
+  });
+
   it.each([
     ['a missing schema version', (() => { const { schema_version: _version, ...rest } = activity(); return rest; })()],
     ['another schema version', activity({ schema_version: 2 })],

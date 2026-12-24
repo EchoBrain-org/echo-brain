@@ -45,6 +45,19 @@ describe('person project activity client (Ask timeline v1, C2)', () => {
     expect(init).toMatchObject({ method: 'GET', headers: { authorization: 'Bearer bearer' } });
   });
 
+  it('opts into own notes and falls back to the legacy answer on an older Authority', async () => {
+    const own = { ...ACTIVITY, latest_private_note_at: NOW, items: ACTIVITY.items.map(item => ({ ...item, latest_own_note_at: NOW })) };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(own))
+      .mockResolvedValueOnce(json({ error: { code: 'invalid_request', message: 'request failed' } }, 400)).mockResolvedValueOnce(json(ACTIVITY));
+    const { output, run } = cli(sessionHome(), fetch);
+    expect(await run(['project-activity', '--include-own-notes'])).toBe(0);
+    expect(validatePersonProjectActivityV1(lastLine(output.stdout), true)).toEqual(own);
+    expect(new URL(String(fetch.mock.calls[0]![0])).search).toBe('?include_own_notes=1');
+    const client = new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch });
+    await expect(client.projectActivity('bearer', undefined, true)).resolves.toEqual(ACTIVITY);
+    expect(fetch.mock.calls.slice(1).map(([url]) => new URL(String(url)).search)).toEqual(['?include_own_notes=1', '']);
+  });
+
   it('refuses an answer the contract does not accept', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ ...ACTIVITY, items: [{ ...ACTIVITY.items[0], name: 'Pilot' }] }));
     await expect(new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch }).projectActivity('bearer'))

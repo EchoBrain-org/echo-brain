@@ -572,6 +572,7 @@ export type Extraction = 'extracting' | 'ready' | 'partial' | 'no_text' | 'encry
   | 'unsupported' | 'unavailable';
 
 export interface Receipt {
+  readonly received_at?: string;
   readonly request_id: string;
   readonly audience: Audience;
   readonly extraction?: Extraction;
@@ -607,6 +608,7 @@ export interface ConnectedTools {
 
 /** What a status check says about a save whose outcome was unknown. */
 export interface WriteStatus {
+  readonly received_at?: string;
   readonly state: 'saved' | 'not_saved' | 'unknown';
   readonly extraction?: Extraction;
 }
@@ -784,7 +786,7 @@ export interface HostMethods {
   /** Whether you can still read the sources old answers cited (C1): content-free, in the items' order. */
   'ask.check': { params: { expect: Expect; items: AskCheckItem[] }; result: { items: AskCheckResult[] } };
   /** Per project you are in, the newest arrival from someone else you can read (C2). */
-  'projects.activity': { params: { expect: Expect }; result: { items: ProjectActivity[] } };
+  'projects.activity': { params: { expect: Expect }; result: { items: ProjectActivity[]; latest_private_note_at?: string | null } };
   'ask.cancel': { params: { cancel_id: string }; result: null };
   'ask.source': { params: { expect: Expect; scope: AskScope; ref: SourceRef }; result: SourceEvidence };
   /**

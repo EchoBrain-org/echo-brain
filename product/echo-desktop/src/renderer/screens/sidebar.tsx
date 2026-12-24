@@ -104,6 +104,7 @@ export function Sidebar({ state }: { state: State }) {
   const tools = page === 'tools';
   const followUps = page === 'follow-ups';
   const onlyMe = page === 'only-me';
+  const onlyMeNews = !onlyMe && state.news.has('only-me');
   const home = page === 'home' || page === 'decision';
   const needs = needsCount(state);
   // What others still owe you, as Home's last read said it: grey, since none of it waits on you.
@@ -132,8 +133,9 @@ export function Sidebar({ state }: { state: State }) {
             {waiting > 0 && <span class="side-count" data-testid="sidebar-follow-ups-count" title={`${waiting} waiting on others`}>{waiting}</span>}
           </button>
           <button type="button" class={`side-row${onlyMe ? ' current' : ''}`} data-testid="sidebar-only-me" aria-current={onlyMe ? 'page' : undefined}
-            onClick={() => void openOnlyMe()} onDragOver={noDrop} onDrop={noDrop}>
+            aria-label={onlyMeNews ? 'Only me, something new' : undefined} onClick={() => void openOnlyMe()} onDragOver={noDrop} onDrop={noDrop}>
             <Padlock /><span class="label">Only me</span>
+            {onlyMeNews && <span class="news-dot" data-testid="only-me-news" aria-hidden="true" />}
           </button>
         </div>
       )}

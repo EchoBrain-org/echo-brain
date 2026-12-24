@@ -44,7 +44,7 @@ export interface CreatePersonProjectActivityV1Options {
   readonly database: Database.Database;
   readonly sessions: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
   readonly projects: Pick<SqliteProjectContextRepositoryV1, 'personChangeView'>;
-  readonly originals: Pick<SqlitePersonProjectActivityV1, 'originals'>;
+  readonly originals: Pick<SqlitePersonProjectActivityV1, 'originals' | 'ownNotes'>;
   readonly approvals: Pick<SqlitePersonProjectActivityV1, 'approvedRecords'>;
   readonly items: Pick<SqliteImpactItemsV1, 'movedByOthers'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
@@ -84,7 +84,7 @@ export function createPersonProjectActivityV1(options: CreatePersonProjectActivi
     async read(input: Parameters<PersonProjectActivityHttpApplicationV1['read']>[0]): Promise<PersonProjectActivityV1> {
       input.signal?.throwIfAborted();
       if (options.database.inTransaction) throw new Error('The project activity read opens its own read transaction');
-      const items = options.database.transaction(() => {
+      const activity = options.database.transaction(() => {
         const authorization = options.sessions.authenticateAccess({ access_token: input.access_token });
         const view = options.projects.personChangeView(authorization);
         const active = view.projects.filter(project => project.status === 'active');
@@ -115,10 +115,13 @@ export function createPersonProjectActivityV1(options: CreatePersonProjectActivi
           }
           arrived(project_id, moved);
         }
-        return active.map(project => ({ project_id: project.project_id, latest_at: latest.get(project.project_id) ?? null }));
+        const own = input.include_own_notes ? options.originals.ownNotes(authorization, ids) : undefined;
+        const items = active.map(project => ({ project_id: project.project_id, latest_at: latest.get(project.project_id) ?? null,
+          ...(own ? { latest_own_note_at: own.projects.get(project.project_id) ?? null } : {}) }));
+        return { items, ...(own ? { latest_private_note_at: own.privateAt } : {}) };
       }).deferred();
       try {
-        return validatePersonProjectActivityV1({ schema_version: 1, kind: PERSON_PROJECT_ACTIVITY_KIND_V1, items });
+        return validatePersonProjectActivityV1({ schema_version: 1, kind: PERSON_PROJECT_ACTIVITY_KIND_V1, ...activity }, input.include_own_notes);
       } catch {
         throw new AuthorityOperationError('invalid_output', 'project activity response is invalid');
       }

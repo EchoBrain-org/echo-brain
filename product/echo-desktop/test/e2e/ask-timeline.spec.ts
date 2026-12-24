@@ -145,3 +145,35 @@ test('a project with something new from someone else has a dot until you open it
   await expect(page.getByTestId('feed-row').filter({ hasText: 'Launch checklist v2' })).toHaveCount(1);
   await expect(page.getByTestId('item-new')).toHaveCount(0);
 });
+
+
+test('notes captured elsewhere light their destination and update an opened feed', async () => {
+  run = await launch('capture-activity', {}, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page, app } = run;
+  const apollo = page.getByTestId('sidebar-project').first();
+  const onlyMe = page.getByTestId('sidebar-only-me');
+  await expect.poll(() => run.calls().filter(call => call.path === '/v1/person/project-activity' && call.query.includes('include_own_notes')).length).toBeGreaterThan(0);
+  await expect(page.getByTestId('project-news')).toHaveCount(0);
+  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(0);
+  const captures = [
+    { title: 'Private capture from the phone', at: new Date().toISOString(), private: true },
+    { title: 'Project capture from the phone', at: new Date().toISOString(), private: false },
+  ];
+  const arrived = () => writeFileSync(join(run.home, 'captures-arrived'), JSON.stringify(captures));
+  arrived();
+  await emit(app, 'echo-test:wake');
+  await expect(apollo.getByTestId('project-news')).toHaveCount(1);
+  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(1);
+  await expect(page.getByTestId('private-note-link').filter({ hasText: captures[0]!.title })).toBeVisible();
+  await onlyMe.click();
+  await expect(page.getByTestId('only-me-row').filter({ hasText: captures[0]!.title })).toBeVisible();
+  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(0);
+  await apollo.click();
+  await expect(page.getByTestId('feed-row').filter({ hasText: captures[1]!.title })).toBeVisible();
+  await expect(apollo.getByTestId('project-news')).toHaveCount(0);
+  captures.push({ title: 'Another phone capture', at: new Date().toISOString(), private: false });
+  arrived();
+  await emit(app, 'echo-test:wake');
+  await expect(page.getByTestId('feed-row').filter({ hasText: captures[2]!.title })).toBeVisible();
+  await expect(apollo.getByTestId('project-news')).toHaveCount(0);
+});

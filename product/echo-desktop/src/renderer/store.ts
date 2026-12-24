@@ -555,8 +555,8 @@ export interface State {
   projectLine: ItemsLine | null;
   projectReads: ProjectReads | null;
   /**
-   * Your projects with something new since you last opened them (ADR-0047): the
-   * sidebar's dots, by project id. Empty while the Authority cannot say.
+   * Destinations with something new since you last opened them: the sidebar's
+   * dots, by project id or 'only-me'.
    */
   news: ReadonlySet<string>;
   /** The project on screen's visit: its rows added after your previous visit are New for it. Null on a first visit. */
@@ -774,6 +774,7 @@ function applyStatus(status: AppStatus): void {
     // change check, nothing checks in for no one either.
     freshness.stop();
     forgetTimeline();
+    privateNotesSeq += 1;
     set({ news: new Set(), visit: null, privateNotes: [] });
     emptyBar();
     // New project with work on its way stays, out of sight behind the sign-in page: its outcome is still owed, and the
@@ -1521,6 +1522,11 @@ const SEEN_PREFIX = 'echo.projectSeen.';
 let seenKey: string | null = null;
 /** The newest arrival in each project from someone else, as the last activity read said. */
 let arrivals: ReadonlyMap<string, string | null> = new Map();
+const ONLY_ME_NEWS = 'only-me';
+const OWN_NOTE_PREFIX = 'own-note:';
+let ownArrivals: ReadonlyMap<string, string | null> = new Map();
+let captureListDirty: number | null = null;
+let privateNotesDirty = false;
 /** When the activity read last went out: a timer's or a page's check reads it again only after `ACTIVITY_EVERY_MS`. */
 let activityReadAt = 0;
 /** Which activity read is the latest: no check waits on one, so a reply that lands after a later one went is dropped. */
@@ -1548,10 +1554,15 @@ function rememberSeen(account: Expect): void {
   seenKey = `${SEEN_PREFIX}${accountHash(account)}`;
   activityReadAt = 0;
   arrivals = new Map();
+  ownArrivals = new Map();
+  captureListDirty = null;
+  privateNotesDirty = false;
+  activitySeq += 1;
   let kept: unknown = null;
   try { kept = JSON.parse(localStorage.getItem(seenKey) ?? 'null'); } catch { kept = null; }
   seen = kept !== null && typeof kept === 'object' && !Array.isArray(kept)
-    ? Object.fromEntries(Object.entries(kept).filter(([id, at]) => typeof at === 'string' && !Number.isNaN(Date.parse(at)) && id.startsWith('prj_'))) as Record<string, string>
+    ? Object.fromEntries(Object.entries(kept).filter(([id, at]) => typeof at === 'string' && !Number.isNaN(Date.parse(at))
+      && (id.startsWith('prj_') || id === ONLY_ME_NEWS || id.startsWith(`${OWN_NOTE_PREFIX}prj_`)))) as Record<string, string>
     : {};
   const own = seenKey;
   try {
@@ -1568,6 +1579,10 @@ function forgetSeen(): void {
   }
   seen = null;
   seenKey = null;
+  ownArrivals = new Map();
+  captureListDirty = null;
+  privateNotesDirty = false;
+  activitySeq += 1;
 }
 
 function storeSeen(): void {
@@ -1578,6 +1593,29 @@ function storeSeen(): void {
 /** The latest of now and some times on the Authority's clock: a project opened is seen past what arrived in it, whatever the two clocks say. */
 function seenNow(...times: readonly (string | null | undefined)[]): string {
   return new Date(Math.max(Date.now(), ...times.flatMap(at => (at == null || Number.isNaN(Date.parse(at)) ? [] : [Date.parse(at)])))).toISOString();
+}
+
+function ownSeenKey(destination: string): string {
+  return destination === ONLY_ME_NEWS ? destination : `${OWN_NOTE_PREFIX}${destination}`;
+}
+
+function ownUnread(destination: string): boolean {
+  const at = ownArrivals.get(destination);
+  const last = seen?.[ownSeenKey(destination)];
+  return at != null && last !== undefined && Date.parse(at) > Date.parse(last);
+}
+
+function ownSeenAt(at: string | null, last?: string): string {
+  if (at === null) return last ?? '1970-01-01T00:00:00.000Z';
+  return last === undefined || Date.parse(at) > Date.parse(last) ? at : last;
+}
+
+function seeOwnNote(destination: string): void {
+  const at = ownArrivals.get(destination);
+  if (seen === null || at === undefined) return;
+  const key = ownSeenKey(destination);
+  seen = { ...seen, [key]: ownSeenAt(at, seen[key]) };
+  storeSeen();
 }
 
 /**
@@ -1591,6 +1629,7 @@ function visitProject(projectId: string): Pick<State, 'visit' | 'news'> {
     seen = { ...seen, [projectId]: seenNow(arrivals.get(projectId), since) };
     storeSeen();
   }
+  seeOwnNote(projectId);
   const news = new Set(state.news);
   news.delete(projectId);
   return { visit: { project_id: projectId, since }, news };
@@ -1598,7 +1637,7 @@ function visitProject(projectId: string): Pick<State, 'visit' | 'news'> {
 
 /**
  * A freshness check's activity read (ADR-0047): per project you are in, the newest arrival
- * from someone else you can read. A project with an arrival since you last
+ * from someone else you can read, and the caller’s own notes. A project with an arrival since you last
  * opened it has a dot. One seen for the first time is seen now, with none;
  * the one on screen is being seen. Times of projects you are no longer in go.
  * Quiet: a read that fails leaves the dots.
@@ -1615,19 +1654,52 @@ async function readActivity(due: boolean): Promise<void> {
     if (ACCOUNT_GONE.includes(result.failure.code)) accountLost(result.failure);
     return;
   }
-  const open = state.route.page === 'project' && !state.concealed ? state.route.project.project_id : null;
+  const route = state.route;
+  const open = route.page === 'project' && !state.concealed ? route.project.project_id : null;
+  const ownOpen = canSee() ? (route.page === 'project' ? route.project.project_id : route.page === 'only-me' ? ONLY_ME_NEWS : null) : null;
   const kept: Record<string, string> = {};
   const news = new Set<string>();
-  for (const { project_id: id, latest_at: at } of result.value.items) {
+  const previousOwn = ownArrivals;
+  const lastSeen = seen;
+  const own = new Map<string, string | null>();
+  const noteAt = (destination: string, latest: string | null | undefined): void => {
+    const at = latest === undefined ? previousOwn.get(destination) : latest;
+    const key = ownSeenKey(destination);
+    const last = lastSeen[key];
+    if (at === undefined) {
+      if (last !== undefined) kept[key] = last;
+      return;
+    }
+    own.set(destination, at);
+    if (last === undefined || destination === ownOpen) kept[key] = ownSeenAt(at, last);
+    else {
+      kept[key] = last;
+      if (at !== null && Date.parse(at) > Date.parse(last)) news.add(destination);
+    }
+  };
+  for (const { project_id: id, latest_at: at, latest_own_note_at } of result.value.items) {
+    noteAt(id, latest_own_note_at);
     const last = seen[id];
-    if (last === undefined || id === open) { kept[id] = seenNow(at, last); continue; }
-    kept[id] = last;
-    if (at !== null && Date.parse(at) > Date.parse(last)) news.add(id);
+    if (last === undefined || id === open) kept[id] = seenNow(at, last);
+    else {
+      kept[id] = last;
+      if (at !== null && Date.parse(at) > Date.parse(last)) news.add(id);
+    }
   }
+  noteAt(ONLY_ME_NEWS, result.value.latest_private_note_at);
+  const changed = (destination: string) => previousOwn.has(destination) && own.get(destination) !== previousOwn.get(destination);
+  const project = route.page === 'project' ? route.project.project_id : null;
+  const listMoved = (project !== null && changed(project)) || (route.page === 'only-me' && changed(ONLY_ME_NEWS));
+  const homeMoved = route.page === 'home' && changed(ONLY_ME_NEWS);
   seen = kept;
   arrivals = new Map(result.value.items.map(item => [item.project_id, item.latest_at]));
+  ownArrivals = own;
   storeSeen();
   set({ news });
+  if (listMoved) captureListDirty = state.list?.opened ?? null;
+  if (captureListDirty !== null && captureListDirty === state.list?.opened) oweCaptureList();
+  if (homeMoved && state.status?.document_reviews) privateNotesDirty = true;
+  if (privateNotesDirty && route.page === 'home') void loadPrivateNotes();
 }
 
 /** Whether a project's row is New for this visit: added after you last opened the project before. */
@@ -1648,8 +1720,11 @@ function newOnlyMeList(): ListState {
 export async function openOnlyMe(): Promise<void> {
   if (!expect()) return;
   readSeq += 1;
+  seeOwnNote(ONLY_ME_NEWS);
+  const news = new Set(state.news);
+  news.delete(ONLY_ME_NEWS);
   set({
-    route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
+    news, route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
     list: newOnlyMeList(),
   });
   freshness.navigated();
@@ -1658,6 +1733,7 @@ export async function openOnlyMe(): Promise<void> {
 
 /** The visit whose refused project list has already had your access read again. */
 let accessCheckedVisit = 0;
+let quietListSeq = 0;
 
 /**
  * The list's first page (opening the page, or Try again with nothing shown),
@@ -1675,10 +1751,13 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
   if (!account || !list || (how === 'more' && (!list.next || list.loading))) return;
   const { scope, opened } = list;
   const cursor = how === 'more' ? list.next! : undefined;
+  const mine = how === 'quiet' ? ++quietListSeq : quietListSeq;
+  const destination = scope.kind === 'only-me' ? ONLY_ME_NEWS : scope.project_id;
+  const ownAt = ownArrivals.get(destination);
   if (how !== 'quiet') set({ list: { ...list, loading: true, failure: undefined } });
   const result = await rpc('list.page', { expect: account, scope, ...(cursor ? { cursor } : {}) });
   const current = state.list;
-  if (current?.opened !== opened) return; // moved on
+  if (current?.opened !== opened || !sameAccount(account) || (how === 'quiet' && mine !== quietListSeq)) return; // moved on
   const refused = !result.ok && result.failure.code === 'unauthorized' && scope.kind === 'project';
   if (how === 'quiet') {
     if (!result.ok) {
@@ -1687,6 +1766,7 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     }
     if (result.value.meetings_held && current.items.some(item => item.ref.kind === 'meeting')) return;
     const rows = reread({ items: current.items, next: current.next }, { items: result.value.items, next: result.value.next_cursor }, refKey);
+    if (captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
     set({ list: { ...current, items: rows.items, next: rows.next } });
     return;
   }
@@ -1701,6 +1781,7 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     return;
   }
   const page = result.value;
+  if (how === 'first' && captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
   set({ list: { ...current, loading: false, items: appendPage(how === 'first' ? [] : current.items, page.items, refKey), next: page.next_cursor } });
 }
 
@@ -5156,7 +5237,23 @@ export function toastOpensOnlyMe(toast: string): boolean {
  * where it went. The list on screen that holds it is read again: Only me
  * holds every save only you can read, a project page what is filed in it.
  */
-function saved(compose: ComposeState, extraction: Extraction | undefined): void {
+function saved(compose: ComposeState, extraction: Extraction | undefined, receivedAt?: string): void {
+  if (!compose.file && receivedAt !== undefined && seen !== null) {
+    const destinations = [...filedIn(compose), ...(audienceOf(compose).kind === 'only-me' ? [ONLY_ME_NEWS] : [])];
+    const news = new Set(state.news);
+    for (const destination of destinations) {
+      const key = ownSeenKey(destination);
+      const last = seen[key];
+      // Keep an unread note from elsewhere if the latest arrival is not this save.
+      if (ownUnread(destination) && ownArrivals.get(destination) !== receivedAt) continue;
+      if (last !== undefined && Date.parse(last) >= Date.parse(receivedAt)) continue;
+      seen = { ...seen, [key]: receivedAt };
+      const otherAt = arrivals.get(destination);
+      if (otherAt == null || Date.parse(otherAt) <= Date.parse(seen[destination] ?? receivedAt)) news.delete(destination);
+    }
+    storeSeen();
+    set({ news });
+  }
   setCompose(null);
   set({ toast: savedLabel(compose, extraction) });
   const route = state.route;
@@ -5200,7 +5297,7 @@ export async function sendCompose(): Promise<void> {
     accountLost(result.failure);
     return;
   }
-  saved(current, result.value.extraction);
+  saved(current, result.value.extraction, result.value.received_at);
 }
 
 export async function checkCompose(): Promise<void> {
@@ -5211,7 +5308,7 @@ export async function checkCompose(): Promise<void> {
   const result = await rpc('writes.status', { expect: account, request_id: compose.requestId, kind: compose.file ? 'document' : 'note' });
   const current = state.compose;
   if (current?.seq !== compose.seq) return;
-  if (result.ok && result.value.state === 'saved') { saved(current, result.value.extraction); return; }
+  if (result.ok && result.value.state === 'saved') { saved(current, result.value.extraction, result.value.received_at); return; }
   if (result.ok && result.value.state === 'not_saved') {
     // It never arrived: sending the same request again is safe.
     setCompose({ ...current, status: 'error', failure: { code: 'not_saved', retryable: true } });
@@ -5344,6 +5441,16 @@ const topView = () => { const view = followUpShown(); return view?.kind === 'lis
 const decisionView = () => { const view = followUpShown(); return view?.kind === 'decision' && state.decision?.seq === view.seq ? state.decision : null; };
 const projectShown = () => (state.route.page === 'project' ? state.route.project : null);
 
+const CAPTURE_LIST_SURFACE: Surface = {
+  areas: [], shows: () => state.route.page === 'project' || state.route.page === 'only-me', busy: () => state.list?.loading === true,
+  read: () => loadList('quiet'),
+};
+
+function oweCaptureList(): void {
+  owed.set(CAPTURE_LIST_SURFACE, owed.get(CAPTURE_LIST_SURFACE) === true);
+  settleOwed();
+}
+
 const SURFACES: readonly Surface[] = [
   // Home, and the decision page over it: their rows, and the decision's check (only new rows read live, but on a return).
   // Sign-in can finish behind the browser, before Home has loaded. Returning must also read that uninitialized Home.
@@ -5363,9 +5470,10 @@ const SURFACES: readonly Surface[] = [
   { areas: ['follow_ups', 'reviews'], shows: () => impactLineShown() !== null,
     read: () => loadLine('impactLine', impactLineShown()!.scope, impactLineShown()!.id) },
   // The page itself, on a return: a project's feed and members, Only me, Tools, People & invites, a sidebar whose read failed.
-  { areas: [], shows: () => projectShown() !== null, read: () => Promise.all([loadList('quiet'),
-    state.roster?.projectId === projectShown()?.project_id ? loadRoster(state.roster!.projectId) : null]) },
-  { areas: [], shows: () => state.route.page === 'only-me', read: () => loadList('quiet') },
+  CAPTURE_LIST_SURFACE,
+  { areas: [], shows: () => projectShown() !== null, read: async () => {
+    if (state.roster?.projectId === projectShown()?.project_id) await loadRoster(state.roster!.projectId);
+  } },
   { areas: [], shows: () => state.route.page === 'tools', read: () => loadToolList(true) },
   { areas: [], shows: () => state.route.page === 'organization', read: () => loadEmployees() },
   { areas: [], shows: () => Boolean(state.projects.failure || state.archivedProjects.failure), read: () => refreshSidebar() },
@@ -5918,8 +6026,10 @@ async function loadPrivateNotes(): Promise<void> {
   const account = expect();
   if (!account || !state.status?.document_reviews || state.concealed || state.route.page !== 'home') return;
   const mine = ++privateNotesSeq;
+  const ownAt = ownArrivals.get(ONLY_ME_NEWS);
   const result = await rpc('list.page', { expect: account, scope: { kind: 'only-me' } }).catch(() => null);
-  if (mine !== privateNotesSeq || !sameAccount(account) || !result?.ok) return;
+  if (mine !== privateNotesSeq || !sameAccount(account) || !state.status?.document_reviews || !result?.ok) return;
+  if (ownAt === ownArrivals.get(ONLY_ME_NEWS)) privateNotesDirty = false;
   set({ privateNotes: result.value.items.filter(note => note.ref.kind === 'note' && note.visibility === 'only-me').slice(0, 4) });
 }
 
