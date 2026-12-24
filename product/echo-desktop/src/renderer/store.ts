@@ -6498,17 +6498,17 @@ export function openYourFollowUps(): Promise<void> {
   return readList(list.seq, 'first');
 }
 
-/**
- * The follow-ups a notification counted, over the page on screen: exactly those, as you may see them now, each read by its
- * id (its row from the check at once, then rows only, then live what each lacks); one you can no longer see is left out.
- * Opened from the notification, while another app may still be in front. Already showing, it is read again.
- */
-function openToldFollowUps(item_ids: readonly string[]): Promise<void> {
+export function openCardList(ids: readonly string[]): Promise<void> {
+  if (state.concealed || !cardsShown()) return Promise.resolve();
+  return openFollowUpsById(ids, 'Follow-ups', []);
+}
+
+function openFollowUpsById(item_ids: readonly string[], title: string, items: readonly OpenItemView[]): Promise<void> {
   if (!expect()) return Promise.resolve();
   const top = followUpShown();
   if (top?.kind === 'list' && top.ids?.join() === item_ids.join()) return readList(top.seq, 'again');
-  const list: FollowUpList = { ...newList({ ids: [...item_ids] }, 'Changed follow-ups'),
-    items: item_ids.flatMap(id => { const row = freshness.toldRow(id); return row ? [row] : []; }), reads: [{ parts: ['active', ...CLOSED_STATES], pages: [], next: null }] };
+  const list: FollowUpList = { ...newList({ ids: [...item_ids] }, title), items,
+    reads: [{ parts: ['active', ...CLOSED_STATES], pages: [], next: null }] };
   pushView(list);
   freshness.navigated();
   return readList(list.seq, 'first');
@@ -7357,7 +7357,7 @@ export function openNotified(target: NoticeTarget): void {
   if (!freshness.wasTold(target)) return;
   switch (target.kind) {
     case 'items':
-      void openToldFollowUps(target.item_ids);
+      void openFollowUpsById(target.item_ids, 'Changed follow-ups', target.item_ids.flatMap(id => freshness.toldRow(id) ?? []));
       return;
     case 'project': {
       const project = [...state.projects.items, ...state.archivedProjects.items].find(entry => entry.project_id === target.project_id)
@@ -7439,7 +7439,7 @@ export async function readAskCards(item_ids: readonly string[]): Promise<void> {
     const read = await readOne(account, id);
     // A change made meanwhile settled the card from its own read again: this one is older, and goes.
     if (mine !== askCardsSeq || !sameAccount(account) || state.askCards.cards[id]?.generation !== generation) return;
-    if ('item' in read) setAskCard(id, { item: read.item, loading: false, gone: false, failure: undefined });
+    if ('item' in read) setAskCard(id, { item: read.item, loading: false, gone: false, failure: undefined, said: null });
     else if (read.failure.code === 'not_found') setAskCard(id, { loading: false, gone: true, failure: undefined });
     else setAskCard(id, { loading: false, failure: read.failure });
   }));

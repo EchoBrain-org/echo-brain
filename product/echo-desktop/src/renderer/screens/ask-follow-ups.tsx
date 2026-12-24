@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { message } from '../messages.js';
 import { chatCardLine, dueOnWords, itemTitle, sendLabel, STAGES } from '../needs.js';
-import { answerOfTask, dismissable, editAskCard, EMPTY_CARD, openAnswerOfTask, openFollowUp, readAskCards, sendable, sendAskCard, type AskCard, type State } from '../store.js';
+import { answerOfTask, dismissable, editAskCard, EMPTY_CARD, openAnswerOfTask, openCardList, openFollowUp, readAskCards, sendable, sendAskCard, type AskCard, type State } from '../store.js';
 import { EditFollowUp } from './edit-follow-up.js';
 import { Owner, OwnerPicker, StateMark } from './follow-ups.js';
 
@@ -46,6 +46,7 @@ function Card({ state, item_id, card, meeting }: { state: State; item_id: string
   const context = title.slice(headline.length).trimStart();
   const due = (item.state === 'open' || item.state === 'unsent') && dueOnWords(item.due_on, now);
   const status = item.state === 'unsent' ? 'Draft' : STAGES[item.state];
+  const result = card.said?.words === status ? null : card.said;
   // A task Ask added to the meeting (ADR-0059) says so, and opens the answer that drafted it.
   const added = meeting && answerOfTask(item_id, state) !== undefined;
   const picker = state.askCards.picker?.item_id === item_id ? state.askCards.picker : null;
@@ -82,7 +83,7 @@ function Card({ state, item_id, card, meeting }: { state: State; item_id: string
           {card.busy && <span class="asking" aria-hidden="true"><i /><i /><i /></span>}
         </div>
       )}
-      <div class={`result-line${card.said?.error ? ' error' : ''}${card.said ? '' : ' sr-only'}`} data-testid="ask-follow-up-said" role="status">{card.said?.words}</div>
+      <div class={`result-line${result?.error ? ' error' : ''}${result ? '' : ' sr-only'}`} data-testid="ask-follow-up-said" role="status">{result?.words}</div>
     </div>
   );
 }
@@ -94,13 +95,28 @@ function Card({ state, item_id, card, meeting }: { state: State; item_id: string
  */
 export function AskFollowUps({ state, ids, meeting = false }: { state: State; ids: readonly string[]; meeting?: boolean }) {
   useEffect(() => { void readAskCards(ids); }, [ids.join()]);
+  const current: string[] = [];
+  const dismissed: string[] = [];
+  const selectable: string[] = [];
+  for (const id of ids) {
+    const card = state.askCards.cards[id];
+    const item = card && !card.gone && !card.failure && !card.busy ? card.item : null;
+    if (item?.state === 'not_relevant' && !card?.said?.error) dismissed.push(id);
+    else current.push(id);
+    if (item && (dismissable(item) || (item.state === 'open' && item.can.set_state))) selectable.push(id);
+  }
+  const show = (id: string) => <Card key={id} meeting={meeting} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;
   return (
     <section class="ask-follow-ups" data-testid="ask-follow-ups" aria-label={ids.length === 1 ? 'Follow-up' : 'Follow-ups'}>
-      {meeting && <h2>Follow-ups</h2>}
-      {ids.map(id => {
-        // A card not read yet shows as loading.
-        return <Card key={id} meeting={meeting} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;
-      })}
+      {(meeting || selectable.length > 1) && <div class="card-list-head">
+        {meeting && <h2>Follow-ups</h2>}
+        {selectable.length > 1 && <button type="button" class="link-button" onClick={() => void openCardList(selectable)}>Select follow-ups</button>}
+      </div>}
+      {current.map(show)}
+      {dismissed.length > 0 && <details class="dismissed-cards">
+        <summary>Dismissed · {dismissed.length}</summary>
+        {dismissed.map(show)}
+      </details>}
     </section>
   );
 }

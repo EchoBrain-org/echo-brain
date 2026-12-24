@@ -442,7 +442,12 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     const shown = cardOf(thread());
     expect(shown.props['data-state']).toBe('not_relevant');
     expect(text(byTestId(shown, 'ask-follow-up-line'))).toBe('From this chat · Dismissed');
-    expect(text(byTestId(shown, 'ask-follow-up-said'))).toBe('Dismissed');
+    expect(text(shown).match(/Dismissed/gu)).toHaveLength(1);
+
+    card = { ...card!, state: 'open', owner: ownedBy(sam) };
+    await store.readAskCards([DRAFT]);
+    expect(cardOf(thread()).props['data-state']).toBe('open');
+    expect(text(cardOf(thread()))).not.toContain('Dismissed');
   });
 
   it('writes each draft\'s line into Copy answer, never one dismissed', async () => {

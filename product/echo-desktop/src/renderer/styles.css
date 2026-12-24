@@ -1203,6 +1203,11 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 /* Follow-ups from a chat (ADR-0053). Under an answer, each draft is a follow-ups row (state, line, owner) with one faint line of
    where it stands and its due date, then Send, Edit and Dismiss; in a list, a row says faintly that it came from a chat. */
 .ask-follow-ups { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.card-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.card-list-head button { margin-left: auto; font-size: 13px; }
+.dismissed-cards summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 6px 0; }
+.dismissed-cards summary:hover { color: var(--text); }
+.dismissed-cards[open] > .ask-follow-up { margin-top: 8px; }
 .ask-follow-up { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px; border-top: 1px solid var(--line); font-size: 13px; }
 .ask-follow-up.error { display: block; color: var(--danger); }
 .ask-follow-up .follow-up-row { height: 36px; padding: 0 4px; grid-template-columns: 20px minmax(0, 1fr) auto; border-bottom: 0; cursor: default; }
