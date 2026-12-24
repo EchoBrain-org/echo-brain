@@ -5,10 +5,9 @@ import type { PersonConnectorReadBindingV1, PersonLiveEvidenceReaderV1 } from '@
 import { EVIDENCE_ANY_DATE_V1, EVIDENCE_DATE_FIELDS_V1, type EvidenceDateSelectionV1 } from '@echo-brain/organization-authority-kernel/shared/temporal-query-v1';
 import { createConfluencePersonLiveEvidenceReaderV1 } from '@echo-brain/provider-confluence/confluence-person-live-evidence-reader-v1';
 import { createJiraPersonLiveEvidenceReaderV1 } from '@echo-brain/provider-jira/jira-person-live-evidence-reader-v1';
-import type { PersonLiveConnectorDefinitionV1 } from '../src/application/ports/person-context-live-runtime-v1.js';
 import {
   CONFLUENCE_LIVE_CONNECTOR_V1, CONFLUENCE_PAGE_CAPABILITIES_V1, CONFLUENCE_SPACES_LIVE_CONNECTOR_V1, JIRA_ISSUE_CAPABILITIES_V1, JIRA_LIVE_CONNECTOR_V1,
-  JIRA_PROJECTS_LIVE_CONNECTOR_V1, personLiveConnectorDefinitionsV1,
+  JIRA_PROJECTS_LIVE_CONNECTOR_V1,
 } from '../src/composition/person-live-connector-registry-v1.js';
 
 const CLOUD = '00000000-0000-4000-8000-000000000007';
@@ -59,30 +58,15 @@ async function expectReaderHonors(reader: PersonLiveEvidenceReaderV1, capabiliti
   expect(Object.keys(item!.dates ?? {}).sort()).toEqual(Object.keys(capabilities.dates).sort());
 }
 
-const open: PersonLiveConnectorDefinitionV1['open'] = () => { throw new Error('A registration test never opens a connector'); };
-const register = (...entries: readonly unknown[]) => personLiveConnectorDefinitionsV1({ live_connectors: entries as readonly PersonLiveConnectorDefinitionV1[] });
-
 describe('live connector registrations (research tool contract v1)', () => {
   it('holds the Jira and Confluence readers to the dates their sources declare', async () => {
     await expectReaderHonors(await jiraReader(), JIRA_ISSUE_CAPABILITIES_V1);
     await expectReaderHonors(await confluenceReader(), CONFLUENCE_PAGE_CAPABILITIES_V1);
   });
 
-  it('registers Jira projects and Confluence spaces as tool containers', () => {
-    const containers = [JIRA_PROJECTS_LIVE_CONNECTOR_V1, CONFLUENCE_SPACES_LIVE_CONNECTOR_V1].map(entry => ({ ...entry, open }));
-    expect(register({ ...JIRA_LIVE_CONNECTOR_V1, open }, { ...CONFLUENCE_LIVE_CONNECTOR_V1, open }, ...containers)
-      .map(({ descriptor, scopes }) => [descriptor.source_id, descriptor.selector, descriptor.kind, descriptor.tool_id, scopes]))
-      .toEqual([
-        ['jira', 'tickets', 'ticket', 'jira', ['global', 'project']],
-        ['confluence', 'pages', 'page', 'confluence', ['global', 'project']],
-        ['jira_projects', 'jira_projects', 'tool_container', 'jira', ['global', 'project']],
-        ['confluence_spaces', 'confluence_spaces', 'tool_container', 'confluence', ['global', 'project']],
-      ]);
-  });
-
-  it('refuses a container that declares no capabilities', () => {
-    const jira = { ...JIRA_PROJECTS_LIVE_CONNECTOR_V1, open };
-    const { capabilities: _capabilities, ...bare } = jira.descriptor;
-    expect(() => register({ ...jira, descriptor: bare })).toThrow('Live connector registration is invalid');
+  it('routes every source by names no other source uses', () => {
+    const names = [JIRA_LIVE_CONNECTOR_V1, CONFLUENCE_LIVE_CONNECTOR_V1, JIRA_PROJECTS_LIVE_CONNECTOR_V1, CONFLUENCE_SPACES_LIVE_CONNECTOR_V1]
+      .flatMap(({ descriptor }) => [...new Set([descriptor.source_id, descriptor.selector])]);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

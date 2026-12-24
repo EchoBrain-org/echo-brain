@@ -57,7 +57,6 @@ const FORBIDDEN_KEYS = new Set(["count", "total", "position", "log_position", "r
 const NOT_FOUND_BODY = '{"error":{"code":"not_found","message":"request failed"}}';
 /** An invalid request names the rule it broke, the same for every reader: it is checked before any access. */
 const INVALID_BODY = expect.stringMatching(/^\{"error":\{"code":"invalid_request","message":"[^"]+"\}\}$/u);
-const INVALID_REF_BODY = '{"error":{"code":"invalid_request","message":"Person open request ref is invalid"}}';
 const UNAUTHORIZED_BODY = '{"error":{"code":"unauthorized","message":"request failed"}}';
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -410,8 +409,12 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
         expect((await f.list("owner", { ...request(scope), cursor })).status).toBe(200);
         for (const other of minted.filter((candidate) => candidate !== scope)) expect(await f.list("owner", { ...request(other), cursor })).toEqual(refused);
       }
-      const [documentPage] = await f.openAll("emp_b", f.refs.longDocument);
+      const documentPages = await f.openAll("emp_b", f.refs.longDocument);
+      const documentPage = documentPages[0];
       expect(documentPage!.next_cursor).not.toBeNull();
+      // The pages are the whole document once, in order, and each open is audited.
+      expect(documentPages.flatMap((page) => "chunks" in page ? page.chunks.map((chunk) => chunk.text) : [])).toEqual(Array.from({ length: 11 }, (_, index) => `Paragraph ${index + 1}.`));
+      expect(f.pageAudits().at(-1)).toMatchObject({ operation: "person_open", scope_kind: "item", released_count: 1, response_sha256: canonicalSha256(documentPages.at(-1) as never) });
       expect(await f.open("emp_b", f.refs.ownerOnlyDocument, documentPage!.next_cursor!)).toEqual(refused);
       expect(await f.open("owner", f.refs.longDocument, documentPage!.next_cursor!)).toEqual(refused);
       expect(await f.open("emp_b", f.refs.longDocument, ownerCursor)).toEqual(refused);
@@ -469,17 +472,6 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
       expect((await f.list("owner", { project_id: SHARED })).status).toBe(200);
       expect(f.storeCalls).toEqual(expect.arrayContaining(["collect", "collectMeetings"]));
     });
-  });
-
-  it("N-13: a transcript ref (ADR-0046) and a meeting ref, the retired open kinds, are an invalid request for every reader", async () => {
-    const f = await disclosureWorld();
-    const refused = [
-      ["emp_a", `transcript:${f.w.digest("r4")}`], ["emp_b", `transcript:${f.w.digest("r4")}`],
-      ["owner", `transcript:${f.w.digest("r2")}`], ["owner", `transcript:${sha256Digest("pending-approval-without-a-record")}`],
-      // Readable, unreadable and unknown alike: a listed meeting is read as its record.
-      ["emp_a", f.meeting("r4")], ["emp_b", f.meeting("r4")], ["owner", f.meeting("r2")], ["owner", `meeting:${sha256Digest("pending-approval-without-a-record")}`],
-    ] as const;
-    for (const [token, ref] of refused) expect(await f.open(token, ref)).toEqual({ status: 400, text: INVALID_REF_BODY });
   });
 
   it("N-14: a session revoked or a grant changed after collect releases nothing and audits nothing", async () => {

@@ -42,9 +42,9 @@ const fixtureCheckpointCodec: PersonalMeetingCheckpointCodecV1 = {
   ready: (value: FixtureCheckpointV1) => value.baseline,
 };
 
-export const PROJECT_A = 'prj_00000000-0000-4000-8000-0000000000a1';
-export const PROJECT_B = 'prj_00000000-0000-4000-8000-0000000000b1';
-export const PROJECT_C = 'prj_00000000-0000-4000-8000-0000000000c1';
+export const PROJECT_A = 'prj_00000000-0000-4000-8000-0000000000a1' as const;
+export const PROJECT_B = 'prj_00000000-0000-4000-8000-0000000000b1' as const;
+export const PROJECT_C = 'prj_00000000-0000-4000-8000-0000000000c1' as const;
 const PROJECTS = { A: PROJECT_A, B: PROJECT_B, C: PROJECT_C } as const;
 const OTHER = { principal_id: 'prn_00000000-0000-4000-8000-0000000000e1', membership_id: 'mem_00000000-0000-4000-8000-0000000000e2' };
 const NOW = '2026-10-07T09:00:00.000Z';

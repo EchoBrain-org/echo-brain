@@ -2,11 +2,6 @@ import { validatePersonAnswerCitationV6, validatePersonImpactCardV1 } from '@ech
 import type { StoredImpactCardV1 } from '@echo-brain/organization-authority-kernel/answer-composition/renderers/impact-card-storage-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 
-/**
- * A run's stored impact card, checked to hold pointers and ECHO's own lines
- * only, or `unavailable`. The runs service rebuilds a card's view from it,
- * and open items read their decision's first decided line from it.
- */
 export function readStoredImpactCardV1(json: string): StoredImpactCardV1 {
   let value: unknown;
   try { value = JSON.parse(json); } catch { throw new AuthorityOperationError('unavailable', 'stored impact card is invalid'); }

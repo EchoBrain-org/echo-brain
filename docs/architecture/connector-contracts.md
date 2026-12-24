@@ -225,10 +225,9 @@ readers to the dates their sources declare.
 - **Tool containers.** A connector may register a source of kind
   `tool_container` for its containers. `jira_projects` and
   `confluence_spaces` register at minimum response version 8, so only the V8
-  answer binds and cites them, and the registry refuses a container without
-  capabilities. They declare no filters, dates or links, and refuse a date
-  window. A tool's items and containers share one runtime
-  (`sharePersonLiveRuntimeV1` in the registry). Each person connection's
+  answer binds and cites them. They declare no filters, dates or links, and
+  refuse a date window. A tool's items and containers share one runtime
+  (`personToolLiveConnectorsV1` in the registry). Each person connection's
   `containerSource` binds behind the same fences as its item source and
   through the same audited boundary, pinned in a project scope to the mapped
   containers; an unmapped project reads none. The shared reader

@@ -7,11 +7,7 @@ import { createPrivateAuthorityCredential } from "@echo-brain/organization-autho
 import { SqlitePersonSessionRepository } from "../adapters/persistence/sqlite/sqlite-person-session-repository.js";
 import { openAuthorityDatabase } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database";
 import { SystemAuthorityClock } from "../adapters/system/system-authority-clock.js";
-import {
-  discardPersonOnboardingInvitation,
-  reservePersonOnboardingInvitationTarget,
-  writePersonOnboardingInvitation,
-} from "../adapters/files/private-person-onboarding-invitation.js";
+import { writePersonOnboardingInvitation } from "../adapters/files/private-person-onboarding-invitation.js";
 import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
 
 // This on-disk name is part of the installed-state layout and remains stable.
@@ -65,10 +61,7 @@ function stoppedStateSessions(
       pkce_sealer: crypto,
       oidc_provider: {
         async redeemAuthorizationCode() {
-          return {
-            kind: "terminal_failure",
-            diagnostic_stage: "configuration",
-          };
+          return { kind: "terminal_failure" };
         },
       },
     },
@@ -86,37 +79,25 @@ export function issuePersonOnboardingInvitation(
   readonly expires_at: string;
 } {
   verifyAuthorityStateLineage(input.state_directory);
-  const reservation = reservePersonOnboardingInvitationTarget({
-    output_path: input.output_path,
-    authority_url: input.authority_url,
-  });
-  let database: ReturnType<typeof openAuthorityDatabase> | undefined;
+  const database = openAuthorityDatabase(
+    join(input.state_directory, "authority.sqlite"),
+    { fileMustExist: true },
+  );
   try {
-    database = openAuthorityDatabase(
-      join(input.state_directory, "authority.sqlite"),
-      { fileMustExist: true },
-    );
     const sessions = stoppedStateSessions(database, input);
-    const issued = sessions.issueBootstrapLoginGrant({
-      target_membership_id: input.membership_id,
-      expected_issuer: input.oidc.issuer,
+    const { expires_at } = writePersonOnboardingInvitation({
+      output_path: input.output_path,
+      authority_url: input.authority_url,
       expected_email: input.expected_email,
+      issue_login_grant: () =>
+        sessions.issueBootstrapLoginGrant({
+          target_membership_id: input.membership_id,
+          expected_issuer: input.oidc.issuer,
+          expected_email: input.expected_email,
+        }),
     });
-    writePersonOnboardingInvitation(reservation, issued, {
-      expected_email: input.expected_email,
-    });
-    return Object.freeze({
-      output_path: reservation.output_path,
-      expires_at: issued.expires_at,
-    });
-  } catch (error) {
-    // The writer itself removes an incomplete file. Before it is called, the
-    // reservation remains private and must also be discarded.
-    try {
-      discardPersonOnboardingInvitation(reservation);
-    } catch {}
-    throw error;
+    return Object.freeze({ output_path: input.output_path, expires_at });
   } finally {
-    database?.close();
+    database.close();
   }
 }

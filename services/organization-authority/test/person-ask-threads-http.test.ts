@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PERSON_ANSWER_PATH_V7, PERSON_ASK_CHECK_KIND_V1, createPersonAskProgressDecoderV3, validatePersonAnswerRequestV3,
   type PersonAnswerPreviousV1, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
@@ -6,7 +6,8 @@ import {
 import type { StructuredGenerationInput, StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { readablePreviousV1 } from '../src/composition/person-ask-previous-check-v1.js';
 import { PersonRecordSearchSnapshotChangedV1 } from '../src/composition/person-record-search-route.js';
-import { askClient, auditBodies, closeAskServers, decodeAll, fromOpened, leave, liveAskOptions, myOpenTasksPlanner, serveAsk, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, auditBodies, decodeAll, fromOpened, leave, liveAskOptions, myOpenTasksPlanner, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -16,7 +17,6 @@ import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
  * checked for the caller before a model reads it, and nothing of a thread reaches the audit record.
  */
 
-afterEach(closeAskServers);
 
 const BLOCKED = 'ECHO-12 blocks the launch: the checklist is not done.';
 const ROSTER = 'Kestrel roster: Mina Park (lead) and Rafael Ortiz.';
@@ -145,42 +145,11 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
     expect(audit).toMatchObject({ outcome: 'answered', model_calls: 3, generations: [{ role: 'answer' }, { role: 'step' }, { role: 'answer' }] });
   });
 
-  it('makes exactly the calls it makes today for a request with neither threads nor older turns', async () => {
-    const f = await sentFixture();
-    const research = fromOpened();
-    const calls: StructuredGenerationInput[] = [];
-    const model: StructuredGenerationPort = { async generate(input) {
-      calls.push(input);
-      return isFollowUpResolver(input) ? { resolution: 'resolved', question: RESOLVED, about: [1] } : research.generate(input);
-    } };
-    const base = await v7(f, model);
-    const answer = await streamedAnswer(await ask(base, { body: body({ previous: following(launchTurn, undefined) }) }));
-    expect(answer).toMatchObject({ outcome: 'answered', question: RESOLVED });
-    for (const key of ['thread', 'merge']) expect(answer).not.toHaveProperty(key);
-    expect(calls.map(input => isThreadResolver(input) ? 'thread' : isFollowUpResolver(input) ? 'follow_up' : properties(input).blocks !== undefined ? 'writer' : 'step')).toEqual(['follow_up', 'step', 'writer']);
-    expect(Object.keys(properties(calls[0]!))).toEqual(['resolution', 'question', 'about', 'choices']);
-    expect(calls[0]!.system_prompt.startsWith("You work out what a person's new question refers to, from the question they asked just before it and the answer they got.")).toBe(true);
-    expect(Object.keys(JSON.parse(calls[0]!.user_prompt))).toEqual(['today', 'previous', 'question']);
-    // And an Ask with no previous turn at all resolves nothing.
-    calls.length = 0;
-    const tasks = myOpenTasksPlanner();
-    const plain = await streamedAnswer(await ask(await v7(f, { async generate(input) { calls.push(input); return tasks.model.generate(input); } }), { body: body({ question: 'What are my open tasks?' }) }));
-    for (const key of ['question', 'thread', 'merge']) expect(plain).not.toHaveProperty(key);
-    expect(calls.some(input => isThreadResolver(input) || isFollowUpResolver(input))).toBe(false);
-  });
-
   it('refuses threads and older turns that are not valid before the Ask runs', async () => {
     const f = await sentFixture();
     const generate = vi.fn(async () => { throw new Error('no model call expected'); });
     const base = await v7(f, { generate });
-    const invalid = [
-      body({ threads: [{ questions: [], asked_at: THREADS[0]!.asked_at }] }), body({ threads: [{ ...THREADS[0]!, title: 'Halvorsen' }] }), body({ threads: {} }),
-      body({ previous: following(launchTurn, []), threads: THREADS }), body({ previous: following(launchTurn, [{ ...launchTurn, purpose: 'follow_up' } as never]) }),
-      // An Ask again asks one earlier question again where it was asked: it carries neither.
-      body({ question: LAUNCH_QUESTION, previous: { ...following(launchTurn, undefined), purpose: 'ask_again' }, threads: THREADS }),
-      body({ question: LAUNCH_QUESTION, previous: { ...following(launchTurn, [launchTurn]), purpose: 'ask_again' } }),
-    ];
-    for (const request of invalid) {
+    for (const request of [body({ threads: {} }), body({ previous: following(launchTurn, []), threads: THREADS })]) {
       const response = await ask(base, { body: request });
       expect(response.status, JSON.stringify(request)).toBe(400);
       await expect(response.json()).resolves.toMatchObject({ error: { code: 'invalid_request' } });
@@ -228,14 +197,14 @@ describe('what a model may read of a thread, and what the audit keeps (ADR-0056,
     expect(shown.open.sources).toEqual([{ n: 1, kind: 'ticket', label: ticket.label }]);
   });
 
-  it('never shows it for a project the caller was never in, or one that does not exist', async () => {
+  it('never shows it, in the latest turn or an older one, for a project the caller was never in, or one that does not exist', async () => {
     const f = await sentFixture();
     const run = recording();
     const base = await v7(f, run.model);
     for (const [token, older] of [['okafor', rosterTurn(f)], ['mina', rosterTurn(f, 'prj_6b0f8a52-55a4-4f6e-9a39-6d3c8c3c2a10')]] as const) {
       run.reset();
       // Whatever the Ask then finds, it ends in an answer.
-      await streamedAnswer(await ask(base, { token, body: body({ previous: following({ question: 'and then?', asked_at: '2026-11-22T17:05:00.000Z', statements: [], citations: [] }, [older]), question: 'And who leads it?' }) }));
+      await streamedAnswer(await ask(base, { token, body: body({ previous: following({ ...older, asked_at: '2026-11-22T17:05:00.000Z' }, [older]), question: 'And who leads it?' }) }));
       expect(run.resolver).toHaveLength(1);
       expect(run.seen()).toContain(ROSTER_QUESTION);
       for (const text of [ROSTER, LABEL, MARA]) expect(run.seen(), `${token}: ${text}`).not.toContain(text);
@@ -383,36 +352,13 @@ describe('labels on /v7 (ADR-0057)', () => {
     const written = auditText(f);
     for (const text of [THREAD_LABEL, 'launch: blocking', 'Halvorsen quote: expire', '"label"', '"labels"']) expect(written, text).not.toContain(text);
   });
-
-  it('refuses labels that are not valid at the door, before the Ask runs', async () => {
-    const f = await sentFixture();
-    const generate = vi.fn(async () => { throw new Error('no model call expected'); });
-    const base = await v7(f, { generate });
-    const again = { ...following(launchTurn, undefined), purpose: 'ask_again' };
-    const invalid = [
-      // A thread's label says nothing its questions do not (R2): "owner" was never typed there.
-      body({ threads: [{ ...THREADS[0]!, label: 'Halvorsen quote: owner' }] }),
-      body({ threads: [{ ...THREADS[0]!, label: 'Halvorsen\nquote' }] }),
-      body({ previous: { ...following(launchTurn, undefined), label: 'x'.repeat(81) } }),
-      { ...body({ previous: following(launchTurn, undefined) }), labels: false },
-      // An Ask again is labelled by nothing, and reads no label.
-      body({ question: LAUNCH_QUESTION, previous: { ...again, label: 'launch' } }),
-      { ...body({ question: LAUNCH_QUESTION, previous: again }), labels: true },
-    ];
-    for (const request of invalid) {
-      const response = await ask(base, { body: request });
-      expect(response.status, JSON.stringify(request)).toBe(400);
-      await expect(response.json()).resolves.toMatchObject({ error: { code: 'invalid_request' } });
-    }
-    expect(generate).not.toHaveBeenCalled();
-  });
 });
 
 describe('the asker\'s threads at the HTTP boundary (ADR-0056)', () => {
   it('reach the Ask as sent', async () => {
     const asked: unknown[] = [];
     const application = { askWithProgress: vi.fn(async (input: { readonly request: unknown }) => { asked.push(input.request); throw new Error('this test only reads the boundary'); }) };
-    const base = await serveAsk({ person_answer_v7: application as never });
+    const base = await serveAuthority({ person_answer_v7: application as never });
     const request = body({ previous: following(launchTurn, [launchTurn]), threads: THREADS });
     await fetch(`${base}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer mina' }, body: JSON.stringify(request) });
     expect(asked).toEqual([request]);

@@ -34,25 +34,18 @@ import {
 } from "./person-record-search-route.js";
 
 /**
- * What one desk never offers, whatever its scope can read: an approved record's impact run fences off its meeting's other
- * records and the meeting's own source, so nothing routed elsewhere, or kept for the reviewer alone, reaches the record's
- * audience through the card. Every read drops them before an item is kept, shown or opened, and a citation of one is
- * refused before it is read.
+ * Every read drops these before an item is kept, shown or opened, and a citation of one is refused before it is read,
+ * so nothing routed elsewhere, or kept for the reviewer alone, reaches the record's audience through an impact card.
  */
 export interface PersonEvidenceDeskExclusionsV1 {
-  /** Approved records: their items. */
   readonly records: readonly Sha256Digest[];
-  /** Original sources by source_id: the notes of every revision. */
+  /** By source_id: every revision. */
   readonly sources: readonly string[];
-  /**
-   * Every item only this reader may see: Only-me records, and private notes, documents and imported meeting notes.
-   * For research whose words reach a wider audience than the reader (an impact run of a shared record).
-   */
+  /** Every item only this reader may see. For research whose words reach a wider audience than the reader. */
   readonly private?: boolean;
 }
 
-/** The V3 route creates one desk per request; actor, bearer and scope never
- * enter the model-facing methods. */
+/** Actor, bearer and scope never enter the model-facing methods. */
 interface CreatePersonEvidenceDeskV1Options {
   readonly access_token: string;
   readonly scope: PersonAskScopeV2;
@@ -60,25 +53,20 @@ interface CreatePersonEvidenceDeskV1Options {
   readonly records: PersonEvidenceDeskRecordsV1;
   readonly exclude?: PersonEvidenceDeskExclusionsV1;
   /**
-   * `everything`: an Ask asked on a project page (ADR-0058). The desk reads all the asker may read, as a global desk
-   * does, while its scope still names the project the question was asked on. Without it a project desk reads only that
-   * project, as trigger research needs.
+   * Reads all the asker may read, while the scope still names the project page the question was asked on. Trigger
+   * research never sets it: it reads only its project.
    */
   readonly reach?: "everything";
   /**
-   * The client reads where cited sources are filed (ADR-0058): only then do items carry their `projects`, so an older
-   * client is never sent a citation key its validator refuses.
+   * The client reads where cited sources are filed: only then do items carry `projects`, so an older client is never
+   * sent a citation key its validator refuses.
    */
   readonly places?: true;
 }
 
-/**
- * A result of this desk. A dated search or list also says what its date filter could not test, summed over meeting
- * records and originals (research tool contract v1): those items are not in the result.
- */
+/** `unchecked` items are not in the result. */
 type PersonEvidenceDeskResultV1 = EvidenceDeskResultV1 & Pick<EvidenceDeskResultV2, "unchecked">;
 
-/** The concrete desk: the V1 port, `openCitation`, and results that carry `unchecked`. */
 export interface PersonEvidenceDeskV1 extends EvidenceDeskPortV1 {
   search(input: EvidenceDeskSearchInputV1): Promise<PersonEvidenceDeskResultV1>;
   open(input: EvidenceDeskOpenInputV1): Promise<PersonEvidenceDeskResultV1>;
@@ -86,10 +74,7 @@ export interface PersonEvidenceDeskV1 extends EvidenceDeskPortV1 {
   openCitation(input: { readonly citation: PersonAnswerCitationV3; readonly neighbours?: number; readonly signal?: AbortSignal }): Promise<PersonEvidenceDeskResultV1>;
 }
 
-/**
- * Observability only: what one desk call returned, by source. Never text, ids
- * or labels.
- */
+/** Never text, ids or labels. */
 function deskCounts(items: readonly EvidenceDeskItemV1[]): CoreRuntimeCountsV1 {
   let meeting = 0; let document = 0;
   for (const item of items) {
@@ -121,7 +106,7 @@ function publicScope(scope: PersonAskScopeV2): EvidenceDeskScopeV1 {
   }
 }
 
-/** The records half of a scope. Every records call spreads this, so no scope can fall through to global. */
+/** Every records call spreads this, so no scope can fall through to global. */
 function recordScope(scope: PersonAskScopeV2): Readonly<{ project_id?: never }> | Readonly<{ project_id: string }> {
   switch (scope.kind) {
     case "global": return {};
@@ -164,26 +149,20 @@ function balanced<T>(left: readonly T[], right: readonly T[]): readonly T[] {
   return result;
 }
 
-/**
- * Creates the concrete Layer-3 desk used by the agentic loop.  `open` accepts
- * only a server-issued item id; HTTP/CLI routes that receive a citation should
- * use `openCitation` below to make a fresh scoped desk release.
- */
+/** `open` accepts only an item id this desk issued; a citation goes through `openCitation`, a fresh scoped release. */
 export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Options): PersonEvidenceDeskV1 {
-  // What every records and originals call reads; the desk's scope stays the page the question was asked on.
   const reads: PersonAskScopeV2 = options.reach === "everything" ? Object.freeze({ kind: "global" }) : options.scope;
   const excludedRecords = new Set<string>(options.exclude?.records ?? []);
   const excludedSources = new Set<string>(options.exclude?.sources ?? []);
   const excludedPrivate = options.exclude?.private === true;
-  // Each store leaves these out before its limit, so an excluded item never takes a permitted item's place; the filters below
-  // stay as a backstop over what comes back.
+  // Each store leaves these out before its limit, so an excluded item never takes a permitted item's place; the
+  // filters below are a backstop over what comes back.
   const recordExclusion = excludedRecords.size === 0 && !excludedPrivate ? {} : { exclude: Object.freeze({ record_sha256s: Object.freeze([...excludedRecords] as Sha256Digest[]), approver_only: excludedPrivate }) };
   const originalExclusion = excludedSources.size === 0 && !excludedPrivate ? {} : { exclude: Object.freeze({ source_ids: Object.freeze([...excludedSources]), only_me: excludedPrivate }) };
   const offeredOriginal = (item: { readonly citation: { readonly source_id: string }; readonly visibility: string }) =>
     !excludedSources.has(item.citation.source_id) && !(excludedPrivate && item.visibility === "only_me");
   const stored = new Map<string, Stored>();
   const originalReleases: OriginalContextDeskReleaseV1[] = [];
-  /** How many of `originalReleases` a successful check of this desk has covered. */
   let checkedOriginalReleases = 0;
   const recordReleases: PersonRecordSearchBatchReleaseV1[] = [];
   let pointer: PersonRecordSearchReleasePointerV1 | undefined;
@@ -193,13 +172,13 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   let initializationReceipts: Sha256Digest[] = [];
   let latestRecordTruncated = false;
   const readNotices = new Set<string>();
-  /** What this call's dated reads could not test, over both halves; reset with the notices by each result. */
+  /** Reset with the notices by each result. */
   let readUnchecked: EvidenceDeskUncheckedV1 | undefined;
 
   const save = (item: EvidenceDeskItemV1, release: Omit<Stored, "item">): EvidenceDeskItemV1 => {
     const existing = stored.get(item.id);
-    // An inventory item has no text.  Opening that same immutable coordinate
-    // must upgrade the item while retaining both releases for revalidation.
+    // An inventory item has no text. Opening that same immutable coordinate must upgrade the item while retaining
+    // both releases for revalidation.
     if (existing !== undefined && (existing.item.text !== undefined || item.text === undefined)) return existing.item;
     stored.set(item.id, Object.freeze({ item, ...release }));
     return item;
@@ -236,7 +215,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
       return records(options.records.searchBatch({ ...dates, access_token: options.access_token, query, ...(limit === undefined ? {} : { limit }), desk: true, ...(recordKinds === undefined ? {} : { kinds: recordKinds }), ...recordScope(reads), ...(pointer === undefined ? {} : { expected_pointer: pointer }), ...recordExclusion }));
     } catch (error) {
       if (pointer === undefined && unavailableAtStart(error)) { recordsUnavailableAtStart = true; return []; }
-      // Words the records' query rule refuses leave the originals' results standing; research is told why records were not searched.
+      // Words the records' query rule refuses leave the originals' results standing.
       if (error instanceof AuthorityOperationError && error.code === "invalid_request") {
         readNotices.add(`Meeting records could not be searched with these words: ${error.message}`);
         return [];
@@ -249,8 +228,7 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     // Authorized for the page's own scope on every call: asked on a project page, the asker must still belong to it.
     const original = options.originals.deskAuthorize({ access_token: options.access_token, scope: options.scope });
     if (initialized) return original.checked_at;
-    // The empty model-facing desk still needs a fixed record-mode decision.
-    // This server-owned probe never enters the pad or a provider prompt.
+    // A server-owned probe that fixes the request's record mode. It never enters the pad or a provider prompt.
     try {
       const probe = options.records.initializeDesk({ access_token: options.access_token, ...recordScope(reads) });
       pointer = probe.release.active_pointer;
@@ -271,11 +249,9 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     readNotices.clear();
     const unchecked = readUnchecked;
     readUnchecked = undefined;
-    // With the record index behind its log, meeting records could not be searched in this request: absence over them is
-    // unproven until a retry after the index catches up, so the notice is an availability one.
+    // Absence over records behind their index is unproven until a retry, so the notice is an availability one.
     return Object.freeze({ items: Object.freeze(items), truncated, receipt_digests: Object.freeze(all), ...(notices.length > 0 ? { notice: notices.join(" "), notice_kind: recordsUnavailableAtStart ? "availability" as const : "informational" as const } : {}), ...(unchecked === undefined ? {} : { unchecked }) });
   };
-  /** A record open's result, with whether the anchor's own text was cut (ADR-0041). */
   const opened = (value: PersonEvidenceDeskResultV1, expanded: { readonly anchor_truncated?: boolean }): PersonEvidenceDeskResultV1 =>
     expanded.anchor_truncated === undefined ? value : Object.freeze({ ...value, anchor_truncated: expanded.anchor_truncated });
   const search = async (input: EvidenceDeskSearchInputV1): Promise<PersonEvidenceDeskResultV1> => {
@@ -307,14 +283,13 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
     return result(items.slice(0, limit), released.truncated || latestRecordTruncated || (limit !== undefined && items.length > limit), [released.receipt, ...recordReleases.slice(beforeRecords).map((entry) => entry.record_read_audit_row_sha256)]);
   };
   const list = async (input: EvidenceDeskListInputV1): Promise<PersonEvidenceDeskResultV1> => {
-    // Each source takes the dates its capabilities declare (research tool contract v1).
     validateEvidenceDateFilterV1(input, input.source === "meeting" ? PERSON_MEETING_DATE_FIELDS_V1 : input.source === "document" ? PERSON_DOCUMENT_DATE_FIELDS_V1 : undefined);
     input.signal?.throwIfAborted();
     initialize();
     const { limit } = input;
     const kinds = input.kinds ?? (input.source === 'meeting' ? LOCAL_SOURCE_KINDS_V1.meeting : LOCAL_SOURCE_KINDS_V1.document);
     const page = await search({ ...evidenceDateFilterV1(input), source: input.source, kinds, ...(limit === undefined ? {} : { limit }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
-    // The inventory reads one row past its limit and says truncated when more exist, so its end is confirmed (ADR-0041).
+    // The inventory reads one row past its limit and says truncated when more exist, so its end is confirmed.
     return Object.freeze({ ...page, page_full: false });
   };
   const open = async (input: EvidenceDeskOpenInputV1): Promise<PersonEvidenceDeskResultV1> => {
@@ -348,11 +323,9 @@ export function createPersonEvidenceDeskV1(options: CreatePersonEvidenceDeskV1Op
   const revalidate = async (input: EvidenceDeskRevalidateInputV1) => {
     input.signal?.throwIfAborted();
     let checkedAt: string | undefined = initialize();
-    // An incremental check (ADR-0038) re-reads the items of original releases
-    // made since this desk's last successful check; earlier ones keep only
-    // their session, scope and grant pins. Record releases re-read no
-    // items either way, so each one's session, grant and snapshot pin runs on
-    // every check. The check is synchronous: no release can land during it.
+    // An incremental check re-reads the items of original releases made since this desk's last successful check;
+    // earlier ones keep only their session, scope and grant pins. Record releases re-read no items either way. The
+    // check is synchronous: no release can land during it.
     const incremental = input.mode === "incremental";
     originalReleases.forEach((release, index) => {
       checkedAt = options.originals.revalidateDeskRelease({ access_token: options.access_token, release, ...(incremental && index < checkedOriginalReleases ? { items_checked: true as const } : {}) }).checked_at;

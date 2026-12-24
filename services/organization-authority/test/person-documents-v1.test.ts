@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
-import { validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, type PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
+import { validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, type PersonDocumentSearchV2, type PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
@@ -26,7 +26,7 @@ function grant(db:Database.Database,project:string,actor:AuthorityPersonMembersh
 function input(bytes:Uint8Array,changes:Partial<PersonDocumentUploadMetadataV2>={}):PersonDocumentUploadMetadataV2{return {schema_version:2,kind:'echo-person-document-upload-v2',request_id:randomUUID(),filename:'SCOUT-PRD.md',title:'SCOUT product requirements',content_length:bytes.byteLength,sha256:sha256Digest(bytes),audience:{kind:'team'},association_project_ids:[PROJECT_ALPHA],...changes};}
 /** A document the retired V1 upload stored (ADR-0048): by default a team document whose single project link is Alpha. */
 function storedV1(db:Database.Database,actor:AuthorityPersonMembershipBinding,bytes:Uint8Array,changes:Partial<Parameters<typeof insertStoredDocumentV1>[2]>={}){return insertStoredDocumentV1(db,actor,{filename:'SCOUT-PRD.md',title:'SCOUT product requirements',audience:{kind:'team'},project_id:PROJECT_ALPHA,...changes},bytes);}
-function search(project_id:typeof PROJECT_ALPHA|null=null,query=''){return {schema_version:2,kind:'echo-person-document-search-v2',project_id,query,limit:20,cursor:null};}
+function search(project_id:typeof PROJECT_ALPHA|null=null,query=''):PersonDocumentSearchV2{return {schema_version:2,kind:'echo-person-document-search-v2',project_id,query,limit:20,cursor:null};}
 function result(claim:{source_sha256:string},text:string){return {status:'ready' as const,sourceSha256:claim.source_sha256,extractorVersion:'fixture-1',chunks:[{anchor_kind:'paragraph' as const,anchor_start:1,text}],message:null};}
 /** A document's extracted text as `person open --ref document:<id>` reads it (ADR-0024): every page's chunk texts, in order. */
 function opened(db:Database.Database,token:string,documentId:string):string[][]{
@@ -149,6 +149,13 @@ describe('Document custody and retrieval V1',()=>{
   let sharedClaim=repository.claimExtraction();if(!sharedClaim)sharedClaim=repository.claimExtraction();expect(sharedClaim?.document_id).toBe(team.document_id);expect(repository.completeExtraction(sharedClaim!,result(sharedClaim!,'retained team'))).toBe(true);
   repository.claimExtraction();expect(app.readV2('owner',team.document_id).extraction_state).toBe('ready');expect(db.prepare('SELECT extraction_state FROM authority_person_document_work_v1 WHERE document_id=?').get(privateDoc.document_id)).toEqual({extraction_state:'unavailable'});expect(()=>app.readV2('owner',privateDoc.document_id)).toThrow(expect.objectContaining({code:'not_found'}));
  });
+ it('discards private text whose uploader left while it was extracted',()=>{
+  const {app,repository,db}=setup();const bytes=Buffer.from('private draft');const doc=app.uploadV2('member',input(bytes,{audience:{kind:'only_me'}}),bytes);const claim=repository.claimExtraction()!;
+  revokeMembership(db,MEMBER);
+  expect(repository.completeExtraction(claim,result(claim,'private draft'))).toBe(false);
+  expect(db.prepare('SELECT state,extraction_state,extracted_text_bytes FROM authority_person_document_work_v1 WHERE document_id=?').get(doc.document_id)).toEqual({state:'complete',extraction_state:'unavailable',extracted_text_bytes:0});
+  expect(db.prepare('SELECT count(*) n FROM authority_person_document_text_v1').get()).toEqual({n:0});
+ });
  it('caps transient retries and never overwrites terminal extracted evidence',()=>{
   const {app,repository,setTime,db}=setup();const bytes=Buffer.from('bounded retries');const doc=app.uploadV2('owner',input(bytes),bytes);let finalClaim;
   for(let attempt=0;attempt<3;attempt++){setTime(`2026-09-21T22:0${attempt+1}:00.000Z`);const claim=repository.claimExtraction()!;expect(claim).toBeDefined();expect(repository.completeExtraction(claim,{...result(claim,''),status:'timed_out',chunks:[],message:'Timeout'})).toBe(true);finalClaim=claim;}
@@ -158,7 +165,9 @@ describe('Document custody and retrieval V1',()=>{
   const {app,repository,db}=setup();const bytes=Buffer.from('atomic representation');const doc=app.uploadV2('owner',input(bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}}),bytes);const claim=repository.claimExtraction()!;
   db.exec(`CREATE TRIGGER fail_representation BEFORE INSERT ON authority_source_representations_v1 BEGIN SELECT RAISE(ABORT,'representation unavailable'); END;`);
   expect(()=>repository.completeExtraction(claim,result(claim,'derived'))).toThrow('representation unavailable');expect(db.prepare('SELECT count(*) n FROM authority_person_document_text_v1').get()).toEqual({n:0});expect(db.prepare('SELECT count(*) n FROM authority_sources_v1').get()).toEqual({n:0});expect(app.readV2('owner',doc.document_id).extraction_state).toBe('extracting');
-  db.exec('DROP TRIGGER fail_representation');expect(repository.completeExtraction({...claim,source_scope:{...claim.source_scope,custody_ref:'membership:forged'},contributor:{principal_id:'forged',membership_id:'forged'}},result(claim,'derived'))).toBe(true);
+  db.exec('DROP TRIGGER fail_representation');
+  expect(()=>repository.completeExtraction(claim,{...result(claim,'derived'),sourceSha256:sha256Digest(Buffer.from('other bytes'))})).toThrow(expect.objectContaining({code:'invalid_output'}));
+  expect(repository.completeExtraction({...claim,source_scope:{...claim.source_scope,custody_ref:'membership:forged'},contributor:{principal_id:'forged',membership_id:'forged'}},result(claim,'derived'))).toBe(true);
   expect(db.prepare('SELECT custody_ref FROM authority_sources_v1').get()).toEqual({custody_ref:`project:${PROJECT_ALPHA}`});const retained=db.prepare('SELECT manifest_json FROM authority_source_revisions_v1').get() as {manifest_json:string};expect(JSON.parse(retained.manifest_json).contributor).toEqual({principal_id:OWNER.principal_id,membership_id:OWNER.membership_id});expect(db.prepare('SELECT count(*) n FROM authority_source_representations_v1').get()).toEqual({n:1});
  });
  it('does not trust declared size/digest and enforces exact original byte limit',()=>{

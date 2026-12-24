@@ -18,17 +18,16 @@ export type JiraPersonLiveRuntimeSeamsV1 = PersonToolLiveRuntimeSeamsV1<JiraNang
 export interface OpenedJiraPersonLiveRuntimeV1 {
   readonly application: JiraPersonConnectionV1;
   readonly connection_http: ProviderHttpApplicationV1;
-  /** Assignee accounts for matching impact owners, read with the caller's own connection. */
+  /** Read with the caller's own connection. */
   readonly owners: TicketOwnerAccountsV1;
-  /** The Ask source check's ticket reads (ADR-0047), with the caller's own connection. */
+  /** Read with the caller's own connection. */
   readonly checks: PersonTicketCheckV1;
   tools(access_token: string): Promise<readonly OrganizationPersonToolV4[]>;
   close(): void;
 }
 
-/** Jira construction is selected here. Shared Authority composition sees only an optional application. */
 export function openJiraPersonLiveRuntimeV1(options: PersonToolLiveOpenOptionsV1<JiraNangoV1>): OpenedJiraPersonLiveRuntimeV1 {
-  // Private like every person provider's file; unlike Confluence's, it carries no lineage binding.
+  // Unlike Confluence's file, it carries no lineage binding.
   return openPersonToolLiveRuntimeV1(options, { name: 'Jira', file: 'jira-person-connections.sqlite', build(database, connection) {
     const store = new JiraConnectionStoreV1(database);
     const cloud_id = options.configuration.cloud_id;

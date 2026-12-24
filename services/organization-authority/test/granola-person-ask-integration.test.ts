@@ -2,12 +2,11 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { validateOrganizationPersonToolsV4, validatePersonAnswerResponseV8 } from '@echo-brain/organization-api';
-import type { StructuredGenerationInput } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { openOrganizationAuthorityService } from '../src/composition/organization-authority-composition-root.js';
 import { fakeConfluenceNangoV1 } from './fixtures/fake-confluence-v1.js';
-import { askReply } from './fixtures/ask-over-http.js';
+import { askReply, fromOpened } from './fixtures/ask-over-http.js';
 const CLOUD = '11111111-1111-4111-8111-111111111111';
 const FOLDER = '22222222-2222-4222-8222-222222222222';
 const MEETING = '33333333-3333-4333-8333-333333333333';
@@ -39,16 +38,7 @@ it('catalogs, connects, maps, cites, and disconnects historical Granola evidence
     else throw new Error(`Unexpected provider operation: ${name}`);
     return Response.json({ jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] } });
   };
-  const generate = vi.fn(async (input: StructuredGenerationInput) => {
-    const prompt = JSON.parse(input.user_prompt) as { question: string; last_results?: { items?: string[] }[]; opened?: { id: string }[]; evidence?: { id: string }[] };
-    if ((input.schema.properties as Record<string, unknown>).blocks !== undefined) {
-      return { blocks: [{ block: 'answer', sentences: [{ text: 'The interview says the pilot starts after access review.', evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
-    }
-    const id = prompt.opened?.[0]?.id ?? prompt.last_results?.[0]?.items?.[0];
-    if (prompt.opened?.length) return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'found', evidence: [id] }], notes: '' }], actions: [{ tool: 'finish', args: {} }] };
-    if (id !== undefined) return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'open', evidence: [] }], notes: '' }], actions: [{ tool: 'open', args: { id } }] };
-    return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'open', evidence: [] }], notes: '' }], actions: [{ tool: 'search', args: { query: 'pilot', source: 'granola_meetings' } }] };
-  });
+  const { generate } = fromOpened('The interview says the pilot starts after access review.', { tool: 'search', args: { query: 'pilot', source: 'granola_meetings' } });
   const privateFile = (name: string, value: string) => { const path = join(root, name); writeFileSync(path, value, { mode: 0o600 }); return path; };
   const runtime = await openOrganizationAuthorityService({
     state_directory: initialized.state_directory, host: '127.0.0.1', port: await port(), authority_url: AUTHORITY, oidc: OIDC, client_authentication: { method: 'none' }, pkce_key_file: keys.pkce_sealing_key_reference.slice(5),

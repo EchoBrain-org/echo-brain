@@ -11,7 +11,7 @@ import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sq
 import { createPersonDocumentApplicationV1 } from "../src/application/document-v1.js";
 import { createProjectContextApplicationV1 } from "../src/application/project-context-application-v1.js";
 import type { PersonItemPositionV1, PersonListStoreScopeV1, PersonStoreDocumentRowV1, PersonStoreNoteRowV1, PersonStoreReleaseV1 } from "../src/application/ports/person-list-v1.js";
-import type { ProjectContextAudienceV1, ProjectIdV1 } from "@echo-brain/organization-api";
+import type { PersonUploadAudienceV3, ProjectContextAudienceV1, ProjectIdV1 } from "@echo-brain/organization-api";
 import {
   MEMBER, OWNER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, RETURNED_MEMBER,
   addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember,
@@ -20,7 +20,6 @@ import { failure } from "./authority-failure.js";
 
 type Actor = AuthorityPersonMembershipBinding;
 type Row = PersonStoreNoteRowV1 | PersonStoreDocumentRowV1;
-type NoteAudience = { readonly kind: "only_me" | "team" } | { readonly kind: "project"; readonly project_id: string } | { readonly kind: "projects"; readonly project_ids: readonly string[] };
 
 const ONLY_ME: PersonListStoreScopeV1 = { kind: "only_me" };
 const inProject = (project_id: string): PersonListStoreScopeV1 => ({ kind: "project", project_id });
@@ -66,14 +65,14 @@ function fixture() {
   const requestIds: string[] = [];
 
   /** A note through its V3 submit. */
-  const note = (token: string, audience: NoteAudience, associations: readonly string[] = [], text = "note text"): `ctx_${string}` => {
+  const note = (token: string, audience: PersonUploadAudienceV3, associations: readonly ProjectIdV1[] = [], text = "note text"): `ctx_${string}` => {
     const request_id = randomUUID();
     requestIds.push(request_id);
     const receipt = projects.submitUploadV3(token, { schema_version: 3, kind: "echo-person-update-submit-v3", request_id, title: `Note ${requestIds.length}`, text, association_project_ids: associations, audience });
     return receipt.context_id as `ctx_${string}`;
   };
   /** Documents that finish extraction must be uploaded before any left extracting: claims take the oldest pending. */
-  const document = (token: string, audience: NoteAudience, associations: readonly string[] = [], options: {
+  const document = (token: string, audience: PersonUploadAudienceV3, associations: readonly ProjectIdV1[] = [], options: {
     readonly version?: 1 | 2; readonly state?: "extracting" | "ready" | "unavailable"; readonly chunks?: readonly string[];
   } = {}): `doc_${string}` => {
     const request_id = randomUUID();
@@ -131,7 +130,7 @@ function fixture() {
     .map((row) => row.body_json).filter((body) => body.includes(AUDIT_KIND));
 
   /** Every document the reader finds through the V2 document search, page by page. */
-  const searchAll = (token: string, project_id: string | null) => {
+  const searchAll = (token: string, project_id: ProjectIdV1 | null) => {
     const found: string[] = [];
     for (let cursor: string | null = null, guard = 0; guard < 50; guard += 1) {
       const page = documents.searchV2(token, { schema_version: 2, kind: "echo-person-document-search-v2", project_id, query: "", limit: 20, cursor });

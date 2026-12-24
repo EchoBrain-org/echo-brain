@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
   PERSON_ANSWER_PATH_V7, createPersonAskProgressDecoderV3, type OrganizationPersonToolV4,
@@ -11,7 +11,8 @@ import { createProjectContextApplicationV1 } from '../src/application/project-co
 import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-v1.js';
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../src/composition/person-live-answer-route-v1.js';
 import { personWorkspaceGrantsV1 } from '../src/composition/person-workspace-evidence-v1.js';
-import { askClient, auditBodies as audits, closeAskServers, decodeAll, liveAskOptions, serveAsk } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, auditBodies as audits, decodeAll, liveAskOptions } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -23,7 +24,6 @@ import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
  * the project by its workspace citation and the ref that opens it.
  */
 
-afterEach(closeAskServers);
 
 // The V8 Ask runs as it is; the spy only counts the Asks the requests created.
 vi.mock('@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1', async (importOriginal) => {
@@ -45,7 +45,7 @@ function leadsAndTasks() {
     const prompt = JSON.parse(input.user_prompt) as StepPrompt & { readonly evidence?: readonly { readonly id: string; readonly kind: string }[] };
     if ((input.schema.properties as Readonly<Record<string, unknown>>).blocks !== undefined) {
       const of = (kind: string) => prompt.evidence!.find(entry => entry.kind === kind)!.id;
-      return { blocks: [{ block: 'answer', sentences: [{ text: 'Ari leads Project A.', evidence: [of('project')] }] }, { block: 'text', sentences: [{ text: 'Your open follow-up is on the launch ticket.', evidence: [of('follow_up')] }] }], not_found: [] };
+      return { blocks: [{ block: 'answer', sentences: [{ text: 'Ari leads Project A.', evidence: [of('project')] }] }, { block: 'text', title: 'Your tasks', sentences: [{ text: 'Your open follow-up is on the launch ticket.', evidence: [of('follow_up')] }] }], not_found: ['the reviewer'] };
     }
     if (prompt.source_catalog !== undefined) catalogs.push(prompt.source_catalog.map(entry => entry.source));
     project ??= prompt.last_results?.find(result => result.tool === 'list' && result.args?.source === 'projects')?.items?.[0];
@@ -76,7 +76,7 @@ function origin(f: OpenItemsFixtureV1, model: StructuredGenerationPort, extra: P
     projects: createProjectContextApplicationV1({ authenticate: access_token => sessions.authenticateAccess({ access_token }), repository: projects }),
     grants: personWorkspaceGrantsV1(projects), people: f.directory, tools,
   }, ...extra };
-  return serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(options) });
+  return serveAuthority({ person_answer_v7: createPersonLiveAnswerRouteV1(options) });
 }
 const ask = askClient({ path: PERSON_ANSWER_PATH_V7, question: QUESTION });
 const decode = (text: string) => decodeAll(createPersonAskProgressDecoderV3(), text);
@@ -100,29 +100,17 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
     expect(terminal.response.schema_version).toBe(8);
     expect(terminal.response.citations).toEqual([project, followUp]);
+    expect(terminal.response.parts[0]).toMatchObject({
+      blocks: [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Your tasks', statements: [1] }],
+      gap_details: { not_found: 'Not found: the reviewer.' },
+    });
     expect(planner.catalogs[0]).toEqual(expect.arrayContaining(['projects', 'people', 'tools', 'follow_ups']));
     // Each workspace release is witnessed without content: its source, operation and each item's kind and id.
     const released = audits(f, 'echo-person-workspace-release-audit-v1');
     expect(released.length).toBeGreaterThanOrEqual(1);
     expect(released[0]).toMatchObject({ source: 'projects', operation: 'list', items: expect.arrayContaining([expect.objectContaining({ kind: 'project', item_id: f.projectA, linked: false })]) });
     expect(JSON.stringify(released)).not.toContain('Project A');
-    expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'answered', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
-  });
-
-  it('runs the V8 Ask whatever layout header an older client still sends, and refuses none of its values (ADR-0051)', async () => {
-    const f = await sentFixture();
-    const planner = leadsAndTasks();
-    const base = await origin(f, planner.model);
-    const created = vi.mocked(createAgenticAskV5);
-    created.mockClear();
-    // Retired layout v1's 1, layout v2's 2, and the values the Authority once refused before the Ask ran.
-    for (const headers of [...['1', '2', '3', 'true', '1, 2'].map(value => ({ 'x-echo-answer-layout': value })), {}] as readonly Readonly<Record<string, string>>[]) {
-      planner.reset();
-      const response = await ask(base, { headers });
-      expect(response.status).toBe(200);
-      await response.text();
-    }
-    expect(created).toHaveBeenCalledTimes(6);
+    expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'partial', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
   });
 
   it('binds the follow-ups an answer drafts to the asker and the request, saves them once released, and lists their ids (ADR-0053)', async () => {

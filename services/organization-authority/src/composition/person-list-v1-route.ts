@@ -112,7 +112,7 @@ function title(row: StoreRow): string {
   return boundedTextV1(row.title, PERSON_LIST_TEXT_MAX_BYTES_V1) ?? (row.kind === "meeting" ? "Approved meeting" : "Untitled");
 }
 
-/** The only place a row is shaped: projects are the caller's joined snapshot, in its order, with its names. */
+/** The only place a row is shaped: `projects` are the caller's joined snapshot, never the row's own ids. */
 function projectRow(row: StoreRow, joined: Joined): PersonListRowV1 {
   const associated = new Set<string>(row.association_project_ids);
   const base = {
@@ -142,7 +142,6 @@ function compareRows(left: Ordered, right: Ordered): number {
   return leftRef < rightRef ? -1 : leftRef > rightRef ? 1 : 0;
 }
 
-/** A store page must be its own kind, strictly ordered, strictly after the cursor, and inside the scope. */
 function assertSource(kind: PersonListSourceV1, rows: readonly StoreRow[], after: PersonListSourcePositionV1, scope: PersonListScopeV1): void {
   if (rows.length > COLLECT_LIMIT) invalidOutput();
   let previous: Ordered | undefined = after.state === "after" ? { kind: after.id.startsWith("cap_") ? "imported_meeting" : kind, id: after.id, added_at: after.added_at } : undefined;
@@ -178,10 +177,8 @@ function receipts(...releases: readonly (PersonStoreReleaseV1 | undefined)[]): S
 }
 
 /**
- * The person list and open by ref (ADR-0024). Each call is a fresh
- * authenticated read: stores collect unaudited, the route merges and shapes,
- * each store audits only what left, and the session, grants and project names
- * are revalidated before the page audit and the response. No model is called.
+ * Stores collect unaudited and audit only what left. The session, grants and project names are revalidated before the
+ * page audit and the response.
  */
 export function createPersonListRouteV1(options: CreatePersonListRouteV1Options): PersonListHttpApplicationV1 {
   const authenticate = (access_token: string): PersonAccessAuthorization => {
@@ -200,7 +197,7 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
     if (scope.kind === "project" && project === undefined) denied();
     const header: Pick<PersonListResponseV1, "project"> = request.cursor === undefined && project !== undefined ? { project: headerProject(project) } : {};
 
-    // Synchronous from here: collect, merge, shape, commit, revalidate, audit.
+    // Synchronous from here on.
     const originals = positions.note.state === "done" && positions.document.state === "done" ? undefined : options.originals.collect({
       access_token, scope, limit: COLLECT_LIMIT,
       ...(positions.note.state === "done" ? {} : { notes: { after: storePosition(positions.note) } }),
@@ -302,7 +299,7 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
       const { access_token } = input;
       const actor = authenticate(access_token);
       const ref = input.request.ref;
-      // The request contract refuses a meeting ref too: a listed meeting is read as its record (2026-11-11).
+      // A listed meeting is read as its record.
       try {
         if (personRefKindV1(ref) === "meeting") invalidRequest();
       } catch {

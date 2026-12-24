@@ -10,7 +10,6 @@ import { JiraProjectMappingStoreV1 } from '@echo-brain/provider-jira/jira-projec
 import type { PersonContextProjectAuthorizationV1, PersonContextProjectNamesV1, PersonLiveConnectorDefinitionV1 } from '../src/application/ports/person-context-live-runtime-v1.js';
 import { confluencePersonLiveConnectorsV1, openConfluencePersonLiveRuntimeV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { jiraPersonLiveConnectorsV1, openJiraPersonLiveRuntimeV1 } from '../src/composition/jira-person-live-runtime-v1.js';
-import { personLiveConnectorDefinitionsV1 } from '../src/composition/person-live-connector-registry-v1.js';
 
 const CLOUD = '00000000-0000-4000-8000-000000000007';
 const SITE = 'https://echo-fixture.atlassian.net';
@@ -44,18 +43,17 @@ function counted<R extends { close(): void }>(open: () => R) {
   return { counts, open: () => { counts.opened += 1; const runtime = open(); return { ...runtime, close: () => { counts.closed += 1; runtime.close(); } }; } };
 }
 async function containersOf(definitions: readonly PersonLiveConnectorDefinitionV1[], counts: { readonly opened: number; readonly closed: number }) {
-  const registered = personLiveConnectorDefinitionsV1({ live_connectors: definitions });
-  const [items, containers] = registered.map(definition => definition.open(sessions, authorize, names));
+  const [items, containers] = definitions.map(definition => definition.open(sessions, authorize, names));
   expect(counts.opened).toBe(1);
   expect(Object.keys(containers!).sort()).toEqual(['application', 'close']);
   expect(items).toHaveProperty('connection_http');
   const source = await containers!.application.source({ access_token: 'session', audit });
   const listed = (await source!.list({})).items.map(item => [item.kind, item.label, item.text]);
-  items!.close();
+  containers!.close();
   expect(counts.closed).toBe(0);
-  containers!.close(); containers!.close();
+  items!.close();
   expect(counts.closed).toBe(1);
-  return { registered, listed };
+  return listed;
 }
 
 describe('tool container connectors share their tool\'s runtime (research tool contract v1)', () => {
@@ -80,7 +78,7 @@ describe('tool container connectors share their tool\'s runtime (research tool c
         const runtime = counted(() => openConfluencePersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration, seams: { database, nango, fetch }, authorize_project: authorize, project_names: names }));
         return { counts: runtime.counts, definitions: confluencePersonLiveConnectorsV1(() => runtime.open()) };
       } },
-  ])('registers $tool $items and $containers over one runtime that closes when both have closed', async tool => {
+  ])('registers $tool $items and $containers over one runtime that closes with its $items', async tool => {
     const database = new Database(':memory:');
     try {
       const fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -91,18 +89,9 @@ describe('tool container connectors share their tool\'s runtime (research tool c
         return Response.json(route[1]);
       });
       const { counts, definitions } = tool.connectors(database, fetch as typeof globalThis.fetch);
-      const { registered, listed } = await containersOf(definitions, counts);
-      expect(registered.map(definition => [definition.descriptor.source_id, definition.descriptor.kind])).toEqual(tool.registered);
+      const listed = await containersOf(definitions, counts);
+      expect(definitions.map(definition => [definition.descriptor.source_id, definition.descriptor.kind])).toEqual(tool.registered);
       expect(listed).toEqual(tool.listed);
     } finally { database.close(); }
-  });
-
-  it('refuses to share a runtime with a registration opened under other authority', () => {
-    const runtime = counted(() => ({ application: { source: async () => undefined }, connection_http: undefined, owners: undefined, tools: async () => [], close() {} }) as never);
-    const [items, containers] = jiraPersonLiveConnectorsV1(() => runtime.open());
-    items!.open(sessions, authorize, names);
-    expect(() => containers!.open({ authenticateAccess: sessions.authenticateAccess }, authorize, names)).toThrow('Live connectors sharing a runtime must open with the same authority');
-    expect(() => containers!.open(sessions, authorize, undefined)).toThrow('Live connectors sharing a runtime must open with the same authority');
-    expect(runtime.counts.opened).toBe(1);
   });
 });

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import type Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalJson, sha256Digest } from "@echo-brain/federation-protocol";
@@ -7,14 +6,14 @@ import type { AuthorityPersonMembershipBinding } from "@echo-brain/organization-
 import {
   validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateStatusResultV3,
   type PersonUploadAudienceV3,
+  type ProjectIdV1,
 } from "@echo-brain/organization-api";
 import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sqlite/document-v1.js";
 import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { createPersonDocumentApplicationV1 } from "../src/application/document-v1.js";
 import { createProjectContextApplicationV1 } from "../src/application/project-context-application-v1.js";
-import { createOrganizationAuthorityHttpServer } from "../src/presentation/organization-authority-http-server.js";
 import { MEMBER, OWNER, PROJECT_CONTEXT_NOW, authorization, insertStoredDocumentV1, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
-import { authorityHttpServerOptions } from "./fixtures/authority-http-server.js";
+import { serveAuthority } from "./fixtures/authority-http-server.js";
 
 /**
  * ADR-0023: a released upload names only the reader's current projects, and
@@ -27,9 +26,7 @@ const MEMBER_ONLY = "prj_33333333-3333-4333-8333-333333333333" as const;
 const SHARED_TOO = "prj_44444444-4444-4444-8444-444444444444" as const;
 
 const databases: Database.Database[] = [];
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => {
-  for (const server of servers.splice(0)) { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed; }
+afterEach(() => {
   for (const database of databases.splice(0)) database.close();
 });
 
@@ -47,7 +44,7 @@ function fixture() {
   const documents = createPersonDocumentApplicationV1({ repository: new SqlitePersonDocumentRepositoryV1(database, () => PROJECT_CONTEXT_NOW), authenticate });
   const updates = createProjectContextApplicationV1({ repository: new SqliteProjectContextRepositoryV1(database, () => PROJECT_CONTEXT_NOW), authenticate });
   const bytes = Buffer.from("shared interface requirements");
-  const uploadV2 = (token: string, project_ids: readonly string[]) => documents.uploadV2(token, {
+  const uploadV2 = (token: string, project_ids: readonly ProjectIdV1[]) => documents.uploadV2(token, {
     schema_version: 2, kind: "echo-person-document-upload-v2", request_id: randomUUID(), filename: "interface.md", title: "Interface",
     content_length: bytes.byteLength, sha256: sha256Digest(bytes), association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   }, bytes);
@@ -55,7 +52,7 @@ function fixture() {
   const storedV1 = (token: string) => insertStoredDocumentV1(database, token === "member" ? MEMBER : OWNER, {
     filename: "team.md", title: "Team", audience: { kind: "team" }, project_id: null,
   }, bytes);
-  const submitV3 = (token: string, project_ids: readonly string[]) => updates.submitUploadV3(token, {
+  const submitV3 = (token: string, project_ids: readonly ProjectIdV1[]) => updates.submitUploadV3(token, {
     schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: "Interface note",
     text: "shared interface note", association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   });
@@ -151,11 +148,9 @@ describe("a note's V3 status applies the document receipt-visibility check", () 
 describe("the served V3 note status releases only the uploader's view", () => {
   it("serves a saved-only status to a departed uploader", async () => {
     const f = fixture();
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ project_context: f.updates }));
-    servers.push(server); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const address = server.address(); if (address === null || typeof address === "string") throw new Error("missing test address");
+    const origin = await serveAuthority({ project_context: f.updates });
     const get = async (path: string, token: string) => {
-      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { headers: { authorization: `Bearer ${token}` } });
+      const response = await fetch(`${origin}${path}`, { headers: { authorization: `Bearer ${token}` } });
       expect(response.status).toBe(200);
       return await response.json() as Record<string, unknown>;
     };

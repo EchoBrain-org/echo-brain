@@ -14,6 +14,7 @@ import type {
   StoredPersonSessionCredential,
   StoredPersonSessionFamily,
 } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
+import type { PersonMembershipWriteTransaction } from "./person-membership-write.js";
 
 /**
  * Existing staging databases have no separate retry-count column. The first
@@ -140,17 +141,12 @@ export interface PersonSessionWriteTransaction extends PersonSessionReadTransact
   revokePersonSessionFamily(sessionFamilyId: string, reason: string): boolean;
 }
 
-/**
- * No installation, enrollment, lease, record, or generic-audit capability is
- * exposed here. The session baseline represents a Person login grant by its own
- * durable row, not an additional legacy audit event.
- */
 export interface PersonSessionRepository {
   read<T>(operation: (transaction: PersonSessionReadTransaction) => T): T;
   writeAtLinearization<T>(
     observe: () => string,
     operation: (
-      transaction: PersonSessionWriteTransaction,
+      transaction: PersonSessionWriteTransaction & PersonMembershipWriteTransaction,
       observedAt: string,
     ) => T,
   ): T;

@@ -1,7 +1,3 @@
-/**
- * The request helpers Ask (`/v7`, person-live-answer-route-v1.ts) and the staging research evaluation share. The `/v3`
- * routes this module once served are retired: the evidence desk's search was the last (ADR-0048).
- */
 import { withPersonAskSnapshotRetryV1 } from './person-ask-snapshot-retry-v1.js';
 import { AgenticAskStalledErrorV1 } from "@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
@@ -27,14 +23,10 @@ export interface CreatePersonAnswerV3RouteOptions {
   readonly research_driver?: import('@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1').AgenticResearchDriverV1;
   readonly generation: AnswerCompositionGenerationProfileV1;
   readonly audit: SqlitePersonAgenticAskAuditV1;
-  /**
-   * Where an Ask answer saves the follow-ups its writer drafts (ADR-0053), bound to the authenticated asker of one
-   * request. Without it Ask drafts none. (`follow_ups` is taken: it names the follow-ups an answer can cite, ADR-0040.)
-   */
+  /** Without it Ask drafts none. `follow_ups` names something else: the follow-ups an answer can cite. */
   readonly follow_up_drafts?: (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1;
   /**
-   * The asker's own directory entry, so the loop reads "my" as a name. Only
-   * the authenticated membership is looked up; its name reaches the model and
+   * So the loop reads "my" as a name. Only the authenticated membership is looked up; its name reaches the model and
    * no audit.
    */
   readonly memberships?: {
@@ -65,7 +57,6 @@ export function scopeOf(request: { readonly project_id?: string }): PersonAskSco
   return request.project_id === undefined ? Object.freeze({ kind: "global" as const }) : Object.freeze({ kind: "project" as const, project_id: request.project_id });
 }
 
-/** The context an Ask's audits bind: this Authority's coordinates and the asker's session. */
 export function personAskRequestContextV1(
   options: Pick<CreatePersonAnswerV3RouteOptions, "authority_id" | "organization_id" | "state_lineage_id">,
   authorization: Pick<PersonAccessAuthorization, "principal_id" | "membership_id" | "session_family_id">,
@@ -78,11 +69,8 @@ export function personAskRequestContextV1(
 }
 
 /**
- * One Ask after its own request checks: the asker authenticated, then
- * `started`. Every attempt a snapshot restart runs is one observed research
- * run. A stall (a read or access check that sent nothing for its silence
- * period) that is not the client's own cancellation answers unavailable, with
- * the stall's own reason.
+ * Every attempt a snapshot restart runs is one observed research run. A stall that is not the client's own
+ * cancellation answers unavailable, with the stall's own reason.
  */
 export async function runPersonAskV1<T>(
   options: Pick<CreatePersonAnswerV3RouteOptions, "authority_id" | "organization_id" | "state_lineage_id" | "sessions">,

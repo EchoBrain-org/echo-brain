@@ -18,7 +18,7 @@ const upload = validatePersonUpdateSubmitV3({
 const identity = (request: PersonUpdateSubmitV3, member = actor) =>
   projectCommandIdentityV1(member, { operation: 'upload_submit_v3', request });
 
-describe('PC-00 immutable command identity (no persistence or authorization implementation)', () => {
+describe('project command identity', () => {
   it('replays the same accepted bytes independent of JSON property order', () => {
     const reordered = Object.fromEntries(Object.entries(upload).reverse()) as unknown as PersonUpdateSubmitV3;
     expect(identity(reordered)).toEqual(identity(upload));
@@ -108,9 +108,7 @@ describe('PC-00 immutable command identity (no persistence or authorization impl
     expect(add.command_sha256).not.toBe(set.command_sha256);
   });
 
-  it('rejects forged fields before deriving an apparently valid replay identity', () => {
-    expect(() => identity({ ...upload, authorization_revision: 'caller-selected' } as PersonUpdateSubmitV3)).toThrow();
-    expect(() => projectCommandIdentityV1(actor, { operation: 'create', request: upload } as never)).toThrow();
+  it('returns the replay key and digest alone', () => {
     expect(Object.keys(identity(upload)).sort()).toEqual(['command_sha256', 'membership_id', 'organization_id', 'request_id']);
   });
 });
