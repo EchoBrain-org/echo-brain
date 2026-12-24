@@ -316,11 +316,10 @@ container source `jira_projects`, through the shared container reader the
 [connector contracts](../../docs/architecture/connector-contracts.md#source-capabilities-and-containers)
 describe ([ADR-0042](../../docs/decisions/ADR-0042-research-tool-contract.md)).
 `createJiraPersonLiveContainerReaderV1` lists Jira's project search, which
-applies the asker's Browse projects permission, in key order; the transport
-admits `project/search` with only its paging, keyword, order and browse
-selectors. A search sends Jira's key-and-name match the longest significant
-keyword, cut at a whole character to the 256 bytes the transport admits. Open
-is an exact project read, and each project cites its `/browse/<key>` link.
+applies the asker's Browse projects permission, in key order. A search sends
+Jira's key-and-name match the longest significant keyword, which the reader cuts
+at a whole character to at most 256 bytes. Open is an exact project read, and
+each project cites its `/browse/<key>` link.
 
 ## Remaining human inputs and live qualification
 
