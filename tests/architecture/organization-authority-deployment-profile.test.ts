@@ -240,7 +240,10 @@ if [[ "$1" == compose ]]; then
       exit 0
       ;;
     *" ps -aq authority "*) printf '%s\\n' fake-authority; exit 0 ;;
-    *" ps -q authority "*) printf '%s\\n' fake-authority; exit 0 ;;
+    *" ps -q authority "*)
+      [[ "$ECHO_FAKE_FAIL_AUTHORITY_PS" != true ]] || exit 1
+      [[ ! -f ${JSON.stringify(runtimeStoppedMarker)} ]] || exit 0
+      printf '%s\\n' fake-authority; exit 0 ;;
     *" ps -q proxy "*) printf '%s\\n' fake-proxy; exit 0 ;;
   esac
   exit 0
@@ -327,6 +330,7 @@ exec /usr/bin/install "$@"
     ECHO_FAKE_RELEASE_ID: releaseId,
     ECHO_FAKE_RUNTIME_PROFILE_SHA256: profile.digest,
     ECHO_FAKE_RUNNING: "true",
+    ECHO_FAKE_FAIL_AUTHORITY_PS: "false",
     ECHO_FAKE_FAIL_EXTRACTION_STOP: "false",
     ECHO_FAKE_FAIL_EXTRACTION_GRANT: "false",
     ECHO_FAKE_FAIL_PROXY_RESTART: "false",
@@ -655,6 +659,59 @@ import json, os, pathlib, sys, tempfile`;
     expect(calls).toContain('-it --entrypoint /usr/local/bin/echo-claude-native');
     expect(calls).toContain('auth login --claudeai');
     expect(calls).not.toContain('stop -t');
+  });
+
+  const admittedModelFailure = JSON.stringify({
+    next_step: 'install_provider_credentials',
+    source_admission_present: true,
+    llm_credential_valid: false,
+    founder_oidc_bound: true,
+  });
+
+  it('restores the accepted runtime for Claude sign-in after source admission without reinstalling provider credentials', () => {
+    const fixture = personalClaudeFixture();
+    const selection = JSON.stringify({ kind: 'echo-staging-claude-account-v1' });
+    writeFileSync(fixture.selection, selection, { mode: 0o600 });
+    writeFileSync(fixture.runtimeStoppedMarker, '');
+    const result = fixture.run('resume', {
+      ECHO_FAKE_SETUP_STATUS: admittedModelFailure,
+      ECHO_FAKE_PERSONAL_CLAUDE_SIGNED_IN: 'false',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('personal-claude login');
+    expect(result.stdout).not.toContain('personal-claude enable');
+    expect(result.stdout).toContain('terminal_green=false');
+    expect(existsSync(fixture.runtimeStoppedMarker)).toBe(false);
+    expect(readFileSync(fixture.selection, 'utf8')).toBe(selection);
+    const calls = readFileSync(fixture.calls, 'utf8');
+    expect(calls).not.toMatch(/ down\b| credentials-install | auth login /);
+  });
+
+  it.each(['unsafe selection', 'inspection failure', 'unhealthy runtime', 'profile drift'] as const)('refuses Claude recovery on %s without changing providers', problem => {
+    const fixture = personalClaudeFixture();
+    if (problem === 'unsafe selection') symlinkSync('missing', fixture.selection);
+    else writeFileSync(fixture.selection, JSON.stringify({ kind: 'echo-staging-claude-account-v1' }), { mode: 0o600 });
+    const result = fixture.run('resume', {
+      ECHO_FAKE_SETUP_STATUS: admittedModelFailure,
+      ECHO_FAKE_FAIL_AUTHORITY_PS: String(problem === 'inspection failure'),
+      ...(problem === 'unhealthy runtime' ? { ECHO_FAKE_HEALTH: 'unhealthy' } : {}),
+      ...(problem === 'profile drift' ? { ECHO_FAKE_RUNTIME_PROFILE_SHA256: 'drift' } : {}),
+    });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout).not.toContain('personal-claude login');
+    expect(readFileSync(fixture.calls, 'utf8')).not.toMatch(/ down\b| up -d | credentials-install | auth login /);
+  });
+
+  it('still installs the file credential on admitted staging without a Claude selection', () => {
+    const fixture = personalClaudeFixture();
+    const result = fixture.run('resume', {
+      ECHO_FAKE_SETUP_STATUS: admittedModelFailure,
+      ECHO_FAKE_SETUP_STATUS_AFTER_CREDENTIALS: '{"next_step":"ready_to_start"}',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(fixture.calls, 'utf8').match(/ credentials-install /g)).toHaveLength(1);
+    expect(result.stdout).not.toContain('personal-claude login');
+    expect(existsSync(fixture.selection)).toBe(false);
   });
 
   it('pauses for Claude before founder login and lets the operator reauthenticate without disabling it', () => {

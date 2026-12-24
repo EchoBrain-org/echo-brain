@@ -2153,6 +2153,10 @@ resume() {
         return
         ;;
       install_provider_credentials)
+        if [[ -e "$PRIVATE_DIR/personal-claude.json" || -L "$PRIVATE_DIR/personal-claude.json" ]]; then
+          resume_selected_claude_sign_in "$status_json"
+          return
+        fi
         compose_clean down
         install_credentials
         ;;
@@ -2376,6 +2380,59 @@ retry_extraction() {
   compose_clean restart proxy || fail 'one extraction retry was authorized but proxy restart failed; recover the proxy, never repeat the grant'
 }
 
+require_running_accepted_runtime() {
+  running_authority && healthy_authority && authority_uses_accepted_image && runtime_uses_accepted_runtime_profile || fail 'running Authority differs from its accepted image or runtime profile'
+}
+
+require_personal_claude_capability() {
+  [[ "$(docker image inspect --format '{{index .Config.Labels "org.echobrain.authority.config-capability.staging-claude-account-v1"}}' "$1" 2>/dev/null)" == true ]] || \
+    fail 'the Authority image does not support the staging Claude account selection'
+}
+
+personal_claude_selection() {
+  # Inspect metadata and the non-secret model selection only. Native Claude
+  # alone reads or refreshes the sign-in files inside this fixed home.
+  python3 - "$PRIVATE_DIR" "$RUNTIME_UID" "$RUNTIME_GID" <<'PY'
+import json, os, pathlib, stat, sys
+root, uid, gid = pathlib.Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+def directory(path):
+    s = path.lstat()
+    if not stat.S_ISDIR(s.st_mode) or (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != (uid, gid, 0o700):
+        raise SystemExit('personal Claude directory is unsafe')
+directory(root)
+selection = root / 'personal-claude.json'
+enabled = os.path.lexists(selection)
+if enabled:
+    s = selection.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_uid != uid or s.st_gid != gid or stat.S_IMODE(s.st_mode) != 0o600 or not 0 < s.st_size <= 4096:
+        raise SystemExit('personal Claude selection is unsafe')
+    with selection.open() as stream: value = json.load(stream)
+    if value != {'kind': 'echo-staging-claude-account-v1'}:
+        raise SystemExit('personal Claude selection is invalid')
+print('true' if enabled else 'false')
+for path in (root / 'claude-account', root / 'claude-account/.claude'):
+    if os.path.lexists(path): directory(path)
+PY
+}
+
+resume_selected_claude_sign_in() {
+  local status_json="$1" selected authority_id
+  [[ "$(setup_value authority_url)" == https://authority-staging.echobrain.org ]] || fail 'Personal Claude is staging-only'
+  python3 -c 'import json, sys
+status = json.load(sys.stdin)
+sys.exit(0 if status.get("source_admission_present") is True and status.get("llm_credential_valid") is False else 1)' <<<"$status_json" || \
+    fail 'could not verify a failed Claude preflight after source admission'
+  select_runtime_identity "$(setup_value runtime_user)"
+  selected="$(personal_claude_selection)" || fail 'personal Claude profile preflight failed'
+  [[ "$selected" == true ]] || fail 'personal Claude selection changed during resume'
+  require_personal_claude_capability "$(release_field authority-image)"
+  authority_id="$(compose_clean ps -q authority)" || fail 'could not inspect the accepted Authority before Claude sign-in'
+  if [[ -z "$authority_id" ]]; then start_runtime; fi
+  require_running_accepted_runtime
+  printf '%s\n' 'HOST ACTION: Run sudo ./onboard-clean-v1.sh personal-claude status. If signed out, run sudo ./onboard-clean-v1.sh personal-claude login and check status again. Once signed in, rerun sudo ./onboard-clean-v1.sh resume.'
+  print_status "$status_json"
+}
+
 personal_claude() {
   local action="${1:-}" selected image authority_id home native_home
   [[ $# -eq 1 ]] || usage
@@ -2399,37 +2456,13 @@ personal_claude() {
   else
     require_prepared
     require_image_present
-    running_authority && healthy_authority && authority_uses_accepted_image && runtime_uses_accepted_runtime_profile || fail 'running Authority differs from its accepted image or runtime profile'
+    require_running_accepted_runtime
   fi
   authority_id="$(compose_clean ps -q authority)"
   image="$(docker inspect --format '{{.Image}}' "$authority_id")"
-  [[ "$(docker image inspect --format '{{index .Config.Labels "org.echobrain.authority.config-capability.staging-claude-account-v1"}}' "$image" 2>/dev/null)" == true ]] || \
-    fail 'the running image does not support the staging Claude account selection'
+  require_personal_claude_capability "$image"
   select_runtime_identity "$(setup_value runtime_user)"
-  # Inspect metadata and the non-secret model selection only. Native Claude
-  # alone reads or refreshes the sign-in files inside this fixed home.
-  selected="$(python3 - "$PRIVATE_DIR" "$RUNTIME_UID" "$RUNTIME_GID" <<'PY'
-import json, os, pathlib, stat, sys
-root, uid, gid = pathlib.Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-def directory(path):
-    s = path.lstat()
-    if not stat.S_ISDIR(s.st_mode) or (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != (uid, gid, 0o700):
-        raise SystemExit('personal Claude directory is unsafe')
-directory(root)
-selection = root / 'personal-claude.json'
-enabled = os.path.lexists(selection)
-if enabled:
-    s = selection.lstat()
-    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_uid != uid or s.st_gid != gid or stat.S_IMODE(s.st_mode) != 0o600 or not 0 < s.st_size <= 4096:
-        raise SystemExit('personal Claude selection is unsafe')
-    with selection.open() as stream: value = json.load(stream)
-    if value != {'kind': 'echo-staging-claude-account-v1'}:
-        raise SystemExit('personal Claude selection is invalid')
-print('true' if enabled else 'false')
-for path in (root / 'claude-account', root / 'claude-account/.claude'):
-    if os.path.lexists(path): directory(path)
-PY
-  )" || fail 'personal Claude profile preflight failed'
+  selected="$(personal_claude_selection)" || fail 'personal Claude profile preflight failed'
   if [[ ( "$action" == enable && "$selected" == false ) || ( "$action" == disable && "$selected" == true ) ]]; then
     local admitted
     admitted="$(setup_status | python3 -c 'import json, sys; value = json.load(sys.stdin)["source_admission_present"]; assert isinstance(value, bool); print(str(value).lower())')" || \
