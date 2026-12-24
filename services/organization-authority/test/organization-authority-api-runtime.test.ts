@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PersonIdentitySessionApplication,
+  PersonOidcIdentityNotBoundError,
   PersonOidcRetryableError,
 } from "../src/application/person-identity-sessions.js";
 import { SqlitePersonSessionRepository } from "../src/adapters/persistence/sqlite/sqlite-person-session-repository.js";
@@ -404,7 +405,7 @@ describe("Organization Authority API runtime", () => {
           state: parallelSecondWrongAccount.state,
           authorization_code: "second-wrong-email-after-provider-retry",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(
         database
           .prepare(
@@ -458,7 +459,7 @@ describe("Organization Authority API runtime", () => {
           state: invalid.state,
           authorization_code: "unverified-email-code",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(consumedGrants(database)).toBe(3);
 
       // A second verified wrong account is terminal. The reservation is
@@ -523,7 +524,7 @@ describe("Organization Authority API runtime", () => {
           state: replayedRetry.state,
           authorization_code: "replayed-provider-code",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toMatchObject({ code: "unauthorized", name: "AuthorityOperationError" });
       provider.fail(undefined);
       expect(consumedGrants(database)).toBe(5);
     } finally {
