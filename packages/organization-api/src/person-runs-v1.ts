@@ -247,7 +247,7 @@ export interface PersonRunsResultsV1 {
            readonly summary: PersonOpenItemsSummaryV1; readonly stages: readonly PersonImpactStageV1[] };
   item: { readonly item: PersonOpenItemV1 };
   send: { readonly sent: number; readonly not_relevant: number };
-  set_state: { readonly state: 'open' | 'done' | 'not_relevant' };
+  set_state: { readonly state: 'open' | 'done' | 'not_relevant'; readonly state_set_at?: string | null };
   assign: { readonly owner: PersonOpenItemPersonV1 };
   send_item: { readonly state: 'open' | 'not_relevant' };
   edit: { readonly expected: string; readonly due_on: string | null };
@@ -614,7 +614,8 @@ function stage(value: unknown): PersonImpactStageV1 {
 export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(operation: K, value: unknown): PersonRunsResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(RESULT_KEYS, operation)) fail('Runs response operation is invalid');
   const result = asEnumerableRecord(value, 'Runs response');
-  assertExactKeys(result, RESULT_KEYS[operation], 'Runs response');
+  const stateTime = operation === 'set_state' && Object.hasOwn(result, 'state_set_at');
+  assertExactKeys(result, stateTime ? ['state', 'state_set_at'] : RESULT_KEYS[operation], 'Runs response');
   const checked = (response: PersonRunsResultsV1[keyof PersonRunsResultsV1]): PersonRunsResultsV1[K] => {
     if (utf8ByteLength(JSON.stringify(response)) > PERSON_RUNS_MAX_RESPONSE_BYTES_V1) fail('Runs response exceeds its bound');
     return Object.freeze(response) as PersonRunsResultsV1[K];
@@ -660,7 +661,10 @@ export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(
     case 'send':
       return checked({ sent: count(result.sent, 'Send sent count'), not_relevant: count(result.not_relevant, 'Send not-relevant count') });
     case 'set_state':
-      return checked({ state: oneOf(result.state, SET_STATES, 'Set state result') });
+      return checked({
+        state: oneOf(result.state, SET_STATES, 'Set state result'),
+        ...(stateTime ? { state_set_at: timestampOrNull(result.state_set_at, 'Set state result time') } : {}),
+      });
     case 'send_item':
       return checked({ state: oneOf(result.state, ['open', 'not_relevant'] as const, 'Send item result') });
     case 'edit':

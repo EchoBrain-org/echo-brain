@@ -1458,7 +1458,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           if (!item) return failure('not_found', 404);
           if (item.state === 'unsent') return failure('invalid_request', 400);
           if (item.state !== request.state) Object.assign(item, { state: request.state, state_set_at: now(), state_set_by: ARI });
-          return result('set_state', { state: request.state });
+          return result('set_state', { state: request.state, ...(request.expected ? { state_set_at: item.state_set_at } : {}) });
         }
         // An owner picked (F2): before Send by its approver only (`picked`), after it by its approver or owner (`reassigned`).
         // Its owner again writes nothing, unless the item only fell back to its approver: then the pick claims it.

@@ -703,6 +703,10 @@ function set(patch: Partial<State>): void {
   }
   // A held update click says what to settle only while it is unsettled, here or in main.
   if (state.updateFailure?.code === 'update_held' && !signOutHeld() && !unresolvedWork().unresolved) state = { ...state, updateFailure: null };
+  if (state.list && (before.list?.items !== state.list.items || visibleFeed(before) === null)) {
+    const destination = visibleFeed();
+    if (destination) seeFeedNotes(destination, state.list.items);
+  }
   const enteredAsk = (before.ask === null) !== (state.ask === null) || !sameScope(before.barScope, state.barScope);
   if (enteredAsk || before.timeline !== state.timeline) scheduleSubjectRenewal(enteredAsk);
   listeners.forEach(listener => listener());
@@ -1610,9 +1614,9 @@ function ownSeenAt(at: string | null, last?: string): string {
   return last === undefined || Date.parse(at) > Date.parse(last) ? at : last;
 }
 
-function visibleFeed(): string | null {
-  if (!canSee() || askOnScreen() || followUpShown() || state.reader) return null;
-  const route = state.route;
+function visibleFeed(current: State = state): string | null {
+  if (!windowOnScreen || current.concealed || askOnScreen(current) || followUpShown(current) || current.reader) return null;
+  const route = current.route;
   return route.page === 'project' ? route.project.project_id : route.page === 'only-me' ? ONLY_ME_NEWS : null;
 }
 
@@ -1774,7 +1778,6 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     if (result.value.meetings_held && current.items.some(item => item.ref.kind === 'meeting')) return;
     const rows = reread({ items: current.items, next: current.next }, { items: result.value.items, next: result.value.next_cursor }, refKey);
     if (captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
-    if (destination === visibleFeed()) seeFeedNotes(destination, rows.items);
     set({ list: { ...current, items: rows.items, next: rows.next } });
     return;
   }
@@ -1789,14 +1792,20 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     return;
   }
   const page = result.value;
-  if (how === 'first' && destination === visibleFeed()) seeFeedNotes(destination, page.items);
   if (how === 'first' && captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
   set({ list: { ...current, loading: false, items: appendPage(how === 'first' ? [] : current.items, page.items, refKey), next: page.next_cursor } });
 }
 
 function seeFeedNotes(destination: string, rows: readonly ListItem[]): void {
   const newest = rows.find(row => row.ref.kind === 'note');
-  if (newest) seeOwnNote(destination, newest.added_at);
+  if (!newest) return;
+  seeOwnNote(destination, newest.added_at);
+  if (!seen || !state.news.has(destination) || ownUnread(destination)) return;
+  const other = arrivals.get(destination);
+  if (other && Date.parse(other) > Date.parse(seen[destination] ?? '')) return;
+  const news = new Set(state.news);
+  news.delete(destination);
+  state = { ...state, news };
 }
 
 function refKey(item: ListItem): string { return `${item.ref.kind}:${item.ref.id}`; }
@@ -6971,10 +6980,14 @@ function changedFrom(mine: number, items: readonly OpenItemView[]): void {
   refreshHomeAfterFollowUp(items);
 }
 
-interface Attempt { failure?: Failure; unknown: boolean }
+interface Attempt { failure?: Failure; unknown: boolean; stateSetAt?: string | null }
 
 async function attempt(request: Extract<PersonRunsRequestV1, { readonly operation: 'send' | 'set_state' | 'assign' | 'send_item' | 'edit' }>): Promise<Attempt> {
   try {
+    if (request.operation === 'set_state' && request.expected) {
+      const result = await runsCommand(request);
+      return { unknown: false, stateSetAt: result.state_set_at };
+    }
     await runsCommand(request);
     return { unknown: false };
   } catch (error) {
@@ -7197,7 +7210,7 @@ export async function sendTicked(include: boolean): Promise<void> {
   const undoDismissals = went.flatMap(item => {
     const row = fresh.get(item.item_id);
     return item.state === 'open' && failedOf(item) === undefined && row?.state === 'not_relevant' && row.can.set_state && sameOwner(item, row)
-      && row.state_set_at !== null && row.state_set_at !== item.state_set_at && row.state_set_by?.membership_id === account.membership_id ? [row] : [];
+      && row.state_set_at !== null && row.state_set_at === tried.get(item.item_id)?.stateSetAt && row.state_set_by?.membership_id === account.membership_id ? [row] : [];
   });
   if (undoDismissals.length > 0) said.undo = true;
   if (went.some(item => item.state === 'open') && undoDismissals.length < went.length) said.words += undoDismissals.length === 0 ? ' · See Dismissed.' : ' · See Dismissed for other items.';

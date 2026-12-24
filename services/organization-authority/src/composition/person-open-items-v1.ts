@@ -718,11 +718,12 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const row = actable(viewer, item_id, 'set_state');
       if (expected !== undefined && (row.state !== expected.state || row.state_set_at !== expected.state_set_at ||
         row.owner_membership_id !== expected.owner_membership_id || row.owner_set_at !== expected.owner_set_at)) throw followUpChanged();
+      const result = (item: ImpactItemRowV1) => checked('set_state', { state, ...(expected ? { state_set_at: item.state_set_at } : {}) });
       // A click that changes nothing writes nothing: an item Send dismissed keeps its stamp (R13), and a closed item who closed it.
-      if (row.state === state) return checked('set_state', { state: row.state });
+      if (row.state === state) return result(row);
       const updated = options.items.setState(row.item_id, state, viewer.membership, expected);
       if (updated === undefined) throw expected === undefined ? notFound() : followUpChanged();
-      return checked('set_state', { state: updated.state });
+      return result(updated);
     },
 
     async assign(input: Parameters<PersonOpenItemsApplicationV1['assign']>[0]) {
