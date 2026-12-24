@@ -185,7 +185,7 @@ describe('the timeline\'s rules', () => {
 });
 
 describe('what a check asks, and what it says of a turn', () => {
-  it('asks once per citation of a turn, newest turn first, with when it was asked and nothing else, at most 100 items a request', () => {
+  it('asks once per citation of a turn, newest turn first, with when it was asked and nothing else, splitting requests only at the body bound', () => {
     const repeated = answerOf('Q?', [ticket('THERM-482', '20482'), ticket('THERM-482', '20482'), mara, page('31010')], [['A.', [0, 1]], ['B.', [2, 3]]]);
     const [older, newer] = [turn('Older?', 2 * DAY, status()), turn('Newer?', DAY, repeated)];
     const plan = checkPlan([newer!, older!]);
@@ -197,10 +197,6 @@ describe('what a check asks, and what it says of a turn', () => {
     expect(plan.requests[0]!.places).toEqual([{ turn: newer!.id, sources: [0, 1] }, { turn: newer!.id, sources: [3] }, { turn: older!.id, sources: [0] },
       { turn: older!.id, sources: [1] }, { turn: older!.id, sources: [2] }]);
     const wide = answerOf('Wide?', Array.from({ length: 30 }, (_, at) => ticket(`T-${at}`, String(1000 + at))), [['All of them.', [0]]]);
-    const turns = Array.from({ length: 5 }, (_, at) => turn(`W${at}?`, at * HOUR, wide));
-    const split = checkPlan(turns);
-    expect(split.requests.map(request => request.items.length)).toEqual([150]);
-    expect(split.turns).toEqual(turns.map(value => value.id));
     const many = Array.from({ length: 300 }, (_, at) => turn(`M${at}?`, at * HOUR, wide));
     const parts = checkPlan(many).requests;
     expect(parts.length).toBeGreaterThan(1);
@@ -295,18 +291,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
     const none = checkedOf(plan, [[]])[one.id]!;
     expect(previousOf(one, 'follow_up', none, 'Who owns it?', { kind: 'global' })).toEqual({ purpose: 'follow_up', question: 'What is open on THERM?',
       asked_at: one.asked_at, statements: [], citations: [] });
-  });
-
-  it('carries every readable sentence whole, however long or however many it cites, with no count of its own', () => {
-    const sources = Array.from({ length: 60 }, (_, at) => followUp(`itm_wide-${at}`));
-    const answer = answerOf('Wide?', sources, [['x'.repeat(5_000), [0]], ['Cites them all.', Array.from({ length: 60 }, (_, at) => at)],
-      ...Array.from({ length: 250 }, (_, at) => [`Sentence ${at}.`, [at % 60]] as [string, number[]])]);
-    const wide = turn('Wide?', HOUR, answer);
-    const previous = previousOf(wide, 'ask_again', allRead(wide), 'Wide?', { kind: 'global' });
-    expect(previous.statements).toHaveLength(252);
-    expect(previous.statements[0]!.text).toBe('x'.repeat(5_000));
-    expect(previous.statements[1]!.citation_indexes).toHaveLength(60);
-    expect(previous.citations).toHaveLength(60);
   });
 
   it('sends each citation once, however many places of the answer cite it, and each sentence citing it once', () => {

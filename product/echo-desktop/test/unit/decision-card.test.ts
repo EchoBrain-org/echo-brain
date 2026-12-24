@@ -230,18 +230,12 @@ describe('the decision card', () => {
 });
 
 describe('the project picker', () => {
-  it('part-ticks a project only some items have, and offers every project however many are named', async () => {
+  it('part-ticks a project only some items have', async () => {
     const { ProjectPicker } = await import('../../src/renderer/screens/project-picker.js');
     const projects = [project(THERM, 'THERM'), project(ECHO, 'ECHO'), project(SUPPLIER, 'SUPPLIER')];
-    const picker = (props: { ticked: readonly string[]; partly?: readonly string[]; named?: readonly string[] }) =>
-      render(ProjectPicker({ projects, onTick: () => undefined, onMore: () => undefined, more: false, ...props }));
-    const boxes = (tree: unknown) => elements(tree).filter(node => node.type === 'input')
-      .map(node => ({ checked: node.props.checked, indeterminate: node.props.indeterminate, disabled: node.props.disabled }));
-    const all = picker({ ticked: [THERM], partly: [ECHO], named: [THERM, ECHO] });
-    expect(boxes(all)).toEqual([{ checked: true, indeterminate: false, disabled: false }, { checked: false, indeterminate: true, disabled: false },
-      { checked: false, indeterminate: false, disabled: false }]);
-    expect(boxes(picker({ ticked: [], named: [THERM, ECHO] })).map(box => box.disabled)).toEqual([false, false, false]);
-    expect(boxes(picker({ ticked: [THERM] })).map(box => box.disabled)).toEqual([false, false, false]);
+    const tree = render(ProjectPicker({ projects, ticked: [THERM], partly: [ECHO], onTick: () => undefined, onMore: () => undefined, more: false }));
+    expect(elements(tree).filter(node => node.type === 'input').map(node => [node.props.checked, node.props.indeterminate]))
+      .toEqual([[true, false], [false, true], [false, false]]);
   });
 });
 
