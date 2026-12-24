@@ -94,12 +94,9 @@ and Slack's v2 route are retired (ADR-0048). Slack owns its commands and keeps
 its v2 shape for its disconnect reply and the v4 list. v4 admits up to 32
 independently identified tools without imposing a provider's identity grammar.
 
-`product/source-boundary.v1.json` declares bootstrap modules, provider folders,
-source assemblies and retired roots. The legacy machine runtime remains absent.
-Its former product graph fields are refused: active products are checked
-through their registered workspace boundaries. The gate retains source
-tombstones and provider ownership without maintaining a second graph walker
-for the retired runtime.
+`product/source-boundary.v1.json` declares the provider folders and the
+bootstrap modules that may select them. The gate refuses any other field:
+active products are checked through their registered workspace boundaries.
 
 ## Authority layers
 

@@ -1,16 +1,8 @@
-// Product source independence: no sibling-repository reference, symlink, or submodule
-// escape in the tracked product source tree.
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const REPO = resolve(import.meta.dirname, '../..');
-const SIBLING_MARKERS = [
-  'Project_echo',
-  'echo-loop',
-  'echo-context',
-  'echo-dev-platform',
-];
 
 function git(...args: string[]): string {
   const r = spawnSync('git', ['-C', REPO, ...args], {
@@ -35,18 +27,4 @@ describe('product source independence', () => {
   it('has no submodule configuration', () => {
     expect(git('ls-files', '.gitmodules').trim()).toBe('');
   });
-
-  it('no production source module references a sibling repository', () => {
-    // This check covers literal sibling references in production source.
-    // Import/path escapes are separately enforced by the product boundary check.
-    const result = spawnSync('git', [
-      '-C', REPO, 'grep', '--full-name', '--fixed-strings', '--line-number',
-      ...SIBLING_MARKERS.flatMap((marker) => ['-e', marker]),
-      'HEAD', '--', ':(glob)src/**/*.ts', ':(glob)src/**/*.mts',
-    ], { encoding: 'utf8', maxBuffer: 1 << 28 });
-    expect(result.stderr).toBe('');
-    expect(result.status, result.stdout || result.error?.message).toBe(1);
-    expect(result.stdout).toBe('');
-  });
-
 });

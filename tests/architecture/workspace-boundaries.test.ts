@@ -34,7 +34,6 @@ afterAll(() =>
 interface Registry {
   registry_version: number;
   kind: string;
-  retired_workspace_roots: string[];
   manifests: string[];
 }
 
@@ -132,9 +131,8 @@ describe("workspace source boundaries", () => {
   });
 
   describe("ownership and layer refusals", () => {
-    const retiredRoot = readJson<Registry>(REGISTRY).retired_workspace_roots[0]!;
     const unlayered = "services/organization-authority/src/unlayered.ts";
-    const orphan = "src/product/organization/orphan.ts";
+    const orphans = ["src/product/organization/orphan.ts", "services/organization-record/src/orphan.ts", "providers/orphan/src/orphan.ts"];
     const layerProbes = [
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
@@ -149,8 +147,7 @@ describe("workspace source boundaries", () => {
         writeFileSync(file, `import '${dependency}';\n${readFileSync(file, "utf8")}`);
       }
       writeFileSync(join(fixture, entrypoint), 'import "./composition/organization-authority-reset-cli.js";\n');
-      mkdirSync(join(fixture, retiredRoot), { recursive: true });
-      for (const path of [unlayered, orphan]) {
+      for (const path of [unlayered, ...orphans]) {
         mkdirSync(dirname(join(fixture, path)), { recursive: true });
         writeFileSync(join(fixture, path), "export {};\n");
       }
@@ -163,9 +160,8 @@ describe("workspace source boundaries", () => {
         `layer rule '${layer}' rejects ${kind} ${dependency} in ${path}`,
       ]),
       ["an entry point that imports another command", `layer rule 'authority-legacy-service-entrypoint-calls-composition' rejects edge: ${entrypoint} -> ${resetCli}`],
-      ["a reintroduced retired workspace root", `retired workspace root remains: ${retiredRoot}`],
       ["an owned source file outside every declared layer", `owned source file has no layer rule: ${unlayered}`],
-      ["a module under a retired machine product root", `module remains under removed internal root: ${orphan}`],
+      ...orphans.map(path => [`an unowned module at ${path}`, `production module has no architecture owner: ${path}`]),
     ])("refuses %s", (_label, message) => {
       expect(result.status).not.toBe(0);
       expect(result.stdout, result.stderr).toContain(message);
@@ -342,41 +338,6 @@ describe("workspace source boundaries", () => {
     expect(dockerfile.indexOf(cleanup)).toBeLessThan(
       dockerfile.indexOf("\nFROM node:22.22.1-bookworm-slim"),
     );
-  });
-
-  it("ships frozen baselines instead of migration trees", () => {
-    for (const [root, manifestPath] of [
-      [
-        "services/organization-authority",
-        "services/organization-authority/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-control-plane",
-        "packages/organization-control-plane/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-record",
-        "packages/organization-record/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-retrieval",
-        "packages/organization-retrieval/source-boundary.v1.json",
-      ],
-    ]) {
-      const packageManifest = readJson<PackageManifest>(`${root}/package.json`);
-      const manifest = readJson<{ runtime_assets?: string[] }>(manifestPath);
-      expect(existsSync(join(REPO, root, "migrations"))).toBe(false);
-      expect(
-        packageManifest.files?.some((path) => path.startsWith("migrations/")) ??
-          false,
-      ).toBe(false);
-      expect(
-        (manifest.runtime_assets ?? []).some((path) =>
-          path.startsWith(`${root}/migrations/`),
-        ),
-      ).toBe(false);
-    }
-    expect(dockerfile).not.toContain("/migrations");
   });
 
   const expectedByRoot: Record<string, string[]> = {

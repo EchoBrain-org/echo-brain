@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 // Enforce complete workspace ownership, inward dependency directions, public
-// exports, and layer allowlists against source. The retired machine manifest
-// supplies source tombstones and provider ownership; it cannot reactivate a
-// second product graph beside the registered workspace boundaries.
-//
-import { existsSync } from 'node:fs';
+// exports, and layer allowlists against source.
 import { isBuiltin } from 'node:module';
-import { dirname, join, posix } from 'node:path';
+import { dirname, posix } from 'node:path';
 import process from 'node:process';
 import ts from 'typescript';
 import { collectModuleReferences } from './lib/module-references.mjs';
@@ -21,7 +17,6 @@ const BOUNDARY_MANIFEST_RE = /(?:^|\/)source-boundary\.v1\.json$/;
 const SOURCE_FILE_RE = /\.(?:[cm]?[jt]sx?)$/;
 
 function matchesGlob(path, pattern) {
-  if (pattern.endsWith('/')) return path.startsWith(pattern);
   if (!pattern.includes('*')) return path === pattern;
   let expression = '^';
   for (let index = 0; index < pattern.length; index += 1) {
@@ -144,31 +139,13 @@ function checkWorkspaceBoundaries(tree, errors) {
   if (
     registry.registry_version !== 1 ||
     registry.kind !== 'echo-workspace-source-boundary-registry' ||
-    !Array.isArray(registry.manifests) ||
-    !isStringArray(registry.retired_workspace_roots)
+    !Array.isArray(registry.manifests)
   ) {
     errors.push(`invalid workspace boundary registry: ${WORKSPACE_BOUNDARY_REGISTRY}`);
     return { report: [] };
   }
   if (new Set(registry.manifests).size !== registry.manifests.length) {
     errors.push(`workspace boundary registry contains duplicate manifest paths`);
-  }
-  if (
-    new Set(registry.retired_workspace_roots).size !==
-    registry.retired_workspace_roots.length
-  ) {
-    errors.push(`workspace boundary registry contains duplicate retired workspace roots`);
-  }
-  for (const retiredRoot of registry.retired_workspace_roots) {
-    if (!isRepositoryPath(retiredRoot)) {
-      errors.push(
-        `workspace boundary registry contains a non-normalized retired workspace root: ${retiredRoot}`,
-      );
-      continue;
-    }
-    if (existsSync(join(REPO, retiredRoot))) {
-      errors.push(`retired workspace root remains: ${retiredRoot}`);
-    }
   }
 
   // A manifest nobody enumerates is inert: it declares a boundary the gate
@@ -598,17 +575,9 @@ function main() {
   const errors = [];
   const { report: workspaceBoundaries } = checkWorkspaceBoundaries(tree, errors);
 
-  // Active products have workspace boundaries. The retired machine manifest
-  // retains source tombstones and provider ownership, never another build graph.
-  const accepted = new Set(['boundary_version', 'removed_internal_roots', 'adapter_architecture']);
+  const accepted = new Set(['boundary_version', 'adapter_architecture']);
   for (const field of Object.keys(boundary)) if (!accepted.has(field)) {
     errors.push(`retired machine boundary field is unsupported: ${field}; declare active products in workspace boundaries`);
-  }
-  const removed = boundary.removed_internal_roots ?? [];
-  for (const [path] of tree) {
-    if (removed.some((root) => matchesGlob(path, root))) {
-      errors.push(`module remains under removed internal root: ${path}`);
-    }
   }
 
   let providerOwnership = null;
@@ -620,7 +589,6 @@ function main() {
 
   const result = {
     ok: errors.length === 0,
-    removed_internal_roots: removed,
     provider_architecture: providerOwnership,
     workspace_boundaries: workspaceBoundaries,
     errors,

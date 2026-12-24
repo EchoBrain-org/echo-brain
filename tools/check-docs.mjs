@@ -670,12 +670,6 @@ function validateCatalog(recordsById, errors, sources, files) {
       "utf8",
     ),
   );
-  const catalogText = sources.get(join(DOCS, "components", "README.md"));
-  for (const retiredRoot of registry.retired_workspace_roots ?? [])
-    if (catalogText.includes(retiredRoot))
-      errors.push(
-        `component catalog mentions retired workspace ${retiredRoot}`,
-      );
   const componentRoot = `${join(DOCS, "components")}/`;
   const componentText = files
     .filter((path) => path.startsWith(componentRoot))
