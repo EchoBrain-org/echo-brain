@@ -25,12 +25,7 @@ import {
 } from "./review-lineage-semantics.js";
 
 const MAXIMUM_PULL_LIMIT = 1;
-/**
- * A pending attempt younger than this may still be running elsewhere: it outlasts one 600 s extraction silence period.
- * An extraction that keeps streaming can run longer, and so can the model-call limiter's queue wait; during a
- * two-process overlap such a live extraction can be parked as interrupted: never a second spend, but its late result
- * may not stage. Telling a live attempt apart without a clock needs the attempt ledger to record progress.
- */
+/** Longer than one 600 s extraction silence period; an extraction still streaming past it can be parked as interrupted. */
 const EXTRACTION_IN_FLIGHT_MS = 660_000;
 
 export interface AdmittedMeetingProcessingAdmissionV1 {
@@ -38,9 +33,8 @@ export interface AdmittedMeetingProcessingAdmissionV1 {
     readonly adapter_id: string;
     readonly instance_id: string;
     readonly version: string;
-    /** The current cursor, initially the admitted source cutoff cursor. */
     readonly cursor: string;
-    /** The immutable stopped-time boundary, retained after cursor advances. */
+    /** Immutable: it does not move with the cursor. */
     readonly cutoff_at: string;
   };
   readonly processor: {
@@ -52,20 +46,16 @@ export interface AdmittedMeetingProcessingAdmissionV1 {
 }
 
 /**
- * The Authority-owned persistence boundary. `advanceCursor` must compare the
- * supplied cursor with the durable current cursor, so a stale runner can never
- * overwrite a newer checkpoint. Staging, parking and advancing may accept a
- * checkpoint whose queue changed since the pull only by other imports, while
- * the pulled one is still queued; the advance keeps those changes.
+ * `advanceCursor` must compare with the durable cursor, so a stale runner can never overwrite a newer checkpoint. A
+ * queue changed since the pull only by other imports may still be accepted while the pulled one is queued; the advance
+ * must keep those changes.
  */
 export interface AuthorityMeetingProcessingStateV1 {
   readAdmission(): Promise<AdmittedMeetingProcessingAdmissionV1>;
-  /** Returns the original frozen snapshot for an admitted source revision. */
   readFrozenCandidateForSourceRevision(input: {
     readonly external_id: string;
     readonly canonical_revision: string;
   }): Promise<FrozenMeetingProcessingCandidateSnapshotV1 | undefined>;
-  /** Finds a prior frozen extraction whose bounded review input is identical. */
   readFrozenCandidateForReviewInput(input: {
     readonly review_lineage_id: string;
     readonly review_input_sha256: string;
@@ -78,17 +68,12 @@ export interface AuthorityMeetingProcessingStateV1 {
     readonly next_cursor: string;
   }): Promise<"advanced" | "state_drift" | "revoked">;
   /**
-   * Durably parks a retained revision whose extraction failed, under its exact
-   * attempt-ledger key, and returns the stage it holds: the stored stage is kept
-   * while the key and attempt are unchanged. Never moves the cursor; parks
-   * nothing when the pull no longer applies (its import was cancelled).
+   * Returns the stage it holds: the stored one while the key and attempt are unchanged. Must never move the cursor, and
+   * must park nothing once the pull no longer applies, so a cancelled import leaves no parked revision.
    */
   holdExtraction(input: HoldExtractionInputV1): Promise<ExtractionFailureStageV1>;
-  /** This source's parked revisions, oldest first. */
   listHeldExtractions(): Promise<readonly HeldExtractionV1[]>;
-  /** Rebuilds a parked revision from retained source custody, digests verified. */
   readHeldMeeting(held: HeldExtractionV1): Promise<MeetingDocument>;
-  /** Drops a parked revision whose exact revision already has a frozen candidate. */
   releaseHeldExtraction(held: HeldExtractionV1): Promise<void>;
 }
 
@@ -97,12 +82,11 @@ export interface HoldExtractionInputV1 {
   readonly key: ExtractionAttemptKeyV1;
   readonly attempt: number;
   readonly failure_stage: ExtractionFailureStageV1;
-  /** The cursor the revision was pulled at and the pull's next one; nothing is parked once that pull no longer applies. */
   readonly expected_cursor?: string;
   readonly next_cursor?: string;
 }
 
-/** A parked revision: identifiers and an allowlisted stage only, never meeting text. */
+/** Identifiers and an allowlisted stage only, never meeting text. */
 export interface HeldExtractionV1 {
   readonly external_id: string;
   readonly source_id: string;
@@ -118,7 +102,6 @@ export interface MeetingProcessingCandidateSnapshotInputV1 {
   readonly meeting: MeetingDocument;
   readonly decisions: DecisionSet;
   readonly review_policy: ReviewPolicySnapshotV1;
-  /** The pull's next cursor; with it, a queue changed since the pull only by other imports still stages. */
   readonly next_cursor?: string;
 }
 
@@ -130,7 +113,6 @@ interface MeetingProcessingCandidateBaseV1 {
   readonly review_semantic_sha256: string;
 }
 
-/** A durable Authority candidate with a deterministic D2 handoff. */
 export interface ActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "actionable";
@@ -139,7 +121,6 @@ export interface ActionableMeetingProcessingCandidateV1
   readonly state: "queued" | "staged" | "superseded";
 }
 
-/** An immutable source revision that intentionally creates no approval card. */
 export interface NonActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "coalesced" | "no_signals";
@@ -170,21 +151,13 @@ export type ApprovalWorkflowStageResultV1 =
   | { readonly kind: "revoked" }
   | { readonly kind: "state_drift" };
 
-/**
- * This is deliberately a narrow handoff. `staged` means the approval proposal
- * is frozen and committed. A known revoked or drifted state is a safe no-op.
- * `stage` runs after the candidate commits and before the cursor advance, so a
- * stager must not rely on rows that advance writes.
- */
+/** `stage` runs after the candidate commits and before the cursor advances: never rely on rows the advance writes. */
 export interface ApprovalWorkflowStagerV1 {
   stage(
     input: ApprovalWorkflowStageInputV1,
     context?: { readonly signal: AbortSignal },
   ): Promise<ApprovalWorkflowStageResultV1>;
-  /**
-   * Freezes queued proposals independently of source intake. It may resolve
-   * true when it froze one or read a full page, so more may be left now.
-   */
+  /** `true` means more may be left to freeze now. */
   reconcilePendingDeliveries(
     context?: { readonly signal: AbortSignal },
   ): Promise<boolean | void>;
@@ -243,18 +216,15 @@ export type AdmittedMeetingProcessingCycleResultV1 =
       readonly cursor_advanced: false;
     }
   | {
-      /** The revision is durably parked; later meetings no longer wait behind it. */
       readonly kind: "held";
       readonly stage: ExtractionFailureStageV1;
       readonly cursor_advanced: boolean;
     }
   | {
-      /** Another runner's attempt on this revision is still within its lease: nothing parks or moves. */
       readonly kind: "in_flight";
       readonly cursor_advanced: false;
     }
   | {
-      /** An unbilled, retryable first failure: its exact key has one automatic retry, and the revision stays at the head. */
       readonly kind: "retry_scheduled";
       readonly stage: ExtractionFailureStageV1;
       readonly cursor_advanced: false;
@@ -333,7 +303,7 @@ function inputFingerprint(
   ])}`;
 }
 
-/** The attempt-ledger key: one paid attempt per admitted source/processor and bounded review input. */
+/** One paid attempt per key: provider revisions, observation times and moving cursors must stay out of it. */
 function extractionAttemptKeyV1(
   admission: AdmittedMeetingProcessingAdmissionV1,
   meeting: MeetingDocument,
@@ -367,11 +337,7 @@ function extractionAttemptKeyV1(
   };
 }
 
-/**
- * The stage a blocked reservation parks with when no held row already names one.
- * A pending reservation reaches here only once it is older than the in-flight
- * lease (the blocked branch returns in_flight first), so it parks as interrupted.
- */
+/** A pending reservation here is already older than the in-flight lease. */
 function blockedExtractionStageV1(
   blocked: Extract<ExtractionAttemptReservationV1, { readonly status: "blocked" }>,
 ): ExtractionFailureStageV1 {
@@ -418,9 +384,7 @@ function rebindDecisionsToRevision(
     meeting_id: meeting.id,
     meeting_revision: meeting.provenance.canonical_revision,
     signals: frozen.signals.map((signal) => ({
-      // Signal IDs identify the original extraction result. Keeping them also
-      // preserves rationale links; the artifact's meeting_revision records
-      // the provider revision to which that extraction was safely rebound.
+      // Keep the original extraction's signal ids: rationale links point at them.
       ...signal,
       evidence: signal.evidence.map((evidence) => {
         const block = contentByFrozenId.get(evidence.block_id);
@@ -447,20 +411,8 @@ function rebindDecisionsToRevision(
 }
 
 /**
- * Performs exactly one serialized source poll. It never imports history: its
- * only cursor comes from a previously admitted source, and
- * it advances that cursor only after a verified empty provider page, after
- * the candidate and approval outbox are durably recorded for independent
- * delivery, or after a revision whose extraction failed is durably parked. An
- * aborted run parks nothing itself; the next poll parks its revision as
- * `cancelled`. A parked revision stays in source custody for an operator-authorized retry
- * (`retryHeldOnce`). A revision whose pending attempt is still within its lease
- * is left in place (`in_flight`) for a later poll. A first attempt the processor
- * adapter declares refused unbilled and retryable (no output) is not parked: its exact key
- * gets one automatic retry and the revision stays at the head
- * (`retry_scheduled`); any later failure parks. Advancing past a queued
- * import consumes it, so its suggested projects are recorded as suggestions
- * whether its revision was staged or parked.
+ * The cursor advances only after an empty provider page, a durably recorded candidate, or a durably parked failure. An
+ * aborted run parks nothing: the next poll parks its revision as `cancelled`.
  */
 export class AdmittedMeetingProcessingCycleV1 {
   constructor(private readonly options: AdmittedMeetingProcessingCycleV1Options) {}
@@ -469,12 +421,7 @@ export class AdmittedMeetingProcessingCycleV1 {
     return this.run(() => this.processSource(signal), signal);
   }
 
-  /**
-   * Re-runs the oldest parked revision whose exact attempt key an operator
-   * authorized, from source custody. It never pulls from the provider and
-   * never moves the cursor; the reservation consumes the grant, and without
-   * one it blocks before any model call.
-   */
+  /** Re-runs a parked revision from custody: it must never pull from the provider or move the cursor. */
   retryHeldOnce(signal?: AbortSignal): Promise<AdmittedMeetingProcessingCycleResultV1> {
     return this.run(() => this.retryHeld(signal), signal);
   }
@@ -491,9 +438,7 @@ export class AdmittedMeetingProcessingCycleV1 {
       }
       throw error;
     }
-    // Delivery recovery is deliberately after source work. A broken or
-    // provider-ambiguous older card can fail visibly, but it cannot prevent
-    // this cycle from durably admitting the next unrelated meeting first.
+    // After source work, so a broken older card cannot keep the next meeting from being admitted.
     await this.options.stager.reconcilePendingDeliveries(operationContext(signal));
     return result;
   }
@@ -525,9 +470,7 @@ export class AdmittedMeetingProcessingCycleV1 {
       external_id: meeting.provenance.external_id,
       canonical_revision: meeting.provenance.canonical_revision,
     });
-    // Already processed: the revision is no longer held, and its grant is never spent.
     if (frozen !== undefined) await this.options.state.releaseHeldExtraction(held);
-    // No next cursor: a retry from custody never advances intake.
     return this.processMeeting(admission, meeting, frozen, undefined, signal, true);
   }
 
@@ -577,12 +520,6 @@ export class AdmittedMeetingProcessingCycleV1 {
     return this.processMeeting(admission, meeting, frozen, batch.next_cursor, signal);
   }
 
-  /**
-   * One admitted revision: frozen-result reuse, at most one reserved
-   * extraction, then the candidate and its proposal. `fromCustody` marks an
-   * operator retry, which stages against the current admission because it
-   * never moves the cursor.
-   */
   private async processMeeting(
     admission: AdmittedMeetingProcessingAdmissionV1,
     meeting: MeetingDocument,
@@ -595,8 +532,7 @@ export class AdmittedMeetingProcessingCycleV1 {
     annotateCoreRuntimeV1({ meeting_id: coreRuntimeIdentityV1("meeting", meeting.id), source_revision: coreRuntimeIdentityV1("source_revision", JSON.stringify([meeting.provenance.external_id, meeting.provenance.canonical_revision])) });
     if (frozen !== undefined) {
       if (frozen.disposition === "actionable" && frozen.state === "queued") {
-        // Advance from this poll's cursor, the one its next cursor was
-        // computed from; the snapshot's own cursor may be older.
+        // This poll's cursor, which its next cursor was computed from; the snapshot's own cursor may be older.
         return this.stageAndAdvance(
           frozen,
           admission,
@@ -647,7 +583,6 @@ export class AdmittedMeetingProcessingCycleV1 {
     );
   }
 
-  /** The revision's decisions, or the result that ends this pass without them. */
   private async extractOrHold(
     admission: AdmittedMeetingProcessingAdmissionV1,
     meeting: MeetingDocument,
@@ -671,22 +606,17 @@ export class AdmittedMeetingProcessingCycleV1 {
     }
 
     signal?.throwIfAborted();
-    // Provider revisions, observation times and moving cursors cannot grant
-    // another paid attempt for the same actual review input. Reserve only
-    // after source custody and both frozen-result reuse paths have run.
+    // Reserve only after source custody and both frozen-result reuse paths have run.
     const attempts = this.options.extraction_attempts;
-    // A retry from custody parks whatever the cursor did, since it never moves it.
+    // A retry from custody parks whatever the cursor did.
     const pulled = fromCustody ? {} : { expected_cursor: admission.source.cursor, next_cursor: nextCursor };
     const claim = attempts.reserve(extractionKey);
     annotateCoreRuntimeV1({ attempt: claim.attempt });
     if (claim.status === "blocked") {
-      // A fresh pending attempt may still be running in another process: no
-      // error, no park, no cursor move, so its paid result is never raced.
+      // It may still be running in another process: never race its paid result.
       if (claim.outcome === "pending" && Date.now() - Date.parse(claim.reserved_at) < EXTRACTION_IN_FLIGHT_MS) {
         return { done: { kind: "in_flight", cursor_advanced: false } };
       }
-      // No model call: a crash or failure after an earlier attempt converges
-      // here and parks the revision again; a poll also moves intake past it.
       const stage = await this.options.state.holdExtraction({
         meeting, key: extractionKey, attempt: claim.attempt, failure_stage: blockedExtractionStageV1(claim), ...pulled,
       });
@@ -723,17 +653,13 @@ export class AdmittedMeetingProcessingCycleV1 {
       if (aborted) { complete(); throw error; }
       const failure = { aborted, received_output: receivedOutput };
       const failureStage = classifyExtractionFailureStageV1(error, failure);
-      // One free retry for an unbilled, retryable first failure of a pulled revision: no
-      // park and no cursor move, so the next poll re-runs it and its
-      // reservation consumes this grant. A crash before the grant leaves a
-      // failed attempt that the next poll parks as not_recorded.
+      // A crash before the grant leaves a failed attempt, which the next poll parks as not_recorded.
       if (!fromCustody && claim.attempt === 1 && freeRetryExtractionFailureV1(error, failure)) {
         complete();
         attempts.authorizeRetry({ key: extractionKey, expected_attempt: claim.attempt, expected_outcome: "failed" });
         return { done: { kind: "retry_scheduled", stage: failureStage, cursor_advanced: false } };
       }
-      // Park before closing the attempt, so every crash window leaves a
-      // blocked reservation that parks again without a model call.
+      // Park before closing the attempt, so a crash between them parks again later without a model call.
       let stage: ExtractionFailureStageV1;
       try {
         stage = await this.options.state.holdExtraction({
@@ -747,8 +673,7 @@ export class AdmittedMeetingProcessingCycleV1 {
       complete();
       return { done: await this.finishHeld(stage, admission, nextCursor) };
     }
-    // A failure after this point (including candidate persistence) must not
-    // make the successful provider call eligible for automatic repetition.
+    // Closed before the candidate is saved: a later failure must not repeat the paid call.
     attempts.complete({
       key: extractionKey,
       attempt: claim.attempt,
@@ -774,11 +699,8 @@ export class AdmittedMeetingProcessingCycleV1 {
         operationContext(signal),
       );
     } catch (error) {
-      // The candidate/outbox is already durable and stays queued. Preserve a
-      // visible failure, but release source intake so one proposal defect
-      // cannot cork every later meeting; reconcile retries the freeze.
-      // A failed advance leaves the import queued for the next cycle; the
-      // freeze failure stays the error this cycle reports.
+      // The candidate is already durable, so intake moves on: one proposal defect must not block later meetings. The
+      // freeze failure stays the reported error, even when this advance fails.
       if (signal?.aborted !== true) {
         await this.advanceAfterStageFailure(admission, nextCursor).catch(() => undefined);
       }
@@ -835,9 +757,6 @@ export class AdmittedMeetingProcessingCycleV1 {
     if (nextCursor === undefined || nextCursor === admission.source.cursor) {
       return { kind: "held", stage, cursor_advanced: false };
     }
-    // The advance keeps other imports queued or cancelled during extraction.
-    // It refuses when this revision's import was cancelled (the hold parked
-    // nothing, or the cancel removed the row) or access was revoked.
     const advanced = await this.advanceCursor({
       expected_cursor: admission.source.cursor,
       next_cursor: nextCursor,

@@ -5,12 +5,10 @@ export type MeetingProcessingExclusiveV1 = <T>(operation: (signal: AbortSignal) 
 
 export interface SerializedMeetingProcessingWorkerOptions {
   readonly observation?: CoreRuntimeObservationScopeV1;
-  /** A cycle holds the gate only for the parts it runs through `exclusive`; its slow waits stay outside it. */
+  /** Slow waits must run outside `exclusive`, which holds the writer gate. */
   readonly runCycle: (signal: AbortSignal, exclusive: MeetingProcessingExclusiveV1) => Promise<void>;
   readonly intervalMs?: number;
-  /** Requests derived work after every cycle that was not aborted, failed or not. */
   readonly onCycleComplete?: () => void;
-  /** A cycle failure notification; callback failures never stop the worker. */
   readonly onError?: (error: Error) => void;
 }
 
@@ -31,21 +29,12 @@ function errorFrom(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
 
-/**
- * Runs one meeting cycle immediately, then waits a fixed delay after each
- * completion. The single loop is the serialization guarantee: no second cycle
- * can start while the first is in flight.
- */
+/** The single loop is the serialization guarantee: a cycle cannot start while another is in flight. */
 export class SerializedMeetingProcessingWorker {
   private readonly controller = new AbortController();
   private readonly intervalMs: number;
   private readonly loop: Promise<void>;
-  /**
-   * The one in-process writer gate: short durable transitions (the cycle's
-   * recovery and publication, publication requests, operator work) run through
-   * it one at a time, without a second runtime or database owner. Source polls
-   * and model calls never hold it.
-   */
+  /** The one in-process writer gate, for short durable transitions: source polls and model calls must never hold it. */
   private tail: Promise<void> = Promise.resolve();
   private exclusiveActive = false;
   private readonly pending = new Map<object, number>();
@@ -67,10 +56,6 @@ export class SerializedMeetingProcessingWorker {
     await this.tail;
   }
 
-  /**
-   * Runs one bounded operation through the same single-file gate as the
-   * periodic worker. The worker abort signal also terminates it during close.
-   */
   runExclusive<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     return observeCoreRuntimeRootV1("worker_request", () => this.runExclusiveObserved(operation), this.options.observation);
   }
@@ -140,7 +125,7 @@ export class SerializedMeetingProcessingWorker {
     try {
       this.options.onError?.(errorFrom(failure));
     } catch {
-      // Error reporting is observational and cannot become worker control flow.
+      // Error reporting must never become worker control flow.
     }
   }
 }
