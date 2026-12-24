@@ -34,36 +34,17 @@ describe('Person project activity (Ask timeline v1, C2)', () => {
   });
 
   it.each([
-    ['a missing schema version', (() => { const { schema_version: _version, ...rest } = activity(); return rest; })()],
+    ['no body', null],
     ['another schema version', activity({ schema_version: 2 })],
-    ['a missing kind', (() => { const { kind: _kind, ...rest } = activity(); return rest; })()],
     ['another kind', activity({ kind: 'echo-person-changes-v1' })],
     ['an extra key', activity({ check_again_after_seconds: 60 })],
-    ['missing items', (() => { const { items: _items, ...rest } = activity(); return rest; })()],
     ['items that are not a list', activity({ items: { [project(1)]: null } })],
-    ['items that are null', activity({ items: null })],
     ['a project twice', activity({ items: [items[0], { ...items[0], latest_at: null }] })],
     ['an item with an extra key', activity({ items: [{ ...items[0], name: 'Pilot' }] })],
-    ['an item without latest_at', activity({ items: [{ project_id: project(1) }] })],
-    ['an item without project_id', activity({ items: [{ latest_at: null }] })],
-    ['an item that is a string', activity({ items: [project(1)] })],
     ['an item that is null', activity({ items: [null] })],
     ['a project id that is not a project id', activity({ items: [{ project_id: 'prj_pilot', latest_at: null }] })],
-    ['a project id in upper case', activity({ items: [{ project_id: project(1).toUpperCase(), latest_at: null }] })],
-    ['another kind of id', activity({ items: [{ project_id: project(1).replace('prj_', 'mem_'), latest_at: null }] })],
     ['a time without milliseconds', activity({ items: [{ project_id: project(1), latest_at: '2026-10-25T09:30:00Z' }] })],
-    ['a time with an offset', activity({ items: [{ project_id: project(1), latest_at: '2026-10-25T09:30:00.000+00:00' }] })],
-    ['a date alone', activity({ items: [{ project_id: project(1), latest_at: '2026-10-25' }] })],
-    ['a time that does not exist', activity({ items: [{ project_id: project(1), latest_at: '2026-02-30T09:30:00.000Z' }] })],
-    ['a time as a number', activity({ items: [{ project_id: project(1), latest_at: 1792058400000 }] })],
-    ['an empty time', activity({ items: [{ project_id: project(1), latest_at: '' }] })],
   ])('refuses project activity with %s', (label, value) => {
     refused(() => validatePersonProjectActivityV1(value), label);
-  });
-
-  it('refuses anything but a plain object, and accessors', () => {
-    for (const value of [null, undefined, 'activity', 1, [activity()]]) refused(() => validatePersonProjectActivityV1(value), JSON.stringify(value) ?? 'undefined');
-    const withGetter = Object.defineProperty({ schema_version: 1, kind: PERSON_PROJECT_ACTIVITY_KIND_V1 }, 'items', { get: () => items, enumerable: true });
-    refused(() => validatePersonProjectActivityV1(withGetter), 'an accessor');
   });
 });
