@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
@@ -20,4 +20,17 @@ it("creates one signing identity and refuses it to another organization", () => 
   expect(FileOrganizationAuthoritySigner.openExisting(own).inspectSync()).toEqual(created);
   expect(() => FileOrganizationAuthoritySigner.initialize(other)).toThrow("another authority or organization");
   expect(() => FileOrganizationAuthoritySigner.openExisting(other)).toThrow("another authority or organization");
+});
+
+it("creates no key in a directory others can read", () => {
+  const directory = mkdtempSync(join(tmpdir(), "echo-authority-signer-"));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  chmodSync(directory, 0o755);
+
+  expect(() => FileOrganizationAuthoritySigner.initialize({
+    directory,
+    authority_id: "oau_00000000-0000-4000-8000-000000000001",
+    organization_id: "org_00000000-0000-4000-8000-000000000001",
+  })).toThrow("0700 directory");
+  expect(readdirSync(directory)).toEqual([]);
 });
