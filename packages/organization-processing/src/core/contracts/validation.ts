@@ -361,6 +361,7 @@ export function assertCanonicalMeetingDocument(
 
 export function assertCanonicalMeetingBatch(
   value: unknown,
+  expectedSource: AdapterIdentity & { kind: 'meeting-source' },
 ): asserts value is MeetingBatch {
   const batch = object(value, 'meeting_batch');
   onlyKeys(batch, ['meetings', 'next_cursor'], 'meeting_batch');
@@ -371,7 +372,7 @@ export function assertCanonicalMeetingBatch(
     if (!(index in batch['meetings'])) {
       throw new Error('meeting_batch.meetings must be dense');
     }
-    assertCanonicalMeetingDocument(batch['meetings'][index]);
+    assertCanonicalMeetingDocument(batch['meetings'][index], expectedSource);
   }
   if (batch['next_cursor'] !== undefined) {
     // A source's checkpoint has no length of its own; the adapter's codec checks its shape.

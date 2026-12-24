@@ -3,7 +3,6 @@ import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import {
   AdapterError,
   assertCanonicalDecisionSet,
-  assertCanonicalMeetingDocument,
   MeetingSourceBridgeV1,
   meetingFromSourceEnvelopeV1,
   pullAndAdmitSourceBatchV1,
@@ -514,7 +513,6 @@ export class AdmittedMeetingProcessingCycleV1 {
     const held = (await this.options.state.listHeldExtractions()).find((row) => attempts.inspect(row.key)?.retry_authorized === true);
     if (held === undefined) return { kind: "empty", cursor_advanced: false };
     const meeting = await this.options.state.readHeldMeeting(held);
-    assertCanonicalMeetingDocument(meeting, this.options.source.identity);
     const key = extractionAttemptKeyV1(admission, meeting);
     if (
       key.admission_sha256 !== held.key.admission_sha256 ||
@@ -572,7 +570,6 @@ export class AdmittedMeetingProcessingCycleV1 {
         ? { kind: "empty_cursor_advanced", cursor_advanced: true }
         : { kind: "empty_cursor_not_advanced", reason: advanced, cursor_advanced: false };
     }
-    assertCanonicalMeetingDocument(meeting, this.options.source.identity);
     const frozen = await this.options.state.readFrozenCandidateForSourceRevision({
       external_id: meeting.provenance.external_id,
       canonical_revision: meeting.provenance.canonical_revision,
@@ -669,11 +666,6 @@ export class AdmittedMeetingProcessingCycleV1 {
         reusable.decisions,
         reusable.meeting,
         meeting,
-      );
-      assertCanonicalDecisionSet(
-        rebound,
-        meeting,
-        this.options.processor.identity,
       );
       return { decisions: rebound };
     }
