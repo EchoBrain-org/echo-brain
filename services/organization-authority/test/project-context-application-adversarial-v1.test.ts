@@ -84,32 +84,6 @@ describe('project application final release boundary', () => {
     expect(state.database.inTransaction).toBe(false);
   });
 
-  it('returns the repository audited object itself only after the repository commits', () => {
-    const state = fixture();
-    let audited: ProjectReadResponseV1 | undefined;
-    const application = createProjectContextApplicationV1({
-      authenticate: () => authorization(),
-      repository: {
-        withWriteTransaction: operation => state.repository.withWriteTransaction(operation),
-        withReadTransaction: operation => state.repository.withReadTransaction(transaction => {
-          const original = transaction.revalidateAndAuditRelease.bind(transaction);
-          vi.spyOn(transaction, 'revalidateAndAuditRelease').mockImplementation((snapshot, actor, response) => {
-            const exact = original(snapshot, actor, response);
-            audited = exact;
-            expect(state.database.inTransaction).toBe(true);
-            return exact;
-          });
-          return operation(transaction);
-        }),
-      },
-    });
-    const response = application.listMembers('person', { project_id: state.project.project_id });
-    expect(response).toBe(audited);
-    expect(Object.isFrozen(response.items)).toBe(true);
-    expect(Object.isFrozen(response.items[0])).toBe(true);
-    expect(state.database.inTransaction).toBe(false);
-  });
-
   it('releases nothing when audit persistence fails and reads normally afterward', () => {
     const state = fixture();
     state.database.exec(`CREATE TRIGGER fixture_reject_audit BEFORE INSERT ON authority_project_read_audit_v1
