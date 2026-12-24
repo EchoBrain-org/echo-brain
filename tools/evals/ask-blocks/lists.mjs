@@ -24,16 +24,10 @@ const narrowing = (entry) => ({
   ...(entry.members === undefined || entry.members === null ? {} : { members: Array.isArray(entry.members) ? entry.members.map(cleanId) : entry.members }),
 });
 
-/**
- * The lists a writer's raw reply places: its list blocks. With `oldReplyShape` (only the record run on `main`, whose
- * runner passes it), also the top-level "lists" of the reply before ADR-0054; never by default, so a retired shape
- * cannot pass for the writer placing a list.
- */
-export function placedLists(reply, { oldReplyShape = false } = {}) {
+/** The lists a writer's raw reply places: its list blocks. */
+export function placedLists(reply) {
   if (reply === null || typeof reply !== "object") return [];
-  const blocks = Array.isArray(reply.blocks) ? reply.blocks.filter((block) => block?.block === "list" && cleanId(block.list) !== null).map((block) => ({ list: cleanId(block.list), ...narrowing(block) })) : [];
-  const lists = oldReplyShape && Array.isArray(reply.lists) ? reply.lists.filter((entry) => cleanId(entry?.id) !== null).map((entry) => ({ list: cleanId(entry.id), ...narrowing(entry) })) : [];
-  return [...blocks, ...lists];
+  return Array.isArray(reply.blocks) ? reply.blocks.filter((block) => block?.block === "list" && cleanId(block.list) !== null).map((block) => ({ list: cleanId(block.list), ...narrowing(block) })) : [];
 }
 
 /**
@@ -96,13 +90,13 @@ function saidAsRequired(caseDefinition, blocks, options) {
 
 /**
  * One trial's checks (README.md, "List cases"). `reply` is the writer's last reply without an error (null for none),
- * `read` the released answer read as blocks (grade.mjs's readReleased; null for none), `response` the released answer,
- * `fallbacks` the run's fallback count from its audit entry, and `oldReplyShape` true only for the record run on `main`.
+ * `read` the released answer read as blocks (grade.mjs's readReleased; null for none), `response` the released answer and
+ * `fallbacks` the run's fallback count from its audit entry.
  */
-export function gradeTrial(caseDefinition, { reply, read, response, fallbacks, oldReplyShape = false }) {
+export function gradeTrial(caseDefinition, { reply, read, response, fallbacks }) {
   const expect = caseDefinition.expect;
   const members = membersOf(caseDefinition);
-  const placed = placedLists(reply, { oldReplyShape });
+  const placed = placedLists(reply);
   const shown = releasedLists(read);
   const blocks = read?.valid === true ? read.blocks : [];
   const ownL1 = placed.filter((entry) => entry.list === "L1");
