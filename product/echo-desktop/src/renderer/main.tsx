@@ -179,7 +179,7 @@ function App() {
           : decision ? <Decision state={state} decision={decision} />
           : onlyMe ? <OnlyMe state={state} /> : <Home state={state} />}
       </main>
-      {/* Always there, so a screen reader announces each toast as it appears. A save in no project opens Only me. */}
+      {/* Always mounted, so a screen reader announces each toast. */}
       <div role="status">
         {toasts && state.toast ? (toastOpensOnlyMe(state.toast) ? (
           <button type="button" class="toast" data-testid="toast" onClick={() => void openOnlyMe()}><Saved /><span>{state.toast}</span></button>
@@ -192,7 +192,6 @@ function App() {
           </div>
         )}
       </div>
-      {/* Under a toast, not hidden by it: Try again and Dismiss stay in reach. */}
       {banner && <div class={`banner${state.toast ? ' below' : ''}`} data-testid="change-banner"><ChangeLine change={banner} /></div>}
       <Bar state={state} />
       {door && <Door state={state} />}

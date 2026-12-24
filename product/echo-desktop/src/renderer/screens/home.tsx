@@ -111,7 +111,6 @@ function ItemRow({ state, row, label }: { state: State; row: Extract<NeedRow, { 
         <span class={`need-title${reading ? ' reading-title' : ''}`} data-reading={reading || undefined}>{label}</span>
         <span class="need-change">
           <Where state={state} projects={item.decision?.project_ids ?? []} />
-          {/* A follow-up of yours from a chat, not sent yet (ADR-0053): where it stands, "From a chat · For Sam · Due Nov 20". */}
           {row.kind === 'send' ? draftLine(item, state.status?.account?.membership_id ?? null)
             : itemLine(item, state.status?.account?.membership_id ?? null, state.tools?.items)}
         </span>

@@ -157,7 +157,6 @@ function Where({ label, shown, lock, readers, readersId, projects, state, frozen
             <ProjectPicker projects={projects} ticked={shown.ticked} partly={shown.partly} onTick={onTick} disabled={frozen}
               more={state.projects.next !== null && !state.projects.loading} onMore={() => void loadProjects(true)} />
             <div class="menu-rule" />
-            {/* Either, never both, and neither while projects are ticked: Capture's choices for the same places. */}
             <div class="menu-choices" role="radiogroup" aria-label="Not in a project">
               <button type="button" class="menu-item" role="radio" aria-checked={shown.noProject} onClick={choose(onNoProject)}>No project <span class="menu-hint">only you</span></button>
               <button type="button" class="menu-item" role="radio" aria-checked={shown.dropped} onClick={choose(onDrop)}>Don't keep</button>
@@ -312,7 +311,6 @@ function Impact({ state, decision }: { state: State; decision: DecisionState }) 
           return <ImpactSection key={record.approval_id} label={destinationLabel(destinationFrom(record), names)} run={run} busy={decision.busy}
             followUps={followUps} onRetry={() => { if (run) void retryImpact(run.run_id); }} />;
         })}
-        {/* Where each went sits under its words, as where each goes did: beside them it would narrow them. */}
         <Decided items={open.items} under={where} />
         <ToDo items={open.items} under={item => approved ? (
           <div class="card-controls">

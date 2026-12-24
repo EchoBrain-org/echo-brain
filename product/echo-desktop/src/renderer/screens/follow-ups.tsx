@@ -150,7 +150,6 @@ function Row({ state, list, item, label, name, now, ticking }: {
         <span class={`follow-up-title${reading ? ' reading-title' : ''}`} data-reading={reading || undefined}>{label}</span>
         {item.kind !== 'action' && <span class="follow-up-kind" title={itemKind(item, state.tools?.items)}>{KIND_ICON[item.kind]()}</span>}
         {fromChat(item) && <span class="follow-up-from" data-testid="follow-up-from">{taskOrigin(item)}</span>}
-        {/* Its own day (ADR-0053), faint like where it came from: two same-worded actions read apart. */}
         {item.due_on !== null && <span class="follow-up-from" data-testid="follow-up-row-due">{dueOnWords(item.due_on, now)}</span>}
       </button>
       <Owner state={state} busy={list.busy} picking={list.picker?.item_id === item.item_id} item={item} name={name} flat />
@@ -263,7 +262,7 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
       <Head list={list} />
       {faces.length > 1 && <Owners faces={faces} shown={owner} me={me} />}
       {rows.active.length > 0 && <section class="follow-ups-rows" aria-label="Follow-ups not done yet">{listed(rows.active)}</section>}
-      {/* Under the rows it acts on. No tick and nothing said: it takes no room, and its status line stays where a screen reader hears it. */}
+      {/* Always mounted, so its status line stays where a screen reader hears it. */}
       <div class={foot ? 'follow-ups-foot' : 'sr-only'} data-testid="follow-ups-foot">
         {ticked > 0 && <>
           <button type="button" class="primary-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(true)}>Send {ticked}</button>
@@ -364,7 +363,6 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
     return (
       <div class="column center" ref={box} data-testid="follow-up-gone">
         <h1 class="card-title" tabIndex={-1}>{item ? itemTitle(item) : 'Follow-up'}</h1>
-        {/* Gone, nothing acts on it: no Undo either, only Back. */}
         <SaidLine said={page.said && { ...page.said, undo: undefined }} testid="follow-up-said" line={said} />
         <div class="notice">You no longer see this follow-up</div>
         <button type="button" class="link-button" onClick={closeFollowUp}>Back</button>
@@ -413,7 +411,6 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
             <Owner state={state} busy={page.busy} picking={page.picker !== null} item={pageActs(page) ? item : { ...item, can: { ...item.can, assign: false } }} name={itemTitle(item)} />
             {page.picker && <OwnerPicker state={state} picker={page.picker} item={item} />}
             <div class="card-rule" />
-            {/* Undo is an action: on a follow-up from a chat, only from a copy read since (ADR-0053). */}
             <SaidLine said={page.said && !pageActs(page) ? { ...page.said, undo: undefined } : page.said} testid="follow-up-said" line={said} />
             <Actions state={state} page={page} item={item} />
             {page.busy && <span class="asking card-busy"><i /><i /><i /></span>}

@@ -218,7 +218,6 @@ function Table({ state, view, index, block, place, opens, label }: {
   return <>
     {block.caption && opens && <p class="answer-lead selectable">{block.caption}</p>}
     <div class="answer-table selectable" role="region" tabIndex={0} aria-label={block.caption ?? label}>
-      {/* A writer's table has as many columns as it needs (ADR-0051): past six, each one widens its own scroll box. */}
       <table class={`cols-${block.columns.length}`} style={block.columns.length > 6 ? { minWidth: `${block.columns.length * 100}px` } : undefined}>
         <thead><tr>{block.columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>
@@ -360,7 +359,6 @@ function Reply({ state, view, empty, dimmed = false }: { state: State; view: Tur
           {answer.direct && !opens && <Statement state={state} view={view} statement={answer.direct} id="direct" />}
           {parts.map(({ part, index, opening }) => (
             <section class="answer-part" key={index}>
-              {/* One part answers the question itself: its label would repeat it. */}
               {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
               {part.blocks && <Arranged state={state} view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
               {part.records?.map((statement, place) => <Found key={`record-${place}`} state={state} view={view} statement={statement} id={`${index}.r${place}`} />)}
@@ -562,7 +560,6 @@ function FullTurn({ state, turn, took, current }: { state: State; turn: Timeline
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
         : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
-      {/* With every sentence left out, its sources go too; a fixed capability or retry explanation can still be copied. */}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={took} again={!current && askAgainOffered(turn)} copy={!omitted || turn.recalled !== undefined} />
     </div>
   );
@@ -1110,7 +1107,6 @@ export function SourcePane({ state }: { state: State }) {
           <span class="section-label">{paneHeading(source, state)}</span>
         </div>
         <div class="pane-actions">
-          {/* While Ask works there is no Open: leaving Ask would cancel it. */}
           {fullPageOffered(state) && <button type="button" class="link-button" data-testid="source-open" onClick={openFullPage}>Open</button>}
           <button type="button" class="icon-button" aria-label="Close sources" data-testid="source-close" onClick={closeSources}><Close /></button>
         </div>

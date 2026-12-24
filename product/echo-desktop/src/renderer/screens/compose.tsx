@@ -91,7 +91,6 @@ function PlaceList({ state, compose, projects, anchor }: {
         onTick={id => { const project = projects.find(candidate => candidate.project_id === id); if (project) tickProject(project); }}
         more={state.projects.next !== null && !state.projects.loading} onMore={() => void loadProjects(true)}
       />
-      {/* Either takes the place of every project: a choice of one, not a toggle. */}
       <div class="place-choices" role="radiogroup" aria-label="Not in a project">
         <button type="button" class="place-choice" data-testid="place-none" role="radio" aria-checked={compose.place === 'none'} onClick={() => choosePlace('none')}>
           No project{compose.place === 'none' && <Check />}
@@ -195,7 +194,7 @@ export function Compose({ state }: { state: State }) {
           )}
         </div>
         {compose.notice && <div class="notice-line" data-testid="compose-notice" aria-live="polite">{compose.notice}</div>}
-        {/* A new capture places its projects afresh, its own first. */}
+        {/* The key starts a new capture with its projects placed afresh. */}
         <Place key={compose.seq} state={state} compose={compose} locked={locked} />
         <div class={`readers-line${compose.place === 'team' ? ' warning' : ''}`} id="capture-readers" data-testid="compose-readers" aria-live="polite">
           {readersLine(compose)}
@@ -212,7 +211,6 @@ export function Compose({ state }: { state: State }) {
               </>
             ) : (
               <>
-                {/* Saved when it is kept for yourself, sent when others get it. */}
                 <span class="error" data-testid="compose-error">
                   {compose.status === 'checking' ? 'Checking…'
                     : onlyYou(compose) ? 'This may not have been saved.' : 'This may not have been sent.'}

@@ -195,7 +195,7 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
             <span>{space.name} {tool === 'confluence' && <span class="faint">({space.key})</span>}</span>
           </label>
         ))}
-        {/* Read by the project, picked by another lead or on a page not read yet: it can still be unticked. */}
+        {/* Picked by another lead, or on a page not read yet: it can still be unticked. */}
         {hidden.map(id => (
           <label key={id} class="check" data-testid={`project-${tool}-hidden-${noun}`}>
             <input type="checkbox" checked disabled={!editing || setting.status !== 'ready'} onChange={() => toggleProjectPick(id, tool)} />

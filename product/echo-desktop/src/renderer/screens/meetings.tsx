@@ -104,7 +104,6 @@ export function Meetings({ toolId }: { toolId: string }) {
     </div>
     {notice && <div class="meetings-status" role="status">{notice}</div>}
 
-    {/* Automatic extraction, or one meeting by hand. Consent is given once, for both. */}
     {home?.connected && <>
       <div class="section-label">Live meeting search</div>
       <p class="notice-line" data-testid="meeting-search-ready">Ask can search your accessible Granola history now. Meetings stay in Granola. To search a folder within a project, select it in the project’s Tools settings.</p>
@@ -122,7 +121,6 @@ export function Meetings({ toolId }: { toolId: string }) {
       </div>)}
     {home?.connected && <>
       <p class="notice-line">Extract decisions, actions and rationale from new meetings for your review.</p>
-      {/* With a watch active these show it, and Save updates it; Stop is how it ends. */}
       <div class="meeting-controls thirds" role="group" aria-label="Automatic extraction">
         <Select label="Extract" value={mode} disabled={busy} onChange={value => setMode(value as PersonMeetingWatchV2)}>
           {!watch && <option value="off">Off</option>}<option value="mine">My meetings</option><option value="folder">One folder</option>

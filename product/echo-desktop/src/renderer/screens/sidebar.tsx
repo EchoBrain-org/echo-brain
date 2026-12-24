@@ -110,7 +110,6 @@ export function Sidebar({ state }: { state: State }) {
       <nav class="sidebar-list" aria-label="Projects">
         {account && (
           <>
-            {/* Shown signed in even with no projects yet, so a new project is always one click away. */}
             <div class="side-header with-action" data-testid="sidebar-projects-header">
               <span>Projects</span>
               <button type="button" class="icon-button" data-testid="sidebar-new-project" aria-label="New project" title="New project" onClick={openNewProject}>

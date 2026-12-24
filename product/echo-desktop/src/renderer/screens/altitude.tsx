@@ -70,7 +70,6 @@ function ItemRow({ state, item, now, reading }: { state: State; item: OpenItemVi
       markTitle={waited === null ? words : `${words} · waiting ${days(waited)}`}
       who={<span class="alt-kind" data-kind={shown.kind} title={itemKind(shown, state.tools?.items)}>{KIND_ICON[shown.kind]()}</span>}
       name={<><span class={reading && awaitingLive(shown) ? 'reading-title' : undefined}>{itemTitle(shown)}</span>
-        {/* Its own day (ADR-0053), faintly: two same-worded actions read apart. */}
         {shown.due_on !== null && <span class="faint" data-testid="alt-item-due"> · {dueOnWords(shown.due_on, now)}</span>}</>}
       needs={needs ? '!' : null} needsTitle={unowned(shown) ? 'No owner' : waited === null ? undefined : `Waiting ${days(waited)}`}
       people={unowned(shown) ? <NoOwner /> : <FaceMark membership_id={shown.owner.membership_id} name={shown.owner.name} />}
@@ -104,7 +103,7 @@ export function Stops({ state }: { state: State }) {
       <div class="alt-pill">
         {stop('projects', 'My projects', 'My projects', <Grid />, false)}
         <span class="alt-link" aria-hidden="true" />
-        {/* A remembered project Home cannot see yet (past the sidebar's first page) still opens: the zoom reads your whole list. */}
+        {/* Offered for a project Home cannot see yet too (past the sidebar's first page): the zoom reads your whole list. */}
         {stop('project', project ? `Project, ${project.name}` : 'Project', project?.name ?? '', project ? <Tile project={project} /> : <Folder />, project_id === null)}
         <span class="alt-link" aria-hidden="true" />
         {stop('person', person ? `Person, ${person.name}` : 'Person', person?.name ?? '', person ? <FaceMark {...person} /> : <OnePerson />, person === null)}
