@@ -23,6 +23,7 @@ import { sameFolder } from '../shared/folders.js';
 import { MeetingPanel } from './meeting-panel.js';
 import { MeetingCapture } from './meeting-capture.js';
 import { hideWindow } from './hide.js';
+import { reviewFolder } from './folder-review.js';
 import { installRefusal, startUpdater, updateCode, updaterSetup, type ClientUpdateModule, type Updater } from './update.js';
 
 const BUILD = __dirname;
@@ -314,6 +315,16 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
       else shell.showItemInFolder(shown);
       return { ok: true, value: null };
     }
+    case 'source.reviewFolder':
+      return reviewFolder(params as MainMethods['source.reviewFolder']['params'], {
+        enabled: documentReviews, port: process.env.DRIFT_PORT,
+        account: () => accountStatus?.signed_in && signingIn === 0 ? accountStatus.account : null,
+        callHost,
+        openExternal: async url => {
+          if (__ECHO_TEST_HOOK__ && test.ECHO_DESKTOP_HIDDEN) (globalThis as TestFolderReview).echoTestFolderReview = url;
+          else await shell.openExternal(url);
+        },
+      });
     case 'source.openExternal': {
       const { kind, permalink } = params as MainMethods['source.openExternal']['params'];
       const url = externalSourcePermalink(kind, permalink);
@@ -663,6 +674,7 @@ function trayImage(): Electron.NativeImage {
 interface TestMenus { echoTestAccountMenu?: Electron.Menu; echoTestTrayMenu?: Electron.Menu }
 interface TestClipboard { echoTestClipboard?: string }
 interface TestShown { echoTestShown?: string }
+interface TestFolderReview { echoTestFolderReview?: string }
 interface TestUpdates { echoTestUpdateInstalls?: string[] }
 
 /** The window does the work: it confirms what cannot be undone, and asks the host. */
