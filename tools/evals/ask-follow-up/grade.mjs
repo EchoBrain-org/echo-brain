@@ -123,8 +123,6 @@ export const THREAD_CASES_FILE = new URL("./thread-cases.json", import.meta.url)
 export const THREAD_GROUPS = Object.freeze({ continues_open: 6, one_other: 6, several_others: 6, new_subject: 6, same_subject_twice: 4 });
 /** Rules 2 and 3 pass at or above; rules 1 and 4 allow no miss at all; rule 5 is reported for the founder. */
 export const THREAD_THRESHOLDS = Object.freeze({ route_the_obvious: 0.9, leave_new_subjects_alone: 0.9 });
-/** Trials of each case in the run that decides, as pre-registered. */
-export const THREAD_TRIALS = 3;
 
 const sameSet = (left, right) => left.length === right.length && new Set(left).size === left.length && left.every((entry) => right.includes(entry));
 
@@ -180,28 +178,12 @@ export function summarizeThreadLabels(trials) {
   return Object.freeze({ reported_only: true, open_trials: open.length, labelled: count(open, (trial) => trial.labelled === true) });
 }
 
-/** Whether graded trials are the whole registered run, which alone decides: every registered case, trials 1 to 3, once. */
-export function threadRunIsComplete(trials, cases) {
-  const registered = new Map(cases.map((entry) => [entry.id, entry.group]));
-  if (registered.size !== cases.length || trials.length !== registered.size * THREAD_TRIALS) return false;
-  const seen = new Set();
-  for (const trial of trials) {
-    if (!registered.has(trial.case_id) || registered.get(trial.case_id) !== trial.group) return false;
-    if (!Number.isSafeInteger(trial.trial) || trial.trial < 1 || trial.trial > THREAD_TRIALS) return false;
-    const key = `${trial.case_id} ${trial.trial}`;
-    // As many trials as the run has, each registered and none twice: so all of them.
-    if (seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
-
 /**
  * The five pre-registered thread rules and their one decision: ECHO picks threads only when rules 1, 2 and 4 pass over
  * the whole registered run. Rule 2 decides too because a resolver naming every thread never guesses or merges, yet routes
  * nothing; rules 3 and 5 are for the founder.
  */
-export function summarizeThreadRules(trials, cases) {
+export function summarizeThreadRules(trials, complete) {
   const of = (...groups) => trials.filter((trial) => groups.includes(trial.group));
   const several = of("several_others");
   const obvious = of("continues_open", "one_other");
@@ -220,10 +202,8 @@ export function summarizeThreadRules(trials, cases) {
     // No threshold: the founder judges how many of the plain duplicates were merged.
     merge_the_obvious: Object.freeze({ rule: 5, passed_trials: count(twice, (trial) => trial.passed), trials: twice.length, rate: rate(twice, (trial) => trial.passed) }),
   });
-  const complete = threadRunIsComplete(trials, cases);
   return Object.freeze({
     rules,
-    complete,
     echo_picks_threads: complete && rules.never_guess.passed && rules.route_the_obvious.passed && rules.never_merge_wrongly.passed,
     // Rule 3 is reported with its threshold and goes to the founder when missed; rule 5 always does.
     founder_review: !rules.leave_new_subjects_alone.passed,

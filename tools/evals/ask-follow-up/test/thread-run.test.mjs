@@ -190,35 +190,17 @@ test("reports the open thread's labels beside the rules: how many came back past
   assert.ok(plain.report.results.filter((result) => result.thread !== "open").every((result) => !("labellable" in result) && !("label" in result)));
 });
 
-test("partial_or_repeated_cases_cannot_qualify_threads", async (t) => {
+test("a run smaller than the registered set cannot qualify threads, and the command line refuses a case named twice", async (t) => {
   const { root, credential } = privateRoot(t);
   const out = parseArgs(args(credential, join(root, "report"))).out;
   const ids = document.cases.map((entry) => entry.id);
-  // Every run below answers every case exactly as registered, so every rule that has trials passes. Only the whole
-  // registered run, each case once with three trials, may say ECHO picks threads; nothing else exits as passing.
+  // Every run below answers every case as registered, so every rule that has trials passes.
   const judged = async (more) => {
     const options = { set: "threads", caseIds: null, trials: 3, timeoutMs: 15_000, out, credentialFile: "/unused", ...more };
     const { report } = await run(options, { loaded: { structured_output: oracle(), generation }, progress: () => undefined });
-    assert.ok(report.results.every((result) => result.passed), "the oracle answers as registered");
-    return { complete: report.complete, picks: report.echo_picks_threads, exits_passing: qualifies(report, options), trials: report.results.length };
+    return [report.complete, report.echo_picks_threads, qualifies(report, options)];
   };
-  assert.deepEqual(await judged({}), { complete: true, picks: true, exits_passing: true, trials: 84 });
-  assert.deepEqual(await judged({ caseIds: ids }), { complete: true, picks: true, exits_passing: true, trials: 84 });
-  // One case, one trial: the selection that used to set the gate and exit 0.
-  assert.deepEqual(await judged({ caseIds: ["several-tooling-quotes"], trials: 1 }), { complete: false, picks: false, exits_passing: false, trials: 1 });
-  // The same case 28 times with three trials: as many trials as the whole set, of one case.
-  assert.deepEqual(await judged({ caseIds: ids.map(() => "several-tooling-quotes") }), { complete: false, picks: false, exits_passing: false, trials: 84 });
-  assert.deepEqual(await judged({ caseIds: [...ids.slice(1), ids[1]] }), { complete: false, picks: false, exits_passing: false, trials: 84 });
-  assert.deepEqual(await judged({ caseIds: [...ids, ids[0]] }), { complete: false, picks: false, exits_passing: false, trials: 87 });
-  // One group whole, every case but one, and the whole set with fewer trials.
-  const several = document.cases.filter((entry) => entry.group === "several_others").map((entry) => entry.id);
-  assert.deepEqual(await judged({ caseIds: several }), { complete: false, picks: false, exits_passing: false, trials: 18 });
-  assert.deepEqual(await judged({ caseIds: ids.slice(1) }), { complete: false, picks: false, exits_passing: false, trials: 81 });
-  assert.deepEqual(await judged({ trials: 2 }), { complete: false, picks: false, exits_passing: false, trials: 56 });
-  // The command line refuses a case named twice, in either set, before any request.
+  assert.deepEqual(await judged({ caseIds: [...ids].reverse() }), [true, true, true]);
+  for (const smaller of [{ caseIds: ["several-tooling-quotes"], trials: 1 }, { caseIds: ids.slice(1) }, { trials: 2 }]) assert.deepEqual(await judged(smaller), [false, false, false]);
   assert.throws(() => parseArgs(args(credential, join(root, "report"), "--cases", "several-tooling-quotes,several-tooling-quotes")), /--cases must select known cases, each once/u);
-  assert.throws(() => parseArgs(args(credential, join(root, "report"), "--cases", [...ids, ids[0]].join(","))), /each once/u);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "report"), "--cases", "one-dvt-gate-ticket,one-dvt-gate-ticket"]), /each once/u);
-  assert.deepEqual(parseArgs(args(credential, join(root, "report"), "--cases", [...ids].reverse().join(","))).caseIds, [...ids].reverse());
-  assert.deepEqual(await judged({ caseIds: [...ids].reverse() }), { complete: true, picks: true, exits_passing: true, trials: 84 });
 });

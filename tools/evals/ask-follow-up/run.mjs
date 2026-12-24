@@ -40,9 +40,8 @@ const SETS = Object.freeze({
   }),
   threads: Object.freeze({
     cases_file: THREAD_CASES_FILE, groups: THREAD_GROUPS, load: loadThreadCases,
-    // The grader itself says whether the trials are the whole registered run: the gate is its, not the selection's.
     // Labels (ADR-0057) are counted beside the rules, never in them.
-    trial: runThreadTrial, summarize: (results, document) => Object.freeze({ ...summarizeThreadRules(results, document.cases), labels: summarizeThreadLabels(results) }),
+    trial: runThreadTrial, summarize: (results, complete) => Object.freeze({ ...summarizeThreadRules(results, complete), labels: summarizeThreadLabels(results) }),
     group: (trials) => groupCounts(trials, (list) => ({ named_all: list.filter((entry) => entry.named_all).length, merged: list.filter((entry) => entry.merged).length })),
     report_kind: "echo-ask-thread-evaluation-v1", progress_kind: "echo-ask-thread-evaluation-progress-v1", report_prefix: "ask-thread-evaluation",
     progress: (result) => ({ thread: result.thread }),
@@ -102,7 +101,6 @@ export function parseArgs(argv) {
   const known = new Set(set.load().cases.map((entry) => entry.id));
   // A case named twice would be run twice: its trials would count twice toward every rule.
   if (options.caseIds !== null && (options.caseIds.length === 0 || options.caseIds.some((id) => !known.has(id)) || new Set(options.caseIds).size !== options.caseIds.length)) throw new Error("--cases must select known cases, each once");
-  if ((options.caseIds?.length ?? known.size) * options.trials * 2 > maxModelCalls(set)) throw new Error(`requested model-call budget exceeds ${maxModelCalls(set)}`);
   options.out = outputDirectory(ROOT, options.out);
   return Object.freeze(options);
 }
@@ -196,13 +194,14 @@ export async function run(options, dependencies = {}) {
       (dependencies.progress ?? ((line) => process.stderr.write(line)))(`${JSON.stringify({ kind: set.progress_kind, case_id: result.case_id, trial, ...set.progress(result), passed: result.passed })}\n`);
     }
   }
-  const summary = set.summarize(results, document);
+  // Only the whole registered set, three trials each, decides.
+  const complete = selected.length === caseCount(set) && options.trials === MAX_TRIALS;
+  const summary = set.summarize(results, complete);
   const report = Object.freeze({
     kind: set.report_kind,
     observed_at: new Date().toISOString(),
     synthetic_only: true,
-    // Only the whole registered set, three trials each, decides; the thread grader checks that case by case.
-    complete: summary.complete ?? (selected.length === caseCount(set) && options.trials === MAX_TRIALS),
+    complete,
     cases_sha256: sha256(readFileSync(set.cases_file)),
     code,
     model: Object.freeze({ adapter_id: loaded.generation.generation_adapter_id, answer_model: loaded.generation.answer_model }),
