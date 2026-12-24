@@ -324,6 +324,18 @@ describe("a listed record as Ask cites it", () => {
     expect(item.cited.actions.items.map(({ owner }) => owner)).toEqual([undefined, ...Array.from({ length: 40 }, (_, index) => `Owner ${index + 1}`)]);
   });
 
+  it("leaves out an item with no visible text, and still lists its record's other items and the other records", async () => {
+    const mine = await readable({
+      signals: { decisions: 2 },
+      brief: (brief) => ({ ...brief, decisions: brief.decisions.map((decision, index) => index > 0 ? decision : { ...decision, text: "\u200b" }) }),
+    });
+    const { records } = setup(undefined, { records: { list: () => [mine, record] } }).route.list({ access_token: "bearer-only" });
+    expect(records.map(({ cited }) => cited.decisions.items.map(({ atom_id, text }) => ({ atom_id, text })))).toEqual([
+      [{ atom_id: atom("decision-approval-7-1", mine), text: "Decision 1" }],
+      [{ atom_id: atom("decision-approval-7-0"), text: "Decision 0" }],
+    ]);
+  });
+
   it("says where a record kept for its approver alone is filed, and that no project may read it", async () => {
     const { item } = await listed({ projects: [PROJECT, UNJOINED_PROJECT], private: true });
     expect(item).toMatchObject({ audience_project_ids: [], association_project_ids: [PROJECT], cited: { policy_id: "restricted-reviewer-person-v2" } });
