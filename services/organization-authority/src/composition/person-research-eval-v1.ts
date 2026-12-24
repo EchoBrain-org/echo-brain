@@ -167,8 +167,10 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
       // Access is rechecked before evidence leaves the Authority.
       try { await run.revalidate!(input.signal); }
       catch (error) {
-        // Cancelling a read does not invalidate its source-access snapshot.
-        if (input.signal?.aborted && error instanceof Error && error.name === 'AbortError') throw error;
+        // Cancelling a read does not invalidate its source-access snapshot. A concrete denial still wins if cancellation
+        // happens at the same time.
+        const denied = error instanceof AuthorityOperationError && ['unauthorized', 'stale_access_state', 'not_found'].includes(error.code);
+        if (!denied && input.signal?.aborted && (error === input.signal.reason || (error instanceof Error && error.name === 'AbortError'))) throw error;
         runs.delete(input.request.run_id);
         const failed = failure(error);
         return Object.freeze({ ...base, status: 'failed' as const,
