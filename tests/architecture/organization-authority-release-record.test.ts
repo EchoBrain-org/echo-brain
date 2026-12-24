@@ -950,6 +950,7 @@ fi
     });
     expect(installed.status).toBe(0);
     expect(installed.stdout).toBe("{}\n");
+    expect(existsSync(join(home, ".local", "bin", "echo-brain"))).toBe(true);
     expect(readFileSync(session, "utf8")).toBe("existing-private-session");
   });
 
