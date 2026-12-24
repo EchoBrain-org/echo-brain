@@ -4,15 +4,9 @@ function comparableName(value: string): string {
   return value.normalize('NFC').toLowerCase().normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
-/**
- * ECHO's own directory facts that open items need, read from
- * `authority_memberships`, `authority_principals` and
- * `authority_project_memberships_v1`. Nothing here reads outside ECHO.
- */
 export class SqliteOpenItemPeopleV1 {
   constructor(private readonly database: Database.Database) {}
 
-  /** Display names and whether each membership is active, for these memberships of the organization. */
   people(organizationId: string, membershipIds: readonly string[]): ReadonlyMap<string, { readonly name: string; readonly active: boolean }> {
     const found = new Map<string, { readonly name: string; readonly active: boolean }>();
     if (membershipIds.length === 0) return found;
@@ -25,10 +19,6 @@ export class SqliteOpenItemPeopleV1 {
     return found;
   }
 
-  /**
-   * The organization's active roster, read once: a lookup of the active memberships whose display name equals a name ignoring
-   * case and runs of whitespace (NFC).
-   */
   activeByName(organizationId: string): (name: string) => readonly string[] {
     const rows = this.database.prepare(`SELECT membership.membership_id, principal.display_name
       FROM authority_memberships AS membership
@@ -50,7 +40,6 @@ export class SqliteOpenItemPeopleV1 {
       .get(organizationId, membershipId) !== undefined;
   }
 
-  /** The member is an active lead of at least one of these projects (active project, active grant, active membership). */
   leadsAny(membershipId: string, projectIds: readonly string[]): boolean {
     if (projectIds.length === 0) return false;
     return this.database.prepare(`SELECT 1 FROM authority_project_memberships_v1 AS grant_row

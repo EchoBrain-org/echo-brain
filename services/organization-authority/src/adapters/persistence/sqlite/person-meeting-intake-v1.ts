@@ -5,27 +5,19 @@ import { readAdmittedMeetingProcessingCommitmentsV1, type AdmittedMeetingProcess
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 
 export interface MeetingIntakePersonV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
-/**
- * What a source imports by itself: nothing (`off`), the meetings its person captured (`mine`), or one folder's
- * (`folder`, the only watch with a `folder_id`). A source belongs to its person, never to a project.
- */
+/** `mine` is the meetings the person captured. A source belongs to its person, never to a project. */
 export interface PersonalMeetingWatchV1 { readonly watch: 'off' | 'mine' | 'folder'; readonly folder_id: string | null }
-/** One source per person and tool account; a watch may name one project it suggests for its meetings. */
 export interface MeetingIntakeSettingV1 extends MeetingIntakePersonV1, PersonalMeetingWatchV1 {
   readonly source_key: string; readonly person_key: string; readonly suggested_project_id: string | null; readonly settings_revision: number;
   readonly source_adapter_id: string; readonly source_adapter_version: string; readonly source_adapter_instance_id: string;
 }
-/**
- * The part of a personal checkpoint the shared intake owns: the import queue. The watch it mirrors and every other
- * field are the provider's (its change detection, for example) and travel through spreads untouched.
- */
+/** The shared intake owns only `manual`; every other field is the provider's and must survive through spreads. */
 export interface PersonalMeetingCheckpointV1 { readonly manual: readonly string[] }
-/** A provider's checkpoint codec. Only the provider reads or resets its own fields. */
 export interface PersonalMeetingCheckpointCodecV1 {
   read(value: string): PersonalMeetingCheckpointV1;
   write(value: PersonalMeetingCheckpointV1): string;
   initial(): string;
-  /** The checkpoint once the watch changes, `at` (a UTC instant); the provider restarts its own change detection from then. */
+  /** The provider must restart its change detection from `at`, a UTC instant. */
   watch(value: PersonalMeetingCheckpointV1, watch: PersonalMeetingWatchV1, at: string): PersonalMeetingCheckpointV1;
   ready(value: PersonalMeetingCheckpointV1): boolean;
   forgetCancelled?(value: PersonalMeetingCheckpointV1, cancelled: readonly string[]): PersonalMeetingCheckpointV1;
@@ -34,12 +26,7 @@ export interface PersonalMeetingCheckpointCodecV1 {
 const OFF: PersonalMeetingWatchV1 = Object.freeze({ watch: 'off', folder_id: null });
 function denied(): never { throw new AuthorityOperationError('unauthorized', 'Personal meeting access is unavailable'); }
 
-/**
- * Personal configuration and progress use the existing Authority admission/cursor owner.
- * A project chosen on import or watch is never part of the source. It becomes a per-meeting
- * suggestion that pre-ticks the review's destinations and grants nothing: unapproved notes stay
- * readable by their importer alone (ADR-0046).
- */
+/** A chosen project is only a suggestion and grants nothing: unapproved notes stay readable by their importer alone. */
 export class SqlitePersonMeetingIntakeV1 {
   constructor(private readonly db: Database.Database, private readonly cursor: PersonalMeetingCheckpointCodecV1) {}
   currentPerson(person: MeetingIntakePersonV1, project: string | null = null) {
@@ -63,7 +50,6 @@ export class SqlitePersonMeetingIntakeV1 {
   }
   ensure(input: { readonly person: MeetingIntakePersonV1; readonly identity: SourceAdapterIdentityV1;
     readonly normalizer_version: string; readonly custodian: unknown; readonly processor: AdmittedMeetingProcessingCommitmentsV1['processor']; readonly current: () => void;
-    /** How the custodian was established; a person's own OAuth account unless the provider says otherwise. */
     readonly custodian_assurance?: string }): MeetingIntakeSettingV1 {
     return this.db.transaction(() => {
       input.current();
@@ -99,17 +85,13 @@ export class SqlitePersonMeetingIntakeV1 {
     const next = this.cursor.write(checkpoint);
     this.db.prepare('UPDATE authority_live_source_progress_v2 SET cursor=?,cursor_version=cursor_version+1,updated_at=? WHERE source_key=? AND cursor!=?').run(next, new Date().toISOString(), sourceKey, next);
   }
-  /** Sorted project ids suggested for one meeting by its imports and watch deliveries. */
   suggestions(sourceKey: string, externalId: string): readonly string[] {
     return this.db.prepare('SELECT project_id FROM authority_person_meeting_suggestions_v1 WHERE source_key=? AND external_id=? ORDER BY project_id')
       .pluck().all(sourceKey, externalId) as string[];
   }
   /**
-   * The project ids a meeting's proposal freezes as suggestions: its recorded suggestions plus its still-pending import
-   * choices for projects the importer is still an active member of (the rule promoteConsumedImports applies), sorted and
-   * unique. Called by the approval core's freeze, which runs after stageCandidate and before the cursor advance that
-   * records those pending choices (R28), so the frozen set equals what that advance records. Grants nothing: read access
-   * still comes only from authority_person_meeting_suggestions_v1. Decodes no cursor, so any provider's intake serves it.
+   * The proposal freezes this set before the cursor advance records the pending choices, so the active-member rule here
+   * must match the one in `promoteConsumedImports`. It decodes no cursor, so it serves any provider's intake.
    */
   proposalSuggestions(sourceKey: string, externalId: string): readonly string[] {
     return this.db.prepare(`SELECT project_id FROM authority_person_meeting_suggestions_v1 WHERE source_key=? AND external_id=?
@@ -124,19 +106,15 @@ export class SqlitePersonMeetingIntakeV1 {
        WHERE pending.source_key=? AND pending.external_id=?
       ORDER BY project_id`).pluck().all(sourceKey, externalId, sourceKey, externalId) as string[];
   }
-  /**
-   * Sets the person's one watch on this source, ending any watch on their other sources. It needs no project; a suggested
-   * project is checked for the person's active membership, and stopping (`off`, which names none) needs no project access.
-   * Saving the same watch with another suggestion changes only the suggestion, so its change detection carries on.
-   */
+  /** Saving the same watch changes only the suggestion: writing the checkpoint would restart its change detection. */
   watch(setting: MeetingIntakeSettingV1, watch: PersonalMeetingWatchV1, suggestedProjectId: string | null, current: () => void): void {
     if ((watch.watch === 'folder') !== (watch.folder_id !== null) || (watch.watch === 'off' && suggestedProjectId !== null)) throw new AuthorityOperationError('invalid_request', 'Invalid meeting watch');
     this.db.transaction(() => {
       current();
       if (watch.watch === 'off') this.currentPerson(setting); else { this.requireCurrent(setting); this.currentPerson(setting, suggestedProjectId); }
-      // requireCurrent pinned this setting's revision, so its watch and suggestion are the stored ones.
+      // requireCurrent pinned the revision, so `setting` holds the stored watch and suggestion.
       if (watch.watch !== 'off' && watch.watch === setting.watch && watch.folder_id === setting.folder_id) {
-        // The ordered revision bump still fences a pass in flight, so it records no delivery under the former suggestion.
+        // The revision bump fences a pass in flight, so it records no delivery under the former suggestion.
         if (suggestedProjectId !== setting.suggested_project_id) this.db.prepare('UPDATE authority_person_meeting_sources_v2 SET suggested_project_id=?,settings_revision=settings_revision+1 WHERE source_key=?')
           .run(suggestedProjectId, setting.source_key);
         current();
@@ -149,13 +127,12 @@ export class SqlitePersonMeetingIntakeV1 {
         this.db.prepare("UPDATE authority_person_meeting_sources_v2 SET watch='off',folder_id=NULL,suggested_project_id=NULL,settings_revision=settings_revision+1 WHERE source_key=?").run(old.source_key);
         this.write(old.source_key, this.cursor.watch(this.checkpoint(old.source_key), selected, at));
       }
-      // Clear the former watch first so the unique personal watch constraint also holds while moving it between tool accounts.
+      // Set the watch only after the loop cleared the former one: a unique index allows one watch per person.
       if (watch.watch !== 'off') this.db.prepare('UPDATE authority_person_meeting_sources_v2 SET watch=?,folder_id=?,suggested_project_id=?,settings_revision=settings_revision+1 WHERE source_key=?')
         .run(watch.watch, watch.folder_id, suggestedProjectId, setting.source_key);
       current();
     }).immediate();
   }
-  /** Cancelling an import also forgets the projects it was saved to and any parked extraction of it, which is then never retried. */
   cancelImport(setting: MeetingIntakeSettingV1, meetingId: string, current: () => void): void {
     this.db.transaction(() => {
       current(); this.currentPerson(setting);
@@ -167,15 +144,11 @@ export class SqlitePersonMeetingIntakeV1 {
       current();
     }).immediate();
   }
-  /**
-   * Queues one meeting. A project is checked for the person's active membership and held as a pending
-   * choice; it becomes a suggestion only when the processing cursor advance consumes the queued import.
-   */
   enqueue(setting: MeetingIntakeSettingV1, meetingId: string, projectId: string | null, current: () => void): void {
     this.db.transaction(() => {
       current(); this.requireCurrent(setting);
       const old = this.checkpoint(setting.source_key);
-      // Pending choices exist only while their import is queued; any left from an import the queue dropped are stale.
+      // Pending choices left by an import the queue dropped are stale.
       if (!old.manual.includes(meetingId)) this.db.prepare('DELETE FROM authority_person_meeting_pending_suggestions_v1 WHERE source_key=? AND external_id=?').run(setting.source_key, meetingId);
       if (projectId !== null) {
         this.currentPerson(setting, projectId);
@@ -187,10 +160,8 @@ export class SqlitePersonMeetingIntakeV1 {
     }).immediate();
   }
   /**
-   * Called inside the transaction that admits a meeting. A meeting the watch delivers (not a queued import)
-   * keeps the watch's suggested project, when it names one and the person is still an active member of it, as
-   * a consumed import's choices do; it pre-ticks the review and grants nothing. A suggestion never stops intake.
-   * A queued import's projects wait for the cursor advance that consumes it (`promoteConsumedImports`).
+   * Call inside the transaction that admits the meeting. A queued import's projects wait for `promoteConsumedImports`.
+   * A suggestion must never stop intake.
    */
   recordAdmission(setting: MeetingIntakeSettingV1, externalId: string): void {
     this.requireCurrent(setting);
@@ -199,11 +170,8 @@ export class SqlitePersonMeetingIntakeV1 {
     this.suggest(setting, externalId, project);
   }
   /**
-   * Called inside the processing cursor-advance transaction, after its compare-and-set succeeded. Each
-   * import the advance drops from the queue was consumed, whether its meeting was staged or parked after a
-   * failed extraction: its pending projects become suggestions, except any project the person has since
-   * left. A cancelled import changed the cursor first, so its advance never succeeds and its (already
-   * deleted) pending projects are never recorded.
+   * Call inside the cursor-advance transaction, after its compare-and-set succeeded: a cancelled import changes the
+   * cursor first, so its projects are never recorded.
    */
   promoteConsumedImports(setting: MeetingIntakeSettingV1, expectedCursor: string, nextCursor: string): void {
     const next = new Set(this.cursor.read(nextCursor).manual);
@@ -216,11 +184,7 @@ export class SqlitePersonMeetingIntakeV1 {
       this.db.prepare('DELETE FROM authority_person_meeting_pending_suggestions_v1 WHERE source_key=? AND external_id=?').run(setting.source_key, externalId);
     }
   }
-  /**
-   * The checkpoint a processing advance moves to when other imports were queued or cancelled after its pull: the pull's
-   * next checkpoint with the current queue, in order, minus what that pull consumed. Undefined when the consumed import
-   * was cancelled or anything but the queue changed (the watch or the provider's own fields), so those still refuse the advance.
-   */
+  /** Undefined refuses the advance: the consumed import was cancelled, or something other than the queue changed. */
   rebase(transition: { readonly expected_cursor: string; readonly next_cursor: string; readonly current_cursor: string }): string | undefined {
     const pulled = this.cursor.read(transition.expected_cursor), next = this.cursor.read(transition.next_cursor), now = this.cursor.read(transition.current_cursor);
     const consumed = pulled.manual.filter(id => !next.manual.includes(id));

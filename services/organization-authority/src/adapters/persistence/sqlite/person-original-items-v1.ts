@@ -37,9 +37,8 @@ import {
 import { assertPersonTextCustodyV1, type PersonTextCustodyRowV1 } from "./person-text-source-v1.js";
 import { isCanonicalUtcMillisTimestampV1 } from "../../../application/canonical-utc-timestamp-v1.js";
 
-/** One page of 25 plus the row that proves another page exists. */
+/** A page of 25 plus the row that proves another page exists. */
 const MAXIMUM_COLLECT = 26;
-/** read-v2's text page bounds (document-v1.ts), so open never releases more than documents already do. */
 const MAXIMUM_OPEN_CHUNKS = 8;
 const MAXIMUM_OPEN_TEXT_BYTES = 8_192;
 const MAXIMUM_OPEN_CANONICAL_BYTES = 20 * 1024;
@@ -63,7 +62,6 @@ type Grants = { readonly ids: readonly string[]; readonly sha256: Sha256Digest }
 type Selection = { readonly after: PersonItemPositionV1 | null; readonly limit: number } | { readonly ids: readonly string[] };
 type Witness = {
   readonly tuple: string;
-  /** A list page's scope, or global for an open. */
   readonly scope: PersonAskScopeV2 | PersonListStoreScopeV1;
   readonly grants_sha256: Sha256Digest;
   readonly notes: readonly PersonStoreNoteRowV1[];
@@ -74,7 +72,7 @@ interface Sessions {
   authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization;
 }
 
-/** Ask's originals adapter answers a scope denial exactly like this; the list must not differ. */
+/** Must match Ask's scope denial exactly. */
 function denied(): never {
   throw new AuthorityOperationError("unauthorized", "person authentication failed");
 }
@@ -97,7 +95,7 @@ function position(value: PersonItemPositionV1 | null | undefined, id: RegExp): P
   return Object.freeze({ added_at: value.added_at, id: value.id });
 }
 
-/** The session fields a fence compares; checked_at alone may move. */
+/** Leaves out checked_at, which moves on every check. */
 function tuple(actor: PersonAccessAuthorization): string {
   return canonicalJson({
     organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id,
@@ -114,12 +112,6 @@ function count(value: number, maximum: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 }
 
-/**
- * Notes (every version) and documents (every extraction state) for the person
- * list and open (ADR-0024), read from custody under Ask's exact ACL. Custody
- * rows are listed before Ask can find them; nothing here reads a source
- * revision or a meeting.
- */
 export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
   private readonly imported: SqlitePersonImportedMeetingsV1;
   private readonly collected = new WeakMap<PersonStoreHandleV1, Witness & { consumed: boolean }>();
@@ -177,7 +169,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       const found = this.notes(actor, GLOBAL, grants, { ids: [id] })[0];
       if (found === undefined || found.row.kind !== kind) notFound();
       const current = this.fence(input.access_token, tuple(actor), grants.sha256);
-      // A note or an imported meeting's notes are read a page at a time, as many pages as the text needs.
       const offset = input.from_ordinal ?? 0, body = releasableBodyV1(found.text);
       if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && offset >= body.length)) notFound();
       let text = '', bytes = 0;
@@ -191,7 +182,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     if (!Number.isSafeInteger(from) || from < 0 || from > MAXIMUM_ORDINAL) invalid();
     const found = this.documents(actor, GLOBAL, grants, { ids: [id] })[0];
     if (found === undefined) notFound();
-    // At most 8 chunks, 8 KiB raw and 20 KiB canonical per page.
     const candidates = this.database.prepare("SELECT ordinal,anchor_kind,anchor_start,text FROM authority_person_document_text_v1 WHERE document_id=? AND ordinal>=? ORDER BY ordinal LIMIT 9").all(id, from) as TextChunkRow[];
     const chunks: TextChunkRow[] = [];
     let total = 0;
@@ -217,8 +207,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     if (witness === undefined) unavailable();
     const actor = this.authenticate(input.access_token);
     if (tuple(actor) !== witness.tuple) denied();
-    // The org-wide authorization revision bumps on every note insert, so it is
-    // deliberately not pinned: only this caller's grants and released rows are.
+    // The org-wide revision moves on every note insert, so only this caller's grants and released rows are pinned.
     const grants = this.grants(actor);
     const notes = witness.notes.length === 0 ? [] : this.notes(actor, witness.scope, grants, { ids: witness.notes.map((row) => row.id) }).map(({ row }) => row);
     const documents = witness.documents.length === 0 ? [] : this.documents(actor, witness.scope, grants, { ids: witness.documents.map((row) => row.id) }).map(({ row }) => row);
@@ -233,7 +222,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     return actor;
   }
 
-  /** One grants snapshot per call: the ACL, association filtering and the fence all read it. */
+  /** Take one snapshot per call: the ACL, the association filter and the fence must use the same grants. */
   private grants(actor: PersonAccessAuthorization): Grants {
     const ids = Object.freeze([...personOriginalGrantedProjectIdsV1(this.database, actor)].sort());
     return Object.freeze({ ids, sha256: canonicalSha256(ids) });
@@ -251,7 +240,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     }
   }
 
-  /** Same session and same grants as when the rows were read, or nothing is released. */
   private fence(accessToken: string, expected: string, grantsSha256: Sha256Digest): PersonAccessAuthorization {
     const actor = this.authenticate(accessToken);
     if (tuple(actor) !== expected || this.grants(actor).sha256 !== grantsSha256) denied();
@@ -270,7 +258,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       WHERE u.organization_id=? AND ${acl.sql} ${scoped.sql} AND ${PERSON_ORIGINAL_NOTE_NOT_QUARANTINED_V1} ${tail.sql}`)
       .all(actor.organization_id, ...acl.args, ...scoped.args, ...tail.args) as PersonTextCustodyRowV1[];
     for (const row of rows) {
-      // A retained note that no longer binds its accepted request stops the list; the inbox quarantines it.
+      // A corrupt note stops the list until the inbox quarantines it.
       try { assertPersonTextCustodyV1(row); } catch { unavailable(); }
       if (!isCanonicalUtcMillisTimestampV1(row.received_at) || !NOTE_ID.test(row.context_id)) unavailable();
     }
@@ -282,7 +270,7 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
       }),
       text: row.text,
     }));
-    // An unapproved import is its importer's alone, filed in no project (ADR-0046).
+    // An unapproved import is its importer's alone and is filed in no project.
     const imported = this.imported.rows(actor, scope, 'ids' in selection ? { ids: selection.ids } : undefined).map(item => ({
       row: { kind: 'imported_meeting' as const, id: item.context_id, title: item.title, added_at: item.received_at, visibility: 'only_me' as const,
         association_project_ids: Object.freeze([]) as readonly ProjectIdV1[] }, text: item.text,
