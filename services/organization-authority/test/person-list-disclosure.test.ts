@@ -410,8 +410,12 @@ describe("person list and open negative disclosure (ADR-0024)", () => {
         expect((await f.list("owner", { ...request(scope), cursor })).status).toBe(200);
         for (const other of minted.filter((candidate) => candidate !== scope)) expect(await f.list("owner", { ...request(other), cursor })).toEqual(refused);
       }
-      const [documentPage] = await f.openAll("emp_b", f.refs.longDocument);
+      const documentPages = await f.openAll("emp_b", f.refs.longDocument);
+      const documentPage = documentPages[0];
       expect(documentPage!.next_cursor).not.toBeNull();
+      // The pages are the whole document once, in order, and each open is audited.
+      expect(documentPages.flatMap((page) => "chunks" in page ? page.chunks.map((chunk) => chunk.text) : [])).toEqual(Array.from({ length: 11 }, (_, index) => `Paragraph ${index + 1}.`));
+      expect(f.pageAudits().at(-1)).toMatchObject({ operation: "person_open", scope_kind: "item", released_count: 1, response_sha256: canonicalSha256(documentPages.at(-1) as never) });
       expect(await f.open("emp_b", f.refs.ownerOnlyDocument, documentPage!.next_cursor!)).toEqual(refused);
       expect(await f.open("owner", f.refs.longDocument, documentPage!.next_cursor!)).toEqual(refused);
       expect(await f.open("emp_b", f.refs.longDocument, ownerCursor)).toEqual(refused);
