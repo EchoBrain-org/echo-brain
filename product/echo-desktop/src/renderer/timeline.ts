@@ -519,17 +519,6 @@ export function chainsOf(turns: readonly TimelineTurn[], threads: readonly Threa
 }
 
 /**
- * The thread a thread continues (R13), which its "Continues" line opens: the first one its own first turn names, as
- * that turn is written (the joined thread first, then any links), while that thread is kept in the same home. A link
- * (R16) on a later turn names none here, so linking never adds a line.
- */
-export function continuedThread(thread: Thread, threads: readonly Thread[]): Thread | undefined {
-  const named = thread.turns.find(turn => turn.id === thread.id)?.continues?.[0];
-  const other = threads.find(each => each.id === named);
-  return other !== undefined && other.id !== thread.id && sameScope(other.home, thread.home) ? other : undefined;
-}
-
-/**
  * The other conversations an Ask in `scope` carries, most recent first: all but the one it continues (`continued`, a
  * thread of it), and in a project only that project's (R3). One with no typed question has nothing to send, so ECHO
  * never places a question in it.

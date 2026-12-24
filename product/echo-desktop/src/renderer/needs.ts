@@ -318,11 +318,10 @@ export function followUpAge(item: OpenItemView, now: number): { days: number; wo
  * "you".
  */
 export function followUpHover(item: OpenItemView, me: string | null, now: number, tools?: readonly ConnectedTool[] | null): string {
-  const who = (person: { membership_id: string; name: string }) => (person.membership_id === me ? 'you' : firstName(person.name));
-  const handedOn = item.owner_set_at !== null && item.sent_at !== null && Date.parse(item.owner_set_at) > Date.parse(item.sent_at);
-  const where = item.state === 'unsent' ? (ownerUnmatched(item) ? 'No owner yet' : `For ${who(item.owner)}, not sent yet`)
-    : item.state === 'open' ? (item.sent_at === null || handedOn ? `With ${who(item.owner)}` : `Sent to ${who(item.owner)} ${daysAgo(daysSince(item.sent_at, now))}`)
-    : item.state === 'done' ? `Done${item.state_set_by === null ? '' : ` by ${who(item.state_set_by)}`}` : STAGES.not_relevant;
+  const owner = whoWords(item.owner, me);
+  const where = item.state === 'unsent' ? (ownerUnmatched(item) ? 'No owner yet' : `For ${owner}, not sent yet`)
+    : item.state === 'open' ? (item.sent_at === null || handedOn(item) ? `With ${owner}` : `Sent to ${owner} ${daysAgo(daysSince(item.sent_at, now))}`)
+    : item.state === 'done' ? `Done${item.state_set_by === null ? '' : ` by ${whoWords(item.state_set_by, me)}`}` : STAGES.not_relevant;
   return joined([itemKind(item, tools), item.decision ? `from ${item.decision.title}` : fromChat(item) ? taskOrigin(item) : null, where, dueOnWords(item.due_on, now)]);
 }
 

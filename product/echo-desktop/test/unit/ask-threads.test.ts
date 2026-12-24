@@ -3,7 +3,7 @@ import type { PersonAnswerCitationV8 } from '@echo-brain/organization-api';
 import type { Answer, AnswerSource, AnswerStatement, AppStatus, AskPrevious, AskScope, AskThread, PendingTurn, TimelineTurn } from '../../src/shared/protocol.js';
 import { MAX_REQUEST_BYTES, THREAD_ACTIVE_MS } from '../../src/shared/protocol.js';
 import {
-  askCarries, chainsOf, continuedThread, doorChains, earlierOf, homeTurns, labelOf, otherChains, ownWords, recalledMessages, sameScope, threadActive, threadIds, threadsOf,
+  askCarries, chainsOf, doorChains, earlierOf, homeTurns, labelOf, otherChains, ownWords, recalledMessages, sameScope, threadActive, threadIds, threadsOf,
   type AskEarlierTurn, type Chain, type Thread,
 } from '../../src/renderer/timeline.js';
 import { paragraphs } from '../fixtures/authority.js';
@@ -911,12 +911,6 @@ describe('conversations: a thread and every thread it continues (ADR-0057, R2, R
     expect(pilot).toMatchObject({ newest: { id: moved[0]!.id }, label: 'did the pilot date move?', asked_at: moved[0]!.asked_at,
       questions: ['When does the pilot start?', 'who owns it?', 'Is the pilot delayed?', 'did the pilot date move?'] });
     expect(pilot!.turns.map(each => each.id)).toEqual([...start, ...delay, ...moved].map(each => each.id));
-    const all = pilot!.threads;
-    expect(continuedThread(pilot!.newest, all)?.id).toBe(start[0]!.id);
-    expect(continuedThread(all[0]!, all)).toBeUndefined();
-    const linkedLater = threadIn(GLOBAL, ['Who audits it?', 2 * DAY], ['and how often?', DAY]).map((each, at) => (at === 1 ? { ...each, continues: [start[0]!.id] } : each));
-    expect(continuedThread(threadsOf(linkedLater)[0]!, [...all, ...threadsOf(linkedLater)])).toBeUndefined();
-    expect(continuedThread(threadsOf(billing)[0]!, [...threadsOf(billing), ...threadsOf(tests)])).toBeUndefined();
   });
 
   it('labels a conversation only by the person\'s own words: the newest label on its turns every word of which they typed there, else its newest thread\'s name; one that fails is passed over, never repaired (R2)', () => {

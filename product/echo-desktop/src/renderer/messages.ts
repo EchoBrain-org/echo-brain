@@ -43,14 +43,6 @@ const MESSAGES: Record<string, string> = {
   question_controls: 'That question has hidden control characters. Retype it and ask again.',
   // A request past its transport bound (the Ask's 64 KiB request body): the only limit on a question's length.
   request_too_large: 'That is more than ECHO can send in one request. Shorten it and try again.',
-  // The keyword search rule (record search).
-  query_empty: 'Type something to search for.',
-  query_normalization: 'That search has characters ECHO cannot read. Retype it and try again.',
-  query_whitespace: 'Remove the spaces at the start or end of the search.',
-  query_controls: 'Keep the search to one line, without hidden characters.',
-  query_term_count: 'Search for at least one word or number.',
-  query_term_too_long: 'One word in that search is too long. Shorten it and try again.',
-  invalid_limit: 'That asked for too many results at once. Try again with fewer.',
   // ECHO answered with something it could not use, or more than it can show.
   invalid_output: 'ECHO could not put that answer together. Try again.',
   invalid_response: 'ECHO sent back something this app could not read. Try again, or update the app.',
