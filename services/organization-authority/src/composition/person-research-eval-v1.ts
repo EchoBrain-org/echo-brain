@@ -34,7 +34,6 @@ type Run = {
   readonly controller: AbortController;
   status: 'running' | 'completed' | 'failed';
   expires_at: number;
-  /** The run's own access fence, rechecked before its evidence is released to the reader. */
   revalidate?: (signal?: AbortSignal) => Promise<unknown>;
   research?: AgenticResearchResultV1;
   ask?: NonNullable<PersonResearchEvalReadResponseV1['ask']>;
@@ -66,18 +65,11 @@ function failure(error: unknown): RetainedResultFailureV1 {
 }
 
 /**
- * Staging-only research evaluation (research loop evaluation v1). Each person
- * may run one trigger at a time; its result lives only in this process's
- * memory until read once or until it expires. Operational metadata uses the
- * shared trace core; payloads stay out of logs and durable audit. The named
- * trigger definition turns the request's input into a brief. A result carries
- * the trimmed bundle, plus Ask's answer for a question or the rendered result
- * of a trigger with a renderer.
+ * Staging only. A result lives only in this process's memory until read once or until it expires; payloads stay out
+ * of logs and durable audit.
  */
 export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOptionsV1): PersonResearchEvalHttpApplicationV1 {
   const now = options.now ?? (() => Date.now());
-  // A question runs as `/v7` serves it: the V8 Ask, whose desk binds follow-ups, the workspace and tool containers
-  // (research tool contract v1). A task reads what task research reads.
   const questionSources = options.live_sources ?? [];
   const taskSources = taskLiveSourcesV1(options.live_sources);
   const runs = new Map<string, Run>();
@@ -101,7 +93,7 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
       const event = definition.parseEvent(request.input);
       // Checked as the widest scope would brief it; the run rebuilds its brief for the scope it reads.
       const defined = definition.brief(event, { kind: 'global' });
-      // Ask's writer runs Ask's own brief, rebuilt from the question: anything more in a question brief would be dropped, so it is refused.
+      // Ask's writer rebuilds the brief from the question, so anything more in a question brief would be dropped.
       if (defined.goal.kind === 'question' && defined.starting.length > 0) throw new AuthorityOperationError('invalid_request', 'Research evaluation brief is invalid');
       if (definition.scope === 'record_project' && request.project_id !== undefined) {
         throw new AuthorityOperationError('invalid_request', 'Research evaluation scope is invalid');
@@ -120,7 +112,7 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
       // The run outlives this request: it is bound to its own controller, not the caller's connection.
       void observePersonResearchV1({ trigger: definition.name, run_id: runId, detached: true }, async () => {
         try {
-          // The record's scope is looked up with the person's own access before the desk exists; an unreadable record stops here.
+          // Looked up with the person's own access before the desk exists; an unreadable record stops here.
           const scope = requested ?? recordScope(options.records, input.access_token, brief.starting[0]?.citation);
           // A task's brief can depend on its scope: an approved record in no project is searched, never listed.
           const scoped = { ...definition.brief(event, scope), budget: brief.budget };
@@ -168,7 +160,7 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
         run.expires_at = Math.min(run.expires_at, now() + RETAINED_RESULT_REREAD_MS_V1);
         return Object.freeze({ ...base, status: 'failed' as const, error: run.error! });
       }
-      // Access is rechecked before evidence leaves the Authority, as for every Ask response.
+      // Access is rechecked before evidence leaves the Authority.
       const refused = await checkRetainedResultReleaseV1({
         fence: run.revalidate!, signal: input.signal, held: () => runs.get(input.request.run_id) === run && run.expires_at > now(),
         drop: () => runs.delete(input.request.run_id),

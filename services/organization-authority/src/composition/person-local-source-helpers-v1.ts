@@ -3,11 +3,6 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
 import type { EvidenceDeskRevalidationModeV1 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v1';
 import { PERSON_QUERY_FUNCTION_WORDS_V1 } from '../adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
 
-/**
- * What ECHO's own Ask sources share: follow-ups (ADR-0040) and the asker's projects, people and tools (research tool
- * contract v1) refuse alike, size pages alike, match whole words and page with request-owned cursors.
- */
-
 export function evidenceInvalidV1(message: string): never { throw new AuthorityOperationError('invalid_request', message); }
 export function evidenceNotFoundV1(): never { throw new AuthorityOperationError('not_found', 'Evidence item is not available in this request'); }
 
@@ -16,7 +11,7 @@ export function evidencePageSizeV1(limit: number | undefined): number {
   return limit ?? Number.POSITIVE_INFINITY;
 }
 
-/** A search's words: whole Unicode terms, lower case, without function words unless written as an acronym. */
+/** Function words are left out unless written as an acronym. */
 export function evidenceTermsV1(text: string): readonly string[] {
   const terms = new Set<string>();
   for (const run of text.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []) {
@@ -49,15 +44,13 @@ export function newestFirstV1<T extends { readonly created_at: string }>(idOf: (
   };
 }
 
-/** What one source released in a request, and what it released since its last successful check (ADR-0038). */
 export function createReleaseLedgerV1<T>() {
   const released = new Map<string, T>();
   const unchecked = new Set<string>();
   return Object.freeze({
-    /** A release of `id`; `merge` keeps what its earlier releases carried. */
     record(id: string, merge: (previous: T | undefined) => T): void { released.set(id, merge(released.get(id))); unchecked.add(id); },
     get(id: string): T | undefined { return released.get(id); },
-    /** What a check rereads: what was released since the last successful check (`incremental`), or all of it; `checked` once it passes. */
+    /** `checked` is called once the check passes. */
     due(mode: EvidenceDeskRevalidationModeV1 | undefined): { readonly ids: readonly string[]; readonly checked: () => void } {
       const ids = [...(mode === 'incremental' ? unchecked : released.keys())];
       return Object.freeze({ ids, checked: () => { for (const id of ids) unchecked.delete(id); } });
@@ -65,7 +58,7 @@ export function createReleaseLedgerV1<T>() {
   });
 }
 
-/** One request's list cursors: each continues only the selection it was issued for, after the row its page ended on. */
+/** Each cursor continues only the selection it was issued for. */
 export function createEvidenceCursorsV1<T>() {
   const saved = new Map<string, { readonly selection: string; readonly after: T }>();
   let sequence = 0;

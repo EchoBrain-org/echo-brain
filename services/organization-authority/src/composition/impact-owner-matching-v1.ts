@@ -4,9 +4,8 @@ export interface ImpactOwnerCandidateV1 {
   readonly pointer: Readonly<Record<string, unknown>>;
   readonly owner_name?: string;
 }
-/** An assignee account match is stored as `jira_account`: a frozen V18 baseline and organization-api value, renamed only by a versioned migration. */
+/** `jira_account` is a stored and wire value, whatever the tool. */
 interface ImpactOwnerMatchResultV1 { readonly owner_membership_id: string; readonly owner_match: 'jira_account' | 'name' | 'approver' }
-/** ECHO's member directory as owner matching reads it: the open items' people store. */
 export interface ImpactOwnerPeopleV1 {
   activeByName(organizationId: string): (name: string) => readonly string[];
   isActiveMember(organizationId: string, membershipId: string): boolean;
@@ -17,10 +16,6 @@ function siteTicketId(pointer: ImpactOwnerCandidateV1['pointer'], owners: Ticket
     typeof pointer.ticket_id === 'string' ? pointer.ticket_id : undefined;
 }
 
-/**
- * The one active member whose display name is `name`, trimmed, through `byName` (the roster `activeByName` reads), read only for a
- * name that is not blank. Undefined for a blank name, no member or more than one.
- */
 export function activeMemberNamedV1(byName: (name: string) => readonly string[], name: string | undefined): string | undefined {
   const wanted = name?.trim();
   if (wanted === undefined || wanted === '') return undefined;
@@ -28,18 +23,9 @@ export function activeMemberNamedV1(byName: (name: string) => readonly string[],
   return holders.length === 1 ? holders[0] : undefined;
 }
 
-/** Items whose owner is a name ECHO itself holds: an ECHO record's or document's action, and the approved meeting's own action. */
 const NAMED_OWNER_KINDS: readonly unknown[] = ['approved_record', 'source_revision', 'meeting_action'];
 
-/**
- * Exact matches only (open items and Home v1, ruling 1). A ticket on the
- * owner accounts' tool and site: the one active member whose connection is the
- * ticket's assignee account. An ECHO record or document action, or the
- * approved meeting's own action (its approver-confirmed owner; follow-ups
- * thread v1): the one active member whose display name equals the owner name
- * (`activeByName`, the roster read once a call). Anything else, and any
- * failure: the approver. Never throws.
- */
+/** Exact matches only; anything else, and any failure, is the approver. Never throws. */
 export async function matchImpactOwnersV1(input: {
   readonly candidates: readonly ImpactOwnerCandidateV1[];
   readonly approver: { readonly organization_id: string; readonly membership_id: string };
@@ -68,7 +54,7 @@ export async function matchImpactOwnersV1(input: {
     try {
       const ticket = tickets[index];
       if (ticket !== undefined) {
-        // A ticket is matched by its assignee's account only, never by a display name.
+        // By account only, never by a display name.
         const account = assignees.get(ticket);
         if (account === undefined) return fallback;
         return theOne(owners!.people(account)

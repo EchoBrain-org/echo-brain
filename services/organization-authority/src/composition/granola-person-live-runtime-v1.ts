@@ -17,7 +17,6 @@ import type { PersonHttpRuntimeResourcesV1 } from './organization-authority-api-
 import type { PersonIdentitySessionApplication } from '../application/person-identity-sessions.js';
 
 const UNTITLED = 'Untitled meeting';
-/** Only this selecting bootstrap knows Granola; it opens the Granola connections and returns one meeting provider. */
 export function openGranolaPersonMeetingProviderV1(options: {
   readonly state_directory: string; readonly sessions: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>;
   readonly resources: Pick<PersonHttpRuntimeResourcesV1, 'coordinates'>; readonly nango_authorization: () => string; readonly nango_base_url?: string;
@@ -44,8 +43,6 @@ export function openGranolaPersonMeetingProviderV1(options: {
         const session = await application.open(person, current, signal);
         return { identity: session.identity, custodian: { email: session.account.email, workspace: session.account.workspace_id },
           email: session.account.email, workspace: session.account.workspace_name, current: session.current,
-          // Folder and meeting titles come whole: the response bound carries them. A preview shows the first 8,000
-          // characters of notes and summary and says, by `truncated`, that there is more.
           async folders() { const folders = await session.api.folders(signal); await session.verify(); return folders.map(f => ({ id: f.id, title: f.title, count: f.note_count })); },
           async browse(folder) { return { meetings: (await session.recent(folder)).map(m => ({ id: m.id, title: m.title ?? UNTITLED, date: m.date })) }; },
           watchable: watch => session.watchable(watch),

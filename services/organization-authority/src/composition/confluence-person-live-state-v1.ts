@@ -29,11 +29,7 @@ function expected(stateDirectory: string, cloud_id: string, integration_id: stri
     integration_id,
   });
 }
-/**
- * Connection references are durable Person configuration, never live page
- * content. The database carries its exact lineage and provider selection in
- * one SQLite transaction, so a copied or stale sidecar cannot gain scope.
- */
+/** The database carries its exact lineage and provider selection, so a copied or stale sidecar cannot gain scope. */
 export function bindConfluencePersonLiveStateV1(input: {
   readonly database: Database.Database;
   readonly state_directory: string;

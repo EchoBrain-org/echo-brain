@@ -18,13 +18,12 @@ export type ConfluencePersonLiveRuntimeSeamsV1 = PersonToolLiveRuntimeSeamsV1<Co
 interface OpenedConfluencePersonLiveRuntimeV1 {
   readonly application: ConfluencePersonConnectionV1;
   readonly connection_http: ProviderHttpApplicationV1;
-  /** The Ask source check's page versions (ADR-0047), read with the caller's own connection. */
+  /** Read with the caller's own connection. */
   readonly checks: PersonPageCheckV1;
   tools(access_token: string): Promise<readonly OrganizationPersonToolV4[]>;
   close(): void;
 }
 
-/** Confluence construction is selected here. Shared Authority composition sees only an optional application. */
 export function openConfluencePersonLiveRuntimeV1(options: PersonToolLiveOpenOptionsV1<ConfluenceNangoV1>): OpenedConfluencePersonLiveRuntimeV1 {
   return openPersonToolLiveRuntimeV1(options, { name: 'Confluence', file: 'confluence-person-connections.sqlite',
     bind: database => bindConfluencePersonLiveStateV1({

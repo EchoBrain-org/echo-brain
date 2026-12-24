@@ -11,9 +11,8 @@ import { openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
 import { personToolAuthenticationV1 } from './person-tool-authentication-v1.js';
 
 /**
- * What each connector's sources can do (research tool contract v1), beside their descriptors. Each reader applies
- * exactly the dates its source declares, and a window on any of them where `any_date` says so; the registry's test holds
- * every reader to its declaration.
+ * Each reader applies exactly the dates its source declares; the registry's test holds every reader to its
+ * declaration.
  */
 export const JIRA_ISSUE_CAPABILITIES_V1: EvidenceSourceCapabilitiesV1 = Object.freeze({
   filters: Object.freeze({}),
@@ -68,9 +67,8 @@ type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'che
 };
 
 /**
- * A tool's live connectors (research tool contract v1): its items and, for the V8 answer, its containers, over one runtime
- * that `open` opens. The tool, its connection routes, its assignee accounts and its Ask source checks are the items
- * connector's alone, so the person's tools and routes list each once.
+ * The tool, its connection routes, its assignee accounts and its Ask source checks are the items connector's alone,
+ * so the person's tools and routes list each once.
  */
 export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(connectors: {
   readonly items: Omit<PersonLiveConnectorDefinitionV1, 'open'>; readonly containers: Omit<PersonLiveConnectorDefinitionV1, 'open'>;
@@ -85,14 +83,13 @@ export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(co
   ]);
 }
 
-/** A connected tool's explicit selecting configuration (Jira, Confluence), absent until enabled by an operator. */
+/** Absent until enabled by an operator. */
 export interface PersonToolLiveConfigurationV1 {
   readonly enabled: true;
   readonly cloud_id: string;
   readonly integration_id: string;
   readonly nango_authorization: () => string;
 }
-/** What tests and the staging rehearsal supply in place of the tool's own database, Nango client and fetch. */
 export interface PersonToolLiveRuntimeSeamsV1<N> {
   readonly database?: Database.Database;
   readonly nango?: N;
@@ -107,12 +104,7 @@ export interface PersonToolLiveOpenOptionsV1<N> {
   readonly project_names?: PersonContextProjectNamesV1;
 }
 
-/**
- * One tool's live runtime, opened the same way for every tool: its private provider database in the state directory
- * (`bind` is the tool's lineage binding where it keeps one), then `build`, which constructs the tool's connection from
- * `connection(createNango)`, the options every tool's connection takes in the same order. The person's link to the tool
- * is the connection's own; closing closes the database. A failed build closes it too.
- */
+/** A failed build closes the database too. */
 export function openPersonToolLiveRuntimeV1<N, B extends { readonly application: { tool(input: { readonly access_token: string }): OrganizationPersonToolV4 }; readonly connection_http: ProviderHttpApplicationV1 }>(
   options: PersonToolLiveOpenOptionsV1<N>, tool: {
     readonly name: string; readonly file: string; readonly bind?: (database: Database.Database) => void;

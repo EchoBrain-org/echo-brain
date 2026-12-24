@@ -22,40 +22,25 @@ import { recordProjectAuthorizationOfGrantsV1, type RecordProjectAuthorizationV1
 import type { PersonReadableDecisionProjectsV1 } from './person-record-search-route.js';
 
 /**
- * The Ask source check (Ask timeline v1, C1; ADR-0047): `POST /v1/person/ask/check` takes the sources old answers cited and
- * answers, for each, only whether the caller can read it now: `same` when they can, `unreadable` when they cannot, `unknown`
- * when its tool cannot tell. Readability goes through the policy of the read each source stands for, and
- * `unreadable` never says whether a source is hidden, deleted or never existed (ADR-0012). The answer carries no label,
- * text, count or id.
- *
- * - `approved_record`: the Layer 1 exact read with the caller's current grants (`readableDecisionProjects`), with no search
- *   generation.
- * - `source_revision`: the cited revision through the originals ACL under global access (`checkSourceRevisions`).
- * - `follow_up`: the open item through the open-items policy (`see_row`), as `runs` `item` reads it.
- * - `ticket`: read in bulk through the caller's own connection to its tool; no ticket field is read.
- * - `page`: its version read by id through the caller's own connection; no page body is read.
- * - `project`: the caller's active membership of it (`personChangeView`), read in the same transaction.
- *
- * The database kinds are read in one Authority read transaction: no `BEGIN IMMEDIATE`, no audit row, nothing written, since
- * the check releases nothing. The live kinds follow, each tool on its own and all within the deadline. A source whose tool
- * is not connected or fails, or that runs past the deadline, is `unknown`, and the failure is reported without content.
+ * `unreadable` never says whether a source is hidden, deleted or never existed. The answer carries no label, text,
+ * count or id, and no ticket field or page body is read. One deferred read transaction: no `BEGIN IMMEDIATE` and no
+ * audit row, since the check releases nothing. The live reads follow it, all within the deadline. A source whose tool
+ * is not connected, fails or runs past the deadline is `unknown`, and the failure is reported without content.
  */
 export interface CreatePersonAskCheckV1Options {
-  /** The Authority database the database kinds are read from; the check's one read transaction is opened on it. */
   readonly database: Database.Database;
   readonly sessions: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
-  /** The caller's project grants, for the record check, read inside the check's own read transaction. */
   readonly projects: Pick<SqliteProjectContextRepositoryV1, 'personChangeView'>;
   readonly records: PersonReadableDecisionProjectsV1;
   readonly originals: Pick<SqlitePersonOriginalContextRetrievalV1, 'checkSourceRevisions'>;
   readonly items: Pick<SqliteImpactItemsV1, 'readMany'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly live?: readonly PersonSourceCheckV1[];
-  /** Where a live read that failed or ran out of time is reported; one content-free line of JSON on standard error by default. */
+  /** One content-free line of JSON on standard error by default. */
   readonly on_live_failure?: (event: PersonAskCheckLiveFailureV1) => void;
   readonly deadline_ms?: number;
 }
-/** A live read the check could not finish: which read, and the error's Authority code (`error` otherwise) or `deadline`. Nothing else. */
+/** `code` is the error's Authority code, `error` otherwise, or `deadline`. */
 export interface PersonAskCheckLiveFailureV1 { readonly kind: 'person_ask_check_live_read'; readonly reason: 'tickets' | 'pages'; readonly code: string }
 
 const PERSON_ASK_CHECK_DEADLINE_MS_V1 = 15_000;
@@ -85,16 +70,15 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
   const checkOf = (kind: 'ticket' | 'page', toolId: string): PersonSourceCheckV1 | undefined =>
     options.live?.find(check => check.kind === kind && check.tool_id === toolId);
 
-  /** The database kinds, in one Authority read transaction, into `answers`. */
   function readDatabase(access_token: string, items: readonly PersonAskCheckRequestItemV1[], answers: (PersonAskCheckItemV1 | undefined)[]): void {
     const authorization = options.sessions.authenticateAccess({ access_token });
     let view: ReturnType<CreatePersonAskCheckV1Options['projects']['personChangeView']> | undefined;
     const projectView = () => (view ??= options.projects.personChangeView(authorization));
     let grants: RecordProjectAuthorizationV1 | undefined;
-    // The record checks read the grants read in this transaction (a capture of its own would need a transaction of its own),
-    // and each record once: a cited record and a cited follow-up's record are one lookup.
+    // A capture of its own would need a transaction of its own. A cited record and a cited follow-up's record are one
+    // lookup.
     const records = openItemDecisionsReaderV1(options.records, access_token, () => (grants ??= recordProjectAuthorizationOfGrantsV1(projectView().grants)));
-    // A project is readable while the caller is an active member of it, active or archived, as research cites it.
+    // Active or archived, as research cites it.
     const projects = entriesOf(items, 'project');
     if (projects.length > 0) {
       const member = new Set<string>(projectView().projects.map(project => project.project_id));
@@ -128,8 +112,8 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
       const answers: (PersonAskCheckItemV1 | undefined)[] = items.map(() => undefined);
       options.database.transaction(() => { readDatabase(access_token, items, answers); }).deferred();
 
-      // Tickets and pages, grouped by the tool whose own check reads them. A tool this Authority does not connect leaves its
-      // sources unknown; one on another site than the tool's is never readable through it.
+      // A tool this Authority does not connect leaves its sources unknown; one on another site than the tool's is
+      // never readable through it.
       const tickets = new Map<PersonTicketCheckV1, Entry<PersonTicketCitationV1>[]>();
       const pages = new Map<PersonPageCheckV1, Entry<PersonPageCitationV1>[]>();
       const group = <C, K>(groups: Map<K, Entry<C>[]>, check: K, entry: Entry<C>): void => { groups.set(check, [...(groups.get(check) ?? []), entry]); };
@@ -148,8 +132,7 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
         const failed = (reason: PersonAskCheckLiveFailureV1['reason'], error: unknown): void => {
           if (input.signal?.aborted !== true) report(reason, timedOut ? 'deadline' : errorCodeV1(error));
         };
-        // Each tool reads each distinct id once, in request order: a request's at most 100 items keep it to its two metadata
-        // calls of 50 ids.
+        // A request's at most 100 items keep a tool to its two metadata calls of 50 ids.
         const readTickets = async (check: PersonTicketCheckV1, entries: readonly Entry<PersonTicketCitationV1>[]): Promise<void> => {
           const readable = await check.readable({ access_token, ticket_ids: [...new Set(entries.map(({ citation }) => citation.ticket_id))], signal });
           for (const { index, citation } of entries) answers[index] = readable.has(citation.ticket_id) ? SAME : UNREADABLE;
@@ -165,8 +148,7 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
         // The deadline counts from the start of the request, the database read included.
         const timer = setTimeout(() => { timedOut = true; deadline.abort(new AuthorityOperationError('unavailable', 'The Ask source check ran out of time')); },
           Math.max(0, deadlineMs - (performance.now() - started)));
-        // The response is built as soon as this race ends (every read done, the deadline or a cancel): a read that answers later
-        // answers nothing, and its sources stay unknown.
+        // A read that answers after this race answers nothing, and its sources stay unknown.
         try {
           await Promise.race([Promise.all(reads), aborted(signal)]);
         } finally {

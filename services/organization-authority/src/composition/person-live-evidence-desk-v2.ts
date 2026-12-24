@@ -13,10 +13,7 @@ import { WORKSPACE_SOURCE_IDS_V1, type WorkspaceSourceIdV1 } from '@echo-brain/o
 import { observePersonLiveEvidenceV1 } from './person-live-evidence-observation-v1.js';
 import { mergeUncheckedV1 } from '../application/evidence-unchecked-v1.js';
 
-/**
- * The sources a search across sources names in a coverage notice. Only ECHO's meetings and documents, a tool's items,
- * follow-ups and the asker's projects join one: a tool's containers, people and tools are searched only when named.
- */
+/** What a search across sources can cover: a tool's containers, people and tools are searched only when named. */
 const SOURCE_NAMES: Readonly<Record<Exclude<PersonLiveSourceDescriptorV2['kind'], 'tool_container'> | typeof FOLLOW_UP_EVIDENCE_KIND_V1 | 'project' | 'echo', string>> = Object.freeze({
   echo: 'Meetings and documents',
   ticket: 'Live tickets',
@@ -26,7 +23,7 @@ const SOURCE_NAMES: Readonly<Record<Exclude<PersonLiveSourceDescriptorV2['kind']
 });
 const unavailableNotice = (kind: keyof typeof SOURCE_NAMES) => `${SOURCE_NAMES[kind]} could not be searched just now, so these results leave them out.`;
 const refusedNotice = (kind: keyof typeof SOURCE_NAMES, reason: string) => `${SOURCE_NAMES[kind]} could not be searched with these words, so these results leave them out: ${reason}`;
-/** A provider outage, timeout or rate limit. Authorization, stale access and cancellation are never transient. */
+/** Authorization, stale access and cancellation are never transient. */
 function transientLiveFailure(error: unknown): boolean {
   return error instanceof AuthorityOperationError && (error.code === 'unavailable' || error.code === 'rate_limited');
 }
@@ -49,12 +46,7 @@ function linkedOf(results: readonly EvidenceDeskResultV2[]): readonly EvidenceDe
   return linked.size === 0 ? undefined : Object.freeze([...linked.values()]);
 }
 
-/**
- * Request-owned dispatch by source identity; content kind never selects one provider.
- * `followUps` binds ECHO's shared follow-ups (ADR-0040) to this desk; it reads
- * a follow-up's tool item through this same desk. `workspace` binds the
- * asker's projects, people and tools (research tool contract v1).
- */
+/** Dispatch is by source identity; content kind never selects one provider. */
 export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV1, registrations: readonly RegisteredPersonLiveEvidenceSourceV2[],
   followUps?: (desk: Pick<EvidenceDeskPortV2, 'openCitation'>) => PersonFollowUpsEvidenceSourceV1, workspace?: PersonWorkspaceEvidenceSourcesV1): EvidenceDeskPortV2 {
   const sources = new Map<string, RegisteredPersonLiveEvidenceSourceV2>();
@@ -68,7 +60,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
     routingNames.add(descriptor.source_id); routingNames.add(descriptor.selector);
     sources.set(descriptor.source_id, Object.freeze({ ...registration, descriptor: Object.freeze({ ...descriptor, tool_id: registration.source.tool_id }) }));
   }
-  // Its tool reads go through this desk, which exists by the time any of them is made.
   const followUpSource: PersonFollowUpsEvidenceSourceV1 | undefined = followUps?.({ openCitation: (request): Promise<EvidenceDeskResultV2> => desk.openCitation!(request) });
   const workspaceSources = workspace === undefined ? undefined : new Map<string, PersonWorkspaceEvidenceSourcesV1[WorkspaceSourceIdV1]>([['projects', workspace.projects], ['people', workspace.people], ['tools', workspace.tools]]);
   type WorkspaceSource = PersonWorkspaceEvidenceSourcesV1[WorkspaceSourceIdV1];
@@ -81,7 +72,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       annotateCoreRuntimeV1({ counts: { included_count: result.items.length }, result: result.items.length === 0 ? 'empty' : 'returned' });
       return result;
     });
-  /** The source that opens an item released beside a result: a workspace kind's own source, else the one that released it. */
   const ownerOf = (item: EvidenceDeskItemV2, source: Source): Source =>
     workspaceKind(item.kind) && workspaceSources !== undefined ? workspaceSources.get(WORKSPACE_KIND_SOURCES[item.kind]!)! : source;
   const withSourceId = (item: EvidenceDeskItemV2, owner: Source) => owner === base ? item : Object.freeze({ ...item, source_id: (owner as LiveSource).descriptor.source_id });
@@ -92,8 +82,8 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       if (previous !== undefined && previous !== source) throw new AuthorityOperationError('unavailable', 'Evidence item ownership is ambiguous');
       issued.set(item.id, source);
     }
-    // An item released beside the result (research tool contract v1) keeps the owner that first released it: a decision a
-    // follow-up links to was released by the base desk through openCitation. One released only here opens through its kind's source.
+    // An item released beside the result keeps the owner that first released it: the base desk releases a decision a
+    // follow-up links to, through openCitation.
     const linked = (result.linked ?? []).map(item => {
       const owner = issued.get(item.id) ?? ownerOf(item, source);
       issued.set(item.id, owner);
@@ -110,8 +100,7 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       ...(workspaceSources === undefined ? [] : [...workspaceSources.values()].map(value => value.descriptor))]),
     async search(input) {
       input.signal?.throwIfAborted();
-      // A named limit is research's page, any size, asked of every source; with none, each source gives what it holds (a
-      // live source, one full page of its reader) and every item is kept. More set `truncated`.
+      // With no limit, each source gives what it holds and every item is kept.
       if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) throw new AuthorityOperationError('invalid_request', 'Evidence search limit must be a positive whole number');
       const maximum = input.limit ?? Number.POSITIVE_INFINITY;
       const asked = input.limit === undefined ? {} : { limit: input.limit };
@@ -143,11 +132,11 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       const localKinds = selectedId === 'meeting' ? LOCAL_SOURCE_KINDS_V1.meeting : selectedId === 'document' ? LOCAL_SOURCE_KINDS_V1.document : undefined;
       const kinds = (requestedKinds ?? localKinds)?.filter((kind): kind is EvidenceDeskKindV1 => !LIVE_ONLY_KINDS.has(kind) && kind !== FOLLOW_UP_EVIDENCE_KIND_V1 && !workspaceKind(kind));
       type Page = { readonly source: Source; readonly result: EvidenceDeskResultV2 };
-      /** A source left out of a search across sources: `refused` when its query rule refused the words, which a retry repeats. */
+      /** `refused`: its query rule refused the words, which a retry repeats. */
       type Unavailable = { readonly notice: string; readonly result?: undefined; readonly failure: unknown; readonly refused?: true };
       /**
-       * Across sources, a source's transient failure, or its query rule's refusal of the search's words, becomes a coverage
-       * notice and the others still answer. `transient: false` keeps a transient failure the result (the base desk's own).
+       * Across sources, one source's transient failure, or its refusal of the words, becomes a coverage notice and
+       * the others still answer. `transient: false` keeps a transient failure the result.
        */
       const tolerate = (kind: keyof typeof SOURCE_NAMES, lookup: Promise<Page>, transient = true): Promise<Page | Unavailable> => lookup.catch((failure: unknown): Unavailable => {
         if (failure instanceof AuthorityOperationError && failure.code === 'invalid_request' && input.query !== undefined) return { notice: refusedNotice(kind, failure.message), failure, refused: true };
@@ -159,7 +148,6 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       const lookups: Promise<Page | Unavailable>[] = [];
       if (selectedSource === undefined && kinds?.length !== 0) {
         const basePage = page(base, () => base.search({ ...request, ...(selectedId === "meeting" || selectedId === "document" ? { source: selectedId } : {}), ...(kinds === undefined ? {} : { kinds }) }));
-        // A search of meetings or documents alone refuses as asked; across sources only a refusal of its words is tolerated.
         lookups.push(localSource ? basePage : tolerate('echo', basePage, false));
       }
       const dated = input.since !== undefined || input.until !== undefined || input.date_field !== undefined;
@@ -170,9 +158,8 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       for (const registration of selectedSource === undefined ? (localSource ? [] : sources.values()) : [selectedSource]) {
         const { source, descriptor } = registration;
         if (requestedKinds !== undefined && !requestedKinds.includes(descriptor.kind)) continue;
-        // Across sources (research tool contract v1), one that records no dates sits out a dated search, and a tool's
-        // containers are searched only when named: each search scans the tool's projects or spaces. A chosen source answers
-        // or refuses as asked.
+        // Across sources, one that records no dates sits out a dated search, and a tool's containers are left out:
+        // each search scans all the tool's projects or spaces.
         if (selectedSource === undefined && (descriptor.kind === 'tool_container' ||
             (dated && descriptor.capabilities !== undefined && Object.keys(descriptor.capabilities.dates).length === 0))) continue;
         const dates = selectedSource === undefined ? datesFor(descriptor.capabilities) : evidenceDateFilterV1(input);
@@ -181,16 +168,14 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
           : lookup('evidence_search', registration, () => source.search({ ...dates, query: input.query!, ...asked, signal: input.signal })));
         lookups.push(selectedSource !== undefined || descriptor.kind === 'tool_container' ? live : tolerate(descriptor.kind, live));
       }
-      // Follow-ups join a keyword search across sources, dated too, on the dates they record; they hold no inventory. Only some
-      // of them are kept below, so they are released with ECHO-held text and none is read live (ADR-0040).
+      // Only some of these hits are kept below, so none is read live.
       if (followUpSource !== undefined && selectedId === undefined && input.query !== undefined &&
           (requestedKinds === undefined || requestedKinds.includes(FOLLOW_UP_EVIDENCE_KIND_V1))) {
         const query = input.query;
         lookups.push(tolerate(FOLLOW_UP_EVIDENCE_KIND_V1, page(followUpSource, () => followUpSource.search({ ...evidenceDateFilterV1(input), query, ...asked, live: false, signal: input.signal }))));
       }
-      // The asker's projects join a keyword search across sources as follow-ups do, dated too, on their creation (research tool
-      // contract v1). People and tools are searched only when named: their names rarely answer a search for content, and
-      // the directory is read whole.
+      // People and tools are searched only when named: their names rarely answer a search for content, and the
+      // directory is read whole.
       const projects = workspaceSources?.get('projects');
       if (projects !== undefined && selectedId === undefined && input.query !== undefined &&
           (requestedKinds === undefined || requestedKinds.includes(projects.descriptor.kind))) {
@@ -203,9 +188,8 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       const unavailable = settled.filter((value): value is Unavailable => value.result === undefined);
       if (pages.length === 0 && unavailable.length > 0) throw unavailable[0]!.failure;
       if (unavailable.length === 0 && pages.length === 1 && pages[0]!.source === base) return remember(pages[0]!.result, base);
-      // Take one item from each nonempty source before taking any second
-      // item. One full provider page cannot hide matching evidence from another source. The asker's projects fill what the
-      // content sources leave, so a project's name never crowds out what was said about it (research tool contract v1).
+      // One item from each nonempty source before a second from any, so one full provider page cannot hide another
+      // source's evidence. The asker's projects fill what the content sources leave.
       const selected: EvidenceDeskResultV2['items'][number][] = [];
       const workspacePage = (value: Page) => workspaceSources !== undefined && [...workspaceSources.values()].includes(value.source as WorkspaceSource);
       for (const tier of [pages.filter(value => !workspacePage(value)), pages.filter(workspacePage)]) {
@@ -223,11 +207,9 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       }
       const notices = [...pages.flatMap(page => page.result.notice === undefined ? [] : [page.result.notice]),
         ...unavailable.map(value => value.notice)];
-      // A source that could not be searched just now (an outage or a rate limit) makes the joined notice an availability one;
-      // one whose query rule refused the words does not, since the same words would be refused again.
+      // The same words would be refused again, so a refusal alone is not an availability notice.
       const noticeKind = unavailable.some(value => value.refused !== true) || pages.some(page => page.result.notice_kind === 'availability') ? 'availability' as const : 'informational' as const;
-      // Items released beside the kept rows come through once each, as their sources gave them; those beside rows left out,
-      // and those kept as rows, stay out. Unchecked counts are summed (research tool contract v1).
+      // Items beside rows left out, and those kept as rows, stay out.
       const rows = new Set(selected.map(item => item.id));
       const kept = new Set(selected.flatMap(item => Object.values(item.links ?? {}).flat()));
       const linked = linkedOf(pages.map(page => remember({ items: [], truncated: false, receipt_digests: [], linked: (page.result.linked ?? []).filter(item => kept.has(item.id) && !rows.has(item.id)) }, page.source)));
@@ -266,8 +248,7 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
         input.signal?.throwIfAborted();
         return remember(result, followUpSource!);
       }
-      // Owner and status are follow-ups' own filters; the research loop applies its meeting filters itself. A source that
-      // cannot apply one refuses the read rather than answer wider than asked (ADR-0041).
+      // A source that cannot apply a filter refuses the read rather than answer wider than asked.
       if (input.owner !== undefined || input.status !== undefined || input.role !== undefined) throw new AuthorityOperationError('invalid_request', 'This source cannot be filtered by owner, status or role');
       const registration = sources.get(input.source);
       if (registration === undefined) {
@@ -285,10 +266,8 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       return remember(result, registration);
     },
     /**
-     * Background triggers' starting evidence: a citation released by an earlier
-     * request. Live citations go to the source with the same tool identity and
-     * content kind; ECHO citations go to the base desk. Both apply this request's
-     * scope and permissions; nothing is opened from the citation alone.
+     * A citation released by an earlier request. This request's scope and permissions apply; nothing is opened from
+     * the citation alone.
      */
     async openCitation(input) {
       input.signal?.throwIfAborted();
@@ -312,16 +291,14 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       return remember(result, base);
     },
     async revalidate(input) {
-      // Every layer receives the same mode. An incremental check (ADR-0038)
-      // re-reads only what each layer released since its own last check, so
-      // the second base check below re-reads nothing new and keeps only its
-      // session, grant and snapshot pins.
+      // The second base check below re-reads nothing new on an incremental check: it keeps only its session, grant
+      // and snapshot pins.
       input.signal?.throwIfAborted();
-      // Follow-ups, projects and people read only ECHO's own state, so their checks run with the final synchronous local checks.
+      // These read only ECHO's own state, so they run with the final synchronous local checks.
       const local = () => { followUpSource?.revalidate(input); workspace?.projects.revalidate(input); workspace?.people.revalidate(input); };
       if (sources.size === 0) {
-        // The tools list is read through each tool's own store, so its check is awaited first: the base check that follows
-        // is the last await before the final synchronous checks (research tool contract v1).
+        // The tools list is read through each tool's own store, so its check comes first: the base check that follows
+        // is the last await before the final synchronous checks.
         if (workspace !== undefined) { await workspace.tools.revalidate(input); input.signal?.throwIfAborted(); }
         const checked = await base.revalidate(input);
         input.signal?.throwIfAborted();
@@ -332,16 +309,14 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       input.signal?.throwIfAborted();
       if (workspace !== undefined) { await workspace.tools.revalidate(input); input.signal?.throwIfAborted(); }
       const providers = [...sources.values()];
-      // Each provider's check runs at once (one per connected tool). Both local fences and the synchronous final grant checks
-      // remain in place; every provider must succeed.
       await Promise.all(providers.map(({ source, descriptor }) =>
         observePersonLiveEvidenceV1('evidence_revalidate', descriptor.kind, () => source.revalidate(input))));
       input.signal?.throwIfAborted();
       // Local snapshots and original grants may change while a live reader awaits provider I/O.
       const final = await base.revalidate(input);
       input.signal?.throwIfAborted();
-      // A prior source's ECHO grant may change while a later provider or the
-      // base fence awaits. Finish with all local grants in one synchronous turn.
+      // A prior source's ECHO grant may change while a later provider or the base fence awaits, so all local grants
+      // finish in one synchronous turn.
       local();
       for (const { source } of sources.values()) source.assertCurrent();
       input.signal?.throwIfAborted();
