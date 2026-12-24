@@ -4,18 +4,17 @@ import {
   analyzeReadableSearchQuery,
   compareReadableSearchCandidates,
   READABLE_SEARCH_SCORE_SCALE,
+  readableSearchDocumentLength,
   readableSearchInverseDocumentFrequency,
   readableSearchScoreV2,
   type ReadableSearchCorpusStatistics,
 } from '../src/application/analyzer.js';
 
-const lengthOf = (document: ReadonlyMap<string, number>) => [...document.values()].reduce((sum, frequency) => sum + frequency, 0);
-
 function statisticsOf(documents: readonly ReadonlyMap<string, number>[]): ReadableSearchCorpusStatistics {
   const document_frequency = new Map<string, number>();
   let total_term_count = 0;
   for (const document of documents) {
-    total_term_count += lengthOf(document);
+    total_term_count += readableSearchDocumentLength(document);
     for (const term of document.keys()) document_frequency.set(term, (document_frequency.get(term) ?? 0) + 1);
   }
   return { document_count: documents.length, total_term_count, document_frequency };
@@ -26,6 +25,7 @@ describe('readable-search analyzer', () => {
     expect(analyzeReadableSearchQuery('Café CAFÉ １２3, x')).toEqual(['café', '１２3', 'x']);
     const document = analyzeReadableSearchDocument('Café café １２3 café');
     expect([...document.entries()]).toEqual([['café', 3], ['１２3', 1]]);
+    expect(readableSearchDocumentLength(document)).toBe(4);
     const statistics = statisticsOf([document, analyzeReadableSearchDocument('other words')]);
     const score = readableSearchScoreV2(document, 4, ['café', 'missing', '１２3'], statistics);
     expect(Number.isInteger(score)).toBe(true);
@@ -43,7 +43,7 @@ describe('readable-search analyzer', () => {
     ];
     const statistics = statisticsOf(documents);
     const score = (index: number, terms: readonly string[]) =>
-      readableSearchScoreV2(documents[index]!, lengthOf(documents[index]!), terms, statistics);
+      readableSearchScoreV2(documents[index]!, readableSearchDocumentLength(documents[index]!), terms, statistics);
     expect(readableSearchInverseDocumentFrequency(1, 5)).toBeGreaterThan(readableSearchInverseDocumentFrequency(5, 5));
     expect(readableSearchInverseDocumentFrequency(5, 5)).toBeGreaterThan(0);
     expect(readableSearchInverseDocumentFrequency(0, 5)).toBe(0);
@@ -61,7 +61,7 @@ describe('readable-search analyzer', () => {
       analyzeReadableSearchDocument('We approved the hire.', 'decision'),
     ];
     const statistics = statisticsOf(documents);
-    const length = lengthOf(documents[0]!);
+    const length = readableSearchDocumentLength(documents[0]!);
     const decision = readableSearchScoreV2(documents[0]!, length, ['decision'], statistics);
     const approved = readableSearchScoreV2(documents[0]!, length, ['approved'], statistics);
     // Every document carries both terms. IDF alone would make both tiny; the
@@ -74,7 +74,7 @@ describe('readable-search analyzer', () => {
     const document = analyzeReadableSearchDocument('shared private');
     const narrow = statisticsOf([document, analyzeReadableSearchDocument('shared')]);
     const wide = statisticsOf([document, analyzeReadableSearchDocument('shared'), analyzeReadableSearchDocument('private'), analyzeReadableSearchDocument('private')]);
-    const length = lengthOf(document);
+    const length = readableSearchDocumentLength(document);
     expect(readableSearchScoreV2(document, length, ['private'], narrow)).toBeGreaterThan(
       readableSearchScoreV2(document, length, ['private'], wide),
     );

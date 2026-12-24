@@ -6,7 +6,7 @@ export const MAXIMUM_TERM_UTF8_BYTES = 64;
  * This is an intentionally closed recall family, not a stemmer. Keeping the
  * forms explicit makes both recall and the generation contract reviewable.
  */
-const READABLE_SEARCH_DECISION_TERM_FAMILY = Object.freeze([
+export const READABLE_SEARCH_DECISION_TERM_FAMILY = Object.freeze([
   'decision',
   'decisions',
   'decide',
@@ -104,6 +104,14 @@ export interface ReadableSearchCorpusStatistics {
   readonly total_term_count: number;
   /** Documents in scope containing each term. Absent means zero. */
   readonly document_frequency: ReadonlyMap<string, number>;
+}
+
+export function readableSearchDocumentLength(
+  frequencies: ReadonlyMap<string, number>,
+): number {
+  let length = 0;
+  for (const frequency of frequencies.values()) length += frequency;
+  return length;
 }
 
 /** Fixed-point IDF: round(ln(1 + (N - df + 0.5) / (df + 0.5)) * scale). */
