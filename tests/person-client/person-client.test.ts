@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { canonicalJson, p256KeyId } from "@echo-brain/federation-protocol";
-import { type OrganizationPersonSessionV2, type PersonSourceEvidenceCitationV1 } from "@echo-brain/organization-api";
+import { type OrganizationPersonSessionV2, type PersonSourceEvidenceCitationV1, validatePersonRecordSearchRequestV2 } from "@echo-brain/organization-api";
 import { organizationPersonSlackIdentityLinkChallengeCodeSha256 } from "@echo-brain/provider-slack-client/organization-api/person-slack-identity-link";
 import type { OrganizationAuthorityDescriptorV1 } from "@echo-brain/organization-protocol";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -594,6 +594,19 @@ describe("Person client", () => {
         display_name: "Other Person",
       });
       expect(client.sessionSummary().display_name).toBe("Other Person");
+    });
+  });
+
+  it("lists and searches any number of Person records: neither has a count of its own", async () => {
+    await withHome(async (home) => {
+      const records = Array.from({ length: 150 }, (_, index) => ({ position: 150 - index, approval_id: fixtureId("apr", index + 1),
+        record_sha256: `sha256:${index.toString(16).padStart(64, "0")}`, envelope: { kind: "approved" } }));
+      const client = await signedInClient(home, async (input) => {
+        expect(new URL(String(input)).search).toBe("?limit=150");
+        return json({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records });
+      });
+      await expect(client.records(150)).resolves.toMatchObject({ records: expect.arrayContaining([expect.objectContaining({ position: 1 })]) });
+      expect(validatePersonRecordSearchRequestV2({ query: "pricing", limit: 500 })).toEqual({ query: "pricing", limit: 500 });
     });
   });
 

@@ -429,6 +429,7 @@ describe('an approved record shows only what the source pane or the reader needs
 
   it('for the reader, asked by its digest alone, under either policy: every item, each text whole, its approval time, and no quote (ADR-0024)', () => {
     const whole = 'x'.repeat(2_001);
+    // A long meeting: more decisions than the brief once kept a section (32).
     const decisions = [item('decision', 'd0', whole, { status: 'proposed', evidence: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }),
       ...Array.from({ length: 39 }, (_, index) => item('decision', `d${index + 1}`, `Decision ${index + 1}`))];
     const brief = { decisions, actions: [item('action', 'a1', 'Update pricing.', { evidence: [{ quote: 'Maya will.' }] })] };
@@ -441,6 +442,7 @@ describe('an approved record shows only what the source pane or the reader needs
       expect(view.actions.items).toEqual([{ text: 'Update pricing.', excerpts: [], atom_id: atom('a1') }]);
       expect(JSON.stringify(view)).not.toMatch(/Annual first|Maya will/);
     }
+    // Still only the record asked for.
     expect(() => recordView(reply(brief), { record_sha256: sha('6') })).toThrow(ViewError);
   });
 
@@ -454,6 +456,7 @@ describe('an approved record shows only what the source pane or the reader needs
   it('refuses a record other than the one asked for, under another policy, or anything that is not a cited record', () => {
     expect(() => recordView(reply({}), { ...asked, record_sha256: sha('6') })).toThrow(ViewError);
     expect(() => recordView(reply({}), { ...asked, policy_id: 'restricted-reviewer-person-v2' })).toThrow(ViewError);
+    // The signed envelope the command prints without --brief is not one.
     expect(() => recordView({ ok: true, result: { schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] } }, asked)).toThrow(ViewError);
     const cited = reply({ decisions: [item('decision', 'd1', 'Ship it.')] });
     expect(() => recordView({ ok: true, result: { ...cited.result, signal_ids: ['d1'] } }, asked)).toThrow(ViewError);

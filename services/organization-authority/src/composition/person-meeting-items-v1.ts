@@ -8,8 +8,10 @@ import { AuthorityOperationError } from "@echo-brain/organization-authority-kern
 import { boundedTextV1 } from "../application/person-item-text-v1.js";
 
 /**
- * Pure: every value is projected from an approved record the caller was already admitted to, or from the proposal its
- * reviewer opened. Nothing here reads a database or decides access.
+ * Pure meeting presentation for the person list, the desk (ADR-0024) and a
+ * review's items. Every value here is projected from an approved record the
+ * caller was already admitted to, or from the proposal its reviewer opened;
+ * nothing here reads a database or decides access.
  */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -162,6 +164,7 @@ export function approverDisplayNameV1(
   return name;
 }
 
+/** Immutable per-record facts read at query time (ADR-0024, D11). */
 export interface RecordMetadataV1 {
   readonly envelope_sha256: Sha256Digest;
   readonly added_at?: string;
