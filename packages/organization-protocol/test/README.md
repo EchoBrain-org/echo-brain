@@ -12,7 +12,7 @@ The package suite covers the current public protocol responsibilities:
   idempotency, digest, and detached-signature joins;
 - version-2 append receipt position, record-head, event, policy-fact, and
   signature joins; and
-- the package export and dependency boundary.
+- the package's one public entry point.
 
 The tests pin representative canonical hashes and signature inputs and reject
 cross-version, key, lineage, policy, action, provenance, digest, hostile-object,

@@ -1,6 +1,5 @@
 import { asEnumerableRecord, assertCitationPermalink, assertDigest, assertExactKeys, assertPatternString, assertToolId, fail } from './validation.js';
 
-/** A live ticket citation. Admission to Ask requires a later answer/evidence schema; V4 is unchanged. */
 export interface PersonTicketCitationV1 {
   readonly kind: 'ticket';
   readonly tool_id: string;

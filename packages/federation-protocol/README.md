@@ -20,9 +20,6 @@ digests, key ID, and signature encoding.
 
 `organization-protocol` owns signed receipt and record-envelope documents
 built on these primitives; each protocol validates its own document schema.
-Descriptor protection and assurance
-fields are checked for internal consistency but are metadata claims, not
-hardware attestation.
 
 It owns no filesystem store, private-key provider, macOS implementation,
 database, HTTP transport, UI, schema, or organization-specific document or
@@ -33,7 +30,3 @@ consumer that uses these primitives.
 The package has no workspace dependencies. `src/index.ts` is its only public
 code entry point; modules are separated by protocol responsibility rather than
 collected in a general `shared` or `utils` directory.
-
-The federation package owns the global identifier-prefix registry. Reserving an
-organization-related prefix there defines only its canonical identifier syntax;
-it does not promote an organization document or workflow.

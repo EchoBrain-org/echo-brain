@@ -2,23 +2,18 @@
 export const PERSON_TOOL_SMALL_RESPONSE_MAX_BYTES_V1 = 8 * 1024;
 /** Consent permits a 4,096-code-unit URL, at up to six JSON bytes per code unit. */
 export const PERSON_TOOL_CONNECT_RESPONSE_MAX_BYTES_V1 = 32 * 1024;
-/**
- * The provider-route response transport bound (tool collections, meeting reviews and an open review): the same 1 MiB
- * as a Person route's response (PERSON_RUNS_MAX_RESPONSE_BYTES_V1), so a long meeting's whole review card comes back in
- * one response. A person's reviews come back a page of at most this size at a time (`next_cursor`), however many there are.
- */
+/** The same 1 MiB as a Person route's response, so a long meeting's whole review card comes back in one response. */
 export const PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 = 1024 * 1024;
 /** The ordinary provider-route request bound. The personal meetings route also accepts a larger desktop transcript. */
 export const PERSON_TOOL_REQUEST_MAX_BYTES_V1 = 64 * 1024;
 
-/** Authenticated, bounded Authority transport supplied to a Person tool fragment. */
 export interface PersonToolJsonRequestV1<T> {
   readonly path: string;
   readonly body: unknown;
   readonly validate_request: (value: unknown) => unknown;
   readonly validate_response: (value: unknown) => T;
   readonly maximum_response_bytes?: number;
-  /** The request's canonical JSON bound, checked against the selected route's bound; defaults to PERSON_TOOL_REQUEST_MAX_BYTES_V1. */
+  /** Defaults to PERSON_TOOL_REQUEST_MAX_BYTES_V1. */
   readonly maximum_request_bytes?: number;
   readonly timeout_ms?: number;
 }
@@ -41,13 +36,11 @@ export interface PersonToolHostV1 {
   /** The host authenticates first and verifies the same current account after the operation. */
   withToolSession<T>(operation: (session: PersonToolSessionV1) => Promise<T>): Promise<T>;
 }
-/** The verbs of `echo-brain person tools <verb> --tool <tool_id>`, the same for every tool. */
 export type PersonToolVerbNameV1 = 'setup' | 'connect' | 'disconnect' | 'status' | 'cancel' | 'project' | 'meetings';
 
 export interface PersonToolVerbContextV1 {
   readonly host: PersonToolHostV1;
   readonly values: Readonly<Record<string, string | boolean | undefined>>;
-  /** Prints one JSON line to standard output. */
   print(value: unknown): void;
   /** One bounded line of standard input, echoed as typed: never a token. */
   read_interactive_line(): Promise<string>;
@@ -59,13 +52,11 @@ export interface PersonToolVerbContextV1 {
 
 export interface PersonToolVerbV1 {
   readonly description: string;
-  /** Options beyond `--tool`, parsed strictly. */
   readonly options: Readonly<Record<string, { readonly type: 'string' | 'boolean' }>>;
   readonly requires?: readonly string[];
   run(context: PersonToolVerbContextV1): Promise<void>;
 }
 
-/** One tool's verbs, registered only at the CLI's selecting entrypoint. */
 export interface PersonToolProviderV1 {
   readonly tool_id: string;
   readonly verbs: Readonly<Partial<Record<PersonToolVerbNameV1, PersonToolVerbV1>>>;

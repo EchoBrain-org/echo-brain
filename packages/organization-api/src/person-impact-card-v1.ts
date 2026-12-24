@@ -4,12 +4,8 @@ import type { PersonAnswerCitationV6 } from './person-answer-v8.js';
 import { asEnumerableRecord as object, assertExactKeys, assertUnique as unique, boundedLine as line, boundedList as list, fail, isCalendarDay } from './validation.js';
 
 /**
- * The approved record's impact card (research trigger contract v1, section
- * 5): what the record decided, which items it affects, what research could
- * not confirm and who to tell. A model writes the one-line summaries and each
- * item's relation; code builds the layout, the citations and the people,
- * whose names come only from item details. The card never holds drafted
- * ticket text or suggested edits: ECHO never writes into Jira or Confluence.
+ * A model writes the one-line summaries and each item's relation; code builds the layout, the citations and the people.
+ * The card never holds drafted ticket text or suggested edits: ECHO never writes into Jira or Confluence.
  */
 export type PersonImpactRelationV1 = 'confirms' | 'conflicts' | 'needs_updating';
 
@@ -22,51 +18,36 @@ export interface PersonImpactAffectedV1 {
   readonly citation_index: number;
   /** What the item says now: a one-line summary, or its details when the card is not assessed. */
   readonly says_now: string;
-  /** Present exactly when the card is assessed. */
   readonly relation?: PersonImpactRelationV1;
-  /**
-   * What the record requires of this item, in the record's own terms ("two
-   * decimals from DVT"). Present only when the card is assessed and the
-   * relation is `conflicts` or `needs_updating`.
-   */
+  /** What the record requires of this item, in the record's own terms ("two decimals from DVT"). */
   readonly expected?: string;
-  /** The item's assignee or owner, from its details. */
   readonly owner?: string;
   readonly date_at_risk?: { readonly date: string; readonly milestone: string };
 }
 
 export interface PersonImpactPersonV1 {
   readonly name: string;
-  /** Citation indexes of the affected items this person owns, in card order. */
   readonly items: readonly number[];
 }
 
 export interface PersonImpactCardV1 {
   readonly decided: readonly PersonImpactDecidedV1[];
   readonly affected: readonly PersonImpactAffectedV1[];
-  /** Couldn't confirm: facts research did not find, and coverage notes. */
+  /** Facts research did not find, and coverage notes. */
   readonly unconfirmed: readonly string[];
-  /** Owners of affected items, each once. */
   readonly people: readonly PersonImpactPersonV1[];
-  /** `not_assessed`: no model wrote it; what was decided is the record's own text, and the affected items are possibly affected, not yet assessed. */
+  /** `not_assessed`: no model wrote it, so the affected items are only possibly affected. */
   readonly status: 'assessed' | 'not_assessed';
   readonly citations: readonly PersonAnswerCitationV6[];
 }
 
-/**
- * Presentation only: how many characters of an item's own text a card or an
- * open item shows as what it says now, ending "…" when cut. The whole text
- * opens through the item's citation. No validator checks it: a card has no
- * count or length of its own, and the response that carries it bounds it.
- */
+/** Presentation: how much of an item's own text a card or an open item shows. The whole text opens through its citation. */
 export const PERSON_IMPACT_CARD_PREVIEW_CHARS_V1 = 300;
 
-/** No count of its own: the response that carries the card bounds it. */
 const ANY = Number.POSITIVE_INFINITY;
 
 const RELATIONS: readonly string[] = ['confirms', 'conflicts', 'needs_updating'];
 
-/** A calendar date written YYYY-MM-DD. */
 export const isPersonImpactCardDateV1 = isCalendarDay;
 
 export function validatePersonImpactCardV1(value: unknown): PersonImpactCardV1 {
@@ -113,15 +94,12 @@ export function validatePersonImpactCardV1(value: unknown): PersonImpactCardV1 {
     return Object.freeze({ name: line(entry.name, 'Impact card person name'), items: Object.freeze(list(entry.items, 'Impact card person items', ANY).map(item => index(item, 'Impact card person item'))) });
   });
 
-  // Only a model's assessment carries relations and dates. What was decided may be the record's own text on either card.
   if (affected.some(entry => (entry.relation !== undefined) !== assessed) || (!assessed && affected.some(entry => entry.date_at_risk !== undefined))) fail('Impact card status is inconsistent');
-  // What the record requires is said only of an item it conflicts with or changes.
   if (affected.some(entry => entry.expected !== undefined && entry.relation !== 'conflicts' && entry.relation !== 'needs_updating')) fail('Impact card expected is only for an item that conflicts or needs updating');
   const affectedIndexes = affected.map(entry => entry.citation_index);
   unique(affectedIndexes, 'Impact card affected');
   if (affectedIndexes.some(at => decided.some(entry => entry.citation_index === at))) fail('Impact card lists a decided item as affected');
   if (new Set([...decided.map(entry => entry.citation_index), ...affectedIndexes]).size !== citations.length) fail('Impact card cites an item it does not use');
-  // People are exactly the affected items' owners, each once, with their items in card order.
   const owners = new Map<string, number[]>();
   for (const entry of affected) if (entry.owner !== undefined) owners.set(entry.owner, [...(owners.get(entry.owner) ?? []), entry.citation_index]);
   unique(people.map(person => person.name), 'Impact card people');

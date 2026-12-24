@@ -4,22 +4,15 @@ import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, b
 
 export const REVIEW_TARGET_PAGE_SIZE_V1 = 20;
 export const PERSON_DOCUMENT_REVIEWS_PATH_V1 = '/v1/person/document-reviews';
-/**
- * A review reply carries the whole file and its changed lines, so its bound is a transport bound (ADR-0055). It is set
- * above any file a model reads whole, so what limits a review is the model's window, not this number.
- */
+/** Transport: above any file a model reads whole, so the model's window is what limits a review. */
 export const DOCUMENT_REVIEW_REPLY_MAX_BYTES_V1 = 4 * 1024 * 1024;
-/**
- * Preparing a draft waits on a model, and a proxy drops a response that stays silent for 100 s (ADR-0022). So that reply
- * is kept alive: server-sent event comments while the model works, then one `data:` line holding the status and body the
- * request would otherwise have had.
- */
+/** Preparing a draft waits on a model, and a proxy drops a response that stays silent for 100 s. */
 export const DOCUMENT_REVIEW_KEEP_ALIVE_V1 = ': keep-alive\n\n';
 export const DOCUMENT_REVIEW_KEEP_ALIVE_MS_V1 = 10_000;
 export const DOCUMENT_REVIEW_KEPT_ALIVE_CONTENT_TYPE_V1 = 'text/event-stream';
-/** One changed place: the file's lines `before`, from `line` (one-based), give way to the lines `after`. Either may be empty. */
+/** `line` is one-based. Either side may be empty. */
 export type ReviewChangeV1 = { line: number; before: string[]; after: string[] };
-/** A model's edit: `old`, copied exactly from the file where it occurs once, gives way to `new`. */
+/** `old` occurs exactly once in the file. */
 export type ReviewEditV1 = { old: string; new: string };
 export type DocumentReviewRequestV1 = { context_id: string } & (
   | { op: 'open'; cursor?: string }
@@ -117,10 +110,7 @@ export function correctedReviewChangesV1(changes: readonly ReviewChangeV1[], rep
   return changes.flatMap((change, at) => settled({ ...change, after: [...replacements[at]!] }) ?? []);
 }
 
-/**
- * A model's edits as changed places. Each `old` must occur exactly once in the file and the edits must not overlap.
- * Edits on the same or neighbouring lines become one change, and lines an edit leaves as they were are not part of it.
- */
+/** Edits on the same or neighbouring lines become one change. */
 export function reviewChangesFromEditsV1(original: string, edits: readonly ReviewEditV1[]): ReviewChangeV1[] {
   const placed = edits.filter(edit => edit.old !== edit.new).map(edit => {
     const start = edit.old === '' ? -1 : original.indexOf(edit.old);

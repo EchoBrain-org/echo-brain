@@ -139,8 +139,8 @@ container's released value instead.
 Ticket tools use
 [`PersonTicketCitationV1`](../../packages/organization-api/src/person-ticket-citation-v1.ts),
 whose coordinates include the tool, tenant and ticket identity. Ask cites
-tickets through the evidence citations of `PersonAnswerCitationV8`
-(`PersonAnswerEvidenceCitationV5` and its successors), in `PersonAnswerResponseV8`.
+tickets through the evidence citations of `PersonAnswerCitationV8`, in
+`PersonAnswerResponseV8`.
 
 [`createAuditedPersonLiveEvidenceSourceV1`](../../packages/organization-authority-kernel/src/shared/audited-person-live-evidence-v1.ts)
 implements the common release boundary:

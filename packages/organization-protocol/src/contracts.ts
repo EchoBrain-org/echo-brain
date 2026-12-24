@@ -19,9 +19,8 @@ export interface OrganizationAuthorityDescriptorV1 {
 
 
 /**
- * A typed pointer back to the member-local source. Raw custody stays local:
- * only this locator and the bounded evidence spans already inside the approved
- * brief cross the wire.
+ * Raw custody stays local: only this locator and the bounded evidence spans already inside the approved brief cross the
+ * wire.
  */
 export interface OrganizationRecordSourceLocatorV1 {
   adapter_id: string;
@@ -29,11 +28,7 @@ export interface OrganizationRecordSourceLocatorV1 {
   external_id: string;
 }
 
-/**
- * The organization-record restatement of core's `EvidenceSpan`. Core imports no
- * packages by design, so the two shapes are pinned by shared golden fixtures
- * rather than by shared code.
- */
+/** Restates core's `EvidenceSpan`: core imports no packages by design. */
 export interface OrganizationRecordEvidenceSpanV1 {
   meeting_id: string;
   block_id: string;
@@ -95,9 +90,8 @@ export type OrganizationRecordParticipantRoleV1 =
   | "bot";
 
 /**
- * Participant facts exactly as approved. They are observations, never
- * principals: resolution against live membership is query-time gatekeeper work
- * and deliberately never travels with the record.
+ * Observations, never principals: resolution against live membership is query-time gatekeeper work and never travels with
+ * the record.
  */
 export interface OrganizationRecordParticipantV1 {
   id: string;
@@ -143,11 +137,7 @@ export interface OrganizationRecordDecisionLinksV1 {
   supersedes: string | null;
 }
 
-/**
- * The resolved decision node exactly as the human approved it. `alternatives`
- * and `links` are carried for shape stability and are pinned to empty and null
- * by the V1 validator, because nothing in V1 derives meaning from them.
- */
+/** The V1 validator pins `alternatives` to empty and `links` to null, because nothing in V1 derives meaning from them. */
 export interface OrganizationRecordApprovalPayloadV1 {
   brief: OrganizationRecordDecisionBriefV1;
   source: OrganizationRecordSourceLocatorV1;

@@ -11,10 +11,7 @@ import {
   type PersonToolAttemptStatusV1, type PersonToolConnectV1, type PersonToolConnectionStateV1,
 } from './person-tool-connection-v1.js';
 
-/**
- * Uses the host session for every request, including its current-account check. Its routes are the four the Authority
- * builds for every connected tool: `/v1/person/tools/<tool_id>/<verb>`.
- */
+/** Uses the host session for every request, including its current-account check. */
 export class PersonToolConnectionClientV1 {
   constructor(
     protected readonly host: PersonToolHostV1,
@@ -64,7 +61,6 @@ function attemptId(context: PersonToolVerbContextV1): string {
   return value;
 }
 
-/** Only the consent lifecycle is shared; each tool keeps its own other verbs. */
 export function createPersonToolConnectionVerbsV1(
   display_name: string,
   client: (host: PersonToolHostV1) => PersonToolConnectionClientV1,

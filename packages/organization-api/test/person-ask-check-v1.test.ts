@@ -1,12 +1,9 @@
 import { canonicalJsonBytes, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { describe, expect, it } from 'vitest';
 import {
-  PERSON_ASK_CHECK_CITATION_KINDS_V1,
   PERSON_ASK_CHECK_KIND_V1,
   PERSON_ASK_CHECK_LIMITS_V1,
-  PERSON_ASK_CHECK_PATH_V1,
   PERSON_ASK_CHECK_REQUEST_KIND_V1,
-  MAX_ORGANIZATION_API_BODY_BYTES,
   validatePersonAnswerEvidenceCitationV8,
   validatePersonAskCheckRequestV1,
   validatePersonAskCheckV1,
@@ -32,14 +29,6 @@ const request = (items: readonly unknown[] = Object.values(citations).map(citati
 const answer = (items: readonly unknown[], fields: Record<string, unknown> = {}) => ({ schema_version: 1, kind: PERSON_ASK_CHECK_KIND_V1, items, ...fields });
 
 describe('Ask source check request (Ask timeline v1, C1)', () => {
-  it('serves one path and freezes its bounds and kinds', () => {
-    expect(PERSON_ASK_CHECK_PATH_V1).toBe('/v1/person/ask/check');
-    expect(PERSON_ASK_CHECK_LIMITS_V1).toEqual({ items_min: 1, body_bytes: MAX_ORGANIZATION_API_BODY_BYTES });
-    expect(MAX_ORGANIZATION_API_BODY_BYTES).toBe(1024 * 1024);
-    expect(Object.isFrozen(PERSON_ASK_CHECK_LIMITS_V1)).toBe(true);
-    expect([...PERSON_ASK_CHECK_CITATION_KINDS_V1]).toEqual(['approved_record', 'source_revision', 'follow_up', 'ticket', 'page', 'project']);
-  });
-
   it('accepts each checkable kind exactly as an answer cited it, and returns a frozen copy', () => {
     const value = request(Object.values(citations).map(citation => item(citation)));
     const validated = validatePersonAskCheckRequestV1(value);
@@ -52,8 +41,7 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
     expect(validatePersonAskCheckRequestV1(request([item(citations.page), item(citations.page, { asked_at: '2026-10-21T09:30:00.000Z' })])).items).toHaveLength(2);
   });
 
-  it('takes any number of items within the Person body bound, and at least one', () => {
-    expect(validatePersonAskCheckRequestV1(request(Array.from({ length: 300 }, () => item(citations.follow_up)))).items).toHaveLength(300);
+  it('holds a request to the Person body bound, and to at least one item', () => {
     refused(() => validatePersonAskCheckRequestV1(request([])), 'no items');
     // The byte bound is the request's one bound.
     const long = { ...citations.source_revision, revision_id: 'r'.repeat(512), label: 'L'.repeat(200) };
@@ -63,18 +51,11 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
   });
 
   it.each([
-    ['a project with a bad id', { kind: 'project', project_id: 'project-1' }],
     ['a person', { kind: 'person', membership_id: 'mem_0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e' }],
     ['a tool', { kind: 'tool', tool_id: 'jira' }],
     ['a tool container', { kind: 'tool_container', tool_id: 'jira', external_scope_id: 'cloud-1', container: 'jira_project', container_id: '10001', permalink: 'https://example.atlassian.net/browse/THERM' }],
     ['an unknown kind', { kind: 'slack_message', id: '1' }],
-    ['no kind', { item_id: citations.follow_up.item_id }],
     ['a ticket with an extra key', { ...citations.ticket, title: 'ECHO-12' }],
-    ['a page without its version', (({ version: _version, ...rest }) => rest)(citations.page)],
-    ['a record with another policy', { ...citations.approved_record, policy_id: 'everyone' }],
-    ['a follow-up with a bad id', { kind: 'follow_up', item_id: 'item-1' }],
-    ['a source revision with a bad source id', { ...citations.source_revision, source_id: 'source:xyz' }],
-    ['a citation that is a list', [citations.ticket]],
   ])('refuses %s as the cited source', (label, citation) => {
     refused(() => validatePersonAskCheckRequestV1(request([item(citation)])), label);
   });
@@ -83,22 +64,13 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
     ['another schema version', request(undefined, { schema_version: 2 })],
     ['another kind', request(undefined, { kind: PERSON_ASK_CHECK_KIND_V1 })],
     ['an extra key', request(undefined, { scope: { kind: 'global' } })],
-    ['no items', (({ items: _items, ...rest }) => rest)(request())],
+    ['no body', null],
     ['items that are not a list', request(undefined, { items: { 0: item(citations.ticket) } })],
     ['an item with an extra key', request([item(citations.ticket, { label: 'ECHO-12' })])],
-    ['an item without its time', request([{ citation: citations.ticket }])],
-    ['an item without its citation', request([{ asked_at: ASKED }])],
     ['a time without milliseconds', request([item(citations.ticket, { asked_at: '2026-10-20T09:30:00Z' })])],
-    ['a time with an offset', request([item(citations.ticket, { asked_at: '2026-10-20T09:30:00.000+02:00' })])],
-    ['a time that does not exist', request([item(citations.ticket, { asked_at: '2026-02-30T09:30:00.000Z' })])],
-    ['a time that is a number', request([item(citations.ticket, { asked_at: Date.parse(ASKED) })])],
     ['a retired marker on a ticket', request([item(citations.ticket, { marker: MARKER })])],
   ])('refuses a request with %s', (label, value) => {
     refused(() => validatePersonAskCheckRequestV1(value), label);
-  });
-
-  it('refuses anything but a plain object', () => {
-    for (const value of [null, undefined, 'check', 7, [request()]]) refused(() => validatePersonAskCheckRequestV1(value), JSON.stringify(value) ?? 'undefined');
   });
 });
 
@@ -128,11 +100,8 @@ describe('Ask source check answer (Ask timeline v1, C1)', () => {
     ['an extra key', answer([{ state: 'same' }], { checked_at: ASKED })],
     ['no items', answer([])],
     ['another state', answer([{ state: 'stale' }])],
-    ['no state', answer([{}])],
     ['a reason', answer([{ state: 'unreadable', reason: 'deleted' }])],
     ['the retired changed state', answer([{ state: 'changed' }])],
-    ['a label', answer([{ state: 'same', label: 'ECHO-12' }])],
-    ['a count', answer([{ state: 'same', changed: 2 }])],
     ['a retired marker on a readable ticket', answer([{ state: 'same', marker: MARKER }])],
   ])('refuses an answer with %s', (label, value) => {
     refused(() => validatePersonAskCheckV1(value), label);

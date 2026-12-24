@@ -16,13 +16,9 @@ export const PERSON_PROJECTS_PATH_V1 = '/v1/person/projects';
 export const PERSON_PROJECT_RENAME_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/rename`;
 export const PERSON_PROJECT_ARCHIVE_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/archive`;
 export const PERSON_PROJECT_LEAVE_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/leave`;
-/** Organization-wide people search for any active member; needs no project. */
 export const PERSON_DIRECTORY_PATH_V1 = '/v1/person/directory';
 export const PROJECT_PAGE_MAX_ITEMS = 10;
-/**
- * The project and original response transport bound: as large as the Person request bound, so whatever one request
- * stored (a project name, a person's name, a page of an original) comes back in a response.
- */
+/** As large as the Person request bound, so whatever one request stored comes back in a response. */
 export const PROJECT_CONTEXT_RESPONSE_MAX_BYTES = MAX_ORGANIZATION_API_BODY_BYTES;
 export type ProjectIdV1 = `prj_${string}`;
 export type ProjectRoleV1 = 'lead' | 'member';
@@ -41,7 +37,6 @@ export interface ProjectCreateReceiptV1 {
   readonly created_at: string;
   readonly state: 'created';
 }
-/** Project-level settings remain separate from member/content mutations. */
 export interface ProjectRenameV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-project-rename-v1';
@@ -95,10 +90,7 @@ export interface ProjectDirectoryV1 {
   readonly items: readonly ProjectDirectoryEntryV1[];
   readonly next_cursor: string | null;
 }
-/**
- * The same active-member rows as the project directory, without a project.
- * The caller's organization comes from the session, never from the body.
- */
+/** The caller's organization comes from the session, never from the body. */
 export type OrganizationDirectoryEntryV1 = ProjectDirectoryEntryV1;
 export interface OrganizationDirectorySearchV1 { readonly query?: string; readonly limit?: number; readonly cursor?: string }
 export interface OrganizationDirectoryV1 {
@@ -141,7 +133,6 @@ export interface ProjectContextDissociateV1 extends Omit<ProjectContextAssociate
   readonly kind: 'echo-project-context-dissociate-v1';
 }
 export interface ProjectContextBrowseV1 { readonly project_id: ProjectIdV1; readonly limit?: number; readonly cursor?: string }
-/** Only me, the organization, or one project: every V3 audience but `projects`. */
 export type ProjectContextAudienceV1 =
   | { readonly kind: 'only_me' }
   | { readonly kind: 'team' }
@@ -157,7 +148,6 @@ function snapshot(value: unknown, label: string): Record<string, unknown> {
 function responseBound(value: unknown, label: string): void {
   if (canonicalJsonBytes(value).byteLength > PROJECT_CONTEXT_RESPONSE_MAX_BYTES) fail(`${label} exceeds JSON byte bound`);
 }
-/** A person's name as a project lists it: one line, of any length (the response bound carries it). */
 function displayName(value: unknown): asserts value is string { text(value, 'Project display name', Number.POSITIVE_INFINITY); }
 export function validateProjectContextAudienceV1(value: unknown): ProjectContextAudienceV1 {
   const record = object(value, 'Project context audience');
@@ -189,7 +179,6 @@ function unique<T>(items: readonly T[], field: keyof T, label: string): void {
 export function validateProjectIdV1(value: unknown, label = 'Project ID'): ProjectIdV1 {
   assertId(value, 'prj', label); return value as ProjectIdV1;
 }
-/** One trimmed NFC line, of any length: the request that carries it is its bound. */
 export function validateProjectNameV1(value: unknown): string {
   text(value, 'Project name', Number.POSITIVE_INFINITY);
   if (value.trim() !== value || value.normalize('NFC') !== value) fail('Project name is invalid');
@@ -264,10 +253,7 @@ function directoryEntry(value: unknown): ProjectDirectoryEntryV1 {
   const record = object(value, 'Project directory entry'); assertExactKeys(record, ['membership_id', 'display_name'], 'Project directory entry');
   assertId(record.membership_id, 'mem', 'Project directory entry membership_id'); displayName(record.display_name); return record as unknown as ProjectDirectoryEntryV1;
 }
-/**
- * A name search: one trimmed NFC line, with no length of its own (the request's transport bounds it). Names are matched
- * by their letters and digits, so a query of symbols alone matches every name rather than being refused.
- */
+/** Names are matched by their letters and digits, so a query of symbols alone matches every name rather than being refused. */
 function nameQuery(value: unknown, label: string): string { return boundedLine(value, label); }
 export function validateProjectDirectorySearchV1(value: unknown): ProjectDirectorySearchV1 {
   const record = snapshot(value, 'Project directory search'); assertExactKeys(record, ['project_id', ...(Object.hasOwn(record, 'query') ? ['query'] : []), ...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : [])], 'Project directory search');
@@ -280,7 +266,6 @@ export function validateProjectDirectoryV1(value: unknown): ProjectDirectoryV1 {
   const result = page({ items: record.items, next_cursor: record.next_cursor }, 'Project directory', directoryEntry); unique(result.items as ProjectDirectoryEntryV1[], 'membership_id', 'Project directory');
   const response = { schema_version: 1 as const, kind: 'echo-project-directory-v1' as const, project_id: project(record, 'Project directory'), ...result }; responseBound(response, 'Project directory'); return response;
 }
-/** Same query, limit and cursor rules as the project directory, with no project_id. */
 export function validateOrganizationDirectorySearchV1(value: unknown): OrganizationDirectorySearchV1 {
   const record = snapshot(value, 'Organization directory search'); assertExactKeys(record, [...(Object.hasOwn(record, 'query') ? ['query'] : []), ...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : [])], 'Organization directory search');
   const query = Object.hasOwn(record, 'query') ? nameQuery(record.query, 'Organization directory search query') : undefined;

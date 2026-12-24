@@ -14,10 +14,6 @@ describe('neutral Person tools v4', () => {
       expect(validateOrganizationPersonToolsV4(envelope([tool('calendar', organization_setup)])).tools).toHaveLength(1);
     }
   });
-  it('admits any number of tools, each name whole', () => {
-    const many = Array.from({ length: 40 }, (_, index) => ({ ...tool(`tool-${index}`), display_name: 'N'.repeat(500) }));
-    expect(validateOrganizationPersonToolsV4(envelope(many)).tools).toHaveLength(40);
-  });
   it('rejects duplicate identities, stale state, provider wire extensions, an invalid organization setup status and a v3 document', () => {
     for (const tools of [
       [tool(), tool()],

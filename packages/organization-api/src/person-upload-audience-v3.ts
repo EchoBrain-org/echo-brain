@@ -2,13 +2,11 @@ import { validateProjectContextAudienceV1, validateProjectIdV1, type ProjectCont
 import { asRecord, assertExactKeys, assertOnlyEnumerableDataProperties, fail } from './validation.js';
 import { canonicalJson } from '@echo-brain/federation-protocol';
 
-/** The legacy choices retain their existing single-project semantics. */
 export type PersonUploadAudienceV3 =
   | ProjectContextAudienceV1
   /** Immutable union of the current active members of these selected projects. */
   | { readonly kind: 'projects'; readonly project_ids: readonly ProjectIdV1[] };
 
-/** Any number of projects, sorted and unique: the request body that carries them is their bound. */
 export function canonicalProjectIdsV1(value: unknown, label: string, minimum: number): readonly ProjectIdV1[] {
   if (!Array.isArray(value) || value.length < minimum) {
     fail(`${label} is invalid`);
@@ -20,7 +18,6 @@ export function canonicalProjectIdsV1(value: unknown, label: string, minimum: nu
   return Object.freeze(project_ids);
 }
 
-/** Empty associations are allowed; a projects audience always names at least one project. */
 export function validateAssociationProjectIdsV1(value: unknown): readonly ProjectIdV1[] {
   return canonicalProjectIdsV1(value, 'Association project IDs', 0);
 }

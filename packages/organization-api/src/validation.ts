@@ -8,10 +8,8 @@ import type {
 } from './contracts.js';
 
 /**
- * The Person API request body bound, one for every authenticated Person and project route (an Ask with its previous
- * turn, a source check, a note, a project change): what the Authority's HTTP server reads for one JSON request. A
- * transport bound against abuse, and the only limit on how much a person sends; the server, the CLI client and the
- * desktop all hold a request to this one figure, so no client refuses what the server accepts.
+ * Transport bound on one Person or project request body. The server, the CLI client and the desktop all hold a request to
+ * this one figure, so no client refuses what the server accepts.
  */
 export const MAX_ORGANIZATION_API_BODY_BYTES = 1024 * 1024;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -35,23 +33,12 @@ export function isOrganizationApiValidationError(
   return value instanceof OrganizationApiValidationError;
 }
 
-/**
- * The shared primitives below are exported for sibling validators inside this
- * package only. `index.ts` re-exports none of them, so the published API
- * surface is unchanged.
- */
 export function fail(message: string, cause?: unknown): never {
   throw new OrganizationApiValidationError(message, { cause });
 }
 
-/** Counts scalar widths; each wire validator retains its Unicode rules. */
 export function utf8ByteLength(value: string): number {
-  let bytes = 0;
-  for (const character of value) {
-    const point = character.codePointAt(0)!;
-    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
-  }
-  return bytes;
+  return new TextEncoder().encode(value).byteLength;
 }
 
 export function asEnumerableRecord(
@@ -101,10 +88,7 @@ export function assertExactKeys(
   }
 }
 
-/**
- * Plain-Error forms of asRecord and assertExactKeys for the record and
- * employee codecs, whose messages the Person client reports unchanged.
- */
+/** Plain Error: the Person client reports these codecs' messages unchanged. */
 export function asPlainRecord(
   value: unknown,
   message: string,
@@ -130,12 +114,7 @@ export function exactKeys(
   }
 }
 
-/**
- * Reviewer wire families are closed recursively. Reject in-memory properties
- * that RFC 8785 would otherwise omit instead of validating a different
- * apparent object. This is opt-in so landed schema-v1 snapshot semantics stay
- * unchanged.
- */
+/** Rejects in-memory properties that RFC 8785 would omit, rather than validating a different apparent object. */
 export function assertOnlyEnumerableDataProperties(
   value: unknown,
   label: string,
@@ -208,28 +187,18 @@ export function assertPatternString(
   if (!pattern.test(value)) fail(`${label} is invalid`);
 }
 
-/** An open item's id, as the runs API and a follow-up citation name it. */
 export function openItemId(value: unknown, label: string): string {
   if (typeof value !== 'string' || !/^itm_[A-Za-z0-9-]{4,60}$/.test(value)) fail(`${label} is invalid`);
   return value;
 }
 
-/**
- * One trimmed NFC line of 1 to `maximum` characters (code points). With no
- * `maximum`, the line has no length of its own and the message carrying it is
- * its bound.
- */
 export function boundedLine(value: unknown, label: string, maximum = Number.POSITIVE_INFINITY): string {
   if (typeof value !== 'string' || value.length === 0 || value.trim() !== value || value !== value.normalize('NFC') ||
       /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) || [...value].length > maximum) fail(`${label} is invalid`);
   return value;
 }
 
-/**
- * Text that is not blank, of at most `maximumBytes` UTF-8 bytes, with no
- * control character or lone surrogate and, unless `multiline`, no tab or
- * line break. Surrounding whitespace is kept.
- */
+/** Surrounding whitespace is kept. */
 export function assertBoundedText(value: unknown, label: string, maximumBytes: number, multiline = false): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0 ||
       utf8ByteLength(value) > maximumBytes ||
@@ -237,7 +206,7 @@ export function assertBoundedText(value: unknown, label: string, maximumBytes: n
       (!multiline && /[\t\r\n]/u.test(value))) fail(`${label} is invalid`);
 }
 
-/** Released evidence keeps its exact whitespace: NFC text of 1 to `maximumBytes` UTF-8 bytes, with no control but tab and line breaks. */
+/** Released evidence keeps its exact whitespace. */
 export function assertEvidenceText(value: unknown, label: string, maximumBytes: number): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || value !== value.normalize('NFC') ||
       /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value) || utf8ByteLength(value) > maximumBytes) {
@@ -245,7 +214,7 @@ export function assertEvidenceText(value: unknown, label: string, maximumBytes: 
   }
 }
 
-/** A page cursor: canonical unpadded base64url. The Authority writes it; the request that carries it bounds its length. */
+/** Canonical unpadded base64url. */
 export function pageCursor(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0 || !/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) fail(`${label} is invalid`);
   const last = value.at(-1)!; const remainder = value.length % 4;
@@ -267,7 +236,6 @@ export function oneOf<T extends string>(value: unknown, allowed: readonly T[], l
   return value as T;
 }
 
-/** A tool's id, as citations, tools lists, refs and progress sources name it. */
 export function assertToolId(
   value: unknown,
   label = 'tool_id',
@@ -275,11 +243,28 @@ export function assertToolId(
   assertPatternString(value, label, 64, TOOL_ID_PATTERN);
 }
 
+export function httpsUrl(value: string, label: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    fail(`${label} is invalid`);
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname === '' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
+  ) {
+    fail(`${label} is invalid`);
+  }
+  return url;
+}
+
 /**
- * A citation's display link, never a fetch target: https to a host, with no
- * credentials, fragment or, unless `query` allows one, query. `canonical`
- * also requires the form the URL parser writes, as the desktop opens it. The
- * provider validates its own tenant host and coordinates.
+ * A display link, never a fetch target: the provider validates its own tenant host and coordinates. `canonical` also requires
+ * the form the URL parser writes, as the desktop opens it.
  */
 export function assertCitationPermalink(
   value: unknown,
@@ -287,33 +272,9 @@ export function assertCitationPermalink(
   options: { readonly query?: boolean; readonly canonical?: boolean } = {},
 ): asserts value is string {
   assertPatternString(value, 'permalink', 2048, PERMALINK_PATTERN);
-  const Url = (
-    globalThis as unknown as {
-      URL?: new (input: string) => {
-        href: string;
-        protocol: string;
-        hostname: string;
-        username: string;
-        password: string;
-        search: string;
-        hash: string;
-      };
-    }
-  ).URL;
-  if (Url === undefined) fail(`${citation} URL parser is unavailable`);
-  let url: InstanceType<typeof Url>;
-  try {
-    url = new Url(value);
-  } catch {
-    fail(`${citation} permalink is invalid`);
-  }
+  const url = httpsUrl(value, `${citation} permalink`);
   if (
-    url.protocol !== 'https:' ||
-    url.hostname === '' ||
-    url.username !== '' ||
-    url.password !== '' ||
     (options.query !== true && url.search !== '') ||
-    url.hash !== '' ||
     (options.canonical === true && url.href !== value)
   ) {
     fail(`${citation} permalink is invalid`);
@@ -352,10 +313,7 @@ export function assertTimestamp(
   }
 }
 
-/**
- * A real calendar day written YYYY-MM-DD, in any year from 0000 to 9999. The day is parsed as written: Date.UTC would
- * read the years 0000 to 0099 as 1900 to 1999.
- */
+/** Parsed as written: Date.UTC would read the years 0000 to 0099 as 1900 to 1999. */
 export function isCalendarDay(value: unknown): value is string {
   if (typeof value !== 'string' || !CALENDAR_DAY_PATTERN.test(value)) {
     return false;
@@ -417,26 +375,9 @@ export function validateOrganizationAuthorityOrigin(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048) {
     fail('invitation authority base URL is invalid');
   }
-  const Url = (
-    globalThis as unknown as {
-      URL?: new (input: string) => {
-        protocol: string;
-        hostname: string;
-        username: string;
-        password: string;
-        pathname: string;
-        search: string;
-        hash: string;
-        origin: string;
-      };
-    }
-  ).URL;
-  if (Url === undefined) {
-    fail('invitation authority base URL is invalid');
-  }
-  let url: InstanceType<typeof Url>;
+  let url: URL;
   try {
-    url = new Url(value);
+    url = new URL(value);
   } catch {
     fail('invitation authority base URL is invalid');
   }
