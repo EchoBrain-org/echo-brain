@@ -151,6 +151,17 @@ proposed: the brief also carries signal, block and participant ids, participant
 identities and the processor's provenance, and no client reads them. There is
 no transcript field, because no transcript grant exists (ADR-0046).
 
+`cited` also leaves out approved content that the brief can carry and that
+`person records` printed inside the envelope: an action's due date, the items a
+rationale supports, an item's subject and confidence, and the meeting's end
+time. It names participants without their roles, response, attendance,
+organization or external flag, gives one start time where the brief may hold a
+scheduled and an actual one, and dates evidence only by the start of a quoted
+passage. A reader still sees an action's deadline, as a calendar day
+([ADR-0053](ADR-0053-chat-answers-may-carry-cards.md)), in what Ask reads of
+the meeting and on the action's follow-up when they can see one; `person list`
+rows do not carry it.
+
 The projection drops `position`, the envelope, every predecessor field,
 `audit_sequence`, approver principal and membership IDs, provider identity
 links and subject IDs, command, candidate, card and proof digests, source and
