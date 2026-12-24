@@ -37,10 +37,7 @@ import {
   isOidcRedemptionClaimInNamespace,
   namespaceOidcRedemptionClaimId,
 } from "./ports/person-session-repository.js";
-import {
-  isPersonMembershipWriteRepository,
-  type PersonMembershipWriteTransaction,
-} from "./ports/person-membership-write.js";
+import type { PersonMembershipWriteTransaction } from "./ports/person-membership-write.js";
 import type {
   FrozenPersonSessionOidcConfiguration,
   OidcTenantConstraint,
@@ -51,7 +48,6 @@ import type {
 } from "@echo-brain/organization-authority-kernel/application/ports/person-session-dependencies";
 import { personLoginGrantExpectedEmailDigestInput } from "@echo-brain/organization-authority-kernel/domain/person-email-binding";
 
-const SHA256_BYTES = 32;
 const LOCAL_UUID_BYTES = 16;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -388,37 +384,20 @@ export class PersonIdentitySessionApplication {
       observed_at: string,
     ) => SynchronousResult<T>;
   }): SynchronousResult<T> {
-    if (!isPersonMembershipWriteRepository(this.repository)) {
-      throw new Error("Person membership write transaction is unavailable");
-    }
     let tokenSha256: Sha256Digest;
     try {
       tokenSha256 = this.digestSecret(input.access_token);
     } catch {
       throw personSessionUnauthorized();
     }
-    const outcome = this.repository.writeMembershipAtLinearization(
+    const outcome = this.repository.writeAtLinearization(
       () => this.runtime.clock.now(),
       (transaction, observedAt):
         | { kind: "denied" }
         | { kind: "committed"; result: SynchronousResult<T> } => {
-        const resolution = this.resolveAccess(
-          transaction as unknown as PersonSessionReadTransaction,
-          tokenSha256,
-          observedAt,
-        );
+        const resolution = this.resolveAccess(transaction, tokenSha256, observedAt);
         if (resolution.kind === "denied") return { kind: "denied" };
-        const result = input.commit(
-          resolution.authorization,
-          transaction as PersonMembershipWriteTransaction &
-            PersonSessionWriteTransaction,
-          observedAt,
-        );
-        this.assertSynchronousCommit(
-          result,
-          "Person membership write commit must be synchronous",
-        );
-        return { kind: "committed", result };
+        return { kind: "committed", result: input.commit(resolution.authorization, transaction, observedAt) };
       },
     );
     if (outcome.kind === "denied") throw personSessionUnauthorized();
@@ -572,8 +551,6 @@ export class PersonIdentitySessionApplication {
             }
             return this.begunLogin(existing, material, verifiedLoginHint);
           }
-        } else if (input.kind !== "existing_identity_login") {
-          throw personSessionUnauthorized();
         }
         // Scrub expired verifier material before admitting a new unauthenticated
         // attempt. The bounded query and following insert share this write
@@ -621,21 +598,10 @@ export class PersonIdentitySessionApplication {
               : Buffer.from(verifier, "ascii"),
           authenticated_data: this.pkceAuthenticatedData(attempt),
         });
-        validateText(seal.key_id, "PKCE sealing key ID", 200);
-        if (
-          !(seal.sealed_bytes instanceof Uint8Array) ||
-          seal.sealed_bytes.length < 32 ||
-          seal.sealed_bytes.length > 8192
-        ) {
-          throw new Error("PKCE sealer returned invalid sealed bytes");
-        }
         const { created_at: _createdAt, ...fields } = attempt;
         const stored = transaction.insertOidcLoginAttempt({
           ...fields,
-          sealed_pkce_verifier: {
-            key_id: seal.key_id,
-            sealed_bytes: Uint8Array.from(seal.sealed_bytes),
-          },
+          sealed_pkce_verifier: seal,
         });
         return this.begunLogin(stored, { state, nonce, verifier }, verifiedLoginHint);
       },
@@ -1009,16 +975,6 @@ export class PersonIdentitySessionApplication {
   }
 
   expireOidcLoginAttempts(input: { limit: number }): number {
-    if (
-      !Number.isSafeInteger(input.limit) ||
-      input.limit < 1 ||
-      input.limit > 1000
-    ) {
-      throw new AuthorityOperationError(
-        "invalid_request",
-        "OIDC login attempt expiry limit must be between 1 and 1000",
-      );
-    }
     return this.repository.writeAtLinearization(
       () => this.runtime.clock.now(),
       (transaction) => transaction.expireOidcLoginAttempts(input.limit),
@@ -1222,19 +1178,6 @@ export class PersonIdentitySessionApplication {
         assertionIssuedAtMilliseconds,
       ).toISOString(),
     };
-  }
-
-  private assertSynchronousCommit(
-    value: unknown,
-    message = "Person read audit commit must be synchronous",
-  ): void {
-    if (
-      value !== null &&
-      (typeof value === "object" || typeof value === "function") &&
-      typeof (value as { then?: unknown }).then === "function"
-    ) {
-      throw new Error(message);
-    }
   }
 
   private issueFamily(
@@ -1513,7 +1456,7 @@ export class PersonIdentitySessionApplication {
     prefix: "ola" | "olc" | "oib" | "psf" | "psc",
     purpose: PersonSessionRandomPurpose,
   ): string {
-    const bytes = this.randomBytes(purpose, LOCAL_UUID_BYTES);
+    const bytes = this.runtime.random.bytes(purpose, LOCAL_UUID_BYTES);
     bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
     bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
     const hex = Buffer.from(bytes).toString("hex");
@@ -1525,7 +1468,7 @@ export class PersonIdentitySessionApplication {
 
   private secret(purpose: PersonSessionRandomPurpose): string {
     return Buffer.from(
-      this.randomBytes(purpose, PERSON_SESSION_SECRET_BYTES),
+      this.runtime.random.bytes(purpose, PERSON_SESSION_SECRET_BYTES),
     ).toString("base64url");
   }
 
@@ -1547,17 +1490,6 @@ export class PersonIdentitySessionApplication {
     return Uint8Array.from(decoded);
   }
 
-  private randomBytes(
-    purpose: PersonSessionRandomPurpose,
-    length: number,
-  ): Uint8Array {
-    const value = this.runtime.random.bytes(purpose, length);
-    if (!(value instanceof Uint8Array) || value.length !== length) {
-      throw new Error("person session random source returned invalid bytes");
-    }
-    return Uint8Array.from(value);
-  }
-
   private digestSecret(value: string): Sha256Digest {
     this.decodeSecret(value);
     return this.digestUtf8(value);
@@ -1565,9 +1497,6 @@ export class PersonIdentitySessionApplication {
 
   private digestUtf8(value: string): Sha256Digest {
     const digest = this.runtime.hash.sha256(Buffer.from(value, "utf8"));
-    if (!(digest instanceof Uint8Array) || digest.length !== SHA256_BYTES) {
-      throw new Error("person session hash port returned an invalid digest");
-    }
     return `sha256:${Buffer.from(digest).toString("hex")}`;
   }
 
@@ -1606,9 +1535,6 @@ export class PersonIdentitySessionApplication {
 
   private pkceChallenge(verifier: string): string {
     const digest = this.runtime.hash.sha256(Buffer.from(verifier, "ascii"));
-    if (!(digest instanceof Uint8Array) || digest.length !== SHA256_BYTES) {
-      throw new Error("person session hash port returned an invalid digest");
-    }
     return Buffer.from(digest).toString("base64url");
   }
 }

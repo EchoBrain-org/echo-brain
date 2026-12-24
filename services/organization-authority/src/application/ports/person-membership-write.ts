@@ -34,25 +34,3 @@ export interface PersonMembershipWriteTransaction {
     reason: "owner_revoked_employee",
   ): StoredAuthorityMembership | undefined;
 }
-
-export interface PersonMembershipWriteRepository {
-  writeMembershipAtLinearization<T>(
-    observe: () => string,
-    operation: (
-      transaction: PersonMembershipWriteTransaction,
-      observed_at: string,
-    ) => T,
-  ): T;
-}
-
-export function isPersonMembershipWriteRepository(
-  value: unknown,
-): value is PersonMembershipWriteRepository {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "writeMembershipAtLinearization" in value &&
-    typeof (value as { writeMembershipAtLinearization?: unknown })
-      .writeMembershipAtLinearization === "function"
-  );
-}

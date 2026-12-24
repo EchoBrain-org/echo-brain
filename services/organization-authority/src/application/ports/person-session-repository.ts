@@ -14,6 +14,7 @@ import type {
   StoredPersonSessionCredential,
   StoredPersonSessionFamily,
 } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
+import type { PersonMembershipWriteTransaction } from "./person-membership-write.js";
 
 /**
  * Existing staging databases have no separate retry-count column. The first
@@ -150,7 +151,7 @@ export interface PersonSessionRepository {
   writeAtLinearization<T>(
     observe: () => string,
     operation: (
-      transaction: PersonSessionWriteTransaction,
+      transaction: PersonSessionWriteTransaction & PersonMembershipWriteTransaction,
       observedAt: string,
     ) => T,
   ): T;
