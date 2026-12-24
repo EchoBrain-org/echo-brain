@@ -6582,12 +6582,29 @@ function changeView(): FollowUpList | ItemPage | null {
   return view?.kind === 'decision' ? null : view;
 }
 
+function sameOwner(before: OpenItemView, after: OpenItemView): boolean {
+  return before.owner.membership_id === after.owner.membership_id && before.owner_set_at === after.owner_set_at && ownerKey(before) === ownerKey(after);
+}
+
+function sameSelection(before: OpenItemView, after: OpenItemView): boolean {
+  return before.state === after.state && before.state_set_at === after.state_set_at && sameOwner(before, after);
+}
+
+function keepSelection(view: FollowUpList, previous: FollowUpList): FollowUpList {
+  const before = previous.items === view.items ? null : new Map(previous.items.map(row => [row.item_id, row]));
+  const selected = tickedRows(view).filter(item => {
+    const prior = before?.get(item.item_id);
+    return !prior || sameSelection(prior, item);
+  });
+  return { ...view, owner: ownerShown(view.items, view.owner) ?? undefined, ticks: selectedTicks(selected) };
+}
+
 function setView(view: FollowUpView): void {
   const stack = followUpsShown();
-  const next = view.kind === 'list' ? {
-    ...view, owner: ownerShown(view.items, view.owner) ?? undefined, ticks: selectedTicks(tickedRows(view)),
-  } : view;
-  if (stack?.views.some(entry => entry.seq === view.seq)) set({ followUps: { ...stack, views: stack.views.map(entry => (entry.seq === view.seq ? next : entry)) } });
+  const previous = stack?.views.find(entry => entry.seq === view.seq);
+  if (!stack || !previous) return;
+  const next = view.kind === 'list' && previous.kind === 'list' ? keepSelection(view, previous) : view;
+  set({ followUps: { ...stack, views: stack.views.map(entry => entry.seq === view.seq ? next : entry) } });
 }
 
 function pushView(view: FollowUpView): void {
@@ -6948,8 +6965,9 @@ function refreshHomeAfterFollowUp(items: readonly OpenItemView[] = []): void {
 function changedFrom(mine: number, items: readonly OpenItemView[]): void {
   const stack = followUpsShown();
   const at = stack?.views.findIndex(view => view.seq === mine) ?? -1;
-  if (!stack || at < 0) return;
-  set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
+  if (stack && at >= 0) {
+    set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
+  }
   refreshHomeAfterFollowUp(items);
 }
 
@@ -7063,6 +7081,21 @@ function editChange(item_id: string, changes: ItemEdit) {
   };
 }
 
+async function changeSelectedState(account: Expect, seq: number, item: OpenItemView, state: 'open' | 'not_relevant'): Promise<Attempt | null> {
+  const read = await readOne(account, item.item_id);
+  if (!viewOf('list', seq) || !sameAccount(account)) return null;
+  if ('failure' in read) return { failure: read.failure, unknown: false };
+  const previous = state === 'open' ? 'not_relevant' : 'open';
+  if (item.state !== previous || !read.item.can.set_state || !sameSelection(item, read.item)
+    || (state === 'open' && read.item.state_set_by?.membership_id !== account.membership_id)) {
+    return { failure: { code: 'conflict', retryable: false }, unknown: false };
+  }
+  return attempt({
+    schema_version: 1, operation: 'set_state', item_id: item.item_id, state,
+    expected: { state: previous, state_set_at: item.state_set_at, owner_membership_id: item.owner.membership_id, owner_set_at: item.owner_set_at },
+  });
+}
+
 /** Where a row is sent from: its check (run), all its ticked rows in one send; or, from a chat, on its own. */
 function sendBatch(item: OpenItemView): string {
   return item.run_id ?? `item:${item.item_id}`;
@@ -7103,27 +7136,24 @@ export async function sendTicked(include: boolean): Promise<void> {
   }
   if (![...tried.values()].some(result => result.failure)) {
     for (const item of ticked.filter(item => item.state === 'open')) {
-      if (!viewOf('list', list.seq) || !sameAccount(account)) return;
-      const read = await readOne(account, item.item_id);
-      if (!viewOf('list', list.seq) || !sameAccount(account)) return;
-      const failure: Failure | undefined = 'failure' in read ? read.failure
-        : read.item.state !== 'open' || !read.item.can.set_state || read.item.state_set_at !== item.state_set_at
-          || ownerKey(read.item) !== ownerKey(item) || read.item.owner_set_at !== item.owner_set_at
-          ? { code: 'conflict', retryable: false } : undefined;
-      if (failure) { tried.set(item.item_id, { failure, unknown: false }); break; }
-      const dismissed = await attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: 'not_relevant' });
-      tried.set(item.item_id, dismissed);
-      if (dismissed.failure) break;
+      if (!viewOf('list', list.seq) || !sameAccount(account)) break;
+      const result = await changeSelectedState(account, list.seq, item, 'not_relevant');
+      if (!result) break;
+      tried.set(item.item_id, result);
+      if (result.failure) break;
     }
   }
-  if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+  if (!sameAccount(account)) return;
+  const triedRows = ticked.filter(item => tried.has(item.item_id));
+  const failedOf = (item: OpenItemView) => tried.get(item.item_id)?.failure;
+  const unknown = (item: OpenItemView) => tried.get(item.item_id)?.unknown === true;
+  const changed = triedRows.filter(item => failedOf(item) === undefined || unknown(item));
+  if (changed.length > 0) changedFrom(list.seq, changed);
+  if (!viewOf('list', list.seq)) return;
   await readList(list.seq, 'again');
   const current = viewOf('list', list.seq);
   if (!current || !sameAccount(account)) return;
   const fresh = new Map(current.failed ? [] : current.items.map(item => [item.item_id, item]));
-  const triedRows = ticked.filter(item => tried.has(item.item_id));
-  const failedOf = (item: OpenItemView) => tried.get(item.item_id)?.failure;
-  const unknown = (item: OpenItemView) => tried.get(item.item_id)?.unknown === true;
   const unread = triedRows.filter(item => (unknown(item) || (item.state === 'open' && failedOf(item) === undefined)) && !fresh.has(item.item_id));
   for (const read of await Promise.all(unread.map(item => readOne(account, item.item_id)))) if ('item' in read) fresh.set(read.item.item_id, read.item);
   if (!viewOf('list', list.seq) || !sameAccount(account)) return;
@@ -7137,8 +7167,6 @@ export async function sendTicked(include: boolean): Promise<void> {
   // A kept command belongs to the one part whose outcome was unknown: it is let go once a row of that part is settled, never
   // because an earlier part of the same meeting went.
   for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => item.state === 'unsent' && sendBatch(item) === batch && unknown(item))) delete sends[batch];
-  const changed = triedRows.filter(item => failedOf(item) === undefined || unknown(item));
-  if (changed.length > 0) changedFrom(list.seq, changed);
   const failure = [...tried.values()].find(result => result.failure)?.failure;
   const sentTo = went.map(item => recipient(item, failedOf(item) === undefined, fresh.get(item.item_id) ?? null));
   const since = went.flatMap(item => {
@@ -7168,7 +7196,7 @@ export async function sendTicked(include: boolean): Promise<void> {
     : missed ? { words: notSent(include), error: true } : changeFailed(failure ?? { code: 'failed', retryable: true });
   const undoDismissals = went.flatMap(item => {
     const row = fresh.get(item.item_id);
-    return item.state === 'open' && failedOf(item) === undefined && row?.state === 'not_relevant' && row.can.set_state
+    return item.state === 'open' && failedOf(item) === undefined && row?.state === 'not_relevant' && row.can.set_state && sameOwner(item, row)
       && row.state_set_at !== null && row.state_set_at !== item.state_set_at && row.state_set_by?.membership_id === account.membership_id ? [row] : [];
   });
   if (undoDismissals.length > 0) said.undo = true;
@@ -7297,12 +7325,13 @@ function itemIn(view: FollowUpList | ItemPage, item_id: string): OpenItemView | 
 async function changeItem(view: FollowUpList | ItemPage, item: OpenItemView, write: () => Promise<Attempt>, reread: () => Promise<OneRead | null>,
   landed: (item: OpenItemView) => boolean, done: Said | ((read: OneRead | null, confirmed: boolean) => Said), patch: (item: OpenItemView) => OpenItemView)
   : Promise<{ went: boolean; unknown: boolean }> {
+  const account = expect();
   const ours = () => viewOf(view.kind, view.seq);
   setView({ ...view, busy: true, said: null, picker: null });
   const { failure, unknown } = await write();
+  if (account && sameAccount(account) && (!failure || unknown)) changedFrom(view.seq, [item]);
   const answered = ours();
   if (!answered) return { went: false, unknown };
-  if (!failure || unknown) changedFrom(view.seq, [item]);
   if (!failure) {
     setView(answered.kind === 'item' ? { ...answered, item: answered.item && patch(answered.item) }
       : { ...answered, items: answered.items.map(row => (row.item_id === item.item_id ? patch(row) : row)) });
@@ -7392,17 +7421,14 @@ async function undoListDismissals(list: FollowUpList): Promise<void> {
   let reopened = 0;
   let uncertain = false;
   for (const item of list.undoDismissals) {
-    const read = await readOne(account, item.item_id);
-    if (!viewOf('list', list.seq) || !sameAccount(account)) return;
-    if ('failure' in read || read.item.state !== 'not_relevant' || !read.item.can.set_state || read.item.state_set_at !== item.state_set_at
-      || read.item.state_set_by?.membership_id !== account.membership_id || ownerKey(read.item) !== ownerKey(item) || read.item.owner_set_at !== item.owner_set_at) break;
-    const result = await attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: 'open' });
-    if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+    const result = await changeSelectedState(account, list.seq, item, 'open');
+    if (!result) break;
     if (!result.failure || result.unknown) changed.push(item);
+    if (!viewOf('list', list.seq) || !sameAccount(account)) break;
     if (result.failure) {
       if (result.unknown) {
         const after = await readOne(account, item.item_id);
-        if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+        if (!viewOf('list', list.seq) || !sameAccount(account)) break;
         if ('item' in after && after.item.state === 'open') reopened += 1;
         else if ('failure' in after) uncertain = true;
       }
@@ -7410,7 +7436,9 @@ async function undoListDismissals(list: FollowUpList): Promise<void> {
     }
     reopened += 1;
   }
+  if (!sameAccount(account)) return;
   if (changed.length > 0) changedFrom(list.seq, changed);
+  if (!viewOf('list', list.seq)) return;
   await readList(list.seq, 'again');
   const current = viewOf('list', list.seq);
   if (!current || !sameAccount(account)) return;

@@ -266,9 +266,12 @@ test('selects and dismisses open follow-ups in bulk, then undoes their dismissal
   const dismissed = requests('set_state');
   expect(dismissed).toHaveLength(count);
   expect(dismissed.every(body => body.state === 'not_relevant')).toBe(true);
+  for (const body of dismissed) expect(body.expected).toMatchObject({ state: 'open', owner_membership_id: expect.any(String) });
   expect(requests('send')).toHaveLength(0);
   await said.getByRole('button', { name: `Reopen ${count}` }).click();
   await expect(said).toHaveText(`Reopened ${count}`);
   await expect(boxes).toHaveCount(count);
-  expect(requests('set_state').slice(count).map(body => body.item_id)).toEqual(dismissed.map(body => body.item_id));
+  const reopened = requests('set_state').slice(count);
+  expect(reopened.map(body => body.item_id)).toEqual(dismissed.map(body => body.item_id));
+  for (const body of reopened) expect(body.expected).toMatchObject({ state: 'not_relevant', state_set_at: expect.any(String) });
 });

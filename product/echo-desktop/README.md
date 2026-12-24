@@ -289,12 +289,18 @@ also includes selected open tasks and drafts without owners.
 
 ECHO stops the batch at the first failure and reports what changed.
 **Reopen N** restores previously open tasks if ECHO confirmed the dismissal
-and the owner and state still match. Review dismissed drafts in **Dismissed** before sending them.
+and the owner and state still match. Dismissing a draft from Ask or a
+recorded meeting is final. For a draft from an approved record, you can
+open **Dismissed** and send it later.
+
+Bulk changes to open tasks require a Person client and Authority that
+support the selection check. ECHO sends the selected state, owner, and
+their timestamps with each change. If either has changed, refresh the list
+and select the tasks again.
 After a change, the Home badge and affected project and person views
 refresh without switching pages.
 
-The owner
-chip changes the owner at once, before or after sending, from a people picker
+The owner chip changes the owner at once, before or after sending, from a people picker
 that offers you first ("You"); a dashed **Pick owner** means ECHO found no one
 (faint words when you may not pick). The list stays where it is: after a
 change to one row, that row and the list's counts are read again from ECHO's

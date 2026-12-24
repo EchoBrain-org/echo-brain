@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList } from '../../src/renderer/store.js';
 import type { OpenItemView } from '../../src/shared/protocol.js';
 import { chatDraft, followUp, id, ME, MINA, RAFAEL, sent } from './changes-fixture.js';
-import { EMPTY_SUMMARY, fail, flush, Held, ok, rpcFor, startStore, storeLifecycle, wake } from './harness.js';
+import { EMPTY_SUMMARY, fail, flush, Held, ok, rpcFor, show, startStore, storeLifecycle } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -274,8 +274,9 @@ describe('selection and bulk dismissal', () => {
     const store = await yours();
     store.selectFollowUps(true);
     rows[0] = { ...rows[0]!, owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: '2026-10-14T11:00:00.000Z', owner_set_by: ME };
-    await wake();
+    await show(store);
     await flush();
+    expect(list(store).items[0]?.owner.membership_id).toBe(RAFAEL.membership_id);
     expect(ticked(store)).toEqual([]);
   });
 
