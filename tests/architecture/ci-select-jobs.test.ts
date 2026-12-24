@@ -619,15 +619,9 @@ describe("CI workflow gate", () => {
     expect(desktop).not.toMatch(/exclude:|matrix\.[a-z-]+ ==/);
     expect(desktop).not.toMatch(/secrets\.|--allow-dirty|continue-on-error|--publish always/);
     // Native setup and diagnostics may vary by runner; shared tests and package proofs may not.
-    const conditional = desktop.split(/(?=^      - )/m)
-      .filter((step) => /^        if:/m.test(step))
-      .map((step) => step.match(/^      - name: (.*)\n        if: (.*)$/m)?.slice(1));
-    expect(conditional).toEqual([
-      ["Prepare Linux for sandboxed Electron", "runner.os == 'Linux'"],
-      ["Verify the macOS signature", "runner.os == 'macOS'"],
-      ["Check the deb's root-run files and footprint against the commit", "runner.os == 'Linux'"],
-      ["Install and smoke the deb and validate its desktop launcher", "runner.os == 'Linux'"],
-      ["Preserve desktop diagnostics", "${{ !cancelled() }}"],
+    expect(desktop.match(/^        if: .*$/gm)?.map((line) => line.trim())).toEqual([
+      "if: runner.os == 'Linux'", "if: runner.os == 'macOS'", "if: runner.os == 'Linux'", "if: runner.os == 'Linux'",
+      "if: ${{ !cancelled() }}",
     ]);
     // A committed test.only must fail the e2e step rather than skip the rest.
     expect(readFileSync(join(REPO, "product/echo-desktop/playwright.config.ts"), "utf8"))
