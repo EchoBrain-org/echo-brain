@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { caseAsk, caseItems, scriptedModel } from "../../shared/ask-cases.mjs";
 import { CASE_IDS, PASS, decide, gradeTrial, loadCases, placedLists, releasedLists, summarize } from "../lists.mjs";
-import { parseArgs, run } from "../run.mjs";
+import { run } from "../run.mjs";
 
 const generation = { generation_adapter_id: "fixture", planner_model: "fixture-model", answer_model: "fixture-model", timeout_ms: 30_000, context_tokens: 131_072, max_output_tokens: 16_000 };
 const document = loadCases();
@@ -38,12 +38,9 @@ test("holds the pre-registered set: seven cases, each a scripted list research t
   }
 });
 
-test("reads a placed list from a list block, and from the reply shape before ADR-0054 only when asked to", () => {
+test("reads a placed list from a list block, and none from a malformed reply", () => {
   assert.deepEqual(placedLists({ blocks: [{ block: "list", list: "L1", where: { field: "status", value: "open" } }] }), [{ list: "L1", where: { field: "status", value: "open" } }]);
-  // The retired top-level "lists" is credited only for the record run on main, which passes the option; never by default.
-  const old = { lists: [{ id: "L1", members: ["E2"] }], blocks: [] };
-  assert.deepEqual([placedLists(old), placedLists(old, { oldReplyShape: true })], [[], [{ list: "L1", members: ["E2"] }]]);
-  assert.deepEqual([placedLists(null), placedLists({ blocks: [{ block: "answer", sentences: [] }], not_found: [] })], [[], []]);
+  assert.deepEqual([placedLists(null), placedLists({}), placedLists({ blocks: [null, { block: "answer", list: "L1" }, { block: "list" }] })], [[], [], []]);
   // A caption says how many it shows of how many, after fitting too.
   assert.deepEqual(releasedLists(readWith("3 of the 9 Jira tickets created on October 4, 2026 (first 2 shown)", ["E1", "E3"])).map(({ shown, total }) => [shown, total]), [[2, 9]]);
   assert.deepEqual(releasedLists(readWith("At least 12 Jira tickets created on October 4, 2026", ["E1"])).map(({ shown, total }) => [shown, total]), [[12, 12]]);
@@ -59,10 +56,8 @@ test("fails a trial whose release came from the fallback, whatever the answer sh
 
 test("passes which-items only when the reply places the list and the answer shows every member", () => {
   assert.deepEqual(gradeTrial(whichItems, { reply: wholeReply, read: wholeRead, response, fallbacks: 0 }).checks, { released: true, own_reply: true, placed: true, shown: true });
-  // Hand-picking every member is the whole list; the old reply shape is read the same way, only for the record run on main.
+  // Hand-picking every member is the whole list.
   assert.equal(gradeTrial(whichItems, { reply: replyWith({ block: "list", list: "l1", members: ids(5).reverse() }), read: wholeRead, response, fallbacks: 0 }).checks.placed, true);
-  const oldShape = { reply: { ...replyWith(), lists: [{ id: "L1" }] }, read: wholeRead, response, fallbacks: 0 };
-  assert.deepEqual([gradeTrial(whichItems, oldShape).checks.placed, gradeTrial(whichItems, { ...oldShape, oldReplyShape: true }).checks.placed], [false, true]);
   // Code's list in the answer does not make the writer's choice: a reply with no list fails `placed`.
   const unplaced = gradeTrial(whichItems, { reply: replyWith(), read: wholeRead, response, fallbacks: 0 });
   assert.deepEqual([unplaced.checks.placed, unplaced.checks.shown, unplaced.passed], [false, true, false]);
@@ -137,22 +132,6 @@ test("decides on 19 of 21 trials and 2 of 3 in every case, only for a complete r
   assert.equal(decide(summarize(trialsPassing(21)), false).passes, null);
 });
 
-test("credits the reply shape before ADR-0054 only on a lists run that asks for it, for the record run on main", async (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "ask-blocks-lists-shape-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const credential = join(directory, "credential");
-  writeFileSync(credential, "not read", { mode: 0o600 });
-  const base = ["--run", "--credential-file", credential, "--out", join(directory, "out"), "--case-set", "lists"];
-  assert.deepEqual([parseArgs(base).oldReplyShape, parseArgs([...base, "--reply-shape", "before-adr-0054"]).oldReplyShape, parseArgs([...base, "--reply-shape", "list-blocks"]).oldReplyShape], [false, true, false]);
-  assert.throws(() => parseArgs([...base, "--reply-shape", "lists"]), /--reply-shape must be list-blocks or before-adr-0054/u);
-  assert.throws(() => parseArgs([...base.slice(0, -2), "--reply-shape", "before-adr-0054"]), /--reply-shape before-adr-0054 is only for --case-set lists/u);
-  // The runner hands the option to the grader: an old-shape reply's top-level lists is credited only with it.
-  const route = { async generate_with_observation() { return { value: { ...replyWith(), lists: [{ id: "L1" }] }, finish_reason: "stop", usage: null, provider_latency_ms: 1 }; } };
-  const placed = async (oldReplyShape) => (await run({ run: true, credentialFile: null, out: directory, caseSet: "lists", caseIds: ["which-items"], trials: 1, concurrency: 1, timeoutMs: 20_000, oldReplyShape },
-    { loaded: { structured_output: route, generation }, progress: () => undefined })).report.trials[0].grade.checks.placed;
-  assert.deepEqual([await placed(false), await placed(true)], [false, true]);
-});
-
 test("runs a list case through the kernel and grades it from the writer's reply and the released answer", async (t) => {
   const out = mkdtempSync(join(tmpdir(), "ask-blocks-lists-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
@@ -161,7 +140,7 @@ test("runs a list case through the kernel and grades it from the writer's reply 
     route.inputs.push(input);
     return { value: wholeReply, finish_reason: "stop", usage: null, provider_latency_ms: 1 };
   } };
-  const options = { run: true, credentialFile: null, out, caseSet: "lists", caseIds: ["which-items"], trials: 1, concurrency: 1, timeoutMs: 20_000 };
+  const options = { run: true, credentialFile: null, out, caseSet: "lists", caseIds: ["which-items"], trials: 1, concurrency: 1 };
   const { report } = await run(options, { loaded: { structured_output: route, generation }, progress: () => undefined });
   assert.deepEqual([report.case_set, report.complete, report.decision.passes, report.summary.passed], ["lists", false, null, 1]);
   const [trial] = report.trials;
@@ -169,4 +148,9 @@ test("runs a list case through the kernel and grades it from the writer's reply 
   assert.deepEqual(trial.grade.released_lists, [{ caption: "5 Jira tickets created on October 4, 2026", shown: 5, total: 5 }]);
   // The trial keeps full traces: the writer's raw reply and the released answer.
   assert.deepEqual([trial.attempts.length, trial.attempts[0].value.blocks.at(-1), trial.response.outcome], [1, wholeReply.blocks.at(-1), "answered"]);
+  // The kernel rejects this reply and its repair, so code answers with the whole list: shown, but not the writer's own.
+  const unusable = { async generate_with_observation() { return { value: { not_found: [] }, finish_reason: "stop", usage: null, provider_latency_ms: 1 }; } };
+  const [fallback] = (await run(options, { loaded: { structured_output: unusable, generation }, progress: () => undefined })).report.trials;
+  assert.deepEqual(fallback.attempts.map((attempt) => [attempt.kind, attempt.value]), [["first", { not_found: [] }], ["repair", { not_found: [] }]]);
+  assert.deepEqual(fallback.grade.checks, { released: true, own_reply: false, placed: false, shown: true });
 });

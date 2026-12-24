@@ -13,14 +13,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { personAnswerCitationKeyV8 } from "@echo-brain/organization-api";
-import { caseAsk, caseItems, deskItem as releasedItem, scriptedModel } from "../shared/ask-cases.mjs";
+import { caseAsk, caseItems, scriptedModel } from "../shared/ask-cases.mjs";
 import { assertExplicitRun, assertWriterRoute, boundedInteger, codeIdentity, generationMetadata, importedModules, json, observedGeneration, outputDirectory, pooled, readFlags, safeError, sha256, writerFlags, writerRoute } from "../shared/runner.mjs";
 import { CASES_FILE, CASE_COUNT, TRIALS, decideGate, evidenceOf, gradeTrial, loadCases, readReleased, summarize } from "./grade.mjs";
 import { CASES_FILE as WORDING_CASES_FILE, GROUPS, gradeTrial as gradeWording, loadCases as loadWordingCases, summarizeRules } from "./wording.mjs";
 import { CASES_FILE as FOLLOW_UPS_CASES_FILE, CASE_IDS as FOLLOW_UP_CASE_IDS, gradeTrial as gradeFollowUps, loadCases as loadFollowUpCases, summarize as summarizeFollowUps } from "./follow-ups.mjs";
 import { CASES_FILE as LISTS_CASES_FILE, CASE_IDS as LIST_CASE_IDS, decide as decideLists, gradeTrial as gradeLists, loadCases as loadListCases, summarize as summarizeLists } from "./lists.mjs";
-
-export { researchStep } from "../shared/ask-cases.mjs";
 
 const TOOL_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(TOOL_DIRECTORY, "../../..");
@@ -66,8 +64,7 @@ export const CASE_SETS = Object.freeze({
   // the writer's own reply together with the released answer, and a release from code's fallback fails. Full traces.
   lists: Object.freeze({ file: LISTS_CASES_FILE, count: LIST_CASE_IDS.length, load: loadListCases, fixture: "lists", askedAt: (document) => document.asked_at,
     traces: true, exitsOnFailure: true,
-    grade: (caseDefinition, { reply, read, response, fallbacks, oldReplyShape }) => gradeLists(caseDefinition, { reply, read, response, fallbacks, oldReplyShape }),
-    summarize: (trials) => summarizeLists(trials), decide: decideLists,
+    grade: gradeLists, summarize: (trials) => summarizeLists(trials), decide: decideLists,
     progress: (result) => ({ kind: "echo-ask-lists-evaluation-progress-v1", case_id: result.case_id, trial: result.trial, checks: result.grade.checks, attempts: result.attempts.length }),
     printed: ({ summary: s, decision }) => ({ passed: `${s.passed}/${s.trials}`, decision, checks: checkCounts(s.checks) }) }),
 });
@@ -87,8 +84,6 @@ export function help() {
     "  --cases id,id       Select cases of the set (default: all).",
     `  --trials N          Trials per case, 1 through ${TRIALS} (default: ${TRIALS}).`,
     "  --concurrency N     Model calls at once, 1 through 6 (default: 4).",
-    "  --reply-shape SHAPE With --case-set lists: list-blocks (default) or before-adr-0054, which also credits a reply's",
-    "                      top-level \"lists\" as placed lists; only for the record run on main.",
     "  --writer ROUTE      openrouter (default) or claude-account: the product's personal Claude account writer, the",
     "                      same model through the Claude Agent SDK and your own signed-in claude binary.",
     "  --claude-executable PATH  With --writer claude-account: the signed-in claude binary.",
@@ -106,7 +101,7 @@ export function help() {
 }
 
 export function parseArgs(argv) {
-  const options = { run: false, credentialFile: null, out: null, caseSet: "main", caseIds: null, trials: TRIALS, concurrency: 4, writer: "openrouter", claudeExecutable: null, oldReplyShape: false };
+  const options = { run: false, credentialFile: null, out: null, caseSet: "main", caseIds: null, trials: TRIALS, concurrency: 4, writer: "openrouter", claudeExecutable: null };
   const list = (value) => value.split(",").map((part) => part.trim()).filter(Boolean);
   if (readFlags(argv, options, {
     "--credential-file": (value) => { options.credentialFile = value; },
@@ -115,10 +110,8 @@ export function parseArgs(argv) {
     "--cases": (value) => { options.caseIds = list(value); },
     "--trials": (value) => { options.trials = Number(value); },
     "--concurrency": (value) => { options.concurrency = Number(value); },
-    "--reply-shape": (value) => { if (value !== "list-blocks" && value !== "before-adr-0054") throw new Error("--reply-shape must be list-blocks or before-adr-0054"); options.oldReplyShape = value === "before-adr-0054"; },
     ...writerFlags(options),
   })) return { help: true };
-  if (options.oldReplyShape && options.caseSet !== "lists") throw new Error("--reply-shape before-adr-0054 is only for --case-set lists");
   assertWriterRoute(options);
   assertExplicitRun(options);
   options.trials = boundedInteger(options.trials, "--trials", 1, TRIALS);
@@ -137,8 +130,6 @@ export function parseArgs(argv) {
  */
 const codeFiles = () => Object.freeze(["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json",
   "tools/evals/ask-blocks/README.md", ...importedModules(ROOT, ["tools/evals/ask-blocks/run.mjs"])]);
-
-export const deskItem = (caseId, index, item) => releasedItem("blocks", caseId, index, item);
 
 /**
  * The evidence id of each of an answer's citations, as the writer saw it: the case item the citation cites, found by its
@@ -177,7 +168,7 @@ export async function captureWriterPrompts(caseDefinition, document, generation,
  * reply and prompts (those `prompts` recorded, or its own when the kernel asked with others, as for a repair) and the
  * released answer; a wording trial keeps only its outcome and gaps beside its grade (`prompts` is null).
  */
-export async function runTrial(set, caseDefinition, trial, prompts, evidence, document, structuredOutput, generation, options) {
+export async function runTrial(set, caseDefinition, trial, prompts, evidence, document, structuredOutput, generation) {
   const items = caseItems(set.fixture, caseDefinition);
   const attempts = [];
   const recorded = prompts === null ? null : sha256(prompts.system_prompt);
@@ -224,7 +215,7 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
   }
   // The writer's own reply, for a traced set: its last call that did not fail.
   const reply = set.traces ? attempts.filter((entry) => entry.error === undefined).at(-1)?.value ?? null : null;
-  const grade = set.grade(caseDefinition, { read, response, evidence, drafts, reply, fallbacks: audits.at(-1)?.fallbacks ?? null, oldReplyShape: options.oldReplyShape === true });
+  const grade = set.grade(caseDefinition, { read, response, evidence, drafts, reply, fallbacks: audits.at(-1)?.fallbacks ?? null });
   const kept = set.traces ? { attempts, read, response }
     : { outcome: response?.outcome ?? null, gaps: Object.freeze((response?.parts ?? []).flatMap((part) => (part.gap === undefined ? [] : [part.gap]))), attempts };
   return Object.freeze({ case_id: caseDefinition.id, ...(caseDefinition.group === undefined ? {} : { group: caseDefinition.group }), trial, ...kept,
@@ -253,7 +244,7 @@ export async function run(options, dependencies = {}) {
     for (const caseDefinition of cases) {
       tasks.push(async () => {
         const own = prompts.get(caseDefinition.id) ?? null;
-        const result = await runTrial(set, caseDefinition, trial, own, own === null ? null : evidenceOf(own.user_prompt), document, loaded.structured_output, loaded.generation, options);
+        const result = await runTrial(set, caseDefinition, trial, own, own === null ? null : evidenceOf(own.user_prompt), document, loaded.structured_output, loaded.generation);
         progress(`${JSON.stringify(set.progress(result))}\n`);
         return result;
       });
@@ -284,8 +275,6 @@ export async function run(options, dependencies = {}) {
     synthetic_only: true,
     complete,
     case_set: caseSet,
-    // Only the record run on main credits the reply shape before ADR-0054.
-    ...(options.oldReplyShape === true ? { reply_shape: "before-adr-0054" } : {}),
     cases_sha256: sha256(readFileSync(set.file)),
     code: Object.freeze({ before: identityBefore, after: identityAfter, unchanged: sha256(JSON.stringify(identityBefore)) === sha256(JSON.stringify(identityAfter)) }),
     model,

@@ -25,7 +25,7 @@ const fields = (item, names) => Object.fromEntries(names.filter((name) => Object
  * with its priority when it has one, created on its `created` day (2026-10-19 without one). Every value is synthetic.
  * An item's `listed` is not read here: the desk lists such an item as a row (caseAsk's `hooks.listed`).
  */
-export function deskItem(fixture, caseId, index, item) {
+function deskItem(fixture, caseId, index, item) {
   const key = `${caseId}:${index}`;
   const id = `${fixture}-${digest(key).slice(0, 24)}`;
   const receipt_sha256 = canonicalSha256({ fixture: `ask-${fixture}-release`, key });

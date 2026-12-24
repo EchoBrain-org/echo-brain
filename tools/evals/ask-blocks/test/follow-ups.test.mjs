@@ -54,7 +54,7 @@ test("runs the follow-up cases through the kernel, the writer told to draft, and
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, "credential"), "not read", { mode: 0o600 });
   assert.equal(parseArgs(["--run", "--credential-file", join(root, "credential"), "--out", join(root, "out"), "--case-set", "follow_ups"]).caseSet, "follow_ups");
-  const options = { run: true, credentialFile: null, out: root, caseSet: "follow_ups", caseIds: null, trials: 3, concurrency: 2, timeoutMs: 20_000 };
+  const options = { run: true, credentialFile: null, out: root, caseSet: "follow_ups", caseIds: null, trials: 3, concurrency: 2 };
   const writer = drafting();
   const { report } = await run(options, { loaded: { structured_output: writer, generation }, progress: () => undefined });
   assert.ok(writer.inputs.every((input) => input.system_prompt.endsWith(ANSWER_FOLLOW_UPS_PROMPT)));

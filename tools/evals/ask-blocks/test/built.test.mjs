@@ -5,14 +5,15 @@ import { join } from "node:path";
 import test from "node:test";
 import { citationOfAgenticEvidenceItemV8 } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-evidence-bundle-v1.js";
 import { ANSWER_BLOCK_CATALOG, ANSWER_BLOCKS_PROMPT, answerBlocksSchema } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js";
+import { caseItems } from "../../shared/ask-cases.mjs";
 import { sha256 } from "../../shared/runner.mjs";
 import { decideGate, evidenceOf, gradeTrial, loadCases, readReleased } from "../grade.mjs";
-import { captureWriterPrompts, deskItem, evidenceIdsOf, run } from "../run.mjs";
+import { captureWriterPrompts, evidenceIdsOf, run } from "../run.mjs";
 
 const generation = { generation_adapter_id: "fixture", planner_model: "fixture-model", answer_model: "fixture-model", timeout_ms: 30_000, context_tokens: 131_072, max_output_tokens: 16_000 };
 const document = loadCases();
 const caseOf = (id) => document.cases.find((entry) => entry.id === id);
-const itemsOf = (caseDefinition) => caseDefinition.items.map((item, index) => deskItem(caseDefinition.id, index, item));
+const itemsOf = (caseDefinition) => caseItems("blocks", caseDefinition);
 
 // gate-blockers' items are E1 the review's decision, E2 THERM-482, E3 THERM-488 and E4 the soak follow-up. The answer
 // cites them in another order, as the kernel numbers citations by first use: the follow-up, THERM-482, THERM-488, then
@@ -122,7 +123,7 @@ const TICKET_REPLY = Object.freeze({ not_found: [], blocks: [
   { block: "text", sentences: [{ text: "It stalls below 40% duty cycle under 5°C.", evidence: ["E1"] }] },
 ] });
 
-const options = (out, fields = {}) => ({ run: true, credentialFile: null, out, caseIds: ["ticket-profile"], trials: 1, concurrency: 1, timeoutMs: 20_000, ...fields });
+const options = (out, fields = {}) => ({ run: true, credentialFile: null, out, caseIds: ["ticket-profile"], trials: 1, concurrency: 1, ...fields });
 
 test("runs the built writer through the kernel end to end, keeping each call and grading the answer it releases", async () => {
   const out = mkdtempSync(join(tmpdir(), "ask-blocks-built-run-"));
