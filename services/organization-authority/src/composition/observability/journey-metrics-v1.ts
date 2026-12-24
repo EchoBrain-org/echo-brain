@@ -1,7 +1,6 @@
 import { PERSON_ANSWER_OUTCOMES_V8 } from "@echo-brain/organization-api";
 import type { JourneyTelemetryEventV1 } from "@echo-brain/organization-authority-kernel/shared/journey-telemetry-v1";
 
-/** Historical staging namespace; production has its own metrics namespace. */
 export const STAGING_JOURNEY_METRICS_NAMESPACE_V1 =
   "EchoBrain/StagingJourneyV1" as const;
 export const AUTHORITY_JOURNEY_METRICS_NAMESPACE_V1 = "EchoBrain/AuthorityJourneyV1" as const;
@@ -58,18 +57,12 @@ function record(
   return Object.freeze(result);
 }
 
-/**
- * Projects one normalized operational journey event into independent EMF records.
- * Each record deliberately has only one dimension set, preventing accidental
- * CloudWatch metric cross-products. Correlation and deploy identifiers never
- * leave the source event through this formatter.
- */
+/** One dimension set per record, or CloudWatch multiplies the metrics. Correlation and deploy identifiers must never enter a metric. */
 export function formatJourneyTelemetryMetricsV1(
   event: JourneyTelemetryEventV1,
 ): readonly JourneyMetricRecordV1[] {
   const diagnostic = event.diagnostic;
-  // Connector exchanges are diagnostic children of the ingress request. Keep
-  // them in journey logs without multiplying the existing ingress metrics.
+  // Connector exchanges are children of the ingress request; counting them would multiply the ingress metrics.
   if (diagnostic.phase === "http_request" && !diagnostic.root) {
     return Object.freeze([]);
   }
