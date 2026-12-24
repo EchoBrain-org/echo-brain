@@ -20,18 +20,13 @@ interface IssuedPersonOnboardingLoginGrant {
   readonly expires_at: string;
 }
 
-/**
- * Version 2 deliberately changes the artifact version rather than extending
- * v1. Released v1 readers reject unknown keys, so a v1 artifact with an
- * additive `expected_email` field would strand recipients on older clients.
- */
+/** Readers reject unknown keys, so any added field needs a new schema_version. */
 export interface PersonOnboardingInvitationV2 {
   schema_version: 2;
   kind: "echo-person-onboarding-invitation";
   authority_url: string;
   login_grant: string;
   expires_at: string;
-  /** The exact canonical work address selected for this one-time grant. */
   expected_email: string;
 }
 
@@ -77,10 +72,7 @@ function fsyncParent(path: string): void {
   }
 }
 
-/**
- * Creates the file before issuing the grant, so no grant exists for a path that
- * cannot be written.
- */
+/** Creates the file before it issues the grant, so no grant exists for a path that cannot be written. */
 export function writePersonOnboardingInvitation(input: {
   readonly output_path: string;
   readonly authority_url: string;
