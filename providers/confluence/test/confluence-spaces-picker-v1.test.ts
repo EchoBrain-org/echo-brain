@@ -1,9 +1,10 @@
 import Database from 'better-sqlite3';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { expect, it, vi } from 'vitest';
-import { ConfluenceConnectionStoreV1 } from '../src/confluence-connection-store-v1.js';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../src/confluence-validation-v1.js';
 import { createConfluencePersonConnectionV1 } from '../src/confluence-person-connection-v1.js';
-import type { ConfluenceNangoV1 } from '../src/confluence-nango-v1.js';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
 const person = { organization_id: 'org-fixture', principal_id: 'person-fixture', membership_id: 'member-fixture' };
@@ -12,13 +13,13 @@ const site = 'https://fixture.atlassian.net';
 type Space = { readonly id: string; readonly key: string; readonly name: string };
 function fixture(next = `https://api.atlassian.com/ex/confluence/${cloud}/wiki/api/v2/spaces?limit=20&cursor=next-page`, spaces: readonly Space[] = [{ id: '100', key: 'ECHO', name: 'ECHO product' }]) {
   const db = new Database(':memory:');
-  const store = new ConfluenceConnectionStoreV1(db);
+  const store = new PersonConnectionStoreV1(db, CONFLUENCE_PERSON_PROVIDER_V1);
   const begun = store.begin(person);
   const stored = store.complete(person, begun.attempt, 'confluence-reference', cloud, 'account-fixture', site);
   const secondAttempt = store.begin(other);
   store.complete(other, secondAttempt.attempt, 'confluence-reference-two', cloud, 'account-other', site);
   const tags = { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: begun.attempt };
-  const nango: ConfluenceNangoV1 = {
+  const nango: NangoPersonConnectionV1 = {
     connect: vi.fn(async () => ({ link: 'https://connect.nango.dev/fixture' })),
     find: vi.fn(async () => undefined), disconnect: vi.fn(async () => undefined),
     connection: vi.fn(async () => ({ tags, access_token: 'synthetic-confluence-token' })),

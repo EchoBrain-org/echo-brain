@@ -4,10 +4,10 @@ import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import { expect, it, vi } from 'vitest';
-import { ConfluenceConnectionStoreV1 } from '../src/confluence-connection-store-v1.js';
-import { ConfluenceProjectMappingStoreV1 } from '../src/confluence-project-mapping-store-v1.js';
-import { createConfluencePersonConnectionV1 } from '../src/confluence-person-connection-v1.js';
-import type { ConfluenceNangoV1 } from '../src/confluence-nango-v1.js';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../src/confluence-validation-v1.js';
+import { createConfluencePersonConnectionV1, createConfluenceProjectMappingStoreV1 } from '../src/confluence-person-connection-v1.js';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
 const project = 'prj_00000000-0000-4000-8000-000000000010';
@@ -17,13 +17,13 @@ const person = { organization_id: 'org-fixture', principal_id: 'person-fixture',
 /** One connected person, a project grant that can be revoked, and a fake Confluence Cloud with one page in space 123. */
 function fixture() {
   const db = new Database(':memory:');
-  const store = new ConfluenceConnectionStoreV1(db);
-  const mappings = new ConfluenceProjectMappingStoreV1(db);
+  const store = new PersonConnectionStoreV1(db, CONFLUENCE_PERSON_PROVIDER_V1);
+  const mappings = createConfluenceProjectMappingStoreV1(db);
   const begun = store.begin(person);
   store.complete(person, begun.attempt, 'confluence-reference', cloud, 'account-fixture', site);
   const tags = { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: begun.attempt };
   const unused = async () => { throw new Error('unused'); };
-  const nango: ConfluenceNangoV1 = { connect: vi.fn(unused), find: vi.fn(unused), disconnect: vi.fn(unused),
+  const nango: NangoPersonConnectionV1 = { connect: vi.fn(unused), find: vi.fn(unused), disconnect: vi.fn(unused),
     connection: vi.fn(async () => ({ tags, access_token: 'synthetic-confluence-token' })) };
   const fetch = vi.fn(async (url: string | URL | Request) => {
     const path = new URL(String(url)).pathname;
@@ -88,7 +88,7 @@ it('connects another Confluence account only after the person\'s own Disconnect'
   const db = new Database(':memory:');
   try {
     let account = 'account-fixture', tags: Readonly<Record<string, string>> = {};
-    const nango: ConfluenceNangoV1 = { connect: vi.fn(async value => { tags = value; return { link: 'https://connect.nango.dev/fixture' }; }),
+    const nango: NangoPersonConnectionV1 = { connect: vi.fn(async value => { tags = value; return { link: 'https://connect.nango.dev/fixture' }; }),
       find: vi.fn(async value => `confluence-reference-${value.echo_attempt}`), disconnect: vi.fn(async () => {}),
       connection: vi.fn(async () => ({ tags, access_token: 'synthetic-confluence-token' })) };
     const fetch = vi.fn(async (url: string | URL | Request) => {
@@ -97,7 +97,7 @@ it('connects another Confluence account only after the person\'s own Disconnect'
       if (path.endsWith('/rest/api/user/current')) return Response.json({ accountId: account, type: 'known', accountType: 'atlassian' });
       throw new Error(`unexpected Confluence endpoint ${path}`);
     });
-    const service = createConfluencePersonConnectionV1({ store: new ConfluenceConnectionStoreV1(db), nango, cloud_id: cloud, fetch: fetch as typeof globalThis.fetch,
+    const service = createConfluencePersonConnectionV1({ store: new PersonConnectionStoreV1(db, CONFLUENCE_PERSON_PROVIDER_V1), nango, cloud_id: cloud, fetch: fetch as typeof globalThis.fetch,
       authenticate: token => ({ ...person, authorization_sha256: canonicalSha256({ token }) }) });
     const session = { access_token: 'session' };
     const connectAs = async (who: string) => { account = who; const begun = await service.connect(session); return service.status({ ...session, attempt: begun.attempt }); };

@@ -9,9 +9,7 @@
   "entry_points":[
     "providers/confluence/src/confluence-person-live-evidence-reader-v1.ts",
     "providers/confluence/src/confluence-person-connection-v1.ts",
-    "providers/confluence/src/confluence-connection-store-v1.ts",
-    "providers/confluence/src/confluence-nango-v1.ts",
-    "providers/confluence/src/confluence-project-mapping-store-v1.ts",
+    "providers/confluence/src/confluence-validation-v1.ts",
     "providers/confluence/src/confluence-person-connection-http-application-v1.ts"
   ],
   "owned_source_paths":["providers/confluence/src/**"],

@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { ConfluenceConnectionStoreV1 } from '@echo-brain/provider-confluence/confluence-connection-store-v1';
-import { ConfluenceProjectMappingStoreV1 } from '@echo-brain/provider-confluence/confluence-project-mapping-store-v1';
-import { JiraConnectionStoreV1 } from '@echo-brain/provider-jira/jira-connection-store-v1';
-import { JiraProjectMappingStoreV1 } from '@echo-brain/provider-jira/jira-project-mapping-store-v1';
+import { createConfluenceProjectMappingStoreV1 } from '@echo-brain/provider-confluence/confluence-person-connection-v1';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '@echo-brain/provider-confluence/confluence-validation-v1';
+import { createJiraProjectMappingStoreV1 } from '@echo-brain/provider-jira/jira-person-connection-v1';
+import { JIRA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-jira/jira-validation-v1';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import type { PersonContextProjectAuthorizationV1, PersonContextProjectNamesV1, PersonLiveConnectorDefinitionV1 } from '../src/application/ports/person-context-live-runtime-v1.js';
 import { confluencePersonLiveConnectorsV1, openConfluencePersonLiveRuntimeV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { jiraPersonLiveConnectorsV1, openJiraPersonLiveRuntimeV1 } from '../src/composition/jira-person-live-runtime-v1.js';
@@ -31,7 +32,7 @@ const audit = { record: vi.fn(async (release: PersonLiveEvidenceReleaseV1) => ca
 const configuration = { enabled: true as const, cloud_id: CLOUD, integration_id: 'fixture', nango_authorization: () => 'synthetic-nango-key-0000000000000000' };
 
 /** A person already connected to the tool, with one ECHO project mapped, in a store the runtime shares. */
-function connected(store: JiraConnectionStoreV1 | ConfluenceConnectionStoreV1) {
+function connected(store: PersonConnectionStoreV1) {
   const attempt = store.begin(person).attempt;
   store.complete(person, attempt, 'fixture-reference', CLOUD, 'fixture-account', SITE);
   const tags = { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: attempt };
@@ -65,8 +66,8 @@ describe('tool container connectors share their tool\'s runtime (research tool c
         '/project/search': { isLast: true, values: [{ id: '10000', key: 'ECHO', name: 'Echo Platform', self: `${SITE}/rest/api/3/project/10000` }] } },
       registered: [['jira', 'ticket'], ['jira_projects', 'tool_container']], listed: [['tool_container', 'Echo Platform', 'Jira project ECHO: Echo Platform\nECHO projects: Launchscope']],
       connectors(database: Database.Database, fetch: typeof globalThis.fetch) {
-        const nango = connected(new JiraConnectionStoreV1(database));
-        new JiraProjectMappingStoreV1(database).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { cloud_id: CLOUD, project_id: '10000', project_key: 'ECHO' });
+        const nango = connected(new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1));
+        createJiraProjectMappingStoreV1(database).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { cloud_id: CLOUD, project_id: '10000', project_key: 'ECHO' });
         const runtime = counted(() => openJiraPersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration, seams: { database, nango, fetch }, authorize_project: authorize, project_names: names }));
         return { counts: runtime.counts, definitions: jiraPersonLiveConnectorsV1(() => runtime.open()) };
       } },
@@ -75,8 +76,8 @@ describe('tool container connectors share their tool\'s runtime (research tool c
         '/api/v2/spaces': { results: [{ id: '42', key: 'ENG', name: 'Engineering' }], _links: {} } },
       registered: [['confluence', 'page'], ['confluence_spaces', 'tool_container']], listed: [['tool_container', 'Engineering', 'Confluence space ENG: Engineering\nECHO projects: Launchscope']],
       connectors(database: Database.Database, fetch: typeof globalThis.fetch) {
-        const nango = connected(new ConfluenceConnectionStoreV1(database));
-        new ConfluenceProjectMappingStoreV1(database).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { cloud_id: CLOUD, space_ids: ['42'] });
+        const nango = connected(new PersonConnectionStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1));
+        createConfluenceProjectMappingStoreV1(database).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { cloud_id: CLOUD, space_ids: ['42'] });
         const runtime = counted(() => openConfluencePersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration, seams: { database, nango, fetch }, authorize_project: authorize, project_names: names }));
         return { counts: runtime.counts, definitions: confluencePersonLiveConnectorsV1(() => runtime.open()) };
       } },

@@ -1,24 +1,23 @@
 import { createPersonConnectionLifecycleV1, type PersonConnectionAuthorizationV1 } from '@echo-brain/provider-runtime/person-connection-lifecycle-v1';
-import { createPersonProjectMappingAccessV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
-import { validateJiraProjectReadV1, validateJiraProjectSetV1, type JiraProjectMappingV1 } from '@echo-brain/provider-jira-client/organization-api/jira-project-mapping-v1';
-import type { JiraProjectMappingStoreV1 } from './jira-project-mapping-store-v1.js';
+import type { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
+import { createPersonProjectMappingAccessV1, PersonProjectMappingStoreV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
+import { validateJiraProjectMappingV1, validateJiraProjectReadV1, validateJiraProjectSetV1, type JiraProjectMappingV1 } from '@echo-brain/provider-jira-client/organization-api/jira-project-mapping-v1';
 import type { PersonTicketCitationV1 } from '@echo-brain/organization-api';
 import type { PersonLiveEvidenceAuditV1, PersonLiveEvidenceSourceV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import type { JiraConnectionStoreV1 } from './jira-connection-store-v1.js';
 import { createJiraCloudTransportV1, type JiraCloudTransportV1 } from './jira-cloud-transport-v1.js';
 import { createJiraPersonLiveContainerReaderV1 } from './jira-person-live-container-reader-v1.js';
 import { createJiraPersonLiveEvidenceReaderV1 } from './jira-person-live-evidence-reader-v1.js';
-import type { JiraNangoV1 } from './jira-nango-v1.js';
 import { verifyAtlassianConnectionV1 } from '@echo-brain/provider-runtime/atlassian-connection-verification-v1';
 import { jiraProjectMatches, parseJiraProject, readJiraAssigneeAccountsV1, readJiraReadableTicketsV1 } from './jira-payload-v1.js';
 import { JIRA_ID, JIRA_PERSON_PROVIDER_V1, jiraFailure } from './jira-validation-v1.js';
 
 export function createJiraPersonConnectionV1(options: {
-  readonly store: JiraConnectionStoreV1;
-  readonly nango: JiraNangoV1;
+  readonly store: PersonConnectionStoreV1;
+  readonly nango: NangoPersonConnectionV1;
   readonly cloud_id: string;
   readonly fetch: typeof fetch;
-  readonly project_mappings?: JiraProjectMappingStoreV1;
+  readonly project_mappings?: PersonProjectMappingStoreV1<JiraProjectMappingV1>;
   /** Current exact ECHO project grant, supplied only by Authority composition. */
   readonly authorize_project?: PersonProjectAuthorizationV1;
   /** Current names of the ECHO projects the asker can see; a Jira project's container item names those mapped to it. */
@@ -81,3 +80,7 @@ export function createJiraPersonConnectionV1(options: {
   });
 }
 export type JiraPersonConnectionV1 = ReturnType<typeof createJiraPersonConnectionV1>;
+
+export function createJiraProjectMappingStoreV1(database: ConstructorParameters<typeof PersonProjectMappingStoreV1>[0]) {
+  return new PersonProjectMappingStoreV1(database, JIRA_PERSON_PROVIDER_V1, validateJiraProjectMappingV1);
+}

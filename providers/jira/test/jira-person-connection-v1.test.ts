@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { JiraProjectMappingStoreV1 } from '../src/jira-project-mapping-store-v1.js';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,10 +6,11 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
-import { JiraConnectionStoreV1 } from '../src/jira-connection-store-v1.js';
-import { createJiraPersonConnectionV1 } from '../src/jira-person-connection-v1.js';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
+import { createJiraPersonConnectionV1, createJiraProjectMappingStoreV1 } from '../src/jira-person-connection-v1.js';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import type { JiraNangoV1 } from '../src/jira-nango-v1.js';
+import { JIRA_PERSON_PROVIDER_V1 } from '../src/jira-validation-v1.js';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
 const echoProject = 'prj_00000000-0000-4000-8000-000000000010';
@@ -18,14 +18,14 @@ const site = 'https://echo-fixture.atlassian.net';
 const person = { organization_id: 'org_00000000-0000-4000-8000-000000000001', principal_id: 'person-fixture', membership_id: 'mem_00000000-0000-4000-8000-000000000001' };
 function fixture(previousKeys: readonly string[] = []) {
   let now = Date.UTC(2026, 9, 1, 0, 0, 0);
-  const database = new Database(':memory:'); const store = new JiraConnectionStoreV1(database, () => now);
-  const mappings = new JiraProjectMappingStoreV1(database);
+  const database = new Database(':memory:'); const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1, () => now);
+  const mappings = createJiraProjectMappingStoreV1(database);
   let projectRole: 'lead' | 'member' | null = 'lead'; let projectTenure = 1;
   let active = true; let account = 'synthetic-account'; let resourceCloud = cloud; let resourceSite = site; let scopes = ['read:jira-work', 'read:jira-user']; let moved = false;
   let pendingTags: Readonly<Record<string, string>> = {}; let refresh = 0; let connectionIndex = 0; let denied = false; let hook: ((url: string, init: RequestInit) => Promise<void> | void) | undefined;
   const connections = new Map<string, { readonly tags: Readonly<Record<string, string>> }>();
   const finishAuthorization = () => { const reference = `synthetic-nango-reference-${++connectionIndex}`; connections.set(reference, { tags: pendingTags }); return reference; };
-  const nango: JiraNangoV1 = {
+  const nango: NangoPersonConnectionV1 = {
     connect: vi.fn(async (value) => { pendingTags = value; return { link: 'https://connect.nango.dev/synthetic-consent' }; }),
     connection: vi.fn(async reference => {
       const metadata = connections.get(reference);
@@ -114,9 +114,9 @@ describe('Nango-backed personal Jira connection', () => {
     const directory = mkdtempSync(join(tmpdir(), 'echo-jira-attempt-'));
     const path = join(directory, 'connections.sqlite');
     try {
-      const first = new Database(path); const started = new JiraConnectionStoreV1(first, () => Date.UTC(2026, 9, 1));
+      const first = new Database(path); const started = new PersonConnectionStoreV1(first, JIRA_PERSON_PROVIDER_V1, () => Date.UTC(2026, 9, 1));
       const attempt = started.begin(person); started.cancel(person, attempt.attempt); first.close();
-      const second = new Database(path); const reopened = new JiraConnectionStoreV1(second, () => Date.UTC(2026, 9, 1));
+      const second = new Database(path); const reopened = new PersonConnectionStoreV1(second, JIRA_PERSON_PROVIDER_V1, () => Date.UTC(2026, 9, 1));
       expect(reopened.status(person, attempt.attempt)).toMatchObject({ status: 'cancelled', failure_reason: null });
       expect(reopened.current(person)).toBeUndefined();
       expect(() => reopened.pending(person, attempt.attempt)).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
@@ -134,7 +134,7 @@ describe('Nango-backed personal Jira connection', () => {
       const opened = await source!.open({ item: result.items[0]!.id }); await source!.revalidate({});
       expect(opened.items[0]).toMatchObject({ kind: 'ticket', text: 'ECHO-1: Synthetic launch\n\nSynthetic Friday' });
       expect(f.store.current(person)).toEqual(before);
-      expect(new JiraConnectionStoreV1(f.database).current(person)).toEqual(before);
+      expect(new PersonConnectionStoreV1(f.database, JIRA_PERSON_PROVIDER_V1).current(person)).toEqual(before);
       expect(f.transport.mock.calls.every(([, init]) => init!.redirect === 'error' && new Headers(init!.headers).get('authorization')?.startsWith('Bearer synthetic-access-'))).toBe(true);
       const stored = JSON.stringify(f.database.prepare('SELECT * FROM jira_person_binding_v1').all());
       for (const excluded of ['synthetic-access-', 'Synthetic Friday', 'Synthetic launch', 'refresh_token', 'connect.nango.dev']) expect(stored).not.toContain(excluded);
@@ -601,10 +601,10 @@ describe('ECHO project to Jira project setting', () => {
     const path = join(directory, 'mapping.sqlite');
     let db = new Database(path);
     try {
-      let store = new JiraProjectMappingStoreV1(db);
+      let store = createJiraProjectMappingStoreV1(db);
       const mapping = { cloud_id: cloud, project_id: '10000', project_key: 'ECHO' };
       const first = store.set(person.organization_id, echoProject, null, canonicalSha256('first'), mapping);
-      db.close(); db = new Database(path); store = new JiraProjectMappingStoreV1(db);
+      db.close(); db = new Database(path); store = createJiraProjectMappingStoreV1(db);
       expect(store.read(person.organization_id, echoProject)).toEqual(first);
       expect(store.read('another-organization', echoProject).mapping).toBeNull();
       const removed = store.set(person.organization_id, echoProject, first.revision, canonicalSha256('removed'), null);

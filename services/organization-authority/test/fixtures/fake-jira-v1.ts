@@ -1,7 +1,7 @@
 import { expect, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
-import type { JiraNangoV1 } from '@echo-brain/provider-jira/jira-nango-v1';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 
 export const FIXTURE_JIRA_CLOUD_V1 = '00000000-0000-4000-8000-000000000007';
 export const FIXTURE_JIRA_SITE_V1 = 'https://echo-fixture.atlassian.net';
@@ -13,7 +13,7 @@ export function fakeJiraNangoV1() {
   let pending = '';
   let attempts = 0;
   const connections = new Map<string, { readonly tags: Readonly<Record<string, string>>; readonly access_token: string }>();
-  const nango: JiraNangoV1 = {
+  const nango: NangoPersonConnectionV1 = {
     connect: vi.fn(async value => { tags = value; pending = `fixture-jira-${++attempts}`; return { link: 'https://connect.nango.dev/fixture-jira' }; }),
     connection: vi.fn(async reference => {
       const connection = connections.get(reference);
