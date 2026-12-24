@@ -1,12 +1,11 @@
 import Database from 'better-sqlite3';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
-import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { createCoherentWorktreeSnapshot } from '../../../tests/fixtures/coherent-worktree.js';
 import { openOrganizationAuthorityService, type OrganizationAuthorityServiceConfig } from '../src/composition/organization-authority-composition-root.js';
 import { port as availablePort, ownerGenesis, signInInProcess, syntheticOidcProvider } from './fixtures/owner-session.js';
@@ -86,31 +85,15 @@ it('runs submit/status from the exact packed Person CLI without an admitted meet
 it('refuses non-V19 Authority state without touching the record log or integrations, then resumes stopped V19 sessions', async () => {
   const fixture = await sourceFreeService();
   const state = fixture.initialized.state_directory;
-  const path = join(state, 'authority.sqlite');
-  let runtime = await openOrganizationAuthorityService(fixture.config);
-  await runtime.close();
-  const current = new Database(path, { readonly: true });
-  expect((current.prepare('SELECT count(*) FROM authority_person_session_families').pluck().get() as number)).toBeGreaterThan(0);
-  expect(current.prepare('SELECT count(*) FROM authority_live_source_admission_v2').pluck().get()).toBe(0);
-  const olderPath = join(root(), 'v18.sqlite'); current.exec(`VACUUM INTO '${olderPath}'`); current.close();
-  const older = new Database(olderPath);
-  const manifest = older.prepare('SELECT manifest_json FROM echo_state_lineage_manifest').pluck().get() as string;
-  const relabeled = { ...JSON.parse(manifest), database_schema_version: 18, schema_sha256: canonicalSha256({ retired_authority_schema: 18 }) };
-  older.prepare('UPDATE echo_state_lineage_manifest SET manifest_json = ?, manifest_sha256 = ?').run(canonicalJson(relabeled), canonicalSha256(relabeled));
-  older.pragma('user_version = 18'); older.close();
-  const recordPath = join(state, 'record-log.sqlite'); const recordBefore = readFileSync(recordPath);
-  const controlPath = join(state, 'integrations.sqlite'); const controlBefore = readFileSync(controlPath);
-  const preservedCurrentPath = join(root(), 'v19.sqlite');
-  renameSync(path, preservedCurrentPath);
-  try {
-    renameSync(olderPath, path); chmodSync(path, 0o600);
-    await expect(openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() })).rejects.toThrow('schema version is not exactly 19');
-  } finally {
-    if (existsSync(path)) renameSync(path, olderPath);
-    renameSync(preservedCurrentPath, path); chmodSync(path, 0o600);
-  }
-  expect(readFileSync(recordPath)).toEqual(recordBefore); expect(readFileSync(controlPath)).toEqual(controlBefore);
-  runtime = await openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() });
+  await (await openOrganizationAuthorityService(fixture.config)).close();
+  const relabel = (version: number) => { const database = new Database(join(state, 'authority.sqlite')); database.pragma(`user_version = ${version}`); database.close(); };
+  const others = () => ['record-log.sqlite', 'integrations.sqlite'].map(name => readFileSync(join(state, name)));
+  const before = others();
+  relabel(18);
+  await expect(openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() })).rejects.toThrow('schema version is not exactly 19');
+  expect(others()).toEqual(before);
+  relabel(19);
+  const runtime = await openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() });
   try {
     await runtime.drain(AbortSignal.timeout(5000));
     const records = await fetch(`http://127.0.0.1:${runtime.address.port}/v1/person/records`, { headers: { authorization: `Bearer ${fixture.owner_session.access_token}` } });

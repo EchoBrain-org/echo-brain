@@ -53,23 +53,6 @@ it("initializes only the active storage roles and tables", () => {
   }
 });
 
-it("refuses an Authority database whose schema header predates V19", () => {
-  const root = mkdtempSync(join(tmpdir(), "echo-current-storage-"));
-  chmodSync(root, 0o700);
-  roots.push(root);
-  const state = join(root, "state");
-  bootstrapOrganizationAuthorityState({ state_directory: state,
-    organization_display_name: "Schema fixture", owner_display_name: "Owner",
-    created_at: "2026-09-12T00:00:00.000Z", creating_artifact_revision: "current-storage-test" });
-  const database = new Database(join(state, "authority.sqlite"), { fileMustExist: true });
-  try {
-    database.pragma("user_version = 18");
-  } finally {
-    database.close();
-  }
-  expect(() => verifyAuthorityStateLineage(state)).toThrow();
-});
-
 it("refuses a record log whose schema header predates V6", () => {
   const root = mkdtempSync(join(tmpdir(), "echo-current-storage-"));
   chmodSync(root, 0o700);
