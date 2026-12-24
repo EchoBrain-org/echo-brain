@@ -1,10 +1,7 @@
-/** Single mapping, attempt status and disconnect responses are small closed records. */
 export const PERSON_TOOL_SMALL_RESPONSE_MAX_BYTES_V1 = 8 * 1024;
 /** Consent permits a 4,096-code-unit URL, at up to six JSON bytes per code unit. */
 export const PERSON_TOOL_CONNECT_RESPONSE_MAX_BYTES_V1 = 32 * 1024;
-/** The same 1 MiB as a Person route's response, so a long meeting's whole review card comes back in one response. */
 export const PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 = 1024 * 1024;
-/** The ordinary provider-route request bound. The personal meetings route also accepts a larger desktop transcript. */
 export const PERSON_TOOL_REQUEST_MAX_BYTES_V1 = 64 * 1024;
 
 export interface PersonToolJsonRequestV1<T> {
@@ -42,9 +39,9 @@ export interface PersonToolVerbContextV1 {
   readonly host: PersonToolHostV1;
   readonly values: Readonly<Record<string, string | boolean | undefined>>;
   print(value: unknown): void;
-  /** One bounded line of standard input, echoed as typed: never a token. */
+  /** Echoed as typed: never a token. */
   read_interactive_line(): Promise<string>;
-  /** One bounded hidden line, the only way a verb receives a token; a terminal first shows `prompt`. */
+  /** Hidden: the only way a verb receives a token. */
   read_secret_line(prompt: string): Promise<string>;
   open_browser(url: string): boolean | Promise<boolean>;
   sleep(ms: number): Promise<void>;
@@ -62,7 +59,6 @@ export interface PersonToolProviderV1 {
   readonly verbs: Readonly<Partial<Record<PersonToolVerbNameV1, PersonToolVerbV1>>>;
 }
 
-/** A refused, cancelled or unfinished tool step: fixed copy plus a machine-readable reason. */
 export class PersonToolOutcomeErrorV1 extends Error {
   constructor(readonly reason: string, message: string) {
     super(message);

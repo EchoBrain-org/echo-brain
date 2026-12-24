@@ -3,10 +3,7 @@ import { validatePersonAnswerCitationV6 } from './person-answer-v4.js';
 import type { PersonAnswerCitationV6 } from './person-answer-v8.js';
 import { asEnumerableRecord as object, assertExactKeys, assertUnique as unique, boundedLine as line, boundedList as list, fail, isCalendarDay } from './validation.js';
 
-/**
- * A model writes the one-line summaries and each item's relation; code builds the layout, the citations and the people.
- * The card never holds drafted ticket text or suggested edits: ECHO never writes into Jira or Confluence.
- */
+/** A card holds no drafted ticket text or suggested edits: ECHO never writes into Jira or Confluence. */
 export type PersonImpactRelationV1 = 'confirms' | 'conflicts' | 'needs_updating';
 
 export interface PersonImpactDecidedV1 {
@@ -16,10 +13,8 @@ export interface PersonImpactDecidedV1 {
 
 export interface PersonImpactAffectedV1 {
   readonly citation_index: number;
-  /** What the item says now: a one-line summary, or its details when the card is not assessed. */
   readonly says_now: string;
   readonly relation?: PersonImpactRelationV1;
-  /** What the record requires of this item, in the record's own terms ("two decimals from DVT"). */
   readonly expected?: string;
   readonly owner?: string;
   readonly date_at_risk?: { readonly date: string; readonly milestone: string };
@@ -33,7 +28,6 @@ export interface PersonImpactPersonV1 {
 export interface PersonImpactCardV1 {
   readonly decided: readonly PersonImpactDecidedV1[];
   readonly affected: readonly PersonImpactAffectedV1[];
-  /** Facts research did not find, and coverage notes. */
   readonly unconfirmed: readonly string[];
   readonly people: readonly PersonImpactPersonV1[];
   /** `not_assessed`: no model wrote it, so the affected items are only possibly affected. */
@@ -41,7 +35,6 @@ export interface PersonImpactCardV1 {
   readonly citations: readonly PersonAnswerCitationV6[];
 }
 
-/** Presentation: how much of an item's own text a card or an open item shows. The whole text opens through its citation. */
 export const PERSON_IMPACT_CARD_PREVIEW_CHARS_V1 = 300;
 
 const ANY = Number.POSITIVE_INFINITY;
