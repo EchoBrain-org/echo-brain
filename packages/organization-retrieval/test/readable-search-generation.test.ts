@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -699,6 +699,31 @@ describe("immutable readable-search generation v1", () => {
         query: "searchable",
       }),
     ).toThrow("active-generation handle is unavailable");
+  });
+
+  it("refuses a manifest that is not canonical JSON even when its digest matches: a plane's, given or stored, and the generation's", () => {
+    const directory = tempDirectory();
+    const given = input(directory, [shared("member")]);
+    const indented = (json: string) => JSON.stringify(JSON.parse(json), null, 2);
+    const plane = indented(given.lineage.planes.facts.manifest_json);
+    const facts = { ...given.lineage.planes.facts, manifest_json: plane, manifest_sha256: digest(plane) };
+    expect(() => buildReadableSearchGenerationV1({ ...given, lineage: { ...given.lineage, planes: { ...given.lineage.planes, facts } } }))
+      .toThrow("facts lineage manifest is not canonical");
+
+    const built = buildReadableSearchGenerationV1(given);
+    const warm = (manifest_sha256 = built.manifest_sha256) =>
+      warmReadableSearchActiveGenerationV1({ state_directory: directory, active_generation: { ...activeGeneration(built), manifest_sha256 } });
+    warm();
+    const manifestPath = join(built.generation_directory, "manifest.json");
+    const canonical = readFileSync(manifestPath, "utf8");
+    writeFileSync(manifestPath, indented(canonical));
+    expect(() => warm(digest(indented(canonical)))).toThrow("must be canonical JSON");
+    writeFileSync(manifestPath, canonical);
+
+    const database = new Database(join(built.generation_directory, "segments", built.manifest.segments[0]!.segment_id, "facts.sqlite"));
+    database.prepare("UPDATE echo_state_lineage_manifest SET manifest_json = ?, manifest_sha256 = ?").run(plane, digest(plane));
+    database.close();
+    expect(() => warm()).toThrow("facts plane lineage manifest is invalid");
   });
 
   it("does not create a missing state directory while serving", () => {
