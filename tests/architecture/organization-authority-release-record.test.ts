@@ -373,7 +373,7 @@ for ((i=1; i<=$#; i++)); do
   if [[ "\${!i}" == --prefix ]]; then j=$((i + 1)); prefix="\${!j}"; fi
 done
 mkdir -p "$prefix/bin" "$prefix/lib/node_modules/@echo-brain/person-client/dist"
-printf '#!/usr/bin/env bash\\nif [[ "$1" == --version ]]; then printf "0.1.0-internal.1\\\\n"; else printf "{}\\\\n"; fi\\n' > "$prefix/bin/echo-brain"
+printf '#!/usr/bin/env bash\\nif [[ "$1" == --version ]]; then printf "0.1.0-internal.1\\\\n"; else [[ "$*" == "person status" ]] && printf "{}\\\\n"; fi\\n' > "$prefix/bin/echo-brain"
 chmod 0755 "$prefix/bin/echo-brain"
 printf '%s\\n' '{"schema_version":1,"kind":"echo-packaged-build-identity","product_version":"0.1.0-internal.1","source_sha":"${sourceSha}","source_kind":"materialized-commit"}' > "$prefix/lib/node_modules/@echo-brain/person-client/dist/build-identity.v1.json"
 `,
@@ -949,6 +949,7 @@ fi
       HOME: home,
     });
     expect(installed.status).toBe(0);
+    expect(installed.stdout).toBe("{}\n");
     expect(readFileSync(session, "utf8")).toBe("existing-private-session");
   });
 
