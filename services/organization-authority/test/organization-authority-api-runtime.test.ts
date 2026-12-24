@@ -266,16 +266,10 @@ describe("Organization Authority API runtime", () => {
     try {
       let claims: Readonly<Record<string, unknown>> = { email: "someone-else@example.com", email_verified: true };
       let provider = founderOidc(() => claims);
-      const diagnostics: string[] = [];
       // Reads the current database and provider, so a restart rebuilds over both.
       const createSessions = () =>
         sessionsFor(database, pkce, {
           oidc_provider: provider,
-          diagnostics: {
-            oidcLoginDenied(reason) {
-              diagnostics.push(reason);
-            },
-          },
         });
       let sessions = createSessions();
       const begun = sessions.beginOidcLogin({
@@ -292,7 +286,6 @@ describe("Organization Authority API runtime", () => {
           () => undefined,
           (error: unknown) => error,
         );
-      expect(diagnostics).toEqual(["bootstrap_email_mismatch"]);
       expect(firstWrongAccountFailure).toBeInstanceOf(PersonOidcRetryableError);
       expect(
         database

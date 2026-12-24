@@ -61,10 +61,7 @@ function stoppedStateSessions(
       pkce_sealer: crypto,
       oidc_provider: {
         async redeemAuthorizationCode() {
-          return {
-            kind: "terminal_failure",
-            diagnostic_stage: "configuration",
-          };
+          return { kind: "terminal_failure" };
         },
       },
     },
