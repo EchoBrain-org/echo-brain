@@ -5,6 +5,7 @@
 // second product graph beside the registered workspace boundaries.
 //
 import { existsSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { dirname, join, posix } from 'node:path';
 import process from 'node:process';
 import ts from 'typescript';
@@ -13,19 +14,6 @@ import { repositoryWorktree, textFile } from './lib/repository-files.mjs';
 import { checkProviderOwnership } from './lib/provider-ownership.mjs';
 
 const REPO = process.cwd();
-
-// Pinned Node 22 core module set (bare + node: forms both classify here).
-const NODE22_BUILTINS = new Set([
-  'assert', 'assert/strict', 'async_hooks', 'buffer', 'child_process', 'cluster',
-  'console', 'constants', 'crypto', 'dgram', 'diagnostics_channel', 'dns',
-  'dns/promises', 'domain', 'events', 'fs', 'fs/promises', 'http', 'http2',
-  'https', 'inspector', 'inspector/promises', 'module', 'net', 'os', 'path',
-  'path/posix', 'path/win32', 'perf_hooks', 'process', 'punycode', 'querystring',
-  'readline', 'readline/promises', 'repl', 'stream', 'stream/consumers',
-  'stream/promises', 'stream/web', 'string_decoder', 'sys', 'timers',
-  'timers/promises', 'tls', 'trace_events', 'tty', 'url', 'util', 'util/types',
-  'v8', 'vm', 'wasi', 'worker_threads', 'zlib',
-]);
 
 const WORKSPACE_BOUNDARY_REGISTRY = 'tools/workspace-source-boundaries.v1.json';
 const PRODUCT_BOUNDARY_MANIFEST = 'product/source-boundary.v1.json';
@@ -419,7 +407,7 @@ function checkWorkspaceBoundaries(tree, errors) {
       }
     }
     for (const builtin of allowedBuiltins) {
-      if (!NODE22_BUILTINS.has(builtin)) {
+      if (!isBuiltin(builtin)) {
         errors.push(`${manifest.name}: boundary allowlists unknown Node builtin: ${builtin}`);
       }
     }
@@ -534,8 +522,8 @@ function checkWorkspaceBoundaries(tree, errors) {
         }
 
         const builtin = specifier.replace(/^node:/, '');
-        if (specifier.startsWith('node:') || NODE22_BUILTINS.has(specifier)) {
-          if (!NODE22_BUILTINS.has(builtin)) {
+        if (specifier.startsWith('node:') || isBuiltin(specifier)) {
+          if (!isBuiltin(builtin)) {
             errors.push(`${manifest.name}: unknown Node builtin ${specifier} from ${path}`);
           } else if (!allowedBuiltins.has(builtin)) {
             errors.push(`${manifest.name}: Node builtin ${specifier} is not boundary-allowlisted in ${path}`);
