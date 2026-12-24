@@ -11,11 +11,10 @@ import { isApprovalOwnerTextV1, isApprovalSignalIdV1 } from './approval-owner-ch
 import type { RecordInputCodecV4, ValidatedRecordInputV4 } from './record-input-codec-v4.js';
 import type { OrganizationRecordSignalV1 } from './contracts.js';
 
-/** The publisher writes one record per destination group of a decision, each holding only its own items. */
 export const APPROVAL_DECISION_REF_KIND_V2 = 'echo-approval-decision-ref-v2';
 export const APPROVAL_DECISION_CONSEQUENCE_KIND_V1 = 'echo-approval-decision-consequence-v1';
 export const APPROVAL_DECISION_FIELD_V2 = 'approval_decision_ref_v2';
-/** provider_action_kind of every approval decision record; provider_action_sha256 = canonicalSha256(witness.decision). */
+/** `provider_action_sha256` is `canonicalSha256(witness.decision)`. */
 export const APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2 = 'echo-approval-decision-v2';
 export const APPROVAL_DECISION_SNAPSHOT_SURFACE_V1 = 'echo-approval-core';
 const APPROVAL_ROUTE_KIND_V1 = 'echo-approval-route-v1';
@@ -25,27 +24,21 @@ export interface ApprovalDecisionActionOwnerV1 { readonly signal_id: string; rea
 export interface ApprovalDecisionRefV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_REF_KIND_V2;
   readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string;
-  /** This record's own approval id, from approvalRecordIdV2. */
   readonly approval_id: string;
   readonly proposal_approval_id: string;
   readonly command_id: string; readonly action: 'approve'; readonly surface: ApprovalDecisionSurfaceV1;
   readonly candidate_sha256: Sha256Digest;
-  /** The frozen snapshot the reviewer saw (the decision's snapshot_sha256). */
   readonly proposal_snapshot_sha256: Sha256Digest;
-  /** This record's subset of that snapshot. */
   readonly approved_snapshot_sha256: Sha256Digest;
-  /** The decisions then actions the reviewer routed here, in brief order: exactly this record's. */
   readonly route_signal_ids: readonly string[];
   readonly final_approver: { readonly principal_id: string; readonly membership_id: string };
   readonly selected_policy_id: ApprovalDecisionPolicyIdV1; readonly policy_contract_sha256: Sha256Digest; readonly policy_consequence_sha256: Sha256Digest;
   readonly audience_project_ids: readonly string[]; readonly association_project_ids: readonly string[];
-  /** Confirmed owners of this record's actions, in brief order, each once. */
   readonly action_owners: readonly ApprovalDecisionActionOwnerV1[];
   readonly audit_event_id: string; readonly audit_sequence: number; readonly audit_entry_sha256: Sha256Digest;
   readonly provider_action_kind: typeof APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2; readonly provider_action_schema_version: 2;
   readonly provider_action_sha256: Sha256Digest; readonly authorization_proof_sha256: Sha256Digest; readonly approved_at: string;
 }
-/** A record kept private inside projects has the restricted reviewer, no audience, and the projects as its association. */
 export interface ApprovalDecisionConsequenceV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_CONSEQUENCE_KIND_V1; readonly policy_id: ApprovalDecisionPolicyIdV1;
   readonly audience_project_ids: readonly string[]; readonly association_project_ids: readonly string[];
@@ -70,43 +63,28 @@ const DIGEST_KEYS = ['candidate_sha256', 'proposal_snapshot_sha256', 'approved_s
 const EVENT_KEYS = ['kind', 'approved_snapshot', 'approved_snapshot_sha256', 'policy_id', 'policy_contract_sha256', 'policy_consequence', 'policy_consequence_sha256'] as const;
 const CONSEQUENCE_KEYS = ['schema_version', 'kind', 'policy_id', 'audience_project_ids', 'association_project_ids'] as const;
 const PROJECT_ID = /^prj_[0-9a-f-]{36}$/;
-/** The record identifier pattern (the Authority's CHECK pins the proposal's apr_* separately). */
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const COMMAND = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SLACK_COMMAND = /^slack:[A-Za-z0-9._:-]+$/;
 
-/**
- * Each destination has its own id, so the record log's one record per approval holds per destination. A private destination
- * hashes `private: true` in, so its id is never that of the same projects shared, nor Only me's.
- */
+/** The record log allows one record per approval id, so each destination, private or shared, has its own. */
 export function approvalRecordIdV2(proposalApprovalId: string, projectIds: readonly string[], isPrivate = false): string {
   return `apr_${canonicalSha256({ kind: APPROVAL_ROUTE_KIND_V1, approval_id: proposalApprovalId, project_ids: [...projectIds],
     ...(isPrivate ? { private: true } : {}) }).slice(7)}`;
 }
 
-/** Its approver alone reads it, though it is filed in projects. */
 export function isPrivateApprovalRecordV2(record: { readonly policy_id: string; readonly association_project_ids: readonly string[] }): boolean {
   return record.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID && record.association_project_ids.length > 0;
 }
 
-/**
- * `project_ids`: [] = Only me. `unsupported_reasons`, on a private group only: it takes the reasons that support no item. The
- * grouping sets it on the first private group when the decision keeps nothing for Only me.
- */
+/** `project_ids`: [] = Only me. */
 export interface ApprovalDecisionGroupV2 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly unsupported_reasons?: true;
   readonly signal_ids: readonly string[];
 }
 /**
- * A reason's text may speak of any item it supports, so a project group takes a reason only when every item it supports is
- * the group's. A quote is the text of the evidence unit the item cites, which may speak of any item of the meeting, so a
- * project group's spans keep their meeting, block and times but never a quote. A group only its approver reads (Only me, or
- * kept private inside its projects) keeps its quotes and takes every reason that supports one of its items, its links pruned
- * to them. A reason that supports nothing goes to one record only: the Only-me group's, else the first private group's; with
- * neither it is left out.
- *
- * The publisher builds each record with this and the append projector recomputes it from the proposal snapshot, so the two
- * cannot drift.
+ * Privacy: a reason or a quote may speak of any item of the meeting. A project group keeps no quote, and a reason only
+ * when it holds every item the reason supports. The publisher and the append projector must both build the subset here.
  */
 export function approvalDecisionSubsetSnapshotV2(proposal: unknown, group: ApprovalDecisionGroupV2): ApprovedDecisionSnapshotV2 {
   const snapshot = validateApprovedDecisionSnapshotV2(proposal);
@@ -217,7 +195,7 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
   if (!Array.isArray(routed) || routed.some(id => !isApprovalSignalIdV1(id))
     || !same(routed, [...brief.decisions, ...brief.actions].map(signal => signal.id))) fail('Approval decision routes differ from its brief');
   const actions = brief.actions;
-  // Every action, named or not: proposed owners are cleared at the freeze, and only the reference names confirmed ones.
+  // The freeze clears proposed owners, so only the reference names confirmed ones.
   if (actions.some(action => action.owner !== null)) fail('Approval decision snapshot must not carry an owner');
   const owners = ref.action_owners;
   if (!Array.isArray(owners)) fail('Approval decision owners are invalid');
@@ -225,7 +203,7 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
   owners.forEach((item: unknown, index: number) => {
     const entry = exact(item, ['signal_id', 'owner'], `Approval decision owner ${index}`);
     if (!isApprovalSignalIdV1(entry.signal_id) || !isApprovalOwnerTextV1(entry.owner)) fail(`Approval decision owner ${index} is invalid`);
-    // -1 (an unknown id, another record's action, or a decision or rationale id) fails because -1 <= prior.
+    // An unknown id gives -1, and `prior` is never below -1.
     const at = actions.findIndex(action => action.id === entry.signal_id);
     if (at <= prior) fail('Approval decision owners must name approved actions once, in brief order');
     prior = at;
