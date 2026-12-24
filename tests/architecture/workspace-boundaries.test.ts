@@ -615,6 +615,7 @@ describe("workspace source boundaries", () => {
     ];
     const typeFs = "packages/federation-protocol/src/type-fs.ts";
     const typeSqlite = "packages/federation-protocol/src/type-sqlite.ts";
+    const script = "packages/federation-protocol/src/script.mjs";
     const barrel = "packages/organization-api/src/index.ts";
     // A test-named folder inside shipped source is still production source.
     const bridge = "packages/federation-protocol/src/test/bridge.ts";
@@ -630,6 +631,7 @@ describe("workspace source boundaries", () => {
       edges.forEach((source, index) => write(edgePath(index), source));
       write(typeFs, "export type FileStats = import('node:fs').Stats;");
       write(typeSqlite, "export type Database = import('better-sqlite3').Database;");
+      write(script, "import 'node:vm';\n");
       write(barrel, `${readFileSync(join(fixture, barrel), "utf8")}\nexport { createOpenRouterDecisionProcessor } from '${processor}';\n`);
       mkdirSync(dirname(join(fixture, bridge)));
       write(bridge, `import '${processor}';\n`);
@@ -648,6 +650,7 @@ describe("workspace source boundaries", () => {
       ...edges.map((source, index) => [`the whole-module edge ${source}`, reaches(edgePath(index))]),
       ["a type-only Node builtin edge", `Node builtin node:fs is not boundary-allowlisted in ${typeFs}`],
       ["a type-only external package edge", `external import better-sqlite3 is not allowed in ${typeSqlite}`],
+      ["a Node builtin in a JavaScript module", `Node builtin node:vm is not boundary-allowlisted in ${script}`],
       ["a provider export behind an unused name in a shared barrel", reaches(barrel)],
       ["a provider edge from a test-named folder inside shipped source", reaches(bridge)],
       ["a provider asset URL", reaches(asset, "providers/openrouter/assets/telemetry-vocabulary.v1.json")],
