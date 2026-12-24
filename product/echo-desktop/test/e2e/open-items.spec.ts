@@ -260,14 +260,14 @@ test('selects and dismisses open follow-ups in bulk, then undoes their dismissal
   await list.getByRole('button', { name: 'Select all shown' }).click();
   await list.getByRole('button', { name: `Dismiss ${count}`, exact: true }).click();
   const said = list.getByTestId('follow-ups-said');
-  await expect(said).toHaveText(`Dismissed ${count} · Undo ${count} open`);
+  await expect(said).toHaveText(`Dismissed ${count} · Reopen ${count}`);
   await expect(boxes).toHaveCount(0);
   await expect(fold(list, 'Dismissed').getByRole('button', { name: `Dismissed · ${count}` })).toBeVisible();
   const dismissed = requests('set_state');
   expect(dismissed).toHaveLength(count);
   expect(dismissed.every(body => body.state === 'not_relevant')).toBe(true);
   expect(requests('send')).toHaveLength(0);
-  await said.getByRole('button', { name: `Undo ${count} open` }).click();
+  await said.getByRole('button', { name: `Reopen ${count}` }).click();
   await expect(said).toHaveText(`Reopened ${count}`);
   await expect(boxes).toHaveCount(count);
   expect(requests('set_state').slice(count).map(body => body.item_id)).toEqual(dismissed.map(body => body.item_id));

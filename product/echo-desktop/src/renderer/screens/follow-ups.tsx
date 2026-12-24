@@ -348,7 +348,7 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
           <button type="button" class="plain-button small" title="Dismiss all selected follow-ups" disabled={frozen} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
         </>}
         {list.busy && <span class="asking" aria-hidden="true"><i /><i /><i /></span>}
-        <SaidLine said={list.said} testid="follow-ups-said" line={said} disabled={frozen} undoLabel={`Undo ${list.undoDismissals?.length ?? 0} open`} />
+        <SaidLine said={list.said} testid="follow-ups-said" line={said} disabled={frozen} undoLabel={`Reopen ${list.undoDismissals?.length ?? 0}`} />
       </div>
       {more('active')}
       {CLOSED_STATES.map(fold)}
