@@ -303,6 +303,16 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(validatePersonAnswerResponseV8(rendered.result.response)).toEqual(rendered.result.response);
   });
 
+  it("says evidence did not fit, never that nothing was found, when one sentence alone is past the byte bound, and keeps the drafts", async () => {
+    const rendered = await alone({ bundle: bundle([decided]), request_id: REQUEST, replies: [
+      { ...writerReply([{ text: "x".repeat(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4), evidence: ["E1"] }], { not_found: ["the vendor's name"] }), follow_ups: [{ task: "Call the vendor" }] },
+    ] }).render();
+    expect(rendered.result.response).toMatchObject({ outcome: "partial", citations: [], follow_ups: [askFollowUpItemIdV1(REQUEST, 0)] });
+    expect(rendered.result.response.parts).toEqual([{ question: expect.any(String), status: "not_found", statements: [], gap: "Some evidence could not fit in this response.",
+      gap_details: { not_found: "Not found: the vendor's name." } }]);
+    expect([rendered.cited, rendered.fallbacks]).toEqual([[], 0]);
+  });
+
   it("drafts nothing beside a writer that gave no usable reply", async () => {
     const rendered = await alone({ bundle: bundle([decided]), request_id: REQUEST, replies: [{ follow_ups: [{ task: "Call the vendor" }] }, { follow_ups: [{ task: "Call the vendor" }] }] }).render();
     expect(rendered.fallbacks).toBe(1);

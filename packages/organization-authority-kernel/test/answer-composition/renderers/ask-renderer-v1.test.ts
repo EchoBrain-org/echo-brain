@@ -1243,4 +1243,13 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
     expect(blocksOf(on).map(block => block.kind)).toEqual(["answer", "table"]);
     expect(canonicalJsonBytes(on.result.response).byteLength).toBeLessThanOrEqual(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4);
   });
+
+  it("leaves out what changed since, whole, before any sentence of an answer past its byte bound", async () => {
+    const half = "x".repeat(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / 2);
+    const rendered = await alone({ bundle: therm(), answers: "Can PVT start?", earlier: { asked_on: "2026-10-05", statements: [{ text: "PVT waits on the soak.", sources: ["Soak log"] }] },
+      replies: [{ ...reply({ block: "answer", sentences: [{ text: `${half}.`, evidence: ["E1"] }] }), since: [{ text: `Since then ${half}.`, evidence: ["E1"] }] }] }).render("Can PVT start?");
+    expect(rendered.result.response).not.toHaveProperty("since");
+    expect(rendered.result.response).toMatchObject({ outcome: "answered", question: "Can PVT start?", parts: [{ status: "answered", statements: [{ text: `${half}.` }] }] });
+    expect(part(rendered)).not.toHaveProperty("gap");
+  });
 });
