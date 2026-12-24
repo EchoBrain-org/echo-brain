@@ -12,11 +12,9 @@ function fixture(shared = true) {
   const roots = ['packages/contracts', 'providers/alpha', 'providers/beta', 'services/authority', ...(shared ? ['providers/shared', 'providers/common'] : [])];
   const name = (root: string) => `@fixture/${root.split('/')[1]}`;
   json('package.json', { workspaces: roots });
-  json('tools/workspace-source-boundaries.v1.json', { manifests: roots.map(root => `${root}/source-boundary.json`) });
   for (const root of roots) {
-    json(`${root}/package.json`, { name: name(root), exports: { '.': './dist/index.js' } });
+    json(`${root}/package.json`, { name: name(root), exports: { '.': './dist/index.js' }, files: ['dist/**'] });
     json(`${root}/tsconfig.json`, { compilerOptions: { rootDir: 'src', outDir: 'dist' } });
-    json(`${root}/source-boundary.json`, { name: name(root), boundary_root: root, source_root: `${root}/src`, package_json: `${root}/package.json` });
     source(`${root}/src/index.ts`, 'export const value = 1;');
   }
   const architecture = {

@@ -51,11 +51,10 @@ Each component page records or links:
 - regression tests and qualification evidence;
 - deferred work and last verified source or release.
 
-The checked source-boundary registry at
-[`tools/workspace-source-boundaries.v1.json`](../../tools/workspace-source-boundaries.v1.json)
-is the machine-readable inventory for package, service, and Person-client
-workspaces. `npm run check:docs` requires every registered workspace to remain
-reachable from this catalog.
+The workspace list in the root [`package.json`](../../package.json) is the
+machine-readable inventory for package, provider, service, and Person-client
+workspaces. `npm run check:docs` requires every workspace to remain reachable
+from this catalog.
 
 ## Provider and inward workspaces
 

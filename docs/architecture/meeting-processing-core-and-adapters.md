@@ -443,8 +443,8 @@ For a new live connector:
    connector does not extend a provider union or SQL registry in the shared engine.
 3. Register its live definition and expose its Person tools/settings through the
    existing client and desktop composition. Add provider-specific mapping/picker
-   semantics only when project scope needs them. Declare package/source-boundary
-   and deployment dependencies; keep server adapter code out of the Person client.
+   semantics only when project scope needs them. Declare package and
+   deployment dependencies; keep server adapter code out of the Person client.
 4. Test permission loss, scope isolation, stale grants, pagination and same-kind
    coexistence with deterministic fakes. Qualify actual consent/read behavior
    through the operator lane before claiming the live integration is ready.

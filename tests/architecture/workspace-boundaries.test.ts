@@ -16,7 +16,6 @@ import {
 } from "../fixtures/coherent-worktree.js";
 
 const REPO = resolve(import.meta.dirname, "../..");
-const REGISTRY = "tools/workspace-source-boundaries.v1.json";
 const tmpDirs: string[] = [];
 let snapshot: string | undefined;
 const dockerfile = readFileSync(
@@ -30,24 +29,6 @@ afterAll(() =>
     .reverse()
     .forEach((path) => rmSync(path, { recursive: true, force: true })),
 );
-
-interface Registry {
-  registry_version: number;
-  kind: string;
-  retired_workspace_roots: string[];
-  manifests: string[];
-}
-
-interface BoundaryManifest {
-  name: string;
-  workspace: boolean;
-  boundary_root: string;
-  entry_points: string[];
-  owned_source_paths: string[];
-  allowed_workspace_packages: string[];
-  allowed_external_packages: string[];
-  allowed_node_builtins: string[];
-}
 
 interface PackageManifest {
   name: string;
@@ -114,8 +95,9 @@ describe("workspace source boundaries", () => {
       (boundary.adapter_architecture.bootstrap_entrypoints as string[]).push("services/organization-authority/src/missing.ts");
       writeFixtureJson(fixture, path, boundary);
       const packagePath = "providers/openrouter/package.json";
-      const pkg = readFixtureJson<{ exports: Record<string, Record<string, string>> }>(fixture, packagePath);
+      const pkg = readFixtureJson<PackageManifest & { exports: Record<string, Record<string, string>> }>(fixture, packagePath);
       pkg.exports["./llm/openrouter-decision-processor"]!.node = "./dist/another-entry.js";
+      pkg.dependencies!["@echo-brain/federation-protocol"] = "9.9.9";
       writeFixtureJson(fixture, packagePath, pkg);
       result = runBoundary(fixture);
     });
@@ -124,6 +106,7 @@ describe("workspace source boundaries", () => {
       ["reactivation through a retired machine field", "retired machine boundary field is unsupported: entry_points"],
       ["retired provider exceptions", "unsupported or retired: provider_coupled_exceptions"],
       ["a stale bootstrap declaration", "bootstrap entrypoint must name a composing source module: services/organization-authority/src/missing.ts"],
+      ["a workspace dependency on another version", "workspace dependency @echo-brain/federation-protocol must exactly match version"],
       ["a divergent export condition", "requires an explicit workspace export: @echo-brain/provider-openrouter ./llm/openrouter-decision-processor"],
     ])("refuses %s", (_label, message) => {
       expect(result.status).not.toBe(0);
@@ -132,11 +115,11 @@ describe("workspace source boundaries", () => {
   });
 
   describe("ownership and layer refusals", () => {
-    const retiredRoot = readJson<Registry>(REGISTRY).retired_workspace_roots[0]!;
     const unlayered = "services/organization-authority/src/unlayered.ts";
-    const orphan = "src/product/organization/orphan.ts";
+    const orphans = ["src/product/organization/orphan.ts", "services/organization-record/src/orphan.ts", "providers/orphan/src/orphan.ts"];
     const layerProbes = [
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
+      ["services/organization-authority/src/application/document-v1.ts", "@echo-brain/organization-record", "workspace import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
     ] as const;
     const entrypoint = "services/organization-authority/src/clean-live-main.ts";
@@ -149,8 +132,7 @@ describe("workspace source boundaries", () => {
         writeFileSync(file, `import '${dependency}';\n${readFileSync(file, "utf8")}`);
       }
       writeFileSync(join(fixture, entrypoint), 'import "./composition/organization-authority-reset-cli.js";\n');
-      mkdirSync(join(fixture, retiredRoot), { recursive: true });
-      for (const path of [unlayered, orphan]) {
+      for (const path of [unlayered, ...orphans]) {
         mkdirSync(dirname(join(fixture, path)), { recursive: true });
         writeFileSync(join(fixture, path), "export {};\n");
       }
@@ -159,13 +141,12 @@ describe("workspace source boundaries", () => {
 
     it.each([
       ...layerProbes.map(([path, dependency, kind, layer]) => [
-        `document parser and filesystem work in ${path}`,
+        `the ${kind} ${dependency} in ${path}`,
         `layer rule '${layer}' rejects ${kind} ${dependency} in ${path}`,
       ]),
       ["an entry point that imports another command", `layer rule 'authority-legacy-service-entrypoint-calls-composition' rejects edge: ${entrypoint} -> ${resetCli}`],
-      ["a reintroduced retired workspace root", `retired workspace root remains: ${retiredRoot}`],
       ["an owned source file outside every declared layer", `owned source file has no layer rule: ${unlayered}`],
-      ["a module under a retired machine product root", `module remains under removed internal root: ${orphan}`],
+      ...orphans.map(path => [`an unowned module at ${path}`, `production module has no architecture owner: ${path}`]),
     ])("refuses %s", (_label, message) => {
       expect(result.status).not.toBe(0);
       expect(result.stdout, result.stderr).toContain(message);
@@ -227,6 +208,7 @@ describe("workspace source boundaries", () => {
     const dependencies = [
       ["dependencies", neutral, "packages/organization-record", "workspace dependency cycle:"],
       ["dependencies", neutral, provider, `neutral module reaches provider: ${neutral}/package.json -> ${provider}/package.json`],
+      ["dependencies", neutral, person, `neutral library imports a composing application: ${neutral}/package.json -> ${person}/package.json`],
       ["peerDependencies", provider, service, `provider imports the composing service: ${provider}/package.json -> ${service}/package.json`],
       ["optionalDependencies", provider, person, `provider imports the composing application: ${provider}/package.json -> ${person}/package.json`],
     ] as const;
@@ -239,10 +221,6 @@ describe("workspace source boundaries", () => {
         const pkg = readFixtureJson<PackageManifest>(fixture, packagePath);
         pkg[field] = { ...pkg[field], [target.name]: target.version };
         writeFixtureJson(fixture, packagePath, pkg);
-        const manifestPath = `${from}/source-boundary.v1.json`;
-        const manifest = readFixtureJson<BoundaryManifest>(fixture, manifestPath);
-        manifest.allowed_workspace_packages.push(target.name);
-        writeFixtureJson(fixture, manifestPath, manifest);
       }
       result = runBoundary(fixture);
     });
@@ -344,41 +322,6 @@ describe("workspace source boundaries", () => {
     );
   });
 
-  it("ships frozen baselines instead of migration trees", () => {
-    for (const [root, manifestPath] of [
-      [
-        "services/organization-authority",
-        "services/organization-authority/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-control-plane",
-        "packages/organization-control-plane/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-record",
-        "packages/organization-record/source-boundary.v1.json",
-      ],
-      [
-        "packages/organization-retrieval",
-        "packages/organization-retrieval/source-boundary.v1.json",
-      ],
-    ]) {
-      const packageManifest = readJson<PackageManifest>(`${root}/package.json`);
-      const manifest = readJson<{ runtime_assets?: string[] }>(manifestPath);
-      expect(existsSync(join(REPO, root, "migrations"))).toBe(false);
-      expect(
-        packageManifest.files?.some((path) => path.startsWith("migrations/")) ??
-          false,
-      ).toBe(false);
-      expect(
-        (manifest.runtime_assets ?? []).some((path) =>
-          path.startsWith(`${root}/migrations/`),
-        ),
-      ).toBe(false);
-    }
-    expect(dockerfile).not.toContain("/migrations");
-  });
-
   const expectedByRoot: Record<string, string[]> = {
     "packages/organization-authority-kernel": [
       "authority-baseline-v19.sql",
@@ -415,20 +358,11 @@ describe("workspace source boundaries", () => {
 
   it("ships only the current baselines", () => {
     for (const [root, expectedBaselines] of Object.entries(expectedByRoot)) {
-      const manifest = readJson<{ runtime_assets?: string[] }>(
-        `${root}/source-boundary.v1.json`,
-      );
       const packageManifest = readJson<PackageManifest>(`${root}/package.json`);
       expect(packedFiles(root)?.filter(path => path.endsWith(".sql")).sort())
         .toEqual(expectedBaselines.map(name => `baselines/${name}`).sort());
       expect(packageManifest.files?.filter(path => path.startsWith("baselines/")).sort())
         .toEqual(expectedBaselines.map(name => `baselines/${name}`).sort());
-      expect(
-        [...(manifest.runtime_assets ?? [])]
-          .filter((path) => path.startsWith(`${root}/baselines/`))
-          .map((path) => path.slice(`${root}/baselines/`.length))
-          .sort(),
-      ).toEqual([...expectedBaselines].sort());
       expect(dockerfile).not.toContain(`/app/${root}/baselines ./${root}/baselines`);
     }
   });
@@ -518,6 +452,21 @@ describe("workspace source boundaries", () => {
         "non-literal module loading",
         (path) => `non-literal module loading is forbidden in ${path}:`,
         [`const target = '@forbidden/pkg';`, "void import(target);"],
+      ],
+      [
+        "a relative import into another workspace",
+        (path) => `edge leaves allowed source boundary: ${path} -> packages/organization-protocol/src/index.ts`,
+        [`import '../../organization-protocol/src/index.js';`],
+      ],
+      [
+        "a relative import without a source file",
+        (path) => `unresolved repository edge ./absent.js from ${path}`,
+        [`import './absent.js';`],
+      ],
+      [
+        "an undeclared workspace import",
+        (path) => `workspace import @echo-brain/organization-protocol is not allowed in ${path}`,
+        [`import '@echo-brain/organization-protocol';`],
       ],
       [
         "imported createRequire",
@@ -667,10 +616,13 @@ describe("workspace source boundaries", () => {
     ];
     const typeFs = "packages/federation-protocol/src/type-fs.ts";
     const typeSqlite = "packages/federation-protocol/src/type-sqlite.ts";
+    const script = "packages/federation-protocol/src/script.mjs";
     const barrel = "packages/organization-api/src/index.ts";
     // A test-named folder inside shipped source is still production source.
     const bridge = "packages/federation-protocol/src/test/bridge.ts";
     const asset = "packages/federation-protocol/src/asset-probe.ts";
+    const assetModule = "providers/openrouter/assets/probe.mjs";
+    const nested = "providers/granola/src/nested/index.ts";
     const unregistered = "packages/unregistered/src/index.ts";
     const swift = "product/unregistered.swift";
     let ownership: BoundaryResult;
@@ -680,10 +632,15 @@ describe("workspace source boundaries", () => {
       edges.forEach((source, index) => write(edgePath(index), source));
       write(typeFs, "export type FileStats = import('node:fs').Stats;");
       write(typeSqlite, "export type Database = import('better-sqlite3').Database;");
+      write(script, "import 'node:vm';\n");
       write(barrel, `${readFileSync(join(fixture, barrel), "utf8")}\nexport { createOpenRouterDecisionProcessor } from '${processor}';\n`);
       mkdirSync(dirname(join(fixture, bridge)));
       write(bridge, `import '${processor}';\n`);
       write(asset, "export const asset = new URL('../../../providers/openrouter/assets/telemetry-vocabulary.v1.json', import.meta.url);\n");
+      write(assetModule, "import 'node:vm';\n");
+      mkdirSync(dirname(join(fixture, nested)));
+      write(nested, "export {};\n");
+      writeFixtureJson(fixture, join(dirname(nested), "package.json"), { name: "nested" });
       mkdirSync(dirname(join(fixture, unregistered)), { recursive: true });
       write(unregistered, "export const value = 1;\n");
       write(swift, "struct Unregistered {}\n");
@@ -694,9 +651,12 @@ describe("workspace source boundaries", () => {
       ...edges.map((source, index) => [`the whole-module edge ${source}`, reaches(edgePath(index))]),
       ["a type-only Node builtin edge", `Node builtin node:fs is not boundary-allowlisted in ${typeFs}`],
       ["a type-only external package edge", `external import better-sqlite3 is not allowed in ${typeSqlite}`],
+      ["a Node builtin in a JavaScript module", `Node builtin node:vm is not boundary-allowlisted in ${script}`],
       ["a provider export behind an unused name in a shared barrel", reaches(barrel)],
       ["a provider edge from a test-named folder inside shipped source", reaches(bridge)],
       ["a provider asset URL", reaches(asset, "providers/openrouter/assets/telemetry-vocabulary.v1.json")],
+      ["a module inside a shipped asset folder", `production module has no architecture owner: ${assetModule}`],
+      ["a nested package under a registered provider", `provider source must belong to a registered workspace package: ${nested}`],
       ["a production module without an architecture owner", `production module has no architecture owner: ${unregistered}`],
       ["retired Swift source", `Swift source is retired and has no builder: ${swift}`],
     ])("refuses %s", (_label, message) => {
@@ -719,42 +679,14 @@ describe("workspace source boundaries", () => {
     writeFileSync(join(fixture, source), "export const decode = (value: unknown) => ({ value });\n");
     expect(runBoundary(fixture).stdout).toContain("provider source must belong to a registered workspace package");
     const name = "@echo-brain/provider-unseen-adapter";
-    writeFixtureJson(fixture, `${root}/package.json`, { name, version: "0.0.0-dev.0", type: "module", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } } });
+    writeFixtureJson(fixture, `${root}/package.json`, { name, version: "0.0.0-dev.0", type: "module", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } }, files: ["dist/**"] });
     writeFixtureJson(fixture, `${root}/tsconfig.json`, { compilerOptions: { rootDir: "src", outDir: "dist" } });
-    const manifest = { boundary_version: 1, kind: "echo-workspace-source-boundary", name, workspace: true,
-      boundary_root: root, source_root: `${root}/src`, package_json: `${root}/package.json`, entry_points: [source],
-      owned_source_paths: [`${root}/src/**`], allowed_internal_paths: [`${root}/src/**`],
-      allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [], runtime_assets: [],
-      layer_rules: [{ name: "provider-owned", from: `${root}/src/**`, allowed_imports: [`${root}/src/**`], allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [] }],
-    };
-    writeFixtureJson(fixture, `${root}/source-boundary.v1.json`, manifest);
     const pkg = readFixtureJson<{ workspaces: string[] }>(fixture, "package.json");
     pkg.workspaces.push(root); writeFixtureJson(fixture, "package.json", pkg);
-    const registry = readFixtureJson<Registry>(fixture, REGISTRY);
-    registry.manifests.push(`${root}/source-boundary.v1.json`); writeFixtureJson(fixture, REGISTRY, registry);
     expect(runBoundary(fixture).stdout).toContain("production module has no architecture owner");
     const product = readFixtureJson<{ adapter_architecture: { provider_roots: string[] } }>(fixture, "product/source-boundary.v1.json");
     product.adapter_architecture.provider_roots.push(root); writeFixtureJson(fixture, "product/source-boundary.v1.json", product);
     const result = runBoundary(fixture);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-  });
-
-  it("rejects manifests that narrow ownership or point outside their boundary", () => {
-    const fixture = fixtureRepository();
-    const manifestPath =
-      "services/organization-authority/source-boundary.v1.json";
-    const manifest = readFixtureJson<BoundaryManifest>(fixture, manifestPath);
-    manifest.owned_source_paths = [
-      "services/organization-authority/src/domain/**",
-    ];
-    manifest.entry_points = ["tests/not-an-authority-entry.ts"];
-    writeFixtureJson(fixture, manifestPath, manifest);
-
-    const result = runBoundary(fixture);
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain("entry_points path leaves");
-    expect(result.stdout + result.stderr).toContain(
-      "source file is not covered by owned_source_paths",
-    );
   });
 });

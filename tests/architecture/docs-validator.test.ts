@@ -86,10 +86,7 @@ function fixture() {
 }
 function buildTemplate() {
   const root = mkdtempSync(join(tmpdir(), "echo-docs-validator-template-"));
-  write(
-    join(root, "tools/workspace-source-boundaries.v1.json"),
-    '{"manifests":[]}\n',
-  );
+  write(join(root, "package.json"), '{"workspaces":[]}\n');
   write(join(root, "tests/regression.test.ts"), "export {};\n");
   write(
     join(root, "docs/components/README.md"),
@@ -304,22 +301,10 @@ describe("documentation validator", () => {
   });
   it.each([
     [
-      "retired workspace paths in the component catalog",
-      (root: string) => {
-        write(
-          join(root, "tools/workspace-source-boundaries.v1.json"),
-          JSON.stringify({
-            retired_workspace_roots: ["services/retired-library"],
-            manifests: [],
-          }),
-        );
-        edit(
-          root,
-          "docs/components/README.md",
-          (source) => `${source}\nPrimary source: services/retired-library\n`,
-        );
-      },
-      "component catalog mentions retired workspace services/retired-library",
+      "a workspace missing from the component catalog",
+      (root: string) =>
+        write(join(root, "package.json"), '{"workspaces":["packages/unlisted"]}\n'),
+      "component catalog does not mention registered workspace packages/unlisted",
     ],
     [
       "a missing qualification backlink",

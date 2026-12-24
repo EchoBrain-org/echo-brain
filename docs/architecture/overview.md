@@ -317,8 +317,8 @@ Owners: [deploy/organization-authority/README.md](../../deploy/organization-auth
 ## How the architecture is enforced
 
 - `npm run check:architecture-boundaries` follows every module import against
-  the `source-boundary.v1.json` manifests: dependency direction, no cycles, no
-  provider importing another provider.
+  the workspace's `package.json` and its `source-boundary.v1.json` layers:
+  dependency direction, no cycles, no provider importing another provider.
 - `tests/architecture` compiles the neutral packages in isolation and checks
   the Person and Authority artifacts, CI shape and deployment profile.
 - `npm run check:docs` checks record metadata, backlinks, the component
@@ -355,8 +355,7 @@ Owners: [deploy/organization-authority/README.md](../../deploy/organization-auth
 
 ## Where to go deeper
 
-- [Workspace boundaries](organization-workspace-boundaries.md) and the
-  [component naming taxonomy](component-naming-taxonomy.md)
+- [Workspace boundaries and naming](organization-workspace-boundaries.md)
 - [Component catalog](../components/README.md)
 - [Decisions](../decisions/README.md), [invariants](../invariants/README.md),
   [failure patterns](../failure-patterns/README.md)
