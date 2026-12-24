@@ -46,7 +46,6 @@ import {
   P256_ORDER,
   RECORD_INPUT_CODECS,
   STATE_LINEAGE_ID,
-  approvalDecision,
   digest,
   envelopeInput,
   mutable,
@@ -61,7 +60,7 @@ function recordBody(
   policyId: ApprovalDecisionPolicyIdV1 = RESTRICTED_REVIEWER_PERSON_POLICY_ID,
   predecessor: { position: number; sha256: Sha256Digest } | null = null,
 ): OrganizationRecordEnvelopeBodyV4 {
-  const validated = codecs.validateInput(approvalDecision(policyId));
+  const validated = codecs.validateInput(envelopeInput(policyId).human_act_record_input);
   const source = sourceProvenance();
   const processor = processorProvenance();
   return {
@@ -99,10 +98,10 @@ describe("private D3-2 record envelope v4", () => {
     expect(validateMeetingSourceProvenanceV1(source)).toEqual(source);
     expect(validateDecisionProcessorProvenanceV1(processor)).toEqual(processor);
     expect(meetingSourceProvenanceV1Sha256(source)).toBe(
-      "sha256:45e3ffb2727b13f9267161d56661aef29e4ab4befce27e7b6a89cc6c69c68758",
+      "sha256:a1d7f0d4fc346f5cb7d2983f1a48c77e91d43fc55585e14872200ec0933fc0fc",
     );
     expect(decisionProcessorProvenanceV1Sha256(processor)).toBe(
-      "sha256:4fba753375f26b4715b9b7ffcf20b29f95134fdf85273081558f548c60a0da1d",
+      "sha256:3a4c2a101c25c681359f3ab3c501559e962b7ab42a7426c3c65df19c51e9e157",
     );
     expect(() =>
       validateDecisionProcessorProvenanceV1({
@@ -296,7 +295,7 @@ describe("private D3-2 record envelope v4", () => {
       );
     }
 
-    const brokenDecision = approvalDecision();
+    const brokenDecision = envelopeInput().human_act_record_input as ApprovalDecisionRecordInputV2;
     mutable(brokenDecision.approval_decision_ref_v2).approved_snapshot_sha256 =
       digest("9");
     const authority = testAuthority();
@@ -351,7 +350,7 @@ describe("private D3-2 record envelope v4", () => {
     expect(
       organizationRecordSignatureInputV4Bytes(signatureInput).toString("utf8"),
     ).toBe(
-      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-signature-v4","organization_id":"org_00000000-0000-4000-8000-000000000002","record_sha256":"sha256:4a5c4719fd08c567df786f0c8a87bea2fadb5892848dcdf4c30b1a80c62a852e","schema_version":4,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
+      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-signature-v4","organization_id":"org_00000000-0000-4000-8000-000000000002","record_sha256":"sha256:4da359eddd74d15dbe0d27392e88cafa927d369b0beeac8a566f52d9cb7e7502","schema_version":4,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
     );
     expect(() =>
       validateOrganizationRecordSignatureInputV4({

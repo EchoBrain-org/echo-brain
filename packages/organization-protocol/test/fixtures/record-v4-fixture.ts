@@ -8,6 +8,7 @@ import {
   canonicalSha256,
   normalizeP256LowS,
   p256KeyId,
+  sha256Digest,
 } from "@echo-brain/federation-protocol";
 import type {
   JsonValue,
@@ -21,7 +22,6 @@ import {
 import type { PinnedOrganizationAuthority } from "../../src/authority-descriptor.js";
 import {
   APPROVAL_DECISION_CONSEQUENCE_KIND_V1,
-  APPROVAL_DECISION_FIELD_V2,
   APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2,
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
   APPROVAL_DECISION_REF_KIND_V2,
@@ -29,17 +29,13 @@ import {
   approvalRecordIdV2,
   validateApprovalDecisionRecordInputV2,
 } from "../../src/approval-decision-record-input-v2.js";
-import type {
-  ApprovalDecisionEventV2,
-  ApprovalDecisionPolicyIdV1,
-  ApprovalDecisionRecordInputV2,
-  ApprovalDecisionRefV2,
-} from "../../src/approval-decision-record-input-v2.js";
+import type { ApprovalDecisionPolicyIdV1 } from "../../src/approval-decision-record-input-v2.js";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
   approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
 } from "../../src/approved-decision-snapshot-v2.js";
+import type { ApprovedDecisionSnapshotV2 } from "../../src/approved-decision-snapshot-v2.js";
 import {
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
@@ -61,6 +57,11 @@ import type {
 export const AUTHORITY_ID = "oau_00000000-0000-4000-8000-000000000001";
 export const ORGANIZATION_ID = "org_00000000-0000-4000-8000-000000000002";
 export const STATE_LINEAGE_ID = "state-lineage-1";
+export const COORDINATES = {
+  authority_id: AUTHORITY_ID,
+  organization_id: ORGANIZATION_ID,
+  state_lineage_id: STATE_LINEAGE_ID,
+} as const;
 export const P256_ORDER = BigInt(
   "0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
 );
@@ -126,129 +127,122 @@ export function testAuthority(
 export const RECORD_INPUT_CODECS = createRecordInputCodecRegistryV4([
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
 ]);
-export const PROPOSAL_APPROVAL_ID = "approval-1";
-export const PROJECT_ID = "prj_00000000-0000-4000-8000-000000000001";
+export const FIXTURE_PROJECT_ID = "prj_00000000-0000-4000-8000-000000000001";
 
-function approvedPayload(): Record<string, unknown> {
-  return {
-    brief: {
-      schema_version: 1,
-      id: "brief-1",
-      meeting: { id: "meeting-1", participants: [] },
-      decisions: [
-        {
-          id: "decision-1",
-          kind: "decision",
-          text: "Ship the pilot.",
-          subject: null,
-          confidence: null,
-          evidence: [{ meeting_id: "meeting-1", block_id: "block-1" }],
-          status: "decided",
+interface SignalCounts {
+  readonly decisions?: number;
+  readonly actions?: number;
+  readonly rationales?: number;
+}
+
+/** A frozen approval-core snapshot under `approval_id`: decisions, then actions, then rationales. */
+export function approvedSnapshot(
+  approval_id: string,
+  signal_count: number,
+  signal_counts: SignalCounts = {},
+  decision_text?: string,
+): ApprovedDecisionSnapshotV2 {
+  const meeting_id = `meeting-${approval_id}`;
+  const signals = (kind: "decision" | "action" | "rationale", count: number, block: string, fields: (index: number) => object) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `${kind}-${approval_id}-${index}`, kind, subject: null, confidence: null,
+      evidence: [{ meeting_id, block_id: `${block}-${index}` }], ...fields(index),
+    }));
+  return validateApprovedDecisionSnapshotV2({
+    schema_version: 2,
+    kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
+    approval_id,
+    staged_content_sha256: sha256Digest(`staged-${approval_id}`),
+    final_content_sha256: sha256Digest(`final-${approval_id}`),
+    payload_contract_id: "organization-record-approval-payload-v1",
+    approved_payload: {
+      brief: {
+        schema_version: 1,
+        id: `brief-${approval_id}`,
+        meeting: { id: meeting_id, participants: [] },
+        decisions: signals("decision", signal_counts.decisions ?? signal_count, "block",
+          (index) => ({ text: decision_text ?? `Decision ${index}`, status: "decided" })),
+        actions: signals("action", signal_counts.actions ?? 0, "action-block",
+          (index) => ({ text: `Action ${index}`, owner: null, due_at: null })),
+        rationales: signals("rationale", signal_counts.rationales ?? 0, "rationale-block",
+          (index) => ({ text: `Rationale ${index}`, supports_signal_ids: [] })),
+        provenance: {
+          meeting_revision: "revision-1",
+          processor: {
+            kind: "decision-processor",
+            adapter_id: "llm",
+            instance_id: "primary",
+            version: "1.3.0+processing.0123456789abcdef",
+          },
+          generated_at: "2026-08-20T12:00:00.000Z",
         },
-      ],
-      actions: [],
-      rationales: [],
-      provenance: {
-        meeting_revision: "revision-1",
-        processor: {
-          kind: "decision-processor",
-          adapter_id: "llm",
-          instance_id: "primary",
-          version: "1.3.0+processing.0123456789abcdef",
-        },
-        generated_at: "2026-08-20T12:00:00.000Z",
       },
+      source: {
+        adapter_id: "granola",
+        instance_id: "primary",
+        external_id: "external-approval-1",
+      },
+      alternatives: [],
+      links: null,
+      reviewed_at: "2026-08-20T12:01:00.000Z",
+      surface: APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
     },
-    source: {
-      adapter_id: "granola",
-      instance_id: "primary",
-      external_id: "meeting-external-1",
-    },
-    alternatives: [],
-    links: null,
-    reviewed_at: "2026-08-20T12:01:00.000Z",
-    surface: APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
-  };
+  });
+}
+
+export interface ApprovalDecisionOptions {
+  readonly proposal_approval_id: string;
+  readonly policy_id: ApprovalDecisionPolicyIdV1;
+  readonly projects?: readonly string[];
+  readonly signal_count: number;
+  readonly signal_counts?: SignalCounts;
+  readonly decision_text?: string;
+  readonly reviewer?: { readonly principal_id: string; readonly membership_id: string };
 }
 
 /**
- * One approval-decision record input: Only me (the restricted reviewer) or
- * one project, with the decision routed there.
+ * One approval decision of proposal `proposal_approval_id` with every item
+ * routed to one destination: Only me (the restricted reviewer) or `projects`.
  */
-export function approvalDecision(
-  policyId: ApprovalDecisionPolicyIdV1 = RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-): ApprovalDecisionRecordInputV2 {
-  const projects =
-    policyId === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID ? [PROJECT_ID] : [];
-  const approvalId = approvalRecordIdV2(PROPOSAL_APPROVAL_ID, projects);
-  const snapshot = validateApprovedDecisionSnapshotV2({
-    schema_version: 2,
-    kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
-    approval_id: approvalId,
-    staged_content_sha256: digest("a"),
-    final_content_sha256: digest("b"),
-    payload_contract_id: "organization-record-approval-payload-v1",
-    approved_payload: approvedPayload(),
+export function approvalDecision(input: ApprovalDecisionOptions) {
+  const projects = input.policy_id === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID ? [...(input.projects ?? [FIXTURE_PROJECT_ID])] : [];
+  const approval_id = approvalRecordIdV2(input.proposal_approval_id, projects);
+  const snapshot = approvedSnapshot(approval_id, input.signal_count, input.signal_counts, input.decision_text);
+  const approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(snapshot);
+  const policy_contract_sha256 = input.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID
+    ? restrictedReviewerPersonPolicyContractSha256()
+    : projectMembersReadablePersonPolicyContractSha256();
+  const policy_consequence = {
+    schema_version: 2 as const, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id: input.policy_id,
+    audience_project_ids: projects, association_project_ids: projects,
+  };
+  const policy_consequence_sha256 = canonicalSha256(policy_consequence as unknown as JsonValue);
+  const brief = snapshot.approved_payload.brief;
+  const command_id = `cmd-${input.proposal_approval_id}`;
+  const reviewer = input.reviewer ?? { principal_id: "principal-1", membership_id: "membership-1" };
+  return validateApprovalDecisionRecordInputV2({
+    approval_decision_ref_v2: {
+      schema_version: 2, kind: APPROVAL_DECISION_REF_KIND_V2, ...COORDINATES,
+      approval_id, proposal_approval_id: input.proposal_approval_id, command_id, action: "approve", surface: "desktop",
+      candidate_sha256: sha256Digest(`candidate-${input.proposal_approval_id}`),
+      proposal_snapshot_sha256: sha256Digest(`proposal-${input.proposal_approval_id}`),
+      approved_snapshot_sha256,
+      route_signal_ids: [...brief.decisions, ...brief.actions].map((signal) => signal.id),
+      final_approver: { principal_id: reviewer.principal_id, membership_id: reviewer.membership_id },
+      selected_policy_id: input.policy_id, policy_contract_sha256, policy_consequence_sha256,
+      audience_project_ids: projects, association_project_ids: projects, action_owners: [],
+      audit_event_id: `audit:${command_id}`, audit_sequence: 1,
+      audit_entry_sha256: sha256Digest(`audit-entry-${input.proposal_approval_id}`),
+      provider_action_kind: APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2, provider_action_schema_version: 2,
+      provider_action_sha256: sha256Digest(`provider-${input.proposal_approval_id}`),
+      authorization_proof_sha256: sha256Digest(`authorization-${input.proposal_approval_id}`),
+      approved_at: "2026-08-21T12:01:00.000Z",
+    },
+    event: {
+      kind: "approved", approved_snapshot: snapshot, approved_snapshot_sha256, policy_id: input.policy_id,
+      policy_contract_sha256, policy_consequence, policy_consequence_sha256,
+    },
   });
-  const approvedSnapshotSha256 = approvedDecisionSnapshotV2Sha256(snapshot);
-  const policyContractSha256 =
-    policyId === RESTRICTED_REVIEWER_PERSON_POLICY_ID
-      ? restrictedReviewerPersonPolicyContractSha256()
-      : projectMembersReadablePersonPolicyContractSha256();
-  const consequence: ApprovalDecisionEventV2["policy_consequence"] = {
-    schema_version: 2,
-    kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1,
-    policy_id: policyId,
-    audience_project_ids: projects,
-    association_project_ids: projects,
-  };
-  const policyConsequenceSha256 = canonicalSha256(
-    consequence as unknown as JsonValue,
-  );
-  const commandId = "cmd-1";
-  const reference: ApprovalDecisionRefV2 = {
-    schema_version: 2,
-    kind: APPROVAL_DECISION_REF_KIND_V2,
-    authority_id: AUTHORITY_ID,
-    organization_id: ORGANIZATION_ID,
-    state_lineage_id: STATE_LINEAGE_ID,
-    approval_id: approvalId,
-    proposal_approval_id: PROPOSAL_APPROVAL_ID,
-    command_id: commandId,
-    action: "approve",
-    surface: "desktop",
-    candidate_sha256: digest("f"),
-    proposal_snapshot_sha256: digest("0"),
-    approved_snapshot_sha256: approvedSnapshotSha256,
-    route_signal_ids: ["decision-1"],
-    final_approver: { principal_id: "principal-1", membership_id: "membership-1" },
-    selected_policy_id: policyId,
-    policy_contract_sha256: policyContractSha256,
-    policy_consequence_sha256: policyConsequenceSha256,
-    audience_project_ids: projects,
-    association_project_ids: projects,
-    action_owners: [],
-    audit_event_id: `audit:${commandId}`,
-    audit_sequence: 1,
-    audit_entry_sha256: digest("c"),
-    provider_action_kind: APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2,
-    provider_action_schema_version: 2,
-    provider_action_sha256: digest("d"),
-    authorization_proof_sha256: digest("e"),
-    approved_at: "2026-08-20T12:02:00.000Z",
-  };
-  const event: ApprovalDecisionEventV2 = {
-    kind: "approved",
-    approved_snapshot: snapshot,
-    approved_snapshot_sha256: approvedSnapshotSha256,
-    policy_id: policyId,
-    policy_contract_sha256: policyContractSha256,
-    policy_consequence: consequence,
-    policy_consequence_sha256: policyConsequenceSha256,
-  };
-  // The fixture is valid before any suite mutates its own copy.
-  validateApprovalDecisionRecordInputV2({ [APPROVAL_DECISION_FIELD_V2]: reference, event });
-  return { approval_decision_ref_v2: reference, event };
 }
 
 export function sourceProvenance(
@@ -257,14 +251,12 @@ export function sourceProvenance(
   return {
     schema_version: 1,
     kind: MEETING_SOURCE_PROVENANCE_V1_KIND,
-    authority_id: AUTHORITY_ID,
-    organization_id: ORGANIZATION_ID,
-    state_lineage_id: STATE_LINEAGE_ID,
+    ...COORDINATES,
     source_adapter_kind: "meeting-source",
     source_adapter_id: "granola",
     source_adapter_instance_id: "primary",
     source_adapter_version: "2.2.0",
-    external_id: "meeting-external-1",
+    external_id: "external-approval-1",
     canonical_revision: "revision-1",
     normalizer_version: "2.2.0",
     source_revision: null,
@@ -278,14 +270,12 @@ export function processorProvenance(
   return {
     schema_version: 1,
     kind: DECISION_PROCESSOR_PROVENANCE_V1_KIND,
-    authority_id: AUTHORITY_ID,
-    organization_id: ORGANIZATION_ID,
-    state_lineage_id: STATE_LINEAGE_ID,
+    ...COORDINATES,
     processor_adapter_kind: "decision-processor",
     processor_adapter_id: "llm",
     processor_adapter_instance_id: "primary",
     processor_adapter_version: "1.3.0+processing.0123456789abcdef",
-    processor_contract_sha256: digest("6"),
+    processor_contract_sha256: sha256Digest("processor-contract"),
     ...overrides,
   };
 }
@@ -294,12 +284,13 @@ export function envelopeInput(
   policyId: ApprovalDecisionPolicyIdV1 = RESTRICTED_REVIEWER_PERSON_POLICY_ID,
   predecessor: { position: number; sha256: Sha256Digest } | null = null,
 ): CreateOrganizationRecordEnvelopeV4Input {
+  const { approval_decision_ref_v2, event } = approvalDecision({ proposal_approval_id: "approval-1", policy_id: policyId, signal_count: 1 });
   return {
     envelope_id: `envelope-${policyId}`,
     issued_at: "2026-08-20T12:03:00.000Z",
     predecessor_position: predecessor?.position ?? null,
     predecessor_record_sha256: predecessor?.sha256 ?? null,
-    human_act_record_input: approvalDecision(policyId),
+    human_act_record_input: { approval_decision_ref_v2, event },
     source_provenance: sourceProvenance(),
     processor_provenance: processorProvenance(),
   };
