@@ -67,21 +67,6 @@ Accordingly, `organization-control-plane`, `organization-record`, and
 the process that composes and deploys them; the Person client and the desktop
 app that carries it are the shipped machine products.
 
-## Guarded component indexes
-
-Every registered workspace source boundary declares a small
-`component_index_contract`. Protocol workspaces anchor their public contract;
-product, package, and service workspaces anchor the few canonical components
-that a person or coding agent should use to enter the architecture. Each
-contract
-also lists any frozen compatibility facades.
-The architecture-boundary check requires the index and verifies its exports and
-facade targets.
-
-The index is intentionally selective. It does not enumerate every source file
-or ban vocabulary across the repository. Historical, wire, persisted, and
-compatibility names remain valid where their contract requires them.
-
 ## Compatibility and history
 
 Persisted schema kinds, wire fields, event names, database values, release

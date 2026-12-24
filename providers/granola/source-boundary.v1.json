@@ -54,15 +54,5 @@
         "crypto"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Granola meeting content normalizer",
-        "path": "providers/granola/src/granola-meeting-normalizer-v1.ts",
-        "export": "normalizeGranolaMeetingV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

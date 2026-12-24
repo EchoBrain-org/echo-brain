@@ -55,20 +55,5 @@
         "crypto"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Jira person live evidence reader",
-        "path": "providers/jira/src/jira-person-live-evidence-reader-v1.ts",
-        "export": "createJiraPersonLiveEvidenceReaderV1"
-      },
-      {
-        "name": "Jira person connection HTTP application",
-        "path": "providers/jira/src/jira-person-connection-http-application-v1.ts",
-        "export": "createJiraPersonConnectionHttpApplicationV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }
