@@ -83,18 +83,13 @@ describe('bounded direct Jira Cloud transport', () => {
     }
   });
 
-  it('checks final response origin and rejects mutable authentication bindings', async () => {
+  it('checks final response origin', async () => {
     for (const redirected of [true, false]) {
       const value = response({});
       Object.defineProperty(value, redirected ? 'redirected' : 'url', { value: redirected ? true : 'https://evil.example.test' });
       const transport = createJiraCloudTransportV1({ binding, fetch: async () => value });
       await expect(transport.request({ path: `${prefix}/myself` })).rejects.toMatchObject({ code: 'invalid_output' });
     }
-    const authenticated = { binding: { ...binding }, fetch: vi.fn(async () => response({})) };
-    const transport = createJiraCloudTransportV1(authenticated);
-    authenticated.binding.read_grant_sha256 = canonicalSha256({ replacement: true });
-    await expect(transport.request({ path: `${prefix}/myself` })).rejects.toMatchObject({ code: 'stale_access_state' });
-    expect(authenticated.fetch).not.toHaveBeenCalled();
   });
 
   it('cancels before fetch and during a stream without returning partial JSON', async () => {

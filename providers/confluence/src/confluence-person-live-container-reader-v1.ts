@@ -28,11 +28,9 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
 }): Promise<PersonLiveEvidenceReaderV1<PersonToolContainerCitationV1>> {
   if (options.space_ids !== undefined && options.space_ids.some(id => typeof id !== 'string' || !ID.test(id))) confluenceFailure('invalid_request');
   const binding = copyConfluenceBindingV1(options.binding);
-  const bindingDigest = canonicalSha256(binding);
   const { transport } = options;
+  if (canonicalSha256(transport.binding) !== canonicalSha256(binding)) confluenceFailure('stale_access_state');
   const cloud = binding.external_scope_id!;
-  const fence = () => { if (canonicalSha256(transport.binding) !== bindingDigest) confluenceFailure('stale_access_state'); };
-  fence();
   let origin = options.expected_origin;
   const verification = createAtlassianVerificationBatchV1(async (signal?: AbortSignal) => (await verifyAtlassianConnectionV1(CONFLUENCE_PERSON_PROVIDER_V1, transport, { signal, expected_origin: origin,
     require_account(account) { if (account !== binding.external_subject_id) confluenceFailure('unauthorized'); } })).origin);
@@ -53,7 +51,7 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
 
   return createPersonToolContainerReaderV1({
     provider: {
-      binding, tool: 'Confluence', container: 'confluence_space', noun: 'Confluence space', failure: confluenceFailure, fence, page_max: SPACE_PAGE,
+      binding, tool: 'Confluence', container: 'confluence_space', noun: 'Confluence space', failure: confluenceFailure, page_max: SPACE_PAGE,
       verify: async signal => (origin = await verification(signal)),
       permalink: (site, value) => `${site}/wiki/spaces/${encodeURIComponent(value.key)}`,
       async page({ cursor, limit, signal }) {

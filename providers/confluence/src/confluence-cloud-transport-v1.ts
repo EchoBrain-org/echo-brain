@@ -1,6 +1,6 @@
 import { createPersonProviderJsonTransportV1, PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1, type PersonProviderAuthenticatedFetchV1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { CONFLUENCE_PERSON_PROVIDER_V1, CONFLUENCE_CLOUD_ID, confluenceFailure, copyConfluenceBindingV1 } from './confluence-validation-v1.js';
+import { CONFLUENCE_PERSON_PROVIDER_V1, confluenceFailure } from './confluence-validation-v1.js';
 
 export interface ConfluenceCloudRequestV1 {
   readonly path: string;
@@ -81,8 +81,6 @@ function requestUrl(cloud: string, input: ConfluenceCloudRequestV1): URL {
 
 /** Confluence remains GET-only; its endpoint and selector checks precede shared transport I/O. */
 export function createConfluenceCloudTransportV1(authenticated: ConfluenceCloudAuthenticatedFetchV1): ConfluenceCloudTransportV1 {
-  const cloud = copyConfluenceBindingV1(authenticated.binding).external_scope_id;
-  if (typeof cloud !== 'string' || !CONFLUENCE_CLOUD_ID.test(cloud)) confluenceFailure('unauthorized');
   return createPersonProviderJsonTransportV1(CONFLUENCE_PERSON_PROVIDER_V1, authenticated,
-    (input: ConfluenceCloudRequestV1) => ({ url: requestUrl(cloud, input) }));
+    (input: ConfluenceCloudRequestV1, binding) => ({ url: requestUrl(binding.external_scope_id!, input) }));
 }

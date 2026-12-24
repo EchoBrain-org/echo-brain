@@ -131,9 +131,8 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
   const fixedProject = options.project;
   if (fixedProject !== undefined && (typeof fixedProject !== 'string' || !(JIRA_ID.test(fixedProject) || JIRA_PROJECT_KEY.test(fixedProject)))) jiraFailure('invalid_request');
   const binding = copyJiraBindingV1(options.binding);
-  const bindingDigest = canonicalSha256(binding);
   const transport = options.transport;
-  if (canonicalSha256(copyJiraBindingV1(transport.binding)) !== bindingDigest) jiraFailure('unauthorized');
+  if (canonicalSha256(transport.binding) !== canonicalSha256(binding)) jiraFailure('unauthorized');
   const cloudid = binding.external_scope_id!;
   const apiPrefix = `https://api.atlassian.com/ex/jira/${cloudid}`;
   const pathPrefix = `/ex/jira/${cloudid}/rest/api/3`;
@@ -161,13 +160,8 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
   });
 
   async function verifyConnection(signal?: AbortSignal): Promise<string> {
-    // The local binding and caller abort fence remain caller-specific even
-    // when several checks share a not-yet-started remote verification.
-    signal?.throwIfAborted();
-    if (canonicalSha256(copyJiraBindingV1(transport.binding)) !== bindingDigest) jiraFailure('stale_access_state');
     const current = await verificationBatch(signal);
     signal?.throwIfAborted();
-    if (canonicalSha256(copyJiraBindingV1(transport.binding)) !== bindingDigest) jiraFailure('stale_access_state');
     pinnedOrigin = current.origin;
     if (current.project !== undefined) pinnedProject = current.project;
     return current.origin;

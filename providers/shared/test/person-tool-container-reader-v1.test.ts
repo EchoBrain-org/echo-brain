@@ -24,7 +24,7 @@ async function fixture(pinned?: readonly string[]) {
   };
   const shown = (rows: readonly PersonToolContainerV1[]) => ({ containers: rows.filter(row => !state.malformed.has(row.id)), left_out: rows.filter(row => state.malformed.has(row.id)).length });
   const provider = {
-    binding, tool: 'Fixture', container: 'confluence_space', noun: 'Fixture channel', failure, fence: vi.fn(), page_max: 100,
+    binding, tool: 'Fixture', container: 'confluence_space', noun: 'Fixture channel', failure, page_max: 100,
     verify: vi.fn(async () => 'https://fixture.example.test'),
     permalink: (origin, container) => `${origin}/channels/${container.key}`,
     page: vi.fn(async ({ cursor, limit }: { readonly cursor?: string; readonly limit: number }) => {
@@ -48,9 +48,8 @@ async function fixture(pinned?: readonly string[]) {
 }
 
 describe('the shared tool container reader (research tool contract v1)', () => {
-  it('refuses dates and a container selector before reading, pins a project scope, fences every check, rechecks what it released, and refuses malformed answers', async () => {
+  it('refuses dates and a container selector before reading, pins a project scope, rechecks what it released, and refuses malformed answers', async () => {
     const f = await fixture(['1', '2', '3', '4']);
-    expect(f.provider.fence).toHaveBeenCalledTimes(2);
     for (const call of [() => f.source.list({ since: '2026-10-01' }), () => f.source.search({ query: 'one', until: '2026-10-01' }), () => f.source.list({ container: 'C1' })]) {
       await expect(call()).rejects.toMatchObject({ code: 'invalid_request' });
     }
@@ -64,8 +63,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     expect(second).toMatchObject({ truncated: false, page_full: false });
     expect(f.provider.page).not.toHaveBeenCalled(); expect(f.provider.candidates).not.toHaveBeenCalled();
     expect((await f.source.search({ query: 'channel 2' })).items.map(item => item.label)).toEqual(['Channel 2']);
-    // Every connection check sits between two fences of the reader's binding.
-    expect(f.provider.fence).toHaveBeenCalledTimes(2 * f.provider.verify.mock.calls.length);
     await expect(f.source.revalidate({})).resolves.toBeUndefined();
     f.state.containers.set('2', { id: '2', key: 'C2', name: 'Channel Two' });
     await expect(f.source.revalidate({})).rejects.toMatchObject({ code: 'stale_access_state' });

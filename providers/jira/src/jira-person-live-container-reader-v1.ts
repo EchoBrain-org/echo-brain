@@ -29,10 +29,8 @@ export async function createJiraPersonLiveContainerReaderV1(options: {
 }): Promise<PersonLiveEvidenceReaderV1<PersonToolContainerCitationV1>> {
   if (options.project !== undefined && (typeof options.project !== 'string' || !JIRA_ID.test(options.project))) jiraFailure('invalid_request');
   const binding = copyJiraBindingV1(options.binding);
-  const bindingDigest = canonicalSha256(binding);
   const { transport } = options;
-  const fence = () => { if (canonicalSha256(copyJiraBindingV1(transport.binding)) !== bindingDigest) jiraFailure('stale_access_state'); };
-  if (canonicalSha256(copyJiraBindingV1(transport.binding)) !== bindingDigest) jiraFailure('unauthorized');
+  if (canonicalSha256(transport.binding) !== canonicalSha256(binding)) jiraFailure('unauthorized');
   const cloudid = binding.external_scope_id!;
   const apiPrefix = `https://api.atlassian.com/ex/jira/${cloudid}`;
   const pathPrefix = `/ex/jira/${cloudid}/rest/api/3`;
@@ -55,7 +53,7 @@ export async function createJiraPersonLiveContainerReaderV1(options: {
 
   return createPersonToolContainerReaderV1({
     provider: {
-      binding, tool: 'Jira', container: 'jira_project', noun: 'Jira project', failure: jiraFailure, fence, page_max: PROJECT_PAGE,
+      binding, tool: 'Jira', container: 'jira_project', noun: 'Jira project', failure: jiraFailure, page_max: PROJECT_PAGE,
       verify: async signal => (origin = await verification(signal)),
       permalink: (site, value) => `${site}/browse/${value.key}`,
       async page({ cursor, limit, signal }) {

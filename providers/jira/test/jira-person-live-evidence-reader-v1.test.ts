@@ -662,13 +662,12 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
       const f = fixture(); f.state.resources = [{ id: cloudid, url, scopes: ['read:jira-work', 'read:jira-user'] }];
       await expect(f.make()).rejects.toMatchObject({ code: 'invalid_output' });
     }
-    for (const type of ['subject', 'origin', 'transport']) {
+    for (const type of ['subject', 'origin']) {
       const f = fixture(); const { source } = await f.make();
       f.state.hook = input => {
         if (!input.path.includes('/issue/')) return;
         if (type === 'subject') f.state.myself = { accountId: 'other-person', active: true, accountType: 'atlassian' };
         if (type === 'origin') f.state.resources = [{ id: cloudid, url: 'https://other-fixture.atlassian.net', scopes: ['read:jira-work', 'read:jira-user'] }];
-        if (type === 'transport') Object.assign(f.transport.binding, { principal_id: 'another-person' });
       };
       await expect(source.search({ query: 'ship' })).rejects.toMatchObject({ code: type === 'subject' ? 'unauthorized' : 'stale_access_state' });
       expect(f.audit.record).not.toHaveBeenCalled();

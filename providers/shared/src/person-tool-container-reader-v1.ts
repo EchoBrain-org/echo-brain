@@ -23,8 +23,6 @@ export interface PersonToolContainerProviderV1 {
   readonly tool: string;
   readonly container: PersonToolContainerKindV1;
   readonly noun: string;
-  /** Fails when the reader's transport no longer carries the binding it was made for; the reader runs it around every `verify`. */
-  fence(): void;
   /** Checks the connection and returns the tool's verified site origin. */
   verify(signal?: AbortSignal): Promise<string>;
   /** The container's display link in the tool, from the verified origin and its key. */
@@ -95,13 +93,7 @@ export async function createPersonToolContainerReaderV1(options: {
   const lists = createPersonLiveListV1<PersonToolContainerV1, string | undefined>('tool_container_cursor_', failure);
 
   const safe = <T>(operation: () => Promise<T>, signal?: AbortSignal) => guardedPersonProviderOperationV1(failure, operation, signal);
-  /** The connection checked, between two fences of the reader's own binding. */
-  async function verify(signal?: AbortSignal): Promise<void> {
-    provider.fence();
-    const verified = await provider.verify(signal);
-    provider.fence();
-    origin = verified;
-  }
+  async function verify(signal?: AbortSignal): Promise<void> { origin = await provider.verify(signal); }
   let origin = '';
   await safe(() => verify(options.signal), options.signal);
   /** A provider answer that names one container twice is malformed. */

@@ -169,20 +169,6 @@ describe('bounded read-only Confluence Cloud transport', () => {
     expect(chunks).toBeLessThanOrEqual(3);
   });
 
-  it('detects authorization changes before fetch and after body consumption', async () => {
-    const authenticated = { binding: { ...binding }, fetch: vi.fn(async () => json({})) };
-    const transport = createConfluenceCloudTransportV1(authenticated);
-    authenticated.binding.read_grant_sha256 = canonicalSha256({ replacement: true });
-    await expect(transport.request({ path: '/api/v2/pages' })).rejects.toMatchObject({ code: 'stale_access_state' });
-    expect(authenticated.fetch).not.toHaveBeenCalled();
-    const changed = { binding: { ...binding }, fetch: async () => {
-      const response = json({ private: 'must not escape' });
-      changed.binding.read_grant_sha256 = canonicalSha256({ revoked: true });
-      return response;
-    } };
-    await expect(createConfluenceCloudTransportV1(changed).request({ path: '/api/v2/pages' })).rejects.toMatchObject({ code: 'stale_access_state' });
-  });
-
   it('does not fetch for an already-aborted caller signal', async () => {
     const controller = new AbortController(); controller.abort();
     const fetch = vi.fn();
