@@ -151,6 +151,8 @@ describe("workspace source boundaries", () => {
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
     ] as const;
+    const entrypoint = "services/organization-authority/src/clean-live-main.ts";
+    const resetCli = "services/organization-authority/src/composition/organization-authority-reset-cli.ts";
     let result: BoundaryResult;
     beforeAll(() => {
       const fixture = fixtureRepository();
@@ -158,6 +160,7 @@ describe("workspace source boundaries", () => {
         const file = join(fixture, path);
         writeFileSync(file, `import '${dependency}';\n${readFileSync(file, "utf8")}`);
       }
+      writeFileSync(join(fixture, entrypoint), 'import "./composition/organization-authority-reset-cli.js";\n');
       mkdirSync(join(fixture, retiredRoot), { recursive: true });
       const federationPath = "packages/federation-protocol/source-boundary.v1.json";
       const federation = readFixtureJson<BoundaryManifest>(fixture, federationPath);
@@ -183,6 +186,7 @@ describe("workspace source boundaries", () => {
         `document parser and filesystem work in ${path}`,
         `layer rule '${layer}' rejects ${kind} ${dependency} in ${path}`,
       ]),
+      ["an entry point that imports another command", `layer rule 'authority-legacy-service-entrypoint-calls-composition' rejects edge: ${entrypoint} -> ${resetCli}`],
       ["a reintroduced retired workspace root", `retired workspace root remains: ${retiredRoot}`],
       ["a workspace without a component index", "@echo-brain/federation-protocol: component_index_contract is required"],
       ["a missing canonical Authority component path", "canonical component 'Organization Authority composition root' path is missing"],
