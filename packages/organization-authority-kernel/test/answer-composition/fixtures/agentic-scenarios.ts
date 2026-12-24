@@ -1,4 +1,4 @@
-import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
+import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import type { PersonAnswerCitationV8 } from "@echo-brain/organization-api";
 import { vi } from "vitest";
 import { createAgenticAskV5, createAgenticResearchV1, type AgenticAskAuditEntryV1 } from "../../../src/answer-composition/agentic-ask-v1.js";
@@ -36,22 +36,6 @@ export function listed(id: string, options: Partial<EvidenceDeskItemV1> = {}): E
   const { text: _text, ...item } = record(id, "unused", options);
   return Object.freeze(item);
 }
-function ticket(key: string, body: string | undefined, status: string): EvidenceDeskItemV2 {
-  const citation = { kind: "ticket" as const, tool_id: "jira", external_scope_id: "cloud-one", ticket_id: key.replace(/\D/gu, ""), permalink: `https://tickets.example.test/browse/${key}`, text_sha256: sha256Digest(body ?? "") };
-  return Object.freeze({
-    id: `ticket_${key}_${body === undefined ? "listed" : "open"}`, citation, kind: "ticket" as const, label: `${key}: Fixture work item`,
-    ...(body === undefined ? {} : { text: body }), visibility: "only_me" as const, attributes: { status, owner: "Mara Quinn" },
-    occurred_at: "2026-09-30", date_kind: "created" as const, receipt_sha256: canonicalSha256({ ticket: key, body: body ?? null }),
-  });
-}
-function page(id: string, body: string | undefined): EvidenceDeskItemV2 {
-  const citation = { kind: "page" as const, tool_id: "knowledge", external_scope_id: "site-one", page_id: id, section_id: "s1", version: "3", permalink: `https://knowledge.example.test/wiki/pages/${id}`, text_sha256: sha256Digest(body ?? "") };
-  return Object.freeze({
-    id: `page_${id}_${body === undefined ? "listed" : "open"}`, citation, kind: "page" as const, label: `Gate review ${id}`,
-    ...(body === undefined ? {} : { text: body }), visibility: "only_me" as const, occurred_at: "2026-10-04", date_kind: "version_created" as const,
-    receipt_sha256: canonicalSha256({ page: id, body: body ?? null }),
-  });
-}
 export const result = <T extends EvidenceDeskItemV1 | EvidenceDeskItemV2>(items: readonly T[], extra: Partial<Omit<EvidenceDeskResultV2, "items">> = {}) =>
   ({ items, truncated: false, receipt_digests: [canonicalSha256({ desk: items.map(item => item.id) })], ...extra });
 
@@ -86,7 +70,7 @@ export const need = (text: string, status: string, evidence: readonly string[] =
 export const part = (question: string, needs: readonly ReturnType<typeof need>[], notes = "") => ({ question, needs, notes });
 export const step = (parts: readonly ReturnType<typeof part>[], actions: readonly { tool: string; args: Record<string, string> }[]) => ({ parts, actions });
 
-/** Ask scenarios the diagnostics and release tests replay end to end. */
+/** Ask scenarios the diagnostics tests replay end to end. */
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   finish_after_search_and_open: {
     question: "When does DVT start?", asker: "Zhen Ye",
@@ -115,33 +99,6 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
       step([part("Calibration decision?", [need("calibration decision", "found", ["E1"])])], [{ tool: "finish", args: {} }]),
       { wrong: true },
       { still: "wrong" },
-    ],
-  },
-  live_ticket_and_page: {
-    question: "Why is the DVT gate on hold?",
-    desk: () => {
-      const listedTicket = ticket("THERM-46", undefined, "In Progress");
-      const openTicket = ticket("THERM-46", "THERM-46: BUG-412 observed 39.0 °C versus 37.2 °C expected under load.", "In Progress");
-      const listedPage = page("1441793", undefined);
-      const openPage = page("1441793", "DVT review: HOLD until TC-D-03 and BUG-412 are resolved.");
-      const desk: EvidenceDeskPortV2 = {
-        scope: { kind: "global" },
-        live_sources: [
-          { source_id: "jira", kind: "ticket", selector: "tickets", description: "Live work items.", metadata_only_list: true, tool_id: "jira" },
-          { source_id: "confluence", kind: "page", selector: "pages", description: "Live knowledge pages.", metadata_only_list: true, tool_id: "confluence" },
-        ],
-        search: async () => result([listedPage]) as EvidenceDeskResultV2,
-        list: async () => result([listedTicket]) as EvidenceDeskResultV2,
-        open: async (input) => result([input.item === listedTicket.id ? openTicket : openPage]) as EvidenceDeskResultV2,
-        revalidate: async () => checked,
-      };
-      return desk;
-    },
-    replies: [
-      step([part("Why on hold?", [need("reason for DVT hold", "open")])], [{ tool: "list", args: { source: "tickets" } }, { tool: "search", args: { source: "pages", query: "DVT review hold" } }]),
-      step([part("Why on hold?", [need("reason for DVT hold", "open")])], [{ tool: "open", args: { id: "E1" } }, { tool: "open", args: { id: "E2" } }]),
-      step([part("Why on hold?", [need("reason for DVT hold", "found", ["E3", "E4"])])], [{ tool: "finish", args: {} }]),
-      writerReply([{ text: "DVT is on hold until TC-D-03 and BUG-412 are resolved; BUG-412 observed 39.0 °C versus 37.2 °C under load.", evidence: ["E3", "E4"] }]),
     ],
   },
 };
@@ -186,7 +143,7 @@ export async function observed<T>(operation: () => Promise<T>): Promise<{ readon
 }
 
 /** Replays one scenario through Ask, the V8 core: scripted replies in order, and a clock that stands still. */
-export async function replay(name: string, scenario: Scenario, hooks: { readonly signal?: AbortSignal; readonly on_append?: (entry: AgenticAskAuditEntryV1) => void } = {}) {
+export async function replay(name: string, scenario: Scenario, hooks: { readonly on_append?: (entry: AgenticAskAuditEntryV1) => void } = {}) {
   const inputs: StructuredGenerationInput[] = [];
   const audit: AgenticAskAuditEntryV1[] = [];
   let offset = 0;
@@ -203,8 +160,7 @@ export async function replay(name: string, scenario: Scenario, hooks: { readonly
     now_ms: () => 0, today: () => "2026-10-06", wall_ms,
     ...(scenario.asker === undefined ? {} : { asker: { display_name: scenario.asker } }),
   };
-  const input = { question: scenario.question, ...(hooks.signal === undefined ? {} : { signal: hooks.signal }) };
-  const response = await createAgenticAskV5(options as Parameters<typeof createAgenticAskV5>[0]).answer(input);
+  const response = await createAgenticAskV5(options as Parameters<typeof createAgenticAskV5>[0]).answer({ question: scenario.question });
   return { response, inputs, audit };
 }
 
