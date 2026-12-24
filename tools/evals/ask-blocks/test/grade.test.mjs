@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseProblems, datesIn, evidenceOf, factsOf, fits, groundingOf, loadCases, mainShape, shapesOf } from "../grade.mjs";
+import { checkedCases } from "../../shared/grading.mjs";
+import { datesIn, evidenceOf, factsOf, fits, groundingOf, loadCases, mainShape, shapesOf } from "../grade.mjs";
 
 const document = loadCases();
 const caseOf = (id) => document.cases.find((entry) => entry.id === id);
@@ -11,12 +12,13 @@ const evidence = evidenceOf(JSON.stringify({ today: "2026-10-30", evidence: [
 ] }));
 const answer = (text, ids = ["E1"]) => ({ kind: "answer", claims: [{ text, evidence: ids }] });
 
-test("registers exactly the fifteen cases, each with facts its items say", () => {
+test("registers exactly the fifteen cases, and refuses a case written wrong", () => {
   assert.equal(document.cases.length, 15);
-  assert.deepEqual(caseProblems({ ...document, cases: document.cases.slice(1) }), ["there are 14 cases, not 15"]);
-  const broken = structuredClone(document);
-  broken.cases[0].expect.facts = [["Lena Brandt"]];
-  assert.deepEqual(caseProblems(broken), ["case soak-owner: no item says Lena Brandt"]);
+  const written = (edit) => { const copy = structuredClone(document); edit(copy.cases); return () => checkedCases(copy); };
+  assert.throws(written((cases) => { cases[0].expect.facts = [["Lena Brandt"]]; }), /case soak-owner: no item says Lena Brandt/u);
+  assert.throws(written((cases) => { cases[1].id = cases[0].id; }), /case soak-owner: the id is repeated/u);
+  assert.throws(written((cases) => { cases[0].question = "What\u0007 changed?"; }), /case soak-owner: the question is not a valid Ask question/u);
+  assert.throws(written((cases) => { cases.find((entry) => entry.id === "gate-blockers").items[1].listed = true; }), /case gate-blockers: the listed items must come first/u);
 });
 
 test("reads ISO days and month names, in 2026 unless a year is named", () => {

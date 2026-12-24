@@ -1,10 +1,7 @@
-import { Buffer } from 'node:buffer';
 import { canonicalJsonBytes } from '@echo-brain/federation-protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  PERSON_LIST_PATH_V1,
   PERSON_LIST_RESPONSE_MAX_BYTES_V1,
-  PERSON_OPEN_PATH_V1,
   personRefIdV1,
   personRefKindV1,
   validatePersonAnswerScopeV3,
@@ -14,13 +11,6 @@ import {
   validatePersonOpenRequestV1,
   validatePersonOpenResponseV1,
 } from '../src/index.js';
-
-// Valid fields cannot reach the list byte bound (see the worst-case page
-// below), so one test stubs the byte count to prove the check still runs.
-vi.mock('@echo-brain/federation-protocol', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@echo-brain/federation-protocol')>();
-  return { ...actual, canonicalJsonBytes: vi.fn(actual.canonicalJsonBytes) };
-});
 
 const PROJECT_A = 'prj_00000000-0000-4000-8000-000000000001';
 const PROJECT_B = 'prj_00000000-0000-4000-8000-000000000002';
@@ -63,11 +53,6 @@ const openDocument = {
 const openTranscript = { schema_version: 1, kind: 'echo-person-open-v1', ref: TRANSCRIPT, text: 'Ari: annual first.', next_cursor: 'AAA' };
 
 describe('Person list and open public contracts', () => {
-  it('names the model-free routes', () => {
-    expect(PERSON_LIST_PATH_V1).toBe('/v1/person/list');
-    expect(PERSON_OPEN_PATH_V1).toBe('/v1/person/open');
-  });
-
   it('accepts exactly one scope, a project or only_me, and an opaque cursor, and nothing else', () => {
     for (const request of [
       { schema_version: 1, project_id: PROJECT_A }, { schema_version: 1, only_me: true },
@@ -260,14 +245,13 @@ describe('Person list and open public contracts', () => {
     expect(() => validatePersonOpenResponseV1({ schema_version: 1, kind: 'echo-person-open-v1', ref: MEETING, item: meetingRow, atoms: [], next_cursor: null })).toThrow('ref is invalid');
   });
 
-  it('fits a worst-case list page inside the list bound and refuses anything larger', () => {
+  it('fits a full page of 20 projects a row inside the list bound and refuses a larger one', () => {
     const quotes = (bytes: number) => '"'.repeat(bytes);
     const projects = Array.from({ length: 20 }, (_, index) => ({ project_id: projectId(index + 1), name: quotes(200) }));
     const items = Array.from({ length: 25 }, (_, index) => ({
       ref: `document:doc_${hex(index)}`, kind: 'document', title: quotes(200), added_at: '2026-09-21T21:30:00.000Z', visibility: 'project', projects,
       media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', extraction_state: 'limit_exceeded', size_bytes: 25 * 1024 * 1024,
     }));
-    // A first project page carries the largest header there is: the project.
     const worst = {
       schema_version: 1, kind: 'echo-person-list-v1', scope: { kind: 'project', project_id: PROJECT_A },
       project: { project_id: PROJECT_A, name: quotes(200), role: 'member', status: 'archived' },
@@ -276,7 +260,7 @@ describe('Person list and open public contracts', () => {
     const response = validatePersonListResponseV1(worst);
     expect(response.items).toHaveLength(25);
     expect(canonicalJsonBytes(response).byteLength).toBeLessThanOrEqual(PERSON_LIST_RESPONSE_MAX_BYTES_V1);
-    vi.mocked(canonicalJsonBytes).mockReturnValueOnce(Buffer.alloc(PERSON_LIST_RESPONSE_MAX_BYTES_V1 + 1));
-    expect(() => validatePersonListResponseV1(page())).toThrow('exceeds JSON byte bound');
+    const name = 'A'.repeat(PERSON_LIST_RESPONSE_MAX_BYTES_V1);
+    expect(() => validatePersonListResponseV1(withRow(1, { projects: [{ project_id: PROJECT_A, name }] }))).toThrow('exceeds JSON byte bound');
   });
 });

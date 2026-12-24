@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { expect, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { createPersonAskProgressDecoderV3, type PersonAnswerResponseV8 } from '@echo-brain/organization-api';
@@ -13,20 +12,12 @@ import { SqliteProjectContextRepositoryV1 } from '../../src/adapters/persistence
 import { CLOUD } from './open-items.js';
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../../src/composition/person-live-answer-route-v1.js';
 import { PersonRecordSearchIndexLagV1 } from '../../src/composition/person-record-search-route.js';
-import { createOrganizationAuthorityHttpServer, type OrganizationAuthorityHttpServerOptions } from '../../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './authority-http-server.js';
+import { serveAuthority } from './authority-http-server.js';
 import type { FixturePerson, OpenItemsFixtureV1 } from './open-items.js';
 
 /** The streamed Ask route over HTTP, behind the real server, over the open-items Authority state (ADR-0039, ADR-0040). */
 
-type Server = ReturnType<typeof createOrganizationAuthorityHttpServer>;
-const servers: Server[] = [];
 const empty = Object.freeze({ items: Object.freeze([]), truncated: false, receipt_digests: Object.freeze([]) });
-
-/** Closes every server a test started; each test file runs it after each test. */
-export async function closeAskServers(): Promise<void> {
-  for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; }
-}
 
 /** The live Ask's options as the runtime composes them: Jira opened as the fixture's desk opens it, and the follow-up sources. */
 export function liveAskOptions(f: OpenItemsFixtureV1, model: StructuredGenerationPort): CreatePersonLiveAnswerRouteOptionsV1 {
@@ -90,36 +81,31 @@ export function myOpenTasksPlanner(probes: readonly (readonly unknown[])[] = [],
     reset() { first = steps.length; mine = undefined; } };
 }
 
-/** Serves the given person routes behind the real server; its origin. */
-export async function serveAsk(routes: Partial<OrganizationAuthorityHttpServerOptions>): Promise<string> {
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions(routes));
-  servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable');
-  return `http://127.0.0.1:${address.port}`;
-}
-
-export const v7 = (f: OpenItemsFixtureV1, model: StructuredGenerationPort) => serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
+export const v7 = (f: OpenItemsFixtureV1, model: StructuredGenerationPort) => serveAuthority({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
 
 export const ticket = {
   citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: CLOUD, ticket_id: '10012', permalink: 'https://echo-fixture.atlassian.net/browse/ECHO-12', text_sha256: canonicalSha256('ECHO-12 text') },
   kind: 'ticket' as const, label: 'ECHO-12: Launch checklist', visibility: 'only_me' as const,
 };
 
-/** Research that finishes on what it was given opened; the writer states one sentence from it. */
-export function fromOpened(text = 'ECHO-12 ships on Oct 30.'): StructuredGenerationPort & { readonly steps: Record<string, unknown>[]; readonly writer: StructuredGenerationInput[] } {
+/** Research that makes the `first` call, opens the first item it finds and finishes on it; the writer states `text` from it. An item given opened ends it at once. */
+export function fromOpened(text = 'ECHO-12 ships on Oct 30.', first: { readonly tool: string; readonly args: object } = { tool: 'search', args: { query: 'ECHO-12' } }) {
   const steps: Record<string, unknown>[] = [];
   const writer: StructuredGenerationInput[] = [];
-  return { steps, writer, async generate(input: StructuredGenerationInput) {
-    const prompt = JSON.parse(input.user_prompt) as { readonly question?: string; readonly opened?: readonly { readonly id: string }[]; readonly evidence?: readonly { readonly id: string }[] };
+  return { steps, writer, generate: vi.fn(async (input: StructuredGenerationInput) => {
+    const prompt = JSON.parse(input.user_prompt) as { readonly question: string; readonly last_results?: readonly { readonly items?: readonly string[]; readonly results?: readonly string[] }[];
+      readonly opened?: readonly { readonly id: string }[]; readonly evidence?: readonly { readonly id: string }[] };
     if ((input.schema.properties as Readonly<Record<string, unknown>>).blocks !== undefined) {
       writer.push(input);
       return { blocks: [{ block: 'answer', sentences: [{ text, evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
     }
     steps.push(prompt);
     const [opened] = prompt.opened ?? [];
-    return { parts: [{ question: prompt.question!, notes: '', needs: [{ need: 'the ticket', status: opened === undefined ? 'open' : 'found', evidence: opened === undefined ? [] : [opened.id] }] }],
-      actions: [opened === undefined ? { tool: 'search', args: { query: 'ECHO-12' } } : { tool: 'finish', args: {} }] };
-  } };
+    const found = prompt.last_results?.[0];
+    const hit = found?.items?.[0] ?? found?.results?.[0];
+    return { parts: [{ question: prompt.question, notes: '', needs: [{ need: 'the answer', status: opened === undefined ? 'open' : 'found', evidence: opened === undefined ? [] : [opened.id] }] }],
+      actions: [opened !== undefined ? { tool: 'finish', args: {} } : hit !== undefined ? { tool: 'open', args: { id: hit } } : first] };
+  }) };
 }
 
 /** Mina leaves project A: her membership is revoked as of the fixture's clock. */

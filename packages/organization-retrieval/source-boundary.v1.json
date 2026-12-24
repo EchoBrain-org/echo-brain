@@ -36,21 +36,6 @@
     "packages/organization-record",
     "packages/organization-control-plane"
   ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Readable-search engine",
-        "path": "packages/organization-retrieval/src/readable-search-engine-v1.ts",
-        "export": "buildReadableSearchGenerationV1"
-      },
-      {
-        "name": "Readable-search contracts",
-        "path": "packages/organization-retrieval/src/application/readable-search-contracts.ts",
-        "export": "ReadableSearchPlane"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "readable-search-engine-owns-generation-lifecycle-and-query",

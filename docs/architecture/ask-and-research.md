@@ -83,7 +83,7 @@ The engine lives in `packages/organization-authority-kernel/src/answer-compositi
 
 | Module | Role |
 | --- | --- |
-| `agentic-ask-v1.ts` | Runs one Ask: budget, deadline, research, writing, audit |
+| `agentic-ask-v1.ts` | Runs one Ask: research, writing, release, audit |
 | `agentic-research-loop-v1.ts` | Rounds of search, list and open, steered by the model |
 | `agentic-ask-v1-model-protocol.ts` | Prompts and JSON schemas for the model |
 | `agentic-model-gate-v1.ts` | The access check before every model call |

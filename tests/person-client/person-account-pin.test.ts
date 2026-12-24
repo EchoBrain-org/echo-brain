@@ -1,10 +1,9 @@
 import { rmSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { PersonToolProviderV1 } from '@echo-brain/organization-api';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
-import { signedInHome } from './signed-in-home.js';
+import { json, lines, runCli, signedInHome } from './signed-in-home.js';
 
 // The account pin: paired --expected-membership-id and --expected-authority on any command that acts for one account,
 // as the desktop passes them on every call. The run is that account's, or it is refused, saying whether it went out.
@@ -18,24 +17,13 @@ const CHANGES = {
   areas: { projects: canonicalSha256(['projects']), follow_ups: canonicalSha256(['follow_ups']), reviews: canonicalSha256([]) },
   check_again_after_seconds: 60,
 };
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const pin = (membership = MEMBERSHIP, authority = AUTHORITY) => [`--expected-membership-id=${membership}`, `--expected-authority=${authority}`];
 
-const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
-function sessionHome(): string {
-  const home = signedInHome({ prefix: 'echo-person-pin-', now: NOW, authority: AUTHORITY });
-  homes.push(home);
-  return home;
-}
+const sessionHome = () => signedInHome({ prefix: 'echo-person-pin-', now: NOW, authority: AUTHORITY });
 
 async function run(home: string, argv: readonly string[], fetch: typeof globalThis.fetch, tool_providers?: readonly PersonToolProviderV1[]) {
-  const output = { stdout: '', stderr: '' };
-  const code = await runPersonClientCli(argv, {
-    home_directory: home, now: () => NOW, fetch, ...(tool_providers === undefined ? {} : { tool_providers }),
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } },
-  });
-  return { code, ...output, failure: output.stderr === '' ? undefined : JSON.parse(output.stderr.trim().split('\n').at(-1)!) as Record<string, unknown> };
+  const ran = await runCli(argv, { home_directory: home, now: () => NOW, fetch, ...(tool_providers === undefined ? {} : { tool_providers }) });
+  return { ...ran, failure: lines(ran.stderr).at(-1) };
 }
 
 /** Another person's session, installed over this one as a sign-in elsewhere does. */
@@ -72,9 +60,7 @@ describe('a run pinned to an account', () => {
     // The weekly sign-in has passed: the refresh this run needs ends the session before anything is sent.
     const later = () => '2026-11-08T10:00:00.000Z';
     const fetch = vi.fn<typeof globalThis.fetch>();
-    const expired = await runPersonClientCli(['changes', ...pin()], { home_directory: home, now: later, fetch,
-      stdout: { write: () => undefined }, stderr: { write: () => undefined } });
-    expect(expired).toBe(1);
+    expect((await runCli(['changes', ...pin()], { home_directory: home, now: later, fetch })).code).toBe(1);
     expect(store.readEnded()).toMatchObject({ reason: 'reauthentication_required' });
     // Every pinned run after it says so too.
     expect(await run(home, ['changes', ...pin()], fetch)).toMatchObject({ code: 1, failure: { code: 'reauthentication_required', sent: false } });

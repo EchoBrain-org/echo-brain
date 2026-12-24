@@ -7,16 +7,11 @@ export interface StructuredGenerationRequestV1 {
   readonly model: string;
   readonly body_sha256: Sha256Digest;
   readonly operation: 'messages' | 'count_tokens';
-  /** Native session/request cancellation, including expiry while waiting for a call slot. */
   readonly signal?: AbortSignal;
   readonly payload_digests?: readonly Sha256Digest[];
   readonly before_forward?: () => void;
 }
-/**
- * `forward` sends the admitted request. It calls `progress` at each meaningful piece of the reply that arrives (a content
- * or tool delta, not a keep-alive); the admission's silence period restarts at each call, so a reply that keeps arriving
- * is never treated as stalled.
- */
+/** `progress` marks a content or tool delta, never a keep-alive, and restarts the silence period. */
 export type StructuredGenerationAdmissionV1 = <T>(request: StructuredGenerationRequestV1,
   forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>) => Promise<T>;
 
@@ -24,10 +19,7 @@ export interface StructuredGenerationJsonSchema {
   readonly [key: string]: unknown;
 }
 
-/**
- * A provider-neutral structured generation port. The adapter owns credentials;
- * the core never accepts or retains a provider token.
- */
+/** The adapter owns credentials; the core never accepts or retains a provider token. */
 export interface StructuredGenerationInput {
   readonly model: string;
   readonly system_prompt: string;
@@ -37,25 +29,16 @@ export interface StructuredGenerationInput {
   /** The silence period: how long the reply may send nothing before the call is treated as stalled. */
   readonly timeout_ms: number;
   readonly signal?: AbortSignal;
-  /**
-   * Called at each meaningful piece of the reply that arrives (a content or tool delta, not a keep-alive). The caller
-   * restarts its silence period at each call, so a reply that keeps arriving is never treated as stalled.
-   */
+  /** Called at each content or tool delta, never at a keep-alive, and restarts the silence period. */
   readonly on_progress?: () => void;
 }
 
 export interface StructuredGenerationPort {
   /** A native harness must admit every outbound request; callers cannot wrap the session as one model call. */
   generate_with_admission?(input: StructuredGenerationInput, admit: StructuredGenerationAdmissionV1): Promise<unknown>;
-  /**
-   * A thrown error that carries StructuredGenerationFailureV1 lets the model
-   * gate retry, repair or fall back; any other error ends the request.
-   */
+  /** An error that carries StructuredGenerationFailureV1 lets the gate retry, repair or fall back; any other ends the request. */
   generate(input: StructuredGenerationInput): Promise<unknown>;
-  /**
-   * Optional result metadata for research cost accounting and diagnostics.
-   * Existing callers retain the value-only method.
-   */
+  /** Adds metadata for cost accounting and diagnostics. */
   generate_with_observation?(
     input: StructuredGenerationInput,
   ): Promise<StructuredGenerationObservedResultV1>;
@@ -85,7 +68,6 @@ export interface StructuredGenerationObservedResultV1 {
   readonly provider_latency_ms: number | null;
 }
 
-/** Why a generation failed, in the port's closed vocabulary. Adapters map their wire failures onto it. */
 export const STRUCTURED_GENERATION_FAILURE_CLASSES_V1 = Object.freeze([
   "adapter_timeout",
   "adapter_transport",
@@ -104,13 +86,12 @@ export interface StructuredGenerationFailureDiagnosticV1 {
   readonly http_status: number | null;
   readonly finish_reason: StructuredGenerationFinishReasonV1 | null;
   /**
-   * True only when the provider cannot have accepted the request (it failed before the request was fully sent), so it
-   * was not billed and may be sent once more. Absent means its billing is unknown, and it is never repeated.
+   * The provider cannot have accepted the request, so it may be sent once more. Absent, its billing is unknown and it is
+   * never repeated.
    */
   readonly unbilled?: true;
 }
 
-/** The shape a port implementation's thrown error carries to earn retry, repair or fallback. */
 export interface StructuredGenerationFailureV1 {
   readonly diagnostic: StructuredGenerationFailureDiagnosticV1;
   readonly generation_observation?: { readonly usage: StructuredGenerationUsageV1 };

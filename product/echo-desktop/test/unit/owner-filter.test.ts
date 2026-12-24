@@ -1,5 +1,3 @@
-// A follow-ups list's owner line as the store keeps it (One place to look v1, F3 and F4): the filter lives in the list, so it
-// survives an item page and Back, is reset when the list opens afresh, and Send and Dismiss act only on the rows it shows.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList } from '../../src/renderer/store.js';
 import type { OpenItemView } from '../../src/shared/protocol.js';
@@ -63,7 +61,6 @@ type Store = Awaited<ReturnType<typeof startStore>>;
 const list = (store: Store) => store.followUpShown() as FollowUpList;
 const ticked = (store: Store) => Object.keys(list(store).ticks).filter(id => list(store).ticks[id]).sort();
 
-/** Signed in, on the meeting's follow-ups, every row ticked by its first read. */
 async function meeting(): Promise<Store> {
   const store = await startStore();
   await store.openFollowUps('record', RECORD, 'Pilot planning');
@@ -80,7 +77,6 @@ describe('a follow-ups list\'s owner filter', () => {
     expect(ticked(store)).toEqual([id(1), id(2)]);
     await store.sendTicked(true);
     expect(sends.map(send => send.items)).toEqual([[{ item_id: id(1), include: true }, { item_id: id(2), include: true }]]);
-    // Its rows went to Mina: still hers, so the filter holds.
     expect(list(store).owner).toBe(MINA.membership_id);
     expect(list(store).said).toEqual({ words: 'Sent 2 to Mina' });
   });
@@ -89,7 +85,6 @@ describe('a follow-ups list\'s owner filter', () => {
     const store = await meeting();
     store.filterOwner('none');
     expect(ticked(store)).toEqual([id(4)]);
-    // Ticked behind the filter's back: it does not show, so it does not go.
     store.tickFollowUp(id(3));
     await store.sendTicked(false);
     expect(sends.map(send => send.items)).toEqual([[{ item_id: id(4), include: false }]]);
@@ -116,10 +111,8 @@ describe('a follow-ups list\'s owner filter', () => {
     store.closeFollowUp();
     await flush();
     expect(list(store)).toMatchObject({ kind: 'list', owner: MINA.membership_id, opened: id(2) });
-    // Opened again from where it was opened over (its meeting's line, Home's Send row): Back to it, as it was.
     await store.openFollowUps('record', RECORD, 'Pilot planning');
     expect(list(store).owner).toBe(MINA.membership_id);
-    // Closed, then opened afresh: everyone's.
     store.closeFollowUp();
     await store.openFollowUps('record', RECORD, 'Pilot planning');
     await flush();
@@ -138,7 +131,6 @@ describe('a follow-ups list\'s owner filter', () => {
     await store.openYourFollowUps();
     await flush();
     store.filterOwner(MINA.membership_id);
-    // Her one row marked done on its page, then Back: the list is read again as far as it shows (its current work), so none of hers.
     await store.openFollowUp(id(1), rows[0]!);
     await flush();
     await store.setFollowUpState('done');
@@ -146,7 +138,6 @@ describe('a follow-ups list\'s owner filter', () => {
     await flush();
     expect(list(store).items.map(item => item.item_id)).toEqual([id(2), id(3)]);
     expect(list(store).owner).toBeUndefined();
-    // Done opened: her done row is read back in, and everyone's still show, as All said they would.
     store.toggleClosedGroup('done');
     await flush();
     expect(list(store).items.map(item => item.item_id)).toEqual([id(2), id(3), id(1)]);

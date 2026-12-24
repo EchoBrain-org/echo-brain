@@ -38,8 +38,8 @@ export interface BoundedResponseOptionsV1 {
   readonly maxBytes: number;
   readonly signal: AbortSignal;
   readonly emptyBody?: 'undefined';
-  /** Keep providers' established header policy; streamed bytes are always bounded. */
-  readonly contentLength?: 'decimal' | 'canonical' | 'ignore';
+  /** Skips the declared-length check; streamed bytes are always bounded. */
+  readonly contentLength?: 'ignore';
 }
 
 export async function readBoundedJsonResponseV1(response: Response, options: BoundedResponseOptionsV1): Promise<unknown> {
@@ -54,8 +54,7 @@ export async function readBoundedTextResponseV1(response: Response, options: Bou
   options.signal.throwIfAborted();
   const declared = response.headers.get('content-length');
   if (options.contentLength !== 'ignore' && declared !== null) {
-    const format = options.contentLength === 'canonical' ? /^(?:0|[1-9][0-9]*)$/ : /^\d+$/;
-    if (!format.test(declared) || !Number.isSafeInteger(Number(declared)) || Number(declared) > options.maxBytes) {
+    if (!/^\d+$/.test(declared) || !Number.isSafeInteger(Number(declared)) || Number(declared) > options.maxBytes) {
       disposeProviderResponseV1(response);
       throw new BoundedJsonResponseErrorV1('oversized');
     }

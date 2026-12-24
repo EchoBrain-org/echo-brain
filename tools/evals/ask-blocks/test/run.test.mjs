@@ -91,6 +91,8 @@ test("reads no credential and writes nowhere but a private directory outside the
   assert.match(help(), /--credential-file/u);
   assert.match(help(), /answer layout v2/u);
   assert.throws(() => parseArgs(["--credential-file", credential, "--out", join(root, "out")]), /unless --run is explicit/u);
+  assert.throws(() => parseArgs(["--run", "--credential-file", "credential", "--out", join(root, "out")]), /absolute private file/u);
+  assert.throws(() => parseArgs(["--run", "--credential-file", credential]), /--out must be an absolute private directory/u);
   chmodSync(credential, 0o644);
   assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out")]), /not be readable by group or other/u);
   chmodSync(credential, 0o600);
@@ -169,7 +171,7 @@ test("writes through the personal Claude account port, admitting each request an
     async generate_with_admission(input, admit) {
       // A native session may make more than one model request for one answer.
       for (const operation of ["count_tokens", "messages"]) {
-        await admit({ model: input.model, operation, signal: AbortSignal.timeout(5_000) }, async () => { admittedRequests.push(operation); return { value: null, usage: { input_tokens: 10, output_tokens: operation === "messages" ? 7 : 0 } }; });
+        await admit({ model: input.model, operation, signal: AbortSignal.timeout(5_000) }, async () => { admittedRequests.push(operation); return { value: null, usage: { input_tokens: 10, output_tokens: operation === "messages" ? 7 : 0 }, ...(operation === "messages" ? { finish_reason: "stop" } : {}) }; });
       }
       return REPLY;
     },
@@ -178,7 +180,7 @@ test("writes through the personal Claude account port, admitting each request an
   const { report } = await run(options(out, { writer: "claude-account" }), { loaded: { structured_output: port, generation: accountGeneration }, progress: () => undefined });
   assert.deepEqual(report.model, { route: "claude-account", adapter_id: "claude-account-research-writer-v1", answer_model: "claude-sonnet-5-5" });
   assert.deepEqual(admittedRequests, ["count_tokens", "messages"]);
-  assert.deepEqual(report.trials[0].attempts[0].usage, { input_tokens: 20, output_tokens: 7, total_tokens: 27 });
+  assert.deepEqual([report.trials[0].attempts[0].finish_reason, report.trials[0].attempts[0].usage], ["stop", { input_tokens: 20, output_tokens: 7, total_tokens: 27 }]);
   assert.equal(report.trials[0].grade.valid, true);
 });
 

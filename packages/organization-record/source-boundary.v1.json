@@ -28,36 +28,6 @@
   "runtime_assets": [
     "packages/organization-record/baselines/organization-record-log-baseline-v6.sql"
   ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Organization Record public API",
-        "path": "packages/organization-record/src/organization-record-api-v1.ts",
-        "export": "OrganizationRecordAppenderV4"
-      },
-      {
-        "name": "Organization Record database",
-        "path": "packages/organization-record/src/persistence/open-organization-record-database.ts",
-        "export": "openOrganizationRecordDatabase"
-      },
-      {
-        "name": "V4 organization record appender",
-        "path": "packages/organization-record/src/log/record-log-v4-append.ts",
-        "export": "OrganizationRecordAppenderV4"
-      },
-      {
-        "name": "Permission-aware Person record reader",
-        "path": "packages/organization-record/src/retrieve/person-record-reader-v1.ts",
-        "export": "PersonRecordReaderV1"
-      },
-      {
-        "name": "Record retrieval-source snapshot",
-        "path": "packages/organization-record/src/retrieve/record-retrieval-source-snapshot-v1.ts",
-        "export": "RecordRetrievalSourceSnapshotPortV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "record-entrypoint-exports-public-api",

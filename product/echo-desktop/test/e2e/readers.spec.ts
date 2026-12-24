@@ -14,13 +14,11 @@ const lock = (page: Page) => page.getByTestId('capture-lock');
 const list = (page: Page) => page.getByTestId('projects-list');
 const tick = (page: Page, name: string) => list(page).getByRole('checkbox', { name, exact: true });
 
-// ADR-0049: where it goes and who can read it, as the desktop sends them.
 test('each place saves as it says: a project, a project under the lock, no project, and the organization', async () => {
   run = await launch();
   const { page, app } = run;
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
 
-  // From Home: no project, and so only you; the lock shows on and cannot be turned off.
   await emit(app, 'echo-test:capture');
   await expect(page.getByTestId('compose-body')).toBeFocused();
   await expect(place(page)).toHaveText('No project');
@@ -39,7 +37,6 @@ test('each place saves as it says: a project, a project under the lock, no proje
   await expect(page.getByTestId('title')).toHaveText('Only me');
   expect(notes()[0]!.body).toMatchObject({ title: 'Kickoff moved to Monday', audience: { kind: 'only_me' }, association_project_ids: [] });
 
-  // From a project: that project, unlocked, for its members.
   await page.getByTestId('sidebar-project').nth(0).click();
   await page.getByTestId('write-button').click();
   await expect(place(page)).toHaveText('Apollo');
@@ -58,7 +55,6 @@ test('each place saves as it says: a project, a project under the lock, no proje
   await expect(page.getByTestId('toast')).toHaveText('Saved to Apollo');
   expect(notes()[1]!.body).toMatchObject({ audience: { kind: 'project', project_id: APOLLO }, association_project_ids: [APOLLO] });
 
-  // Two projects: filed in both, for both projects' members.
   await page.getByTestId('write-button').click();
   await place(page).click();
   await tick(page, 'Beacon').click();
@@ -68,7 +64,6 @@ test('each place saves as it says: a project, a project under the lock, no proje
   await expect(page.getByTestId('toast')).toHaveText('Saved to Apollo and Beacon');
   expect(notes()[2]!.body).toMatchObject({ audience: { kind: 'projects', project_ids: [APOLLO, BEACON] }, association_project_ids: [APOLLO, BEACON] });
 
-  // The lock on: still filed in Apollo, and only you can read it.
   await page.getByTestId('write-button').click();
   await lock(page).click();
   await expect(lock(page)).toHaveAttribute('aria-pressed', 'true');
@@ -79,7 +74,6 @@ test('each place saves as it says: a project, a project under the lock, no proje
   await expect(page.getByTestId('toast')).toHaveText('Saved to Apollo · only you');
   expect(notes()[3]!.body).toMatchObject({ audience: { kind: 'only_me' }, association_project_ids: [APOLLO] });
 
-  // Organization: everyone, filed in no project, and no lock to offer.
   await page.getByTestId('write-button').click();
   await place(page).click();
   await list(page).getByTestId('place-team').click();

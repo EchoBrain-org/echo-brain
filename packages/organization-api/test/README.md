@@ -10,6 +10,6 @@ encoders:
   context and the research evaluation (`person-*-v*`,
   `person-answer-citation-kinds`, `project-context-v1`).
 
-Wire compatibility assertions intentionally retain the existing URL paths,
-JSON fields, and serialized `kind` values even when source names are more
-specific.
+Assertions use the wire's own JSON fields and serialized `kind` values even
+when source names are more specific. The Person client tests assert the URL
+paths.

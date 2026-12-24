@@ -10,12 +10,10 @@ import { ChangeLine, within } from './change.js';
 import { trapTab } from './compose.js';
 import { Close, Ellipsis } from './icons.js';
 
-/** A person's circle: their initials, in their color. */
 export function Face({ person }: { person: Pick<Member, 'membership_id' | 'display_name'> }) {
   return <span class="face large" style={identity(person.membership_id)} aria-hidden="true">{initials(person.display_name)}</span>;
 }
 
-/** Make lead, Make member and Remove from project: each is asked first, and Cancel has the focus. */
 function Confirm({ sheet }: { sheet: PeopleSheet }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -40,11 +38,6 @@ function Confirm({ sheet }: { sheet: PeopleSheet }) {
   );
 }
 
-/**
- * Who is in a project and, for a lead, the organization's people to add by
- * name. Adding is instant, with an Undo that removes only that person. You
- * never manage your own row; the others have Make lead and Remove from project.
- */
 function Finder({ state, sheet, field }: { state: State; sheet: PeopleSheet; field: { current: HTMLInputElement | null } }) {
   const lead = sheet.project.role === 'lead';
   const manage = canManage(state);
@@ -124,7 +117,6 @@ function Finder({ state, sheet, field }: { state: State; sheet: PeopleSheet; fie
   );
 }
 
-/** People: who is in the project and, for a lead, adding, making leads and removing. */
 export function People({ state, sheet }: { state: State; sheet: PeopleSheet }) {
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -137,7 +129,6 @@ export function People({ state, sheet }: { state: State; sheet: PeopleSheet }) {
       <div class="sheet people" role="dialog" aria-labelledby="people-title" data-testid="people" ref={box} tabIndex={-1}
         onClick={event => {
           event.stopPropagation();
-          // A click anywhere but a member's menu or its ⋯ closes it.
           if (sheet.menu && !within(event, '.menu, [data-testid="member-more"]')) toggleMemberMenu(sheet.menu);
         }}
         onKeyDown={event => trapTab(event, box.current)}>

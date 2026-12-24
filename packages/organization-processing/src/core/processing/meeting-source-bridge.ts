@@ -1,7 +1,7 @@
 import type { AdapterOperationContext } from "../contracts/adapter.js";
 import type { MeetingDocument, MeetingProvenance } from "../contracts/meeting.js";
 import type { SourceEnvelopeV1, SourcePullRequestV1 } from "../contracts/source.js";
-import { assertCanonicalMeetingBatch, assertCanonicalMeetingDocument } from "../contracts/validation.js";
+import { assertCanonicalMeetingBatch } from "../contracts/validation.js";
 import type { MeetingSourceAdapter } from "../ports/adapters.js";
 import type { SourceAdapterV1 } from "../ports/source.js";
 import { sourceContentSha256V1, sourceItemIdV1 } from "./source-admission.js";
@@ -12,7 +12,6 @@ export type MeetingSourceContentV1 = Omit<MeetingDocument, "provenance"> & {
 };
 
 export function meetingSourceEnvelopeV1(meeting: MeetingDocument): SourceEnvelopeV1<MeetingSourceContentV1> {
-  assertCanonicalMeetingDocument(meeting, meeting.provenance.source);
   const { observed_at: capturedAt, ...provenance } = meeting.provenance;
   const content: MeetingSourceContentV1 = { ...meeting, provenance };
   const sourceId = sourceItemIdV1(provenance.source, provenance.external_id);
@@ -37,7 +36,6 @@ export function meetingSourceEnvelopeV1(meeting: MeetingDocument): SourceEnvelop
 export function meetingFromSourceEnvelopeV1(source: SourceEnvelopeV1<MeetingSourceContentV1>): MeetingDocument {
   const meeting: MeetingDocument = { ...source.content, provenance: { ...source.content.provenance, observed_at: source.revision.captured_at } };
   if (source.item.adapter.kind !== "meeting-source") throw new Error("meeting source adapter kind is invalid");
-  assertCanonicalMeetingDocument(meeting, { ...source.item.adapter, kind: "meeting-source" });
   if (meeting.provenance.canonical_revision !== source.revision.revision_id || meeting.provenance.external_id !== source.item.external_id) throw new Error("meeting content does not match its source revision");
   return meeting;
 }
@@ -48,8 +46,7 @@ export class MeetingSourceBridgeV1 implements SourceAdapterV1<MeetingSourceConte
   get identity() { return this.delegate.identity; }
   async pull(request: SourcePullRequestV1, context?: AdapterOperationContext) {
     const batch = await this.delegate.pull(request, context);
-    assertCanonicalMeetingBatch(batch);
-    for (const meeting of batch.meetings) assertCanonicalMeetingDocument(meeting, this.identity);
+    assertCanonicalMeetingBatch(batch, this.identity);
     return {
       sources: batch.meetings.map(meetingSourceEnvelopeV1),
       ...(batch.next_cursor === undefined ? {} : { next_cursor: batch.next_cursor }),

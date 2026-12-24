@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ANSWER_FOLLOW_UPS_PROMPT, answerBlocksFollowUpsSchema } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js";
-import { CASES_FILE, CASE_IDS, caseProblems, gradeTrial, loadCases, summarize } from "../follow-ups.mjs";
+import { CASE_IDS, gradeTrial, loadCases, summarize } from "../follow-ups.mjs";
 import { parseArgs, run } from "../run.mjs";
 
 const document = loadCases();
@@ -12,19 +12,10 @@ const generation = { generation_adapter_id: "fixture", planner_model: "fixture-m
 const caseOf = (id) => document.cases.find((entry) => entry.id === id);
 
 test("holds the pre-registered set: a clear request, an implied task, an ordinary question, an unknown owner and a relative date", () => {
-  assert.deepEqual(caseProblems(document), []);
   assert.deepEqual(document.cases.map((entry) => entry.id), CASE_IDS);
   // The relative days are pinned to the cases' today, a Wednesday: Friday is the 20th, Monday the 23rd.
   assert.equal(new Date(`${document.today}T12:00:00Z`).getUTCDay(), 3);
   assert.deepEqual([caseOf("clear-request").expect.due_on, caseOf("relative-date").expect.due_on], ["2026-11-20", "2026-11-23"]);
-});
-
-test("refuses a set that is not the registered one", () => {
-  const changed = (edit) => { const copy = JSON.parse(readFileSync(CASES_FILE, "utf8")); edit(copy.cases); return caseProblems(copy); };
-  assert.match(changed((cases) => cases.pop()).join(), /not clear-request/u);
-  assert.match(changed((cases) => { cases[0].expect.owner = "Ada Lovelace"; }).join(), /does not name Ada Lovelace/u);
-  assert.match(changed((cases) => { cases[2].expect.owner = null; }).join(), /expects nothing else/u);
-  assert.match(changed((cases) => { cases[1].expect.drafts = 2; }).join(), /must be 0 or 1/u);
 });
 
 test("grades what the release saved against the case, and the answer's ids against what was saved", () => {

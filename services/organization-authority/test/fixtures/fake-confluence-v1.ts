@@ -1,6 +1,6 @@
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
-import type { ConfluenceNangoV1 } from '@echo-brain/provider-confluence/confluence-nango-v1';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 import { vi } from 'vitest';
 
 export const FIXTURE_CONFLUENCE_CLOUD_V1 = '11111111-1111-4111-8111-111111111111';
@@ -13,7 +13,7 @@ export function fakeConfluenceNangoV1() {
   let pending = '';
   let attempts = 0;
   const connections = new Map<string, { readonly tags: Readonly<Record<string, string>>; readonly access_token: string }>();
-  const nango: ConfluenceNangoV1 = {
+  const nango: NangoPersonConnectionV1 = {
     connect: vi.fn(async value => { tags = value; pending = `fixture-confluence-${++attempts}`; return { link: 'https://connect.nango.dev/fixture-confluence' }; }),
     connection: vi.fn(async reference => {
       const connection = connections.get(reference);

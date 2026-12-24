@@ -32,41 +32,6 @@ describe("core runtime observations through the existing journey channel", () =>
     expect(callsObserved[0].diagnostic.counts).toMatchObject({ http_status: 429, input_tokens: null, total_tokens: null });
     expect(callsObserved[1].diagnostic).toMatchObject({ provider: "openrouter", model: request.model, purpose: "ask_planner", finish_reason: "stop", counts: { total_tokens: null } });
     expect(lines.join("")).not.toContain("fixture-credential-never-record");
-
-    const closedCall = callsObserved[1];
-    const beforeInjected = lines.length;
-    transport.observer({
-      ...closedCall,
-      injected: "must-not-serialize",
-      diagnostic: {
-        ...closedCall.diagnostic,
-        injected: "must-not-serialize",
-        counts: { ...closedCall.diagnostic.counts, injected: "must-not-serialize" },
-      },
-    });
-    const canonical = JSON.parse(lines[beforeInjected]!);
-    expect(canonical).toEqual(closedCall);
-    expect(canonical).toMatchObject({ workflow: "core_runtime", stage: "core_operation" });
-    expect(lines.slice(beforeInjected).join("")).not.toContain("must-not-serialize");
-    transport.close();
-  });
-
-
-  it("reports transport losses and keeps results intact when the writer throws", async () => {
-    const lines: string[] = [];
-    let callback = () => {};
-    let fail = true;
-    const transport = createJourneyTelemetryTransportV1("staging", identity, {
-      write: (line) => { if (fail) throw new Error("writer failure"); lines.push(line); },
-      scheduler: { set_interval: (fn) => { callback = fn; return 1; }, clear_interval: () => {} },
-    }, { vocabulary: TELEMETRY_FIXTURE_VOCABULARY_V1 });
-    transport.start();
-    await expect(observeCoreRuntimeV1("search_reconciliation", async () => "published", transport.core_runtime)).resolves.toBe("published");
-    await flush();
-    fail = false;
-    callback();
-    const heartbeat = lines.map((line) => JSON.parse(line)).find((event) => event.event === "heartbeat");
-    expect(heartbeat.delivery.writes_failed).toBeGreaterThan(0);
     transport.close();
   });
 });

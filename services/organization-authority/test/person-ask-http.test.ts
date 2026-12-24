@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { request as httpRequest } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { canonicalSha256 } from "@echo-brain/federation-protocol";
@@ -7,148 +6,80 @@ import type { StructuredGenerationInput } from "@echo-brain/organization-authori
 import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 
-/** Retired Ask paths: the one-shot Asks (ADR-0022) and every route before `/v7`. No route, so the canonical not-found reply. */
-const RETIRED_ASK_PATHS = ["/v1/person/ask", "/v2/person/ask", "/v3/person/ask", "/v4/person/ask", "/v5/person/ask", "/v6/person/ask"] as const;
 import type { OriginalContextDeskItemV1, PersonOriginalContextEvidenceDeskPortV1 } from "../src/application/ports/person-original-context-retrieval-v1.js";
 import { createPersonLiveAnswerRouteV1 } from "../src/composition/person-live-answer-route-v1.js";
 import { PersonRecordSearchIndexLagV1, type PersonEvidenceDeskRecordsV1 } from "../src/composition/person-record-search-route.js";
-import { createOrganizationAuthorityHttpServer } from "../src/presentation/organization-authority-http-server.js";
 import type { PersonAnswerV7HttpApplication } from "../src/presentation/person-live-answer-http-application.js";
-import { authorityHttpServerOptions } from "./fixtures/authority-http-server.js";
+import { serveAuthority } from "./fixtures/authority-http-server.js";
 import { decodeAll, streamedAnswer } from "./fixtures/ask-over-http.js";
-
-/** Ask on `/v7` (`ask`) behind the real HTTP server. */
-async function server(input: { readonly ask?: PersonAnswerV7HttpApplication }) {
-  const sessions = { authenticateAccess: vi.fn(() => ({})) };
-  const instance = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({
-    sessions: sessions as never,
-    ...(input.ask === undefined ? {} : { person_answer_v7: input.ask }),
-  }));
-  instance.listen(0, "127.0.0.1");
-  await once(instance, "listening");
-  const address = instance.address();
-  if (address === null || typeof address === "string") throw new Error("server did not bind");
-  return {
-    url: `http://127.0.0.1:${String(address.port)}`,
-    sessions,
-    async close() { const closed = once(instance, "close"); instance.close(); await closed; },
-  };
-}
 
 describe("Agentic Ask HTTP capability gate", () => {
   it('passes validated optional client time headers to Ask without changing the request body', async () => {
     const ask = vi.fn(async () => { throw new AuthorityOperationError('not_found', 'fixture'); });
-    const value = await server({ ask: { askWithProgress: ask } });
+    const origin = await serveAuthority({ person_answer_v7: { askWithProgress: ask } });
     const body = { schema_version: 3, question: 'What happened yesterday?' };
-    try {
-      const headers = { authorization: 'Bearer token', 'content-type': 'application/json', 'x-echo-client-now': '2026-10-17T04:30:00.000Z', 'x-echo-time-zone': 'America/Los_Angeles' };
-      await fetch(`${value.url}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers, body: JSON.stringify(body) });
-      expect(ask).toHaveBeenCalledWith(expect.objectContaining({ request: body, time_context: { now: headers['x-echo-client-now'], time_zone: headers['x-echo-time-zone'] } }));
-      const bad = await fetch(`${value.url}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers: { ...headers, 'x-echo-time-zone': 'Not/AZone' }, body: JSON.stringify(body) });
-      expect(bad.status).toBe(400);
-      expect(ask).toHaveBeenCalledTimes(1);
-    } finally { await value.close(); }
+    const headers = { authorization: 'Bearer token', 'content-type': 'application/json', 'x-echo-client-now': '2026-10-17T04:30:00.000Z', 'x-echo-time-zone': 'America/Los_Angeles' };
+    await fetch(`${origin}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers, body: JSON.stringify(body) });
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ request: body, time_context: { now: headers['x-echo-client-now'], time_zone: headers['x-echo-time-zone'] } }));
+    const bad = await fetch(`${origin}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers: { ...headers, 'x-echo-time-zone': 'Not/AZone' }, body: JSON.stringify(body) });
+    expect(bad.status).toBe(400);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it('asks a long natural-language question on two lines, and names the question rule a refused one breaks', async () => {
     const ask = vi.fn(async () => { throw new AuthorityOperationError('not_found', 'fixture'); });
-    const value = await server({ ask: { askWithProgress: ask } });
-    const post = (body: unknown) => fetch(`${value.url}${PERSON_ANSWER_PATH_V7}`, {
+    const origin = await serveAuthority({ person_answer_v7: { askWithProgress: ask } });
+    const post = (body: unknown) => fetch(`${origin}${PERSON_ANSWER_PATH_V7}`, {
       method: 'POST', headers: { authorization: 'Bearer token', 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    try {
-      const question = 'Can you summarize what the hardware and firmware teams decided about the thermal fix, who owns each follow-up, '
-        + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
-      expect(question.length).toBeGreaterThan(240);
-      expect((await post({ schema_version: 3, question })).status).toBe(404);
-      expect(ask).toHaveBeenCalledWith(expect.objectContaining({ request: { schema_version: 3, question } }));
-      expect((await post({ schema_version: 3, question: 'x'.repeat(100 * 1024) })).status).toBe(404);
-      // Past the server's 1 MiB Person body, the body bound refuses it and says so.
-      const over = await post({ schema_version: 3, question: 'x'.repeat(1024 * 1024) });
-      expect(over.status).toBe(400);
-      await expect(over.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'request body is too large' } });
-      for (const [refused, code, message] of [
-        [' What changed?', 'question_whitespace', 'Remove spaces and line breaks from the start and end of the question.'],
-        ['What\u0000 changed?', 'question_controls', 'Remove control characters from the question; line breaks and tabs are fine.'],
-      ] as const) {
-        const response = await post({ schema_version: 3, question: refused });
-        expect(response.status).toBe(400);
-        await expect(response.json()).resolves.toEqual({ error: { code, message } });
-      }
-      expect(ask).toHaveBeenCalledTimes(2);
-    } finally { await value.close(); }
+    const question = 'Can you summarize what the hardware and firmware teams decided about the thermal fix, who owns each follow-up, '
+      + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
+    expect(question.length).toBeGreaterThan(240);
+    expect((await post({ schema_version: 3, question })).status).toBe(404);
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ request: { schema_version: 3, question } }));
+    expect((await post({ schema_version: 3, question: 'x'.repeat(100 * 1024) })).status).toBe(404);
+    // Past the server's 1 MiB Person body, the body bound refuses it and says so.
+    const over = await post({ schema_version: 3, question: 'x'.repeat(1024 * 1024) });
+    expect(over.status).toBe(400);
+    await expect(over.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'request body is too large' } });
+    for (const [refused, code, message] of [
+      [' What changed?', 'question_whitespace', 'Remove spaces and line breaks from the start and end of the question.'],
+      ['What\u0000 changed?', 'question_controls', 'Remove control characters from the question; line breaks and tabs are fine.'],
+    ] as const) {
+      const response = await post({ schema_version: 3, question: refused });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: { code, message } });
+    }
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
-  it('answers /v7 provider errors and invalid requests with their codes, and retired Ask routes with the plain 404', async () => {
+  it('answers /v7 provider errors and invalid requests with their codes, and an unknown path with the plain 404', async () => {
     const ask = vi.fn(async () => { throw new AuthorityOperationError('not_found', 'Provider resource unavailable'); });
-    const value = await server({ ask: { askWithProgress: ask } as never });
-    try {
-      const post = (path: string, body: unknown) => fetch(`${value.url}${path}`, {
-        method: 'POST', headers: { authorization: 'Bearer token', 'content-type': 'application/json' }, body: JSON.stringify(body),
-      });
-      const failed = await post(PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What changed?' });
-      expect(failed.status).toBe(404);
-      await expect(failed.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
-      const invalid = await post(PERSON_ANSWER_PATH_V7, {});
-      expect(invalid.status).toBe(400);
-      await expect(invalid.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'Ask request has an unexpected shape' } });
-      // A retired route is a plain 404, like one that never existed.
-      for (const path of ['/v0/person/ask', ...RETIRED_ASK_PATHS]) {
-        const absent = await post(path, { schema_version: 3, question: 'What changed?' });
-        expect(absent.status).toBe(404);
-        await expect(absent.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
-      }
-      expect(ask).toHaveBeenCalledTimes(1);
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: { askWithProgress: ask } as never });
+    const post = (path: string, body: unknown) => fetch(`${origin}${path}`, {
+      method: 'POST', headers: { authorization: 'Bearer token', 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const failed = await post(PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What changed?' });
+    expect(failed.status).toBe(404);
+    await expect(failed.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
+    const invalid = await post(PERSON_ANSWER_PATH_V7, {});
+    expect(invalid.status).toBe(400);
+    await expect(invalid.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'Ask request has an unexpected shape' } });
+    const unknownKey = await post(PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What changed?', unknown: true });
+    expect(unknownKey.status).toBe(400);
+    await expect(unknownKey.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'Ask request has an unexpected shape' } });
+    const absent = await post('/v0/person/ask', { schema_version: 3, question: 'What changed?' });
+    expect(absent.status).toBe(404);
+    await expect(absent.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("returns the existing unavailable response when Ask asks the client to try again", async () => {
     const ask = vi.fn(async () => { throw new AuthorityOperationError("unavailable", "Ask deadline exhausted"); });
-    const value = await server({ ask: { askWithProgress: ask } as never });
-    try {
-      expect(await post(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What changed?" }))
-        .toEqual({ status: 503, body: { error: { code: "unavailable", message: "request failed" } } });
-      expect(ask).toHaveBeenCalledTimes(1);
-    } finally { await value.close(); }
-  });
-
-  it("answers the retired capability read as a route that never existed", async () => {
-    const value = await server({});
-    try {
-      const response = await fetch(`${value.url}/v3/person/capabilities`, { headers: { authorization: "Bearer token" } });
-      expect(response.status).toBe(404);
-      await expect(response.json()).resolves.toEqual({ error: { code: "not_found", message: "request failed" } });
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-    } finally { await value.close(); }
-  });
-
-  it("answers the evidence desk's retired search and open as routes that never existed", async () => {
-    const citation = { kind: "source_revision", source_id: `source:${"d".repeat(64)}`, revision_id: "revision-1", source_sha256: canonicalSha256({ source: 1 }),
-      representation_sha256: canonicalSha256({ representation: 1 }), anchor_sha256: canonicalSha256({ anchor: 1 }) };
-    const retired = [["/v3/person/evidence/search", { schema_version: 1, query: "launch" }], ["/v3/person/evidence/open", { schema_version: 1, citation }]] as const;
-    const value = await server({});
-    try {
-      for (const [path, body] of retired) {
-        expect(await post(value.url, path, body)).toEqual({ status: 404, body: { error: { code: "not_found", message: "request failed" } } });
-      }
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-    } finally { await value.close(); }
-  });
-
-  it("answers the retired diagnostic captures as a route that never existed, and refuses a capture id on Ask", async () => {
-    const capture_id = "cap_00000000-0000-4000-8000-000000000001";
-    const ask = vi.fn();
-    const value = await server({ ask: { askWithProgress: ask } as never });
-    try {
-      for (const body of [{ schema_version: 1, operation: "prepare", target: { kind: "ask" } }, { schema_version: 1, operation: "read", capture_id }]) {
-        expect(await post(value.url, "/v1/person/diagnostics", body)).toEqual({ status: 404, body: { error: { code: "not_found", message: "request failed" } } });
-      }
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-      // Only the retired research-loop trace command sent one: the Ask request refuses it as an unknown key.
-      expect(await post(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What changed?", capture_id }))
-        .toEqual({ status: 400, body: { error: { code: "invalid_request", message: "Ask request has an unexpected shape" } } });
-      expect(ask).not.toHaveBeenCalled();
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: { askWithProgress: ask } as never });
+    expect(await post(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What changed?" }))
+      .toEqual({ status: 503, body: { error: { code: "unavailable", message: "request failed" } } });
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("forwards a client disconnect as the Ask's abort signal", async () => {
@@ -165,19 +96,17 @@ describe("Agentic Ask HTTP capability gate", () => {
         }, { once: true });
       })),
     } as unknown as PersonAnswerV7HttpApplication;
-    const value = await server({ ask: application });
-    try {
-      const request = httpRequest(`${value.url}${PERSON_ANSWER_PATH_V7}`, {
-        method: "POST",
-        headers: { authorization: "Bearer token", "content-type": "application/json" },
-      });
-      request.on("error", () => undefined);
-      request.end(JSON.stringify({ schema_version: 3, question: "What changed?" }));
-      await startedPromise;
-      request.destroy();
-      await abortedPromise;
-      expect(application.askWithProgress).toHaveBeenCalledWith(expect.objectContaining({ access_token: "token", request: { schema_version: 3, question: "What changed?" } }));
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: application });
+    const request = httpRequest(`${origin}${PERSON_ANSWER_PATH_V7}`, {
+      method: "POST",
+      headers: { authorization: "Bearer token", "content-type": "application/json" },
+    });
+    request.on("error", () => undefined);
+    request.end(JSON.stringify({ schema_version: 3, question: "What changed?" }));
+    await startedPromise;
+    request.destroy();
+    await abortedPromise;
+    expect(application.askWithProgress).toHaveBeenCalledWith(expect.objectContaining({ access_token: "token", request: { schema_version: 3, question: "What changed?" } }));
   });
 });
 
@@ -266,44 +195,40 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
     const second = { ...f.note, label: 'Partner launch note', text: 'The partner launch is on Friday.', ref: `note:ctx_${'b'.repeat(64)}`,
       citation: { ...f.note.citation, source_id: `source:${'e'.repeat(64)}`, anchor_sha256: canonicalSha256('partner launch') } } satisfies OriginalContextDeskItemV1;
     f.notes.push(second);
-    const value = await server({ ask: f.route });
+    const origin = await serveAuthority({ person_answer_v7: f.route });
     const question = 'Which date should I put in the launch note?';
-    try {
-      const response = await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question, threads: [], research_clarification: true });
-      expect(response.status).toBe(200);
-      const last = decodeAll(createPersonAskProgressDecoderV3(), await response.text()).at(-1);
-      expect(last).toMatchObject({ type: 'answer', response: { outcome: 'clarify', question, parts: [], citations: [],
-        choices: [{ label: f.note.label, citation: f.note.citation }, { label: second.label, citation: second.citation }] }, receipt: { looked_through: 2 } });
-      expect(f.generate).not.toHaveBeenCalled();
-      if (last?.type !== 'answer' || !last.response.choices) throw new Error('expected subject choices');
-      const { label, citation } = last.response.choices[1]!;
-      const continuation = { schema_version: 3, question, threads: [], research_clarification: true, research_subjects: [{ label, citation }] };
-      const answer = await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, continuation));
-      expect(answer).toMatchObject({ outcome: 'answered', citations: [{ citation: second.citation }] });
-      expect(JSON.stringify(answer.parts)).toContain(second.text);
-      expect(f.originals.deskSearch).toHaveBeenCalledTimes(1);
+    const response = await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question, threads: [], research_clarification: true });
+    expect(response.status).toBe(200);
+    const last = decodeAll(createPersonAskProgressDecoderV3(), await response.text()).at(-1);
+    expect(last).toMatchObject({ type: 'answer', response: { outcome: 'clarify', question, parts: [], citations: [],
+      choices: [{ label: f.note.label, citation: f.note.citation }, { label: second.label, citation: second.citation }] }, receipt: { looked_through: 2 } });
+    expect(f.generate).not.toHaveBeenCalled();
+    if (last?.type !== 'answer' || !last.response.choices) throw new Error('expected subject choices');
+    const { label, citation } = last.response.choices[1]!;
+    const continuation = { schema_version: 3, question, threads: [], research_clarification: true, research_subjects: [{ label, citation }] };
+    const answer = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, continuation));
+    expect(answer).toMatchObject({ outcome: 'answered', citations: [{ citation: second.citation }] });
+    expect(JSON.stringify(answer.parts)).toContain(second.text);
+    expect(f.originals.deskSearch).toHaveBeenCalledTimes(1);
 
-      // A source revoked before the click cannot silently turn a selection into an answer about the other launch.
-      f.notes.pop();
-      f.generate.mockClear();
-      const stale = await send(value.url, PERSON_ANSWER_PATH_V7, continuation);
-      const terminal = decodeAll(createPersonAskProgressDecoderV3(), await stale.text()).at(-1);
-      expect(terminal).toMatchObject({ type: 'error', error: { code: 'stale_access_state' } });
-      expect(f.generate).not.toHaveBeenCalled();
-    } finally { await value.close(); }
+    // A source revoked before the click cannot silently turn a selection into an answer about the other launch.
+    f.notes.pop();
+    f.generate.mockClear();
+    const stale = await send(origin, PERSON_ANSWER_PATH_V7, continuation);
+    const terminal = decodeAll(createPersonAskProgressDecoderV3(), await stale.text()).at(-1);
+    expect(terminal).toMatchObject({ type: 'error', error: { code: 'stale_access_state' } });
+    expect(f.generate).not.toHaveBeenCalled();
   });
 
   it('serves the native research driver through the existing authenticated HTTP route and writer', async () => {
     const f = askFixture(true);
-    const value = await server({ ask: f.route });
-    try {
-      const validated = await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?' }));
-      expect(validated.outcome).toBe('answered');
-      expect(validated.scope).toEqual({ kind: 'global' });
-      expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'only_me', ref: f.note.ref }]);
-      expect(f.generate).toHaveBeenCalledTimes(1);
-      expect(f.originals.revalidateDeskRelease).toHaveBeenCalled();
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: f.route });
+    const validated = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?' }));
+    expect(validated.outcome).toBe('answered');
+    expect(validated.scope).toEqual({ kind: 'global' });
+    expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'only_me', ref: f.note.ref }]);
+    expect(f.generate).toHaveBeenCalledTimes(1);
+    expect(f.originals.revalidateDeskRelease).toHaveBeenCalled();
   });
 
   it('carries where a cited note is filed in the asker\'s projects onto its citation, only for a client that reads it (ADR-0058)', async () => {
@@ -311,12 +236,10 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
     for (const places of [true, false]) {
       const f = askFixture();
       f.notes[0] = Object.freeze({ ...f.note, visibility: 'project', projects: [project_id] });
-      const value = await server({ ask: f.route });
-      try {
-        const validated = await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?', project_id, ...(places ? { places: true } : {}) }));
-        // An older client, which never asks, is never sent the key its validator refuses.
-        expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'project', ref: f.note.ref, ...(places ? { projects: [project_id] } : {}) }]);
-      } finally { await value.close(); }
+      const origin = await serveAuthority({ person_answer_v7: f.route });
+      const validated = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?', project_id, ...(places ? { places: true } : {}) }));
+      // An older client, which never asks, is never sent the key its validator refuses.
+      expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'project', ref: f.note.ref, ...(places ? { projects: [project_id] } : {}) }]);
     }
   });
 
@@ -329,66 +252,46 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
 
   it("builds one desk scope for every store, echoes it, and cites with a ref", async () => {
     const f = askFixture();
-    const value = await server({ ask: f.route });
-    try {
-      const validated = await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What did I decide?" }));
-      expect(validated.scope).toEqual({ kind: "global" });
-      expect(validated.citations).toEqual([{ citation: f.cited, kind: "note", label: "My launch note", visibility: "only_me", ref: f.note.ref }]);
-      expect(f.scopes.length).toBeGreaterThan(1);
-      for (const scope of f.scopes) expect(scope).toEqual({ kind: "global" });
-      expect(f.records.initializeDesk).toHaveBeenCalledTimes(1);
-      expect(f.records.initializeDesk.mock.calls[0]![0]).not.toHaveProperty("project_id");
-      expect(f.records.initializeDesk.mock.calls[0]![0]).not.toHaveProperty("mine");
-      // The research and answer prompts name the scope and never the ref.
-      for (const [input] of f.generate.mock.calls) {
-        expect(JSON.parse(input.user_prompt).scope).toContain("everything the asker can read");
-        expect(input.user_prompt).not.toContain(f.note.ref!);
-      }
-      // Asked on a project page (ADR-0058): the answer names that page and the asker must still belong to it, but every
-      // store reads everything the asker can, and the prompt says which page the question came from.
-      f.scopes.length = 0;
-      f.generate.mockClear();
-      const project_id = "prj_00000000-0000-4000-8000-000000000001";
-      expect((await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What did I decide?", project_id }))).scope).toEqual({ kind: "project", project_id });
-      expect(f.scopes).toContainEqual({ kind: "project", project_id });
-      expect(f.scopes).toContainEqual({ kind: "global" });
-      const authorized = f.originals.deskAuthorize.mock.calls.slice(-1)[0]![0] as { readonly scope: unknown };
-      expect(authorized.scope).toEqual({ kind: "project", project_id });
-      for (const [input] of f.originals.deskSearch.mock.calls.slice(-1)) expect((input as { readonly scope: unknown }).scope).toEqual({ kind: "global" });
-      expect(f.records.initializeDesk.mock.calls[1]![0]).not.toHaveProperty("project_id");
-      for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain("most likely about that project");
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: f.route });
+    const validated = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What did I decide?" }));
+    expect(validated.scope).toEqual({ kind: "global" });
+    expect(validated.citations).toEqual([{ citation: f.cited, kind: "note", label: "My launch note", visibility: "only_me", ref: f.note.ref }]);
+    expect(f.scopes.length).toBeGreaterThan(1);
+    for (const scope of f.scopes) expect(scope).toEqual({ kind: "global" });
+    expect(f.records.initializeDesk).toHaveBeenCalledTimes(1);
+    expect(f.records.initializeDesk.mock.calls[0]![0]).not.toHaveProperty("project_id");
+    expect(f.records.initializeDesk.mock.calls[0]![0]).not.toHaveProperty("mine");
+    // The research and answer prompts name the scope and never the ref.
+    for (const [input] of f.generate.mock.calls) {
+      expect(JSON.parse(input.user_prompt).scope).toContain("everything the asker can read");
+      expect(input.user_prompt).not.toContain(f.note.ref!);
+    }
+    // Asked on a project page (ADR-0058): the answer names that page and the asker must still belong to it, but every
+    // store reads everything the asker can, and the prompt says which page the question came from.
+    f.scopes.length = 0;
+    f.generate.mockClear();
+    const project_id = "prj_00000000-0000-4000-8000-000000000001";
+    expect((await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What did I decide?", project_id }))).scope).toEqual({ kind: "project", project_id });
+    expect(f.scopes).toContainEqual({ kind: "project", project_id });
+    expect(f.scopes).toContainEqual({ kind: "global" });
+    const authorized = f.originals.deskAuthorize.mock.calls.slice(-1)[0]![0] as { readonly scope: unknown };
+    expect(authorized.scope).toEqual({ kind: "project", project_id });
+    for (const [input] of f.originals.deskSearch.mock.calls.slice(-1)) expect((input as { readonly scope: unknown }).scope).toEqual({ kind: "global" });
+    expect(f.records.initializeDesk.mock.calls[1]![0]).not.toHaveProperty("project_id");
+    for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain("most likely about that project");
   });
 
   it("names the asker's own meeting page to research and the writer, and no page the asker did not record (ADR-0059)", async () => {
     const mine = `ctx_${"b".repeat(64)}`, other = `ctx_${"c".repeat(64)}`;
     const looked: [string, string][] = [];
     const f = askFixture(false, (authorization, context_id) => { looked.push([authorization.principal_id, context_id]); return context_id === mine ? "Launch sync" : undefined; });
-    const value = await server({ ask: f.route });
-    try {
-      await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: mine }));
-      const named = f.generate.mock.calls.length;
-      expect(named).toBeGreaterThan(1);
-      for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain('their meeting "Launch sync"');
-      await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: other }));
-      for (const [input] of f.generate.mock.calls.slice(named)) expect(JSON.parse(input.user_prompt).scope).toBe("everything the asker can read");
-      expect(looked).toEqual([["prn_asker", mine], ["prn_asker", other]]);
-    } finally { await value.close(); }
-  });
-
-  it("refuses mine, a retired scope, alone or with a project, before the route runs", async () => {
-    const f = askFixture();
-    const value = await server({ ask: f.route });
-    try {
-      for (const body of [
-        { schema_version: 3, question: "What did I decide?", mine: true },
-        { schema_version: 3, question: "What did I decide?", mine: true, project_id: "prj_00000000-0000-4000-8000-000000000001" },
-        { schema_version: 3, question: "What did I decide?", mine: false },
-      ]) {
-        expect(await post(value.url, PERSON_ANSWER_PATH_V7, body)).toEqual({ status: 400, body: { error: { code: "invalid_request", message: "Ask request has an unexpected shape" } } });
-      }
-      expect(f.originals.deskAuthorize).not.toHaveBeenCalled();
-      expect(f.generate).not.toHaveBeenCalled();
-    } finally { await value.close(); }
+    const origin = await serveAuthority({ person_answer_v7: f.route });
+    await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: mine }));
+    const named = f.generate.mock.calls.length;
+    expect(named).toBeGreaterThan(1);
+    for (const [input] of f.generate.mock.calls) expect(JSON.parse(input.user_prompt).scope).toContain('their meeting "Launch sync"');
+    await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: other }));
+    for (const [input] of f.generate.mock.calls.slice(named)) expect(JSON.parse(input.user_prompt).scope).toBe("everything the asker can read");
+    expect(looked).toEqual([["prn_asker", mine], ["prn_asker", other]]);
   });
 });

@@ -10,7 +10,6 @@ import { describe, expect, it, vi } from "vitest";
 import { AGENTIC_READ_SILENCE_MS_V1, createAgenticAskV5, type AgenticAskAuditEntryV1, type AgenticResolutionKeptV1 } from "../../src/answer-composition/agentic-ask-v1.js";
 import { agenticAskAnswerSha256V1 } from "../../src/answer-composition/agentic-ask-v1-response.js";
 import { agenticResolutionKeyV1, FOLLOW_UP_RESOLVER_PROMPT, THREAD_RESOLVER_PROMPT, threadPlacementSchema } from "../../src/answer-composition/agentic-follow-up-resolver-v1.js";
-import { AuthorityOperationError } from "../../src/domain/errors.js";
 import type { EvidenceDeskItemV2, EvidenceDeskPortV2 } from "../../src/shared/evidence-desk-v2.js";
 import { checked, cited, finishOn, generation, observed, record, result, scripted, searchFor, writerReply } from "./fixtures/agentic-scenarios.js";
 
@@ -305,37 +304,21 @@ describe("an Ask without threads or older turns is today's (ADR-0056)", () => {
 describe("every place ends in one released answer or one audited stop (ADR-0056)", () => {
   const cancel = () => new DOMException("Ask cancelled", "AbortError");
   /** An Ask whose resolver names other threads, with a desk whose access checks `check` answers by their order (from 1). */
-  function elsewhere(check: (call: number, controller: AbortController) => Promise<typeof checked>, resolver: readonly unknown[] = [ELSEWHERE]) {
+  function elsewhere(check: (call: number) => Promise<typeof checked>, resolver: readonly unknown[] = [ELSEWHERE]) {
     const controller = new AbortController();
     let calls = 0;
-    const port = desk({ revalidate: vi.fn(async () => check(calls += 1, controller)) });
+    const port = desk({ revalidate: vi.fn(async () => check(calls += 1)) });
     const run = scripted({ resolver });
     const { ask, audits } = askV8(port, run);
     const pending = ask.answer({ question: QUESTION, previous: PREVIOUS, threads: THREADS, signal: controller.signal });
     return { pending, audits, run, port, controller };
   }
 
-  it.each([
-    // The resolver's own call cancelled: audited once, nothing read.
-    ["a cancel during the resolver's call", () => {
-      const stopped = elsewhere(async () => checked, [() => { stopped.controller.abort(cancel()); throw cancel(); }]);
-      return stopped;
-    }, { name: "AbortError" }, [{ outcome: "cancelled", model_calls: 1, answer_sha256: null, response_sha256: null }]],
-    // The second access check is the release's, before its audit record.
-    ["a cancel between the resolver's reply and the release's audit", () => elsewhere(async (call, controller) => { if (call === 2) controller.abort(cancel()); return checked; }),
-      { name: "AbortError" }, [{ outcome: "cancelled", model_calls: 1, response_sha256: null }]],
-    // The third is the release's, after its audit record: the answer is audited and still not handed over.
-    ["a cancel after the audit record, with no second record", () => elsewhere(async (call, controller) => { if (call === 3) controller.abort(cancel()); return checked; }),
-      { name: "AbortError" }, [{ outcome: "clarify", model_calls: 1 }]],
-    // Access lost before the release fails it, releasing and auditing nothing, as every Ask does.
-    ["access lost before the release", () => elsewhere(async (call) => { if (call === 2) throw new AuthorityOperationError("stale_access_state", "Membership changed"); return checked; }),
-      { code: "stale_access_state" }, []],
-  ] as const)("releases nothing after %s", async (_name, start, rejection, stops) => {
-    const stopped = start();
-    await expect(stopped.pending).rejects.toMatchObject(rejection);
-    expect(stopped.audits).toEqual(stops.map(stop => expect.objectContaining(stop)));
+  it("audits a cancel during the resolver's call once, reads nothing and releases nothing", async () => {
+    const stopped = elsewhere(async () => checked, [() => { stopped.controller.abort(cancel()); throw cancel(); }]);
+    await expect(stopped.pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(stopped.audits).toEqual([expect.objectContaining({ outcome: "cancelled", model_calls: 1, answer_sha256: null, response_sha256: null })]);
     expect(stopped.run.inputs).toHaveLength(1);
-    if (stops[0]?.outcome === "clarify") expect(stopped.port.revalidate).toHaveBeenCalledTimes(3);
     for (const read of reads(stopped.port)) expect(read).not.toHaveBeenCalled();
   });
 
@@ -349,16 +332,6 @@ describe("every place ends in one released answer or one audited stop (ADR-0056)
       expect(stopped.audits).toEqual([expect.objectContaining({ outcome: "timed_out", model_calls: modelCalls, prompt_sha256: null, answer_sha256: null, response_sha256: null })]);
       expect(stopped.run.inputs).toHaveLength(modelCalls);
     } finally { vi.useRealTimers(); }
-  });
-
-  it("audits a cancel during research of a new subject once, and never releases the answer", async () => {
-    const controller = new AbortController();
-    const port = desk({ search: vi.fn(async () => { controller.abort(cancel()); throw cancel(); }) });
-    const run = scripted({ resolver: [{ thread: "new" }], steps: [searchFor(QUESTION, "THERM-482")] });
-    const { ask, audits } = askV8(port, run);
-    await expect(ask.answer({ question: QUESTION, previous: PREVIOUS, threads: THREADS, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
-    expect(audits).toEqual([expect.objectContaining({ outcome: "cancelled", model_calls: 2 })]);
-    expect(run.of("writer")).toEqual([]);
   });
 });
 

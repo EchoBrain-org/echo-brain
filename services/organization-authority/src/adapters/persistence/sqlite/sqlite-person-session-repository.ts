@@ -35,7 +35,6 @@ import type {
 } from "../../../application/ports/person-session-repository.js";
 import type {
   EmployeeRosterEntry,
-  PersonMembershipWriteRepository,
   PersonMembershipWriteTransaction,
 } from "../../../application/ports/person-membership-write.js";
 
@@ -849,10 +848,7 @@ class Transaction implements PersonSessionWriteTransaction {
 }
 
 /** Migration-free adapter for a fresh Authority baseline only. */
-export class SqlitePersonSessionRepository
-  implements PersonSessionRepository, PersonMembershipWriteRepository
-{
-
+export class SqlitePersonSessionRepository implements PersonSessionRepository {
   constructor(private readonly database: Database.Database) {}
 
   read<T>(operation: (transaction: PersonSessionReadTransaction) => T): T {
@@ -862,7 +858,7 @@ export class SqlitePersonSessionRepository
   writeAtLinearization<T>(
     observe: () => string,
     operation: (
-      transaction: PersonSessionWriteTransaction,
+      transaction: PersonSessionWriteTransaction & PersonMembershipWriteTransaction,
       observedAt: string,
     ) => T,
   ): T {
@@ -890,17 +886,5 @@ export class SqlitePersonSessionRepository
       } catch {}
       throw error;
     }
-  }
-
-  writeMembershipAtLinearization<T>(
-    observe: () => string,
-    operation: (
-      transaction: PersonMembershipWriteTransaction,
-      observedAt: string,
-    ) => T,
-  ): T {
-    return this.writeAtLinearization(observe, (transaction, observedAt) =>
-      operation(transaction as Transaction, observedAt),
-    );
   }
 }

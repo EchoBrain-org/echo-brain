@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
-import { PERSON_EVIDENCE_LABEL_MAX_BYTES_V1, validatePersonAnswerCitationV8, validatePersonSourceEvidenceV1 } from "@echo-brain/organization-api";
+import { PERSON_EVIDENCE_LABEL_MAX_BYTES_V1, validatePersonAnswerCitationV8, validatePersonSourceEvidenceV1, type PersonUploadAudienceV3, type ProjectIdV1 } from "@echo-brain/organization-api";
 import { MeetingSourceBridgeV1, pullAndAdmitSourceBatchV1, type MeetingDocument } from "@echo-brain/organization-processing/core";
 import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sqlite/document-v1.js";
 import { SqlitePersonOriginalContextRetrievalV1 } from "../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js";
@@ -55,8 +55,8 @@ function fixture() {
   });
 
   const uploadChunks = (title: string, chunks: readonly string[], changes: {
-    readonly audience?: { readonly kind: "only_me" | "team" } | { readonly kind: "project"; readonly project_id: string };
-    readonly project_id?: string | null;
+    readonly audience?: PersonUploadAudienceV3;
+    readonly project_id?: ProjectIdV1 | null;
     readonly filename?: string;
   } = {}) => {
     const bytes = Buffer.from(chunks.join("\n"));
@@ -87,7 +87,7 @@ function fixture() {
 
   // A team note, admitted through the common Person source as Ask reads it.
   const notes = createProjectContextApplicationV1({ authenticate: () => authorization(OWNER), repository: new SqliteProjectContextRepositoryV1(database, now) });
-  const admitTeamNote = async (title: string, text: string, association_project_ids: readonly string[] = []) => {
+  const admitTeamNote = async (title: string, text: string, association_project_ids: readonly ProjectIdV1[] = []) => {
     const receipt = notes.submitUploadV3("owner", { schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title, text, association_project_ids, audience: { kind: "team" } });
     const worker = new PersonDocumentProcessingV1(repository, undefined, new SqlitePersonTextSourceInboxV1(database, now));
     expect(await worker.runOnce(new AbortController().signal)).toBe("admitted");

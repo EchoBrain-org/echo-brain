@@ -80,7 +80,6 @@ export function createPrivateSlackApprovalInteractionHandlerV1(input: PrivateSla
         if (error instanceof PrivateSlackApprovalInteractionError) throw new AuthorityOperationError("invalid_request", "Slack interaction payload is invalid");
         throw error;
       }
-      if (interaction.disposition === "presentation_change") return ACKNOWLEDGED;
       const outcome = (await input.click(interaction)).outcome;
       const text = outcome === "decided" ? undefined : FEEDBACK.get(outcome);
       if (text !== undefined && response_url !== undefined && input.feedback !== undefined) void sendFeedbackBestEffort(input.feedback, { response_url, text });

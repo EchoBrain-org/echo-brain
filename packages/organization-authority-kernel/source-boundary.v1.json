@@ -188,25 +188,5 @@
         "path"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Organization Authority database",
-        "path": "packages/organization-authority-kernel/src/adapters/persistence/sqlite/open-authority-database.ts",
-        "export": "openAuthorityDatabase"
-      },
-      {
-        "name": "Authority state-lineage verifier",
-        "path": "packages/organization-authority-kernel/src/composition/verify-authority-state-lineage.ts",
-        "export": "verifyAuthorityStateLineage"
-      },
-      {
-        "name": "Answer-composition generation bundle",
-        "path": "packages/organization-authority-kernel/src/composition/answer-composition-generation-bundle-v1.ts",
-        "export": "AnswerCompositionGenerationBundleV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

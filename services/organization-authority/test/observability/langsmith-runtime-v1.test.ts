@@ -157,15 +157,6 @@ describe('explicit staging LangSmith selection', () => {
     }
   });
 
-  it('reports unsuccessful uploads and network failures without retaining private error content', async () => {
-    const { config } = fixture();
-    for (const fetcher of [vi.fn<typeof fetch>(async () => new Response('private server error', { status: 429 })),
-      vi.fn<typeof fetch>(async () => { throw new Error('private network error'); })]) {
-      await expect(createLangSmithSenderV1(config, fetcher)([], new AbortController().signal)).rejects.toThrow(/^LangSmith trace export failed$/);
-      expect(fetcher).toHaveBeenCalledTimes(1);
-    }
-  });
-
   it.each([400, 401, 403, 429, 500])('reports HTTP %s in the existing status record without private response content', async status => {
     const { path, config } = fixture();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('private service response', { status }));

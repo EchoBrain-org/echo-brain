@@ -4,8 +4,8 @@ import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol'
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { createPersonProjectMappingAccessV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
-import { JiraProjectMappingStoreV1 } from '../../jira/src/jira-project-mapping-store-v1.js';
-import { ConfluenceProjectMappingStoreV1 } from '../../confluence/src/confluence-project-mapping-store-v1.js';
+import { createJiraProjectMappingStoreV1 } from '../../jira/src/jira-person-connection-v1.js';
+import { createConfluenceProjectMappingStoreV1 } from '../../confluence/src/confluence-person-connection-v1.js';
 import { JIRA_PERSON_PROVIDER_V1 } from '../../jira/src/jira-validation-v1.js';
 
 const organization = 'org-fixture';
@@ -15,9 +15,9 @@ const revision = '00000000-0000-4000-8000-000000000008';
 
 describe('shared project mapping storage', () => {
   it.each([
-    { product: 'jira', Store: JiraProjectMappingStoreV1, mapping: { cloud_id: cloud, project_id: '10001', project_key: 'ECHO' } },
-    { product: 'confluence', Store: ConfluenceProjectMappingStoreV1, mapping: { cloud_id: cloud, space_ids: ['10002'] } },
-  ])('preserves existing $product rows, replay identity and atomic revision checks', ({ product, Store, mapping }) => {
+    { product: 'jira', create: createJiraProjectMappingStoreV1, mapping: { cloud_id: cloud, project_id: '10001', project_key: 'ECHO' } },
+    { product: 'confluence', create: createConfluenceProjectMappingStoreV1, mapping: { cloud_id: cloud, space_ids: ['10002'] } },
+  ])('preserves existing $product rows, replay identity and atomic revision checks', ({ product, create, mapping }) => {
     const db = new Database(':memory:');
     try {
       const table = `${product}_project_mapping_v1`;
@@ -25,7 +25,7 @@ describe('shared project mapping storage', () => {
       const original = { schema_version: 1, project_id: project, revision, mapping };
       const serialized = canonicalJson(original);
       db.prepare(`INSERT INTO ${table} VALUES(?,?,?,?)`).run(organization, project, serialized, 'original-command');
-      const store = new Store(db);
+      const store = create(db);
       expect(store.read(organization, project)).toEqual(original);
       expect(store.prepare(organization, project, null, 'original-command')).toEqual(original);
       expect(db.prepare(`SELECT body_json FROM ${table}`).get()).toEqual({ body_json: serialized });
@@ -47,7 +47,7 @@ describe('shared project mapping storage', () => {
   it('keeps provider namespaces independent for the same organization and project', () => {
     const db = new Database(':memory:');
     try {
-      const jira = new JiraProjectMappingStoreV1(db), confluence = new ConfluenceProjectMappingStoreV1(db);
+      const jira = createJiraProjectMappingStoreV1(db), confluence = createConfluenceProjectMappingStoreV1(db);
       const saved = jira.set(organization, project, null, 'shared-command', null);
       expect(confluence.replay(organization, project, 'shared-command')).toBeUndefined();
       expect(confluence.read(organization, project).revision).toBeNull();
@@ -60,7 +60,7 @@ describe('shared project mapping storage', () => {
 it('requires project leadership for changes and fences authorization drift independently of provider grants', () => {
   const db = new Database(':memory:');
   try {
-    const project_mappings = new JiraProjectMappingStoreV1(db);
+    const project_mappings = createJiraProjectMappingStoreV1(db);
     const grant: { role: 'lead' | 'member'; authorization_sha256: ReturnType<typeof canonicalSha256> } = { role: 'member', authorization_sha256: canonicalSha256('first') };
     const authorize_project = vi.fn(() => grant);
     const access = createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings, authorize_project });
@@ -74,7 +74,7 @@ it('requires project leadership for changes and fences authorization drift indep
     expect(authorize_project).toHaveBeenCalledWith('session', project);
     expect(() => access.mappingInput(() => { throw new Error('untrusted validator detail'); })).toThrow(expect.objectContaining({ code: 'invalid_request' }));
     expect(() => createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, {}).projectAccess('session', project)).toThrow(expect.objectContaining({ code: 'unavailable' }));
-    expect(() => createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings: new ConfluenceProjectMappingStoreV1(db), authorize_project }).projectAccess('session', project)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
+    expect(() => createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings: createConfluenceProjectMappingStoreV1(db), authorize_project }).projectAccess('session', project)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
   } finally { db.close(); }
 });
 
@@ -83,7 +83,7 @@ describe('the ECHO project names a tool container carries (research tool contrac
   /** Four mapped ECHO projects, the first two on one Jira project; the asker belongs to the first three. */
   function fixture() {
     const db = new Database(':memory:');
-    const project_mappings = new JiraProjectMappingStoreV1(db);
+    const project_mappings = createJiraProjectMappingStoreV1(db);
     const map = (id: string, jira: string) => project_mappings.set(organization, id, project_mappings.read(organization, id).revision, canonicalSha256(randomUUID()), { cloud_id: cloud, project_id: jira, project_key: `K${jira}` });
     for (const [index, jira] of ['10001', '10001', '10002', '10003'].entries()) map(projects[index]!, jira);
     const visible = new Set(projects.slice(0, 3));

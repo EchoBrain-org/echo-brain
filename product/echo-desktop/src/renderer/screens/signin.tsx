@@ -8,11 +8,6 @@ function remembered(): string {
   try { return localStorage.getItem(LAST_AUTHORITY) ?? ''; } catch { return ''; }
 }
 
-/**
- * Signed out: "Sign in to use ECHO". Sign in… opens the Account menu, as the sidebar's Account row does. Signed out by
- * the weekly sign-in, or by a refresh the Authority refused, it says so, and Sign in again goes straight to Google for
- * the same organization.
- */
 export function SignedOut({ state }: { state: State }) {
   if (state.signin.form) return <SignInForm state={state} />;
   const { phase, failure, browserOpened } = state.signin;
@@ -42,7 +37,6 @@ export function SignedOut({ state }: { state: State }) {
   );
 }
 
-/** Sign in with Google…: your organization's address, then Google in the browser. */
 function SignInForm({ state }: { state: State }) {
   const [url, setUrl] = useState(remembered);
   const field = useRef<HTMLInputElement>(null);

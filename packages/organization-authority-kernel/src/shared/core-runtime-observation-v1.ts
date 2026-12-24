@@ -55,13 +55,13 @@ export const CORE_RUNTIME_MODEL_CORRECTIONS_V1 = Object.freeze([
   "extraction_decided_downgraded", "extraction_unit_id_respelled", "extraction_parent_unit_cited", "extraction_unknown_unit_dropped",
   "extraction_confidence_cleared", "extraction_rationale_link_dropped",
   // A research step's reads as the research loop runs them, and the loop's own guards and stops.
-  "step_source_alias", "step_title_as_id",
+  "step_source_alias",
   "research_repeat_search", "research_repeat_open", "research_repeat_list", "research_repeat_refusal", "research_finish_refused",
   "research_no_progress_stop", "research_empty_catalog_stop", "research_unusable_step_stop",
   // Any model reply: the model gate's retries and repairs, the adapter's JSON reading, and the reply parsers' cleanup.
   "model_retry", "model_repair_json", "model_repair_unfinished", "model_repair_empty", "model_repair_rejected",
   "model_json_fence_stripped", "model_json_outer_text_dropped",
-  "model_text_truncated", "model_items_capped", "model_entry_dropped", "model_repeat_dropped", "model_id_respelled", "model_enum_respelled", "model_bare_string",
+  "model_text_truncated", "model_items_capped", "model_entry_dropped", "model_repeat_dropped", "model_id_respelled", "model_enum_respelled",
   "model_inline_ids_stripped",
   // Ask's follow-up resolver (ADR-0047), and the label its thread resolver drops (ADR-0057).
   "resolver_fallback", "resolver_label_dropped",

@@ -46,9 +46,7 @@ Any protocol or cryptographic change must state:
 - exact canonicalization and signed bytes;
 - accepted algorithms, key descriptors, and rejection behavior;
 - expiry, not-before, replay, clock-skew, and revocation rules;
-- version negotiation and mixed-version behavior;
-- key generation, storage, access, rotation, retirement, and destruction;
-- migration order and rollback boundary; and
+- key generation, storage, access, rotation, retirement, and destruction; and
 - conformance fixtures and negative tests.
 
 ## Current references

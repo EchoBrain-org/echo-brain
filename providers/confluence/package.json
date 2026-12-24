@@ -13,17 +13,9 @@
       "types": "./dist/confluence-person-connection-v1.d.ts",
       "import": "./dist/confluence-person-connection-v1.js"
     },
-    "./confluence-connection-store-v1": {
-      "types": "./dist/confluence-connection-store-v1.d.ts",
-      "import": "./dist/confluence-connection-store-v1.js"
-    },
-    "./confluence-nango-v1": {
-      "types": "./dist/confluence-nango-v1.d.ts",
-      "import": "./dist/confluence-nango-v1.js"
-    },
-    "./confluence-project-mapping-store-v1": {
-      "types": "./dist/confluence-project-mapping-store-v1.d.ts",
-      "import": "./dist/confluence-project-mapping-store-v1.js"
+    "./confluence-validation-v1": {
+      "types": "./dist/confluence-validation-v1.d.ts",
+      "import": "./dist/confluence-validation-v1.js"
     },
     "./confluence-person-connection-http-application-v1": {
       "types": "./dist/confluence-person-connection-http-application-v1.d.ts",

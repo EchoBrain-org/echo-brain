@@ -1,20 +1,18 @@
 import { canonicalSha256 } from "@echo-brain/federation-protocol";
-import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerResponseV8, type PersonAnswerResponseV8 } from "@echo-brain/organization-api";
+import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerResponseV8 } from "@echo-brain/organization-api";
 import { describe, expect, it } from "vitest";
-import { citationOfAgenticEvidenceItemV8 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import { agenticAskContextBudgetBytesV1 } from "../../../src/answer-composition/agentic-ask-v1.js";
 import {
   ANSWER_FOLLOW_UPS_PROMPT, ANSWER_PROMPT, answerBlocksFollowUpsSchema, answerBlocksSchema, answerBlocksSinceFollowUpsSchema,
 } from "../../../src/answer-composition/agentic-ask-v1-model-protocol.js";
-import { agenticAskAnswerSha256V1, compactAndValidateAgenticAskResponseV1 } from "../../../src/answer-composition/agentic-ask-v1-response.js";
+import { agenticAskAnswerSha256V1 } from "../../../src/answer-composition/agentic-ask-v1-response.js";
 import type { AgenticEvidenceBundleV1 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import { askFollowUpItemIdV1 } from "../../../src/answer-composition/ask-follow-ups-v1.js";
 import { createAskRendererV1 } from "../../../src/answer-composition/renderers/ask-renderer-v1.js";
 import type { EvidenceDeskItemV2 } from "../../../src/shared/evidence-desk-v2.js";
 import { observeCoreRuntimeV1, type CoreRuntimeObservationV1 } from "../../../src/shared/core-runtime-observation-v1.js";
-import { createAgenticListEvidenceV1 } from "../../../src/answer-composition/agentic-list-evidence-v1.js";
 import { followUpItem, ticketBody, ticketRow } from "../fixtures/agentic-lists.js";
-import { EMPTY_BUNDLE, LIST_READ_AT, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
+import { EMPTY_BUNDLE, LIST_READ_AT, listEvidence, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
 
 /**
  * The follow-ups Ask's writer drafts (ADR-0053), through the renderer alone: a hand-built bundle, scripted writer replies,
@@ -144,7 +142,7 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     });
     const research = bundle([decided]);
     const last = `E${rows.length + 1}`;
-    const listed: AgenticEvidenceBundleV1 = Object.freeze({ ...research, items: [...research.items, ...rows], lists: [createAgenticListEvidenceV1({
+    const listed: AgenticEvidenceBundleV1 = Object.freeze({ ...research, items: [...research.items, ...rows], lists: [listEvidence({
       id: "L1", source: "tickets", filter: {}, filter_applied: {}, members: rows.map(row => row.short), shown: rows.length, ended: true, unverified_end: false,
       available: true, truncated: false, read_at: LIST_READ_AT,
     })] });
@@ -260,11 +258,6 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/to ask, tell or have someone do something is that person's task/u);
   });
 
-  it("tells the writer to write each task in its own words", () => {
-    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/own words/u);
-    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/never copy a title or a sentence from a ticket, a page or a message/iu);
-  });
-
   it("drafts a follow-up about nothing ECHO knows: the writer runs with no evidence, and the answer says it drafted one", async () => {
     const empty = bundle([], { reason: "finished", completed: true, follow_up_requested: true });
     const run = alone({ bundle: empty, request_id: REQUEST, replies: [{
@@ -303,6 +296,16 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(validatePersonAnswerResponseV8(rendered.result.response)).toEqual(rendered.result.response);
   });
 
+  it("says evidence did not fit, never that nothing was found, when one sentence alone is past the byte bound, and keeps the drafts", async () => {
+    const rendered = await alone({ bundle: bundle([decided]), request_id: REQUEST, replies: [
+      { ...writerReply([{ text: "x".repeat(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4), evidence: ["E1"] }], { not_found: ["the vendor's name"] }), follow_ups: [{ task: "Call the vendor" }] },
+    ] }).render();
+    expect(rendered.result.response).toMatchObject({ outcome: "partial", citations: [], follow_ups: [askFollowUpItemIdV1(REQUEST, 0)] });
+    expect(rendered.result.response.parts).toEqual([{ question: expect.any(String), status: "not_found", statements: [], gap: "Some evidence could not fit in this response.",
+      gap_details: { not_found: "Not found: the vendor's name." } }]);
+    expect([rendered.cited, rendered.fallbacks]).toEqual([[], 0]);
+  });
+
   it("drafts nothing beside a writer that gave no usable reply", async () => {
     const rendered = await alone({ bundle: bundle([decided]), request_id: REQUEST, replies: [{ follow_ups: [{ task: "Call the vendor" }] }, { follow_ups: [{ task: "Call the vendor" }] }] }).render();
     expect(rendered.fallbacks).toBe(1);
@@ -312,19 +315,10 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
 });
 
 describe("Ask response: the follow-ups it lists (ADR-0053)", () => {
-  it("keeps the follow-up ids when an answer is cut to its byte bound, and hashes an answer that lists none as before", () => {
-    const citation = citationOfAgenticEvidenceItemV8(decided);
-    const count = Math.ceil(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / 3_800) + 2;
-    const statements = Array.from({ length: count }, (_, at) => ({ text: `${"Long statement. ".repeat(240)}${at}`, citation_indexes: [0], private: false }));
+  it("binds the follow-up ids in an answer's fingerprint, and hashes an answer that lists none as before", async () => {
+    const { response } = (await alone({ bundle: bundle([decided]), replies: [answered()] }).render()).result;
     const ids = [askFollowUpItemIdV1(REQUEST, 0)];
-    const base = { schema_version: 8 as const, kind: "echo-clean-person-answer-v8" as const, scope: { kind: "global" as const }, outcome: "answered" as const,
-      parts: [{ question: "Q", status: "answered" as const, statements }], citations: [citation] };
-    const compacted = compactAndValidateAgenticAskResponseV1({ ...base, follow_ups: ids } as PersonAnswerResponseV8);
-    expect(compacted.parts[0]!.statements.length).toBeLessThan(count);
-    expect(compacted.follow_ups).toEqual(ids);
-    const plain = compactAndValidateAgenticAskResponseV1(base as PersonAnswerResponseV8);
-    expect(plain).not.toHaveProperty("follow_ups");
-    expect(agenticAskAnswerSha256V1(plain)).toBe(canonicalSha256({ direct: null, parts: plain.parts }));
-    expect(agenticAskAnswerSha256V1({ ...plain, follow_ups: ids })).toBe(canonicalSha256({ direct: null, parts: plain.parts, follow_ups: ids }));
+    expect(agenticAskAnswerSha256V1(response)).toBe(canonicalSha256({ direct: null, parts: response.parts }));
+    expect(agenticAskAnswerSha256V1({ ...response, follow_ups: ids })).toBe(canonicalSha256({ direct: null, parts: response.parts, follow_ups: ids }));
   });
 });

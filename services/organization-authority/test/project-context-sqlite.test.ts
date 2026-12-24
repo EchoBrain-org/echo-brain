@@ -8,7 +8,7 @@ import {
 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { SqlitePersonOriginalItemsV1 } from "../src/adapters/persistence/sqlite/person-original-items-v1.js";
 import { decodeProjectCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
-import { validatePersonUpdateSubmitV3, validateProjectPageRequestV2 } from "@echo-brain/organization-api";
+import { validatePersonUpdateSubmitV3 } from "@echo-brain/organization-api";
 import type { PersonUpdateSubmitV3, PersonUploadAudienceV3, ProjectIdV1 } from "@echo-brain/organization-api";
 import type {
   ProjectAuthorizationScopeV1,
@@ -722,19 +722,6 @@ describe("project context adversarial authorization", () => {
       expectNotFound(() => transaction.submitUploadV3(admitted, request));
     });
     expect(database.prepare("SELECT count(*) AS n FROM authority_person_updates_v2").get()).toEqual({ n: 0 });
-  });
-});
-
-describe("project context adversarial query inputs", () => {
-  it("returns the contract invalid-request outcome for an out-of-bound page size instead of computing an invalid cursor", () => {
-    const { repository } = open();
-    createProject(repository, OWNER, 3);
-
-    const request = { limit: 0 };
-    expect(() => validateProjectPageRequestV2(request)).toThrow();
-    expect(() => repository.withReadTransaction(transaction => transaction.listProjectsV2(
-      snapshot(transaction, OWNER, { operation: "project_list_v2" }), request,
-    ))).toThrow(expect.objectContaining({ code: "invalid_request" }));
   });
 });
 

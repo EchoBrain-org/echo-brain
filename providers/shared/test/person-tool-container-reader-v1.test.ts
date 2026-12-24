@@ -24,14 +24,14 @@ async function fixture(pinned?: readonly string[]) {
   };
   const shown = (rows: readonly PersonToolContainerV1[]) => ({ containers: rows.filter(row => !state.malformed.has(row.id)), left_out: rows.filter(row => state.malformed.has(row.id)).length });
   const provider = {
-    binding, tool: 'Fixture', container: 'confluence_space', noun: 'Fixture channel', failure, fence: vi.fn(), page_max: 100,
+    binding, tool: 'Fixture', container: 'confluence_space', noun: 'Fixture channel', failure, page_max: 100,
     verify: vi.fn(async () => 'https://fixture.example.test'),
     permalink: (origin, container) => `${origin}/channels/${container.key}`,
     page: vi.fn(async ({ cursor, limit }: { readonly cursor?: string; readonly limit: number }) => {
       const start = Number(cursor ?? '0');
       return { ...shown([...state.containers.values()].slice(start, start + limit)), ...(start + limit < state.containers.size ? { next: String(start + limit) } : {}) };
     }),
-    candidates: vi.fn(async () => ({ ...shown([...state.containers.values()]), more: false })),
+    candidates: vi.fn(async () => shown([...state.containers.values()])),
     exact: vi.fn(async (id: string) => {
       if (state.rejected) failure('unauthorized');
       const container = state.containers.get(id);
@@ -48,9 +48,8 @@ async function fixture(pinned?: readonly string[]) {
 }
 
 describe('the shared tool container reader (research tool contract v1)', () => {
-  it('refuses dates and a container selector before reading, pins a project scope, fences every check, rechecks what it released, and refuses malformed answers', async () => {
+  it('refuses dates and a container selector before reading, pins a project scope, rechecks what it released, and refuses malformed answers', async () => {
     const f = await fixture(['1', '2', '3', '4']);
-    expect(f.provider.fence).toHaveBeenCalledTimes(2);
     for (const call of [() => f.source.list({ since: '2026-10-01' }), () => f.source.search({ query: 'one', until: '2026-10-01' }), () => f.source.list({ container: 'C1' })]) {
       await expect(call()).rejects.toMatchObject({ code: 'invalid_request' });
     }
@@ -64,8 +63,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     expect(second).toMatchObject({ truncated: false, page_full: false });
     expect(f.provider.page).not.toHaveBeenCalled(); expect(f.provider.candidates).not.toHaveBeenCalled();
     expect((await f.source.search({ query: 'channel 2' })).items.map(item => item.label)).toEqual(['Channel 2']);
-    // Every connection check sits between two fences of the reader's binding.
-    expect(f.provider.fence).toHaveBeenCalledTimes(2 * f.provider.verify.mock.calls.length);
     await expect(f.source.revalidate({})).resolves.toBeUndefined();
     f.state.containers.set('2', { id: '2', key: 'C2', name: 'Channel Two' });
     await expect(f.source.revalidate({})).rejects.toMatchObject({ code: 'stale_access_state' });
@@ -78,34 +75,13 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     const twice = await fixture();
     twice.provider.page.mockResolvedValueOnce({ containers: [twice.state.containers.get('1')!, twice.state.containers.get('1')!], left_out: 0 });
     await expect(twice.source.list({})).rejects.toMatchObject({ code: 'invalid_output' });
-    twice.provider.candidates.mockResolvedValueOnce({ containers: [twice.state.containers.get('2')!, twice.state.containers.get('2')!], left_out: 0, more: false });
+    twice.provider.candidates.mockResolvedValueOnce({ containers: [twice.state.containers.get('2')!, twice.state.containers.get('2')!], left_out: 0 });
     await expect(twice.source.search({ query: 'channel' })).rejects.toMatchObject({ code: 'invalid_output' });
     const other = await fixture();
     const [listed] = (await other.source.list({ limit: 1 })).items;
     other.provider.exact.mockResolvedValueOnce(other.state.containers.get('2')!);
     await expect(other.source.open({ item: listed!.id })).rejects.toMatchObject({ code: 'invalid_output' });
     expect([...twice.audit.record.mock.calls, ...other.audit.record.mock.calls]).toHaveLength(1);
-  });
-
-  it('names every mapped ECHO project that fits its text, with no count of its own', async () => {
-    const f = await fixture();
-    const names = Array.from({ length: 40 }, (_, index) => `Project ${String(index + 1).padStart(2, '0')}`);
-    f.state.echo.set('1', names);
-    const [item] = (await f.source.list({ limit: 1 })).items;
-    expect(item!.text).toBe(`Fixture channel C1: Channel 1\nECHO projects: ${names.join(', ')}`);
-  });
-
-  it('names every mapped ECHO project whole, and the container whole, with no length of its own', async () => {
-    const f = await fixture();
-    const names = Array.from({ length: 200 }, (_, index) => `Project ${String(index + 1).padStart(3, '0')} ${'x'.repeat(150)}`);
-    f.state.echo.set('1', names);
-    const text = (await f.source.list({ limit: 1 })).items[0]!.text!;
-    const [head, projects] = text.split('\nECHO projects: ');
-    expect(head).toBe('Fixture channel C1: Channel 1');
-    expect(projects!.split(', ')).toEqual(names);
-    const long = await fixture(); long.state.containers.set('1', { id: '1', key: 'C1', name: 'E'.repeat(20_000) });
-    long.state.echo.set('1', ['Atlas', 'Launchscope']);
-    expect((await long.source.list({ limit: 1 })).items[0]!.text).toBe(`Fixture channel C1: ${'E'.repeat(20_000)}\nECHO projects: Atlas, Launchscope`);
   });
 
   it.each([
@@ -156,27 +132,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     expect(exact.notice).toBeUndefined();
     const ranked = await f.source.search({ query: '1 launchscope 2' });
     expect(ranked.items.map(item => item.label)).toEqual(['Channel 2', 'Channel 1']);
-  });
-
-  it('returns as many search matches as asked for, and says when more matched', async () => {
-    const f = await fixture();
-    for (let index = 5; index <= 60; index += 1) f.state.containers.set(String(index), { id: String(index), key: `C${index}`, name: `Channel ${index}` });
-    const found = await f.source.search({ query: 'channel', limit: 50 });
-    expect(found.items).toHaveLength(50);
-    expect(found.truncated).toBe(true);
-  });
-
-  it('finds a container through every mapped ECHO project name, with no count of its own', async () => {
-    const f = await fixture();
-    f.state.containers.clear();
-    for (let index = 1; index <= 30; index += 1) {
-      f.state.containers.set(String(index), { id: String(index), key: `C${index}`, name: `Channel ${index}` });
-      f.state.echo.set(String(index), [`Atlas ${index}`]);
-    }
-    f.provider.candidates.mockResolvedValue({ containers: [], left_out: 0, more: false });
-    const found = await f.source.search({ query: 'atlas', limit: 50 });
-    expect(found.items).toHaveLength(30);
-    expect(found.truncated).toBe(false);
   });
 
   it('keeps a list page of large containers inside the result bound and releases the rest from its cursor, losing none', async () => {

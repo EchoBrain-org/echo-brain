@@ -131,25 +131,5 @@
         "path"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Admitted meeting-processing cycle",
-        "path": "packages/organization-processing/src/admitted-meeting-processing/meeting-processing-cycle-v1.ts",
-        "export": "AdmittedMeetingProcessingCycleV1"
-      },
-      {
-        "name": "Decision processor bundle",
-        "path": "packages/organization-processing/src/ports/decision-processor-bundle-v1.ts",
-        "export": "DecisionProcessorBundleV1"
-      },
-      {
-        "name": "Approval workflow context",
-        "path": "packages/organization-processing/src/ports/approval-workflow-bundle-v1.ts",
-        "export": "ApprovalWorkflowContextV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

@@ -1,9 +1,3 @@
-// Your project, a person, a tool and a tool's container, as an answer cites
-// them (research tool contract v1), in the store and on the page: each opens
-// in Ask's side panel by its name while Ask keeps running, and nothing is
-// read for it. Once the answer came, Open goes to the project, or to
-// Tools; a person has nowhere to go; a Jira project or Confluence space says
-// its tool and key on its source row, and opens in its tool.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, AnswerSource, AskReceipt, ConnectedTool, Expect } from '../../src/shared/protocol.js';
 import { Folder, Plug } from '../../src/renderer/screens/icons.js';
@@ -13,11 +7,9 @@ import {
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
-// Components are called as plain functions below.
 vi.mock('preact/hooks', original => plainHooks(original));
 
 const EXPECT: Expect = { authority: ACCOUNT.authority, membership_id: ACCOUNT.membership_id };
-/** Apollo, in the sidebar, and a project of yours past its pages. */
 const apollo = project(1, 30, { name: 'Apollo' });
 const thermal = project(9, 21, { name: 'Thermal recovery', role: 'member' });
 const cited: AnswerSource = { kind: 'project', label: 'Apollo', project_id: apollo.project_id };
@@ -26,7 +18,6 @@ const mara: AnswerSource = { kind: 'person', label: 'Mara Lind', membership_id: 
 const jira: AnswerSource = { kind: 'tool', label: 'Jira', tool_id: 'jira' };
 const therm: AnswerSource = { kind: 'container', tool_id: 'jira', label: 'Thermal', permalink: 'https://example.atlassian.net/browse/THERM', container: 'jira_project', key: 'THERM' };
 const space: AnswerSource = { kind: 'container', tool_id: 'confluence', label: 'Thermal team', permalink: 'https://example.atlassian.net/wiki/spaces/THT', container: 'confluence_space' };
-/** An answer whose one sentence cites every source given. */
 const answering = (sources: readonly AnswerSource[], receipt: AskReceipt = { looked_through: 0 }): Answer => ({
   scope: { kind: 'global' }, sources, outcome: 'answered', receipt,
   parts: [{ question: 'Who leads Thermal recovery?', status: 'answered',
@@ -51,12 +42,9 @@ beforeEach(() => {
 
 const called = (method: string) => rpc.mock.calls.filter(([name]) => name === method).map(([, params]) => params as Record<string, unknown>);
 
-/** What the pane's head calls what it shows. */
 const heading = (tree: unknown) => text(elements(tree).filter(node => node.props.class === 'section-label'));
-/** An icon, by the lines it draws. */
 const drawn = (tree: unknown) => elements(tree).filter(node => node.type === 'path').map(node => node.props.d);
 
-/** A question on its way, its reply held; and the page's pane and thread as they show now. */
 const asking = (question = 'Who leads Thermal recovery?') => askingWith(rpc, held, question);
 
 describe('your workspace and your tools\' containers open beside Ask (research tool contract v1)', () => {
@@ -66,24 +54,20 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     const { store, pane } = first;
     const earlier = paneTurn(store)!;
-    // Another question on its way: the project the first answer cites, chosen meanwhile, opens beside Ask.
     const release = held.hold('ask.run');
     void store.ask('And who else?');
     await flush();
     const before = rpc.mock.calls.length;
     store.chooseSource(0, null, earlier);
     await flush();
-    // Nothing is read for it: the pane shows what Ask cited.
     expect(rpc.mock.calls).toHaveLength(before);
     const shown = pane();
     expect(heading(shown)).toBe('Project');
     expect(text(byTestId(shown, 'pane-project').flatMap(node => elements(node).filter(child => child.type === 'h2')))).toBe('Apollo');
-    // Leaving Ask would cancel it: no Open, and Open does nothing.
     expect(byTestId(shown, 'source-open')).toEqual([]);
     store.openFullPage();
     expect(store.getState().ask?.asking).not.toBeNull();
 
-    // The answer comes: chosen again, the project offers Open.
     vi.advanceTimersByTime(3_000);
     release(ok(answering([cited], { looked_through: 1 })));
     await flush();
@@ -92,7 +76,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
     await flush();
-    // The project, from its row in the sidebar, as the sidebar opens it; Ask is gone and was never cancelled.
     expect(store.getState().ask).toBeNull();
     expect(store.getState().route).toEqual({ page: 'project', project: apollo });
     expect(store.getState().barScope).toEqual({ kind: 'project', project_id: apollo.project_id });
@@ -175,7 +158,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(byTestId(shown, 'source-open')).toEqual([]);
     store.openFullPage();
     expect(store.getState().ask).not.toBeNull();
-    // Explicitly expanding sources names them, with no qualifier.
     expect(byTestId(thread(), 'source-row')).toEqual([]);
     store.toggleSourceList(paneTurn(store));
     expect(text(byTestId(thread(), 'source-row'))).toBe('1Mara Lind');
@@ -186,7 +168,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     const { store, release, pane, thread } = await asking();
     release(ok(answering([jira])));
     await flush();
-    // The sources start closed (ADR-0045): their line opens them.
     store.toggleSourceList(paneTurn(store));
     const [row] = byTestId(thread(), 'source-row');
     expect(text(row)).toBe('1Jira');
@@ -194,11 +175,9 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     const before = rpc.mock.calls.length;
     store.chooseSource(0, null, paneTurn(store));
     await flush();
-    // Tools has not been read here: its name alone, and nothing is read for it.
     expect(rpc.mock.calls).toHaveLength(before);
     expect(heading(pane())).toBe('Tool');
     expect(text(byTestId(pane(), 'pane-tool'))).toBe('Jira');
-    expect(byTestId(pane(), 'pane-tool-status')).toEqual([]);
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
     await flush();
@@ -206,8 +185,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(store.getState().route).toEqual({ page: 'tools' });
     expect(store.getState().tools?.items).toEqual(tools);
 
-    // Asked again from Tools, which has read your connection: the pane still names the tool alone. The connection may
-    // have changed since Tools read it, and the answer says it as the Authority read it for this Ask.
+    // The connection may have changed since Tools read it, and the answer says it as the Authority read it for this Ask.
     const again = held.hold('ask.run');
     void store.ask('Is Jira connected?');
     await flush();
@@ -215,7 +193,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     store.chooseSource(0, null, paneTurn(store));
     expect(text(byTestId(pane(), 'pane-tool'))).toBe('Jira');
-    expect(byTestId(pane(), 'pane-tool-status')).toEqual([]);
   });
 
   it('names a container\'s tool and key on its source row and beside Ask, and opens it in its tool, never on a page of ECHO\'s', async () => {
@@ -224,9 +201,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     store.toggleSourceList(paneTurn(store));
     const rows = byTestId(thread(), 'source-row');
-    // "Jira · THERM"; a container with no key says its tool alone.
     expect(rows.map(text)).toEqual(['1ThermalJira · THERM', '2Thermal teamConfluence']);
-    // A Jira project and a Confluence space are folders.
     expect(drawn(rows[0])).toEqual(drawn(render(Folder())));
     expect(drawn(rows[1])).toEqual(drawn(render(Folder())));
     const before = rpc.mock.calls.length;

@@ -1,15 +1,5 @@
 import { assertExactKeys, asEnumerableRecord as object, fail } from './validation.js';
 
-/**
- * What answer layout v2 (ADR-0051) checks of its blocks: a text, a block's
- * statements, and a table over its statements. Internal: the index exports
- * the layout's own validator, never these.
- */
-
-/**
- * Single-line, NFC, trimmed text; empty only when `empty`. A layout field has no length of its own: the response's
- * transport bound is what limits an answer.
- */
 export function layoutLine(value: unknown, label: string, empty = false): string {
   if (
     typeof value !== 'string' || (value.length === 0 && !empty) || value.trim() !== value || value !== value.normalize('NFC') ||
@@ -18,7 +8,6 @@ export function layoutLine(value: unknown, label: string, empty = false): string
   return value as string;
 }
 
-/** Distinct whole indexes below `bound`, between `minimum` and `maximum` of them. */
 export function layoutIndexes(value: unknown, label: string, bound: number, minimum: number, maximum: number): readonly number[] {
   if (!Array.isArray(value) || value.length < minimum || value.length > maximum) fail(`${label} is invalid`);
   const result = (value as unknown[]).map((index) => {
@@ -29,11 +18,7 @@ export function layoutIndexes(value: unknown, label: string, bound: number, mini
   return Object.freeze(result);
 }
 
-/**
- * A table's columns, rows and caption, against the statements it shows (`own`, indexes into `statements`) and the
- * answer's citation count: at least one column, each distinct, and `minimumRows` rows, as many as its statements hold,
- * of one cell per column, none empty, and rows that together cite exactly what its statements cite.
- */
+/** `own` indexes into `statements`; the rows together cite exactly what those statements cite. */
 export function layoutTable(
   input: Record<string, unknown>,
   own: readonly number[],

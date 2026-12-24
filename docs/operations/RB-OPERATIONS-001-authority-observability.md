@@ -737,7 +737,6 @@ Research steps and the research loop (`agentic-research-loop-v1.ts`):
 | Name | What code did |
 | --- | --- |
 | `step_source_alias` | Read a loose source name (`docs`, `Meetings`) as an advertised source |
-| `step_title_as_id` | Read an item's title, given to open in place of its id, as that item |
 | `research_repeat_search` | Answered a repeated search "already searched", unsent |
 | `research_repeat_open` | Answered an open of an item already in full "already open", unsent |
 | `research_repeat_list` | Answered a repeat of a list with nothing left to show "already listed", unsent |
@@ -765,8 +764,7 @@ adapter (`openrouter-structured-generation-adapter.ts`) and the reply parsers
 | `model_entry_dropped` | Dropped a malformed entry: not an object, no text or id, an unreadable id or selection, an argument with no text or one its tool does not take, or a thread to merge that is no other thread or may not be merged (ADR-0056) |
 | `model_repeat_dropped` | Dropped a repeated need, id, phrase, list use or card row within one reply |
 | `model_id_respelled` | Read an id in another spelling (`e4`, `[E4]`, `4`, ` n2 `, `[L3]`) as its id |
-| `model_enum_respelled` | Read a closed value (a tool, a need's status or kind, a list's kind, status or role filter, a selection field, a relation) given in another spelling, as an alias (`browse`, `decisions`) or not at all, as a known value or its default |
-| `model_bare_string` | Read a bare string where an object belongs: a tool's args or the old `input` field, a need, a list use |
+| `model_enum_respelled` | Read a closed value (a list's kind, status or role filter, a selection field, a relation) given in another spelling or as an alias (`decisions`) as a known value, and a need's unknown or missing status or kind as its default |
 | `model_inline_ids_stripped` | Removed evidence ids written into model text, such as `(E4)` |
 
 Before these counters, retries and repairs were recorded only as `repairs` in
@@ -924,7 +922,6 @@ emitter/reason counters, which sum to it:
 | Emitter | Reason | Local boundary |
 | --- | --- | --- |
 | `journey_observer` | `invalid_journey_event` | Journey event validation/formatting threw |
-| `meeting_approval_observer` | `observation_callback_failure` | Historical; this producer no longer reports failures |
 
 These are local rejection counts, separate from `writes_failed`,
 `writes_dropped`, and `writes_pending`; they do not establish downstream

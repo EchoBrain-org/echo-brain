@@ -1,5 +1,3 @@
-// The host's side of Ask progress (ADR-0039): the command an Ask runs, and
-// what of its printed lines reaches the page.
 import { describe, expect, it, vi } from 'vitest';
 import { askArgv, askProgressLines, askRecordArgv, askSourceArgv, silence } from '../../src/host/ask.js';
 import type { AskProgressNotice, Expect } from '../../src/shared/protocol.js';
@@ -31,7 +29,6 @@ describe('the command an Ask runs', () => {
     expect(askArgv('and then?', { kind: 'global' }, previous('follow_up'))).toContain('--labels');
     expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).not.toContain('--labels');
     expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).not.toContain('--research-clarification');
-    // Where cited sources are filed (ADR-0058) is read on every Ask, an Ask again's too.
     expect(askArgv('When?', { kind: 'global' }, previous('ask_again'))).toContain('--places');
   });
 

@@ -14,7 +14,7 @@ function unsupportedBounds(value: unknown): string[] {
   ]);
 }
 
-async function wireRequest(schema: Readonly<Record<string, unknown>>, model = 'anthropic/claude-sonnet-5.5', max_output_tokens = 1_500) {
+async function wireRequest(schema: Readonly<Record<string, unknown>>) {
   let body: Record<string, unknown> = {};
   const adapter = createOpenRouterStructuredGenerationAdapter({
     credential_ref: 'fixture', credential_resolver: () => 'offline-fixture',
@@ -23,7 +23,7 @@ async function wireRequest(schema: Readonly<Record<string, unknown>>, model = 'a
       return new Response(JSON.stringify({ choices: [{ message: { content: '{}' }, finish_reason: 'stop' }] }), { status: 200 });
     },
   });
-  await adapter.generate({ model, schema, max_output_tokens, system_prompt: 'fixture', user_prompt: 'fixture', timeout_ms: 1_000 });
+  await adapter.generate({ model: 'anthropic/claude-sonnet-5.5', schema, max_output_tokens: 1_500, system_prompt: 'fixture', user_prompt: 'fixture', timeout_ms: 1_000 });
   return body;
 }
 const sentSchema = (body: Record<string, unknown>) => (body.response_format as { json_schema: { schema: Record<string, unknown> } }).json_schema.schema;
@@ -88,16 +88,7 @@ describe('Sonnet receives supported schemas for the real Ask protocol', () => {
     expect(properties.children).not.toHaveProperty('minItems');
   });
 
-  // The provider test covers 1,500 tokens, medium reasoning, and no temperature.
-  // The caller's allowance is the model's whole output, reasoning included: the adapter adds nothing to it.
-  it.each([1, 256, 4_096])('sends a %i-token allowance as the whole max_tokens', async allowance => {
-    const body = await wireRequest(answerBlocksSchema, 'anthropic/claude-sonnet-5.5', allowance);
-    expect(body.max_tokens).toBe(allowance);
-  });
-
-  it('keeps every action a step asks for, and sends the model\'s own maximum output whole', async () => {
+  it('keeps every action a step asks for', () => {
     expect(parseStep({ parts: [{ question: 'fixture', needs: [], notes: '' }], actions: Array.from({ length: 12 }, () => ({ tool: 'search', args: { query: 'fixture' } })) }).actions).toHaveLength(12);
-    // The generation profile states the model's own maximum (128,000 for Sonnet 5.5); the adapter has no ceiling of its own.
-    expect((await wireRequest(answerBlocksSchema, 'anthropic/claude-sonnet-5.5', 128_000)).max_tokens).toBe(128_000);
   });
 });

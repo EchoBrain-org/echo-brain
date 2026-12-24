@@ -11,9 +11,8 @@ import { openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
 import { personToolAuthenticationV1 } from './person-tool-authentication-v1.js';
 
 /**
- * What each connector's sources can do (research tool contract v1), beside their descriptors. Each reader applies
- * exactly the dates its source declares, and a window on any of them where `any_date` says so; the registry's test holds
- * every reader to its declaration.
+ * Each reader applies exactly the dates its source declares; the registry's test holds every reader to its
+ * declaration.
  */
 export const JIRA_ISSUE_CAPABILITIES_V1: EvidenceSourceCapabilitiesV1 = Object.freeze({
   filters: Object.freeze({}),
@@ -63,69 +62,34 @@ export const CONFLUENCE_SPACES_LIVE_CONNECTOR_V1 = toolContainerConnectorV1('con
   "Confluence spaces the asker can see with their own Confluence account: each space's key, name and link, and the ECHO projects mapped to it.");
 
 type OpenParametersV1 = Parameters<PersonLiveConnectorDefinitionV1['open']>;
-/**
- * One runtime behind a tool's registrations (research tool contract v1): its items and its containers. The first
- * registration to open it opens it, each registration gets its own close, and the last to close closes it. Every
- * registration must open with the same authentication, project grants and project names.
- */
-function sharePersonLiveRuntimeV1<R extends { close(): void }>(open: (...parameters: OpenParametersV1) => R): (...parameters: OpenParametersV1) => { readonly runtime: R; close(): void } {
-  let shared: { readonly runtime: R; readonly parameters: OpenParametersV1; holders: number } | undefined;
-  return (...parameters) => {
-    if (shared !== undefined) {
-      const opened = shared.parameters;
-      for (let index = 0; index < Math.max(parameters.length, opened.length); index += 1) {
-        if (parameters[index] !== opened[index]) throw new Error('Live connectors sharing a runtime must open with the same authority');
-      }
-    }
-    const current = shared ??= { runtime: open(...parameters), parameters, holders: 0 };
-    current.holders += 1;
-    let closed = false;
-    return Object.freeze({ runtime: current.runtime, close() {
-      if (closed) return;
-      closed = true;
-      current.holders -= 1;
-      if (current.holders > 0) return;
-      if (shared === current) shared = undefined;
-      current.runtime.close();
-    } });
-  };
-}
-
 type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'checks' | 'close'> & Required<Pick<OpenedPersonLiveConnectorV1, 'connection_http' | 'tools'>> & {
   readonly application: OpenedPersonLiveConnectorV1['application'] & { containerSource: PersonContextLiveApplicationV1<PersonToolContainerCitationV1>['source'] };
 };
 
 /**
- * A tool's live connectors (research tool contract v1): its items and, for the V8 answer, its containers, over one runtime
- * that `open` opens. The tool, its connection routes, its assignee accounts and its Ask source checks are the items
- * connector's alone, so the person's tools and routes list each once.
+ * The tool, its connection routes, its assignee accounts and its Ask source checks are the items connector's alone,
+ * so the person's tools and routes list each once.
  */
 export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(connectors: {
   readonly items: Omit<PersonLiveConnectorDefinitionV1, 'open'>; readonly containers: Omit<PersonLiveConnectorDefinitionV1, 'open'>;
 }, open: (...parameters: OpenParametersV1) => R): readonly PersonLiveConnectorDefinitionV1[] {
-  const share = sharePersonLiveRuntimeV1(open);
+  // The Authority opens connectors in this order, and closes them in reverse.
+  let runtime: R;
   return Object.freeze([
-    Object.freeze({ ...connectors.items, open: (...parameters: OpenParametersV1) => {
-      const { runtime, close } = share(...parameters);
-      return Object.freeze({ application: runtime.application, connection_http: runtime.connection_http, ...(runtime.owners === undefined ? {} : { owners: runtime.owners }),
-        ...(runtime.checks === undefined ? {} : { checks: runtime.checks }),
-        tools: (access_token: string) => runtime.tools(access_token), close });
-    } }),
-    Object.freeze({ ...connectors.containers, open: (...parameters: OpenParametersV1) => {
-      const { runtime, close } = share(...parameters);
-      return Object.freeze({ application: Object.freeze({ source: (input: Parameters<R['application']['containerSource']>[0]) => runtime.application.containerSource(input) }), close });
-    } }),
+    Object.freeze({ ...connectors.items, open: (...parameters: OpenParametersV1) => (runtime = open(...parameters)) }),
+    Object.freeze({ ...connectors.containers, open: () => ({
+      application: { source: (input: Parameters<R['application']['containerSource']>[0]) => runtime.application.containerSource(input) }, close() {},
+    }) }),
   ]);
 }
 
-/** A connected tool's explicit selecting configuration (Jira, Confluence), absent until enabled by an operator. */
+/** Absent until enabled by an operator. */
 export interface PersonToolLiveConfigurationV1 {
   readonly enabled: true;
   readonly cloud_id: string;
   readonly integration_id: string;
   readonly nango_authorization: () => string;
 }
-/** What tests and the staging rehearsal supply in place of the tool's own database, Nango client and fetch. */
 export interface PersonToolLiveRuntimeSeamsV1<N> {
   readonly database?: Database.Database;
   readonly nango?: N;
@@ -140,12 +104,7 @@ export interface PersonToolLiveOpenOptionsV1<N> {
   readonly project_names?: PersonContextProjectNamesV1;
 }
 
-/**
- * One tool's live runtime, opened the same way for every tool: its private provider database in the state directory
- * (`bind` is the tool's lineage binding where it keeps one), then `build`, which constructs the tool's connection from
- * `connection(createNango)`, the options every tool's connection takes in the same order. The person's link to the tool
- * is the connection's own; closing closes the database. A failed build closes it too.
- */
+/** A failed build closes the database too. */
 export function openPersonToolLiveRuntimeV1<N, B extends { readonly application: { tool(input: { readonly access_token: string }): OrganizationPersonToolV4 }; readonly connection_http: ProviderHttpApplicationV1 }>(
   options: PersonToolLiveOpenOptionsV1<N>, tool: {
     readonly name: string; readonly file: string; readonly bind?: (database: Database.Database) => void;
@@ -176,24 +135,4 @@ export function openPersonToolLiveRuntimeV1<N, B extends { readonly application:
       close() { opened.close(); },
     });
   } catch (error) { opened.close(); throw error; }
-}
-
-/** One translation at the boundary; all lifecycle and request code consumes the registry. */
-export function personLiveConnectorDefinitionsV1(input: {
-  readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
-}): readonly PersonLiveConnectorDefinitionV1[] {
-  const entries = input.live_connectors ?? [];
-  const routingNames = new Set(['meeting', 'meetings', 'document', 'documents']);
-  return Object.freeze(entries.map(entry => {
-    const { source_id, selector, kind } = entry.descriptor;
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(source_id) || !/^[a-z][a-z0-9_-]{0,63}$/.test(selector) ||
-        routingNames.has(source_id) || routingNames.has(selector) ||
-        !['ticket', 'page', 'tool_container'].includes(kind) ||
-        // A tool container says what it can do (research tool contract v1).
-        (kind === 'tool_container' && entry.descriptor.capabilities === undefined) ||
-        entry.scopes.length === 0 ||
-        entry.scopes.some(scope => scope !== 'global' && scope !== 'project')) throw new Error('Live connector registration is invalid');
-    routingNames.add(source_id); routingNames.add(selector);
-    return Object.freeze({ ...entry, descriptor: Object.freeze({ ...entry.descriptor }), scopes: Object.freeze([...entry.scopes]) });
-  }));
 }

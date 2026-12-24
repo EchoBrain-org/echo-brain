@@ -17,7 +17,6 @@ it('sizes each bound a whole answer passes through above the one beneath it', ()
   expect(MAX_COPY_CHARACTERS).toBe(MAX_TIMELINE_PUT_BYTES);
   // The CLI prints every step and the answer: more than a whole Ask stream.
   expect(MAX_OUTPUT_BYTES).toBeGreaterThan(PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1);
-  // Saving or copying a turn may carry the whole answer.
   expect(paramsLimit('timeline.put')).toBe(MAX_TIMELINE_PUT_BYTES);
   expect(paramsLimit('clipboard.writeText')).toBe(MAX_TIMELINE_PUT_BYTES);
 });

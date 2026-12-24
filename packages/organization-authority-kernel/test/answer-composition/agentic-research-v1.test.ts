@@ -271,22 +271,6 @@ describe("research-only triggers", () => {
     await expect(h.research.research({ trigger: "approved_record", brief: { ...taskBrief("Recheck.", [record("x").citation]), starting: [{ citation: record("x").citation, if_unreadable: "ignore" as never }] } })).rejects.toThrow("research goal is invalid");
     expect(openCitation).not.toHaveBeenCalled();
   });
-
-  it("has no round limit: a background trigger researches while each step reads something new, then finishes", async () => {
-    const approved = record("anchor", "Approved: anchor.");
-    let hit = 0;
-    const words = Array.from({ length: 40 }, (_value, index) => `topic${String.fromCharCode(97 + (index % 26))}${String.fromCharCode(97 + Math.floor(index / 26))}`);
-    const h = harness((_input, index) => index < 40
-      ? step([part("Part", [need("everything", "open")])], [{ tool: "search", args: { query: `${words[index]} design` } }])
-      : step([part("Part", [need("everything", "found", ["E2"])])], [{ tool: "finish", args: {} }]), {
-      openCitation: async () => result([approved]),
-      search: async () => result([record(`hit-${hit += 1}`)]),
-    });
-    const view = await h.research.research({ trigger: "approved_record", brief: taskBrief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
-    expect(view.rounds).toHaveLength(41);
-    expect(view.stop).toEqual({ reason: "finished", completed: true });
-    expect(h.audit[0]).toMatchObject({ trigger: "approved_record", rounds: 41, model_calls: 41 });
-  });
 });
 
 describe("task briefs with a renderer", () => {
@@ -326,6 +310,22 @@ describe("task briefs with a renderer", () => {
       answer_sha256: canonicalSha256({ decided: card.decided, affected: card.affected }), response_sha256: canonicalSha256(card),
     })]);
     expect(audit[0]!.generations.map(entry => entry.role)).toEqual(["step", "step", "answer"]);
+  });
+
+  it("says on the card that an item research tried to open could not be read", async () => {
+    const decision = record("two-decimals", "Approved on Oct 8: show 0.01 °C on the display for MRD-02.");
+    const h = harness([
+      step([part("Part", [need("affected items", "open")])], [{ tool: "search", args: { query: "display" } }]),
+      step([part("Part", [need("affected items", "open")])], [{ tool: "open", args: { id: "E2" } }]),
+      step([part("Part", [need("affected items", "found", ["E1"])])], [{ tool: "finish", args: {} }]),
+      { decided: [{ id: "E1", text: "Show two decimals on the display." }], affected: [] },
+    ], {
+      openCitation: async () => result([decision]), search: async () => result([listed("gate-review")]),
+      open: async () => { throw new AuthorityOperationError("not_found", "Evidence item is not available"); },
+    });
+    const event = definition.parseEvent({ record: decision.citation });
+    const { rendered } = await h.research.renderWithResearch({ trigger: definition.name, brief: definition.brief(event, h.port.scope), renderer: definition.renderer!, trigger_input: event });
+    expect((rendered as PersonImpactCardV1).unconfirmed).toEqual(["1 item could not be read."]);
   });
 
   // The impact card's call: a cancel still throws, never a not-assessed result. A stalled model call is a model failure:

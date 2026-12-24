@@ -3,7 +3,7 @@ import { sha256Digest } from "@echo-brain/federation-protocol";
 import { isApprovalOwnerTextV1, isApprovalSignalIdV1 } from "@echo-brain/organization-protocol";
 import { slackApprovalActionIdV4, slackApprovalOwnerActionIdV4 } from "./slack-approval-card-v4.js";
 
-/** The largest Slack interactivity request this pure boundary will retain. */
+/** The largest Slack interactivity request this boundary reads. */
 const PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_BODY_BYTES = 64 * 1024;
 export const PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_AGE_SECONDS = 5 * 60;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -11,21 +11,13 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const USER = /^[UW][A-Z0-9]{2,255}$/;
 const TEAM = /^T[A-Z0-9]{2,255}$/;
 const APP = /^A[A-Z0-9]{2,255}$/;
-const BOT = /^B[A-Z0-9]{2,255}$/;
 const CHANNEL = /^[CDG][A-Z0-9]{2,255}$/;
 const TS = /^[0-9]{1,16}\.[0-9]{1,9}$/;
 const TRIGGER = /^[A-Za-z0-9._-]{16,512}$/;
-const TOKEN = /^[\x21-\x7e]{1,4096}$/;
 type RecordValue = Record<string, unknown>;
-/** The exact bytes each verification proved, reachable only through the opaque request it returned. */
-const evidence = new WeakMap<VerifiedPrivateSlackApprovalRequestV1, Uint8Array>();
-
-class VerifiedPrivateSlackApprovalRequestV1 {
-  private constructor() {}
-  static create() {
-    return Object.freeze(new VerifiedPrivateSlackApprovalRequestV1());
-  }
-}
+declare const verified: unique symbol;
+/** Request bytes whose Slack signature was checked. Only `verifyPrivateSlackApprovalRequestV1` makes one. */
+type VerifiedPrivateSlackApprovalRequestV1 = Uint8Array & { readonly [verified]: true };
 export class PrivateSlackApprovalInteractionError extends Error {
   constructor() {
     super("private approval Slack interaction is invalid");
@@ -44,9 +36,7 @@ interface PrivateSlackApprovalLookupHintsV1 {
   readonly slack_user_id: string;
   readonly channel_id: string;
   readonly message_ts: string;
-  readonly message_user_id: string;
   readonly message_app_id: string;
-  readonly message_bot_id: string;
 }
 /**
  * A verified Approve or Reject. Slack approves as suggested, so a click chooses no destination: it carries the digest of the
@@ -54,7 +44,6 @@ interface PrivateSlackApprovalLookupHintsV1 {
  */
 export interface VerifiedSlackApprovalClickV1 {
   readonly schema_version: 4;
-  readonly disposition: "resolution";
   readonly action: "approve" | "reject";
   readonly approval_id: string;
   readonly snapshot_sha256: `sha256:${string}`;
@@ -64,12 +53,6 @@ export interface VerifiedSlackApprovalClickV1 {
   readonly provider_action_key_sha256: `sha256:${string}`;
   readonly lookup: PrivateSlackApprovalLookupHintsV1;
 }
-interface PrivateSlackApprovalPresentationChangeV1 {
-  readonly schema_version: 4;
-  readonly disposition: "presentation_change";
-  readonly lookup: PrivateSlackApprovalLookupHintsV1;
-}
-type PrivateSlackApprovalInteractionV1 = VerifiedSlackApprovalClickV1 | PrivateSlackApprovalPresentationChangeV1;
 function invalid(): never {
   throw new PrivateSlackApprovalInteractionError();
 }
@@ -78,19 +61,9 @@ function record(value: unknown): RecordValue {
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) invalid();
   return value as RecordValue;
 }
-function exact(value: unknown, required: readonly string[], allowed: readonly string[]): RecordValue {
-  const found = record(value);
-  if (required.some((key) => !Object.hasOwn(found, key)) || Object.keys(found).some((key) => !allowed.includes(key))) invalid();
-  return found;
-}
 function string(value: unknown, pattern: RegExp, maximum = 256): string {
   if (typeof value !== "string" || value.length > maximum || !pattern.test(value)) invalid();
   return value;
-}
-function plainText(value: unknown): void {
-  const text = exact(value, ["type", "text"], ["type", "text", "emoji"]);
-  if (text.type !== "plain_text" || typeof text.text !== "string" || text.text.length === 0 || text.text.length > 75 ||
-      (text.emoji !== undefined && typeof text.emoji !== "boolean")) invalid();
 }
 function form(body: Uint8Array): unknown {
   let source: string;
@@ -119,36 +92,20 @@ export function verifyPrivateSlackApprovalRequestV1(input: VerifyPrivateSlackApp
   if (!Number.isSafeInteger(current) || Math.abs(current - Number(timestamp)) > PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_AGE_SECONDS) invalid();
   const expected = createHmac("sha256", input.signing_secret).update(`v0:${timestamp}:`).update(input.raw_body).digest("hex");
   if (!timingSafeEqual(new TextEncoder().encode(expected), new TextEncoder().encode(signature.slice(3)))) invalid();
-  const verified = VerifiedPrivateSlackApprovalRequestV1.create();
-  evidence.set(verified, Uint8Array.from(input.raw_body));
-  return verified;
+  return input.raw_body as VerifiedPrivateSlackApprovalRequestV1;
 }
-// Exact allow-lists: a field Slack adds to these objects refuses the click until it is listed here.
-const USER_METADATA_FIELDS = ["id", "team_id", "username", "name", "profile"] as const;
-const TEAM_METADATA_FIELDS = ["id", "domain", "name", "enterprise_id", "enterprise_name", "image_34", "image_44", "image_68", "image_88",
-  "image_102", "image_132", "image_230", "image_default"] as const;
-const MESSAGE_METADATA_FIELDS = ["type", "user", "username", "text", "ts", "app_id", "bot_id", "bot_profile", "blocks", "attachments", "team",
-  "thread_ts", "subtype", "edited", "permalink", "icons", "files", "upload", "client_msg_id", "last_read", "event_ts"] as const;
-const PAYLOAD_FIELDS = ["type", "user", "api_app_id", "container", "trigger_id", "team", "channel", "message", "state", "actions"] as const;
-const OPTIONAL_PAYLOAD_FIELDS = ["enterprise", "is_enterprise_install", "hash", "response_url", "token"] as const;
-const ACTION_FIELDS = ["type", "action_id", "block_id", "text", "value", "action_ts", "style"] as const;
 
+/** Reads only the fields a decision needs: Slack adds fields to its own objects, so any other is ignored, never refused. */
 function lookup(payload: RecordValue): PrivateSlackApprovalLookupHintsV1 {
-  const user = exact(payload.user, ["id"], USER_METADATA_FIELDS);
-  const team = exact(payload.team, ["id"], TEAM_METADATA_FIELDS);
-  const channel = exact(payload.channel, ["id"], ["id", "name"]);
-  const container = exact(payload.container, ["type", "channel_id", "message_ts"], ["type", "channel_id", "message_ts", "is_ephemeral"]);
-  const message = exact(payload.message, ["type", "user", "ts", "app_id", "bot_id"], MESSAGE_METADATA_FIELDS);
-  const workspace_id = string(team.id, TEAM);
-  const slack_user_id = string(user.id, USER);
-  const channel_id = string(channel.id, CHANNEL);
+  const user = record(payload.user), container = record(payload.container), message = record(payload.message);
+  const workspace_id = string(record(payload.team).id, TEAM);
+  const channel_id = string(record(payload.channel).id, CHANNEL);
   const message_ts = string(message.ts, TS, 32);
-  if (payload.type !== "block_actions" || container.type !== "message" || message.type !== "message" ||
-      string(container.channel_id, CHANNEL) !== channel_id || string(container.message_ts, TS, 32) !== message_ts ||
-      (user.team_id !== undefined && string(user.team_id, TEAM) !== workspace_id)) invalid();
+  if (payload.type !== "block_actions" || container.type !== "message" || container.channel_id !== channel_id || container.message_ts !== message_ts ||
+      (user.team_id !== undefined && user.team_id !== workspace_id)) invalid();
   return Object.freeze({
-    api_app_id: string(payload.api_app_id, APP), workspace_id, slack_user_id, channel_id, message_ts,
-    message_user_id: string(message.user, USER), message_app_id: string(message.app_id, APP), message_bot_id: string(message.bot_id, BOT),
+    api_app_id: string(payload.api_app_id, APP), workspace_id, slack_user_id: string(user.id, USER), channel_id, message_ts,
+    message_app_id: string(message.app_id, APP),
   });
 }
 const BUTTON_KEYS = ["schema_version", "approval_id", "snapshot_sha256", "destination_sha256"] as const;
@@ -164,8 +121,8 @@ function value(action: RecordValue): {
   } catch {
     return invalid();
   }
-  const button = exact(parsed, BUTTON_KEYS, BUTTON_KEYS);
-  if (button.schema_version !== 3) invalid();
+  const button = record(parsed), keys = Object.keys(button);
+  if (keys.length !== BUTTON_KEYS.length || BUTTON_KEYS.some((key) => !keys.includes(key)) || button.schema_version !== 3) invalid();
   const snapshot = string(button.snapshot_sha256, DIGEST, 80);
   const destination = string(button.destination_sha256, DIGEST, 80);
   return Object.freeze({
@@ -176,7 +133,7 @@ function value(action: RecordValue): {
 }
 /** The owner inputs of the card's state. A reject keeps none; an approval needs no other state, since it sends every item to the suggestion. */
 function state(payload: RecordValue, approval_id: string, action: "approve" | "reject") {
-  const values = record(exact(payload.state, ["values"], ["values"]).values);
+  const values = record(record(payload.state).values);
   const owners: { signal_id: string; owner: string }[] = [];
   for (const block of Object.values(values)) {
     const entry = record(block), keys = Object.keys(entry);
@@ -193,10 +150,6 @@ function state(payload: RecordValue, approval_id: string, action: "approve" | "r
   if (new Set(owners.map((owner) => owner.signal_id)).size !== owners.length) invalid();
   return Object.freeze({ owners: Object.freeze(action === "reject" ? [] : owners) });
 }
-function presentationChangeAction(actionId: string, type: unknown): boolean {
-  const control = /^echo-approval-v4-[0-9a-f]{32}-(owner-[A-Za-z0-9._:-]{1,255})$/.exec(actionId)?.[1];
-  return control !== undefined && type === "plain_text_input";
-}
 function providerKey(input: {
   readonly lookup: PrivateSlackApprovalLookupHintsV1;
   readonly trigger_id: string;
@@ -209,50 +162,29 @@ function providerKey(input: {
 }
 
 /** Parses only V4 controls after verification. Provider fields remain lookup hints for the durable click boundary. */
-export function parseVerifiedPrivateSlackApprovalInteractionV1(verified: VerifiedPrivateSlackApprovalRequestV1): PrivateSlackApprovalInteractionV1 {
-  try {
-    const body = evidence.get(verified);
-    if (!body) invalid();
-    const payload = exact(form(body), PAYLOAD_FIELDS, [...PAYLOAD_FIELDS, ...OPTIONAL_PAYLOAD_FIELDS]);
-    if (payload.hash !== undefined) string(payload.hash, IDENTIFIER);
-    if (payload.token !== undefined) string(payload.token, TOKEN, 4096);
-    const hints = lookup(payload);
-    const actions = payload.actions;
-    if (!Array.isArray(actions) || actions.length !== 1) invalid();
-    const selected = exact(actions[0], ["type", "action_id"], ACTION_FIELDS);
-    const action_id = string(selected.action_id, IDENTIFIER);
-    const trigger_id = string(payload.trigger_id, TRIGGER, 512);
-    if (selected.type !== "button") {
-      if (!presentationChangeAction(action_id, selected.type)) invalid();
-      return Object.freeze({ schema_version: 4, disposition: "presentation_change", lookup: hints });
-    }
-    plainText(selected.text);
-    const button = value(selected);
-    const expected = selected.action_id === slackApprovalActionIdV4(button.approval_id, "approve") ? "approve"
-      : selected.action_id === slackApprovalActionIdV4(button.approval_id, "reject") ? "reject" : undefined;
-    if (!expected || typeof selected.action_ts !== "string" || !TS.test(selected.action_ts)) invalid();
-    const choices = state(payload, button.approval_id, expected);
-    return Object.freeze({
-      schema_version: 4,
-      disposition: "resolution",
-      action: expected,
-      approval_id: button.approval_id,
-      snapshot_sha256: button.snapshot_sha256,
-      destination_sha256: button.destination_sha256,
-      ...choices,
-      provider_action_key_sha256: providerKey({ lookup: hints, trigger_id, action_ts: selected.action_ts, action_id }),
-      lookup: hints,
-    });
-  } catch (error) {
-    if (error instanceof PrivateSlackApprovalInteractionError) throw error;
-    throw new PrivateSlackApprovalInteractionError();
-  }
+export function parseVerifiedPrivateSlackApprovalInteractionV1(body: VerifiedPrivateSlackApprovalRequestV1): VerifiedSlackApprovalClickV1 {
+  const payload = record(form(body));
+  const hints = lookup(payload);
+  const actions = payload.actions;
+  if (!Array.isArray(actions) || actions.length !== 1) invalid();
+  const selected = record(actions[0]);
+  if (selected.type !== "button") invalid();
+  const action_id = string(selected.action_id, IDENTIFIER);
+  const button = value(selected);
+  const action = action_id === slackApprovalActionIdV4(button.approval_id, "approve") ? "approve"
+    : action_id === slackApprovalActionIdV4(button.approval_id, "reject") ? "reject" : invalid();
+  return Object.freeze({
+    schema_version: 4,
+    action,
+    ...button,
+    ...state(payload, button.approval_id, action),
+    provider_action_key_sha256: providerKey({ lookup: hints, trigger_id: string(payload.trigger_id, TRIGGER, 512), action_ts: string(selected.action_ts, TS, 32), action_id }),
+    lookup: hints,
+  });
 }
 
 /** Extracted only on the verified, request-local handler path. It is never part of a parsed click or durable record. */
-export function verifiedSlackResponseUrlV1(verified: VerifiedPrivateSlackApprovalRequestV1): string | undefined {
-  const body = evidence.get(verified);
-  if (!body) return undefined;
+export function verifiedSlackResponseUrlV1(body: VerifiedPrivateSlackApprovalRequestV1): string | undefined {
   try {
     const value = (form(body) as { readonly response_url?: unknown } | null)?.response_url;
     if (typeof value !== "string") return undefined;

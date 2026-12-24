@@ -7,7 +7,8 @@ import { createAuditedPersonLiveEvidenceSourceV1 } from '@echo-brain/organizatio
 import type {
   PersonConnectorReadBindingV1, PersonLiveEvidenceAuditV1, PersonLiveEvidenceCitationV1, PersonLiveEvidenceReaderV1, PersonLiveEvidenceSourceV1,
 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import type { createPersonConnectionLifecycleV1, PersonConnectionAuthenticatedFetchV1 } from './person-connection-lifecycle-v1.js';
+import type { createPersonConnectionLifecycleV1 } from './person-connection-lifecycle-v1.js';
+import type { PersonProviderAuthenticatedFetchV1 } from './person-provider-json-transport-v1.js';
 import type { PersonConnectionStoreV1 } from './person-connection-store-v1.js';
 import { personProviderStorageNamespaceV1, type PersonProviderV1 } from './person-provider-v1.js';
 
@@ -250,7 +251,7 @@ export interface PersonLiveSourceToolV1 {
 }
 /** What a tool's live reader is given: the asker's binding and authenticated transport, the verified site and the request's signal. */
 export interface PersonLiveReadV1 {
-  readonly binding: PersonConnectorReadBindingV1; readonly fetch: PersonConnectionAuthenticatedFetchV1; readonly expected_origin: string;
+  readonly binding: PersonConnectorReadBindingV1; readonly fetch: PersonProviderAuthenticatedFetchV1; readonly expected_origin: string;
   readonly signal: AbortSignal | undefined;
 }
 export interface PersonLiveSourceInputV1<C extends PersonLiveEvidenceCitationV1> {

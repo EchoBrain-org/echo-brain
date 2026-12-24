@@ -10,14 +10,8 @@ export interface CreateAskFollowUpSinksV1Options {
 }
 
 /**
- * Where a released Ask answer's follow-ups are saved (ADR-0053): each one as
- * the asker's own unsent follow-up, in one transaction. Its owner is the one
- * active member whose display name is the name the writer gave, matched as
- * impact owner matching matches a name; none or more than one leaves it with
- * the asker, unowned (`approver`), to pick before sending. It points at the one
- * item it is about when that pointer names an item, else at itself. Nothing
- * here decides whether to save: the caller hands over only a released
- * answer's checked drafts.
+ * The caller hands over only a released answer's checked drafts. An owner name that matches no active member, or more
+ * than one, leaves the follow-up with the asker, unowned (`approver`), to pick before sending.
  */
 export function createAskFollowUpSinksV1(options: CreateAskFollowUpSinksV1Options): (asker: PersonAccessAuthorization) => AskFollowUpSinkV1 {
   return asker => Object.freeze({

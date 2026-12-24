@@ -1,9 +1,8 @@
 import { PersonRecordSearchSnapshotChangedV1 } from './person-record-search-route.js';
 
 /**
- * Restart once with a completely new desk, evidence and model state when the evidence snapshot changed under the first
- * attempt. There is no whole-Ask deadline: the run stops itself when something it waits on stalls, and the caller's
- * signal stops it when the person cancels.
+ * Restarts once, with a new desk, evidence and model state. There is no whole-Ask deadline: the run stops itself when
+ * something it waits on stalls.
  */
 export async function withPersonAskSnapshotRetryV1<T>(input: {
   readonly signal?: AbortSignal;

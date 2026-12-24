@@ -29,15 +29,5 @@
       "allowed_external_packages": [],
       "allowed_node_builtins": []
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Person Jira tool provider",
-        "path": "providers/jira/client/src/person/jira-tool-provider.ts",
-        "export": "createJiraPersonToolProviderV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

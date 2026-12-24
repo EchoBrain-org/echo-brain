@@ -18,7 +18,6 @@ test('the Account menu names who is signed in, and the tray holds the same items
   run = await launch();
   const { page } = run;
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
-  // Screen readers and voice control hear who is signed in, as the row shows it.
   await expect(page.getByRole('button', { name: 'Account, Ari, employee', exact: true })).toHaveAttribute('aria-haspopup', 'menu');
   await openAccountMenu(run, page.getByTestId('account-row'));
   const account = await menuLabels(run, 'account');
@@ -32,7 +31,6 @@ test('the Account menu names who is signed in, and the tray holds the same items
   expect(account[2]).toMatch(/^ECHO \S+ · [0-9a-f]{7}/);
   expect(account[2]!.endsWith(` · ${build}`)).toBe(true);
   expect(await menuLabels(run, 'tray-account')).toEqual(account);
-  // The tray's items reach the window.
   await chooseFromTray(run, 'Sign out…');
   await expect(page.getByTestId('confirm')).toContainText('Sign out of this ECHO account?');
 });
@@ -41,7 +39,6 @@ test('signed out shows "Sign in to use ECHO"; Sign in with Google… asks for th
   run = await launch('signed-out');
   const { page } = run;
   await expect(page.getByTestId('signed-out')).toContainText('Sign in to use ECHO');
-  // The sidebar keeps only the Account entry, and nothing else can be used.
   await expect(page.getByTestId('account-row')).toHaveText('Account · Sign in');
   await expect(page.getByRole('button', { name: 'Account · Sign in', exact: true })).toBeVisible();
   await expect(page.getByTestId('signin-open')).toHaveAttribute('aria-haspopup', 'menu');
@@ -101,7 +98,6 @@ test('sign out asks first, then shows sign-in; Cancel keeps you signed in', asyn
   expect(revocations()).toHaveLength(1);
   expect(existsSync(session())).toBe(false);
 
-  // Signing in again, even as the same person, starts clean.
   await chooseFromAccountMenu(run, page.getByTestId('signin-open'), 'Sign in with Google…');
   await page.getByTestId('signin-url').fill('https://authority.example');
   await page.getByTestId('signin-button').click();
@@ -128,8 +124,8 @@ test('Open invitation… signs in with the folder the owner sent, and the page n
   // The owner's export: one private, canonical file inside the folder.
   const grant = Buffer.alloc(32, 7).toString('base64url');
   writeFileSync(join(folder, 'person-invitation.json'), `${JSON.stringify({
-    authority_url: 'https://authority.example', expires_at: '2026-09-21T22:15:00.000Z',
-    kind: 'echo-person-onboarding-invitation', login_grant: grant, schema_version: 1,
+    authority_url: 'https://authority.example', expected_email: 'ari@example.com', expires_at: '2026-09-21T22:15:00.000Z',
+    kind: 'echo-person-onboarding-invitation', login_grant: grant, schema_version: 2,
   })}\n`, { mode: 0o600 });
 
   await choose(empty);

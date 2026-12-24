@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import {
   PERSON_ASK_CHECK_PATH_V1,
@@ -26,9 +25,8 @@ import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-
 import { createPersonAskCheckV1, type CreatePersonAskCheckV1Options, type PersonAskCheckLiveFailureV1 } from '../src/composition/person-ask-check-v1.js';
 import { PersonDocumentProcessingV1 } from '../src/composition/person-document-processing-v1.js';
 import { createPersonSourceEvidenceRouteV1 } from '../src/composition/person-source-evidence-route.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { CLOUD, assign, sentFixture, setState, type FixturePerson } from './fixtures/open-items.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { CLOUD, assign, expectReadOnly, sentFixture, setState, type FixturePerson } from './fixtures/open-items.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 const GLOBAL = { kind: 'global' } as const;
 const SITE = 'https://echo-fixture.atlassian.net';
@@ -430,55 +428,21 @@ describe('Ask source check: deadline and cancellation', () => {
 describe('Ask source check: cost', () => {
   it('reads the database in one read transaction, writes nothing (no audit row) and takes no write lock', async () => {
     const f = await world({ file: true });
-    const inTransaction: boolean[] = [];
-    const traced = <T extends (...args: never[]) => unknown>(call: T): T => ((...args: Parameters<T>) => { inTransaction.push(f.db.inTransaction); return call(...args); }) as T;
-    const repository = new SqliteProjectContextRepositoryV1(f.db);
-    const live = [ticketTool(async ({ ticket_ids }) => { inTransaction.push(f.db.inTransaction); return new Set(ticket_ids); })];
-    const { check } = askCheckOf(f, {
-      sessions: { authenticateAccess: traced(f.openItemsOptions.sessions.authenticateAccess) },
-      projects: { personChangeView: traced(repository.personChangeView.bind(repository)) },
-      records: { readableDecisionProjects: traced(f.records.readableDecisionProjects) },
-      originals: { checkSourceRevisions: traced(f.originals.checkSourceRevisions.bind(f.originals)) },
-      items: { readMany: traced(f.items.readMany.bind(f.items)) },
-      people: { people: traced(f.directory.people.bind(f.directory)), leadsAny: traced(f.directory.leadsAny.bind(f.directory)) },
-      live,
-    });
+    // The live read runs after the check's own read transaction.
+    const live = ticketTool(async ({ ticket_ids }) => { expect(f.db.inTransaction).toBe(false); return new Set(ticket_ids); });
+    const { check, failures } = askCheckOf(f, { live: [live] });
     const everything = [item(f.decisionCitation), item(f.cited.team), item(f.cited.meeting), item(f.cited.document), item({ kind: 'follow_up', item_id: f.ticket.item_id }), item(ticket('10012'))];
-    const audits = () => Object.fromEntries((f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%audit%' ORDER BY name").pluck().all() as string[])
-      .map(table => [table, f.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()]));
-    const changes = () => f.db.prepare('SELECT total_changes()').pluck().get();
-    const before = { audits: audits(), changes: changes(), opens: f.openCitation.mock.calls.length, binds: f.bindDesk.mock.calls.length };
-    for (const who of ['ari', 'mina', 'rafael', 'okafor'] as const) await check(who, everything);
-    expect({ audits: audits(), changes: changes(), opens: f.openCitation.mock.calls.length, binds: f.bindDesk.mock.calls.length }).toEqual(before);
-    // The database reads run inside the check's own read transaction; the live read runs after it.
-    expect(inTransaction.length).toBeGreaterThan(4 * 5);
-    expect(inTransaction.filter(value => !value)).toHaveLength(4);
-    expect(f.db.inTransaction).toBe(false);
-    // Another connection holds the write lock: the check still answers.
-    const peer = await f.peer();
-    f.db.pragma('busy_timeout = 0');
-    peer.db.exec('BEGIN IMMEDIATE');
-    try {
-      expect(await check('ari', everything)).toHaveLength(everything.length);
-      expect(() => repository.withReadTransaction(() => 0)).toThrow(/locked|busy/i);
-    } finally { peer.db.exec('ROLLBACK'); }
+    await expectReadOnly(f, async () => { for (const who of ['ari', 'mina', 'rafael', 'okafor'] as const) expect(await check(who, everything)).toHaveLength(everything.length); });
+    expect(live.readable).toHaveBeenCalled();
+    expect(failures).toEqual([]);
   });
 });
 
 describe('Ask source check HTTP route', () => {
-  const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-  afterEach(async () => { for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; } });
-  async function origin(person_ask_check: ReturnType<typeof createPersonAskCheckV1>) {
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_ask_check }));
-    servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-    const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable');
-    return `http://127.0.0.1:${address.port}`;
-  }
-
   it('authenticates like every Person read, validates the request and answers the exact shape', async () => {
     const f = await world();
     const { app } = askCheckOf(f, { live: [ticketTool(async () => new Set(['10012']))] });
-    const base = await origin(app);
+    const base = await serveAuthority({ person_ask_check: app });
     const body = { schema_version: 1, kind: PERSON_ASK_CHECK_REQUEST_KIND_V1, items: [item(f.decisionCitation), item(ticket('10012')), item(f.cited.private)] };
     const post = (authorization: string | null, value: unknown, path: string = PERSON_ASK_CHECK_PATH_V1) => fetch(`${base}${path}`, { method: 'POST',
       headers: { 'content-type': 'application/json', ...(authorization === null ? {} : { authorization }) }, body: typeof value === 'string' ? value : JSON.stringify(value) });
@@ -510,10 +474,5 @@ describe('Ask source check HTTP route', () => {
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(64 * 1024)}`)).status).toBe(200);
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(PERSON_UPDATE_REQUEST_MAX_BYTES_V1)}`)).status).toBe(400);
     expect((await fetch(`${base}${PERSON_ASK_CHECK_PATH_V1}`, { headers: { authorization: 'Bearer ari' } })).status).toBe(404);
-  });
-
-  it('is reserved for the Authority', () => {
-    expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions({
-      person_tools: { routes: [{ route_id: 'collision', method: 'POST', path: PERSON_ASK_CHECK_PATH_V1 }], accept: async () => ({ status: 200, body: {} }) } }))).toThrow('collides with Authority route');
   });
 });

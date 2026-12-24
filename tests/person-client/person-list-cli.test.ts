@@ -1,11 +1,9 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { canonicalJson } from '@echo-brain/federation-protocol';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
 import { askStream } from './ask-stream.js';
+import { json, runCli, signedInHome } from './signed-in-home.js';
 
 const now = '2026-09-29T20:01:00.000Z';
 const projectId = 'prj_11111111-1111-4111-8111-111111111111';
@@ -18,31 +16,14 @@ const CURSOR = 'AnR3-page_2';
 
 /** One signed-in home shared by every run: list, open and ask keep no local state. */
 let shared: { home: string; session: string } | undefined;
-afterAll(() => { if (shared !== undefined) rmSync(shared.home, { recursive: true, force: true }); });
 // A run that signed out or rotated the shared session would let later before-network checks pass without one.
 afterEach(() => { if (shared !== undefined) expect(readFileSync(new PersonSessionStore(shared.home).paths.live, 'utf8')).toBe(shared.session); });
 
 function setup(): string {
   if (shared !== undefined) return shared.home;
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-list-cli-')));
-  const store = new PersonSessionStore(home);
-  store.install('https://authority.example', 'oau_00000000-0000-4000-8000-000000000001', {
-    organization_id: 'org_00000000-0000-4000-8000-000000000001',
-    principal_id: 'prn_00000000-0000-4000-8000-000000000001',
-    membership_id: 'mem_00000000-0000-4000-8000-000000000001',
-    display_name: 'Maya Chen', membership_type: 'employee',
-    identity_binding_id: 'oib_00000000-0000-4000-8000-000000000001',
-    session_family_id: 'psf_00000000-0000-4000-8000-000000000001',
-    access_token: 'A'.repeat(43), refresh_token: 'R'.repeat(43),
-    access_expires_at: '2026-09-29T20:11:00.000Z',
-    refresh_expires_at: '2026-10-06T20:00:00.000Z', hard_reauthentication_at: '2026-10-06T20:00:00.000Z',
-  });
-  shared = { home, session: readFileSync(store.paths.live, 'utf8') };
+  const home = signedInHome({ prefix: 'echo-person-list-cli-', now, authority: 'https://authority.example' });
+  shared = { home, session: readFileSync(new PersonSessionStore(home).paths.live, 'utf8') };
   return home;
-}
-
-function json(value: unknown, status = 200): Response {
-  return new Response(canonicalJson(value), { status, headers: { 'content-type': 'application/json' } });
 }
 
 /** Insignificant JSON whitespace pads a valid body to an exact wire size. */
@@ -51,12 +32,7 @@ function padded(value: unknown, bytes: number): Response {
   return new Response(text + ' '.repeat(bytes - Buffer.byteLength(text)), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
-async function run(argv: readonly string[], fetch: typeof globalThis.fetch, home = setup()) {
-  let stdout = ''; let stderr = '';
-  const code = await runPersonClientCli(argv, { home_directory: home, now: () => now, fetch,
-    stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } } });
-  return { code, stdout, stderr, home };
-}
+const run = (argv: readonly string[], fetch: typeof globalThis.fetch) => runCli(argv, { home_directory: setup(), now: () => now, fetch });
 
 function oneLine(stdout: string): unknown {
   expect(stdout.endsWith('\n')).toBe(true);
@@ -162,7 +138,7 @@ describe('person list CLI', () => {
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
     expect(JSON.parse(result.stderr)).toEqual({ ok: false, action: 'list', error: 'Person Authority rejected the request', code: 'unauthorized', status: 401 });
-    expect(new PersonSessionStore(result.home).read().session.membership_id).toBe('mem_00000000-0000-4000-8000-000000000001');
+    expect(new PersonSessionStore(setup()).read().session.membership_id).toBe('mem_00000000-0000-4000-8000-000000000001');
   });
 
   it('accepts a 300 KiB list page and refuses one past the 320 KiB bound', async () => {

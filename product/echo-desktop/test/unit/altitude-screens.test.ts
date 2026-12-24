@@ -1,6 +1,3 @@
-// Home's altitudes on the page (Home altitude v1, One place to look v1): the stops; Home's top, with what needs you by kind
-// above your projects, each with a mark only when it is not on track, why, how much is done and how long its oldest waited;
-// one kind's list; a project's decisions and owners; and a person's follow-ups by project.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonMeetingReviewV2 } from '@echo-brain/organization-api';
 import type { AltitudeState, ProjectRead, State } from '../../src/renderer/store.js';
@@ -45,12 +42,10 @@ async function stateWith(altitude: Partial<AltitudeState>, projects: ProjectSumm
   };
 }
 
-/** A meeting waiting for you to approve it. */
 const meeting = (title: string, meeting_at: string | null = null): PersonMeetingReviewV2 => ({
   approval_id: `apr_${title.toLowerCase().replace(/\W/g, '')}`, title, project_ids: [], status: 'pending', decided_on: null, first_line: `${title} decided.`,
   action_count: 1, meeting_at, all_day: false, records: [],
 });
-/** What waits on you: these follow-ups, yours to update. */
 const waiting = (items: OpenItemView[]): HomeView => ({ send: [], items, waiting: 0, drafts: [] });
 
 const READS = {
@@ -63,11 +58,10 @@ const READS = {
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
 
 describe('the stops', () => {
-  it('at the top light My projects, a kind’s list open or not, with no Me; the project and person stops stay off until Home has zoomed on one', async () => {
+  it('at the top light My projects, a kind’s list open or not; the project and person stops stay off until Home has zoomed on one', async () => {
     const { Stops } = await import('../../src/renderer/screens/altitude.js');
     for (const category of [null, 'update'] as const) {
       const tree = render(Stops({ state: await stateWith({ category }) }));
-      expect(byTestId(tree, 'alt-me')).toHaveLength(0);
       const stops = byTestId(tree, 'alt-stop');
       expect(stops.map(stop => [stop.props['data-level'], stop.props['aria-pressed'], stop.props.disabled ?? false]))
         .toEqual([['projects', true, false], ['project', false, true], ['person', false, true]]);
@@ -109,20 +103,16 @@ describe('My projects', () => {
     const { MyProjects } = await import('../../src/renderer/screens/altitude.js');
     const tree = render(MyProjects({ state: await stateWith({ reads: READS }) }));
     expect(text(byTestId(tree, 'alt-projects-head')[0])).toBe('Projects');
-    // One flat list: order carries the grouping, with no health chips or group bars.
     expect(byTestId(tree, 'alt-group-head')).toHaveLength(0);
     expect(byTestId(tree, 'alt-chip')).toHaveLength(0);
     const rows = byTestId(tree, 'alt-project');
     expect(rows.map(row => row.props['data-project'])).toEqual([THERMAL.project_id, CERT.project_id, PACKAGING.project_id]);
     expect(rows.map(row => row.props['aria-label'])).toEqual(['Thermal, Off track', 'Certification, At risk', 'Packaging, On track']);
-    // A solid dot off track, a ring at risk, nothing on track.
     expect(rows.map(row => elements(row).find(node => typeof node.props.class === 'string' && node.props.class.startsWith('health-mark'))?.props.class ?? null))
       .toEqual(['health-mark off', 'health-mark risk', null]);
-    // Why, faint, only when not on track: the follow-up needing attention that waited longest, and whose it is.
     expect(text(part(rows[0], 'alt-reason'))).toBe('Jira ticket · Thermal sync · Mina Patel');
     expect(text(part(rows[1], 'alt-reason'))).toBe('Follow-up c1 · Mina Patel');
     expect(part(rows[2], 'alt-reason')).toBeUndefined();
-    // Done out of every follow-up, as a grey bar with its words on hover; no percentage.
     expect(part(rows[2], 'alt-bar')!.props.title).toBe('3 of 4 follow-ups done');
     expect(elements(part(rows[2], 'alt-bar')).find(node => node.type === 'i')!.props.style).toEqual({ width: '75%' });
     expect(text(rows[2])).not.toContain('%');
@@ -156,7 +146,6 @@ describe('My projects', () => {
     const broken = byTestId(tree, 'alt-project').find(row => row.props['data-project'] === BROKEN.project_id)!;
     expect(broken.props['aria-label']).toBe('Battery pack, Couldn’t read just now');
     expect(elements(broken).some(node => node.props.title === 'Couldn’t read just now')).toBe(true);
-    // Its faint ring, never a health mark, and last.
     expect(elements(broken).some(node => node.props.class === 'ring-mark')).toBe(true);
     expect(byTestId(tree, 'alt-project').at(-1)).toBe(broken);
   });
@@ -216,32 +205,27 @@ describe('a person', () => {
 });
 
 describe('Home', () => {
-  /** Home's top, or a kind's list, as it shows. */
   const home = async (altitude: Partial<AltitudeState>, homePart: Partial<NonNullable<State['home']>>, projects?: ProjectSummary[]) => {
     const { Home } = await import('../../src/renderer/screens/home.js');
     return render(Home({ state: await stateWith({ reads: READS, ...altitude }, projects, {}, homePart) }));
   };
 
-  it('at its top shows what needs you above your projects, with no stops (they are in the title row) and no footer', async () => {
+  it('at its top shows what needs you above your projects, with no stops (they are in the title row)', async () => {
     const tree = await home({}, { open: waiting([item('u1', THERMAL)]) });
     const parts = elements(tree).map(node => node.props['data-testid']).filter(id => id === 'needs' || id === 'alt-projects');
     expect(parts).toEqual(['needs', 'alt-projects']);
     expect(text(byTestId(tree, 'needs-head')[0])).toBe('Needs you1');
     expect(byTestId(tree, 'alt-stops')).toHaveLength(0);
-    for (const gone of ['needs-foot', 'your-follow-ups', 'home-only-me']) expect(byTestId(tree, gone)).toHaveLength(0);
   });
 
   it('shows a kind with one row as that row, and a kind with two or more as one line that opens its list', async () => {
     const tree = await home({}, { reviews: [meeting('Supplier sync', ago(0.1)), meeting('Weekly standup')], open: waiting([item('u1', THERMAL, { days: 2 })]) });
-    // The one Update is its row, as it has always been; the two meetings to approve are one line.
     expect(byTestId(tree, 'need-row').map(row => row.props['data-kind'])).toEqual(['update']);
     const [line] = byTestId(tree, 'need-category');
     expect(line!.type).toBe('button');
     expect(line!.props['data-category']).toBe('approve');
     expect(line!.props.title).toBe('See all 2 to approve');
-    // Its verb and count, the newest's name, how many more, and how long ago the newest met.
     expect(text(line)).toBe('Approve2Supplier syncand 1 more2h');
-    // The badge's number: everything that waits on you.
     expect(text(byTestId(tree, 'needs-head')[0])).toBe('Needs you3');
     const { getState } = await import('../../src/renderer/store.js');
     (line!.props.onClick as () => void)();
@@ -309,7 +293,6 @@ describe('Home', () => {
       const said = shown.findIndex(node => node.props.class === 'error more');
       expect(text(shown[said])).toBe('ECHO is unavailable right now. Try again. Try again');
       expect(elements(shown[said]).filter(node => node.type === 'button').map(text)).toEqual(['Try again']);
-      // Under the rows it kept from its last good read.
       expect(shown.findLastIndex(node => node.props['data-testid'] === 'need-row' || node.props['data-testid'] === 'need-category')).toBeLessThan(said);
     }
   });

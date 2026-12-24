@@ -1,8 +1,6 @@
-import { rmSync } from 'node:fs';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
-import { signedInHome } from './signed-in-home.js';
+import { json, runCli, signedInHome } from './signed-in-home.js';
 
 const NOW = '2026-10-31T10:00:00.000Z';
 const AUTHORITY = 'https://authority.example.test';
@@ -19,18 +17,9 @@ const DRAFT = {
 
 let home: string;
 beforeEach(() => { home = signedInHome({ prefix: 'echo-document-review-cli-', now: NOW }); });
-afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
-async function run(stdin: string, fetch: typeof globalThis.fetch, membership = MEMBER) {
-  let stdout = '';
-  let stderr = '';
-  const code = await runPersonClientCli(['document-review', `--expected-authority=${AUTHORITY}`, `--expected-membership-id=${membership}`], {
-    home_directory: home, now: () => NOW, fetch, read_input: () => stdin,
-    stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } },
-  });
-  return { code, stdout, stderr };
-}
-const json = (value: unknown) => Response.json(value);
+const run = (stdin: string, fetch: typeof globalThis.fetch, membership = MEMBER) =>
+  runCli(['document-review', `--expected-authority=${AUTHORITY}`, `--expected-membership-id=${membership}`], { home_directory: home, now: () => NOW, fetch, read_input: () => stdin });
 
 it('sends the exact correction from stdin and validates the rotated draft', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (url, init) => {

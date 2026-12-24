@@ -1,6 +1,6 @@
 import { AuthorityOperationError } from "../domain/errors.js";
 import type { EvidenceDateFilterV1, EvidenceDatesV1 } from "./temporal-query-v1.js";
-import type { PersonAnswerEvidenceCitationV4, PersonAnswerScopeV3, PersonItemRefV1, ProjectIdV1 } from '@echo-brain/organization-api';
+import type { PersonAnswerCitationV3, PersonAnswerScopeV3, PersonItemRefV1, ProjectIdV1 } from '@echo-brain/organization-api';
 
 /** A pinned evidence snapshot advanced; rechecking the old snapshot cannot recover it. */
 export class EvidenceDeskSnapshotChangedV1 extends AuthorityOperationError {
@@ -10,7 +10,7 @@ export class EvidenceDeskSnapshotChangedV1 extends AuthorityOperationError {
 /** Read-only evidence desk contract bound to one authenticated Person request. */
 export type EvidenceDeskKindV1 = 'imported_meeting' | 'decision' | 'action' | 'rationale' | 'note' | 'document_passage';
 export type EvidenceDeskVisibilityV1 = 'only_me' | 'team' | 'project' | 'projects' | 'approver_only';
-export type EvidenceDeskCitationV1 = PersonAnswerEvidenceCitationV4;
+export type EvidenceDeskCitationV1 = PersonAnswerCitationV3;
 /** Where an item came from. Meeting records and documents live in Echo. */
 export type EvidenceDeskSourceV1 = 'meeting' | 'document';
 /** Meaning of a provider-supplied date; never inferred from a storage source. */

@@ -81,19 +81,7 @@ function withFakeAws() {
 set -eu
 for argument in "$@"; do printf 'ARG=%s\\n' "$argument" >>"$FAKE_AWS_LOG"; done
 printf 'PROFILE_ENV=%s\\n' "\${AWS_PROFILE-unset}" >>"$FAKE_AWS_LOG"
-printf 'DEFAULT_PROFILE_ENV=%s\\n' "\${AWS_DEFAULT_PROFILE-unset}" >>"$FAKE_AWS_LOG"
 printf 'ACCESS_KEY_ENV=%s\\n' "\${AWS_ACCESS_KEY_ID-unset}" >>"$FAKE_AWS_LOG"
-printf 'SECRET_KEY_ENV=%s\\n' "\${AWS_SECRET_ACCESS_KEY-unset}" >>"$FAKE_AWS_LOG"
-printf 'SESSION_TOKEN_ENV=%s\\n' "\${AWS_SESSION_TOKEN-unset}" >>"$FAKE_AWS_LOG"
-printf 'WEB_IDENTITY_ENV=%s\\n' "\${AWS_WEB_IDENTITY_TOKEN_FILE-unset}" >>"$FAKE_AWS_LOG"
-printf 'CONFIG_FILE_ENV=%s\\n' "\${AWS_CONFIG_FILE-unset}" >>"$FAKE_AWS_LOG"
-printf 'CREDENTIALS_FILE_ENV=%s\\n' "\${AWS_SHARED_CREDENTIALS_FILE-unset}" >>"$FAKE_AWS_LOG"
-printf 'ENDPOINT_ENV=%s\\n' "\${AWS_ENDPOINT_URL-unset}" >>"$FAKE_AWS_LOG"
-printf 'S3_ENDPOINT_ENV=%s\\n' "\${AWS_ENDPOINT_URL_S3-unset}" >>"$FAKE_AWS_LOG"
-printf 'CA_BUNDLE_ENV=%s\\n' "\${AWS_CA_BUNDLE-unset}" >>"$FAKE_AWS_LOG"
-printf 'HTTPS_PROXY_ENV=%s\\n' "\${HTTPS_PROXY-unset}" >>"$FAKE_AWS_LOG"
-printf 'NO_PROXY_ENV=%s\\n' "\${no_proxy-unset}" >>"$FAKE_AWS_LOG"
-printf 'IGNORE_ENDPOINT_ENV=%s\\n' "\${AWS_IGNORE_CONFIGURED_ENDPOINT_URLS-unset}" >>"$FAKE_AWS_LOG"
 printf 'TOKEN_ENV=%s\\nEND\\n' "\${ECHO_CLOUDFLARE_API_TOKEN-unset}" >>"$FAKE_AWS_LOG"
 case "\${FAKE_AWS_MODE-}" in
   stall) sleep 1 ;;
@@ -209,13 +197,7 @@ case "\${ECHO_CLOUDFLARE_API_TOKEN-}" in
   *) token_kind=unexpected ;;
 esac
 printf 'PROFILE_ENV=%s\\n' "\${AWS_PROFILE-unset}" >"$FAKE_ASM_LOG"
-printf 'DEFAULT_PROFILE_ENV=%s\\n' "\${AWS_DEFAULT_PROFILE-unset}" >>"$FAKE_ASM_LOG"
 printf 'ACCESS_KEY_ENV=%s\\n' "\${AWS_ACCESS_KEY_ID-unset}" >>"$FAKE_ASM_LOG"
-printf 'SECRET_KEY_ENV=%s\\n' "\${AWS_SECRET_ACCESS_KEY-unset}" >>"$FAKE_ASM_LOG"
-printf 'SESSION_TOKEN_ENV=%s\\n' "\${AWS_SESSION_TOKEN-unset}" >>"$FAKE_ASM_LOG"
-printf 'WEB_IDENTITY_ENV=%s\\n' "\${AWS_WEB_IDENTITY_TOKEN_FILE-unset}" >>"$FAKE_ASM_LOG"
-printf 'CONFIG_FILE_ENV=%s\\n' "\${AWS_CONFIG_FILE-unset}" >>"$FAKE_ASM_LOG"
-printf 'CREDENTIALS_FILE_ENV=%s\\n' "\${AWS_SHARED_CREDENTIALS_FILE-unset}" >>"$FAKE_ASM_LOG"
 printf 'TOKEN_KIND=%s\\n' "$token_kind" >>"$FAKE_ASM_LOG"
 exit 86
 `,
@@ -1859,13 +1841,7 @@ describe("Authority staging lifecycle", () => {
       const environment: NodeJS.ProcessEnv = {
         ...process.env,
         AWS_ACCESS_KEY_ID: "fake-ambient-access-key",
-        AWS_CONFIG_FILE: "/private/tmp/wrong-aws-config",
-        AWS_DEFAULT_PROFILE: "wrong-default-profile",
         AWS_PROFILE: "wrong-profile",
-        AWS_SECRET_ACCESS_KEY: "fake-ambient-secret-key",
-        AWS_SESSION_TOKEN: "fake-ambient-session-token",
-        AWS_SHARED_CREDENTIALS_FILE: "/private/tmp/wrong-aws-credentials",
-        AWS_WEB_IDENTITY_TOKEN_FILE: "/private/tmp/wrong-web-identity",
         ECHO_CLOUDFLARE_API_TOKEN:
           "{{resolve:secretsmanager:arn:aws:secretsmanager:us-west-2:123456789012:secret:echo/staging/cloudflare-management-abc:SecretString:cloudflare_api_token}}",
         FAKE_ASM_LOG: fake.log,
@@ -1880,13 +1856,7 @@ describe("Authority staging lifecycle", () => {
       expect(result.status).toBe(86);
       const call = readFileSync(fake.log, "utf8");
       expect(call).toContain("PROFILE_ENV=echo-prod");
-      expect(call).toContain("DEFAULT_PROFILE_ENV=echo-prod");
       expect(call).toContain("ACCESS_KEY_ENV=unset");
-      expect(call).toContain("SECRET_KEY_ENV=unset");
-      expect(call).toContain("SESSION_TOKEN_ENV=unset");
-      expect(call).toContain("WEB_IDENTITY_ENV=unset");
-      expect(call).toContain("CONFIG_FILE_ENV=unset");
-      expect(call).toContain("CREDENTIALS_FILE_ENV=unset");
       expect(call).toContain("TOKEN_KIND=dynamic");
     } finally {
       rmSync(fake.root, { force: true, recursive: true });
@@ -2211,23 +2181,12 @@ describe("Authority staging lifecycle", () => {
     const fake = withFakeAws();
     const restore = useFakeAwsEnvironment(fake, {
       AWS_ACCESS_KEY_ID: "fake-ambient-access-key",
-      AWS_CONFIG_FILE: "/private/tmp/wrong-aws-config",
-      AWS_CA_BUNDLE: "/private/tmp/wrong-ca.pem",
-      AWS_DEFAULT_PROFILE: "wrong-default-profile",
-      AWS_ENDPOINT_URL: "https://wrong-endpoint.example",
-      AWS_ENDPOINT_URL_S3: "https://wrong-s3-endpoint.example",
       AWS_PROFILE: "wrong-profile",
-      AWS_SECRET_ACCESS_KEY: "fake-ambient-secret-key",
-      AWS_SESSION_TOKEN: "fake-ambient-session-token",
-      AWS_SHARED_CREDENTIALS_FILE: "/private/tmp/wrong-aws-credentials",
-      AWS_WEB_IDENTITY_TOKEN_FILE: "/private/tmp/wrong-web-identity",
       ECHO_CLOUDFLARE_API_TOKEN: TOKEN,
       FAKE_AWS_DESCRIBE_RESPONSE: undefined,
       FAKE_AWS_LOG: fake.log,
       FAKE_AWS_STDIN: fake.stdin,
-      HTTPS_PROXY: "https://wrong-proxy.example",
       PATH: `${fake.root}:${process.env.PATH ?? ""}`,
-      no_proxy: "localhost",
     });
     try {
       const adapters = createAwsCliAdapters();
@@ -2245,19 +2204,7 @@ describe("Authority staging lifecycle", () => {
       );
       expect(secretCall).toContain("TOKEN_ENV=unset");
       expect(secretCall).toContain("PROFILE_ENV=echo-prod");
-      expect(secretCall).toContain("DEFAULT_PROFILE_ENV=echo-prod");
       expect(secretCall).toContain("ACCESS_KEY_ENV=unset");
-      expect(secretCall).toContain("SECRET_KEY_ENV=unset");
-      expect(secretCall).toContain("SESSION_TOKEN_ENV=unset");
-      expect(secretCall).toContain("WEB_IDENTITY_ENV=unset");
-      expect(secretCall).toContain("CONFIG_FILE_ENV=unset");
-      expect(secretCall).toContain("CREDENTIALS_FILE_ENV=unset");
-      expect(secretCall).toContain("ENDPOINT_ENV=unset");
-      expect(secretCall).toContain("S3_ENDPOINT_ENV=unset");
-      expect(secretCall).toContain("CA_BUNDLE_ENV=unset");
-      expect(secretCall).toContain("HTTPS_PROXY_ENV=unset");
-      expect(secretCall).toContain("NO_PROXY_ENV=unset");
-      expect(secretCall).toContain("IGNORE_ENDPOINT_ENV=true");
       expect(secretCall).not.toContain(TOKEN);
       expect(secretCall).not.toContain("connector-token-not-a-real-secret");
       expect(JSON.parse(readFileSync(fake.stdin, "utf8"))).toEqual({

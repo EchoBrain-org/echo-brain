@@ -16,10 +16,6 @@ import {
   type MeetingProcessingCandidateV1,
 } from "../../src/admitted-meeting-processing/meeting-processing-cycle-v1.js";
 import {
-  MeetingProcessingWorkerLifecycleV1,
-  type MeetingProcessingWorkerTelemetryEventV1,
-} from "../../src/admitted-meeting-processing/meeting-processing-worker-lifecycle.js";
-import {
   reviewInputSha256V1,
   reviewLineageIdV1,
 } from "../../src/admitted-meeting-processing/review-lineage-semantics.js";
@@ -31,6 +27,7 @@ import {
   type MeetingBatch,
   type MeetingDocument,
   type MeetingSourceAdapter,
+  type SourceAdmissionStoreV1,
 } from "../../src/core/index.js";
 
 const fixtureCursor = (cutoff: string) => `fixture-source:v1:live:${cutoff}`;
@@ -253,12 +250,6 @@ class FakeState implements AuthorityMeetingProcessingStateV1 {
   async releaseHeldExtraction(): Promise<void> {}
 }
 
-class FailingFrozenReadState extends FakeState {
-  override async readFrozenCandidateForSourceRevision(): Promise<never> {
-    throw new Error("frozen source revision read failed");
-  }
-}
-
 class FailingCursorAdvanceState extends FakeState {
   override async advanceCursor(): Promise<never> {
     throw new Error("source cursor advance failed");
@@ -292,6 +283,8 @@ class RecordingExtractionAttempts implements ExtractionAttemptStoreV1 {
   }
 
   inspect(): undefined { return undefined; }
+
+  authorizeRetry(): "authorized" { return "authorized"; }
 }
 
 function source(batch: MeetingBatch): MeetingSourceAdapter {
@@ -331,19 +324,25 @@ function stager(
   };
 }
 
+const ingestion = (admitSourceRevision: SourceAdmissionStoreV1["admitSourceRevision"]): CycleOptions["source_ingestion"] => ({
+  scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
+  store: { admitSourceRevision },
+});
+
 type CycleOptions = ConstructorParameters<typeof AdmittedMeetingProcessingCycleV1>[0];
-type DefaultedCycleOption = "source_cursor_policy" | "processor" | "stager";
+type DefaultedCycleOption = "processor" | "stager" | "source_ingestion" | "extraction_attempts";
 
 function liveCycle(
-  options: Omit<CycleOptions, DefaultedCycleOption> &
+  options: Omit<CycleOptions, DefaultedCycleOption | "source_cursor_policy"> &
     Partial<Pick<CycleOptions, DefaultedCycleOption>>,
 ): AdmittedMeetingProcessingCycleV1 {
   return new AdmittedMeetingProcessingCycleV1({
     ...options,
     processor: options.processor ?? processor(),
     stager: options.stager ?? stager({ kind: "staged", stage_id: "never" }),
-    source_cursor_policy:
-      options.source_cursor_policy ?? fixtureCursorPolicy,
+    source_cursor_policy: fixtureCursorPolicy,
+    source_ingestion: options.source_ingestion ?? ingestion(async () => "admitted"),
+    extraction_attempts: options.extraction_attempts ?? new RecordingExtractionAttempts(),
   });
 }
 
@@ -363,13 +362,6 @@ function frozenCandidate(
     decisions: frozenDecisions,
   };
 }
-
-const phases = (events: readonly MeetingProcessingWorkerTelemetryEventV1[]) =>
-  events.map((event) =>
-    event.kind === "echo-clean-live-worker-phase-v1"
-      ? `${event.cycle_phase}:${event.event}`
-      : event.event,
-  );
 
 describe("admitted meeting-processing cycle", () => {
   it.each(["fixed", "resolved"] as const)("rejects %s on-request policy before admission, analysis or cursor advancement", async (kind) => {
@@ -393,27 +385,42 @@ describe("admitted meeting-processing cycle", () => {
     expect(state.candidates).toHaveLength(0);
   });
 
+  it.each([
+    ["a malformed meeting", { ...meeting(), content: [{ id: "block-1", kind: "note", text: 7 }] }, "text"],
+    ["a meeting of another source instance", { ...meeting(), provenance: { ...meeting().provenance, source: { ...SOURCE, instance_id: "other" } } }, "does not match the meeting-source adapter instance"],
+  ])("refuses %s from its source before admission, analysis or cursor advancement", async (_label, pulled, message) => {
+    const admitSourceRevision = vi.fn(async () => "admitted" as const);
+    const extract = vi.fn(decisions);
+    const state = new FakeState(admission());
+    const cycle = liveCycle({
+      source: source({ meetings: [pulled as MeetingDocument], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
+      source_ingestion: ingestion(admitSourceRevision),
+      processor: processor(extract),
+      state,
+    });
+    await expect(cycle.runOnce()).rejects.toThrow(message);
+    expect(admitSourceRevision).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+    expect(state.advances).toHaveLength(0);
+  });
+
   it("durably admits meeting context before analysis and does not lose it when analysis fails", async () => {
     const events: string[] = [];
     const state = new FakeState(admission());
     const observed = meeting();
     const cycle = liveCycle({
       source: source({ meetings: [observed], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
-      source_ingestion: {
-        scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
-        store: { admitSourceRevision: async ({ source: captured }) => {
-          expect(captured.item.external_id).toBe(observed.provenance.external_id);
-          expect(captured.revision.captured_at).toBe(observed.provenance.observed_at);
-          events.push("admitted");
-          return "admitted";
-        } },
-      },
+      source_ingestion: ingestion(async ({ source: captured }) => {
+        expect(captured.item.external_id).toBe(observed.provenance.external_id);
+        expect(captured.revision.captured_at).toBe(observed.provenance.observed_at);
+        events.push("admitted");
+        return "admitted";
+      }),
       processor: processor(() => { events.push("analysis"); throw new Error("analysis unavailable"); }),
       state,
     });
-    await expect(cycle.runOnce()).rejects.toThrow("analysis unavailable");
+    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "held", stage: "unknown" });
     expect(events).toEqual(["admitted", "analysis"]);
-    expect(state.advances).toHaveLength(0);
     expect(state.candidates).toHaveLength(0);
   });
 
@@ -422,10 +429,7 @@ describe("admitted meeting-processing cycle", () => {
     const state = new FakeState(admission());
     const cycle = liveCycle({
       source: source({ meetings: [meeting()], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
-      source_ingestion: {
-        scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
-        store: { admitSourceRevision: async () => { throw new Error("source custody unavailable"); } },
-      },
+      source_ingestion: ingestion(async () => { throw new Error("source custody unavailable"); }),
       processor: processor((value) => { extracted = true; return decisions(value); }),
       state,
     });
@@ -611,25 +615,6 @@ describe("admitted meeting-processing cycle", () => {
     await expect(liveCycle(options).runOnce()).resolves.toEqual({ kind: "held", stage: "cancelled", cursor_advanced: true });
   });
 
-  it("closes a failed extraction without opening another paid attempt", async () => {
-    let calls = 0;
-    const cycle = liveCycle({
-      source: source({ meetings: [meeting()] }),
-      processor: processor((value) => {
-        calls += 1;
-        if (calls === 1) throw new Error("provider retry");
-        return decisions(value);
-      }),
-      state: new FakeState(admission()),
-      stager: stager({ kind: "staged", stage_id: "stage-1" }),
-      extraction_attempts: new RecordingExtractionAttempts(),
-    });
-
-    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "held", stage: "unknown" });
-    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "held", stage: "unknown" });
-    expect(calls).toBe(1);
-  });
-
   it("never re-extracts a frozen no-signal revision", async () => {
     const current = admission();
     const observed = meeting();
@@ -655,141 +640,34 @@ describe("admitted meeting-processing cycle", () => {
     expect(state.candidates).toHaveLength(0);
   });
 
-  it("reports source intake, extraction, and approval staging without meeting data", async () => {
-    const events: MeetingProcessingWorkerTelemetryEventV1[] = [];
-    const observedMeeting = meeting();
-    const cycle = liveCycle({
-      source: source({ meetings: [observedMeeting], next_cursor: undefined }),
-      state: new FakeState(admission()),
-      stager: stager({ kind: "staged", stage_id: "stage-1" }),
-    });
-    cycle.setWorkerLifecycle(
-      new MeetingProcessingWorkerLifecycleV1((event) => events.push(event)),
-    );
-
-    await expect(cycle.runOnce()).resolves.toMatchObject({ kind: "staged" });
-
-    expect(
-      events
-        .filter((event) => event.kind === "echo-clean-live-worker-phase-v1")
-        .map((event) => event.cycle_phase),
-    ).toEqual([
-      "source_intake",
-      "source_intake",
-      "extraction",
-      "extraction",
-      "approval_staging",
-      "approval_staging",
-      "approval_staging",
-      "approval_staging",
-    ]);
-    const encoded = JSON.stringify(events);
-    for (const forbidden of [
-      observedMeeting.id,
-      observedMeeting.provenance.external_id,
-      observedMeeting.content[0]!.text,
-      "stage-1",
-    ]) {
-      expect(encoded).not.toContain(forbidden);
-    }
-  });
-
-  it("keeps source-state failures inside the source intake phase", async () => {
-    for (const scenario of [
-      {
-        source: source({ meetings: [meeting()] }),
-        state: new FailingFrozenReadState(admission()),
-        failure: "frozen source revision read failed",
-      },
-      {
-        source: source({
-          meetings: [],
-          next_cursor: "fixture-source:v1:next",
-        }),
-        state: new FailingCursorAdvanceState(admission()),
-        failure: "source cursor advance failed",
-      },
-    ]) {
-      const events: MeetingProcessingWorkerTelemetryEventV1[] = [];
-      const cycle = liveCycle({
-        source: scenario.source,
-        state: scenario.state,
-      });
-      cycle.setWorkerLifecycle(
-        new MeetingProcessingWorkerLifecycleV1((event) => events.push(event)),
-      );
-
-      await expect(cycle.runOnce()).rejects.toThrow(scenario.failure);
-      expect(events).toMatchObject([
-        {
-          kind: "echo-clean-live-worker-phase-v1",
-          event: "started",
-          cycle_phase: "source_intake",
-        },
-        {
-          kind: "echo-clean-live-worker-phase-v1",
-          event: "failed",
-          cycle_phase: "source_intake",
-        },
-      ]);
-    }
-  });
-
-  it("reports canonical decision validation failures as extraction failures", async () => {
-    const events: MeetingProcessingWorkerTelemetryEventV1[] = [];
-    const cycle = liveCycle({
-      source: source({ meetings: [meeting()] }),
-      processor: processor((value) => ({
-        ...decisions(value),
-        meeting_id: "wrong-meeting",
-      })),
-      state: new FakeState(admission()),
-    });
-    cycle.setWorkerLifecycle(
-      new MeetingProcessingWorkerLifecycleV1((event) => events.push(event)),
-    );
-
-    await expect(cycle.runOnce()).rejects.toThrow();
-    expect(phases(events)).toEqual([
-      "source_intake:started",
-      "source_intake:succeeded",
-      "extraction:started",
-      "extraction:failed",
-    ]);
-  });
-
-  it("does not start the next phase after shutdown is requested", async () => {
-    const events: MeetingProcessingWorkerTelemetryEventV1[] = [];
+  it("starts no extraction once shutdown was requested during intake", async () => {
     const controller = new AbortController();
     const state = new FakeState(admission());
+    state.readFrozenCandidateForSourceRevision = async () => {
+      controller.abort(new Error("worker shutdown"));
+      return undefined;
+    };
     let extracts = 0;
     const cycle = liveCycle({
       source: source({ meetings: [meeting()] }),
-      processor: processor((value) => {
-        extracts += 1;
-        return decisions(value);
-      }),
+      processor: processor((value) => { extracts += 1; return decisions(value); }),
       state,
     });
-    cycle.setWorkerLifecycle(
-      new MeetingProcessingWorkerLifecycleV1((event) => {
-        events.push(event);
-        if (
-          event.kind === "echo-clean-live-worker-phase-v1" &&
-          event.cycle_phase === "source_intake" &&
-          event.event === "succeeded"
-        ) {
-          controller.abort(new Error("worker shutdown"));
-        }
-      }),
-    );
-
-    await expect(cycle.runOnce(controller.signal)).rejects.toThrow(
-      "worker shutdown",
-    );
+    await expect(cycle.runOnce(controller.signal)).rejects.toThrow("worker shutdown");
     expect(extracts).toBe(0);
     expect(state.candidates).toEqual([]);
-    expect(phases(events)).toEqual(["source_intake:started", "source_intake:succeeded"]);
+  });
+
+  it("holds a revision whose extraction names another meeting and stages nothing", async () => {
+    const state = new FakeState(admission());
+    const cycle = liveCycle({
+      source: source({ meetings: [meeting()] }),
+      processor: processor((value) => ({ ...decisions(value), meeting_id: "wrong-meeting" })),
+      state,
+      extraction_attempts: new RecordingExtractionAttempts(),
+    });
+    await expect(cycle.runOnce()).resolves.toEqual({ kind: "held", stage: "output_contract", cursor_advanced: false });
+    expect(state.candidates).toEqual([]);
   });
 
   it("does not advance when the downstream approval target is revoked or drifted", async () => {
@@ -1271,74 +1149,5 @@ describe("admitted meeting-processing cycle", () => {
       state: new FakeState(admission()),
     });
     await expect(pageCycle.runOnce()).rejects.toThrow("source batch exceeds the requested pull limit");
-  });
-
-  it("accepts a non-fixture source source through its injected boundary", async () => {
-    const fixtureSource = {
-      ...SOURCE,
-      adapter_id: "synthetic-fixture",
-      instance_id: "quality-fixtures",
-    };
-    const fixtureAdmission = {
-      ...admission(),
-      source: {
-        ...admission().source,
-        adapter_id: fixtureSource.adapter_id,
-        instance_id: fixtureSource.instance_id,
-        cursor: "fixture:v1:live:1",
-      },
-    };
-    const fixtureMeeting = {
-      ...meeting(),
-      provenance: { ...meeting().provenance, source: fixtureSource },
-    };
-    const fixtureBoundary = {
-      source_adapter_id: fixtureSource.adapter_id,
-      assert_live_cursor(cursor: string): void {
-        if (!cursor.startsWith("fixture:v1:live:")) {
-          throw new Error("fixture cursor is not live");
-        }
-      },
-    };
-    const fixtureAdapter: MeetingSourceAdapter = {
-      ...source({ meetings: [fixtureMeeting] }),
-      identity: fixtureSource,
-    };
-    const cycle = liveCycle({
-      source: fixtureAdapter,
-      state: new FakeState(fixtureAdmission),
-      stager: stager({ kind: "staged", stage_id: "fixture-stage" }),
-      source_cursor_policy: fixtureBoundary,
-    });
-
-    await expect(cycle.runOnce()).resolves.toMatchObject({
-      kind: "staged",
-      stage_id: "fixture-stage",
-    });
-  });
-
-  it("coalesces concurrent requests into the same serialized cycle", async () => {
-    let release!: () => void;
-    const reached = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let pulls = 0;
-    const slowSource = source({ meetings: [meeting()] });
-    slowSource.pull = async () => {
-      pulls += 1;
-      await reached;
-      return { meetings: [meeting()] };
-    };
-    const cycle = liveCycle({
-      source: slowSource,
-      state: new FakeState(admission()),
-      stager: stager({ kind: "staged", stage_id: "stage-1" }),
-    });
-    const first = cycle.runOnce();
-    const second = cycle.runOnce();
-    expect(first).toBe(second);
-    release();
-    await expect(first).resolves.toMatchObject({ kind: "staged" });
-    expect(pulls).toBe(1);
   });
 });

@@ -12,10 +12,9 @@ export interface AskResearchObservationV1 {
 }
 
 export interface AskResearchNeedV1 {
-  /** The need's id the planner sees ("N3"), so a rejected finish names it. */
   readonly id?: string;
   readonly need: string;
-  /** Ask's declared kind (ADR-0041); a need without one is content. */
+  /** A need without one is content. */
   readonly kind?: AgenticResearchNeedKindV1;
   readonly status: 'open' | 'found' | 'not_found';
   readonly evidence: readonly string[];
@@ -23,11 +22,8 @@ export interface AskResearchNeedV1 {
 }
 
 /**
- * The model proposes a completion; only observed reads can support it. This
- * checks that research happened, not semantic relevance: the model still
- * chooses queries/items and the writer checks whether their text answers.
- * A failed call or an unfinished inventory is never evidence of absence.
- * Without the list tool (a search-only brief) the problems never name list.
+ * The model proposes a completion; only observed reads can support it. This checks that research happened, not semantic
+ * relevance. A failed call or an unfinished list is never evidence of absence.
  */
 export function askResearchCompletionProblemsV1(
   parts: readonly { readonly needs: readonly AskResearchNeedV1[] }[],
@@ -39,29 +35,20 @@ export function askResearchCompletionProblemsV1(
     need.status !== 'found' || need.evidence.some(citable) ? [] : [`${label} is found but cites no item whose full text you have read`]);
 }
 
-/** A list research read in a question's request, as the finish check sees it (ADR-0041). */
 export interface AskResearchListV1 {
   readonly id: AgenticListIdV1;
-  /** No next page and every fetched row is a member: research cannot read further. */
   readonly ended: boolean;
   /** The list's normalized args: repeating list with them reads its next page. */
   readonly args: Readonly<Record<string, string>>;
-  /** Its members' item ids, in list order. */
   readonly members: readonly string[];
 }
 
-/** What a refusal adds: what each kind of support is, never a change of kind (ADR-0041). */
 const CONTENT_HINT = ": a list shows which items exist and each member's title, dates, status and owner, never what an item says; open the items for what they say";
 
 /**
- * The finish check for a question goal (Ask, ADR-0041), from each settled need's declared kind alone. A need code
- * reads a list for (agenticNeedReadsListV1) cites, by its id, a list research read; otherwise it is refused once with
- * the ids of the lists that hold what it cites (`member_in`: an opened page's section is its page), which word the
- * refusal and never support the need. A found which_items need waits for each list it cites, or would have cited, to
- * end ("keep reading the list"); one that cannot be read further (truncated, unavailable or an unverified end) is
- * accepted, and the answer says "at least". A found which_say or content need cites an item read in full, as before
- * ADR-0041; a which_say need never waits for its list's end, and a content need's list ids carry no meaning. The
- * not_found and open rules are the task goal's, for every kind.
+ * The finish check for a question goal, from each need's declared kind alone. The ids of the lists that hold what a need
+ * cites only word its refusal and never support it. A which_items need waits for its lists to end, but one that cannot be
+ * read further is accepted, and the answer says "at least". A which_say need never waits.
  */
 export function askQuestionCompletionProblemsV1(
   parts: readonly { readonly needs: readonly AskResearchNeedV1[] }[],
@@ -82,7 +69,6 @@ export function askQuestionCompletionProblemsV1(
   });
 }
 
-/** The open and not_found rules every goal shares; each settled need then goes to its goal's own rule. */
 function completionProblems(
   parts: readonly { readonly needs: readonly AskResearchNeedV1[] }[],
   observations: readonly AskResearchObservationV1[],
@@ -96,8 +82,7 @@ function completionProblems(
       const label = `part ${index + 1} need ${need.id === undefined ? "" : `${need.id} `}"${need.need}"`;
       if (need.status === 'open') { problems.push(`${label} is still open`); continue; }
       if (need.status === 'not_found') {
-        // Absence needs one completed read: a search or list that finished. An error, an availability notice or an unfinished
-        // page is never complete, so it never counts (a truth check). Searching again in other words is the prompt's advice.
+        // Absence needs one completed read. An error, an availability notice or an unfinished page never counts.
         const completed = observations.slice(need.observations_before).filter(value => value.complete);
         if (!completed.some(value => value.operation === 'search' || value.operation === 'list')) {
           problems.push(`${label} is not_found before any completed search${list ? " or list" : ""}`);

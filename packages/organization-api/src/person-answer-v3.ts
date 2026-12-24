@@ -11,24 +11,12 @@ import {
   MAX_ORGANIZATION_API_BODY_BYTES,
 } from './validation.js';
 
-/**
- * Shared Ask citation and scope shapes, and the cited-original read. The V2
- * Ask request and its V3 answer were retired with the one-shot Ask
- * (ADR-0022); agentic Ask answers are V4 (person-answer-v4.ts). The source
- * path keeps its V2 name because installed clients open citations there.
- */
+/** Installed clients open citations at this path, so it keeps its V2 name. */
 export const PERSON_SOURCE_EVIDENCE_PATH_V1 = '/v2/person/ask/source';
-/**
- * Presentation: how much of one unopened passage the research loop shows whole in its prompt; a longer one shows a
- * preview marked incomplete, which the step opens to read in full. No desk, source or response holds evidence text to it:
- * a passage moves whole.
- */
+/** Presentation: the research prompt shows a longer unopened passage as a preview marked incomplete, which a step opens. */
 export const PERSON_EVIDENCE_TEXT_MAX_BYTES_V1 = 16 * 1024;
 
-/**
- * An imported meeting revision's review, as its source pane shows it: not reviewed yet, reviewed, or nothing to
- * review (its notes hold no decision or action, so no card is ever made). No state approves the source notes themselves.
- */
+/** `nothing_to_review`: its notes hold no decision or action. No state approves the source notes themselves. */
 export const PERSON_IMPORTED_MEETING_REVIEWS_V1 = Object.freeze(['not_reviewed', 'reviewed', 'nothing_to_review'] as const);
 export type PersonImportedMeetingReviewV1 = (typeof PERSON_IMPORTED_MEETING_REVIEWS_V1)[number];
 
@@ -51,15 +39,12 @@ export type PersonAnswerCitationV3 =
       readonly revision_id: string;
       /** Immutable admitted source-revision digest; never infer an original artifact digest from it. */
       readonly source_sha256: `sha256:${string}`;
-      /** Immutable extracted representation digest used for this evidence. */
       readonly representation_sha256: `sha256:${string}`;
-      /** Immutable anchor digest inside that representation. */
       readonly anchor_sha256: `sha256:${string}`;
       readonly document_id?: `doc_${string}`;
       readonly label?: string;
     };
 
-/** Immutable source coordinates deliberately exclude the display label. */
 export interface PersonSourceEvidenceCitationV1 {
   readonly kind: 'source_revision';
   readonly source_id: `source:${string}`;
@@ -82,13 +67,12 @@ export interface PersonSourceEvidenceV1 {
   readonly scope: PersonAnswerScopeV3;
   /** The server derives this label from the immutable retained source. */
   readonly citation: PersonSourceEvidenceCitationV1 & { readonly label: string };
-  /** Bounded canonical evidence packet, not the original file or a mutable latest version. */
+  /** The canonical evidence packet, not the original file or a latest version. */
   readonly text: string;
-  /** Present for imported meeting notes only. Review does not approve the source notes themselves. */
+  /** Imported meeting notes only. */
   readonly imported_meeting_review?: PersonImportedMeetingReviewV1;
 }
 
-/** An Ask or evidence-desk scope, as an answer, a desk or a cited original's read names it: global or one project. */
 export function validatePersonAnswerScopeV3(value: unknown, label = 'Ask response scope'): PersonAnswerScopeV3 {
   const input = object(value, label);
   if (input.kind === 'global') {
@@ -105,10 +89,6 @@ export function validatePersonAnswerScopeV3(value: unknown, label = 'Ask respons
   fail(`${label} is invalid`);
 }
 
-/**
- * A source-revision citation. Its display label is optional on an Ask
- * citation, required on a source read's answer and absent from its request.
- */
 export function validatePersonSourceRevisionCitationV1(
   value: unknown,
   label: 'optional' | 'required' | 'absent',
@@ -184,7 +164,6 @@ export function validatePersonSourceEvidenceV1(value: unknown): PersonSourceEvid
     text: input.text as string,
     ...(imported ? { imported_meeting_review: input.imported_meeting_review as PersonImportedMeetingReviewV1 } : {}),
   };
-  // The cited packet's own text, whole: its stored size (RFC-0002) is the only size it has.
   assertEvidenceText(result.text, 'Ask source evidence text', Number.POSITIVE_INFINITY);
   return Object.freeze(result);
 }

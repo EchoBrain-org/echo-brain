@@ -9,12 +9,6 @@ function scopeOf(scope: PersonSourceEvidenceReadRequestV1["scope"]): PersonAskSc
     : Object.freeze({ kind: "project", project_id: scope.project_id });
 }
 
-/**
- * Opens one cited original (a note, document passage or imported meeting
- * packet) through the Layer-3 originals port, under the asker's current
- * access. Any Ask answer's source_revision citation opens here, and an
- * imported meeting's packet carries its review state.
- */
 export function createPersonSourceEvidenceRouteV1(input: {
   readonly originals: PersonOriginalContextRetrievalPortV1;
 }): PersonSourceEvidenceHttpApplicationV1 {

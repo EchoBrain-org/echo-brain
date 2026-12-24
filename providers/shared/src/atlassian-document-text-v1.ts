@@ -6,12 +6,10 @@ type Validation = Pick<PersonProviderV1, 'record' | 'array' | 'string' | 'failur
 
 /**
  * Native Atlassian Document Format only. No HTML parsing, media hydration or link fetching. A document is bounded by the
- * provider response that carried it. Content the text cannot represent (with `unsupported: 'omit'`), or a subtree nested
- * deeper than the host's call stack can walk, is left out and `incomplete` says so.
+ * provider response that carried it. Content the text cannot represent, or a subtree nested deeper than the host's call
+ * stack can walk, is left out and `incomplete` says so.
  */
-export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Validation, options: {
-  readonly unsupported?: 'reject' | 'omit';
-} = {}): Readonly<{ text: string; incomplete: boolean }> {
+export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Validation): Readonly<{ text: string; incomplete: boolean }> {
   const { record, array, string } = provider;
   const failure: Validation['failure'] = provider.failure;
   /** A field or list is as long as the provider response that carried it; the response bound is its only limit. */
@@ -20,7 +18,6 @@ export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Valid
   if (doc.type !== 'doc' || doc.version !== 1) failure('invalid_output');
   let incomplete = false;
   function unsupported(): string {
-    if (options.unsupported !== 'omit') failure('invalid_output');
     incomplete = true;
     return `\n${OMITTED}\n`;
   }

@@ -13,7 +13,6 @@ test.afterEach(async () => {
 const BEACON = 'prj_44444444-4444-4444-8444-444444444444';
 const uploads = () => run.calls().filter(call => call.method === 'PUT' && call.path.startsWith('/v2/person/documents/'));
 
-/** A new file on disk, like one in Finder. */
 function onDisk(name: string, text = 'Annual pricing.'): string {
   const folder = mkdtempSync(join(tmpdir(), 'echo-drop-'));
   folders.push(folder);
@@ -32,7 +31,6 @@ test('a file dropped on a sidebar project, with another app in front, is capture
   await drop(page, page.getByTestId('sidebar-project').nth(1), onDisk('Brief.md'));
   await expect(page.getByTestId('compose-file')).toHaveText('Brief.md · 15 bytes');
   await expect(page.getByTestId('capture-place')).toHaveText('Beacon');
-  // Ready for ⌘↩ once ECHO is in front.
   await expect(page.getByTestId('compose')).toBeFocused();
   await emit(app, 'echo-test:resume');
   await page.keyboard.press('ControlOrMeta+Enter');
@@ -41,7 +39,6 @@ test('a file dropped on a sidebar project, with another app in front, is capture
   expect(uploads()[0]!.body).toMatchObject({
     title: 'Brief.md', filename: 'Brief.md', audience: { kind: 'project', project_id: BEACON }, association_project_ids: [BEACON],
   });
-  // Anywhere else on the window captures for the project on screen.
   await drop(page, page.getByTestId('feed'), onDisk('Notes.md'));
   await expect(page.getByTestId('compose-file')).toHaveText('Notes.md · 15 bytes');
   await expect(page.getByTestId('capture-place')).toHaveText('Apollo');

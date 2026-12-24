@@ -3,46 +3,14 @@
  * trial is measured from the follow-ups the kernel checked and the release saved, beside the released answer's ids.
  */
 import { readFileSync } from "node:fs";
-import { validatePersonQuestionText } from "@echo-brain/organization-api";
-import { ITEM_KINDS, nonEmptyStrings, says } from "../shared/grading.mjs";
+import { checkedCases, says } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./follow-ups-cases.json", import.meta.url);
 export const CASE_IDS = Object.freeze(["clear-request", "implied-task", "ordinary-question", "unknown-owner", "relative-date"]);
 /** The gate passes when at least this share of all trials passes every check of its case. */
 const THRESHOLD = 0.9;
 
-export function caseProblems(document) {
-  const problems = [];
-  if (document === null || typeof document !== "object" || document.kind !== "echo-ask-follow-ups-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(document.today ?? "") || typeof document.time_zone !== "string" || typeof document.asker !== "string" || Number.isNaN(Date.parse(document.asked_at ?? ""))) {
-    problems.push("today, time_zone, asked_at and asker are required");
-  }
-  const cases = Array.isArray(document.cases) ? document.cases : [];
-  const ids = cases.map((entry) => entry?.id);
-  if (JSON.stringify(ids) !== JSON.stringify(CASE_IDS)) problems.push(`the cases are ${ids.join(", ")}, not ${CASE_IDS.join(", ")}`);
-  for (const entry of cases) {
-    const where = `case ${entry?.id}`;
-    try { validatePersonQuestionText(entry.question); } catch { problems.push(`${where}: the question is not a valid Ask question`); continue; }
-    const items = Array.isArray(entry.items) ? entry.items : [];
-    if (items.length === 0 || !items.every((item) => ITEM_KINDS.has(item?.kind))) problems.push(`${where}: items must be follow-ups, decisions or tickets`);
-    if (typeof entry.research?.query !== "string" || typeof entry.research?.need !== "string") problems.push(`${where}: research needs a query and a need`);
-    const expect = entry.expect ?? {};
-    if (expect.drafts !== 0 && expect.drafts !== 1) { problems.push(`${where}: expect.drafts must be 0 or 1`); continue; }
-    if (expect.drafts === 0 && Object.keys(expect).length !== 1) problems.push(`${where}: a case that drafts nothing expects nothing else`);
-    if (expect.drafts === 1 && !(nonEmptyStrings(expect.task_mentions) && expect.task_mentions.length > 0)) problems.push(`${where}: task_mentions are required`);
-    if (Object.hasOwn(expect, "owner") && expect.owner !== null && !says(entry.question, expect.owner)) problems.push(`${where}: the question does not name ${expect.owner}`);
-    if (Object.hasOwn(expect, "due_on") && !/^\d{4}-\d{2}-\d{2}$/u.test(expect.due_on)) problems.push(`${where}: due_on must be a day`);
-  }
-  return problems;
-}
-
-/** The pre-registered cases, refused when they are not the set the README registered. */
-export function loadCases() {
-  const document = JSON.parse(readFileSync(CASES_FILE, "utf8"));
-  const problems = caseProblems(document);
-  if (problems.length > 0) throw new Error(`follow-up eval cases are invalid: ${problems.slice(0, 5).join("; ")}`);
-  return document;
-}
+export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
 /**
  * One trial's checks. `response` is the released V8 answer, or null when the trial failed; `drafts` are the follow-ups

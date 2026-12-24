@@ -1,9 +1,8 @@
 import { AgenticAskStalledErrorV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 
-/** Completed results wait this long for their reader, then are dropped unread. */
 export const RETAINED_RESULT_TTL_MS_V1 = 15 * 60_000;
-/** After a result is first read it stays this long, so a lost response can be read again. */
+/** A lost response can be read again. */
 export const RETAINED_RESULT_REREAD_MS_V1 = 60_000;
 
 export type RetainedResultFailureCodeV1 = 'conflict' | 'invalid_request' | 'invalid_output' | 'not_found' | 'stale_access_state'
@@ -17,12 +16,8 @@ export function retainedResultFailureV1(messages: Readonly<Record<RetainedResult
 }
 
 /**
- * The release edge of a result held in memory (research evaluation): the
- * operation's own access fence, then the result still held, then the
- * reader's own session. A refused fence drops the result and answers
- * the failure to report, an access it could not check as stale_access_state;
- * a cancelled read rethrows; a result gone or expired meanwhile is not_found;
- * a changed reader is dropped and refused. Undefined means it may be released.
+ * The operation's own access fence, then the result still held, then the reader's own session. An access it could not
+ * check is stale_access_state. Undefined means the result may be released.
  */
 export async function checkRetainedResultReleaseV1(input: {
   readonly fence: (signal?: AbortSignal) => Promise<unknown>;
@@ -37,8 +32,8 @@ export async function checkRetainedResultReleaseV1(input: {
 }): Promise<RetainedResultFailureV1 | undefined> {
   try { await input.fence(input.signal); }
   catch (error) {
-    // Cancelling a read does not invalidate its source-access snapshot.
-    // A concrete denial still wins if cancellation happens at the same time.
+    // Cancelling a read does not invalidate its source-access snapshot. A concrete denial still wins if cancellation
+    // happens at the same time.
     const denied = error instanceof AuthorityOperationError && ['unauthorized', 'stale_access_state', 'not_found'].includes(error.code);
     if (!denied && input.signal?.aborted && (error === input.signal.reason || (error instanceof Error && error.name === 'AbortError'))) throw error;
     input.drop();

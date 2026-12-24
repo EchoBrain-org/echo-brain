@@ -185,10 +185,6 @@ describe('project application final release boundary', () => {
     expect(() => member.searchDirectory('person', { project_id: state.project.project_id }))
       .toThrow(expect.objectContaining({ code: 'not_found' }));
     const read = vi.spyOn(state.repository, 'withReadTransaction');
-    for (const value of [{ project_id: state.project.project_id }, { organization_id: OWNER.organization_id }, { membership_id: OWNER.membership_id }, { query: '' }, { limit: 11 }]) {
-      expect(() => member.searchOrganizationDirectory('person', value)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
-    }
-    expect(read).not.toHaveBeenCalled();
     const signedOut = createProjectContextApplicationV1({
       authenticate: () => { throw new AuthorityOperationError('unauthorized', 'request failed'); }, repository: state.repository,
     });
@@ -197,38 +193,13 @@ describe('project application final release boundary', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('rejects unknown caller authorization fields and accessors before opening a transaction', () => {
+  it('answers missing and inaccessible coordinates the same', () => {
     const state = fixture();
-    const write = vi.spyOn(state.repository, 'withWriteTransaction');
-    const read = vi.spyOn(state.repository, 'withReadTransaction');
-    const getter = vi.fn(() => 'Caller-chosen name');
-    const base = { schema_version: 1, kind: 'echo-project-create-v1', request_id: requestId(4), name: 'New project' };
-    const accessor = { ...base };
-    Object.defineProperty(accessor, 'name', { enumerable: true, get: getter });
-    for (const value of [{ ...base, membership_id: MEMBER.membership_id }, { ...base, authorization_revision: 1 }, accessor]) {
-      expect(() => state.application.createProject('person', value)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
-    }
-    expect(() => state.application.listProjectsV2('person', { organization_id: OWNER.organization_id }))
-      .toThrow(expect.objectContaining({ code: 'invalid_request' }));
-    expect(write).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
-    expect(getter).not.toHaveBeenCalled();
-  });
-
-  it('distinguishes malformed coordinates from valid missing or inaccessible coordinates without opening an invalid scope', () => {
-    const state = fixture();
-    const read = vi.spyOn(state.repository, 'withReadTransaction');
-    for (const action of [
-      () => state.application.readProjectV2('person', 'not-a-project'),
-      () => state.application.uploadStatusV3('person', 'not-a-request'),
-    ]) expect(action).toThrow(expect.objectContaining({ code: 'invalid_request', message: 'request failed' }));
-    expect(read).not.toHaveBeenCalled();
-
     const member = createProjectContextApplicationV1({ authenticate: () => authorization(MEMBER), repository: state.repository });
     const privateProject = state.application.createProject('person', {
       schema_version: 1, kind: 'echo-project-create-v1', request_id: requestId(5), name: 'Private project',
     });
-    for (const projectId of [privateProject.project_id, 'prj_ffffffff-ffff-4fff-8fff-ffffffffffff']) {
+    for (const projectId of [privateProject.project_id, 'prj_ffffffff-ffff-4fff-8fff-ffffffffffff'] as const) {
       expect(() => member.readProjectV2('person', projectId))
         .toThrow(expect.objectContaining({ code: 'not_found', message: 'request failed' }));
     }

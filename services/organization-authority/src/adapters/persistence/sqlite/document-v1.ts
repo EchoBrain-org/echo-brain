@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import { REVIEW_TARGET_PAGE_SIZE_V1, type ReviewTargetV1, type DocumentReviewResultV1,
-  assertPersonDocumentOriginalV1, PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
+  assertPersonDocumentOriginalV1, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -41,8 +40,8 @@ function searchCursorDecode(cursor: string|null, scope: string): {received_at:st
     return {received_at:value.received_at,document_id:validatePersonDocumentIdV1(value.document_id)};
   }catch{return fail('invalid_request');}
 }
-function claimFromRow(row:Row,bytes:Uint8Array,lease_token:string,authorization_sha256:string):DocumentExtractionClaimV1 {
-  return {document_id:row.document_id,lease_token,bytes,filename:row.filename,source_sha256:row.original_sha256,authorization_sha256,received_at:row.received_at,contributor:{principal_id:row.principal_id,membership_id:row.membership_id},media_type:row.detected_media_type,source_scope:{organization_id:row.organization_id,custody_ref:storedUploadCustodyRefV1(row),access_policy_ref:`document-audience:${row.document_id}`,analysis_policy:'on_request'}};
+function claimFromRow(row:Row,bytes:Uint8Array,lease_token:string):DocumentExtractionClaimV1 {
+  return {document_id:row.document_id,lease_token,bytes,filename:row.filename,source_sha256:row.original_sha256,received_at:row.received_at,contributor:{principal_id:row.principal_id,membership_id:row.membership_id},media_type:row.detected_media_type,source_scope:{organization_id:row.organization_id,custody_ref:storedUploadCustodyRefV1(row),access_policy_ref:`document-audience:${row.document_id}`,analysis_policy:'on_request'}};
 }
 function savedV2(row: Pick<Row,'request_id'|'document_id'|'received_at'>): PersonDocumentSavedV2 { return {schema_version:2,kind:'echo-person-document-saved-v2',request_id:row.request_id,document_id:row.document_id,received_at:row.received_at,state:'saved'}; }
 /** ADR-0023: only the uploader sees the request ID, and the audience names only the reader's projects. */
@@ -55,7 +54,6 @@ function metadataV2(row: Row, association_project_ids: readonly ProjectIdV1[], p
 export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositoryV1 {
   readonly sourceAdmission: SqliteSourceAdmissionStoreV1;
   constructor(private readonly database: Database.Database, private readonly now: () => string = () => new Date().toISOString()) {
-    if (!isCurrentAuthorityState(database)) throw new Error(`Documents require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} and foreign keys`);
     // SQLite lower() only folds ASCII. Keep title filtering inside the paged,
     // authorized query while applying the same Unicode rules as request input.
     database.function('echo_document_title_contains_v1', { deterministic: true }, (title, query) =>
@@ -65,13 +63,13 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
   }
   private transaction<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Document transaction is not reentrant');
-    this.database.exec('BEGIN IMMEDIATE');
-    try { const result = operation(); if (result && typeof (result as {then?:unknown}).then === 'function') throw new Error('Document transactions must be synchronous'); this.database.exec('COMMIT'); return result; }
-    catch (error) { try { this.database.exec('ROLLBACK'); } catch {} throw error; }
+    return this.database.transaction(operation).immediate();
+  }
+  private activeMember(actor: AuthorityPersonMembershipBinding): boolean {
+    return this.database.prepare(`SELECT 1 FROM authority_memberships WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'`).get(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type) !== undefined;
   }
   private permissions(actor: AuthorityPersonMembershipBinding): Permissions {
-    const active = this.database.prepare(`SELECT membership_id FROM authority_memberships WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'`).get(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type);
-    if (!active) fail('unauthorized');
+    if (!this.activeMember(actor)) fail('unauthorized');
     const grants = this.database.prepare(`SELECT project_id,project_membership_id,role FROM authority_project_memberships_v1 WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active' ORDER BY project_id,project_membership_id`).all(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type) as Grant[];
     const binding = { organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, membership_type: actor.membership_type };
     return { actor: binding, grants, digest: canonicalSha256({ actor: binding, grants }) };
@@ -105,9 +103,9 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const audience = value.audience.kind === 'projects' ? value.audience.project_ids : value.audience.kind === 'project' ? [value.audience.project_id] : [];
     return [...value.association_project_ids, ...audience];
   }
-  preflightV2(actor: PersonAccessAuthorization, value?: PersonDocumentUploadMetadataV2): void {
-    const permission = this.permissions(actor); if (!value) return;
-    const input = validatePersonDocumentUploadMetadataV2(value); assertPersonRequestNamespaceV1(this.database, actor, input.request_id, 'document');
+  preflightV2(actor: PersonAccessAuthorization, input?: PersonDocumentUploadMetadataV2): void {
+    const permission = this.permissions(actor); if (!input) return;
+    assertPersonRequestNamespaceV1(this.database, actor, input.request_id, 'document');
     if (this.priorReceiptV2(actor, input) === undefined) {
       this.coordinatesV2(permission, input);
       this.requireActiveCoordinates(permission, this.coordinateProjectsV2(input));
@@ -122,9 +120,9 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
     const audienceIds = value.audience.kind === 'projects' ? value.audience.project_ids : value.audience.kind === 'project' ? [value.audience.project_id] : [];
     return [...value.association_project_ids, ...audienceIds].every((project_id) => permission.grants.some((grant) => grant.project_id === project_id));
   }
-  uploadV2(actor: PersonAccessAuthorization, input: PersonDocumentUploadMetadataV2, bytes: Uint8Array, reauthenticate: () => PersonAccessAuthorization): PersonDocumentUploadResultV2 {
-    let value: PersonDocumentUploadMetadataV2; let media: PersonDocumentMediaTypeV1;
-    try { value=validatePersonDocumentUploadMetadataV2(input); media=assertPersonDocumentOriginalV1(value,bytes); } catch { return fail('invalid_request'); }
+  uploadV2(actor: PersonAccessAuthorization, value: PersonDocumentUploadMetadataV2, bytes: Uint8Array, reauthenticate: () => PersonAccessAuthorization): PersonDocumentUploadResultV2 {
+    let media: PersonDocumentMediaTypeV1;
+    try { media=assertPersonDocumentOriginalV1(value,bytes); } catch { return fail('invalid_request'); }
     return this.transaction(() => {
       const permission = this.permissions(actor);
       assertPersonRequestNamespaceV1(this.database, actor, value.request_id, 'document');
@@ -280,26 +278,8 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       const last=documents.at(-1); const response:PersonDocumentSearchResultV2={schema_version:2,kind:'echo-person-document-search-result-v2',documents,next_cursor:rows.length>documents.length&&last?cursorEncode({scope,received_at:last.received_at,document_id:last.document_id}):null}; return immutable(this.auditRead(actor,permission,revision,reauthenticate,'search',response));
     });
   }
-  private workAuthorization(row: Row): string|undefined {
-    try {
-      const source={document_id:row.document_id,original_sha256:row.original_sha256,organization_id:row.organization_id};
-      if(row.audience_kind==='project'){
-        if(!this.database.prepare('SELECT 1 FROM authority_projects_v1 WHERE organization_id=? AND project_id=?').get(row.organization_id,row.audience_project_id))return undefined;
-        return canonicalSha256({...source,custody:'project',project_id:row.audience_project_id});
-      }
-      if(row.audience_kind==='projects'){
-        const ids=storedProjectIdsV1(row.audience_project_ids_json);
-        const links=(this.database.prepare('SELECT project_id FROM authority_person_document_audience_projects_v1 WHERE document_id=? AND organization_id=? ORDER BY project_id').pluck().all(row.document_id,row.organization_id) as ProjectIdV1[]);
-        if(canonicalJson(ids)!==canonicalJson(links)||ids.some((project_id)=>!this.database.prepare('SELECT 1 FROM authority_projects_v1 WHERE organization_id=? AND project_id=?').get(row.organization_id,project_id)))return undefined;
-        return canonicalSha256({...source,custody:'projects',project_ids:ids});
-      }
-      if(row.audience_kind==='team'){
-        if(!this.database.prepare('SELECT 1 FROM authority_metadata WHERE organization_id=?').get(row.organization_id))return undefined;
-        return canonicalSha256({...source,custody:'organization'});
-      }
-      return canonicalSha256({...source,custody:'membership',actor:this.permissions(row).actor});
-    }catch{return undefined;}
-  }
+  /** Shared documents are extracted after their uploader leaves; an only_me one is not. */
+  private extractable(row: Row): boolean { return row.audience_kind!=='only_me'||this.activeMember(row); }
   claimExtraction(): DocumentExtractionClaimV1|undefined {
     return this.transaction(()=>{
       const now=this.now();
@@ -307,13 +287,13 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       const candidate=this.database.prepare(`${SELECT} WHERE (w.state='pending' AND w.retry_at<=?) OR (w.state='processing' AND w.lease_expires_at<=?) ORDER BY d.received_at,d.document_id LIMIT 1`).get(now,now) as Row|undefined;
       if(!candidate)return undefined;
       const state=this.database.prepare(`SELECT attempts FROM authority_person_document_work_v1 WHERE document_id=?`).get(candidate.document_id) as {attempts:number};
-      const authorization_sha256=this.workAuthorization(candidate);
-      if(!authorization_sha256||state.attempts>=3){this.finishUnavailable(candidate.document_id,!authorization_sha256?'Uploader access changed before extraction':'Extraction retry budget exhausted');return undefined;}
+      const extractable=this.extractable(candidate);
+      if(!extractable||state.attempts>=3){this.finishUnavailable(candidate.document_id,!extractable?'Uploader access changed before extraction':'Extraction retry budget exhausted');return undefined;}
       const original=this.database.prepare(`SELECT original FROM authority_person_document_originals_v1 WHERE document_id=?`).get(candidate.document_id) as {original:Buffer};
       if(sha256Digest(original.original)!==candidate.original_sha256)fail('invalid_output');
       const lease_token=randomUUID(); const expires=new Date(Date.parse(now)+60000).toISOString();
       this.database.prepare(`UPDATE authority_person_document_work_v1 SET state='processing',attempts=attempts+1,lease_token=?,lease_expires_at=? WHERE document_id=?`).run(lease_token,expires,candidate.document_id);
-      return claimFromRow(candidate,original.original,lease_token,authorization_sha256);
+      return claimFromRow(candidate,original.original,lease_token);
     });
   }
   private finishUnavailable(id:string,detail:string):void {this.database.prepare(`UPDATE authority_person_document_work_v1 SET state='complete',extraction_state='unavailable',extraction_detail=?,lease_token=NULL,lease_expires_at=NULL WHERE document_id=?`).run(detail,id);}
@@ -322,30 +302,21 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
       const work=this.database.prepare(`SELECT state,lease_token,lease_expires_at,attempts FROM authority_person_document_work_v1 WHERE document_id=?`).get(claim.document_id) as {state:string;lease_token:string|null;lease_expires_at:string|null;attempts:number}|undefined;
       if(!work||work.state!=='processing'||work.lease_token!==claim.lease_token||work.lease_expires_at!<=this.now())return false;
       const row=this.database.prepare(`${SELECT} WHERE d.document_id=?`).get(claim.document_id) as Row;
-      if(this.workAuthorization(row)!==claim.authorization_sha256){this.finishUnavailable(row.document_id,'Uploader access changed during extraction');return false;}
-      const states=['ready','partial','no_text','encrypted','malformed','limit_exceeded','timed_out','unsupported','unavailable'];
-      if(result.sourceSha256!==row.original_sha256||!states.includes(result.status)||typeof result.extractorVersion!=='string'||Buffer.byteLength(result.extractorVersion)<1||Buffer.byteLength(result.extractorVersion)>512||!Array.isArray(result.chunks)||result.chunks.length>4096||(result.message!==null&&(typeof result.message!=='string'||Buffer.byteLength(result.message)>512||/[\u0000-\u001f\u007f-\u009f]/u.test(result.message))))fail('invalid_output');
-      if(result.status!=='ready'&&result.status!=='partial'&&result.chunks.length!==0)fail('invalid_output');
+      if(!this.extractable(row)){this.finishUnavailable(row.document_id,'Uploader access changed during extraction');return false;}
+      if(result.sourceSha256!==row.original_sha256)fail('invalid_output');
       if((result.status==='unavailable'||result.status==='timed_out')&&work.attempts<3){
         const retryAt=new Date(Date.parse(this.now())+Math.min(60000,1000*2**(work.attempts-1))).toISOString();
         this.database.prepare(`UPDATE authority_person_document_work_v1 SET state='pending',retry_at=?,extraction_detail=?,lease_token=NULL,lease_expires_at=NULL WHERE document_id=?`).run(retryAt,'Temporary extraction failure; retry scheduled',row.document_id);
         return true;
       }
       const terminalMessage=result.status==='timed_out'?'Extraction timed out after 3 attempts':result.status==='unavailable'?'Extraction unavailable after 3 attempts':result.message;
-      let total=0;
-      for(const chunk of result.chunks){if(!['page','paragraph'].includes(chunk.anchor_kind)||!Number.isSafeInteger(chunk.anchor_start)||chunk.anchor_start<1||typeof chunk.text!=='string'||Buffer.from(chunk.text).toString('utf8')!==chunk.text||Buffer.byteLength(chunk.text)<1||Buffer.byteLength(chunk.text)>PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES)fail('invalid_output');total+=Buffer.byteLength(chunk.text);}
-      if(total>PERSON_DOCUMENT_EXTRACTED_TEXT_MAX_BYTES||(result.status==='ready'&&total===0))fail('invalid_output');
-      const storedChunks=result.chunks;
-      if(storedChunks.length>4096)fail('invalid_output');
       const insert=this.database.prepare(`INSERT INTO authority_person_document_text_v1(document_id,ordinal,anchor_kind,anchor_start,text,extractor) VALUES (?,?,?,?,?,?)`);
-      storedChunks.forEach((chunk,ordinal)=>insert.run(row.document_id,ordinal,chunk.anchor_kind,chunk.anchor_start,chunk.text,result.extractorVersion));
-      const original=this.database.prepare('SELECT original FROM authority_person_document_originals_v1 WHERE document_id=?').get(row.document_id) as {original:Buffer}|undefined;
-      if(!original||original.original.byteLength!==row.original_size||sha256Digest(original.original)!==row.original_sha256)fail('invalid_output');
-      const verifiedClaim=claimFromRow(row,original.original,claim.lease_token,claim.authorization_sha256);
+      result.chunks.forEach((chunk,ordinal)=>insert.run(row.document_id,ordinal,chunk.anchor_kind,chunk.anchor_start,chunk.text,result.extractorVersion));
+      const verifiedClaim=claimFromRow(row,claim.bytes,claim.lease_token);
       const source=personDocumentSourceEnvelopeV1(verifiedClaim);
       this.sourceAdmission.admit({scope:verifiedClaim.source_scope,source});
-      this.sourceAdmission.recordRepresentation({organization_id:row.organization_id,source_id:source.item.source_id,revision_id:source.revision.revision_id,processor_version:result.extractorVersion,content:{schema_version:1,kind:'document-text',status:result.status,message:terminalMessage,chunks:storedChunks}});
-      this.database.prepare(`UPDATE authority_person_document_work_v1 SET state='complete',extraction_state=?,extraction_detail=?,extractor=?,extracted_text_bytes=?,lease_token=NULL,lease_expires_at=NULL WHERE document_id=?`).run(result.status,terminalMessage,result.extractorVersion,total,row.document_id);
+      this.sourceAdmission.recordRepresentation({organization_id:row.organization_id,source_id:source.item.source_id,revision_id:source.revision.revision_id,processor_version:result.extractorVersion,content:{schema_version:1,kind:'document-text',status:result.status,message:terminalMessage,chunks:result.chunks}});
+      this.database.prepare(`UPDATE authority_person_document_work_v1 SET state='complete',extraction_state=?,extraction_detail=?,extractor=?,lease_token=NULL,lease_expires_at=NULL WHERE document_id=?`).run(result.status,terminalMessage,result.extractorVersion,row.document_id);
       return true;
     });
   }

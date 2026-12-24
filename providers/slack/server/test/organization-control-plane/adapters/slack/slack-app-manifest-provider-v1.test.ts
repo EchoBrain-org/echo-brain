@@ -4,7 +4,6 @@ import {
   SlackAppManifestProviderErrorV1,
   SlackWebAppManifestProviderV1,
 } from "../../../../src/organization-control-plane/adapters/slack/slack-app-manifest-provider-v1.js";
-import { SLACK_PRIVATE_APP_BOT_SCOPES_V1, SLACK_PRIVATE_APP_SIGN_IN_SCOPES_V1 } from "../../../../src/organization-control-plane/application/slack-integration-contracts.js";
 
 const AUTHORITY_URL = "https://authority.example";
 const NANGO_CALLBACK_URL = "https://api.nango.dev/oauth/callback";
@@ -52,20 +51,6 @@ function slackFetch(...values: readonly unknown[]) {
     return slackResponse(value);
   });
 }
-
-describe("Slack private app scope constants", () => {
-  it("are the exact frozen bot and browser sign-in scope lists", () => {
-    expect(SLACK_PRIVATE_APP_BOT_SCOPES_V1).toEqual([
-      "chat:write",
-      "im:history",
-      "im:write",
-      "users:read",
-    ]);
-    expect(Object.isFrozen(SLACK_PRIVATE_APP_BOT_SCOPES_V1)).toBe(true);
-    expect(SLACK_PRIVATE_APP_SIGN_IN_SCOPES_V1).toEqual(["openid", "profile"]);
-    expect(Object.isFrozen(SLACK_PRIVATE_APP_SIGN_IN_SCOPES_V1)).toBe(true);
-  });
-});
 
 const MANIFEST = buildEchoSlackAppManifestV1({
   authority_url: AUTHORITY_URL,

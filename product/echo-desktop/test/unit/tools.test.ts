@@ -69,7 +69,6 @@ describe('connected tools', () => {
     expect(calls('tools.disconnect')).toEqual([expect.objectContaining({ tool_id: 'jira' })]);
     expect(store.getState()).toMatchObject({ sheet: null, toast: 'Jira disconnected' });
     expect(store.getState().tools?.items?.find(tool => tool.tool_id === 'jira')?.status).toBe('unlinked');
-    // Not connected (Granola's Manage opens then too), there is nothing to disconnect.
     store.manageTool(jira);
     const idle = store.getState().sheet!;
     if (idle.kind !== 'tool-manage') throw new Error('Missing manage sheet');

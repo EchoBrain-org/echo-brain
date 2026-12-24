@@ -26,11 +26,7 @@ function scenarioDatabase(path: string): Database.Database {
   return database;
 }
 
-/**
- * PC-01 SQLite + frozen codecs are real. Person authentication and delivery
- * are explicitly synthetic seams, not PC-02/03/04/05 code.
- * No HTTP server, scheduler, provider, installed client or host is started.
- */
+/** SQLite and the codecs are real. Person authentication and delivery are synthetic. */
 export class SyntheticProjectHarness {
   readonly root = mkdtempSync(join(tmpdir(), 'echo-pc06-'));
   readonly path = join(this.root, 'authority.sqlite');

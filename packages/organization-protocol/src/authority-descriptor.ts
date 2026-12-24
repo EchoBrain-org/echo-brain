@@ -115,7 +115,6 @@ export function resolvePinnedOrganizationAuthority(
   return descriptor;
 }
 
-/** Canonical digest suitable for an exact local authority pin. */
 export function organizationAuthorityPinSha256(
   descriptor: unknown,
 ): Sha256Digest {

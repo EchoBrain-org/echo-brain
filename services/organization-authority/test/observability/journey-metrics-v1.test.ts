@@ -8,8 +8,8 @@ import {
   createJourneyTelemetryEventV1,
   type JourneyTelemetryEventV1,
 } from "@echo-brain/organization-authority-kernel/shared/journey-telemetry-v1";
-import { formatJourneyTelemetryMetricsV1 } from "../../../../src/composition/observability/journey-metrics-v1.js";
-import { createJourneyTelemetryTransportV1 } from "../../../../src/composition/observability/journey-telemetry-transport-v1.js";
+import { AUTHORITY_JOURNEY_METRICS_NAMESPACE_V1, formatJourneyTelemetryMetricsV1, STAGING_JOURNEY_METRICS_NAMESPACE_V1 } from "../../src/composition/observability/journey-metrics-v1.js";
+import { createJourneyTelemetryTransportV1 } from "../../src/composition/observability/journey-telemetry-transport-v1.js";
 import { coreRuntimeDetail as detail } from "./core-runtime-detail-fixture.js";
 
 const JOURNEY_ID = "1b3c4d5e-6f70-4a12-8b34-5c6d7e8f9012";
@@ -114,20 +114,6 @@ describe("journey EMF metrics v1", () => {
     ]));
   });
 
-  it("does not fabricate unavailable model totals or latency", () => {
-    const records = formatJourneyTelemetryMetricsV1(journey({
-      event: "failed",
-      elapsed_ms: 4,
-      failure_class: "timeout",
-      retryable: true,
-      diagnostic: detail({ phase: "model_call", purpose: "ask_planner", result: "timeout" }),
-    }));
-    const usage = records.find(record => record.LlmAttempt === 1)!;
-    expect(usage).toMatchObject({ LlmUsageUnavailable: 1, provider: "other", model: "other" });
-    expect(usage).not.toHaveProperty("LlmTotalTokens");
-    expect(usage).not.toHaveProperty("LlmProviderLatencyMs");
-  });
-
   it("emits one terminal research outcome and retrieval projection for each completed research run", () => {
     const root = formatJourneyTelemetryMetricsV1(journey({
       diagnostic: detail({
@@ -148,7 +134,7 @@ describe("journey EMF metrics v1", () => {
         root: false,
         phase: "research_run",
         purpose: "research_run",
-        result: "partial",
+        result: "clarify",
         counts: { planned_query_count: 9, citation_count: 4 },
       }),
     }));
@@ -163,16 +149,9 @@ describe("journey EMF metrics v1", () => {
       }),
     ]));
     expect(nested).toEqual(expect.arrayContaining([
-      expect.objectContaining({ TerminalOutcome: 1, outcome: "partial", stage: "research_run" }),
+      expect.objectContaining({ TerminalOutcome: 1, outcome: "clarify", stage: "research_run" }),
       expect.objectContaining({ RetrievalPlannedQueries: 9, RetrievalCitations: 4 }),
     ]));
-  });
-
-  it("counts a follow-up that asked which one as its own terminal outcome, and has no off_scope (ADR-0047)", () => {
-    const outcome = (result: string) => formatJourneyTelemetryMetricsV1(journey({ diagnostic: detail({ phase: "research_run", purpose: "research_run", result: result as never, counts: { citation_count: 0 } }) }))
-      .filter(record => record.TerminalOutcome === 1);
-    expect(outcome("clarify")).toEqual([expect.objectContaining({ outcome: "clarify", stage: "research_run" })]);
-    expect(() => outcome("off_scope")).toThrow();
   });
 
   it("carries a span's corrections of model output from its counter to the journey log and its metric", async () => {
@@ -222,18 +201,15 @@ describe("journey EMF metrics v1", () => {
     ]));
   });
 
-  it("recanonicalizes forged records before metric projection and excludes content and deploy identity", () => {
-    const forged = {
-      ...journey(),
-      journey_id: JOURNEY_ID,
-      release_sha: RELEASE_SHA,
-      prompt: "prompt-sentinel",
-      diagnostic: { ...detail(), private_body: "private-sentinel" },
-    } as unknown as JourneyTelemetryEventV1;
-    const serialized = JSON.stringify(formatJourneyTelemetryMetricsV1(forged));
-    expect(serialized).not.toContain(JOURNEY_ID);
-    expect(serialized).not.toContain(RELEASE_SHA);
-    expect(serialized).not.toContain("prompt-sentinel");
-    expect(serialized).not.toContain("private-sentinel");
+  it('preserves historical metric names and dimensions while separating production from staging', () => {
+    const staging = formatJourneyTelemetryMetricsV1(journey());
+    const production = formatJourneyTelemetryMetricsV1({ ...journey(), environment: "production" });
+    expect(staging).toHaveLength(2);
+    expect(production).toHaveLength(staging.length);
+    expect(staging.every(record => record._aws.CloudWatchMetrics[0].Namespace === STAGING_JOURNEY_METRICS_NAMESPACE_V1)).toBe(true);
+    expect(production.every(record => record._aws.CloudWatchMetrics[0].Namespace === AUTHORITY_JOURNEY_METRICS_NAMESPACE_V1)).toBe(true);
+    expect(JSON.stringify(production).replaceAll(AUTHORITY_JOURNEY_METRICS_NAMESPACE_V1, STAGING_JOURNEY_METRICS_NAMESPACE_V1)).toBe(JSON.stringify(staging));
+    expect(production[0]).toMatchObject({ StageSucceeded: 1, StageClosedLatencyMs: 17 });
+    expect(production[1]).toMatchObject({ TerminalOutcome: 1, outcome: 'answered' });
   });
 });

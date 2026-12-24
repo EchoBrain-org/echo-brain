@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
+import { json } from './signed-in-home.js';
 
 const runId = 'rr_00000000-0000-4000-8000-000000000001';
-const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 
 describe('staging research evaluation client calls', () => {
   it('starts a run and reads a large completed result on the research routes', async () => {

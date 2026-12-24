@@ -1,11 +1,9 @@
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { describe, expect, it, vi } from 'vitest';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
-import { signedInHome } from './signed-in-home.js';
+import { emptyHome, json, runCli, signedInHome } from './signed-in-home.js';
 import { PERSON_DOCUMENT_MAX_ORIGINAL_BYTES } from '@echo-brain/organization-api';
 import { canonicalJson } from '@echo-brain/federation-protocol';
 
@@ -13,13 +11,11 @@ const NOW = '2026-09-23T01:00:00.000Z';
 const requestId = '10000000-0000-4000-8000-000000000001';
 const documentId = `doc_${'a'.repeat(64)}`;
 const projectId = 'prj_10000000-0000-4000-8000-000000000001';
-const homes: string[] = [];
 const digest = (bytes: Uint8Array) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 /** One signed-in home, installed once; each test home gets a copy of its session file. */
 let templateHome: string | undefined;
-afterAll(() => { if (templateHome !== undefined) rmSync(templateHome, { recursive: true, force: true }); });
 function setup(bytes = Buffer.from('# SCOUT PRD\n' + 'robot requirements\n'.repeat(750))) {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-document-cli-'))); homes.push(home);
+  const home = emptyHome('echo-document-cli-');
   if (templateHome === undefined) {
     templateHome = signedInHome({ prefix: 'echo-document-cli-template-', now: NOW, authority: 'https://authority.example', display_name: 'Document Fixture', access_minutes: 60 });
   }
@@ -36,11 +32,8 @@ function setup(bytes = Buffer.from('# SCOUT PRD\n' + 'robot requirements\n'.repe
   const metadata = { ...receipt, kind: 'echo-person-document-metadata-v2', extraction_detail: null, extractor: null, extracted_text_bytes: 0 };
   return { home, file, bytes, upload, receipt, metadata, store };
 }
-function json(value: unknown, status = 200): Response { return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } }); }
 async function run(home: string, args: string[], fetch: typeof globalThis.fetch) {
-  let stdout = '', stderr = '';
-  const code = await runPersonClientCli(args, { home_directory: home, now: () => NOW, fetch,
-    stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } } });
+  const { code, stdout, stderr } = await runCli(args, { home_directory: home, now: () => NOW, fetch });
   return { code, stdout, stderr, result: stdout ? JSON.parse(stdout) as Record<string, unknown> : null, failure: stderr ? JSON.parse(stderr) as Record<string, unknown> : null };
 }
 function snapshotDir(home: string): string {
@@ -56,7 +49,6 @@ async function consume(init?: RequestInit): Promise<Buffer> {
 function original(bytes: Uint8Array, sha256 = digest(bytes)): Response {
   return new Response(Uint8Array.from(bytes), { headers: { 'content-type': 'text/markdown', 'content-length': String(bytes.byteLength), 'x-echo-document-sha256': sha256 } });
 }
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
 describe('document CLI custody and bounded transport', () => {
   it('classifies a storage quota rejection as not submitted without exposing diagnostics', async () => {

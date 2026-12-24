@@ -259,24 +259,24 @@ describe("federation protocol golden fixture", () => {
   });
 
   it("validates canonical IDs and real UTC millisecond timestamps", () => {
-    const generated = federationId("ins");
+    const generated = federationId("org");
     expect(() =>
-      assertFederationId(generated, "ins", "installation_id"),
+      assertFederationId(generated, "org", "organization_id"),
     ).not.toThrow();
     expect(() =>
       assertFederationId(
-        "ins_00000000-0000-4000-8000-000000000001",
-        "ins",
-        "installation_id",
+        "org_00000000-0000-4000-8000-000000000001",
+        "org",
+        "organization_id",
       ),
     ).not.toThrow();
     expect(() =>
       assertFederationId(
-        "ins_00000000-0000-1000-8000-000000000001",
-        "ins",
-        "installation_id",
+        "org_00000000-0000-1000-8000-000000000001",
+        "org",
+        "organization_id",
       ),
-    ).toThrow("installation_id must be a canonical ins identifier");
+    ).toThrow("organization_id must be a canonical org identifier");
 
     for (const timestamp of [
       "2024-02-29T23:59:59.999Z",
@@ -324,7 +324,7 @@ describe("federation protocol golden fixture", () => {
   it("types expected validation failures without classifying unrelated faults", () => {
     let thrown: unknown;
     try {
-      assertFederationId("not-an-id", "ins", "installation_id");
+      assertFederationId("not-an-id", "org", "organization_id");
     } catch (error) {
       thrown = error;
     }

@@ -50,7 +50,7 @@ export function syntheticOidcProvider(oidc: { readonly issuer: string; readonly 
     },
     async redeemAuthorizationCode(): Promise<OidcAuthorizationCodeResult> {
       if (failure === 'retryable_before_redemption') return { kind: failure };
-      if (failure === 'terminal_failure') return { kind: failure, diagnostic_stage: 'redemption' };
+      if (failure === 'terminal_failure') return { kind: failure };
       if (attempt === undefined) throw new Error('OIDC begin was not called');
       return { kind: 'verified' as const, token: {
         issuer: oidc.issuer, subject: options.subject?.() ?? `fixture-${email()}`, audience: oidc.client_id, nonce: attempt.nonce,

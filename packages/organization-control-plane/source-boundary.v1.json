@@ -30,21 +30,6 @@
   "runtime_assets": [
     "packages/organization-control-plane/baselines/organization-control-plane-baseline-v4.sql"
   ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Organization control database API",
-        "path": "packages/organization-control-plane/src/organization-control-database-v1.ts",
-        "export": "openOrganizationControlDatabase"
-      },
-      {
-        "name": "Record visibility policy contracts",
-        "path": "packages/organization-control-plane/src/record-visibility-policy-contracts-v1.ts",
-        "export": "PersonApprovalPolicyId"
-      }
-    ],
-    "compatibility_entrypoints": []
-  },
   "layer_rules": [
     {
       "name": "control-plane-entrypoint-exports-public-api",

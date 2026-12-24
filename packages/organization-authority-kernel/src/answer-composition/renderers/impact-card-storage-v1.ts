@@ -11,11 +11,8 @@ import { cleanLine } from "../agentic-ask-v1-model-protocol.js";
 import { detailsOfImpactItemV1, IMPACT_STOPPED_NOTE_V1, ownerOfImpactItemV1, statesImpactDateV1 } from "./impact-card-renderer-v1.js";
 
 /**
- * The impact card as a run keeps it (runs store and impact card v1, section
- * 4, and ADR-0032). A stored card holds ECHO's own judgments and pointers and
- * never a word read from outside ECHO: ECHO keeps no Jira or Confluence
- * excerpts. Every view opens each cited item again as the viewer and rebuilds
- * the outside parts from that fresh read.
+ * A stored card holds ECHO's own judgments and pointers and never a word read from outside ECHO. Every view opens each cited
+ * item again as the viewer and rebuilds the outside parts from that fresh read.
  */
 
 export interface StoredImpactCardV1 {
@@ -51,7 +48,6 @@ const CITED_ITEM = "a cited item";
 /** A renderer note cut short by `cleanLine` still carries this many leading characters of the title it names. */
 const LABEL_PREFIX_CHARS = 200;
 
-/** Finds, and removes, the titles of outside items in a line of ECHO's own writing. */
 export interface OutsideLabelScreenV1 {
   readonly names: (line: string) => boolean;
   /** The line with each named title replaced by "a cited item", whole unless a caller passes `maximum` characters. */
@@ -59,10 +55,8 @@ export interface OutsideLabelScreenV1 {
 }
 
 /**
- * Titles match whatever their case, spacing or Unicode form, whole or by their
- * first 200 characters (a note cut short by `cleanLine` keeps no more than
- * that). A blank title matches nothing. Shared with the follow-ups an Ask
- * answer drafts (ADR-0053), whose one line is stored under the same rule.
+ * Titles match whatever their case, spacing or Unicode form, whole or by their first 200 characters. A blank one matches
+ * nothing.
  */
 export function outsideLabelScreenV1(labels: readonly string[]): OutsideLabelScreenV1 {
   const parts = new Map<string, { readonly length: number; readonly needsTrailingBoundary: boolean }>();
@@ -137,10 +131,8 @@ export interface FreshImpactItemV1 {
 }
 
 /**
- * The fields that name the item a pointer opens, per kind. A section or a version may move on; the item may not.
- * `meeting_action` is an open item's own pointer to one action of an approved meeting's brief (follow-ups thread v1):
- * never a citation, so no card carries one. `chat_action` is the pointer of a follow-up an Ask answer drafted that is
- * about no other item (ADR-0053): it names itself.
+ * A section or a version may move on; the item may not. `meeting_action` and `chat_action` are open items' own pointers,
+ * never a citation.
  */
 const PRIMARY_ID: Readonly<Record<string, readonly string[]>> = Object.freeze({
   ticket: ["tool_id", "external_scope_id", "ticket_id"],
@@ -159,11 +151,7 @@ function itemOf(citation: unknown): string | undefined {
   return JSON.stringify([pointer.kind, ...fields.map(field => pointer[field])]);
 }
 
-/**
- * One key per item a pointer opens: the hash of its kind and primary id, so
- * two pointers to one ticket at different text hashes share it. Undefined for
- * a pointer that names no item.
- */
+/** Two pointers to one ticket at different text hashes share a key. */
 export function impactItemKeyV1(pointer: unknown): Sha256Digest | undefined {
   const item = itemOf(pointer);
   return item === undefined ? undefined : canonicalSha256(item);
@@ -173,28 +161,18 @@ export function impactCardLineV1(value: unknown, maximum = Number.POSITIVE_INFIN
   return cleanLine(value, maximum);
 }
 
-/**
- * What an outside item says now: a preview of its current text on one line
- * (presentation: the whole text opens through its citation), else its title
- * and details.
- */
+/** A preview of its current text on one line, else its title and details. */
 export function currentImpactLineV1(item: FreshImpactItemV1): string {
   const text = cleanLine(item.text, PERSON_IMPACT_CARD_PREVIEW_CHARS_V1);
   return text.length > 0 ? text : detailsOfImpactItemV1(item);
 }
 
-/**
- * Rebuilds the viewer's card from the stored form and fresh reads (null = could not open).
- * A read that opened a different item than its stored pointer names, or one
- * that opened the same pointer as an earlier row, counts as one that could not
- * be opened: it is hidden and counted in `hidden`.
- */
+/** A read that opened a different item than its pointer names, or the same pointer as an earlier row, is hidden and counted. */
 export function refreshImpactCardV1(stored: StoredImpactCardV1, fresh: readonly (FreshImpactItemV1 | null)[]): { readonly card: PersonImpactCardV1; readonly hidden: number } {
   if (fresh.length !== stored.citations.length) throw new Error("refreshing an impact card needs one entry per stored citation");
   for (const entry of [...stored.decided, ...stored.affected]) {
     if (!Number.isSafeInteger(entry.citation_index) || entry.citation_index < 0 || entry.citation_index >= fresh.length) throw new Error("a stored impact card row points at no stored citation");
   }
-  // What the viewer can no longer open is hidden with the rows that cite it.
   const shown = new Set<string>();
   const opened = fresh.map((item, index) => {
     if (item === null) return false;

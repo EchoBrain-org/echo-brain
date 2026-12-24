@@ -18,29 +18,12 @@ import { recordProjectAuthorizationOfGrantsV1 } from './person-record-project-sc
 import type { PersonProjectRecordActivityV1, PersonReadableDecisionProjectsV1, PersonReadableDecisionV1 } from './person-record-search-route.js';
 
 /**
- * Project activity (Ask timeline v1, C2; ADR-0047): `GET /v1/person/project-activity` answers, for every active project the
- * caller is a member of (newest first, as the project list pages them), when something last arrived in it from
- * someone else, or null, and no content. The route authenticates the caller before it asks.
- *
- * `latest_at` is the newest of these, each counted only from rows the caller reads now, through the same policy as the
- * project page that lists them:
- * - a note filed into the project by someone else (`associated_at`), under the person list's ACL;
- * - a document filed into it by someone else (`associated_at`), under the same ACL;
- * - a meeting record filed into it that the caller reads (the exact Layer 1 check) and did not approve (its receipt time);
- * - a follow-up to a record filed in the project, among the rows the open-items policy shows the caller with their
- *   decision. Someone else must have sent it or last set its owner or state (`sent_at`, `owner_set_at`, `state_set_at`).
- *   The store pages these rows newest move first, so the first row the policy pass shows is the newest.
- * Every filed record counts, however old. The filed history is read a page at a time and each page's follow-ups looked up
- * on their own, so one read holds one page of records, never a project's whole history; the meeting lookup stops at the
- * newest it needs.
- * Live Jira and Confluence edits never count, and no global position, counter or revision goes into it: it moves only with
- * activity the caller can see (ADR-0012, ADR-0036).
- *
- * The read takes the Authority database in one read transaction (the record log on its own connection, as every record read
- * does): no `BEGIN IMMEDIATE`, no live tool read and no audit row, since it releases nothing.
+ * No content: only when something last arrived from someone else, counted only from rows the caller reads now,
+ * through the same policy as the project page that lists them. It moves only with activity the caller can see: no
+ * global position, counter or revision goes into it. One deferred read transaction: no `BEGIN IMMEDIATE`, no live
+ * tool read and no audit row, since it releases nothing.
  */
 export interface CreatePersonProjectActivityV1Options {
-  /** The Authority database every source below reads; the read's one read transaction is opened on it. */
   readonly database: Database.Database;
   readonly sessions: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
   readonly projects: Pick<SqliteProjectContextRepositoryV1, 'personChangeView'>;
@@ -55,12 +38,8 @@ const MOVES_PAGE = 50;
 
 export function createPersonProjectActivityV1(options: CreatePersonProjectActivityV1Options): PersonProjectActivityHttpApplicationV1 {
   /**
-   * The newest move by someone else among the follow-ups of these records filed in this project, of the rows the open-items
-   * policy shows the viewer together with their decision: an owner who cannot read the decision sees the row, never which
-   * project it is filed in. The store returns only rows someone else moved, each with when it last did (`moved_at`), newest
-   * move first, a page at a time, so the first row the policy shows is the newest. Usually the first page has one; a page
-   * whose rows the viewer cannot see moves on to the next. Only a move newer than `newer_than` (the newest already found)
-   * can change the answer, so the pages stop at the first move that is not.
+   * An owner who cannot read the decision sees the row, never which project it is filed in. The store returns rows
+   * newest move first, so the first row the policy shows is the newest.
    */
   const followUpsAt = (viewer: OpenItemViewerV1, projectId: ProjectIdV1, records: readonly Sha256Digest[], decisions: OpenItemDecisionsReaderV1<Pick<PersonReadableDecisionV1, 'project_ids'>>,
     newer_than: string | null): string | null => {
@@ -95,7 +74,7 @@ export function createPersonProjectActivityV1(options: CreatePersonProjectActivi
           if (at !== null && current !== undefined && (current === null || at > current)) latest.set(projectId, at);
         };
         for (const [projectId, at] of options.originals.originals(authorization, ids)) arrived(projectId, at);
-        // The record checks read the grants just read here: a capture of their own would need a transaction of its own.
+        // Captures of their own would need a transaction of their own.
         const projects = recordProjectAuthorizationOfGrantsV1(view.grants);
         const filed = options.records.projectRecordActivity({
           access_token: input.access_token, projects, project_ids: ids, own: options.approvals.approvedRecords(authorization),
@@ -105,9 +84,8 @@ export function createPersonProjectActivityV1(options: CreatePersonProjectActivi
           const records = filed.get(project_id);
           if (records === undefined) continue;
           arrived(project_id, records.meeting_at);
-          // One page of the filed history at a time: its follow-ups' newest move, kept only when newer than any found. Each
-          // page has its own reader of which records the viewer reads (from the grants read in this transaction), so what
-          // one page learned is let go before the next: a read holds one page's decisions, never the whole history's.
+          // One page at a time, each with its own decisions reader, so a read never holds the whole history's
+          // decisions.
           let moved: string | null = null;
           for (const page of records.filed()) {
             const decisions = openItemDecisionsReaderV1(options.records, input.access_token, () => projects);

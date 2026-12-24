@@ -3,25 +3,19 @@ import type { Expect } from '../../shared/protocol.js';
 import { reviewsForHome, watchReviewLinks } from '../document-reviews.js';
 import { identity, initial, when } from '../format.js';
 import { message } from '../messages.js';
-import { actionCount, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
+import { actionCount, draftLine, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
 import {
   awaitingLive, categoryOf, homeCategories, homeRows, loadHome, needAt, needsCount, openCategory, openDecision, openFollowUp, openFollowUps, openNewProject, openPrivateNoteFromHome,
   type HomeCategory, type NeedCategory, type NeedRow, type State,
 } from '../store.js';
 import { Altitude, MyProjects } from './altitude.js';
 import { Chevron, KindMark, Page, Plus } from './icons.js';
-// A follow-up of yours from a chat, not sent yet (ADR-0053).
-import { draftLine } from '../needs.js';
 
-/** The row's verb: what a click will ask of you. */
 const KIND: Record<NeedRow['kind'], string> = { approve: 'Approve', send: 'Send', update: 'Update', failed: 'Retry', checking: 'Checking' };
-/** A kind on Home's top: the row kind whose mark and verb it shares. */
 const CATEGORY: Record<HomeCategory['category'], NeedRow['kind']> = { approve: 'approve', retry: 'failed', send: 'send', update: 'update', checking: 'checking' };
 
-/** Home's reads are on their way: what it shows may still change. */
 const busy = (home: State['home']) => (home ? home.loading || home.reading : true);
 
-/** How long ago, as Home's lines say it beside a kind: now, 5m, 2h, 3d; nothing with no time. */
 function age(iso: string | null, now = Date.now()): string {
   const minutes = iso === null ? Number.NaN : Math.floor(Math.max(0, now - Date.parse(iso)) / 60_000);
   if (Number.isNaN(minutes)) return '';
@@ -30,7 +24,6 @@ function age(iso: string | null, now = Date.now()): string {
   return minutes < 1_440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1_440)}d`;
 }
 
-/** Projects by id, by name when Home knows them. */
 function projectNames(state: State, ids: readonly string[]): { id: string; name: string }[] {
   const known = [...state.projects.items, ...state.archivedProjects.items];
   return ids.flatMap(id => {
@@ -39,12 +32,6 @@ function projectNames(state: State, ids: readonly string[]): { id: string; name:
   });
 }
 
-/**
- * Where and when, opening a row's second line (Proximity): the first of its
- * projects Home knows, as its mark and name ("Supplier review +1"; all of
- * them in its tooltip), then when, for a row that has a time. With no project
- * known it starts with the time; with neither it is nothing.
- */
 export function Where({ state, at, projects }: { state: State; at?: string | null; projects: readonly string[] }) {
   const names = projectNames(state, projects);
   const first = names[0];
@@ -66,7 +53,6 @@ export function Where({ state, at, projects }: { state: State; at?: string | nul
   );
 }
 
-/** A meeting's line: "Decision · 2 actions · Pilot planning meeting, Oct 6" ("meeting" only once, R76). */
 export function ReviewLine({ row }: { row: Extract<NeedRow, { review: unknown }> }) {
   const review = row.review;
   if (row.kind === 'checking') return <>{review.status === 'publishing' && !row.run ? 'Approved · publishing to ECHO' : 'Approved · checking what it changes'}</>;
@@ -77,7 +63,6 @@ export function ReviewLine({ row }: { row: Extract<NeedRow, { review: unknown }>
   return <>Decision{actions ? ` · ${actions}` : ''} · <b>{review.title}</b>{meetingSuffix(review.title)}{day ? `, ${day}` : ''}</>;
 }
 
-/** Approve, Send, Retry and Checking: the whole row is one button. A Send row opens its meeting's follow-ups. */
 function Row({ state, row }: { state: State; row: Exclude<NeedRow, { item: unknown }> }) {
   if (row.kind === 'send') {
     const send = row.send;
@@ -114,15 +99,8 @@ function Row({ state, row }: { state: State; row: Exclude<NeedRow, { item: unkno
   );
 }
 
-/**
- * Update, for a follow-up that waits on you: the whole row opens its page
- * (F5), which says where it came from. Its two lines: its title (`label`,
- * apart from any other on Home), and its project, then what the meeting needs
- * of it, what it says now and whose it is.
- */
 function ItemRow({ state, row, label }: { state: State; row: Extract<NeedRow, { item: unknown }>; label: string }) {
   const { item } = row;
-  // Shown from ECHO's own fields at once: while ECHO reads it in its tool, its title says what it is and its meeting, faintly.
   const reading = state.home?.reading === true && awaitingLive(item);
   return (
     <button type="button" class={`need-row ${row.kind}`} data-testid="need-row" data-kind={row.kind} data-category={categoryOf(row)} data-alt-nav={`item:${item.item_id}`} aria-busy={reading || undefined}
@@ -132,7 +110,6 @@ function ItemRow({ state, row, label }: { state: State; row: Extract<NeedRow, { 
         <span class={`need-title${reading ? ' reading-title' : ''}`} data-reading={reading || undefined}>{label}</span>
         <span class="need-change">
           <Where state={state} projects={item.decision?.project_ids ?? []} />
-          {/* A follow-up of yours from a chat, not sent yet (ADR-0053): where it stands, "From a chat · For Sam · Due Nov 20". */}
           {row.kind === 'send' ? draftLine(item, state.status?.account?.membership_id ?? null)
             : itemLine(item, state.status?.account?.membership_id ?? null, state.tools?.items)}
         </span>
@@ -141,13 +118,6 @@ function ItemRow({ state, row, label }: { state: State; row: Extract<NeedRow, { 
   );
 }
 
-/**
- * Each of Home's rows, as Needs you shows it: a follow-up by its title, apart
- * from any other on Home (R76: Home no longer repeats the meeting beneath
- * every title, so actions from different meetings use their qualified name),
- * and `name`, what a kind's line calls its newest: a follow-up's title, else
- * its meeting.
- */
 function needRowsOf(state: State, rows: readonly NeedRow[]) {
   const names = itemNames(rows.flatMap(row => ('item' in row ? [row.item] : [])));
   return {
@@ -158,12 +128,6 @@ function needRowsOf(state: State, rows: readonly NeedRow[]) {
   };
 }
 
-/**
- * Two or more of one kind, as one line (One place to look v1): the verb and
- * how many, in orange, the newest's name, how many more, faintly, and how
- * long ago the newest came; a click opens the kind's list. Checks still on
- * their way are one faint line that opens nothing: there is nothing to do yet.
- */
 function CategoryLine({ category: { category, rows }, name }: { category: HomeCategory; name: string }) {
   const mark = CATEGORY[category];
   const verb = KIND[mark];
@@ -182,11 +146,6 @@ function CategoryLine({ category: { category, rows }, name }: { category: HomeCa
   );
 }
 
-/**
- * Home: zoomed out, its top (what needs you, then your projects) or one
- * kind's list; zoomed in, one project or one person (Home altitude v1, One
- * place to look v1). The stops are in the title row.
- */
 export function Home({ state }: { state: State }) {
   const { category } = state.altitude;
   return (
@@ -202,10 +161,6 @@ function useReviewLinks(account: Expect | null) {
   return account ? reviewsForHome(account) : [];
 }
 
-/**
- * Home's top: what needs you, then your projects. With no projects and
- * nothing waiting it is the first run, with New project alone.
- */
 function Top({ state }: { state: State }) {
   const home = state.home;
   const rows = homeRows(state);
@@ -249,25 +204,16 @@ function Top({ state }: { state: State }) {
   );
 }
 
-/** Why Home's last read failed, and Try again: under what needs you, on Home's top and in a kind's list alike. */
 function Failed({ home }: { home: State['home'] }) {
   if (!home?.failure) return null;
   return <div class="error more">{message(home.failure)} <button type="button" class="link-button" onClick={() => void loadHome()}>Try again</button></div>;
 }
 
-/**
- * What needs you, at the top of Home, by kind (One place to look v1): meetings
- * to approve, checks to retry, follow-ups to send, follow-ups to update, then
- * checks still on their way. A kind with one row shows that
- * row; with more, one line that opens its list. Its count is the sidebar's
- * badge. With nothing waiting, one quiet line.
- */
 function NeedsYou({ state, rows }: { state: State; rows: readonly NeedRow[] }) {
   const home = state.home;
   if (home?.failure && rows.length === 0) return <section class="needs-section" data-testid="home-error"><Failed home={home} /></section>;
   if (rows.length === 0) {
     // One quick empty response does not settle Home: reviews and runs may still be on their first read.
-    // Later refreshes keep saying what the last whole load found.
     const first = !home || (home.loading && !home.settled);
     return (
       <section class="needs-section" data-testid="needs" aria-busy={busy(home)}>
@@ -275,7 +221,6 @@ function NeedsYou({ state, rows }: { state: State; rows: readonly NeedRow[] }) {
       </section>
     );
   }
-  // The sidebar badge's own count: checks on their way are never counted.
   const waiting = needsCount(state);
   const { shown, name } = needRowsOf(state, rows);
   return (
@@ -288,13 +233,6 @@ function NeedsYou({ state, rows }: { state: State; rows: readonly NeedRow[] }) {
   );
 }
 
-/**
- * One kind's list: Home zoomed into it (One place to look v1). Its verb and
- * how many, then its rows exactly as Needs you shows them, the newest first,
- * and, as there, why Home's last read failed, with Try again. The title row's
- * Home, Escape, the stops and the sidebar's Home go back to the top; so does
- * the store, by itself, once its last row is dealt with.
- */
 function CategoryList({ state, category }: { state: State; category: NeedCategory }) {
   const all = homeRows(state);
   const rows = homeCategories(all).find(each => each.category === category)?.rows ?? [];

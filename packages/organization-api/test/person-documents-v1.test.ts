@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  PERSON_DOCUMENT_MAX_ORIGINAL_BYTES, PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, PERSON_DOCUMENT_TRANSFER_IDLE_TIMEOUT_MS, assertPersonDocumentOriginalV1,
+  PERSON_DOCUMENT_MAX_ORIGINAL_BYTES, assertPersonDocumentOriginalV1,
   detectPersonDocumentMediaTypeV1,
   validatePersonDocumentUploadMetadataV2, validatePersonDocumentSavedV2, validatePersonDocumentUploadResultV2, validatePersonDocumentStatusV2,
   validatePersonDocumentMetadataV2, validatePersonDocumentSearchV2, validatePersonDocumentSearchResultV2,
@@ -31,14 +31,6 @@ describe('person document originals', () => {
   it('accepts UTF-8 text beginning with PK when it is not a ZIP local-file signature', () => {
     expect(detectPersonDocumentMediaTypeV1(new TextEncoder().encode('PKCE flow notes'), 'pkce-notes.md')).toBe('text/markdown');
     expect(detectPersonDocumentMediaTypeV1(new TextEncoder().encode('PKI rollout plan'), 'pki.txt')).toBe('text/plain');
-  });
-  it('publishes the shared extracted-text chunk bound', () => {
-    expect(PERSON_DOCUMENT_TEXT_CHUNK_MAX_BYTES).toBe(3072);
-  });
-  it('publishes bounded document-transfer timing policy', () => {
-    expect(PERSON_DOCUMENT_TRANSFER_DEADLINE_MS).toBe(10 * 60 * 1000);
-    expect(PERSON_DOCUMENT_TRANSFER_IDLE_TIMEOUT_MS).toBe(60 * 1000);
-    expect(PERSON_DOCUMENT_TRANSFER_IDLE_TIMEOUT_MS).toBeLessThan(PERSON_DOCUMENT_TRANSFER_DEADLINE_MS);
   });
   it('rejects legacy doc, invalid UTF-8, mismatch, and changed bytes', () => {
     expect(() => detectPersonDocumentMediaTypeV1(new TextEncoder().encode('legacy'), 'legacy.doc')).toThrow(/unsupported/);

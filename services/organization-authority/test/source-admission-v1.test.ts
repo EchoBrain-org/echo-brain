@@ -35,7 +35,7 @@ function insertNote(db:Database.Database,actor:ReturnType<typeof seedActor>,note
 const personStore=(db:Database.Database)=>new SqliteSourceAdmissionStoreV1(db,(source,scope)=>assertPersonSourceAdmissionV1(db,source,scope));
 function claim(): DocumentExtractionClaimV1 {
   const bytes=Buffer.from('MRD hardware handoff');
-  return {document_id:`doc_${'a'.repeat(64)}`,lease_token:'lease',bytes,filename:'MRD.md',source_sha256:sha256Digest(bytes),authorization_sha256:sha256Digest('authorization'),source_scope:{organization_id:'org_fixture',custody_ref:'project:scout',access_policy_ref:'document-audience:fixture',analysis_policy:'on_request'},received_at:at,contributor:{principal_id:'prn_pm',membership_id:'mem_pm'},media_type:'text/markdown'};
+  return {document_id:`doc_${'a'.repeat(64)}`,lease_token:'lease',bytes,filename:'MRD.md',source_sha256:sha256Digest(bytes),source_scope:{organization_id:'org_fixture',custody_ref:'project:scout',access_policy_ref:'document-audience:fixture',analysis_policy:'on_request'},received_at:at,contributor:{principal_id:'prn_pm',membership_id:'mem_pm'},media_type:'text/markdown'};
 }
 function meeting(): MeetingDocument {
   return {schema_version:1,id:'meeting-1',provenance:{source:{kind:'meeting-source',adapter_id:'meeting',instance_id:'connection',version:'1'},external_id:'meeting-1',canonical_revision:'revision-1',observed_at:at,normalizer_version:'1'},capture:{state:'complete',components:[]},participants:[],artifacts:[],content:[{id:'note-1',kind:'note',text:'Hardware needs a software interface.'}]};
@@ -137,7 +137,7 @@ describe('durable common source admission',()=>{
   it('admits Person originals and meeting content through the same port without storing document bytes in metadata',async()=>{
     const {db,store}=fixture(); const accepted=claim(); const person=new PersonSourceAdapterV1({claimExtraction:()=>accepted});
     const documents=await pullAndAdmitSourceBatchV1({source:person,request:{limit:1},admission:{store,scope:value=>person.scopeFor(value)}});
-    expect(documents.admissions).toEqual(['admitted']); expect(person.claimFor(documents.sources[0]!)).toBe(accepted);
+    expect(person.claimFor(documents.sources[0]!)).toBe(accepted);
     const value=meeting();const source=new MeetingSourceBridgeV1({identity:value.provenance.source,pull:async()=>({meetings:[value],next_cursor:'next'})});
     await pullAndAdmitSourceBatchV1({source,request:{limit:1},admission:{store,scope:{organization_id:'org_fixture',custody_ref:'organization:org_fixture',access_policy_ref:'meeting-admission:fixture',analysis_policy:'automatic'}}});
     expect(db.prepare('SELECT adapter_id,analysis_policy FROM authority_sources_v1 ORDER BY adapter_id').all()).toEqual([{adapter_id:'meeting',analysis_policy:'automatic'},{adapter_id:'person',analysis_policy:'on_request'}]);

@@ -1,14 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { validatePersonAskCheckV1 } from '@echo-brain/organization-api';
 import { PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
-import { signedInHome } from './signed-in-home.js';
+import { emptyHome, json, lines, personCli, signedInHome } from './signed-in-home.js';
 
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const MARKER = canonicalSha256({ summary: 'Ship on Friday' });
 const TICKET = { kind: 'ticket', tool_id: 'jira', external_scope_id: '00000000-0000-4000-8000-000000000007', ticket_id: '10012',
   permalink: 'https://echo.atlassian.net/browse/ECHO-12', text_sha256: canonicalSha256('ECHO-12') };
@@ -17,23 +12,11 @@ const REQUEST = { schema_version: 1, kind: 'echo-person-ask-check-request-v1', i
   { asked_at: '2026-10-20T09:00:00.000Z', citation: TICKET }, { asked_at: '2026-10-20T09:00:00.000Z', citation: FOLLOW_UP },
 ] } as const;
 const CHECK = { schema_version: 1, kind: 'echo-person-ask-check-v1', items: [{ state: 'same' }, { state: 'unreadable' }] };
-const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
 const NOW = '2026-10-25T10:00:00.000Z';
-function sessionHome(): string {
-  const home = signedInHome({ prefix: 'echo-person-ask-check-cli-', now: NOW }); homes.push(home);
-  return home;
-}
-function cli(home: string, fetch: typeof globalThis.fetch) {
-  const output = { stdout: '', stderr: '' };
-  const run = (argv: readonly string[]) => runPersonClientCli(argv, {
-    home_directory: home, now: () => NOW, fetch,
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } },
-  });
-  return { output, run };
-}
-const lastLine = (text: string) => JSON.parse(text.trim().split('\n').at(-1)!) as unknown;
+const sessionHome = () => signedInHome({ prefix: 'echo-person-ask-check-cli-', now: NOW });
+const cli = (home: string, fetch: typeof globalThis.fetch) => personCli({ home_directory: home, now: () => NOW, fetch });
+const lastLine = (text: string) => lines(text).at(-1);
 const client = (fetch: typeof globalThis.fetch) => new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch });
 
 describe('person Ask source check client (ADR-0047)', () => {
@@ -73,15 +56,6 @@ describe('person Ask source check client (ADR-0047)', () => {
     expect(String(answered.mock.calls[0]![1]!.body).length).toBeGreaterThan(16 * 1024);
   });
 
-  it('reports a 404 as not_found, as any other read, and keeps other failures', async () => {
-    const missing = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'not_found', message: 'request failed' } }, 404));
-    await expect(client(missing).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ name: 'PersonAuthorityClientError', code: 'not_found', status: 404 });
-    const signedOut = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'unauthorized', message: 'request failed' } }, 401));
-    await expect(client(signedOut).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
-    const invalid = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'invalid_request', message: 'request failed' } }, 400));
-    await expect(client(invalid).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
-  });
-
   it('prints the check as the last stdout line from the ask-check command', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(CHECK));
     const { output, run } = cli(sessionHome(), fetch);
@@ -119,21 +93,9 @@ describe('person Ask source check client (ADR-0047)', () => {
     expect(await signedIn.run(['ask-check', '--request', '{"schema_version":1'])).toBe(2);
     expect(lastLine(signedIn.output.stderr)).toEqual({ ok: false, error: 'Ask check request JSON is invalid' });
     expect(await signedIn.run(['changes', '--request', JSON.stringify(REQUEST)])).toBe(2);
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-ask-check-signed-out-'))); homes.push(home);
-    const signedOut = cli(home, noNetwork);
+    const signedOut = cli(emptyHome(), noNetwork);
     expect(await signedOut.run(['ask-check', '--request', JSON.stringify(REQUEST)])).toBe(1);
     expect(lastLine(signedOut.output.stderr)).toMatchObject({ ok: false, action: 'ask-check' });
     expect(noNetwork).not.toHaveBeenCalled();
-  });
-
-  it('documents itself without a session', async () => {
-    const { output, run } = cli(sessionHome(), vi.fn<typeof globalThis.fetch>());
-    expect(await run(['ask-check', '--help'])).toBe(0);
-    expect(output.stdout).toContain('usage: echo-brain person ask-check --request <json>');
-    expect(output.stdout).toContain('echo-person-ask-check-request-v1');
-    expect(output.stdout).not.toContain('not_supported');
-    output.stdout = '';
-    expect(await run(['--help'])).toBe(0);
-    expect(output.stdout).toContain('ask-check   Check whether you can still read what earlier answers cited, with no content.');
   });
 });

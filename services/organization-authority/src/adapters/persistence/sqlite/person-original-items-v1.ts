@@ -15,7 +15,6 @@ import type { PersonAccessAuthorization } from "@echo-brain/organization-authori
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import type Database from "better-sqlite3";
 import { appendAuditRowV1 } from "./audit-row-v1.js";
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline";
 import type {
   PersonItemPositionV1,
   PersonListStoreScopeV1,
@@ -132,9 +131,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     private readonly organizationId: string,
   ) {
     this.imported = new SqlitePersonImportedMeetingsV1(database);
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Person items require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} with foreign keys enabled`);
-    }
   }
 
   collect(input: Parameters<PersonOriginalItemsPortV1["collect"]>[0]): ReturnType<PersonOriginalItemsPortV1["collect"]> {

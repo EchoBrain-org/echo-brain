@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import type { Sha256Digest } from '@echo-brain/federation-protocol';
 import { publishedApprovalOfRecordV1 } from './published-approval-records-v1.js';
 
@@ -61,11 +60,7 @@ export const TRIGGER_RUN_ATTEMPTS_MAX_V1 = 3;
  * returning anything from them.
  */
 export class SqliteTriggerRunsV1 {
-  constructor(private readonly database: Database.Database, private readonly now: () => Date = () => new Date()) {
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Trigger runs require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} state with foreign keys enabled`);
-    }
-  }
+  constructor(private readonly database: Database.Database, private readonly now: () => Date = () => new Date()) {}
 
   /** The after-record hook supplies its active receipt transaction. */
   enqueueApprovedRecord(transaction: Database.Database, event: AfterApprovedRecordEventV1): void {
@@ -145,7 +140,7 @@ export class SqliteTriggerRunsV1 {
       const current = this.read(actor, runId);
       if (current === undefined) return { kind: 'not_found' } as const;
       if (current.state === 'done' || current.state === 'failed') return { kind: current.state } as const;
-      const currentTime = this.currentTime();
+      const currentTime = this.now();
       const timestamp = currentTime.toISOString();
       if (current.state === 'running' && current.lease_expires_at! > timestamp) return { kind: 'running' } as const;
       const anotherLiveRun = this.database.prepare(`SELECT 1 FROM authority_trigger_runs_v1 WHERE trigger='approved_record'
@@ -169,7 +164,7 @@ export class SqliteTriggerRunsV1 {
   renew(runId: string, leaseToken: string, leaseMs: number): boolean {
     if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0) throw new TypeError('Trigger run lease must be a positive integer');
     return this.immediate(() => {
-      const currentTime = this.currentTime();
+      const currentTime = this.now();
       const timestamp = currentTime.toISOString();
       return this.database.prepare(`UPDATE authority_trigger_runs_v1 SET lease_expires_at=?
         WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(
@@ -224,12 +219,7 @@ export class SqliteTriggerRunsV1 {
   }
 
   private timestamp(): string {
-    return this.currentTime().toISOString();
-  }
-  private currentTime(): Date {
-    const value = this.now();
-    if (!(value instanceof Date) || Number.isNaN(value.getTime())) throw new TypeError('Trigger run clock returned an invalid date');
-    return value;
+    return this.now().toISOString();
   }
   private immediate<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Trigger run operation needs an idle database');

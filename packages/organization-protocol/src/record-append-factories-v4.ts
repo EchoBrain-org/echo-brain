@@ -8,7 +8,6 @@ export interface RecordAppendFactoryOptionsV4 {
   readonly pinned_authority: PinnedOrganizationAuthority; readonly state_lineage_id: string;
   readonly sign: Parameters<typeof createOrganizationRecordEnvelopeV4>[3]; readonly codecs: RecordInputCodecRegistryV4;
 }
-/** Shared signed envelope construction for every approval surface. */
 export function createRecordEnvelopeFactoryV4(options: RecordAppendFactoryOptionsV4, input: Pick<Parameters<typeof createOrganizationRecordEnvelopeV4>[0], 'issued_at' | 'human_act_record_input' | 'source_provenance' | 'processor_provenance'>, nextEnvelopeId: () => string) {
   const { pinned_authority: pinned, state_lineage_id: lineage, codecs, sign } = options;
   return {

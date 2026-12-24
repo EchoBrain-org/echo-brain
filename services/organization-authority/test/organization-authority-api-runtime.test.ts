@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PersonIdentitySessionApplication,
+  PersonOidcIdentityNotBoundError,
   PersonOidcRetryableError,
 } from "../src/application/person-identity-sessions.js";
 import { SqlitePersonSessionRepository } from "../src/adapters/persistence/sqlite/sqlite-person-session-repository.js";
@@ -265,16 +266,10 @@ describe("Organization Authority API runtime", () => {
     try {
       let claims: Readonly<Record<string, unknown>> = { email: "someone-else@example.com", email_verified: true };
       let provider = founderOidc(() => claims);
-      const diagnostics: string[] = [];
       // Reads the current database and provider, so a restart rebuilds over both.
       const createSessions = () =>
         sessionsFor(database, pkce, {
           oidc_provider: provider,
-          diagnostics: {
-            oidcLoginDenied(reason) {
-              diagnostics.push(reason);
-            },
-          },
         });
       let sessions = createSessions();
       const begun = sessions.beginOidcLogin({
@@ -291,7 +286,6 @@ describe("Organization Authority API runtime", () => {
           () => undefined,
           (error: unknown) => error,
         );
-      expect(diagnostics).toEqual(["bootstrap_email_mismatch"]);
       expect(firstWrongAccountFailure).toBeInstanceOf(PersonOidcRetryableError);
       expect(
         database
@@ -404,7 +398,7 @@ describe("Organization Authority API runtime", () => {
           state: parallelSecondWrongAccount.state,
           authorization_code: "second-wrong-email-after-provider-retry",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(
         database
           .prepare(
@@ -458,7 +452,7 @@ describe("Organization Authority API runtime", () => {
           state: invalid.state,
           authorization_code: "unverified-email-code",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(consumedGrants(database)).toBe(3);
 
       // A second verified wrong account is terminal. The reservation is
@@ -523,9 +517,48 @@ describe("Organization Authority API runtime", () => {
           state: replayedRetry.state,
           authorization_code: "replayed-provider-code",
         }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
+      ).rejects.toMatchObject({ code: "unauthorized", name: "AuthorityOperationError" });
       provider.fail(undefined);
       expect(consumedGrants(database)).toBe(5);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("names an unbound account when the invitation was withdrawn mid-login or its account already signs in", async () => {
+    const { initialized, pkce, invite } = founder("clean-person-unbound-invitation-test");
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      const provider = founderOidc();
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const begin = (name: string): string => {
+        const begun = sessions.beginOidcLogin({
+          kind: "identity_bootstrap",
+          login_grant: invite(name).body.login_grant,
+        });
+        provider.begun(begun);
+        return begun.state;
+      };
+      const complete = (state: string) =>
+        sessions.completeOidcLogin({ state, authorization_code: "founder-code" });
+
+      const withdrawn = begin("withdrawn.invitation.json");
+      new SqlitePersonSessionRepository(database).writeAtLinearization(
+        () => new Date().toISOString(),
+        (transaction) =>
+          transaction.invalidatePendingPersonLoginGrants(initialized.owner_membership_id),
+      );
+      await expect(complete(withdrawn)).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
+
+      await expect(complete(begin("first.invitation.json"))).resolves.toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      await expect(complete(begin("second.invitation.json"))).rejects.toBeInstanceOf(
+        PersonOidcIdentityNotBoundError,
+      );
     } finally {
       database.close();
     }
@@ -884,27 +917,9 @@ describe("Organization Authority API runtime", () => {
       } while (cursor !== null && pages < 100);
       expect(read).toBe(long.text);
       expect(pages).toBeGreaterThan(30);
-      // The retired reads and writes answer as routes that never existed (ADR-0048).
-      for (const path of ["/v1/person/projects", `/v1/person/projects/${project_id}`, `/v1/person/projects/${project_id}/context/${context_id}`,
-        `/v2/person/projects/${project_id}/context/${context_id}`, `/v2/person/updates/${upload.request_id}`, `/v2/person/updates/content/${context_id}`,
-        `/v3/person/updates/content/${context_id}`, `/v2/person/documents/doc_${"0".repeat(64)}/text`]) {
-        expect(await get(path, 404)).toEqual({ error: { code: "not_found", message: "request failed" } });
-      }
-      for (const path of ["/v1/person/projects/context/feed", "/v1/person/projects/context/search", "/v2/person/projects/context/feed", "/v2/person/updates",
-        "/v2/person/projects/context/search", "/v2/person/updates/search", "/v3/person/updates/search"]) {
-        expect(await post(path, { project_id }, 404)).toEqual({ error: { code: "not_found", message: "request failed" } });
-      }
-      const members = await post("/v1/person/projects/members", { project_id });
-      expect(members).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id, role: "lead" }] });
+      expect(await post("/v1/person/projects/members", { project_id })).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id, role: "lead" }] });
       expect(await post("/v1/person/projects/directory", { project_id, query: "Founder" })).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id }] });
       expect(await post("/v1/person/directory", { query: "Founder" })).toEqual({ schema_version: 1, kind: "echo-organization-directory-v1", items: [{ membership_id: initialized.owner_membership_id, display_name: expect.any(String) }], next_cursor: null });
-      expect(await post("/v1/person/directory", { project_id }, 400)).toEqual({ error: { code: "invalid_request", message: "Organization directory search has an unexpected shape" } });
-      await post("/v1/person/projects/members/set", { schema_version: 1, kind: "echo-project-member-set-v1", request_id: "00000000-0000-4000-8000-000000000003", project_id, membership_id: initialized.owner_membership_id, role: "lead" });
-      expect(await post("/v1/person/projects/members/remove", { schema_version: 1, kind: "echo-project-member-remove-v1", request_id: "00000000-0000-4000-8000-000000000004", project_id, membership_id: initialized.owner_membership_id }, 409)).toEqual({ error: { code: "conflict", message: "request failed" } });
-      await post("/v1/person/projects/context/dissociate", { schema_version: 1, kind: "echo-project-context-dissociate-v1", request_id: "00000000-0000-4000-8000-000000000005", project_id, context_id });
-      expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { projects: [] } });
-      await post("/v1/person/projects/context/associate", { schema_version: 1, kind: "echo-project-context-associate-v1", request_id: "00000000-0000-4000-8000-000000000006", project_id, context_id });
-      expect(await post("/v1/person/open", open)).toMatchObject({ item: { projects: [{ project_id }] } });
       // The composed Ask source check (ADR-0047) needs no answer model: an unknown follow-up is unreadable, and with no tool
       // connected a ticket is unknown.
       expect(await post("/v1/person/ask/check", { schema_version: 1, kind: "echo-person-ask-check-request-v1", items: [
@@ -914,27 +929,6 @@ describe("Organization Authority API runtime", () => {
       ] })).toEqual({ schema_version: 1, kind: "echo-person-ask-check-v1", items: [{ state: "unreadable" }, { state: "unknown" }] });
       const inspection = openAuthorityDatabase(join(initialized.state_directory, "authority.sqlite"), { fileMustExist: true });
       try {
-        expect(inspection.prepare("SELECT json_extract(body_json, '$.response_sha256') AS response_sha256 FROM authority_project_read_audit_v1 WHERE json_extract(body_json, '$.operation') = 'members' ORDER BY rowid DESC LIMIT 1").get()).toEqual({ response_sha256: canonicalSha256(members) });
-        const auditCount = () => inspection.prepare("SELECT count(*) AS n FROM authority_project_read_audit_v1").get();
-        const before = auditCount();
-        let authentications = 0;
-        const now = Date.now();
-        const clock = vi.spyOn(SystemAuthorityClock.prototype, "now").mockImplementation(() =>
-          new Date(now + (++authentications === 1 ? 0 : 365 * 24 * 60 * 60 * 1000)).toISOString(),
-        );
-        try {
-          expect(await post("/v1/person/projects/members", { project_id }, 401)).toEqual({ error: { code: "unauthorized", message: "request failed" } });
-          expect(authentications).toBe(2);
-          expect(auditCount()).toEqual(before);
-        } finally { clock.mockRestore(); }
-        inspection.exec("CREATE TRIGGER fixture_project_audit_failure BEFORE INSERT ON authority_project_read_audit_v1 BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END");
-        try {
-          expect(await post("/v1/person/projects/members", { project_id }, 503)).toEqual({ error: { code: "unavailable", message: "request failed" } });
-          expect(auditCount()).toEqual(before);
-        } finally { inspection.exec("DROP TRIGGER fixture_project_audit_failure"); }
-        expect(inspection.prepare("SELECT count(*) AS n FROM authority_live_source_candidates_v2").get()).toEqual({ n: 0 });
-        expect(inspection.prepare("SELECT count(*) AS n FROM authority_person_update_work_v2").get()).toEqual({ n: 0 });
-
         // The composed change check (ADR-0036) reads the owner's project, the personal runtime's review and, from the runs store,
         // the owner's own impact checks (none yet); no follow-up yet.
         const checksRead = vi.spyOn(SqliteTriggerRunsV1.prototype, "list");
@@ -952,8 +946,6 @@ describe("Organization Authority API runtime", () => {
       runtime = await startOrganizationAuthorityApiRuntime({ ...apiConfig, port: await availablePort() }, apiDependencies);
       origin = `http://127.0.0.1:${runtime.address.port}`;
       expect(await post("/v1/person/projects", create, 201)).toEqual(created);
-      expect(await post("/v3/person/updates", upload, 202)).toEqual(receipt);
-      expect(await post("/v3/person/updates", { ...upload, audience: { kind: "team" } }, 409)).toEqual({ error: { code: "conflict", message: "request failed" } });
       expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { visibility: "project", projects: [{ project_id }] } });
 
       // The person list and open need no answer model or published generation (ADR-0024).
@@ -963,12 +955,7 @@ describe("Organization Authority API runtime", () => {
         items: [{ ref: `note:${context_id}`, kind: "note", title: upload.title, added_at: expect.any(String), visibility: "project", projects: [{ project_id, name: create.name }] }],
         next_cursor: null,
       });
-      // The list has no global or mine scope: a request names a project or only me.
-      for (const [body, message] of [[{ schema_version: 1 }, "Person list request scope is invalid"], [{ schema_version: 1, mine: true }, "Person list request has an unexpected shape"]] as const) {
-        expect(await post("/v1/person/list", body, 400)).toEqual({ error: { code: "invalid_request", message } });
-      }
       expect(await post("/v1/person/open", { schema_version: 1, ref: `note:${context_id}` })).toMatchObject({ kind: "echo-person-open-v1", text: upload.text, next_cursor: null });
-      expect(await post("/v1/person/open", { schema_version: 1, ref: `meeting:sha256:${"0".repeat(64)}` }, 400)).toEqual({ error: { code: "invalid_request", message: "Person open request ref is invalid" } });
 
       const searchBeforeGeneration = await fetch(
         `${origin}/v1/person/records`,

@@ -1,5 +1,3 @@
-// Desktop refresh and notifications v1, end to end: the real person client's
-// change check against the fixture Authority.
 import { expect, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,12 +20,10 @@ test('the 2026-10-15 scenario: added to a project while ECHO keeps focus, the si
   // The first check, at sign-in, only learns: its fingerprints, and every page of Ari's projects (which filled the sidebar).
   await expect.poll(checks).toBe(1);
   await expect.poll(lists).toBe(2);
-  // Another person adds Ari to Comet. Nothing happens to the window: no focus change, no shown, no click.
   writeFileSync(join(run.home, 'project-added'), '');
   await expect(rows).toHaveCount(3, { timeout: 30_000 });
   await expect(rows.first()).toContainText('Comet');
   await expect.poll(() => notices(run)).toEqual([{ title: 'ECHO', body: 'You were added to Comet', target: { kind: 'project', project_id: PROJECT_ADDED } }]);
-  // The log says which area moved, by name only, and that the window never came or went.
   expect(desktopLog()).toMatch(/changes moved projects\n/);
   expect(desktopLog()).not.toMatch(/lifecycle /);
   expect(desktopLog()).not.toMatch(/sha256:|prj_/);
@@ -66,7 +62,6 @@ test('a hidden window is notified, and reads what shows once it is shown again',
   expect(homeReads()).toBe(before);
   await emit(app, 'echo-test:shown');
   await expect.poll(homeReads).toBe(before + 1);
-  // Two to update now: one line on Home's top, whose list holds the new one.
   await page.getByTestId('need-category').and(page.locator('[data-category="update"]')).click();
   await expect(page.getByTestId('need-row').filter({ hasText: 'order six weeks ahead' })).toBeVisible();
   expect(desktopLog()).toMatch(/lifecycle shown\n/);

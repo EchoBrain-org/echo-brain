@@ -52,15 +52,5 @@
         "path"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "@echo-brain/provider-synthetic-demo implementation",
-        "path": "providers/synthetic-demo/src/source/synthetic-demo-meeting-source-v1.ts",
-        "export": "loadSyntheticDemoMeetingCorpusV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

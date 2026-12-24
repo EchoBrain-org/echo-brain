@@ -1,6 +1,5 @@
 import { abortableProviderOperationV1, BoundedJsonResponseErrorV1, disposeProviderResponseV1, readBoundedJsonResponseV1 } from './bounded-json-response-v1.js';
 import { observeProviderHttpRequestV1, providerUpstreamServiceV1 } from './provider-http-diagnostics-v1.js';
-import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import { PERSON_PROVIDER_FAILURE_CODES_V1, type PersonProviderV1 } from './person-provider-v1.js';
@@ -11,7 +10,7 @@ export interface PersonProviderAuthenticatedFetchV1 {
 }
 export const PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 = 1024 * 1024;
 
-/** The product owns endpoint/selector validation; this owns the bounded authenticated JSON exchange. */
+/** The product owns endpoint validation; this owns the bounded authenticated JSON exchange. */
 export function createPersonProviderJsonTransportV1<Input extends { readonly signal?: AbortSignal }>(
   provider: Pick<PersonProviderV1, 'copyBinding' | 'failure'>,
   authenticated: PersonProviderAuthenticatedFetchV1,
@@ -22,12 +21,8 @@ export function createPersonProviderJsonTransportV1<Input extends { readonly sig
   }>,
 ) {
   const binding = provider.copyBinding(authenticated.binding);
-  const digest = canonicalSha256(binding);
   const failure: PersonProviderV1['failure'] = provider.failure;
   const fetchAuthenticated = authenticated.fetch.bind(authenticated);
-  const current = () => {
-    if (canonicalSha256(provider.copyBinding(authenticated.binding)) !== digest) failure('stale_access_state');
-  };
   return Object.freeze({
     binding,
     async request(input: Input): Promise<unknown> {
@@ -37,7 +32,6 @@ export function createPersonProviderJsonTransportV1<Input extends { readonly sig
       const signal = input.signal === undefined ? timeout : AbortSignal.any([input.signal, timeout]);
       let response: Response | undefined;
       try {
-        current();
         response = await observeProviderHttpRequestV1({ upstream_service: providerUpstreamServiceV1(binding.tool_id), upstream_operation: 'provider_read' }, () =>
           abortableProviderOperationV1(() => fetchAuthenticated(selected.url.href, {
             method: selected.method ?? 'GET', redirect: 'error', signal,
@@ -56,7 +50,6 @@ export function createPersonProviderJsonTransportV1<Input extends { readonly sig
         if (responseFormat === undefined && !/^application\/(?:json|[a-z0-9.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) failure('invalid_output');
         const result = await (responseFormat?.decode ?? readBoundedJsonResponseV1)(response, { maxBytes: PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1, signal });
         signal.throwIfAborted();
-        current();
         return result;
       } catch (error) {
         input.signal?.throwIfAborted();

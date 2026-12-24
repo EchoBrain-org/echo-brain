@@ -13,45 +13,25 @@ import { AGENTIC_RESEARCH_BUDGETS_V1 } from "./agentic-research-v1.js";
 import { DOCUMENT_UPDATE_RENDERER_V1, type DocumentProposalV1, type DocumentUpdateEventV1 } from "./renderers/document-update-renderer-v1.js";
 import { IMPACT_CARD_RENDERER_V1 } from "./renderers/impact-card-renderer-v1.js";
 
-/**
- * Trigger definitions (research trigger contract v1, section 1). Adding a
- * trigger is one definition here (plus a renderer, or none for research-only
- * use) and its evaluation cases. The audit's and the staging API's lists of
- * allowed triggers come from this list; the loop never sees it.
- */
+/** The audit's and the staging API's lists of allowed triggers come from this list; the loop never sees it. */
 export interface AgenticTriggerDefinitionV1<Event, Result = unknown> {
   /** A label for audit and evaluation; nothing branches on it. */
   readonly name: string;
-  /** The trigger's event from its input, or an `invalid_request` error. */
   parseEvent(input: unknown): Event;
-  /**
-   * The event's brief, for the scope the run reads (its desk's). A task names
-   * its starting items by slot (`agenticStartingSlotV1`) because their ids
-   * exist only once the loop has read them; the loop fills them in one pass.
-   */
+  /** A task names its starting items by slot, because their ids exist only once the loop has read them. */
   brief(event: Event, scope: AgenticTriggerScopeV1): AgenticBriefV1;
-  /** Who waits on its runs (live or background); `brief` always carries this profile. It sets no limit. */
   readonly budget: keyof typeof AGENTIC_RESEARCH_BUDGETS_V1;
-  /**
-   * Turns the bundle and the trigger's event into the trigger's result. Ask's
-   * writer is composed by the runner, which holds its prompts and response
-   * version; a research-only trigger has none.
-   */
+  /** The runner composes Ask's writer, which needs its prompts; a research-only trigger has none. */
   readonly renderer?: AgenticRendererV1<Event, Result>;
   /**
-   * Where the run reads. `requested`: the scope the request names.
-   * `record_project`: the project of its first starting item, an approved
-   * record, or everything the actor can read when the record is in none. A
-   * record in no project is researched by search alone: its brief has no list.
+   * `record_project`: the project of its first starting item, or everything the actor can read when the record is in none.
    * `starting_only`: inputs already authorized by the calling application.
    */
   readonly scope: "requested" | "record_project" | "starting_only";
 }
 
-/** Where a run reads, as far as its brief may depend on it: the kind of scope the run's desk binds. */
 export interface AgenticTriggerScopeV1 { readonly kind: EvidenceDeskPortV2["scope"]["kind"] }
 
-/** Freezes a definition and gives its brief the budget its label names, so the two can never disagree. */
 function define<Event, Result = unknown>(definition: Omit<AgenticTriggerDefinitionV1<Event, Result>, "brief"> & { brief(event: Event, scope: AgenticTriggerScopeV1): Omit<AgenticBriefV1, "budget"> }): AgenticTriggerDefinitionV1<Event, Result> {
   return Object.freeze({ ...definition, brief: (event: Event, scope: AgenticTriggerScopeV1): AgenticBriefV1 => ({ ...definition.brief(event, scope), budget: AGENTIC_RESEARCH_BUDGETS_V1[definition.budget] }) });
 }
@@ -59,14 +39,12 @@ function define<Event, Result = unknown>(definition: Omit<AgenticTriggerDefiniti
 function invalid(message: string): never {
   throw new AuthorityOperationError("invalid_request", message);
 }
-/** A plain object with exactly these fields. */
 function fields(input: unknown, keys: readonly string[], label: string): Readonly<Record<string, unknown>> {
   if (typeof input !== "object" || input === null || Array.isArray(input)) invalid(`${label} input must be an object`);
   const present = Object.keys(input);
   if (present.length !== keys.length || !keys.every(key => present.includes(key))) invalid(`${label} input must have exactly ${keys.join(", ")}`);
   return input as Readonly<Record<string, unknown>>;
 }
-/** A citation released by an earlier request: a ticket, a page, or an ECHO record or document. */
 function citation(value: unknown, label: string): unknown {
   try {
     const kind = typeof value === "object" && value !== null ? (value as { readonly kind?: unknown }).kind : undefined;
@@ -83,18 +61,13 @@ const ask = define<AskEventV1>({
   name: "ask", budget: "live", scope: "requested",
   parseEvent(input: unknown): AskEventV1 {
     const event = fields(input, ["question"], "Ask");
-    // The product's question rule, so the evaluation sees what people see.
     try { return Object.freeze({ question: validatePersonQuestionText(event.question) }); }
     catch (error) { return invalid(error instanceof Error ? error.message : "Ask question is invalid"); }
   },
   brief: (event: AskEventV1) => ({ goal: { kind: "question", question: event.question }, starting: [], options: {} }),
 });
 
-/**
- * The approved record (spec section 5; replaces Check): research starts from a record a person just approved and finds
- * what its decisions bear on. The impact card adds owners and dates from each item's own details, so research never looks
- * for them. Only a run in the record's one project reads "this project".
- */
+/** The impact card adds owners and dates from each item's own details, so research never looks for them. */
 function approvedRecordTask(project: boolean): string {
   return [
     `A PM just approved record ${agenticStartingSlotV1(1)}.`,
@@ -111,8 +84,8 @@ const approvedRecord = define<ApprovedRecordEventV1>({
     if ((record as { readonly kind: unknown }).kind !== "approved_record") invalid("An approved-record run starts from an approved record citation");
     return Object.freeze({ record });
   },
-  // The record is the whole point: research never runs without it. A record in no single project reads everything the
-  // approver can read, so research searches the record's own terms and opens hits; it never lists whole inventories.
+  // Research never runs without the record. One in no single project reads everything the approver can read, so research
+  // searches the record's own terms and never lists whole inventories.
   brief: (event: ApprovedRecordEventV1, scope: AgenticTriggerScopeV1) => {
     const project = scope.kind === "project";
     return {
@@ -151,7 +124,7 @@ export const DOCUMENT_UPDATE_TRIGGER_V1 = define<DocumentUpdateEventV1, Document
 
 export const AGENTIC_TRIGGER_DEFINITIONS_V1: readonly AgenticTriggerDefinitionV1<unknown>[] = Object.freeze([ask, approvedRecord, DOCUMENT_UPDATE_TRIGGER_V1]);
 
-/** The triggers an audit record may name: every definition but Ask, whose audit records carry no trigger. */
+/** Every definition but Ask, whose audit records carry no trigger. */
 export const AGENTIC_TRIGGER_NAMES_V1: readonly string[] = Object.freeze(AGENTIC_TRIGGER_DEFINITIONS_V1.filter(definition => definition !== ask).map(definition => definition.name));
 
 export type { DocumentProposalV1 } from "./renderers/document-update-renderer-v1.js";

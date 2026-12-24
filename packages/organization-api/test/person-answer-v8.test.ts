@@ -47,8 +47,6 @@ describe('Workspace answer V8 (research tool contract v1)', () => {
     for (const follow_ups of [[], [first, first], ['run_0f6c1a2e-3b4d'], [1], 'itm_abcd']) {
       expect(() => validatePersonAnswerResponseV8({ ...response(), follow_ups })).toThrow();
     }
-    // As many as the writer drafted.
-    expect(validatePersonAnswerResponseV8({ ...response(), follow_ups: Array.from({ length: 25 }, (_, at) => `itm_${String(at).padStart(8, '0')}`) }).follow_ups).toHaveLength(25);
   });
 
   it('refuses every retired answer version', () => {

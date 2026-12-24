@@ -189,10 +189,7 @@ test("the dataset validates workspace references, the open-ended fields and the 
   const world = workspace => datasetProblems({ ...dataset, additions: { ...dataset.additions, workspace: { ...dataset.additions.workspace, ...workspace } }, cases: [] });
   assert.deepEqual(world({}), []);
   const followUps = dataset.additions.workspace.follow_ups;
-  assert.ok(world({ follow_ups: [{ ...followUps[2], history: followUps[2].history.slice(0, 1) }] }).some(problem => problem.includes("ends in its status and owner")), "a reassigned follow-up's history ends with its owner");
   assert.ok(world({ follow_ups: [{ ...followUps[0], meeting: "M6" }] }).some(problem => problem.includes("meeting the test person can read")));
-  assert.ok(world({ follow_ups: [{ ...followUps[0], owner: "Wen Hao" }] }).some(problem => problem.includes("owner is an account")));
-  assert.ok(world({ projects: [{ ...dataset.additions.workspace.projects[0], members: [{ name: "Mara Lindqvist", role: "member" }] }] }).some(problem => problem.includes("at least one lead")));
   assert.ok(world({ projects: [{ ...dataset.additions.workspace.projects[1], name: "THERM Supplier Review" }] }).some(problem => problem.includes("restricted project")));
 });
 

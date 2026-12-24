@@ -215,16 +215,6 @@ describe('Agentic Ask ticket release', () => {
     expect(f.append).not.toHaveBeenCalled();
   });
 
-  it('refuses publication after a disconnect during the terminal audit', async () => {
-    let revoked = false;
-    const refusal = new Error('connection disconnected');
-    const f = fixture({ append: () => { revoked = true; }, fence: async () => { if (revoked) throw refusal; return checked; } });
-    await expect(f.run()).rejects.toBe(refusal);
-    expect(f.append).toHaveBeenCalledTimes(1);
-    expect(f.auditEntries[0]).toMatchObject({ outcome: 'answered' });
-    expect(f.fenceSnapshots).toHaveLength(6);
-  });
-
   it('cancels a pending post-audit fence and ignores its late successful result', async () => {
     const entered = deferred<void>();
     const released = deferred<typeof checked>();

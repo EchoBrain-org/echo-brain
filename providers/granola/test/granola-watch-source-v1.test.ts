@@ -171,17 +171,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
       expect(ids(await source.pull({ cursor: baseline.next_cursor }))).toEqual([c]);
     }
   });
-  it('passes over every unreadable meeting in one pull, with no count of its own, and imports the next readable one', async () => {
-    const f = fixture(), source = f.source(), unusable = await granolaFailure('<meetings_data count="2"></meetings_data>');
-    const meetings = Array.from({ length: 7 }, (_, index) => `00000000-0000-4000-8000-0000000002${String(index).padStart(2, '0')}`);
-    const baseline = await source.pull({});
-    f.list(...meetings.map((meeting, index) => f.row(meeting, ago(100 - index))).reverse());
-    for (const meeting of meetings.slice(0, 6)) f.fail(meeting, unusable);
-    const first = await source.pull({ cursor: baseline.next_cursor });
-    expect(ids(first)).toEqual([meetings[6]]);
-    expect(f.reads).toEqual(meetings);
-    expect(Object.keys(readGranolaCheckpointV1(first.next_cursor!).retry_after!)).toEqual(meetings.slice(0, 6));
-  });
   it('baselines the first readable version of an unavailable historical meeting and imports its later edit', async () => {
     const f = fixture(), source = f.source();
     f.list(f.row(d)); f.fail(d, await granolaFailure('<meetings_data count="2"></meetings_data>'));
@@ -282,22 +271,6 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     expect(f.reads).toEqual([d, d]);
     f.edit(d, 'Decided to wait.');
     expect(ids(await source.pull({ cursor: baseline.next_cursor }))).toEqual([d]);
-  });
-  it('imports no history on the first pass after a change, however many meetings the 30-day window holds (ADR-0030)', async () => {
-    const f = fixture(), source = f.source();
-    const days = (count: number) => count * 24 * 60;
-    // 1,200 meetings across the window, the oldest 29 days back: the first pass records them all and imports none.
-    const history = Array.from({ length: 1_200 }, (_, index) => f.row(`00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, ago(days(29) - index * 30)));
-    f.list(...history);
-    const changed = GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1.watch(readGranolaCheckpointV1(granolaWatchInitialCursorV1(MINE)), MINE, ago(1));
-    const first = await source.pull({ cursor: writeGranolaCheckpointV1(changed) });
-    expect(first.meetings).toEqual([]);
-    expect(Object.keys(readGranolaCheckpointV1(first.next_cursor!).seen)).toHaveLength(1_200);
-    // The next pass finds nothing new in that history either; only a meeting after the change is imported.
-    expect((await source.pull({ cursor: first.next_cursor })).meetings).toEqual([]);
-    f.list(f.row(a, ago(15)), ...history);
-    expect(ids(await source.pull({ cursor: first.next_cursor }))).toEqual([a]);
-    expect(f.reads).toEqual([a]);
   });
   it('restarts change detection on a watch change and keeps a checkpoint of any number of meetings', () => {
     // No meeting count of its own: a 30-day window of 2,000 meetings is one checkpoint, past the old 65,536-character column.

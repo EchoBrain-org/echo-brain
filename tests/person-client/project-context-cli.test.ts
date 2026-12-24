@@ -1,13 +1,11 @@
-import { readFileSync, readdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalJson } from '@echo-brain/federation-protocol';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
+import { canonicalSha256 } from '@echo-brain/federation-protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
 import { PersonClient } from '../../src/product/person-client/client.js';
 import { PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
-import { signedInHome } from './signed-in-home.js';
+import { emptyHome, json, runCli, signedInHome } from './signed-in-home.js';
 import { PERSON_UPDATE_REQUEST_MAX_BYTES_V1, validatePersonUpdateSubmitV3, type PersonUpdateSubmitV3, type ProjectIdV1 } from '@echo-brain/organization-api';
 
 /** A fixture row; one with no CLI command (the V2 feed and context read, the V2 notes search, the V3 note read) has no argv. */
@@ -28,20 +26,21 @@ const projectId = 'prj_11111111-1111-4111-8111-111111111111';
 const otherProject = 'prj_44444444-4444-4444-8444-444444444444';
 const cliOperations = fixtures.operations.filter((item): item is Operation => item.argv !== undefined);
 const operation = (id: string) => cliOperations.find(item => item.id === id)!;
+/** Reads that are no project context operation, so the Authority's half of the shared fixture has no row for them. */
+const plainReads: Operation[] = [
+  { id: 'changes', argv: ['changes'], http: { method: 'GET', path: '/v1/person/changes', status: 200, response: { kind: 'echo-person-changes-v1',
+    areas: { projects: canonicalSha256(['projects']), follow_ups: canonicalSha256(['follow_ups']), reviews: canonicalSha256([]) }, check_again_after_seconds: 60 } } },
+  { id: 'project-activity', argv: ['project-activity'], http: { method: 'GET', path: '/v1/person/project-activity', status: 200, response: { schema_version: 1,
+    kind: 'echo-person-project-activity-v1', items: [{ project_id: 'prj_00000000-0000-4000-8000-0000000000a1', latest_at: '2026-10-25T09:30:00.000Z' },
+      { project_id: 'prj_00000000-0000-4000-8000-0000000000b1', latest_at: null }] } } },
+];
 const summaryV2 = (operation('projects-list-v2').http.response.items as Record<string, unknown>[])[0]!;
 const upload = operation('updates-submit-v3');
-const homes: string[] = [];
 const now = '2026-09-21T22:01:00.000Z';
 function projectHome(): string {
   const home = signedInHome({ prefix: 'echo-project-cli-', now, authority: 'https://authority.example', display_name: 'Fixture Person' });
   writeFileSync(join(home, 'snapshot.txt'), 'We agreed to ship.\n');
   return home;
-}
-/** A signed-in home of the test's own, for tests that change its account. */
-function setup() {
-  const home = projectHome();
-  homes.push(home);
-  return { home };
 }
 /** The signed-in home run() shares: no CLI operation changes local state, which afterEach checks. */
 let shared: { home: string; session: string } | undefined;
@@ -52,26 +51,18 @@ function sharedHome(): string {
   }
   return shared.home;
 }
-function json(value: unknown, status = 200) {
-  return new Response(canonicalJson(value), { status, headers: { 'content-type': 'application/json' } });
-}
 async function run(operation: Pick<Operation, 'argv'>, fetch: typeof globalThis.fetch, home = sharedHome()) {
-  let stdout = ''; let stderr = '';
   const argv = operation.argv.map(value => value === '/private/snapshot.txt' ? join(home, 'snapshot.txt') : value);
-  const code = await runPersonClientCli(argv, { home_directory: home, now: () => now, fetch,
-    stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } } });
-  return { code, stdout, stderr };
+  return runCli(argv, { home_directory: home, now: () => now, fetch });
 }
 function isMutation(item: Operation) { return item.http.body?.request_id !== undefined; }
 afterEach(() => {
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
   if (shared === undefined) return;
   const store = new PersonSessionStore(shared.home);
   expect(readdirSync(store.paths.directory).sort()).toEqual(['operations', 'session.v1.json']);
   expect(readdirSync(join(store.paths.directory, 'operations'))).toEqual([]);
   expect(readFileSync(store.paths.live, 'utf8')).toBe(shared.session);
 });
-afterAll(() => { if (shared !== undefined) rmSync(shared.home, { recursive: true, force: true }); });
 
 describe('frozen project context CLI contract', () => {
   it('sends V2 lifecycle reads and each project settings command on their exact paths', async () => {
@@ -117,7 +108,7 @@ describe('frozen project context CLI contract', () => {
     expect(JSON.parse(result.stdout)).toEqual(item.http.response);
   });
 
-  it.each(cliOperations)('$id rejects unknown success fields without releasing content', async item => {
+  it.each([...cliOperations, ...plainReads])('$id rejects unknown success fields without releasing content', async item => {
     const result = await run(item, async () => json({ ...item.http.response, private_extra: 'must not leak' }, item.http.status));
     expect(result.code).toBe(1); expect(result.stdout).toBe('');
     expect(result.stderr).not.toContain('must not leak');
@@ -149,6 +140,18 @@ describe('frozen project context CLI contract', () => {
     const result = await run(item, async () => json({ ...item.http.response, ...change }, item.http.status));
     expect(result.code).toBe(1); expect(result.stdout).toBe('');
     expect(JSON.parse(result.stderr).code).toBe(isMutation(item) ? 'outcome_unknown' : 'invalid_response');
+  });
+
+  it.each(plainReads)('$id keeps the code the Authority sent, takes no options and needs a signed-in session', async item => {
+    const failed = await run(item, async () => json({ error: { code: 'unavailable', message: 'request failed' } }, 503));
+    expect(failed.code).toBe(1); expect(failed.stdout).toBe('');
+    expect(JSON.parse(failed.stderr)).toMatchObject({ ok: false, action: item.id, code: 'unavailable', status: 503 });
+    const noNetwork = vi.fn();
+    const optioned = await run({ argv: [...item.argv, '--limit', '1'] }, noNetwork);
+    expect(optioned.code).toBe(2); expect(JSON.parse(optioned.stderr)).toMatchObject({ ok: false });
+    const signedOut = await run(item, noNetwork, emptyHome());
+    expect(signedOut.code).toBe(1); expect(JSON.parse(signedOut.stderr)).toMatchObject({ ok: false, action: item.id });
+    expect(noNetwork).not.toHaveBeenCalled();
   });
 
   it.each(cliOperations.filter(isMutation))('$id classifies closed 4xx and uncertain failures without retrying', async item => {
@@ -264,7 +267,7 @@ describe('frozen project context CLI contract', () => {
   });
 
   it('snapshots the original and independent project coordinates before yielding; unknown recovery only reads V3 status', async () => {
-    const { home } = setup();
+    const home = projectHome();
     const request: { -readonly [K in keyof PersonUpdateSubmitV3]: PersonUpdateSubmitV3[K] } = { ...validatePersonUpdateSubmitV3(upload.http.body),
       association_project_ids: [otherProject as ProjectIdV1], audience: { kind: 'project', project_id: projectId as ProjectIdV1 } };
     const original = structuredClone(request);
@@ -290,7 +293,7 @@ describe('frozen project context CLI contract', () => {
     ['a project list', (client: PersonClient) => client.projectsV2(), operation('projects-list-v2').http.response],
     ['a directory page', (client: PersonClient) => client.organizationDirectory({ query: 'ari' }), operation('person-directory').http.response],
   ] as const)('does not release %s after the local account changes during the request', async (_name, call, response) => {
-    const { home } = setup(); const store = new PersonSessionStore(home);
+    const home = projectHome(); const store = new PersonSessionStore(home);
     const client = new PersonClient({ home_directory: home, now: () => now, fetch: async () => {
       const stored = store.read();
       store.install(stored.authority_origin, stored.authority_id, { ...stored.session,
@@ -310,14 +313,13 @@ describe('frozen project context CLI contract', () => {
     expect(network).toHaveBeenCalledTimes(1);
   });
 
-  it.each(cliOperations)('$id has help without network or a session', async operation => {
-    const network = vi.fn(); let output = '';
-    // `person directory` is one word; the project families are `<family> <action>`.
-    const command = operation.argv.slice(0, operation.argv[0] === 'directory' ? 1 : 2);
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-project-cli-'))); homes.push(home);
-    expect(await runPersonClientCli([...command, '--help'], { home_directory: home, fetch: network,
-      stdout: { write: value => { output += value; } }, stderr: { write: () => {} } })).toBe(0);
-    expect(output).toContain(`echo-brain person ${command.join(' ')}`);
+  it.each([...cliOperations, ...plainReads])('$id has help without network or a session', async operation => {
+    const network = vi.fn();
+    // The project families are `<family> <action>`; any other command is one word.
+    const command = operation.argv.slice(0, ['projects', 'updates'].includes(operation.argv[0]!) ? 2 : 1);
+    const help = await runCli([...command, '--help'], { home_directory: emptyHome(), fetch: network });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain(`echo-brain person ${command.join(' ')}`);
     expect(network).not.toHaveBeenCalled();
   });
 
@@ -334,7 +336,7 @@ describe('frozen project context CLI contract', () => {
     expect(help.stdout).toContain('usage: echo-brain person updates <submit-v3|status-v3> [options]');
   });
 
-  it.each(cliOperations)('$id maps exact argv to the frozen HTTP and success JSON', async operation => {
+  it.each([...cliOperations, ...plainReads])('$id maps exact argv to the frozen HTTP and success JSON', async operation => {
     const network = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input));
       expect(`${url.pathname}${url.search}`).toBe(operation.http.path);
@@ -355,12 +357,7 @@ describe('frozen project context CLI contract', () => {
 
 describe('person directory CLI', () => {
   const page = operation('person-directory').http.response;
-  async function directory(argv: string[], fetch: typeof globalThis.fetch, signedIn = true) {
-    if (signedIn) return run({ argv: ['directory', ...argv] }, fetch);
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-project-cli-')));
-    homes.push(home);
-    return run({ argv: ['directory', ...argv] }, fetch, home);
-  }
+  const directory = (argv: string[], fetch: typeof globalThis.fetch, home?: string) => run({ argv: ['directory', ...argv] }, fetch, home);
 
   it('browses the first page with no query or project, then follows the opaque cursor', async () => {
     const bodies: unknown[] = [];
@@ -379,7 +376,7 @@ describe('person directory CLI', () => {
 
   it('asks for sign-in without a session and never calls the Authority', async () => {
     const network = vi.fn();
-    const result = await directory(['--query', 'ari'], network, false);
+    const result = await directory(['--query', 'ari'], network, emptyHome());
     expect(result.code).toBe(1); expect(result.stdout).toBe(''); expect(network).not.toHaveBeenCalled();
     expect(JSON.parse(result.stderr)).toMatchObject({ ok: false, action: 'directory', code: 'sign_in_required' });
   });

@@ -18,12 +18,6 @@ export interface SlackApprovalTargetV1 {
 
 type SlackApprovalPosterV1 = Pick<PrivateSlackApprovalCardPosterV1, "openDirectMessage" | "postMarker" | "reconcileMarker" | "publish">;
 
-function matchesTarget(connection: StoredSlackConnectionV1, target: SlackApprovalTargetV1): boolean {
-  return connection.connection.connection_id === target.connection_id &&
-    connection.connection.provider_tenant_id === target.slack_workspace_id &&
-    connection.connection.provider_app_id === target.api_app_id;
-}
-
 /**
  * Binds a Slack credential lookup to the exact durable presentation target.
  * The second check is deliberately after the asynchronous Nango token read:
@@ -34,6 +28,7 @@ function matchesTarget(connection: StoredSlackConnectionV1, target: SlackApprova
 export function createTargetBoundSlackApprovalPosterV1(input: {
   readonly target: SlackApprovalTargetV1;
   readonly activeConnection: () => StoredSlackConnectionV1 | undefined;
+  /** Whether the target still names the active connection, its workspace and app, and an active link. */
   readonly targetCurrent: (target: SlackApprovalTargetV1) => boolean;
   /** Whether the reviewer this poster delivers to is an active member now. */
   readonly reviewerActive: () => boolean;
@@ -41,29 +36,21 @@ export function createTargetBoundSlackApprovalPosterV1(input: {
   readonly needsReinstall: (connection: StoredSlackConnectionV1) => boolean;
   readonly markNeedsReinstall: (connection: StoredSlackConnectionV1) => void;
 }): SlackApprovalPosterV1 {
-  const requireBoundConnection = (): StoredSlackConnectionV1 => {
-    const connection = input.activeConnection();
-    if (connection === undefined || !matchesTarget(connection, input.target) || !input.targetCurrent(input.target) || !input.reviewerActive()) {
-      throw new Error("Slack approval target is no longer current");
-    }
-    return connection;
-  };
+  const current = () => input.targetCurrent(input.target) && input.reviewerActive();
   return new PrivateSlackApprovalCardPosterV1(async tokenOptions => {
-    const selected = requireBoundConnection();
-    const token = await input.botToken.botToken(selected, tokenOptions);
-    const current = input.activeConnection();
-    if (current === undefined || current.state_sha256 !== selected.state_sha256 || !matchesTarget(current, input.target) || !input.targetCurrent(input.target) || !input.reviewerActive()) {
-      throw new Error("Slack approval target changed during token selection");
-    }
+    const connection = input.activeConnection();
+    if (connection === undefined || !current()) throw new Error("Slack approval target is no longer current");
+    const token = await input.botToken.botToken(connection, tokenOptions);
+    if (!current()) throw new Error("Slack approval target changed during token selection");
     return token;
   }, {
     needs_reinstall: () => {
       const connection = input.activeConnection();
-      return connection !== undefined && matchesTarget(connection, input.target) && input.needsReinstall(connection);
+      return connection !== undefined && input.needsReinstall(connection);
     },
     on_auth_failure: () => {
       const connection = input.activeConnection();
-      if (connection !== undefined && matchesTarget(connection, input.target) && input.targetCurrent(input.target)) input.markNeedsReinstall(connection);
+      if (connection !== undefined && input.targetCurrent(input.target)) input.markNeedsReinstall(connection);
     },
   });
 }

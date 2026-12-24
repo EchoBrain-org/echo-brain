@@ -1,6 +1,5 @@
 import { asEnumerableRecord, assertCitationPermalink, assertDigest, assertExactKeys, assertPatternString, assertToolId, fail } from './validation.js';
 
-/** A bounded section of a page read live under the asker's own provider grant. */
 export interface PersonPageCitationV1 {
   readonly kind: 'page';
   readonly tool_id: string;
@@ -9,7 +8,6 @@ export interface PersonPageCitationV1 {
   readonly page_id: string;
   /** Provider-stable bounded section identity; inventories use `inventory`. */
   readonly section_id: string;
-  /** Current provider version that produced this section. */
   readonly version: string;
   /** Display link only. The provider validates its own tenant and coordinates. */
   readonly permalink: string;

@@ -5,11 +5,9 @@ import { frameCursorV1, unframeCursorV1 } from "../adapters/persistence/sqlite/p
 import { isCanonicalUtcMillisTimestampV1 } from "../application/canonical-utc-timestamp-v1.js";
 
 /**
- * Person list and open cursors (ADR-0024), and the reviews list's. Untrusted
- * keysets, not MACs: a forged position only filters rows the caller may read,
- * and a cursor holds nothing but positions the caller already received in this
- * walk. The binding digest refuses replay under another scope, person,
- * membership, organization, ref or operation.
+ * Untrusted keysets, not MACs: a forged position only filters rows the caller may read, and a cursor holds nothing
+ * but positions the caller already received in this walk. The binding digest refuses replay under another scope,
+ * person, membership, organization, ref or operation.
  */
 
 const LIST_VERSION = 2;
@@ -35,8 +33,8 @@ export type PersonOpenPositionV1 =
   | Readonly<{ kind: "document"; from_ordinal: number }>
   | Readonly<{ kind: "imported_meeting" | "note"; offset: number }>;
 /**
- * A proposal's place in its reviewer's list, as the approval core orders it (its ApprovalProposalPlaceV1): undecided ones
- * lead (rank 0), each part newest first, then by approval id. Restated here, so the list's cursors import no review code.
+ * The approval core's order: undecided ones lead (rank 0), each part newest first, then by approval id. Restated
+ * here, so the list's cursors import no review code.
  */
 export type PersonReviewsPositionV1 = Readonly<{ rank: 0 | 1; created_at: string; approval_id: string }>;
 
@@ -50,7 +48,6 @@ export interface PersonOpenCursorBindingV1 {
   readonly organization_id: string;
   readonly membership_id: string;
 }
-/** The reviewer a reviews list is read for: the three ids its query filters by. */
 export interface PersonReviewsCursorBindingV1 {
   readonly organization_id: string;
   readonly principal_id: string;
@@ -163,11 +160,7 @@ function reviewsPosition(fields: readonly string[]): PersonReviewsPositionV1 {
   return Object.freeze({ rank: rank === "0" ? 0 : 1, created_at, approval_id: approval_id! });
 }
 
-/**
- * The place of the last row a reviews page gave (the `reviews` operation of `/v1/person/reviews`): the next page is read
- * after it. It holds that row's rank and approval id and the time its proposal was made, which a row does not show: all
- * the reviewer's own, and only what the list orders on.
- */
+/** All the reviewer's own, and only what the list orders on. */
 export function encodePersonReviewsCursorV1(binding: PersonReviewsCursorBindingV1, position: PersonReviewsPositionV1): string {
   const fields = [String(position.rank), position.created_at, position.approval_id];
   reviewsPosition(fields);

@@ -41,16 +41,15 @@ function verify(raw: Uint8Array, timestamp = NOW) {
     now_unix_seconds: NOW,
   });
 }
-/** A V4 click. The card's only state is its owner inputs; "owner-input" is a no-op edit of one. */
+/** A V4 click. The card's only state is its owner inputs. */
 function payload(
   input: {
-    readonly action?: "approve" | "reject" | "owner-input";
+    readonly action?: "approve" | "reject";
     readonly owners?: Readonly<Record<string, string | null>>;
     readonly snapshot?: string | null;
     readonly destination?: string | null;
     readonly schema_version?: number;
     readonly response_url?: string;
-    readonly provider_metadata?: boolean;
     readonly state?: Record<string, unknown>;
   } = {},
 ) {
@@ -100,19 +99,13 @@ function payload(
       blocks: [],
     },
     state: { values: state },
-    ...(input.provider_metadata
-      ? {
-          hash: "156dd7a1b8c6a7bdf070d9c5d5b02a86",
-          token: "deprecated-provider-token",
-        }
-      : {}),
     ...(input.response_url === undefined
       ? {}
       : { response_url: input.response_url }),
     actions: [
       {
-        type: action === "owner-input" ? "plain_text_input" : "button",
-        action_id: action === "owner-input" ? slackApprovalOwnerActionIdV4(APPROVAL_ID, "act_alpha") : slackApprovalActionIdV4(APPROVAL_ID, action),
+        type: "button",
+        action_id: slackApprovalActionIdV4(APPROVAL_ID, action),
         block_id: "actions",
         text: plain(action === "reject" ? "Reject" : "Approve"),
         value: JSON.stringify({
@@ -158,24 +151,47 @@ describe("private Slack approval interaction V4", () => {
     );
     expect(result).toEqual(expect.objectContaining({
       schema_version: 4,
-      disposition: "resolution",
       action: "approve",
       approval_id: APPROVAL_ID,
       snapshot_sha256: SNAPSHOT,
       destination_sha256: DESTINATION,
       owners: [{ signal_id: "act_alpha", owner: "Ada Lovelace" }],
     }));
-    expect(Object.keys(result).sort()).toEqual(["action", "approval_id", "destination_sha256", "disposition", "lookup", "owners", "provider_action_key_sha256", "schema_version", "snapshot_sha256"]);
+    expect(Object.keys(result).sort()).toEqual(["action", "approval_id", "destination_sha256", "lookup", "owners", "provider_action_key_sha256", "schema_version", "snapshot_sha256"]);
     expect(JSON.stringify(result)).not.toContain("response_url");
   });
-  it("accepts signed Slack hash and token envelope metadata without retaining it", () => {
-    const result = parse(payload({ provider_metadata: true }));
-    expect(result).toMatchObject({ disposition: "resolution" });
-    expect(JSON.stringify(result)).not.toContain("deprecated-provider-token");
+  it("ignores a field Slack adds to any of its own objects, and retains none", () => {
+    const click = payload();
+    const added = { added_by_slack: "never-retained" };
+    const widened = { ...click, ...added, user: { ...click.user, ...added }, team: { ...click.team, ...added }, channel: { ...click.channel, ...added },
+      container: { ...click.container, ...added }, message: { ...click.message, ...added }, state: { ...click.state, ...added }, actions: [{ ...click.actions[0]!, ...added }] };
+    expect(parse(widened)).toEqual(parse(click));
+  });
+  it.each<[string, (click: ReturnType<typeof payload>) => void]>([
+    ["a payload that is not a block action", (click) => { click.type = "view_submission"; }],
+    ["a container that is not a message", (click) => { click.container.type = "view"; }],
+    ["a container in another channel", (click) => { click.container.channel_id = "D999ABCDEF"; }],
+    ["a container for another message", (click) => { click.container.message_ts = "1712345678.999999"; }],
+    ["a user from another workspace", (click) => { click.user.team_id = "T999ABCDEF"; }],
+    ["a message whose app is not an app ID", (click) => { click.message.app_id = "B012ABCDEF"; }],
+    ["a user whose ID is not a user ID", (click) => { click.user.id = "x"; }],
+    ["a workspace whose ID is not a workspace ID", (click) => { click.team.id = click.user.team_id = "x"; }],
+    ["a channel whose ID is not a channel ID", (click) => { click.channel.id = click.container.channel_id = "x"; }],
+    ["a malformed trigger", (click) => { click.trigger_id = "x"; }],
+    ["a malformed action time", (click) => { click.actions[0]!.action_ts = "x"; }],
+    ["no state", (click) => { Object.assign(click, { state: undefined }); }],
+    ["state values that are not an object", (click) => { Object.assign(click.state, { values: [] }); }],
+  ])("refuses a signed click with %s", (_case, alter) => {
+    const click = payload(); alter(click);
+    rejected(click);
+  });
+  it("reads a click whose user names no workspace", () => {
+    const click = payload();
+    expect(parse({ ...click, user: { id: click.user.id } })).toEqual(parse(click));
   });
   it("needs no state but the owner inputs, and maps a reject to no owners", () => {
-    expect(parse(payload())).toMatchObject({ disposition: "resolution", action: "approve", owners: [] });
-    expect(parse(payload({ action: "reject", owners: { act_alpha: "Ada" } }))).toMatchObject({ disposition: "resolution", action: "reject", owners: [] });
+    expect(parse(payload())).toMatchObject({ action: "approve", owners: [] });
+    expect(parse(payload({ action: "reject", owners: { act_alpha: "Ada" } }))).toMatchObject({ action: "reject", owners: [] });
   });
   it("round-trips the owner inputs and the button value the card emits", () => {
     const card = buildSlackApprovalCardV4({
@@ -238,16 +254,10 @@ describe("private Slack approval interaction V4", () => {
       PrivateSlackApprovalInteractionError,
     );
   });
-  it("accepts an owner input edit as a no-op, and no retired control", () => {
-    expect(parse(payload({ action: "owner-input" }))).toMatchObject({ disposition: "presentation_change" });
-    const malformed = payload({ action: "owner-input" });
-    malformed.actions[0]!.type = "static_select";
-    rejected(malformed);
-    for (const [name, type] of [["audience-select", "static_select"], ["projects-select", "multi_static_select"], ["transcript-checkbox", "checkboxes"]] as const) {
-      const retired = payload({ action: "owner-input" });
-      retired.actions[0]!.action_id = slackApprovalOwnerActionIdV4(APPROVAL_ID, "x").replace(/owner-x$/, name);
-      retired.actions[0]!.type = type;
-      rejected(retired);
-    }
+  it("refuses an action that is not one of its two buttons", () => {
+    const input = payload(); input.actions[0]!.type = "plain_text_input";
+    rejected(input);
+    const other = payload(); other.actions[0]!.action_id = slackApprovalOwnerActionIdV4(APPROVAL_ID, "act_alpha");
+    rejected(other);
   });
 });
