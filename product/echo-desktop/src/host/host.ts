@@ -674,6 +674,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     case 'tools.connect': {
       const { expect, tool_id: tool } = params as Params<'tools.connect'>;
       if (typeof tool !== 'string' || !TOOL_ID.test(tool)) return code('invalid_request');
+      // --no-wait returns once the page is open, so no call holds the session while the person is in the browser.
       return forAccount(method, expect, ['tools', 'connect', option('tool', tool), '--no-wait'], stdout => toolAttemptView(lastJson(stdout)));
     }
     case 'tools.status':
