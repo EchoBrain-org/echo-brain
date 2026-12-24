@@ -817,6 +817,8 @@ export interface HostMethods {
 }
 
 export interface MainMethods {
+  /** Opens a connected-folder review in the local browser under the current account. */
+  'source.reviewFolder': { params: { expect: Expect; context_id: string }; result: null };
   /** Opens a validated external citation using its evidence kind's link policy. */
   'source.openExternal': { params: { kind: ExternalAnswerSource['kind']; permalink: string }; result: null };
   'dialog.openDocument': { params: Record<string, never>; result: FileHandle | null };
@@ -883,7 +885,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'timeline.read': 15_000, 'timeline.put': 15_000, 'ask.check': 30_000, 'projects.activity': 15_000,
 };
 export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
-  'source.openExternal', 'dialog.openDocument', 'clipboard.writeText', 'dialog.openInvitation', 'app.setUnresolved', 'app.retryHost', 'menu.account',
+  'source.reviewFolder', 'source.openExternal', 'dialog.openDocument', 'clipboard.writeText', 'dialog.openInvitation', 'app.setUnresolved', 'app.retryHost', 'menu.account',
   'dialog.saveDocument', 'dialog.openDocuments', 'dialog.saveInvitation', 'invitation.show', 'update.status', 'update.install', 'notice.show', 'log.changes',
 ];
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([

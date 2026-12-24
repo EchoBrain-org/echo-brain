@@ -4764,11 +4764,28 @@ export function setReviewCorrection(correction: ReaderState['correction']): void
   if (reader?.ref.kind === 'note') set({ reader: { ...reader, correction } });
 }
 
-export async function reviewNote(request: DocumentReviewRequestV1) {
+function reviewNoteAccount(contextId: string): Expect | null {
   const account = expect();
   const reader = state.reader;
   if (!state.status?.document_reviews || state.concealed || account === null || reader?.ref.kind !== 'note'
-    || reader.ref.id !== request.context_id || reader.content?.audience !== 'only-me' || reader.importedNext) return null;
+    || reader.ref.id !== contextId || reader.content?.audience !== 'only-me' || reader.importedNext || reader.failure) return null;
+  return account;
+}
+
+export async function openFolderReview(contextId: string) {
+  const account = reviewNoteAccount(contextId);
+  if (!account) return null;
+  const lost: Failure = { code: 'unavailable', retryable: true };
+  const result = await rpc('source.reviewFolder', { expect: account, context_id: contextId }).catch(() => ({ ok: false as const, failure: lost }));
+  if (!sameAccount(account)) return null;
+  if (!result.ok) accountLost(result.failure);
+  return result;
+}
+
+export async function reviewNote(request: DocumentReviewRequestV1) {
+  const account = reviewNoteAccount(request.context_id);
+  const reader = state.reader;
+  if (!account || !reader) return null;
   const lost: Failure = { code: 'unavailable', retryable: true };
   const result = await rpc('documents.review', { request, expect: account }).catch(() => ({ ok: false as const, failure: lost }));
   if (!sameAccount(account)) return null;
