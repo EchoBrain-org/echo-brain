@@ -4,31 +4,19 @@ import type { PersonAnswerCitationV8, PersonAnswerResponseV8 } from './person-an
 import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerCitationV8, validatePersonAnswerResponseV8 } from './person-answer-v4.js';
 import { asEnumerableRecord as object, assertExactKeys, assertToolId, fail, validateOrganizationApiError } from './validation.js';
 
-/**
- * Each server-sent event is one `data: <JSON>` line and a blank line; the last is `answer` or `error`.
- *
- * Before the answer, events carry only the stage, the kinds of source a step searched, counts of what was released to this
- * person, and the citations of items whose full text the research model is about to be given, sent only after the access
- * check before that call. Never notes, needs, plans, queries, bodies, excerpts, scratchpad ids, rounds or hidden counts.
- */
+// Privacy: before the answer, an event carries only the stage, source kinds, counts of released items, and citations of
+// items that passed the access check. Never queries, plans, notes, bodies, excerpts, scratchpad ids or hidden counts.
 
 export const PERSON_ASK_PROGRESS_CONTENT_TYPE_V1 = 'text/event-stream';
 /** Keeps proxies from timing out an idle stream. */
 export const PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 = 10_000;
 export const PERSON_ASK_PROGRESS_HEARTBEAT_V1 = ': keep-alive\n\n';
-/** Transport: a receipt's share of its answer event's byte bound. */
 export const PERSON_ASK_RECEIPT_MAX_BYTES_V1 = 64 * 1024;
-/** Transport: above a whole answer and its receipt, with 64 KiB for the event's own keys, so a valid answer always fits. */
 const PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 = PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 + PERSON_ASK_RECEIPT_MAX_BYTES_V1 + 64 * 1024;
-/** Transport: above the largest event and its `data: ` framing. */
 export const PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1 = PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 + 128 * 1024;
-/**
- * Transport and host: research has no step count, so this is the one bound on how much a run may stream. The desktop keeps
- * a run's whole CLI output (MAX_OUTPUT_BYTES, twice this).
- */
+/** Transport: the only bound on a run's stream, since research has no step count. */
 export const PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1 = 16 * PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1;
 
-/** `reading` covers both open reads and the research model reading. `checking_access` is the final access check and audit. */
 export type PersonAskProgressStageV1 = 'searching' | 'reading' | 'checking_access' | 'writing';
 
 /** From the request's server-selected catalog, never a selector the model wrote. */
@@ -47,35 +35,24 @@ export interface PersonAskProgressStageEventV1 {
 
 export interface PersonAskProgressSearchedEventV3 {
   readonly type: 'searched';
-  /** In first-read order; a read with no source names every catalog source it covered. */
   readonly sources: readonly PersonAskProgressSourceV3[];
-  /**
-   * Distinct items these reads gave research that no earlier read in the run gave it, so rows add up exactly; never the rows
-   * a list fetched behind its page.
-   */
+  /** Counts only items no earlier read in the run gave research, so rows add up exactly. */
   readonly found: number;
 }
 
-/**
- * Items whose complete released text the research model is given for the first time in the call that follows, each at most
- * once a run, sent only after that call's access check. Never a metadata-only row, a related reference or a neighbour an
- * open admitted.
- */
+/** Each item at most once a run, sent only after the access check of the call that gives its full text. */
 export interface PersonAskProgressReadEventV3 {
   readonly type: 'read';
   readonly items: readonly PersonAskProgressItemV3[];
 }
 
-/** Built by the Authority after the final access check passed, from its own record of the run. */
+/** Built only after the final access check passed. */
 export interface PersonAskReceiptV3 {
-  /**
-   * Distinct items research was shown after an access check, as a row or in full; never a neighbour an open brought along or
-   * an item released beside a row.
-   */
+  /** Distinct items research was shown, as a row or in full; never ones an open brought along. */
   readonly looked_through: number;
-  /** Authority time from the start of the request to release, across any restarted attempt. */
+  /** Authority time from request to release, across restarted attempts. */
   readonly elapsed_ms: number;
-  /** Already merged; read items may stop short of `looked_through` when the byte bound was reached. */
+  /** Read items may stop short of `looked_through`: the byte bound drops some. */
   readonly rows: readonly PersonAskReceiptRowV3[];
 }
 export type PersonAskReceiptRowV3 = PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
@@ -86,7 +63,6 @@ export interface PersonAskProgressAnswerEventV3 {
   readonly receipt: PersonAskReceiptV3;
 }
 
-/** The status and body the JSON response would have had. */
 export interface PersonAskProgressErrorEventV1 {
   readonly type: 'error';
   readonly status: PersonAskProgressErrorStatusV1;
@@ -138,7 +114,6 @@ function searched(input: Record<string, unknown>, label: string): PersonAskProgr
   return Object.freeze({ type: 'searched', sources: Object.freeze(sources), found: count(input.found, `${label} found`) });
 }
 
-/** Items of one read event or receipt row; `seen` spans a whole receipt so an item is named once. */
 function read(input: Record<string, unknown>, label: string, seen: Set<string> = new Set()): PersonAskProgressReadEventV3 {
   assertExactKeys(input, ['type', 'items'], label);
   if (!Array.isArray(input.items) || input.items.length === 0) fail(`${label} items is invalid`);
@@ -205,7 +180,7 @@ function streamEvent(value: unknown): PersonAskProgressEventV3 {
   return bounded(stepEvent(input), PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1, 'Ask progress event');
 }
 
-/** One event as its stream frame. `JSON.stringify` escapes newlines, so the frame is one data line. */
+/** `JSON.stringify` escapes newlines, so the frame is one data line. */
 export function formatPersonAskProgressEventV3(event: PersonAskProgressEventV3): string {
   return `data: ${JSON.stringify(streamEvent(event))}\n\n`;
 }
