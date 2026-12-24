@@ -7,9 +7,10 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createClaudeAccountAnswerCompositionGenerationBundleV1 } from "@echo-brain/provider-openrouter/claude-account-answer-composition-generation-bundle-v1";
 import { createOpenRouterAnswerCompositionGenerationBundleV1 } from "@echo-brain/provider-openrouter/openrouter-answer-composition-generation-bundle-v1";
 
@@ -149,9 +150,39 @@ export function outputDirectory(root, value) {
   return directory;
 }
 
-export function codeIdentity(root) {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-  return Object.freeze({ source_sha: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain") !== "" });
+/** A static import or re-export, or a dynamic import of a literal specifier. */
+const IMPORTS = /(?:^|[\s;])(?:import|export)(?:\s+|(?=[{*"']))(?:[\w$*{},\s]+?from\s*)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gu;
+
+/**
+ * Every repository module the modules `entries` (relative to `root`) load, themselves included, relative to `root` and in
+ * a stable order, found by following their imports: relative ones and the workspaces' (`@echo-brain/`), never Node's own
+ * or an installed package's. A report fingerprints the code that produced it, wherever it lives and whatever its files
+ * are named.
+ */
+export function importedModules(root, entries) {
+  const repository = realpathSync(root);
+  const files = new Set();
+  const visit = (url) => {
+    const file = realpathSync(fileURLToPath(url));
+    if (files.has(file)) return;
+    files.add(file);
+    for (const match of readFileSync(file, "utf8").matchAll(IMPORTS)) {
+      const specifier = match[1] ?? match[2];
+      if (specifier.startsWith(".")) visit(new URL(specifier, pathToFileURL(file)));
+      else if (specifier.startsWith("@echo-brain/")) visit(import.meta.resolve(specifier));
+    }
+  };
+  for (const entry of entries) visit(pathToFileURL(join(repository, entry)));
+  return Object.freeze([...files].map((file) => relative(repository, file).split(sep).join("/")).sort());
+}
+
+/** The evaluated code at `root`: its commit, the digest of its uncommitted tracked changes, and each named file's digest. */
+export function codeIdentity(root, files) {
+  return Object.freeze({
+    source_sha: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+    tracked_patch_sha256: sha256(execFileSync("git", ["diff", "--binary"], { cwd: root })),
+    files_sha256: Object.freeze(Object.fromEntries(files.map((file) => [file, sha256(readFileSync(join(root, file)))]))),
+  });
 }
 
 /** No request without an explicit --run, and a credential file named by an absolute path to a private file, never read here. */

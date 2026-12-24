@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ANSWER_BLOCK_CATALOG, ANSWER_BLOCKS_PROMPT, answerBlocksSchema } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js";
 import { caseAsk, caseItems, scriptedModel } from "../../shared/ask-cases.mjs";
-import { codeIdentity, pooled } from "../../shared/runner.mjs";
+import { pooled } from "../../shared/runner.mjs";
 import { help, parseArgs, researchStep, run } from "../run.mjs";
 import { loadCases } from "../grade.mjs";
 import { loadCases as loadWordingCases } from "../wording.mjs";
@@ -50,6 +50,21 @@ function wordingWriter(lead = (entry) => `It is ${entry.expect.facts.map((altern
         finish_reason: "stop", usage: { input_tokens: 4000, output_tokens: 60, total_tokens: 4060 }, provider_latency_ms: 900 };
     },
   };
+}
+
+/** Every repository module Node loads for the module `entry`, as a hook on its loader sees them, relative to the repository. */
+function loadedModules(entry) {
+  const script = [
+    'import { registerHooks } from "node:module";',
+    "const loaded = [];",
+    "registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context); } });",
+    `await import(${JSON.stringify(pathToFileURL(join(ROOT, entry)).href)});`,
+    "process.stdout.write(JSON.stringify(loaded));",
+  ].join("\n");
+  const root = realpathSync(ROOT);
+  const files = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "--eval", script], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }))
+    .filter((url) => url.startsWith("file:")).map((url) => realpathSync(fileURLToPath(url)));
+  return [...new Set(files)].filter((file) => file.startsWith(`${root}${sep}`) && !file.includes(`${sep}node_modules${sep}`)).map((file) => relative(root, file).split(sep).join("/")).sort();
 }
 
 test("makes no request without an explicit run and a private credential file, and keeps its budget", () => {
@@ -169,18 +184,15 @@ test("writes through the personal Claude account port, admitting each request an
   assert.equal(report.trials[0].grade.valid, true);
 });
 
-test("reports the commit it ran, and whether the tree holds uncommitted changes", async (t) => {
-  const { root } = privateRoot(t);
-  const git = (...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
-  git("init", "--quiet");
-  git("add", "credential");
-  git("commit", "--quiet", "--message", "first");
-  const source_sha = git("rev-parse", "HEAD");
-  assert.deepEqual(codeIdentity(root), { source_sha, dirty: false });
-  writeFileSync(join(root, "new"), "");
-  assert.deepEqual(codeIdentity(root), { source_sha, dirty: true });
-  const { report } = await run(options(mkdtempSync(join(tmpdir(), "ask-blocks-code-"))), { loaded: { structured_output: answering(), generation }, progress: () => undefined });
-  assert.deepEqual(report.code, codeIdentity(ROOT));
+test("fingerprints its cases, its pre-registration and every module the run loads", async () => {
+  const out = mkdtempSync(join(tmpdir(), "ask-blocks-code-"));
+  const { report } = await run(options(out), { loaded: { structured_output: answering(), generation }, progress: () => undefined });
+  const fingerprinted = Object.keys(report.code.before.files_sha256);
+  assert.deepEqual(fingerprinted, ["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json", "tools/evals/ask-blocks/README.md", ...loadedModules("tools/evals/ask-blocks/run.mjs")]);
+  // Among them layout v2's checks and title bound, and the kernel's shared modules on the writer's path.
+  for (const file of ["packages/organization-api/dist/person-answer-layout-checks.js", "packages/organization-api/dist/person-answer-layout-v2.js",
+    "packages/organization-authority-kernel/dist/shared/core-runtime-observation-v1.js", "packages/organization-authority-kernel/dist/shared/evidence-desk-v2.js"]) assert.ok(fingerprinted.includes(file), file);
+  assert.equal(report.code.unchanged, true);
 });
 
 test("stops starting tasks once one fails, lets those running finish, then throws the first failure", async () => {
