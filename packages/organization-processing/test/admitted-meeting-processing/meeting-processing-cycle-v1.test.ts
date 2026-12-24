@@ -27,6 +27,7 @@ import {
   type MeetingBatch,
   type MeetingDocument,
   type MeetingSourceAdapter,
+  type SourceAdmissionStoreV1,
 } from "../../src/core/index.js";
 
 const fixtureCursor = (cutoff: string) => `fixture-source:v1:live:${cutoff}`;
@@ -323,6 +324,11 @@ function stager(
   };
 }
 
+const ingestion = (admitSourceRevision: SourceAdmissionStoreV1["admitSourceRevision"]): CycleOptions["source_ingestion"] => ({
+  scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
+  store: { admitSourceRevision },
+});
+
 type CycleOptions = ConstructorParameters<typeof AdmittedMeetingProcessingCycleV1>[0];
 type DefaultedCycleOption = "processor" | "stager" | "source_ingestion" | "extraction_attempts";
 
@@ -335,10 +341,7 @@ function liveCycle(
     processor: options.processor ?? processor(),
     stager: options.stager ?? stager({ kind: "staged", stage_id: "never" }),
     source_cursor_policy: fixtureCursorPolicy,
-    source_ingestion: options.source_ingestion ?? {
-      scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
-      store: { admitSourceRevision: async () => "admitted" },
-    },
+    source_ingestion: options.source_ingestion ?? ingestion(async () => "admitted"),
     extraction_attempts: options.extraction_attempts ?? new RecordingExtractionAttempts(),
   });
 }
@@ -382,21 +385,37 @@ describe("admitted meeting-processing cycle", () => {
     expect(state.candidates).toHaveLength(0);
   });
 
+  it.each([
+    ["a malformed meeting", { ...meeting(), content: [{ id: "block-1", kind: "note", text: 7 }] }, "text"],
+    ["a meeting of another source instance", { ...meeting(), provenance: { ...meeting().provenance, source: { ...SOURCE, instance_id: "other" } } }, "does not match the meeting-source adapter instance"],
+  ])("refuses %s from its source before admission, analysis or cursor advancement", async (_label, pulled, message) => {
+    const admitSourceRevision = vi.fn(async () => "admitted" as const);
+    const extract = vi.fn(decisions);
+    const state = new FakeState(admission());
+    const cycle = liveCycle({
+      source: source({ meetings: [pulled as MeetingDocument], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
+      source_ingestion: ingestion(admitSourceRevision),
+      processor: processor(extract),
+      state,
+    });
+    await expect(cycle.runOnce()).rejects.toThrow(message);
+    expect(admitSourceRevision).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
+    expect(state.advances).toHaveLength(0);
+  });
+
   it("durably admits meeting context before analysis and does not lose it when analysis fails", async () => {
     const events: string[] = [];
     const state = new FakeState(admission());
     const observed = meeting();
     const cycle = liveCycle({
       source: source({ meetings: [observed], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
-      source_ingestion: {
-        scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
-        store: { admitSourceRevision: async ({ source: captured }) => {
-          expect(captured.item.external_id).toBe(observed.provenance.external_id);
-          expect(captured.revision.captured_at).toBe(observed.provenance.observed_at);
-          events.push("admitted");
-          return "admitted";
-        } },
-      },
+      source_ingestion: ingestion(async ({ source: captured }) => {
+        expect(captured.item.external_id).toBe(observed.provenance.external_id);
+        expect(captured.revision.captured_at).toBe(observed.provenance.observed_at);
+        events.push("admitted");
+        return "admitted";
+      }),
       processor: processor(() => { events.push("analysis"); throw new Error("analysis unavailable"); }),
       state,
     });
@@ -410,10 +429,7 @@ describe("admitted meeting-processing cycle", () => {
     const state = new FakeState(admission());
     const cycle = liveCycle({
       source: source({ meetings: [meeting()], next_cursor: fixtureCursor("2026-08-22T02:05:00.000Z") }),
-      source_ingestion: {
-        scope: { organization_id: "org-1", custody_ref: "organization:org-1", access_policy_ref: "meeting-source:fixture", analysis_policy: "automatic" },
-        store: { admitSourceRevision: async () => { throw new Error("source custody unavailable"); } },
-      },
+      source_ingestion: ingestion(async () => { throw new Error("source custody unavailable"); }),
       processor: processor((value) => { extracted = true; return decisions(value); }),
       state,
     });
