@@ -34,10 +34,9 @@ export interface SlackConnectionCoordinatesV1 {
 }
 
 /**
- * Reads the one active connection after proving its digest chain. A
- * connection stored by the removed bot-token-and-channel setup commits to
- * another configuration: it is refused, never served. With `coordinates`, a
- * connection of another Authority, organization or lineage is refused too.
+ * Reads the one active connection after proving its digest chain. With
+ * `coordinates`, a connection of another Authority, organization or lineage is
+ * refused.
  */
 export function readActiveSlackConnectionV1(
   database: Database.Database,
@@ -62,15 +61,9 @@ export function readActiveSlackConnectionV1(
       }
     | undefined;
   if (row === undefined) return undefined;
-  const body = parseCanonical(row.contract_json);
-  if (
-    typeof body === "object" && body !== null &&
-    (body as { readonly public_connection_configuration_sha256?: unknown })
-      .public_connection_configuration_sha256 !== slackNangoAppPublicConfigurationSha256V1()
-  ) {
-    throw new Error("stored Slack connection predates in-app setup; install this release's host tooling, then run replace-rehearsal");
-  }
-  const connection = validateOrganizationToolConnectionContractV2(body);
+  const connection = validateOrganizationToolConnectionContractV2(
+    parseCanonical(row.contract_json),
+  );
   const state = validateOrganizationToolConnectionStateV2(
     parseCanonical(row.state_json),
   );

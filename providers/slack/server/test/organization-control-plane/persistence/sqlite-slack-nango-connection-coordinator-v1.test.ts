@@ -11,7 +11,7 @@ import { SLACK_PRIVATE_APP_BOT_SCOPES_V1, type OrganizationSecretStore, type Ver
 import { slackConnectionVerificationEvidenceSha256V1 } from "../../../src/organization-control-plane/application/slack-connection-verification-evidence-v1.js";
 import { readActiveSlackConnectionV1, slackNangoAppPublicConfigurationSha256V1 } from "../../../src/organization-control-plane/persistence/sqlite-slack-active-connection-v1.js";
 import { activateNangoSlackConnectionV1, rebindNangoSlackConnectionV1, SlackConnectionConflictError, SlackConnectionRefusedErrorV1 } from "../../../src/organization-control-plane/persistence/sqlite-slack-nango-connection-coordinator-v1.js";
-import { COORDINATES, insertSlackConnectionRows, openSlackControlDatabase, slackStateDirectory } from "../../control-database-fixture.js";
+import { COORDINATES, openSlackControlDatabase, slackStateDirectory } from "../../control-database-fixture.js";
 
 /** The six scopes the retired public-channel option granted; a legacy token may still hold them. */
 const LEGACY_SIX_SCOPES = Object.freeze(["channels:history", "channels:read", ...SLACK_PRIVATE_APP_BOT_SCOPES_V1]);
@@ -150,28 +150,6 @@ async function connected(
   const active = readActiveSlackConnectionV1(state.database)!;
   const activeBundle = findSlackAppCredentialsByReferenceSha256V1(state.secrets, created.state.credential_reference_sha256);
   return { created, active, activeBundle, lost: { state_sha256: active.state_sha256, nango_connection_id: "nango-conn-1" } };
-}
-
-const PREDATES_IN_APP_SETUP = "stored Slack connection predates in-app setup; install this release's host tooling, then run replace-rehearsal";
-const SEVEN_PRE_IN_APP_SCOPES = ["channels:history", "channels:read", "chat:write", "im:history", "im:write", "reactions:read", "users:read"];
-
-/** A connection stored by the removed bot-token-and-channel setup: seven scopes and a channel configuration. */
-function seedPreInAppConnection(database: Database.Database): void {
-  const contract = {
-    schema_version: 2, kind: "echo-organization-tool-connection-v2", ...COORDINATES, connection_id: "con_legacy",
-    provider_issuer: "https://slack.com", provider_tenant_kind: "workspace", provider_tenant_id: "T01", provider_enterprise_id: null,
-    tool_kind: "slack", provider_app_id: "A_LEGACY", provider_bot_id: "B_LEGACY", provider_bot_user_id: "U_LEGACY",
-    required_provider_scopes: SEVEN_PRE_IN_APP_SCOPES,
-    public_connection_configuration_sha256: canonicalSha256({ approval_channel_id: "C_APPROVAL", kind: "echo-clean-slack-connection-public-configuration-v1" }),
-  };
-  const state = {
-    schema_version: 2, kind: "echo-organization-tool-connection-state-v2", connection_id: "con_legacy",
-    connection_contract_sha256: canonicalSha256(contract), connection_status: "active",
-    credential_reference_sha256: canonicalSha256({ legacy: "token" }), observed_granted_scopes: contract.required_provider_scopes,
-    verification_event_id: "verify_con_legacy", verification_evidence_sha256: canonicalSha256({ legacy: "verified" }),
-    verification_revision: 1, verified_at: NOW,
-  };
-  insertSlackConnectionRows(database, { contract, state });
 }
 
 describe("Nango Slack connection activation v1", () => {
@@ -406,19 +384,6 @@ describe("Nango Slack connection activation v1", () => {
     expect(rowCount(state.database, "organization_tool_connection_contracts")).toBe(1);
   });
 
-  it("refuses an install while a connection from before in-app setup is stored, writing nothing", async () => {
-    const state = setup();
-    seedPreInAppConnection(state.database);
-    const pending = pendingBundle(state);
-    const before = refs(state);
-
-    expect(() => readActiveSlackConnectionV1(state.database)).toThrow(new Error(PREDATES_IN_APP_SETUP));
-    await expect(activate(state, { credential: pending, nango: nangoInstall() })).rejects.toThrow(new Error(PREDATES_IN_APP_SETUP));
-
-    expect(refs(state)).toEqual(before);
-    expect(rowCount(state.database, "organization_tool_connection_contracts")).toBe(1);
-  });
-
   it("accepts only the recipe's four scopes in a connection contract", () => {
     const contract = {
       ...COORDINATES, connection_id: "con_nango_1", provider_issuer: "https://slack.com" as const, provider_tenant_kind: "workspace" as const,
@@ -427,7 +392,7 @@ describe("Nango Slack connection activation v1", () => {
     };
     expect(buildOrganizationToolConnectionContractV2({ ...contract, required_provider_scopes: SLACK_PRIVATE_APP_BOT_SCOPES_V1 })
       .required_provider_scopes).toEqual(SLACK_PRIVATE_APP_BOT_SCOPES_V1);
-    expect(() => buildOrganizationToolConnectionContractV2({ ...contract, required_provider_scopes: SEVEN_PRE_IN_APP_SCOPES }))
+    expect(() => buildOrganizationToolConnectionContractV2({ ...contract, required_provider_scopes: LEGACY_SIX_SCOPES }))
       .toThrow("exact Slack approval scope set");
   });
 });
