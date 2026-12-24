@@ -1,14 +1,66 @@
 import { describe, expect, it } from "vitest";
 import {
+  APPROVED_DECISION_SNAPSHOT_V2_KIND,
   approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
 } from "../src/approved-decision-snapshot-v2.js";
-import { approvedSnapshot, digest } from "./fixtures/record-v4-fixture.js";
+
+const digest = (letter: string): `sha256:${string}` =>
+  `sha256:${letter.repeat(64)}`;
+
+function approvedPayload(): Record<string, unknown> {
+  return {
+    brief: {
+      schema_version: 1,
+      id: "brief-1",
+      meeting: { id: "meeting-1", participants: [] },
+      decisions: [
+        {
+          id: "decision-1",
+          kind: "decision",
+          text: "Ship the pilot.",
+          subject: null,
+          confidence: null,
+          evidence: [{ meeting_id: "meeting-1", block_id: "block-1" }],
+          status: "decided",
+        },
+      ],
+      actions: [],
+      rationales: [],
+      provenance: {
+        meeting_revision: "revision-1",
+        processor: {
+          kind: "decision-processor",
+          adapter_id: "structured-text",
+          instance_id: "default",
+          version: "1.0.0",
+        },
+        generated_at: "2026-08-20T12:00:00.000Z",
+      },
+    },
+    source: {
+      adapter_id: "meeting-source",
+      instance_id: "primary",
+      external_id: "meeting-1",
+    },
+    alternatives: [],
+    links: null,
+    reviewed_at: "2026-08-20T12:01:00.000Z",
+    surface: "person-approval",
+  };
+}
 
 function snapshot(): Record<string, unknown> {
-  return structuredClone(approvedSnapshot("approval-1", 1)) as unknown as Record<string, unknown>;
+  return {
+    schema_version: 2,
+    kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
+    approval_id: "approval-1",
+    staged_content_sha256: digest("a"),
+    final_content_sha256: digest("b"),
+    payload_contract_id: "organization-record-approval-payload-v1",
+    approved_payload: approvedPayload(),
+  };
 }
-const approvedPayload = () => snapshot().approved_payload as Record<string, unknown>;
 
 function mutate<T extends Record<string, unknown>>(
   value: T,
@@ -28,7 +80,7 @@ describe("approved decision snapshot v2", () => {
     expect(validated.approved_payload.links).toBeNull();
     const baseline = approvedDecisionSnapshotV2Sha256(validated);
     expect(baseline).toBe(
-      "sha256:daf172ca8de972cb19bb818f1d302f61fcaaf631d1fd387e7f3128850ed0b925",
+      "sha256:2a802f8fc219e71dcbb052148c82b775d8348664a8d16d9f84eb4ae9f491d0ed",
     );
     const changes: Record<string, unknown> = {
       schema_version: 3,
@@ -64,7 +116,7 @@ describe("approved decision snapshot v2", () => {
   it("accepts a snapshot whose cited evidence passes 256 KiB: only the record store's capacity bounds it", () => {
     const payload = approvedPayload();
     const decision = (payload.brief as { decisions: Record<string, unknown>[] }).decisions[0]!;
-    decision.evidence = Array.from({ length: 1_000 }, (_, n) => ({ meeting_id: "meeting-approval-1", block_id: `block-${n}`, quote: "q".repeat(1_000) }));
+    decision.evidence = Array.from({ length: 1_000 }, (_, n) => ({ meeting_id: "meeting-1", block_id: `block-${n}`, quote: "q".repeat(1_000) }));
     const large = { ...snapshot(), approved_payload: payload };
     expect(Buffer.byteLength(JSON.stringify(large))).toBeGreaterThan(256 * 1024);
     expect(validateApprovedDecisionSnapshotV2(large).approved_payload.brief.decisions[0]!.evidence).toHaveLength(1_000);

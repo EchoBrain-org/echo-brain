@@ -39,13 +39,6 @@ import {
 import { openOrganizationRecordDatabase } from "../src/persistence/open-organization-record-database.js";
 import { COORDINATES, FIXTURE_PROJECT_ID, RECORD_INPUT_CODECS, RECORD_POLICY_PROJECTORS, appendInput, approvalDecision, database, protocolAuthority, receiptFactory } from './fixtures/record-append-fixture.js';
 
-/** For hand-made envelopes that no verifier accepts: the seed copies the envelope, and the receipt is the bare seed. */
-const UNSIGNED_RECEIPT: V4ReceiptFactory = {
-  createSeed: ({ envelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: envelope.body.envelope_id, semantic_idempotency_key: envelope.body.semantic_idempotency_key, event_kind: "approved", record_position: position, record_sha256: envelope.record_sha256, predecessor_record_sha256: envelope.body.predecessor_record_sha256, record_head_position: position, record_head_sha256: envelope.record_sha256, issued_at }),
-  sign: async ({ receipt_seed }) => ({ body: receipt_seed }),
-  verify: ({ receipt }) => receipt as JsonObject,
-};
-
 describe("organization record log baseline V6", () => {
   it("creates fresh immutable project audience and association facts, and no transcript grant", () => {
     const db = openOrganizationRecordDatabase(":memory:");
@@ -129,7 +122,10 @@ describe("V4 organization-record append", () => {
         approval_id: "approval-project-facts", action: "approve", semantic_idempotency_key: semantic,
         receipt_issued_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
         envelope_factory: { create: async () => appended, verify: () => appended },
-        receipt_factory: UNSIGNED_RECEIPT,
+        receipt_factory: {
+          createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: semantic, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: null, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
+          sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+        },
       });
       const shared = { ...envelope, body: { ...envelope.body, human_act_resolution_ref: { ...envelope.body.human_act_resolution_ref, share_transcript: true } } } as unknown as V4RecordEnvelopeView & JsonObject;
       await expect(append(shared)).rejects.toThrow("never shares a meeting transcript");
@@ -197,7 +193,10 @@ describe("V4 organization-record append", () => {
             create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never,
             verify: (value) => value as V4RecordEnvelopeView & JsonObject,
           },
-          receipt_factory: UNSIGNED_RECEIPT,
+          receipt_factory: {
+            createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: receiptEnvelope.body.semantic_idempotency_key, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: receiptEnvelope.body.predecessor_record_sha256, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
+            sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+          },
         });
       const records = () => db.prepare("SELECT count(*) FROM organization_record_log").pluck().get();
       await expect(append(envelopeOf("audience", RESTRICTED_REVIEWER_PERSON_POLICY_ID, ["prj_alpha"], ["prj_alpha"]))).rejects.toThrow("cannot select projects");
@@ -340,6 +339,11 @@ describe("V4 organization-record append", () => {
         }),
       );
       // Unsigned project-readable filler pushes the oldest record past a full page.
+      const unsignedReceipt: V4ReceiptFactory = {
+        ...receiptFactory(authority, { sign_calls: { value: 0 } }),
+        sign: async ({ receipt_seed }) => ({ body: receipt_seed }),
+        verify: ({ receipt }) => receipt as JsonObject,
+      };
       for (let index = 1; index < 101; index += 1) {
         const decision = approvalDecision({ proposal_approval_id: `approval-exact-page-${index}`, policy_id: PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID, signal_count: 1 });
         const approval_id = decision.approval_decision_ref_v2.approval_id;
@@ -364,7 +368,7 @@ describe("V4 organization-record append", () => {
             }) as unknown as JsonObject,
             verify: (value) => value as V4RecordEnvelopeView & JsonObject,
           },
-          receipt_factory: UNSIGNED_RECEIPT,
+          receipt_factory: unsignedReceipt,
         });
       }
       const restricted = await app.append(
