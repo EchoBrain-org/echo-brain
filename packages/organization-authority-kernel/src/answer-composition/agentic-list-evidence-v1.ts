@@ -20,8 +20,6 @@ import type { AgenticResearchNeedV1 } from "./agentic-research-v1.js";
 export type AgenticListIdV1 = `L${number}`;
 
 const LIST_ID = /^\s*\[?\s*[Ll]\s*(\d{1,4})\s*\]?\s*$/u;
-const ITEM_ID = /^E[1-9]\d{0,3}$/u;
-const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u;
 
 export function agenticListIdV1(position: number): AgenticListIdV1 {
   if (!Number.isSafeInteger(position) || position < 1 || position > 9999) throw new RangeError("List position must be 1 to 9999");
@@ -37,8 +35,7 @@ export function parseAgenticListIdV1(value: unknown): AgenticListIdV1 | null {
   return position >= 1 ? `L${position}` : null;
 }
 
-const AGENTIC_LIST_FILTER_FIELDS_V1 = Object.freeze(["kind", "status", "owner", "role", "channel", "since", "until", "date_field"] as const);
-export type AgenticListFilterFieldV1 = (typeof AGENTIC_LIST_FILTER_FIELDS_V1)[number];
+export type AgenticListFilterFieldV1 = "kind" | "status" | "owner" | "role" | "channel" | "since" | "until" | "date_field";
 
 /**
  * How a requested filter field was applied. `applied`: every member meets it.
@@ -47,7 +44,6 @@ export type AgenticListFilterFieldV1 = (typeof AGENTIC_LIST_FILTER_FIELDS_V1)[nu
  * is wider than asked, and the answer says so (ADR-0041, addition 3).
  */
 export type AgenticListFilterApplicationV1 = "applied" | "partial" | "ignored";
-const FILTER_APPLICATIONS: ReadonlySet<string> = new Set(["applied", "partial", "ignored"]);
 
 /** The filter as the list applied it, after normalization. An ignored field is absent here. */
 export interface AgenticListFilterV1 {
@@ -93,42 +89,8 @@ export interface AgenticListEvidenceV1 {
   readonly complete: boolean;
 }
 
-export type AgenticListEvidenceInputV1 = Omit<AgenticListEvidenceV1, "complete">;
-
 export function agenticListCompleteV1(list: Pick<AgenticListEvidenceV1, "available" | "truncated" | "ended" | "unverified_end" | "shown" | "members">): boolean {
   return list.available && !list.truncated && list.ended && !list.unverified_end && list.shown === list.members.length;
-}
-
-function invalid(reason: string): never {
-  throw new TypeError(`List evidence is invalid: ${reason}`);
-}
-
-/**
- * The one way to make a list record: checks its invariants, derives
- * `complete` and freezes it. A `complete` value passed in is ignored.
- */
-export function createAgenticListEvidenceV1(input: AgenticListEvidenceInputV1): AgenticListEvidenceV1 {
-  if (parseAgenticListIdV1(input.id) !== input.id) invalid("id must be L1 to L9999");
-  if (typeof input.source !== "string" || input.source.trim().length === 0) invalid("source is required");
-  if (!Array.isArray(input.members) || !input.members.every(id => typeof id === "string" && ITEM_ID.test(id))) invalid("members must be item ids such as E4");
-  if (new Set(input.members).size !== input.members.length) invalid("members must be distinct");
-  if (!Number.isSafeInteger(input.shown) || input.shown < 0 || input.shown > input.members.length) invalid("shown must count members");
-  for (const flag of ["ended", "unverified_end", "available", "truncated"] as const) if (typeof input[flag] !== "boolean") invalid(`${flag} must be a boolean`);
-  if (typeof input.read_at !== "string" || !UTC_TIME.test(input.read_at) || !Number.isFinite(Date.parse(input.read_at))) invalid("read_at must be an RFC 3339 UTC time");
-  const filter = input.filter as Readonly<Record<string, unknown>>;
-  for (const [field, how] of Object.entries(input.filter_applied)) {
-    if (!(AGENTIC_LIST_FILTER_FIELDS_V1 as readonly string[]).includes(field)) invalid(`filter_applied names unknown field ${field}`);
-    if (!FILTER_APPLICATIONS.has(how as string)) invalid(`filter_applied.${field} must be applied, partial or ignored`);
-    if ((how === "ignored") !== (filter[field] === undefined)) invalid(`filter.${field} must be absent exactly when it was ignored`);
-  }
-  const record: AgenticListEvidenceInputV1 = {
-    id: input.id, source: input.source, filter: Object.freeze({ ...input.filter }), filter_applied: Object.freeze({ ...input.filter_applied }),
-    members: Object.freeze([...input.members]), shown: input.shown, ended: input.ended, unverified_end: input.unverified_end,
-    available: input.available, truncated: input.truncated, read_at: input.read_at,
-    ...(input.unchecked === undefined || input.unchecked.count === 0 ? {} : { unchecked: Object.freeze({ count: input.unchecked.count, dates: Object.freeze([...input.unchecked.dates]),
-      ...(input.unchecked.any_of === undefined || input.unchecked.any_of.length === 0 ? {} : { any_of: Object.freeze([...input.unchecked.any_of]) }) }) }),
-  };
-  return Object.freeze({ ...record, complete: agenticListCompleteV1(record) });
 }
 
 /**
@@ -319,7 +281,7 @@ const CITED_OBJECT_FIELDS: Readonly<Record<string, readonly string[]>> = Object.
   approved_record: ["atom_id"], source_revision: ["source_id", "revision_id"], follow_up: ["item_id"],
 });
 /** The object a citation cites (ADR-0041): its parts (a page's sections, a ticket's text) cite the same one. */
-export function agenticCitedObjectV1(citation: unknown): string | undefined {
+function agenticCitedObjectV1(citation: unknown): string | undefined {
   if (typeof citation !== "object" || citation === null) return undefined;
   const value = citation as Readonly<Record<string, unknown>>;
   const fields = CITED_OBJECT_FIELDS[String(value.kind)];
@@ -362,9 +324,6 @@ export function agenticListMembershipV1(
     },
   });
 }
-
-/** A member's label in a code-written name is whole: no length of its own (the answer's response bound carries it). */
-export const AGENTIC_LIST_NAME_CHARS_V1 = Number.POSITIVE_INFINITY;
 
 /** A list member as the writer sees it: its row facts only. It never carries text. */
 export interface AgenticWriterListMemberV1 {
@@ -427,6 +386,10 @@ export function agenticWriterListMemberV1(entry: { readonly short: string; reado
   });
 }
 
+function invalid(reason: string): never {
+  throw new TypeError(`List evidence is invalid: ${reason}`);
+}
+
 /**
  * A list for the writer. `members` are every member's rows in list order; the
  * checked count covers all of them, and the writer sees the first
@@ -472,7 +435,7 @@ function dateRange(since: string | undefined, until: string | undefined): string
 function joined(values: readonly string[]): string {
   return values.length <= 1 ? values.join("") : `${values.slice(0, -1).join(", ")} and ${values.at(-1)!}`;
 }
-function line(value: string, chars: number): string {
+function line(value: string, chars = Number.POSITIVE_INFINITY): string {
   const text = value.normalize("NFC").replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/gu, " ").trim();
   const characters = [...text];
   return characters.length <= chars ? text : `${characters.slice(0, chars - 1).join("").trimEnd()}…`;
@@ -518,7 +481,7 @@ function same(value: string | undefined): string | undefined { return value?.tri
 function nameGroups(members: readonly AgenticListNamedMemberV1[]): readonly (readonly number[])[] {
   const groups = new Map<string, number[]>();
   members.forEach((member, index) => {
-    const key = JSON.stringify([line(member.title, AGENTIC_LIST_NAME_CHARS_V1).toLowerCase(), same(member.status), same(member.owner), same(member.due)]);
+    const key = JSON.stringify([line(member.title).toLowerCase(), same(member.status), same(member.owner), same(member.due)]);
     groups.set(key, [...(groups.get(key) ?? []), index]);
   });
   return [...groups.values()];
@@ -546,7 +509,7 @@ function groupNames(members: readonly AgenticListNamedMemberV1[], groups: readon
       ...(owner === undefined ? [] : [owner === "none recorded" ? "no owner recorded" : `owner ${line(owner, 80)}`]),
       ...(due === undefined ? [] : [`due ${agenticCalendarDayV1(line(due, 40))}`]),
     ];
-    const label = line(members[group[0]!]!.title, AGENTIC_LIST_NAME_CHARS_V1);
+    const label = line(members[group[0]!]!.title);
     return details.length === 0 ? label : `${label} (${details.join(", ")})`;
   }));
 }
@@ -571,7 +534,7 @@ function factsName(member: AgenticListNamedMemberV1, timeZone: string | undefine
     ...(due === undefined ? [] : [`due ${agenticCalendarDayV1(due)}`]),
     ...dated.map(([word, day]) => `${word} ${agenticCalendarDayV1(day)}`),
   ];
-  const label = line(member.title, AGENTIC_LIST_NAME_CHARS_V1);
+  const label = line(member.title);
   return facts.length === 0 ? label : `${label} (${facts.join(", ")})`;
 }
 /**
@@ -771,7 +734,7 @@ export function agenticListTableV1(input: { readonly selected: readonly AgenticL
     const member = input.selected[group[0]!]!;
     const facts = memberFacts(member, input.time_zone);
     const kinds = input.by_id === true ? undefined : groupKinds(input.selected, group);
-    const label = line(member.title, AGENTIC_LIST_NAME_CHARS_V1);
+    const label = line(member.title);
     const owner = facts.owner === "none recorded" ? "None recorded" : facts.owner;
     const dated = new Map(input.by_id === true ? facts.dated : []);
     // A due date the member's dates record, where its attributes record none, reads in the Due column.

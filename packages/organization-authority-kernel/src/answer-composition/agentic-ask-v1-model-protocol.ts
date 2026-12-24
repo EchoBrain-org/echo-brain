@@ -298,9 +298,6 @@ export function boundedBytes(text: string, maximumBytes: number): string {
   do { chars.pop(); cut = `${chars.join("").trimEnd()}…`; } while (chars.length > 0 && Buffer.byteLength(cut, "utf8") > maximumBytes);
   return cut;
 }
-function modelLine(value: unknown): string {
-  return oneLine(value);
-}
 
 export function partQuestion(value: string): string {
   const text = cleanLine(value);
@@ -319,34 +316,14 @@ export function cleanModelId(value: unknown): string | null {
   return id;
 }
 /**
- * A need's evidence ids, each once, in their order: every id a need names is kept. With `lists` (Ask), list ids such as
- * L1 are read beside item ids.
+ * Evidence ids, each once, in their order. With `lists` (Ask's needs and its writer), list ids such as L1 are read beside
+ * item ids.
  */
 function cleanIds(value: unknown, lists = false): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   const result: string[] = [];
   for (const raw of value) {
     const id = (lists ? parseAgenticListIdV1(raw) : null) ?? cleanId(raw);
-    if (id === null) observeCoreModelCorrectionV1("model_entry_dropped");
-    else if (result.includes(id)) observeCoreModelCorrectionV1("model_repeat_dropped");
-    else {
-      result.push(id);
-      if (id !== raw) observeCoreModelCorrectionV1("model_id_respelled");
-    }
-  }
-  return Object.freeze(result);
-}
-/**
- * The evidence of a writer's sentence, item, row, event, fact, quote or since sentence: its ids, each once, list ids such
- * as L1 beside its item ids. Its list ids support nothing (W1), so a list id is no item and takes no item's slot; the
- * writer's repair reads them, and they bring their lists' private rows into the entry's citations. Repeats and ids code
- * cannot read are dropped; every other id is kept, however many: a statement cites everything it rests on.
- */
-function writerIds(value: unknown): readonly string[] {
-  if (!Array.isArray(value)) return Object.freeze([]);
-  const result: string[] = [];
-  for (const raw of value) {
-    const id = parseAgenticListIdV1(raw) ?? cleanId(raw);
     if (id === null) observeCoreModelCorrectionV1("model_entry_dropped");
     else if (result.includes(id)) observeCoreModelCorrectionV1("model_repeat_dropped");
     else {
@@ -575,11 +552,8 @@ function cardEntity(value: unknown): PersonAnswerCardEntityV2 | undefined {
 /** Quotation marks a writer put around a quote's words, which the block sets itself. */
 const QUOTE_MARKS = /^["“”'‘’]+|["“”'‘’]+$/gu;
 
-function writtenSentence(value: unknown): string {
-  return writtenLine(value);
-}
 function writtenLine(value: unknown): string {
-  return stripEvidenceIds(modelLine(value), true);
+  return stripEvidenceIds(oneLine(value), true);
 }
 
 const WRITER_BLOCK_KINDS = Object.freeze([...PERSON_ANSWER_BLOCK_KINDS_V2, "list"] as const);
@@ -605,7 +579,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
   // No count is capped here: the part's bounds decide what is kept (W6), and say so when something does not fit. An entry
   // that says nothing, or cites more items than it may, is dropped whole.
   const add = (text: string, evidence: unknown, item: AnswerItem) => {
-    const ids = text.length === 0 ? null : writerIds(evidence);
+    const ids = text.length === 0 ? null : cleanIds(evidence, true);
     if (ids === null) observeCoreModelCorrectionV1("model_entry_dropped");
     else sentences.push(Object.freeze({ text, evidence: ids, item: Object.freeze(item) }));
   };
@@ -625,10 +599,10 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
       else placed.push(list);
       continue;
     }
-    const title = name === "card" ? "" : modelLine(entry.title);
+    const title = name === "card" ? "" : oneLine(entry.title);
     const titled = title.length === 0 ? {} : { title };
     const prose: AnswerItem = { block, kind: "text", ...titled };
-    const claim = (item: AnswerItem) => (sentence: Record<string, unknown>) => add(writtenSentence(sentence.text), sentence.evidence, item);
+    const claim = (item: AnswerItem) => (sentence: Record<string, unknown>) => add(writtenLine(sentence.text), sentence.evidence, item);
     if (name === "answer") {
       const opens = !answered;
       if (!opens) observeCoreModelCorrectionV1("model_enum_respelled");
@@ -642,7 +616,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
     } else if (name === "table") {
       const columns: string[] = [];
       for (const column of Array.isArray(entry.columns) ? entry.columns : []) {
-        const text = modelLine(column);
+        const text = oneLine(column);
         if (text.length === 0) observeCoreModelCorrectionV1("model_entry_dropped");
         else if (columns.some(existing => existing.toLowerCase() === text.toLowerCase())) observeCoreModelCorrectionV1("model_repeat_dropped");
         else columns.push(text);
@@ -662,7 +636,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
     } else if (name === "timeline") {
       for (const event of entries(entry.events)) {
         const text = writtenLine(event.text);
-        const who = modelLine(event.who);
+        const who = oneLine(event.who);
         const date = typeof event.date === "string" ? calendarDay(event.date.trim()) : undefined;
         if (text.length === 0) { observeCoreModelCorrectionV1("model_entry_dropped"); continue; }
         const said = who.length === 0 ? {} : { who };
@@ -672,7 +646,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
         } else add(sentenceOf(`${date}${who.length === 0 ? "" : `, ${who}`}: ${text}`), event.evidence, { block, kind: "event", ...titled, date, text, ...said });
       }
     } else if (name === "card") {
-      const named = modelLine(entry.title);
+      const named = oneLine(entry.title);
       const entity = cardEntity(entry.kind);
       if (named.length === 0 || entity === undefined) observeCoreModelCorrectionV1("model_enum_respelled");
       // Every fact names its card, so each is a whole claim, however the others fare (W1, a repeat, a note).
@@ -685,7 +659,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
       }
     } else if (name === "quote") {
       const text = writtenLine(entry.text).replace(QUOTE_MARKS, "").trim();
-      const from = modelLine(entry.from);
+      const from = oneLine(entry.from);
       add(text.length === 0 ? "" : `${from.length === 0 ? "" : `${from}: `}“${text}”`, entry.evidence, { block, kind: "quote", text, ...(from.length === 0 ? {} : { from }) });
     }
   }
@@ -722,8 +696,8 @@ function sinceOf(given: readonly unknown[]): readonly Pick<AnswerSentence, "text
   const since: Pick<AnswerSentence, "text" | "evidence">[] = [];
   for (const raw of given) {
     const entry = object(raw);
-    const text = entry === null ? "" : writtenSentence(entry.text);
-    const evidence = text.length === 0 ? null : writerIds(entry!.evidence);
+    const text = entry === null ? "" : writtenLine(entry.text);
+    const evidence = text.length === 0 ? null : cleanIds(entry!.evidence, true);
     if (evidence === null) { observeCoreModelCorrectionV1("model_entry_dropped"); continue; }
     since.push(Object.freeze({ text, evidence }));
   }

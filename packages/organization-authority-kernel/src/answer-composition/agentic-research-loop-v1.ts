@@ -37,11 +37,10 @@ import { fillAgenticTaskV1, type AgenticBriefV1 } from "./agentic-brief-v1.js";
 import { agenticClarifyResponseV1, OPENABLE_ASK_CITATION_KINDS_V1 } from './agentic-follow-up-resolver-v1.js';
 import { agenticEvidenceLabelV1, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1, type AgenticEvidenceBundleV1 } from "./agentic-evidence-bundle-v1.js";
 import {
-  agenticCitedObjectV1,
+  agenticListCompleteV1,
   agenticListEndUnverifiedV1,
   agenticListIdV1,
   agenticListMembershipV1,
-  createAgenticListEvidenceV1,
   type AgenticListEvidenceV1,
   type AgenticListFilterApplicationV1,
   type AgenticListFilterFieldV1,
@@ -700,23 +699,16 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       cover('open', evidenceDeskSourceV2(entry.item), result);
       const anchor = result.items.find(item => item.id === entry.item.id && item.text !== undefined);
       const others = result.items.filter(item => item.id !== entry.item.id && item.text !== undefined);
-      const texts = anchor === undefined ? others : [anchor, ...others];
-      const admitted: Entry[] = [];
-      for (const item of texts) {
+      const admitted = (anchor === undefined ? others : [anchor, ...others]).map(item => {
         const opened = register(item);
         if (!opened.full || !opened.opened) { retrievalProgress += 1; evidenceNovelty += 1; }
         opened.opened = true;
-        admitted.push(opened);
-      }
-      // For a question goal, an open whose bodies the loop left out to fit its bounds is truncated, as one the desk cut is:
-      // research read less than the desk returned, so the open checks no list member (ADR-0041, addition 4). A task goal
-      // keeps its rule.
-      const truncated = result.truncated || (ask && admitted.length < texts.length);
-      // For a question goal the open cut the opened item's own text when the desk says so (its truncated, when it does
-      // not say) or the loop left out a body that is part of the item; a cut only beside it (a link, a meeting's other
-      // records) leaves the item whole, read and checked. A task goal keeps its rule.
-      const object = agenticCitedObjectV1(entry.item.citation);
-      const cut = truncated && (!ask || (result.anchor_truncated ?? result.truncated) || texts.slice(admitted.length).some(item => object === undefined || agenticCitedObjectV1(item.citation) === object));
+        return opened;
+      });
+      // For a question goal a cut only beside the opened item (a link, a meeting's other records) leaves the item whole,
+      // read and checked. A task goal keeps its rule.
+      const { truncated } = result;
+      const cut = truncated && (!ask || result.anchor_truncated !== false);
       for (const opened of admitted) if (cut || result.notice !== undefined) limitedOpens.add(opened.item.id); else limitedOpens.delete(opened.item.id);
       // What the open read: its anchor, or the first text read in its place (a page's section); never what came beside it.
       if (admitted[0] !== undefined) admitted[0].direct = true;
@@ -1074,12 +1066,15 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   const listsInOrder = (): readonly (ListState & { readonly id: AgenticListIdV1 })[] =>
     [...lists.values()].filter((state): state is ListState & { readonly id: AgenticListIdV1 } => state.id !== undefined).sort((left, right) => Number(left.id.slice(1)) - Number(right.id.slice(1)));
   /** A list as list evidence. `extraShown`: members the prompt being built shows, which its admission will mark shown. */
-  const listEvidence = (state: ListState & { readonly id: AgenticListIdV1 }, extraShown: ReadonlySet<Entry> = new Set()): AgenticListEvidenceV1 => createAgenticListEvidenceV1({
-    id: state.id, source: state.args.source!, filter: state.filter, filter_applied: { ...state.filter_applied },
-    members: state.members.map(entry => entry.short), shown: state.members.filter(entry => entry.shown === true || extraShown.has(entry)).length,
-    ended: !inventoryMore(state), unverified_end: state.unverified_end, available: state.available, truncated: state.truncated, read_at: state.read_at!,
-    ...(state.unchecked === undefined ? {} : { unchecked: state.unchecked }),
-  });
+  const listEvidence = (state: ListState & { readonly id: AgenticListIdV1 }, extraShown: ReadonlySet<Entry> = new Set()): AgenticListEvidenceV1 => {
+    const record = {
+      id: state.id, source: state.args.source!, filter: state.filter, filter_applied: { ...state.filter_applied },
+      members: state.members.map(entry => entry.short), shown: state.members.filter(entry => entry.shown === true || extraShown.has(entry)).length,
+      ended: !inventoryMore(state), unverified_end: state.unverified_end, available: state.available, truncated: state.truncated, read_at: state.read_at!,
+      ...(state.unchecked === undefined || state.unchecked.count === 0 ? {} : { unchecked: state.unchecked }),
+    };
+    return Object.freeze({ ...record, complete: agenticListCompleteV1(record) });
+  };
   /**
    * Ask's persistent lists (ADR-0041): each list by id, with its members, as the step being built will see it. `complete`
    * counts the members this step shows, since admitting the step marks them shown.

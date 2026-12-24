@@ -6,13 +6,13 @@ import {
   ANSWER_BLOCK_CATALOG, ANSWER_BLOCKS_PROMPT, ANSWER_PROMPT, ANSWER_SINCE_PROMPT, answerBlocksSchema, answerBlocksSinceSchema,
 } from "../../../src/answer-composition/agentic-ask-v1-model-protocol.js";
 import type { AgenticEvidenceBundleV1 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
-import { createAgenticListEvidenceV1, type AgenticListEvidenceV1 } from "../../../src/answer-composition/agentic-list-evidence-v1.js";
+import type { AgenticListEvidenceV1 } from "../../../src/answer-composition/agentic-list-evidence-v1.js";
 import { AGENTIC_RESEARCH_NOTES_ABOUT_V1 } from "../../../src/answer-composition/agentic-research-notes-v1.js";
 import { contracted, createAskRendererV1 } from "../../../src/answer-composition/renderers/ask-renderer-v1.js";
 import type { EvidenceDeskItemV2 } from "../../../src/shared/evidence-desk-v2.js";
 import { observeCoreRuntimeV1, type CoreRuntimeObservationV1 } from "../../../src/shared/core-runtime-observation-v1.js";
 import { ids } from "../fixtures/agentic-lists.js";
-import { EMPTY_BUNDLE, LIST_READ_AT, listed, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
+import { EMPTY_BUNDLE, LIST_READ_AT, listed, listEvidence, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
 /** List rows more than one answer can hold: a 180-row list filled 64 KiB, so four times as many plus a margin fill the bound. */
 const OVERFULL_LIST = Math.ceil(180 * PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / (64 * 1024)) + 40;
 
@@ -114,7 +114,7 @@ describe("Ask renderer", () => {
     const research: AgenticEvidenceBundleV1 = {
       ...EMPTY_BUNDLE,
       plan: [{ part: 1, question, notes: "", needs: ["active projects", "project leads"].map(need => ({ need, kind: "which_items", status: "found", evidence: ["L1"] })) }],
-      lists: [createAgenticListEvidenceV1({
+      lists: [listEvidence({
         id: "L1", source: "projects", filter: { status: "active" }, filter_applied: { status: "applied" },
         members: ["E1", "E2"], shown: 2, ended: true, unverified_end: false, available: true, truncated: false, read_at: LIST_READ_AT,
       })],
@@ -302,7 +302,7 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     citation: { kind: "ticket" as const, tool_id: "jira", external_scope_id: "cloud-one", ticket_id: String(10_000 + n), permalink: `https://tickets.example.test/browse/THERM-${n}`, text_sha256: sha256Digest(body ?? "") },
     occurred_at: "2026-10-04", date_kind: "created" as const, attributes: { status: "In Progress", owner: "Dana Lee" }, receipt_sha256: canonicalSha256({ ticket: n, body: body ?? null }),
   } satisfies EvidenceDeskItemV2);
-  const list = (id: `L${number}`, members: readonly string[], extra: Partial<AgenticListEvidenceV1> = {}) => createAgenticListEvidenceV1({
+  const list = (id: `L${number}`, members: readonly string[], extra: Partial<AgenticListEvidenceV1> = {}) => listEvidence({
     id, source: "tickets", filter: { date_field: "created", since: "2026-10-04", until: "2026-10-04", time_zone: "UTC" }, filter_applied: { date_field: "applied", since: "applied", until: "applied" },
     members, shown: members.length, ended: true, unverified_end: false, available: true, truncated: false, read_at: LIST_READ_AT, ...extra,
   });

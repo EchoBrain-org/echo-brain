@@ -92,8 +92,7 @@ const IMPACT_CARD_SCHEMA: StructuredGenerationJsonSchema = Object.freeze({
 });
 
 function bytes(value: string): number { return Buffer.byteLength(value, "utf8"); }
-const WHOLE = Number.POSITIVE_INFINITY;
-const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value, WHOLE));
+const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value));
 
 /** A screen a line fails: an edit or an ownership claim, and the words of the line it matched. */
 export interface ImpactLineScreenFailureV1 { readonly screen: "edit" | "ownership"; readonly words: string }
@@ -186,11 +185,11 @@ function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   });
   const affected = body.affected.flatMap((raw: unknown) => {
     const entry = object(raw); const id = cleanModelId(entry?.id); const saysNow = line(entry?.says_now);
-    const relation = RELATIONS.find(value => value === cleanLine(entry?.relation, WHOLE).toLowerCase().replace(/[\s-]+/gu, "_"));
+    const relation = RELATIONS.find(value => value === cleanLine(entry?.relation).toLowerCase().replace(/[\s-]+/gu, "_"));
     if (id === null || saysNow.length === 0 || relation === undefined) { observeCoreModelCorrectionV1("model_entry_dropped"); return []; }
     if (relation !== entry?.relation) observeCoreModelCorrectionV1("model_enum_respelled");
     const expected = relation === "confirms" ? "" : line(entry?.expected);
-    const date = cleanLine(entry?.date_at_risk, WHOLE); const milestone = line(entry?.milestone);
+    const date = cleanLine(entry?.date_at_risk); const milestone = line(entry?.milestone);
     const atRisk = isPersonImpactCardDateV1(date) && milestone.length > 0;
     if (date.length > 0 && !atRisk) observeCoreModelCorrectionV1("card_date_dropped");
     return [{ id, says_now: saysNow, relation, ...(expected.length > 0 ? { expected } : {}), ...(atRisk ? { date_at_risk: { date, milestone } } : {}) }];
@@ -221,7 +220,7 @@ export interface ImpactItemFactsV1 {
 /** An owner from the item's details (a ticket's assignee, an action's owner), never from model text. */
 export function ownerOfImpactItemV1(item: ImpactItemFactsV1): string | undefined {
   const owner = item.attributes?.owner;
-  return owner !== undefined && owner.length > 0 && cleanLine(owner, WHOLE) === owner ? owner : undefined;
+  return owner !== undefined && owner.length > 0 && cleanLine(owner) === owner ? owner : undefined;
 }
 /** A date the item itself states: its due date, or the date written in its title or text (spec section 2: details and text prove themselves). */
 export function statesImpactDateV1(item: ImpactItemFactsV1, date: string): boolean {
@@ -229,7 +228,7 @@ export function statesImpactDateV1(item: ImpactItemFactsV1, date: string): boole
 }
 export function detailsOfImpactItemV1(item: ImpactItemFactsV1): string {
   const { status, due_at: due } = item.attributes ?? {};
-  return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "), WHOLE);
+  return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "));
 }
 /**
  * A record item as a decided line with no model: its approved text on one line, without the " Owner: <name>." the record adds to
@@ -240,7 +239,7 @@ function approvedLineOf(item: Entry["item"]): string {
   if (item.kind === "decision" && item.attributes?.status !== undefined && item.attributes.status !== "decided") return "";
   const text = item.text ?? "";
   const owned = item.kind === "action" && item.attributes?.owner !== undefined ? ` Owner: ${item.attributes.owner}.` : undefined;
-  return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text, WHOLE);
+  return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text);
 }
 /** How many items research saw and could not read, as a note: a count, never a title. */
 export function impactUnreadNoteV1(count: number): string {
@@ -267,7 +266,7 @@ function unconfirmedOf(bundle: AgenticEvidenceBundleV1): string[] {
       ? "A source representation notice limited this assessment."
       : `${bundle.coverage.notices.length} source representation notices limited this assessment.`]),
   ];
-  return [...new Set(notes.map(note => cleanLine(note, WHOLE)).filter(note => note.length > 0))];
+  return [...new Set(notes.map(note => cleanLine(note)).filter(note => note.length > 0))];
 }
 
 export const IMPACT_CARD_RENDERER_V1: AgenticRendererV1<ImpactCardTriggerInputV1, PersonImpactCardV1> = Object.freeze({

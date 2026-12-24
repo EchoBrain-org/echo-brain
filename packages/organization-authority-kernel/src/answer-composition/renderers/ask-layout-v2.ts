@@ -62,20 +62,14 @@ export function orderAskBlocksV2<L extends { readonly block?: number }, S extend
   ]);
 }
 
-/** A table's columns, whole. */
-function columnsOf(columns: readonly string[]): string[] {
-  return [...columns];
-}
-
 /** A table's cells, one per column, whole. */
 function cellsOf(cells: readonly string[], columns: readonly string[]): readonly string[] {
   return Object.freeze(columns.map((_, at) => cells[at] ?? ""));
 }
 
 /** A list statement's table (ADR-0041): its columns, its rows and its caption, when it has one, whole. */
-function listTable(shape: AskListShapeV2): { readonly columns: string[]; readonly rows: PersonAnswerTableRowV1[]; readonly caption?: string } {
-  const columns = columnsOf(shape.columns);
-  const caption = shape.caption;
+function listTable(shape: AskListShapeV2): { readonly columns: readonly string[]; readonly rows: PersonAnswerTableRowV1[]; readonly caption?: string } {
+  const { columns, caption } = shape;
   return { columns, rows: shape.rows.map(row => Object.freeze({ cells: cellsOf(row.cells, columns), citation_indexes: Object.freeze([...row.citation_indexes]) })), ...(caption.length === 0 ? {} : { caption }) };
 }
 
@@ -115,22 +109,20 @@ export function buildAskBlocksV2(statements: readonly AskBlockStatementV2[]): re
     const title = opens ? titleOf(shape) : {};
     // A run's statements are all of its kind.
     const items = run.statements.map(at => statements[at]!);
-    // A block may show one item: no count forces it into text.
-    const enough = run.statements.length >= 1;
     if (shape.kind === "answer") blocks.push({ kind: "answer", statements: run.statements });
     else if (shape.kind === "list") blocks.push({ kind: "table", statements: run.statements, ...listTable({ ...shape,
       rows: items.flatMap(({ shape: item }) => item.kind === "list" ? item.rows : []),
     }) });
     else if (shape.kind === "quote") blocks.push({ kind: "quote", statements: run.statements, text: shape.text, ...(shape.from === undefined ? {} : { from: shape.from }) });
-    else if (shape.kind === "point" && enough) blocks.push({ kind: "points", ...title, ordered: shape.ordered, statements: run.statements });
-    else if (shape.kind === "row" && enough) {
-      const columns = columnsOf(shape.columns);
+    else if (shape.kind === "point") blocks.push({ kind: "points", ...title, ordered: shape.ordered, statements: run.statements });
+    else if (shape.kind === "row") {
+      const { columns } = shape;
       blocks.push({ kind: "table", ...title, statements: run.statements, columns, rows: items.flatMap(({ shape: row, citation_indexes }) => row.kind !== "row" ? []
         : [Object.freeze({ cells: cellsOf(row.cells, columns), citation_indexes: Object.freeze([...citation_indexes]) })]) });
-    } else if (shape.kind === "event" && enough) {
+    } else if (shape.kind === "event") {
       blocks.push({ kind: "timeline", ...title, statements: run.statements, events: items.flatMap(({ shape: event }) => event.kind !== "event" ? []
         : [Object.freeze({ date: event.date, text: event.text, ...(event.who === undefined ? {} : { who: event.who }) })]) });
-    } else if (shape.kind === "fact" && enough) {
+    } else if (shape.kind === "fact") {
       blocks.push({ kind: "card", title: shape.title, entity: shape.entity, statements: run.statements,
         facts: items.flatMap(({ shape: fact }) => fact.kind !== "fact" ? [] : [Object.freeze({ label: fact.label, value: fact.value })]) });
     } else text(run, title);

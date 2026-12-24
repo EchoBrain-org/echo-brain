@@ -11,9 +11,8 @@ import { askFollowUpItemIdV1 } from "../../../src/answer-composition/ask-follow-
 import { createAskRendererV1 } from "../../../src/answer-composition/renderers/ask-renderer-v1.js";
 import type { EvidenceDeskItemV2 } from "../../../src/shared/evidence-desk-v2.js";
 import { observeCoreRuntimeV1, type CoreRuntimeObservationV1 } from "../../../src/shared/core-runtime-observation-v1.js";
-import { createAgenticListEvidenceV1 } from "../../../src/answer-composition/agentic-list-evidence-v1.js";
 import { followUpItem, ticketBody, ticketRow } from "../fixtures/agentic-lists.js";
-import { EMPTY_BUNDLE, LIST_READ_AT, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
+import { EMPTY_BUNDLE, LIST_READ_AT, listEvidence, record, scriptedGate, writerReply } from "../fixtures/agentic-scenarios.js";
 
 /**
  * The follow-ups Ask's writer drafts (ADR-0053), through the renderer alone: a hand-built bundle, scripted writer replies,
@@ -143,7 +142,7 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     });
     const research = bundle([decided]);
     const last = `E${rows.length + 1}`;
-    const listed: AgenticEvidenceBundleV1 = Object.freeze({ ...research, items: [...research.items, ...rows], lists: [createAgenticListEvidenceV1({
+    const listed: AgenticEvidenceBundleV1 = Object.freeze({ ...research, items: [...research.items, ...rows], lists: [listEvidence({
       id: "L1", source: "tickets", filter: {}, filter_applied: {}, members: rows.map(row => row.short), shown: rows.length, ended: true, unverified_end: false,
       available: true, truncated: false, read_at: LIST_READ_AT,
     })] });

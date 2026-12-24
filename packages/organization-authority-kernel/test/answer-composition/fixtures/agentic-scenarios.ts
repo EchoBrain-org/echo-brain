@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { createAgenticAskV5, createAgenticResearchV1, type AgenticAskAuditEntryV1 } from "../../../src/answer-composition/agentic-ask-v1.js";
 import { ANSWER_PROMPT } from "../../../src/answer-composition/agentic-ask-v1-model-protocol.js";
 import type { AgenticEvidenceBundleV1 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
+import { agenticListCompleteV1, type AgenticListEvidenceV1 } from "../../../src/answer-composition/agentic-list-evidence-v1.js";
 import { FOLLOW_UP_RESOLVER_PROMPT, THREAD_RESOLVER_PROMPT } from "../../../src/answer-composition/agentic-follow-up-resolver-v1.js";
 import { createAgenticModelGateV1 } from "../../../src/answer-composition/agentic-model-gate-v1.js";
 import { AGENTIC_RESEARCH_LIVE_BUDGET_V1 } from "../../../src/answer-composition/agentic-research-v1.js";
@@ -234,6 +235,9 @@ export function researchHarness(replies: readonly unknown[] | ((input: Structure
   const research = createAgenticResearchV1({ desk: port, model, generation, audit: { append: entry => { audit.push(entry); } }, today: () => "2026-10-06", wall_ms, ...options });
   return { research, port, inputs, audit, generate, prompt: (index: number) => JSON.parse(inputs[index]!.user_prompt) as Record<string, unknown> };
 }
+
+/** A list record as the research loop builds it: `complete` is derived. */
+export const listEvidence = (list: Omit<AgenticListEvidenceV1, "complete">): AgenticListEvidenceV1 => ({ ...list, complete: agenticListCompleteV1(list) });
 
 /** A bundle with nothing gathered: renderer tests lay their items, plan and coverage over it. */
 export const EMPTY_BUNDLE: AgenticEvidenceBundleV1 = {
