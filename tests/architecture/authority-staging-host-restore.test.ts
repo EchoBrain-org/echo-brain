@@ -125,7 +125,7 @@ esac
     }
   });
 
-  it("keeps the parent guard through onboarding resume and terminal status", () => {
+  it("keeps the parent guard through onboarding resume and refuses a host that is not terminal green", () => {
     const root = mkdtempSync(join(tmpdir(), "echo-restore-handoff-"));
     try {
       mkdirSync(join(root, "release"), { mode: 0o700 });
@@ -142,16 +142,19 @@ test -f "$guard/owner-pid" || exit 42
 if mkdir "$guard" 2>/dev/null; then exit 43; fi
 if [[ "$1" == resume ]]; then
   test "\${ECHO_CLEAN_PARENT_GUARD_PID:-}" = "$PPID" || exit 44
+  printf 'terminal_green=%s\\n' "$ECHO_TEST_GREEN" > "$ECHO_TEST_DEPLOY/status"
 else
-  printf 'terminal_green=true\\n'
+  cat "$ECHO_TEST_DEPLOY/status"
 fi
 `, { mode: 0o700 });
-      const result = spawnSync("bash", [join(root, "restore.sh"), "resume", "--deploy-dir", root], {
-        encoding: "utf8", env: { ...process.env, ECHO_TEST_DEPLOY: root },
+      const resume = (green: boolean) => spawnSync("bash", [join(root, "restore.sh"), "resume", "--deploy-dir", root], {
+        encoding: "utf8", env: { ...process.env, ECHO_TEST_DEPLOY: root, ECHO_TEST_GREEN: String(green) },
       });
+      const result = resume(true);
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain("terminal_green=true");
       expect(() => readFileSync(join(root, ".staging-release-guard", "owner-pid"))).toThrow();
+      expect(resume(false)).toMatchObject({ status: 1, stderr: expect.stringContaining("the Authority is not terminal green") });
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
