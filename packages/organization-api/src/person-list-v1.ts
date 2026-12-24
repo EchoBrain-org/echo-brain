@@ -10,11 +10,7 @@ import { validateProjectIdV1, type ProjectIdV1, type ProjectRoleV1 } from './pro
 import type { ProjectStatusV2 } from './project-context-v2.js';
 import { asEnumerableRecord as object, assertExactKeys, assertTimestamp, fail, utf8ByteLength } from './validation.js';
 
-/**
- * Model-free list and open (ADR-0024). A list page names what the caller can
- * read now, newest first, with no text and no counts; open releases one item
- * by ref. Refs never carry a source, revision or content hash.
- */
+/** A page carries no text and no counts, and refs never carry a source, revision or content hash. */
 export const PERSON_LIST_PATH_V1 = '/v1/person/list';
 export const PERSON_OPEN_PATH_V1 = '/v1/person/open';
 export const PERSON_LIST_PAGE_SIZE_V1 = 25;
@@ -29,15 +25,11 @@ export type PersonNoteRefV1 = `note:ctx_${string}`;
 export type PersonDocumentRefV1 = `document:doc_${string}`;
 export type PersonMeetingRefV1 = `meeting:sha256:${string}`;
 export type PersonItemRefV1 = PersonImportedMeetingRefV1 | PersonNoteRefV1 | PersonDocumentRefV1 | PersonMeetingRefV1;
-/** What open reads. A listed meeting is read as its record (`GET /v1/person/records`); open of a meeting was retired on 2026-11-11. */
+/** A listed meeting is read as its record (`GET /v1/person/records`). */
 export type PersonOpenRefV1 = Exclude<PersonItemRefV1, PersonMeetingRefV1>;
 export type PersonListVisibilityV1 = 'only_me' | 'team' | 'project';
 export type PersonListNoticeV1 = 'meetings_unavailable';
-/**
- * One project the caller belongs to, or only_me (ADR-0049): every item whose
- * only reader is the caller, filed in a project or not. These are the scopes the
- * desktop lists; the list has no global or mine scope.
- */
+/** `only_me`: every item whose only reader is the caller, filed in a project or not. */
 export type PersonListScopeV1 = { readonly kind: 'project'; readonly project_id: ProjectIdV1 } | { readonly kind: 'only_me' };
 
 export interface PersonListProjectRefV1 { readonly project_id: ProjectIdV1; readonly name: string }
@@ -45,7 +37,7 @@ interface PersonListRowBaseV1 {
   readonly ref: PersonItemRefV1;
   readonly kind: PersonItemKindV1;
   readonly title: string;
-  /** Canonical UTC milliseconds: received_at for originals, the receipt time for meetings. */
+  /** received_at for originals, the receipt time for meetings. */
   readonly added_at: string;
   readonly visibility: PersonListVisibilityV1;
   /** The caller's joined projects only; never an audience roster. */
@@ -63,12 +55,10 @@ export interface PersonListDocumentRowV1 extends PersonListRowBaseV1 {
 export interface PersonListMeetingRowV1 extends PersonListRowBaseV1 {
   readonly kind: 'meeting';
   readonly ref: PersonMeetingRefV1;
-  /** YYYY-MM-DD, a real calendar date. */
   readonly meeting_date?: string;
 }
 export type PersonListRowV1 = PersonListImportedMeetingRowV1 | PersonListNoteRowV1 | PersonListDocumentRowV1 | PersonListMeetingRowV1;
 
-/** Exactly one of project_id and only_me. */
 export interface PersonListRequestV1 {
   readonly schema_version: 1;
   readonly project_id?: ProjectIdV1;
@@ -81,10 +71,7 @@ export interface PersonListProjectV1 {
   readonly role: ProjectRoleV1;
   readonly status: ProjectStatusV2;
 }
-/**
- * The first project page may carry project; an only_me page carries no header.
- * Which page is first is known only to the caller.
- */
+/** The first project page may carry `project`; which page is first is known only to the caller. */
 export interface PersonListResponseV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-person-list-v1';
@@ -98,7 +85,6 @@ export interface PersonListResponseV1 {
 export interface PersonOpenRequestV1 {
   readonly schema_version: 1;
   readonly ref: PersonOpenRefV1;
-  /** Never with a note ref. */
   readonly cursor?: string;
 }
 export interface PersonOpenDocumentChunkV1 {
@@ -110,7 +96,6 @@ export interface PersonOpenImportedMeetingV1 extends PersonOpenBaseV1 { readonly
 export interface PersonOpenNoteV1 extends PersonOpenBaseV1 {
   readonly ref: PersonNoteRefV1;
   readonly item: PersonListNoteRowV1;
-  /** One page of the note's text; `next_cursor` reads on. */
   readonly text: string;
 }
 export interface PersonOpenDocumentV1 extends PersonOpenBaseV1 {
@@ -146,7 +131,6 @@ function optionalKeys(input: Record<string, unknown>, keys: readonly string[]): 
   return keys.filter((key) => Object.hasOwn(input, key));
 }
 
-/** One trimmed NFC display line. */
 function line(value: unknown, label: string, maximumBytes: number, controls = LINE_CONTROLS): asserts value is string {
   if (
     typeof value !== 'string' || value.length === 0 || value.trim() !== value || value !== value.normalize('NFC') ||
@@ -188,7 +172,6 @@ export function personRefKindV1(ref: PersonItemRefV1): PersonItemKindV1 {
   return valid.slice(0, valid.indexOf(':')) as PersonItemKindV1;
 }
 
-/** The text after the first colon: a context_id, a document_id, or a record digest. */
 export function personRefIdV1(ref: PersonItemRefV1): string {
   const valid = validatePersonItemRefV1(ref);
   return valid.slice(valid.indexOf(':') + 1);
@@ -216,7 +199,6 @@ function row(value: unknown, label: string): PersonListRowV1 {
   line(input.title, `${label} title`, PERSON_LIST_TEXT_MAX_BYTES_V1);
   assertTimestamp(input.added_at, `${label} added_at`);
   if (!VISIBILITIES.includes(input.visibility as string)) fail(`${label} visibility is invalid`);
-  // Every project the item is filed in: a row names them all.
   if (!Array.isArray(input.projects)) fail(`${label} projects is invalid`);
   const projects = input.projects.map(rowProject);
   if (new Set(projects.map((project) => project.project_id)).size !== projects.length) fail(`${label} projects contains duplicates`);
@@ -325,10 +307,7 @@ function openItem(value: unknown, ref: PersonItemRefV1): PersonListRowV1 {
   return item;
 }
 
-/**
- * The stored upload filename, released as V2 document metadata releases it: the
- * upload rules (person-documents-v1.ts) do not require it to be trimmed.
- */
+/** The upload rules do not require a filename to be trimmed. */
 function filename(value: unknown): asserts value is string {
   if (
     typeof value !== 'string' || value.length === 0 || value !== value.normalize('NFC') || C0_C1_CONTROLS.test(value) ||
@@ -336,11 +315,7 @@ function filename(value: unknown): asserts value is string {
   ) fail('Person open document filename is invalid');
 }
 
-/**
- * Extraction keeps every character but NUL, and read-v2 releases stored chunks
- * as they are, so a chunk is only non-empty, well-formed and byte-bounded. The
- * server's canonical page budget absorbs JSON escaping of any control.
- */
+/** Extraction keeps every character but NUL, so a chunk may hold controls. */
 function chunk(value: unknown): PersonOpenDocumentChunkV1 {
   const input = object(value, 'Person open document chunk');
   assertExactKeys(input, ['anchor', 'text'], 'Person open document chunk');
@@ -381,7 +356,6 @@ export function validatePersonOpenResponseV1(value: unknown): PersonOpenResponse
     case 'document': {
       const item = openItem(input.item, ref as PersonDocumentRefV1) as PersonListDocumentRowV1;
       filename(input.filename);
-      // The Authority pages a document's chunks; the page it sends is checked by the response bound alone.
       if (!Array.isArray(input.chunks)) fail('Person open document chunks is invalid');
       return bounded<PersonOpenDocumentV1>({
         ...base, ref: ref as PersonDocumentRefV1, item, filename: input.filename, chunks: Object.freeze(input.chunks.map(chunk)), next_cursor,

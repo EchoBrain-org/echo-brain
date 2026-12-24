@@ -2,7 +2,6 @@ import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type { ApprovedDecisionSnapshotV2 } from "./approved-decision-snapshot-v2.js";
 import { organizationProtocolValidationFailure } from "./validation-error.js";
 
-/** V4 domain fields shared by every admitted, versioned resolution codec. */
 export interface RecordResolutionRefV4 {
   readonly schema_version: number;
   readonly kind: string;
@@ -20,10 +19,8 @@ export interface RecordResolutionRefV4 {
   readonly authorization_proof_sha256: Sha256Digest;
 }
 /**
- * Codecs may add a versioned approval consequence while retaining the common
- * V4 envelope joins. The envelope only needs the approved snapshot and selected
- * policy; each codec validates its richer event before this point. Every record
- * is an approval: a rejection writes none.
+ * The envelope needs only the approved snapshot and the selected policy; each codec validates its richer event first.
+ * Every record is an approval: a rejection writes none.
  */
 export interface RecordHumanActEventV4 {
   readonly kind: "approved";
@@ -39,7 +36,6 @@ export interface ValidatedRecordInputV4 {
   readonly semantic_idempotency_key: Sha256Digest;
 }
 
-/** Implementations own exact input/reference/event shapes and their commitment. */
 export interface RecordInputCodecV4 {
   readonly input_reference_field: string;
   readonly reference_kind: string;
@@ -59,9 +55,8 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 /**
- * The one record codec (approval-decision V2, the only record the publisher writes), frozen once by composition with
- * the joins every envelope relies on; no runtime registration. The registry keeps its own frozen copy of the codec and
- * calls its functions as that copy's methods, so a codec may use `this` and later mutation of the codec changes nothing.
+ * The registry keeps its own frozen copy of the codec and calls its functions as that copy's methods, so a codec may use
+ * `this` and later mutation of the codec changes nothing.
  */
 export function createRecordInputCodecRegistryV4([codec]: readonly [RecordInputCodecV4]): RecordInputCodecRegistryV4 {
   const selected: RecordInputCodecV4 = Object.freeze({ input_reference_field: codec.input_reference_field, reference_kind: codec.reference_kind,

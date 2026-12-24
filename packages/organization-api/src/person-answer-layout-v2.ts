@@ -1,33 +1,16 @@
 import { layoutIndexes, layoutLine, layoutTable } from './person-answer-layout-checks.js';
 import { assertExactKeys, asEnumerableRecord as object, fail, isCalendarDay } from './validation.js';
 
-/**
- * Answer layout v2 (ADR-0051): how a V8 answer part reads when the writer
- * arranges it from seven blocks. The part's statements stay the cited claims,
- * validated as before; `blocks` groups them, in their order, into an answer,
- * text, points, a table, a timeline, a card or a quote. Every item a block
- * shows is a statement: a point, a table row, a timeline event, a card fact
- * and a quote each cite what their statement cites, and a table's rows cite
- * only what its statements cite. Layout never adds a claim or a citation.
- * Every part with statements carries its blocks: there is no answer without
- * them.
- */
+/** Layout groups a part's cited statements into blocks. It never adds a claim or a citation. */
 
-/** The answer is the conclusion: one or two statements. How many blocks, and items in a block, has no cap of its own. */
+/** The answer block is the conclusion: one or two statements. */
 export const PERSON_ANSWER_BLOCKS_ANSWER_MAX_STATEMENTS_V2 = 2;
-/*
- * No block field (title, column, cell, caption, event, who, label, value, quote, from) has a length of its own, and a
- * block may show one item: the response's transport bound is what limits an answer.
- */
-/** The blocks a part reads as, in the catalog's order: every kind of PersonAnswerBlockV2. */
 export const PERSON_ANSWER_BLOCK_KINDS_V2 = Object.freeze(['answer', 'text', 'points', 'table', 'timeline', 'card', 'quote'] as const) satisfies readonly PersonAnswerBlockV2['kind'][];
 /** Card kinds a client draws with their own word and icon. Any other kind word is accepted too, and drawn plainly. */
 export const PERSON_ANSWER_CARD_ENTITIES_V2 = Object.freeze(['person', 'project', 'ticket', 'decision'] as const);
 export type PersonAnswerCardEntityV2 = (typeof PERSON_ANSWER_CARD_ENTITIES_V2)[number] | (string & {});
-/** A card's kind: one lowercase word of letters and underscores (a document, a meeting, a customer). */
 export const PERSON_ANSWER_CARD_ENTITY_PATTERN_V2 = /^[a-z][a-z_]{0,39}$/u;
 
-/** One timeline event: the day it happened (YYYY-MM-DD), what happened, and who, when the evidence says. */
 export interface PersonAnswerEventV2 {
   readonly date: string;
   readonly text: string;
@@ -39,19 +22,13 @@ export interface PersonAnswerFactV2 {
   readonly value: string;
 }
 
-/** One table row: its cells, in the table's column order, and the citations of what it shows. */
 export interface PersonAnswerTableRowV1 {
   /** One per column; an empty cell is a fact the row does not record. */
   readonly cells: readonly string[];
-  /** At least one, each among the citations of the table's statements. */
   readonly citation_indexes: readonly number[];
 }
 
-/**
- * One block of a part's `blocks`. `statements` are indexes into the part's statements: a point, an event or a fact is
- * the statement in the same place, and a quote is its one statement. A table shows a list statement as one row per
- * member it names, captioned ("At least 12 Jira tickets updated since Monday"), or one writer statement per row.
- */
+/** `statements` index the part's statements; a point, an event or a fact is the statement in the same place. */
 export type PersonAnswerBlockV2 =
   | { readonly kind: 'answer'; readonly statements: readonly number[] }
   | { readonly kind: 'text'; readonly title?: string; readonly statements: readonly number[] }
@@ -67,18 +44,12 @@ export type PersonAnswerBlockV2 =
   }
   | { readonly kind: 'quote'; readonly statements: readonly number[]; readonly text: string; readonly from?: string };
 
-/** A real calendar day, written YYYY-MM-DD: any day the kernel reads, years 0000 to 0099 too. */
 function calendarDay(value: unknown, label: string): string {
   if (!isCalendarDay(value)) fail(`${label} is invalid`);
   return value;
 }
 
-/**
- * A part's `blocks`, against the part's statements (each statement's `citation_indexes`) and the answer's citation
- * count. Every statement is in exactly one block, in the statements' order; the answer block, if any, is first; a
- * points, table, timeline or card block shows at least two items; an event or fact is one statement, and a quote is
- * exactly one; a timeline's days never go back; a table's rows cite exactly what its statements cite.
- */
+/** Every statement is in exactly one block, in the statements' order. `citationCount` is the whole answer's. */
 export function validatePersonAnswerBlocksV2(
   value: unknown,
   statements: readonly { readonly citation_indexes: readonly number[] }[],
@@ -89,9 +60,7 @@ export function validatePersonAnswerBlocksV2(
   const result = (value as unknown[]).map((raw, place): PersonAnswerBlockV2 => {
     const input = object(raw, 'Ask answer block');
     const label = `Ask answer ${String(input.kind)} block`;
-    /** The keys a block of `kind` has: its own, and a title where it may have one. */
     const keys = (own: readonly string[], optional: readonly string[] = []) => assertExactKeys(input, ['kind', 'statements', ...own, ...optional.filter(key => Object.hasOwn(input, key))], label);
-    /** The block's statements: the next ones of the part, in order. */
     const shown = (minimum: number, maximum: number) => {
       const own = layoutIndexes(input.statements, `${label} statements`, statements.length, minimum, maximum);
       for (const index of own) {
@@ -118,7 +87,6 @@ export function validatePersonAnswerBlocksV2(
         keys(['columns', 'rows'], ['title', 'caption']);
         const titled = title();
         const own = shown(1, all);
-        // Two or more rows, and as many rows and columns as its statements hold.
         return Object.freeze({ kind: 'table', ...titled, statements: own, ...layoutTable(input, own, statements, citationCount, label, 1) });
       }
       case 'timeline': {
@@ -134,7 +102,6 @@ export function validatePersonAnswerBlocksV2(
             ...(Object.hasOwn(event, 'who') ? { who: layoutLine(event.who, `${label} event who`) } : {}),
           });
         }));
-        // Oldest first or newest first ("what changed recently"), never mixed.
         const forward = events.every((event, at) => at === 0 || event.date >= events[at - 1]!.date);
         const backward = events.every((event, at) => at === 0 || event.date <= events[at - 1]!.date);
         if (!forward && !backward) fail(`${label} events are out of date order`);

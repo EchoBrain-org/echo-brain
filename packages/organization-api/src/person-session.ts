@@ -20,10 +20,8 @@ const EXPECTED_PERSON_EMAIL =
   /^[a-z0-9](?:[a-z0-9_+%-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9_+%-]*[a-z0-9])?)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /**
- * The compatible durable Person identity key. Existing Authority state can
- * contain provider-observed addresses such as `alice@localhost`; keep those
- * usable for roster and lifecycle operations without relaxing new-invite or
- * browser-hint validation.
+ * Existing Authority state can hold provider-observed addresses such as `alice@localhost`, so this accepts more than
+ * isExpectedPersonEmail.
  */
 export function isCanonicalPersonEmail(value: unknown): value is string {
   if (
@@ -59,7 +57,6 @@ function assertOpaqueSecret(value: unknown, label: string): void {
   assertPatternString(value, label, 43, OPAQUE_SECRET_PATTERN);
 }
 
-/** The mailbox shape shared by expected-email fields at public boundaries. */
 export function isExpectedPersonEmail(value: unknown): value is string {
   return (
     typeof value === 'string' &&

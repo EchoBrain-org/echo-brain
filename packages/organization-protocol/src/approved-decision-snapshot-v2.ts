@@ -29,7 +29,6 @@ const APPROVED_DECISION_SNAPSHOT_KEYS = [
  */
 const REQUIRE_FINITE_JSON_NUMBERS = false;
 
-/** The frozen meeting decision a reviewer approved; approval-decision records carry it. */
 export interface ApprovedDecisionSnapshotV2 {
   readonly schema_version: 2;
   readonly kind: typeof APPROVED_DECISION_SNAPSHOT_V2_KIND;

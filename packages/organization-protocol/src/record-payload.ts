@@ -12,11 +12,8 @@ import {
 import { organizationProtocolValidationFailure } from "./validation-error.js";
 
 /**
- * A record document carries every evidence span its items cite, so its only
- * bound is the record store's capacity: SQLite's largest string or BLOB value
- * (SQLITE_MAX_LENGTH, 1,000,000,000 bytes in the better-sqlite3 build the
- * record log and the Authority database use). Every other organization
- * protocol document keeps the shared 16 KiB default.
+ * Bounded only by the record store's capacity: SQLite's largest string or BLOB value (SQLITE_MAX_LENGTH, 1,000,000,000
+ * bytes in the better-sqlite3 build the record log and the Authority database use).
  */
 export const MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES = 1_000_000_000;
 
@@ -74,7 +71,6 @@ function assertOptionalTimestamp(value: unknown, label: string): void {
   if (value !== undefined) assertTimestamp(value, label);
 }
 
-/** A list has no count of its own: the record document's byte bound (the record store's capacity) applies. */
 function assertArray(
   value: unknown,
   label: string,
@@ -85,10 +81,7 @@ function assertArray(
   return value as unknown[];
 }
 
-/**
- * Metadata travels exactly as approved. Canonicalization already bounds its
- * bytes and rejects non-JSON values; only core's nesting limit is restated.
- */
+/** Canonicalization already bounds its bytes and rejects non-JSON values; only core's nesting limit is restated. */
 function assertMetadata(value: unknown, label: string, depth = 0): void {
   if (depth > MAX_RECORD_METADATA_DEPTH) {
     organizationProtocolValidationFailure(
@@ -107,13 +100,8 @@ function assertMetadata(value: unknown, label: string, depth = 0): void {
   }
 }
 
-/** One field's check: its value, its label (`<object>.<key>`), and the object that holds it. */
 type Check = (value: unknown, label: string, record: Record<string, unknown>) => void;
 
-/**
- * Checks `value` is an object whose keys are among `checks`' (all of them when
- * `exact`), then runs each check in order on its field.
- */
 function fields(
   value: unknown,
   label: string,
@@ -139,10 +127,6 @@ function optionalAmong(allowed: readonly string[]): Check {
   };
 }
 
-/**
- * At most `maximum` items, each checked as `<label>[<index>]` (an array's holes
- * are skipped); an item whose `key` repeats an earlier one's is refused at once.
- */
 function eachUnique<T>(
   value: unknown,
   label: string,
@@ -339,11 +323,7 @@ function assertRationaleLinks(
   }
 }
 
-/**
- * Restates the `DecisionBrief` shape processing core produces. Neither package
- * may import the other, so this package owns its own validator, exercised by
- * the test-only payload conformance fixture.
- */
+/** Restates the `DecisionBrief` shape processing core produces: neither package may import the other. */
 function assertOrganizationRecordDecisionBrief(
   value: unknown,
   label: string,

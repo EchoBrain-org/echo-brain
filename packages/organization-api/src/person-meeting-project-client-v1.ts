@@ -31,7 +31,6 @@ export class PersonMeetingProjectClientV1 extends PersonToolConnectionClientV1 {
 
 }
 
-/** Shared folder mapping command for an explicitly selected meeting provider. */
 export function createPersonMeetingProjectVerbV1(tool_id: string, display_name: string): PersonToolVerbV1 {
   personMeetingProjectPathsV1(tool_id);
   return {

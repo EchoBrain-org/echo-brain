@@ -7,21 +7,14 @@ export type OrganizationPersonOidcBeginRequestV2 =
   | {
       kind: 'identity_bootstrap';
       login_grant: string;
-      /**
-       * Optional one-shot local receiver. The Authority holds this exact
-       * binding process-locally by OIDC state and posts the resulting session
-       * there only after a verified callback.
-       */
+      /** One-shot local receiver: the Authority posts the session there only after a verified callback. */
       loopback_handoff?: {
         url: string;
         token: string;
       };
       /**
-       * Optional address the client read from its own invitation artifact. The
-       * Authority never trusts it: it forwards the value as an OIDC
-       * `login_hint` only when the digest matches the grant's stored
-       * `expected_email_sha256`, and otherwise ignores it entirely. It can
-       * therefore only pre-select the account the invitation already names.
+       * Never trusted: the Authority forwards it as the OIDC `login_hint` only when its digest matches the grant's stored
+       * `expected_email_sha256`, and otherwise ignores it.
        */
       login_hint?: string;
     }
@@ -38,12 +31,10 @@ export interface OrganizationPersonOidcBeginResponseV2 {
   expires_at: string;
 }
 
-/** The exact Authority-issued credential pair returned by callback/refresh. */
 export interface OrganizationPersonSessionV2 {
   organization_id: string;
   principal_id: string;
   membership_id: string;
-  /** Server-owned name from the authenticated membership row. */
   display_name: string;
   membership_type: 'owner' | 'employee';
   identity_binding_id: string;

@@ -141,10 +141,7 @@ export interface DecisionProcessorProvenanceV1 {
   readonly processor_adapter_instance_id: string;
   /** Adapter implementation version; independent from the contract digest. */
   readonly processor_adapter_version: string;
-  /**
-   * Opaque frozen processor contract/config commitment. D3-2 binds but does
-   * not claim to derive or revalidate its Phase-3-owned exact preimage.
-   */
+  /** Opaque frozen commitment: bound here, never derived or revalidated. */
   readonly processor_contract_sha256: Sha256Digest;
 }
 
@@ -194,7 +191,6 @@ export interface CreateOrganizationRecordEnvelopeV4Input {
   readonly processor_provenance: DecisionProcessorProvenanceV1;
 }
 
-/** Authority-owned detached signer with explicit key selection. */
 export type AuthorityDetachedSigner = (
   canonicalMessage: Buffer,
   expectedKeyId: Sha256Digest,
@@ -531,11 +527,6 @@ export function organizationRecordSignatureInputV4Bytes(
 ): Buffer {
   return canonicalJsonBytes(validateOrganizationRecordSignatureInputV4(value));
 }
-
-/*
- * The signature profile below is shared by record envelope v4 and record
- * receipt v2. `label` names the signed document in every refusal.
- */
 
 export function decodeRecordSignature(value: unknown, label: string): Buffer {
   if (

@@ -5,7 +5,6 @@ import {
   fail,
 } from "./validation.js";
 
-/** Closed consent-attempt shapes shared by tools using this connection flow. */
 export interface PersonToolCommandV1 {
   readonly schema_version: 1;
 }
