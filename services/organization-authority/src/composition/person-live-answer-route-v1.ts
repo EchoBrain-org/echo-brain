@@ -24,13 +24,12 @@ export interface CreatePersonLiveAnswerRouteOptionsV1 extends CreatePersonAnswer
   readonly live_sources?: readonly PersonLiveConnectorSourceV1[];
   readonly follow_ups?: PersonFollowUpsSourcesV1;
   readonly workspace?: PersonWorkspaceSourcesV1;
-  /** Without it no earlier sentence is known readable, so a previous turn carries its question only. */
   readonly previous_check?: Pick<PersonAskCheckHttpApplicationV1, 'check'>;
   /** Undefined for a meeting that is not the asker's own, so it is named to no model. */
   readonly meeting_title?: (authorization: Parameters<NonNullable<CreatePersonAnswerV3RouteOptions['follow_up_drafts']>>[0], context_id: string) => string | undefined;
 }
 
-/** The binding fails with the stall even when the connection never looks at its signal. */
+/** Rejects by itself, because a connection may never look at its signal. */
 function watchedBinding<T>(stop: AbortController, operation: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -43,24 +42,20 @@ function watchedBinding<T>(stop: AbortController, operation: () => Promise<T>): 
   });
 }
 
-/** Ask and the staging research evaluation compose it identically. */
 export async function bindPersonLiveEvidenceDeskV1(
   options: CreatePersonLiveAnswerRouteOptionsV1,
   compatible: readonly PersonLiveConnectorSourceV1[],
   input: {
     readonly access_token: string; readonly scope: ReturnType<typeof scopeOf>; readonly signal?: AbortSignal;
-    /** Binds follow-ups and the workspace. Trigger research and open items never set it. */
+    /** Trigger research and open items must never set it: it binds the asker's follow-ups and workspace. */
     readonly ask?: boolean;
-    /** Only trigger research passes it, and it binds neither follow-ups nor the workspace. */
     readonly exclude?: PersonEvidenceDeskExclusionsV1;
-    /** The client reads where cited sources are filed: only then do items carry `projects`. */
     readonly places?: true;
   },
   context: AgenticAskAuditRequestContextV1,
 ) {
   const { scope } = input;
-  // Two sources on one connection share this sequence, so two empty releases in the same millisecond never write the
-  // same witness.
+  // Shared by every source, so two empty releases in one millisecond never write the same witness.
   const liveAudit = options.audit.forLiveRequest(context);
   const stop = new AbortController();
   const signal = input.signal === undefined ? stop.signal : AbortSignal.any([input.signal, stop.signal]);
@@ -82,8 +77,7 @@ export async function bindPersonLiveEvidenceDeskV1(
     if (result.value !== undefined) bound.push(result.value);
   }
   input.signal?.throwIfAborted();
-  // An Ask on a project page reads everything the asker can in ECHO; only its live tools keep to the project's
-  // mappings.
+  // On a project page Ask reads all the asker can in ECHO; only live tools keep to the project's mappings.
   const everything = input.ask === true && input.exclude === undefined && scope.kind === 'project';
   const base = createPersonEvidenceDeskV1({ access_token: input.access_token, scope, originals: options.originals, records: options.records,
     ...(everything ? { reach: 'everything' as const } : {}), ...(input.places === true ? { places: true as const } : {}), ...(input.exclude === undefined ? {} : { exclude: input.exclude }) });
@@ -124,7 +118,6 @@ function workspaceFor(options: CreatePersonLiveAnswerRouteOptionsV1, input: Para
   return createPersonWorkspaceEvidenceSourcesV1({ sources, access_token: input.access_token, authenticate, scope, audit: options.audit.forWorkspaceRequest(context) });
 }
 
-/** `ask` is for in-process callers: the authority-core eval and the route's tests. */
 export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRouteOptionsV1): PersonAnswerV7HttpApplication & {
   ask(input: PersonAnswerHttpInputV1): Promise<PersonAnswerResponseV8>;
 } {
@@ -133,23 +126,20 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
   async function run(input: Input): Promise<PersonAnswerResponseV8>;
   async function run(input: Input, progress: Progress): Promise<AgenticAskAnswerWithReceiptV3>;
   async function run(input: Input, progress?: Progress) {
-    // One stream for every attempt a snapshot restart runs: each item is named once.
+    // Shared by every snapshot restart, so each item is named once.
     const streamed = progress === undefined ? undefined : { on_progress: progress.on_progress, request: createAgenticAskProgressRequestV1() };
     const scope = scopeOf(input.request);
     const sent = input.request.previous;
-    // Nothing of other threads is kept beyond the prompt digest.
+    // Of other threads and labels, nothing is kept beyond the prompt digest.
     const threads = input.request.threads;
     // Read once, so a restart after midnight reuses the resolution it paid for.
     const today = input.time_context === undefined ? new Date().toISOString().slice(0, 10) : undefined;
     input.signal?.throwIfAborted();
-    // The resolver's paid result, held between this request's attempts.
     let resolved: AgenticResolutionKeptV1 | undefined;
-    // Anything that fails from here on fails inside the stream.
     return runPersonAskV1(options, input, async ({ authorization, context, signal }) => {
       const previous = sent === undefined ? undefined
         : await readablePreviousV1(sent, { access_token: input.access_token, check: options.previous_check, signal });
       const follow_up: AgenticFollowUpCarryV1 = { ...(resolved === undefined ? {} : { resolved }), on_resolved: kept => { resolved = kept; } };
-      // Nothing of a label is kept.
       const carried = { ...(previous === undefined ? {} : { previous }), ...(threads === undefined ? {} : { threads }),
         ...(input.request.labels === true ? { labels: true as const } : {}),
         ...(input.request.research_clarification === true ? { research_clarification: true as const } : {}),
@@ -159,7 +149,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
       const asker = askerOf(options, authorization);
       const meeting = input.request.meeting === undefined ? undefined : options.meeting_title?.(authorization, input.request.meeting);
       const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope, signal) : undefined;
-      // A briefing command is read-only: even a writer that proposes a card cannot save one.
+      // A briefing is read-only, so it gets no sink to save a card.
       const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
       const sink = brief ? undefined : options.follow_up_drafts?.(authorization);
       const askOptions = { model: options.model, generation: options.generation, ...(page === undefined ? {} : { page }),
@@ -170,7 +160,6 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         ...(meeting === undefined ? {} : { meeting: { title: meeting } }),
         ...(sink === undefined ? {} : { follow_ups: { request_id: context.request_id, sink } }),
       };
-      // Each attempt audits what it named; only the released attempt's receipt is returned.
       const ask = createAgenticAskV5(askOptions);
       if (streamed !== undefined) {
         return ask.answerWithReceipt({ question: input.request.question, signal, request: streamed.request, on_progress: streamed.on_progress, ...carried });

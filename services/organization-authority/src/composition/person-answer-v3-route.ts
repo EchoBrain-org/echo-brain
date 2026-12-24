@@ -23,12 +23,8 @@ export interface CreatePersonAnswerV3RouteOptions {
   readonly research_driver?: import('@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1').AgenticResearchDriverV1;
   readonly generation: AnswerCompositionGenerationProfileV1;
   readonly audit: SqlitePersonAgenticAskAuditV1;
-  /** Without it Ask drafts none. `follow_ups` names something else: the follow-ups an answer can cite. */
   readonly follow_up_drafts?: (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1;
-  /**
-   * So the loop reads "my" as a name. Only the authenticated membership is looked up; its name reaches the model and
-   * no audit.
-   */
+  /** Only the asker's own membership is looked up; its name reaches the model and no audit. */
   readonly memberships?: {
     membership(id: string): {
       readonly organization_id: string;
@@ -68,10 +64,6 @@ export function personAskRequestContextV1(
   };
 }
 
-/**
- * Every attempt a snapshot restart runs is one observed research run. A stall that is not the client's own
- * cancellation answers unavailable, with the stall's own reason.
- */
 export async function runPersonAskV1<T>(
   options: Pick<CreatePersonAnswerV3RouteOptions, "authority_id" | "organization_id" | "state_lineage_id" | "sessions">,
   input: { readonly access_token: string; readonly signal?: AbortSignal },
