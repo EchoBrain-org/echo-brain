@@ -10,6 +10,7 @@ import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { createJiraPersonConnectionV1, createJiraProjectMappingStoreV1 } from '../src/jira-person-connection-v1.js';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
+import { readJiraAssigneeAccountsV1 } from '../src/jira-payload-v1.js';
 import { JIRA_PERSON_PROVIDER_V1 } from '../src/jira-validation-v1.js';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
@@ -165,6 +166,12 @@ describe('Nango-backed personal Jira connection', () => {
       reply([{ id: '99999', fields: { assignee: null } }]);
       await expect(f.service.assigneeAccounts({ access_token: f.token, ticket_ids: ['10001'] })).rejects.toMatchObject({ code: 'invalid_output' });
     } finally { f.database.close(); }
+  });
+
+  it('returns no assignee from a page that comes back to an aborted read', async () => {
+    const controller = new AbortController();
+    const request = async () => { controller.abort(); return { issues: [{ id: '10001', fields: { assignee: { accountId: 'acct-mina' } } }] }; };
+    await expect(readJiraAssigneeAccountsV1({ binding: {} as never, request }, { cloud_id: cloud, ticket_ids: ['10001'], signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('refuses bulk ticket reads after the authenticated membership is revoked', async () => {
