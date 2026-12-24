@@ -45,7 +45,6 @@ interface AuthorityStateBindingV1 {
 }
 
 interface AuthorityStateRoleApplierV1 {
-  /** Applies the role's frozen baseline to the completely empty handle. */
   readonly apply: (database: Database.Database) => void;
 }
 
@@ -57,7 +56,6 @@ export interface StagedAuthorityStateV1 {
 }
 
 export interface InitializeAuthorityStateLineageV2Input {
-  /** An absent, normalized absolute directory. Its parent must already exist. */
   readonly state_directory: string;
   readonly binding: AuthorityStateBindingV1;
   readonly created_at: string;
@@ -66,20 +64,12 @@ export interface InitializeAuthorityStateLineageV2Input {
   readonly top_level_appliers: Readonly<
     Record<TopLevelRoleV2, AuthorityStateRoleApplierV1>
   >;
-  /**
-   * Deliberately injected so this private scaffold does not guess opener
-   * behavior or import a baseline-owning workspace. The implementation must
-   * return one writable handle for the supplied path and no shared handle.
-   */
+  /** Must return a new writable handle for this path, never a shared one. */
   readonly open_writable_database: (
     path: string,
     role: TopLevelRoleV2,
   ) => Database.Database;
-  /**
-   * Optional exact metadata preparation while the state remains private
-   * staging output. It must close every handle it opens and may not publish
-   * files outside `state_directory`.
-   */
+  /** Must close every handle it opens and write nothing outside `state_directory`. */
   readonly prepare_staged_state?: (state: StagedAuthorityStateV1) => void;
 }
 
@@ -167,9 +157,7 @@ function validateInput(input: InitializeAuthorityStateLineageV2Input): void {
     }
   }
 
-  // Validate every caller-provided identity member before touching the
-  // filesystem. The same bodies are written below, so this also rejects an
-  // invalid schema digest, timestamp, or artifact revision up front.
+  // Validate everything before writing to the filesystem.
   validateStateLineageRootManifestV2({
     schema_version: 2,
     kind: STATE_LINEAGE_ROOT_MANIFEST_V2_KIND,
@@ -267,10 +255,7 @@ function writeRootManifest(
   });
 }
 
-/**
- * Creates and validates an isolated v2 state lineage. This does not make that
- * lineage current: the caller receives only read-only verification evidence.
- */
+/** This does not make the new lineage current. */
 export function initializeAuthorityStateLineageV2(
   input: InitializeAuthorityStateLineageV2Input,
 ): InitializedAuthorityStateLineageV2 {
@@ -301,9 +286,7 @@ export function initializeAuthorityStateLineageV2(
     });
     writeRootManifest(stagingDirectory, input);
 
-    // Validate staged bytes first so a schema/applier defect never gets
-    // published. The required post-publish check below also proves the exact
-    // renamed directory is the state the caller receives.
+    // Verify the staged bytes first, so a defect is never published; the second check covers the renamed directory.
     verifyStateLineageBeforeOpen(
       preopenExpectation(stagingDirectory, input.binding, input.schemas),
     );
