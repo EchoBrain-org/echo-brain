@@ -2,6 +2,7 @@ import {
   PERSON_ANSWER_FALLBACK_RECORD_MAX_BYTES_V4,
   personAnswerCitationKeyV8,
   validatePersonAnswerBlocksV2,
+  validatePersonAnswerResponseV8,
   type PersonAnswerBlockV2,
   type PersonAnswerResponseV8,
   type PersonAnswerPartV4,
@@ -29,7 +30,7 @@ import {
   type AnswerItem,
   type AnswerSentence,
 } from "../agentic-ask-v1-model-protocol.js";
-import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1, compactAndValidateAgenticAskResponseV1 } from "../agentic-ask-v1-response.js";
+import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1 } from "../agentic-ask-v1-response.js";
 import {
   agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
   type AgenticEvidenceBundleV1,
@@ -780,12 +781,11 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         fitted = respond(reply, false, false, low);
       }
       const { result, used } = fitted;
-      const validated = compactAndValidateAgenticAskResponseV1(result as PersonAnswerResponseV8);
+      // One sentence that alone is past the byte bound leaves nothing to show: partial, never proof that nothing was found.
+      const validated = validatePersonAnswerResponseV8(inBytes(fitted) ? result : { ...result, outcome: "partial", citations: [],
+        parts: result.parts.map(({ question, gap_details }) => ({ question, status: "not_found", statements: [], gap: FIT_GAP, ...(gap_details === undefined ? {} : { gap_details }) })) });
       return Object.freeze({
         result: Object.freeze({ response: validated, writer_evidence: writerEvidence, follow_ups: drafts }),
-        // `used` is in first-citation order, and fitting the byte bound drops
-        // whole statements or records from the end, so the citations released
-        // are always the first ones of `used`.
         cited: Object.freeze(used.slice(0, validated.citations.length).map(entry => entry.short)),
         outcome: validated.outcome as Exclude<PersonAnswerResponseV8["outcome"], "clarify">,
         fallbacks: noReply || !usable ? 1 : 0,

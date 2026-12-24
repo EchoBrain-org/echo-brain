@@ -1,12 +1,11 @@
 import { canonicalSha256 } from "@echo-brain/federation-protocol";
-import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerResponseV8, type PersonAnswerResponseV8 } from "@echo-brain/organization-api";
+import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerResponseV8 } from "@echo-brain/organization-api";
 import { describe, expect, it } from "vitest";
-import { citationOfAgenticEvidenceItemV8 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import { agenticAskContextBudgetBytesV1 } from "../../../src/answer-composition/agentic-ask-v1.js";
 import {
   ANSWER_FOLLOW_UPS_PROMPT, ANSWER_PROMPT, answerBlocksFollowUpsSchema, answerBlocksSchema, answerBlocksSinceFollowUpsSchema,
 } from "../../../src/answer-composition/agentic-ask-v1-model-protocol.js";
-import { agenticAskAnswerSha256V1, compactAndValidateAgenticAskResponseV1 } from "../../../src/answer-composition/agentic-ask-v1-response.js";
+import { agenticAskAnswerSha256V1 } from "../../../src/answer-composition/agentic-ask-v1-response.js";
 import type { AgenticEvidenceBundleV1 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import { askFollowUpItemIdV1 } from "../../../src/answer-composition/ask-follow-ups-v1.js";
 import { createAskRendererV1 } from "../../../src/answer-composition/renderers/ask-renderer-v1.js";
@@ -322,19 +321,10 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
 });
 
 describe("Ask response: the follow-ups it lists (ADR-0053)", () => {
-  it("keeps the follow-up ids when an answer is cut to its byte bound, and hashes an answer that lists none as before", () => {
-    const citation = citationOfAgenticEvidenceItemV8(decided);
-    const count = Math.ceil(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / 3_800) + 2;
-    const statements = Array.from({ length: count }, (_, at) => ({ text: `${"Long statement. ".repeat(240)}${at}`, citation_indexes: [0], private: false }));
+  it("binds the follow-up ids in an answer's fingerprint, and hashes an answer that lists none as before", async () => {
+    const { response } = (await alone({ bundle: bundle([decided]), replies: [answered()] }).render()).result;
     const ids = [askFollowUpItemIdV1(REQUEST, 0)];
-    const base = { schema_version: 8 as const, kind: "echo-clean-person-answer-v8" as const, scope: { kind: "global" as const }, outcome: "answered" as const,
-      parts: [{ question: "Q", status: "answered" as const, statements }], citations: [citation] };
-    const compacted = compactAndValidateAgenticAskResponseV1({ ...base, follow_ups: ids } as PersonAnswerResponseV8);
-    expect(compacted.parts[0]!.statements.length).toBeLessThan(count);
-    expect(compacted.follow_ups).toEqual(ids);
-    const plain = compactAndValidateAgenticAskResponseV1(base as PersonAnswerResponseV8);
-    expect(plain).not.toHaveProperty("follow_ups");
-    expect(agenticAskAnswerSha256V1(plain)).toBe(canonicalSha256({ direct: null, parts: plain.parts }));
-    expect(agenticAskAnswerSha256V1({ ...plain, follow_ups: ids })).toBe(canonicalSha256({ direct: null, parts: plain.parts, follow_ups: ids }));
+    expect(agenticAskAnswerSha256V1(response)).toBe(canonicalSha256({ direct: null, parts: response.parts }));
+    expect(agenticAskAnswerSha256V1({ ...response, follow_ups: ids })).toBe(canonicalSha256({ direct: null, parts: response.parts, follow_ups: ids }));
   });
 });

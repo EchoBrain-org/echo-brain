@@ -1,18 +1,15 @@
-import { canonicalJsonBytes, canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
+import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
 import {
-  PERSON_ANSWER_RESPONSE_MAX_BYTES_V4,
   validatePersonAnswerResponseV8,
   type PersonAnswerPreviousV1,
-  type PersonAnswerResponseV8,
   type PersonAskProgressStepEventV3,
 } from "@echo-brain/organization-api";
 import { describe, expect, it, vi } from "vitest";
 import { createAgenticAskV5, type AgenticAskAuditEntryV1 } from "../../src/answer-composition/agentic-ask-v1.js";
 import { ANSWER_SINCE_PROMPT, answerBlocksSchema, answerBlocksSinceSchema } from "../../src/answer-composition/agentic-ask-v1-model-protocol.js";
-import { agenticAskAnswerSha256V1, compactAndValidateAgenticAskResponseV1 } from "../../src/answer-composition/agentic-ask-v1-response.js";
+import { agenticAskAnswerSha256V1 } from "../../src/answer-composition/agentic-ask-v1-response.js";
 import { FOLLOW_UP_RESOLVER_PROMPT, followUpResolutionSchema } from "../../src/answer-composition/agentic-follow-up-resolver-v1.js";
 import { AuthorityOperationError } from "../../src/domain/errors.js";
-import { observeCoreRuntimeV1, type CoreRuntimeObservationV1 } from "../../src/shared/core-runtime-observation-v1.js";
 import type { EvidenceDeskItemV2, EvidenceDeskPortV2 } from "../../src/shared/evidence-desk-v2.js";
 import { checked, cited, finishOn, generation, observed, record, result, scripted, searchFor, writerReply } from "./fixtures/agentic-scenarios.js";
 
@@ -233,59 +230,5 @@ describe("an Ask without the previous turn is today's, byte for byte (ADR-0047)"
     expect(writer!.system_prompt).not.toContain(ANSWER_SINCE_PROMPT);
     expect(JSON.parse(writer!.user_prompt)).not.toHaveProperty("earlier");
     for (const key of ["question", "since", "choices"]) expect(absent).not.toHaveProperty(key);
-  });
-});
-
-describe("fitting an Ask again's answer to its byte bound (ADR-0047)", () => {
-  const citation = { citation: { kind: "approved_record" as const, atom_id: `sha256:${"c".repeat(64)}` as const, record_sha256: `sha256:${"d".repeat(64)}` as const, policy_id: "project-members-readable-person-v1" as const },
-    kind: "decision" as const, label: "Decision", visibility: "team" as const };
-  const long = (index: number) => `${index} ${"x".repeat(4_080)}.`;
-  const statement = (index: number) => ({ text: long(index), citation_indexes: [0], private: false });
-  // The answer's sentences take a little over half the byte bound, so its since list alone can take it past the bound.
-  const SAID = Math.ceil(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / 2 / 4_096);
-  const SINCE = Math.ceil(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 / 2 / 4_096);
-  const response = (since: number): PersonAnswerResponseV8 => ({
-    schema_version: 8, kind: "echo-clean-person-answer-v8", scope: { kind: "global" }, outcome: "answered", citations: [citation],
-    parts: [{ question: "Q", status: "answered", statements: Array.from({ length: SAID }, (_, index) => statement(index)), blocks: [{ kind: "answer", statements: [0] }, { kind: "text", statements: Array.from({ length: SAID - 1 }, (_, index) => index + 1) }] }],
-    question: "Who owns the THERM-482 fix?", since: { statements: Array.from({ length: since }, (_, index) => statement(1_000 + index)) },
-  });
-
-  it("preserves typed actionable reasons when byte compaction removes the since list", () => {
-    const base = response(SINCE);
-    const gap_details = { unsupported_action: true as const, interrupted: true as const, not_found: "Not found: the reviewer." };
-    const over: PersonAnswerResponseV8 = { ...base, outcome: "partial", parts: [{ ...base.parts[0]!, status: "partial", gap: "Some list rows did not fit.", gap_details }] };
-    expect(canonicalJsonBytes(over).byteLength).toBeGreaterThan(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4);
-    const fitted = compactAndValidateAgenticAskResponseV1(over);
-    expect(fitted).not.toHaveProperty("since");
-    expect(fitted.outcome).toBe("partial");
-    expect(fitted.parts[0]!.gap_details).toEqual(gap_details);
-    // Dropping since cuts no statement: the part keeps the blocks it was arranged in (ADR-0051).
-    expect(fitted.parts[0]!.blocks).toEqual(over.parts[0]!.blocks);
-    expect(canonicalJsonBytes(fitted).byteLength).toBeLessThanOrEqual(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4);
-  });
-
-  it("keeps every block a cut leaves whole, turns only the block cut part way into text, and counts that collapse", async () => {
-    // The answer, then points: too many statements to fit, so statements are cut from the end, inside the points block.
-    const said = 2 * SAID + 4;
-    const over: PersonAnswerResponseV8 = { ...response(0), parts: [{ question: "Q", status: "answered", statements: Array.from({ length: said }, (_, index) => statement(index)),
-      blocks: [{ kind: "answer", statements: [0] }, { kind: "points", ordered: false, statements: Array.from({ length: said - 1 }, (_, index) => index + 1) }] }] };
-    const { since: _since, ...plain } = over;
-    const events: CoreRuntimeObservationV1[] = [];
-    const fitted = await observeCoreRuntimeV1("research_run", async () => compactAndValidateAgenticAskResponseV1(plain as PersonAnswerResponseV8), { observer: event => { events.push(event); } });
-    const kept = fitted.parts[0]!.statements.length;
-    expect(kept).toBeLessThan(said);
-    expect(fitted.parts[0]!.blocks).toEqual([{ kind: "answer", statements: [0] }, { kind: "text", statements: Array.from({ length: kept - 1 }, (_, index) => index + 1) }]);
-    expect(events.find(event => event.event !== "started")!.model_corrections).toMatchObject({ writer_layout_collapsed: 1 });
-  });
-
-  it("drops since first and whole, keeping the answer, its outcome and its question", () => {
-    const over = response(SINCE);
-    expect(canonicalJsonBytes(over).byteLength).toBeGreaterThan(PERSON_ANSWER_RESPONSE_MAX_BYTES_V4);
-    const fitted = compactAndValidateAgenticAskResponseV1(over);
-    expect(fitted).not.toHaveProperty("since");
-    expect(fitted).toMatchObject({ outcome: "answered", question: "Who owns the THERM-482 fix?", citations: [citation] });
-    expect(fitted.parts[0]!.statements).toHaveLength(SAID);
-    // One that fits keeps its since.
-    expect(compactAndValidateAgenticAskResponseV1(response(1)).since!.statements).toHaveLength(1);
   });
 });
