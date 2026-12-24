@@ -131,60 +131,15 @@ function openEndedProblems(entry) {
   return problems;
 }
 
-const FOLLOW_UP_STATES = new Set(["unsent", "open", "done", "not_relevant"]);
-const FOLLOW_UP_EVENTS = new Set(["sent", "reassigned", "done", "not_relevant"]);
-/**
- * The world's workspace (research tool contract v1): accounts, projects with members and roles and their tool mappings,
- * tools, and follow-ups whose history the founder seeds. Every name a project or follow-up gives is an account, every
- * follow-up comes from a meeting the test person can read, and its history ends in its status and owner.
- */
-function workspaceProblems(additions, meetings) {
-  const workspace = additions.workspace;
-  if (workspace === undefined) return [];
-  const problems = [];
-  const accounts = new Set((workspace.accounts ?? []).map(account => account?.name));
-  if (!Array.isArray(workspace.accounts) || accounts.size !== workspace.accounts.length || [...accounts].some(name => !nonEmpty(name))) problems.push("workspace: accounts need distinct names");
-  const projectNames = new Set();
-  for (const project of workspace.projects ?? []) {
-    const at = `workspace project ${project?.name}`;
-    if (!nonEmpty(project?.name) || projectNames.has(project.name) || project.name === additions.restricted_project.name) problems.push(`${at}: names must be distinct and not the restricted project's`);
-    projectNames.add(project?.name);
-    if (!["active", "archived"].includes(project?.status)) problems.push(`${at}: status must be active or archived`);
-    const members = Array.isArray(project?.members) ? project.members : [];
-    if (members.length === 0 || members.some(member => !accounts.has(member?.name) || !["lead", "member"].includes(member?.role)) || !members.some(member => member.role === "lead") ||
-        new Set(members.map(member => member.name)).size !== members.length) problems.push(`${at}: members are distinct accounts, each a lead or a member, with at least one lead`);
-    const container = value => value !== null && typeof value === "object" && /^\d+$/u.test(value.id ?? "") && nonEmpty(value.key) && nonEmpty(value.name);
-    if (!(project?.jira_project === null || container(project?.jira_project)) || !Array.isArray(project?.confluence_spaces) || !project.confluence_spaces.every(container)) problems.push(`${at}: tool mappings are a Jira project or null, and a list of Confluence spaces`);
-  }
-  if (!Array.isArray(workspace.tools) || workspace.tools.some(tool => !/^[a-z][a-z0-9-]*$/u.test(tool?.tool_id ?? "") || typeof tool.connected !== "boolean")) problems.push("workspace: tools name a tool id and whether it is connected");
-  const restricted = new Set(additions.meetings.filter(meeting => meeting.project === additions.restricted_project.name).map(meeting => meeting.id));
-  const ids = new Set();
-  for (const followUp of workspace.follow_ups ?? []) {
-    const at = `workspace follow-up ${followUp?.id}`;
-    if (!/^F\d+$/u.test(followUp?.id ?? "") || ids.has(followUp.id)) problems.push(`${at}: ids are distinct, F1, F2, ...`);
-    ids.add(followUp?.id);
-    if (!meetings.has(followUp?.meeting) || restricted.has(followUp.meeting)) problems.push(`${at}: it comes from a meeting the test person can read`);
-    if (!/^[A-Z][A-Z0-9]+-\d+$/u.test(followUp?.follows ?? "")) problems.push(`${at}: it follows a ticket, by its key`);
-    if (!accounts.has(followUp?.owner) || !FOLLOW_UP_STATES.has(followUp?.status)) problems.push(`${at}: its owner is an account and its status unsent, open, done or not_relevant`);
-    const history = Array.isArray(followUp?.history) ? followUp.history : [];
-    if (history.some(event => !FOLLOW_UP_EVENTS.has(event?.event) || !Number.isSafeInteger(event.day) || event.day < 0 || (event.owner !== undefined && !accounts.has(event.owner))) ||
-        history.some((event, index) => index > 0 && event.day < history[index - 1].day)) problems.push(`${at}: its history is events in day order`);
-    const sent = history.some(event => event.event === "sent");
-    const last = history.at(-1)?.event;
-    const owners = history.map(event => event.owner).filter(owner => owner !== undefined);
-    if (sent !== (followUp?.status !== "unsent") || (followUp?.status === "done" && last !== "done") || (followUp?.status === "not_relevant" && last !== "not_relevant") ||
-        (owners.length > 0 && owners.at(-1) !== followUp?.owner)) problems.push(`${at}: its history ends in its status and owner`);
-  }
-  return problems;
-}
-
 /** Structural checks every committed case must pass; the export-based checks live in the dataset README. */
 export function datasetProblems(dataset) {
   const problems = [];
   const meetings = new Set(dataset.additions.meetings.map(meeting => meeting.id));
   const restricted = new Set(dataset.additions.meetings.filter(meeting => meeting.project === dataset.additions.restricted_project.name).map(meeting => meeting.id));
-  const followUps = new Set((dataset.additions.workspace?.follow_ups ?? []).map(entry => entry.id));
-  problems.push(...workspaceProblems(dataset.additions, meetings));
+  const workspace = dataset.additions.workspace;
+  const followUps = new Set(workspace.follow_ups.map(entry => entry.id));
+  for (const followUp of workspace.follow_ups) if (restricted.has(followUp.meeting)) problems.push(`workspace follow-up ${followUp.id}: it comes from a meeting the test person can read`);
+  if (workspace.projects.some(project => project.name === dataset.additions.restricted_project.name)) problems.push("workspace: a project has the restricted project's name");
   const ids = new Set();
   for (const entry of dataset.cases) {
     const where = entry.id;

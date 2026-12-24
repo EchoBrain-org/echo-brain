@@ -190,9 +190,8 @@ prompt's SHA-256 and model metadata; never prompts, raw replies, credentials
 or provider payloads. It exits 0 when a complete run passes all three rules
 (the wording ships), 1 otherwise, and 2 on a usage error.
 
-Written before any run. Cases live in [`wording-cases.json`](wording-cases.json);
-`wording.mjs` refuses a different set. The asker is Noor Haddad; today is
-2026-10-26 in America/Los_Angeles.
+Written before any run. Cases live in [`wording-cases.json`](wording-cases.json).
+The asker is Noor Haddad; today is 2026-10-26 in America/Los_Angeles.
 
 | Case | Group | The question |
 | --- | --- | --- |

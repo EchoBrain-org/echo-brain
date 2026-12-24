@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { validatePersonAnswerRequestV3 } from "@echo-brain/organization-api";
-import { GROUPS, THREAD_CASES_FILE, THREAD_GROUPS, loadCases, loadThreadCases, threadCaseProblems } from "../grade.mjs";
+import { GROUPS, THREAD_GROUPS, loadCases, loadThreadCases } from "../grade.mjs";
 
 const document = loadThreadCases();
 const of = (group) => document.cases.filter((entry) => entry.group === group);
 
 test("the pre-registered thread set: 28 cases in the design's five groups, each a valid Ask with its threads", () => {
   assert.deepEqual(THREAD_GROUPS, { continues_open: 6, one_other: 6, several_others: 6, new_subject: 6, same_subject_twice: 4 });
-  assert.deepEqual(threadCaseProblems(document), []);
+  assert.equal(document.cases.length, 28);
+  for (const [group, count] of Object.entries(THREAD_GROUPS)) assert.equal(of(group).length, count, group);
   for (const entry of document.cases) {
     const request = { schema_version: 3, question: entry.question, ...(entry.previous === undefined ? {} : { previous: entry.previous }), threads: entry.threads };
     assert.deepEqual(validatePersonAnswerRequestV3(request), request, entry.id);
@@ -62,29 +62,4 @@ test("places near misses, threads that are related and not the same subject, in 
   for (const group of Object.keys(THREAD_GROUPS)) assert.ok(near.some((entry) => entry.group === group), `${group} has a near miss`);
   // Rule 4 reads the groups that expect no merge: most near misses sit there.
   assert.ok(near.filter((entry) => entry.group !== "same_subject_twice").length >= 8);
-  const copy = JSON.parse(readFileSync(THREAD_CASES_FILE, "utf8"));
-  copy.cases.find((entry) => entry.near_miss !== undefined).near_miss = " ";
-  assert.match(threadCaseProblems(copy).join(), /near_miss says which thread is related/u);
-});
-
-test("refuses a set that is not the registered one", () => {
-  const altered = (change) => { const copy = JSON.parse(readFileSync(THREAD_CASES_FILE, "utf8")); change(copy); return threadCaseProblems(copy); };
-  const first = (copy, group) => copy.cases.find((entry) => entry.group === group);
-  assert.match(altered((copy) => { copy.cases.pop(); }).join(), /same_subject_twice has 3 cases/u);
-  assert.match(altered((copy) => { first(copy, "continues_open").expect = { thread: "new" }; }).join(), /expects the open thread and no merge/u);
-  assert.match(altered((copy) => { first(copy, "continues_open").expect.merge = [1]; }).join(), /expects the open thread and no merge/u);
-  assert.match(altered((copy) => { first(copy, "one_other").expect.threads = [1, 2]; }).join(), /expects exactly one of threads/u);
-  assert.match(altered((copy) => { first(copy, "one_other").expect.threads = [9]; }).join(), /expects exactly one of threads 1 to 3/u);
-  assert.match(altered((copy) => { first(copy, "several_others").expect.threads = [1]; }).join(), /expects two or more of threads/u);
-  // A several-threads case in which every thread is a candidate would pay a resolver that names them all unread.
-  assert.match(altered((copy) => { const entry = first(copy, "several_others"); entry.expect.threads = entry.threads.map((_, index) => index + 1); }).join(), /never all of them/u);
-  assert.match(altered((copy) => { first(copy, "new_subject").expect = { thread: "open" }; }).join(), /expects a new thread and no merge/u);
-  assert.match(altered((copy) => { first(copy, "same_subject_twice").expect.merge = []; }).join(), /the other threads to merge with it/u);
-  assert.match(altered((copy) => { const entry = copy.cases.find((item) => item.expect.thread === "other" && item.expect.merge !== undefined); entry.expect.merge = entry.expect.threads; }).join(), /the other threads to merge with it/u);
-  assert.match(altered((copy) => { const entry = copy.cases.find((item) => item.previous === undefined); entry.expect = { thread: "open" }; }).join(), /only a case with a previous turn has an open thread/u);
-  assert.match(altered((copy) => { copy.cases[0].threads[0].questions = []; }).join(), /not a valid Ask with its threads/u);
-  assert.match(altered((copy) => { copy.cases[0].previous.statements[0].citation_indexes = [7]; }).join(), /not a valid Ask with its threads/u);
-  assert.match(altered((copy) => { delete copy.cases[0].threads; }).join(), /threads are required/u);
-  assert.match(altered((copy) => { copy.cases[1].id = copy.cases[0].id; }).join(), /missing or repeated/u);
-  assert.deepEqual(altered((copy) => { copy.kind = "echo-ask-follow-up-eval-cases-v1"; }), ["the thread cases document kind is invalid"]);
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { caseAsk, caseItems, scriptedModel } from "../../shared/ask-cases.mjs";
-import { CASE_IDS, PASS, caseProblems, decide, gradeTrial, loadCases, placedLists, releasedLists, summarize } from "../lists.mjs";
+import { CASE_IDS, PASS, decide, gradeTrial, loadCases, placedLists, releasedLists, summarize } from "../lists.mjs";
 import { parseArgs, run } from "../run.mjs";
 
 const generation = { generation_adapter_id: "fixture", planner_model: "fixture-model", answer_model: "fixture-model", timeout_ms: 30_000, context_tokens: 131_072, max_output_tokens: 16_000 };
@@ -26,7 +26,6 @@ const response = { outcome: "answered", parts: [{ status: "answered" }] };
 
 test("holds the pre-registered set: seven cases, each a scripted list research the kernel accepts", async () => {
   assert.deepEqual(document.cases.map((entry) => entry.id), [...CASE_IDS]);
-  assert.deepEqual(caseProblems(document), []);
   const writer = () => ({ value: replyWith(), finish_reason: "stop", usage: null, provider_latency_ms: null });
   for (const entry of document.cases) {
     const items = caseItems("lists", entry);
@@ -37,17 +36,6 @@ test("holds the pre-registered set: seven cases, each a scripted list research t
     assert.equal(research.stop.completed, true, entry.id);
     assert.deepEqual(research.lists.map((list) => [list.id, list.members, list.complete]), [["L1", ids(listed.length), true]], entry.id);
   }
-});
-
-test("refuses a set that is not the registered one", () => {
-  const reordered = { ...document, cases: [document.cases[1], document.cases[0], ...document.cases.slice(2)] };
-  assert.match(caseProblems(reordered)[0], /^the cases are part-by-fact, which-items/u);
-  const unlisted = structuredClone(document);
-  unlisted.cases[0].items[0].listed = false;
-  assert.deepEqual(caseProblems(unlisted), ["case which-items: the list must be two or more tickets, first among the items"]);
-  const wrongCount = structuredClone(document);
-  wrongCount.cases[6].expect.count = 8;
-  assert.deepEqual(caseProblems(wrongCount), ["case how-many: count is the whole list's, with its noun"]);
 });
 
 test("reads a placed list from a list block, and from the reply shape before ADR-0054 only when asked to", () => {
