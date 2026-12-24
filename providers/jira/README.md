@@ -61,8 +61,9 @@ Source: [site access and API routing](https://developer.atlassian.com/cloud/jira
 Within a request, simultaneous connection checks with the same abort signal
 share a verification only while it is queued, before its remote requests begin.
 A check arriving after verification starts performs a new verification. There
-is no retained verification result: each caller still checks its local binding
-and cancellation, and post-read checks cannot reuse a pre-read result.
+is no retained verification result: each caller still checks its own
+cancellation, and post-read checks cannot reuse a pre-read result. A reader
+compares its transport's binding with its own once, when it is built.
 
 Jira checks Browse Projects, issue security and app access policy under the
 current user. Search results may lag, so every selected ticket is read again by
