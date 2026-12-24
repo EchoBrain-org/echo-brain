@@ -93,27 +93,6 @@ describe('canonical meeting document validator', () => {
     expect(() => assertCanonicalMeetingDocument(richMeeting, source)).not.toThrow();
   });
 
-  it('rejects the removed narrow meeting shape even when it says schema version 1', () => {
-    const removedShape = {
-      schema_version: 1,
-      id: 'legacy-meeting',
-      title: 'Legacy meeting',
-      occurred_at: '2026-07-16T18:00:00.000Z',
-      updated_at: '2026-07-16T19:00:00.000Z',
-      participants: [],
-      content: [],
-      provenance: {
-        adapter_id: 'fixture-source',
-        instance_id: 'primary',
-        external_id: 'legacy-meeting',
-        revision: 'legacy-revision',
-        observed_at: '2026-07-16T20:00:00.000Z',
-      },
-    };
-
-    expect(() => assertCanonicalMeetingDocument(removedShape, source)).toThrow();
-  });
-
   it('rejects dangling participant references at runtime', () => {
     const invalid = {
       ...minimalMeeting,

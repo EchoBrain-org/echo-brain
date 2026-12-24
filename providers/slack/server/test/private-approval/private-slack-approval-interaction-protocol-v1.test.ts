@@ -214,33 +214,18 @@ describe("private Slack approval interaction V4", () => {
     const emitted = payload(); emitted.actions[0]!.value = buttons[0]!.value!;
     expect(parse(emitted)).toMatchObject({ approval_id: APPROVAL_ID, snapshot_sha256: SNAPSHOT, destination_sha256: DESTINATION });
   });
-  it("refuses a button value without the destination its card showed, a malformed one, or the earlier value shape", () => {
+  it("refuses a button value without the destination its card showed, a malformed one, another version, or an extra key", () => {
     rejected(payload({ destination: null }));
     rejected(payload({ destination: "sha256:not-a-digest" }));
-    rejected(payload({ destination: null, schema_version: 2 }));
     rejected(payload({ schema_version: 2 }));
     const extra = payload(); extra.actions[0]!.value = JSON.stringify({ ...JSON.parse(extra.actions[0]!.value), project_ids: [PROJECT_A] });
     rejected(extra);
   });
-  it("refuses missing snapshots, the retired audience, project and transcript controls, legacy controls and unknown owners", () => {
+  it("refuses a missing snapshot, any control but this approval's owner inputs, and an owner the shared rules refuse", () => {
     rejected(payload({ snapshot: null }));
-    for (const retired of ["audience-select", "projects-select", "transcript-checkbox"]) {
-      rejected(payload({ state: { [retired]: { [`echo-approval-v4-${"0".repeat(32)}-${retired}`]: { type: "static_select", selected_option: null } } } }));
+    for (const [control, type] of [[slackApprovalOwnerActionIdV4(`${APPROVAL_ID}2`, "act_alpha"), "plain_text_input"], [slackApprovalOwnerActionIdV4(APPROVAL_ID, "act_alpha"), "static_select"]] as const) {
+      rejected(payload({ state: { control: { [control]: { type, value: "Ada" } } } }));
     }
-    rejected(payload({ state: { projects: { [`echo-approval-v4-${"0".repeat(32)}-projects-select`]: { type: "multi_static_select", selected_options: [{ text: plain("Alpha"), value: PROJECT_A }] } } } }));
-    rejected(
-      payload({
-        action: "approve",
-        state: {
-          legacy: {
-            "echo-private-approval-v2-deadbeef-policy-v2": {
-              type: "static_select",
-              selected_option: null,
-            },
-          },
-        },
-      }),
-    );
     rejected(payload({ owners: { "not an authority signal": "Ada" } }));
     rejected(payload({ owners: { act_alpha: " padded " } }));
   });

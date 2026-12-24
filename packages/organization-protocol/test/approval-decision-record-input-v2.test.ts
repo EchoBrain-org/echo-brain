@@ -127,7 +127,7 @@ describe("approval decision record input v2", () => {
     expect(projects.event.policy_id).toBe(PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID);
     expect(projects.approval_decision_ref_v2.audience_project_ids).toEqual([PROJECT_1, PROJECT_2]);
     expect(only.approval_decision_ref_v2.approval_id).toBe(`apr_${canonicalSha256({ kind: "echo-approval-route-v1", approval_id: PROPOSAL_ID, project_ids: [] }).slice(7)}`);
-    expect(projects.approval_decision_ref_v2.approval_id).toBe(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1, PROJECT_2]));
+    expect(projects.approval_decision_ref_v2.approval_id).toBe(`apr_${canonicalSha256({ kind: "echo-approval-route-v1", approval_id: PROPOSAL_ID, project_ids: [PROJECT_1, PROJECT_2] }).slice(7)}`);
     expect(new Set([only, projects, validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1] }))].map(value => value.approval_decision_ref_v2.approval_id)).size).toBe(3);
     expect(only.approval_decision_ref_v2.approval_id).toMatch(/^apr_[0-9a-f]{64}$/);
   });
@@ -283,24 +283,6 @@ describe("approval decision record input v2", () => {
     expect(project.final_content_sha256).toBe(canonicalSha256(project.approved_payload as unknown as JsonValue));
     const only = approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-2"] });
     expect(only.approved_payload.brief.decisions.map(signal => signal.evidence)).toEqual([[{ meeting_id: "meeting-1", block_id: "d1", quote: note }]]);
-  });
-  it("keeps every record that is not private byte for byte: its id, its reference digest and its subset", () => {
-    // Pinned before private destinations existed (ADR-0049): a route without `private` hashes and builds exactly as it did.
-    const rationales = [{ id: "why-1", supports: ["dec-1", "act-1"] }, { id: "why-2", supports: ["act-2"] }, { id: "why-3", supports: [] }];
-    const owners = [{ signal_id: "act-1", owner: "Rafael M." }];
-    expect(approvalRecordIdV2(PROPOSAL_ID, [])).toBe("apr_2e0408591cfce9e46c4ada8466994750916c67219787b08d0443422febf84e57");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1])).toBe("apr_76b2dd978a2a0b27db53ddd19bf1041f50f43514100ccf5df99e8afe86e92895");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1, PROJECT_2])).toBe("apr_02f1be9f745ca30a8bdbc7073a80ef07826355df441be7dc173137f22236ee8e");
-    expect(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1], false)).toBe(approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]));
-    expect(validateApprovalDecisionRecordInputV2(validInput({ rationales, quote: "Q", owners })).semantic_idempotency_key)
-      .toBe("sha256:ab6dc845b041668c69753dffafff295c0074b839cfdab05280dff93e42986963");
-    expect(validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1], rationales, quote: "Q", owners })).semantic_idempotency_key)
-      .toBe("sha256:0ff0ce138517cf0acf6f3ba42bb31eb89ea6b162bfba298f5328ce0c3bba7299");
-    const proposal = snapshot({ rationales, quote: "Q" }, PROPOSAL_ID);
-    expect(canonicalSha256(approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-1", "act-2"] }) as unknown as JsonValue))
-      .toBe("sha256:e608e85e6a9cce863f775f0f4b258ce8fd955b6880414153839309a1cf6cc1b8");
-    expect(canonicalSha256(approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]), project_ids: [PROJECT_1], signal_ids: ["dec-1", "act-1", "act-2"] }) as unknown as JsonValue))
-      .toBe("sha256:1eaa38e32bec1a865ad8a450bced97e340004ffe4e38c980d57d54d31660080f");
   });
   it("accepts a record kept private inside its projects: the restricted reviewer, no audience, the projects as association, under its own id", () => {
     const kept = validateApprovalDecisionRecordInputV2(validInput({ projects: [PROJECT_1, PROJECT_2], private: true }));

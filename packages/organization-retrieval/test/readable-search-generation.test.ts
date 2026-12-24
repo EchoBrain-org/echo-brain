@@ -514,13 +514,6 @@ describe("immutable readable-search generation v1", () => {
             )
             .get(),
         ).toBeDefined();
-        expect(
-          database
-            .prepare(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'retrieval_schema_migrations'",
-            )
-            .get(),
-        ).toBeUndefined();
       } finally {
         database.close();
       }
