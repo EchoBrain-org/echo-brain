@@ -60,6 +60,19 @@ test('a draft under the answer is edited, given an owner and sent, and then read
   await expect(row.getByTestId('follow-up-from')).toHaveText('From a chat');
 });
 
+test('a dismissed chat draft folds into history and no longer offers an action', async () => {
+  run = await launch('ask-follow-ups');
+  const { page } = run;
+  const card = await ask(page);
+  await card.getByTestId('ask-follow-up-dismiss').click();
+  await expect(card).toHaveAttribute('data-state', 'not_relevant');
+  await expect(card).toBeHidden();
+  await page.getByText('Dismissed · 1', { exact: true }).click();
+  await expect(card).toBeVisible();
+  await expect(card).toHaveText(/From this chat · Dismissed$/u);
+  await expect(card.getByRole('button', { name: 'Dismiss', exact: true })).toHaveCount(0);
+});
+
 test('Home lists a draft as a Send row while it waits, which opens its page', async () => {
   run = await launch('ask-follow-ups');
   const { page } = run;
