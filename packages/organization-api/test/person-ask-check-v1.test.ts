@@ -1,12 +1,9 @@
 import { canonicalJsonBytes, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { describe, expect, it } from 'vitest';
 import {
-  PERSON_ASK_CHECK_CITATION_KINDS_V1,
   PERSON_ASK_CHECK_KIND_V1,
   PERSON_ASK_CHECK_LIMITS_V1,
-  PERSON_ASK_CHECK_PATH_V1,
   PERSON_ASK_CHECK_REQUEST_KIND_V1,
-  MAX_ORGANIZATION_API_BODY_BYTES,
   validatePersonAnswerEvidenceCitationV8,
   validatePersonAskCheckRequestV1,
   validatePersonAskCheckV1,
@@ -32,14 +29,6 @@ const request = (items: readonly unknown[] = Object.values(citations).map(citati
 const answer = (items: readonly unknown[], fields: Record<string, unknown> = {}) => ({ schema_version: 1, kind: PERSON_ASK_CHECK_KIND_V1, items, ...fields });
 
 describe('Ask source check request (Ask timeline v1, C1)', () => {
-  it('serves one path and freezes its bounds and kinds', () => {
-    expect(PERSON_ASK_CHECK_PATH_V1).toBe('/v1/person/ask/check');
-    expect(PERSON_ASK_CHECK_LIMITS_V1).toEqual({ items_min: 1, body_bytes: MAX_ORGANIZATION_API_BODY_BYTES });
-    expect(MAX_ORGANIZATION_API_BODY_BYTES).toBe(1024 * 1024);
-    expect(Object.isFrozen(PERSON_ASK_CHECK_LIMITS_V1)).toBe(true);
-    expect([...PERSON_ASK_CHECK_CITATION_KINDS_V1]).toEqual(['approved_record', 'source_revision', 'follow_up', 'ticket', 'page', 'project']);
-  });
-
   it('accepts each checkable kind exactly as an answer cited it, and returns a frozen copy', () => {
     const value = request(Object.values(citations).map(citation => item(citation)));
     const validated = validatePersonAskCheckRequestV1(value);

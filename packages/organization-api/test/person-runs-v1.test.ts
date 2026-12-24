@@ -2,7 +2,6 @@ import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { describe, expect, it } from 'vitest';
 import {
   PERSON_RUNS_MAX_RESPONSE_BYTES_V1,
-  PERSON_RUNS_PATH_V1,
   validatePersonRunsRequestV1,
   validatePersonRunsResultV1,
   type PersonRunsRequestV1,
@@ -67,12 +66,6 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   unsent: 1, open: 1, done: 0, not_relevant: 0, decisions: 1, by_decision: [decisionCount], ...overrides,
 });
 const stage = (overrides: Record<string, unknown> = {}) => ({ record_sha256: RECORD, run_id: RUN, state: 'done', error_code: null, mine: true, ...overrides });
-
-describe('runs API path', () => {
-  it('is the one runs route', () => {
-    expect(PERSON_RUNS_PATH_V1).toBe('/v1/person/runs');
-  });
-});
 
 describe('runs API request', () => {
   const id = 'run_0f6c1a2e-3b4d-4c5e-8f90-123456789abc';

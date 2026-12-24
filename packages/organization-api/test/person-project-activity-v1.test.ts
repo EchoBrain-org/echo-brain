@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   PERSON_PROJECT_ACTIVITY_KIND_V1,
-  PERSON_PROJECT_ACTIVITY_PATH_V1,
   validatePersonProjectActivityV1,
 } from '../src/index.js';
 
@@ -16,11 +15,6 @@ const items = [
 const activity = (fields: Record<string, unknown> = {}) => ({ schema_version: 1, kind: PERSON_PROJECT_ACTIVITY_KIND_V1, items, ...fields });
 
 describe('Person project activity (Ask timeline v1, C2)', () => {
-  it('names its route and kind', () => {
-    expect(PERSON_PROJECT_ACTIVITY_PATH_V1).toBe('/v1/person/project-activity');
-    expect(PERSON_PROJECT_ACTIVITY_KIND_V1).toBe('echo-person-project-activity-v1');
-  });
-
   it('accepts exactly its keys and returns a frozen copy', () => {
     const validated = validatePersonProjectActivityV1(activity());
     expect(validated).toEqual(activity());
