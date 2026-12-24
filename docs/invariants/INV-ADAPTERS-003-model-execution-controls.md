@@ -34,24 +34,28 @@ behavior into a successful empty extraction.
 
 The reviewed Ollama Qwen path that disabled the incompatible thinking channel
 ([FP-ADAPTERS-003](../failure-patterns/FP-ADAPTERS-003-model-execution-channel.md))
-was removed with the Ollama provider in `6b87c73b` (2026-10-06). OpenRouter is
-the only current model provider:
+was removed with the Ollama provider in `6b87c73b` (2026-10-06). On the
+OpenRouter paths today:
 
 - The decision processor's client
   (`providers/openrouter/src/llm/openrouter-client.ts`) sends a strict
-  `json_schema` response format, `max_tokens` and
-  `provider.require_parameters`, and maps `finish_reason: length` to a
-  retryable truncation error.
+  `json_schema` response format, `max_tokens`, `provider.require_parameters`
+  and `provider.data_collection: "deny"`, and maps `finish_reason: length` to
+  a truncation error that is never retried.
   `providers/openrouter/test/llm/openrouter-client.test.ts` pins the request
   and each finish reason.
 - The Ask structured-generation adapter sends the same controls plus
-  `provider.data_collection: "deny"`;
+  `provider.sort: "throughput"`, and one output tool in place of the response
+  format when the schema is past Claude's strict grammar;
   `providers/openrouter/test/adapters/answer-composition/openrouter/openrouter-structured-generation-adapter.test.ts`
   pins its request.
 - The processor's model, maximum output tokens and adapter, prompt and schema
   versions feed its processing identity (`llmProcessingVersion`). The
   hard-coded wire controls enter that identity only through a manual
-  `LLM_DECISION_PROCESSOR_ADAPTER_VERSION` bump.
+  `LLM_DECISION_PROCESSOR_ADAPTER_VERSION` bump. The Claude account decision
+  processor shares that constant, so a bump changes both identities. No
+  constant covers the OpenRouter wire controls alone, and
+  `provider.data_collection` is not in the identity.
 
 The Ask adapter pins one thinking control: reasoning effort `medium`, sent in
 its request body on every call. Its model, Claude Sonnet 5.5, takes no

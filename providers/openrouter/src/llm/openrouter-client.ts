@@ -151,7 +151,7 @@ export class OpenRouterClient implements LlmProviderClient {
               schema: request.schema,
             },
           },
-          provider: { require_parameters: true },
+          provider: { require_parameters: true, data_collection: 'deny' },
         }),
       },
       request.signal,
