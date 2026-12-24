@@ -73,7 +73,7 @@ function snapshotAccount(homeDirectory: string, accountBinding: string): string 
   privateDirectory(account);
   return account;
 }
-/** A V1 snapshot an older client left has no route to resend it (ADR-0048): it fails here, so it lists as unreadable and can be abandoned. */
+/** A V1 snapshot an older client left fails here: no route resends it, so it lists as unreadable and can be abandoned. */
 function snapshotManifest(directory: string, requestId: string): PersonDocumentUploadMetadataV2 {
   privateDirectory(directory);
   const path = join(directory, 'metadata.json');
@@ -99,7 +99,7 @@ function snapshot(directory: string, requestId: string, reused: boolean): Docume
     remove: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
-/** Crash leftovers are neither upload receipts nor slots. Only old, private preparation directories are collected. */
+/** Crash leftovers are neither upload receipts nor slots. */
 function cleanPreparationDirectories(account: string): void {
   for (const name of readdirSync(account)) {
     if (!name.startsWith('.preparing-')) continue;
@@ -111,7 +111,7 @@ function cleanPreparationDirectories(account: string): void {
   }
 }
 
-/** Uncertain submissions retain a private byte snapshot, scoped to the exact membership tenure. */
+/** An uncertain submission keeps its bytes privately, scoped to the exact membership tenure. */
 export function prepareDocumentSnapshot(homeDirectory: string, accountBinding: string, input: DocumentFileUploadV2): DocumentSnapshot {
   validatePersonUpdateRequestId(input.request_id);
   const sourcePath = resolve(input.file);
@@ -162,7 +162,6 @@ export function prepareDocumentSnapshot(homeDirectory: string, accountBinding: s
   return result;
 }
 
-/** Resume uses only the membership-scoped retained bytes; no original pathname is needed. */
 export function resumeDocumentSnapshot(homeDirectory: string, accountBinding: string, requestId: string): DocumentSnapshot {
   validatePersonUpdateRequestId(requestId);
   const directory = join(snapshotAccount(homeDirectory, accountBinding), requestId);
@@ -183,7 +182,7 @@ export function listDocumentSnapshots(homeDirectory: string, accountBinding: str
   });
 }
 
-/** Explicit local abandonment never deletes or cancels an Authority original. */
+/** Local only: never deletes or cancels an Authority original. */
 export function abandonDocumentSnapshot(homeDirectory: string, accountBinding: string, requestId: string): boolean {
   validatePersonUpdateRequestId(requestId);
   const directory = join(snapshotAccount(homeDirectory, accountBinding), requestId);
@@ -194,9 +193,7 @@ export function abandonDocumentSnapshot(homeDirectory: string, accountBinding: s
 }
 
 export async function saveDocumentDownload(response: Response, outputPath: string, expected: { content_length: number; sha256: string; detected_media_type: string }, beforePublish: () => void): Promise<string> {
-  // Fetch decodes HTTP content encodings, but Content-Length describes the wire
-  // representation (and may be absent). Verify the decoded original's size and
-  // hash while streaming below, against the authenticated document metadata.
+  // fetch decodes content encodings, while Content-Length describes the wire, so the decoded size and hash are checked below.
   if (response.headers.get('x-echo-document-sha256') !== expected.sha256 ||
       response.headers.get('content-type') !== expected.detected_media_type || response.body === null || expected.content_length > PERSON_DOCUMENT_MAX_ORIGINAL_BYTES) {
     await response.body?.cancel();
@@ -226,7 +223,7 @@ export async function saveDocumentDownload(response: Response, outputPath: strin
     if (size !== expected.content_length || `sha256:${hash.digest('hex')}` !== expected.sha256) throw new DocumentFileError('invalid_download', 'Document download integrity check failed.');
     fsyncSync(fd); closeSync(fd); fd = undefined;
     beforePublish();
-    // A hard link atomically installs the checked file without replacing any existing destination.
+    // A hard link publishes the checked file atomically and never replaces an existing one.
     linkSync(temporary, target);
     return target;
   } finally {
@@ -237,7 +234,7 @@ export async function saveDocumentDownload(response: Response, outputPath: strin
   }
 }
 
-/** ADR-0023 renders a singleton projects audience as project; keep upload/retry metadata exact. */
+/** The Authority reports a `projects` audience of one as `project`. */
 function reconciliationAudience(audience: PersonUploadAudienceV3): PersonUploadAudienceV3 {
   return audience.kind === 'projects' && audience.project_ids.length === 1
     ? { kind: 'project', project_id: audience.project_ids[0]! }
@@ -246,8 +243,7 @@ function reconciliationAudience(audience: PersonUploadAudienceV3): PersonUploadA
 
 export function reconcileDocumentSnapshot(homeDirectory: string, accountBinding: string, receipt: PersonDocumentStatusV2): void {
   const requestId = validatePersonUpdateRequestId(receipt.request_id);
-  // The authenticated status reader validates the exact account and request. A minimal
-  // saved receipt deliberately exposes no original metadata after content access loss.
+  // A minimal saved receipt has no document metadata: this person may have lost access to the content.
   if (receipt.kind !== 'echo-person-document-saved-v2') {
     const directory = join(snapshotAccount(homeDirectory, accountBinding), requestId);
     if (!existsSync(directory)) return;
