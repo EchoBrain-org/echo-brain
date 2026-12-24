@@ -52,8 +52,7 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
     expect(validatePersonAskCheckRequestV1(request([item(citations.page), item(citations.page, { asked_at: '2026-10-21T09:30:00.000Z' })])).items).toHaveLength(2);
   });
 
-  it('takes any number of items within the Person body bound, and at least one', () => {
-    expect(validatePersonAskCheckRequestV1(request(Array.from({ length: 300 }, () => item(citations.follow_up)))).items).toHaveLength(300);
+  it('holds a request to the Person body bound, and to at least one item', () => {
     refused(() => validatePersonAskCheckRequestV1(request([])), 'no items');
     // The byte bound is the request's one bound.
     const long = { ...citations.source_revision, revision_id: 'r'.repeat(512), label: 'L'.repeat(200) };

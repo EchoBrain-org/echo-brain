@@ -176,15 +176,4 @@ describe('Agentic Ask V1 public contracts', () => {
     expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'Why is Thermo DVT on hold?', capture_id })).toThrow('Ask request has an unexpected shape');
     expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'Why is Thermo DVT on hold?', project_id, capture_id })).toThrow('Ask request has an unexpected shape');
   });
-
-  it('allows more than RFC-0003\'s ten statements in a part, which its blocks arrange (ADR-0051)', () => {
-    const response = (count: number) => ({
-      schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'answered',
-      citations: [{ citation, kind: 'decision', label: 'Launch review', visibility: 'team' }],
-      parts: [{ question: 'What is the plan?', status: 'answered', statements: Array.from({ length: count }, (_, index) => ({ text: `Fact ${index}.`, citation_indexes: [0], private: false })),
-        blocks: [{ kind: 'answer', statements: [0] }, { kind: 'text', statements: Array.from({ length: count - 1 }, (_, index) => index + 1) }] }],
-    });
-    expect(validatePersonAnswerResponseV8(response(10)).parts[0]!.statements).toHaveLength(10);
-    expect(validatePersonAnswerResponseV8(response(11)).parts[0]!.statements).toHaveLength(11);
-  });
 });

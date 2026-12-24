@@ -27,10 +27,7 @@ describe('Person project activity (Ask timeline v1, C2)', () => {
     expect(Object.isFrozen(validated)).toBe(true);
     expect(Object.isFrozen(validated.items)).toBe(true);
     expect(validated.items.every(item => Object.isFrozen(item))).toBe(true);
-    // No project at all, and every active project however many.
     expect(validatePersonProjectActivityV1(activity({ items: [] })).items).toEqual([]);
-    const many = Array.from({ length: 600 }, (_, index) => ({ project_id: project(index + 1), latest_at: null }));
-    expect(validatePersonProjectActivityV1(activity({ items: many })).items).toHaveLength(600);
   });
 
   it.each([

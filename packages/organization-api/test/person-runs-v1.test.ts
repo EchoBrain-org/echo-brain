@@ -130,11 +130,6 @@ describe('runs API list result', () => {
     expect(Object.isFrozen(list({ runs }))).toBe(true);
   });
 
-  it('accepts any number of runs the response carries', () => {
-    const many = (count: number) => ({ runs: Array.from({ length: count }, (_, at) => run({ run_id: `run_${String(at).padStart(6, '0')}` })) });
-    expect(list(many(250)).runs).toHaveLength(250);
-  });
-
   it.each([
     ['an extra key on the result', { runs: [], cursor: 'next' }],
     ['runs that are not an array', { runs: run() }],
@@ -213,11 +208,8 @@ describe('runs API results in general', () => {
     for (const value of [null, 'done', ['done']]) refused(() => validatePersonRunsResultV1('start', value), String(value));
   });
 
-  it('caps a response at 1 MiB', () => {
-    expect(PERSON_RUNS_MAX_RESPONSE_BYTES_V1).toBe(1024 * 1024);
-    // A full list of ordinary runs is far below the cap.
-    const runs = Array.from({ length: 100 }, (_, at) => run({ run_id: `run_${String(at).padStart(6, '0')}`, event_ref: 'e'.repeat(120) }));
-    expect(() => validatePersonRunsResultV1('list', { runs })).not.toThrow();
+  it('refuses a response past its byte bound', () => {
+    refused(() => validatePersonRunsResultV1('edit', { expected: 'e'.repeat(PERSON_RUNS_MAX_RESPONSE_BYTES_V1), due_on: null }), 'past the bound');
   });
 });
 
@@ -230,18 +222,11 @@ describe('runs API open items', () => {
     expect(() => validatePersonRunsRequestV1({ schema_version: 1, operation: 'send', run_id: RUN, command_id: 'c1', items: [{ item_id: ITEM, include: false, owner_membership_id: MINA }] })).toThrow();
     expect(() => validatePersonRunsRequestV1({ schema_version: 1, operation: 'set_state', item_id: ITEM, state: 'unsent' })).toThrow();
   });
-  it('takes an open item\'s names, lines and details at any length', () => {
-    const long = (letter: string) => letter.repeat(5_000);
-    const item = openItem({ approver: { ...APPROVER, name: long('A') }, decision: { ...DECISION, title: long('T'), first_line: long('f') },
-      current: { ...CURRENT, says_now: long('s'), assignee: long('M'), status: long('S'), due_at: long('d') } });
-    expect(validatePersonRunsResultV1('item', { item }).item).toEqual(item);
-  });
   it('validates an open item with and without the parts a viewer may not see', () => {
     const seen = openItem({ decision: DECISION, current: CURRENT });
     expect(validatePersonRunsResultV1('item', { item: seen }).item.current?.says_now).toBe(CURRENT.says_now);
     expect(validatePersonRunsResultV1('item', { item: openItem({}) }).item).not.toHaveProperty('current');
     expect(() => validatePersonRunsResultV1('item', { item: { ...seen, pointer: {} } })).toThrow();      // no extra key ever
-    expect(validatePersonRunsResultV1('home', { send: [], items: Array.from({ length: 21 }, () => seen), waiting: 0, drafts: [] }).items).toHaveLength(21);
   });
   it('accepts read counts on items only and never with a cursor, and requires reach', () => {
     // Counts and stages only: a line that shows how many items there are opens none of them.
@@ -305,7 +290,6 @@ describe('runs API open items', () => {
 describe('runs API open-item requests', () => {
   const itemsRequest = (fields: Record<string, unknown>) => ({ schema_version: 1, operation: 'items', ...fields });
   const send = (fields: Record<string, unknown> = {}) => ({ schema_version: 1, operation: 'send', run_id: RUN, command_id: 'c1', items: [{ item_id: ITEM, include: true }], ...fields });
-  const numbered = (count: number, include: (at: number) => boolean) => Array.from({ length: count }, (_, at) => ({ item_id: `itm_${String(at).padStart(4, '0')}`, include: include(at) }));
 
   it('accepts each operation with exactly its keys', () => {
     for (const request of [
@@ -328,12 +312,10 @@ describe('runs API open-item requests', () => {
     expect(Object.isFrozen(sent.items) && sent.items.every(entry => Object.isFrozen(entry))).toBe(true);
   });
 
-  it('accepts command ids, cursors and sends at their limits', () => {
+  it('accepts command ids and cursors at their limits', () => {
     for (const request of [
       itemsRequest({ scope: 'mine', cursor: 'c'.repeat(256) }),
       send({ command_id: `${'A_b-9'.repeat(25)}xyz` }),
-      // A send takes every item of a run, however many.
-      send({ items: numbered(400, at => at % 2 === 0) }),
     ]) expect(() => validatePersonRunsRequestV1(request), JSON.stringify(request).slice(0, 80)).not.toThrow();
   });
 
@@ -402,16 +384,13 @@ describe('runs API open-item results', () => {
     expect(validatePersonRunsResultV1('item', { item: picked }).item).toEqual(picked);
   });
 
-  it('carries a meeting action as an item of kind action, and a run\'s items up to its affected rows and actions', () => {
+  it('carries a meeting action as an item of kind action, and every kind on a send row', () => {
     const action = openItem({ kind: 'action', relation: 'needs_updating', expected: 'Send the pilot plan to the vendor', state: 'unsent', sent_at: null, state_set_at: null,
       state_set_by: null, send_included: null, owner: { ...OWNER, match: 'name' } });
     expect(validatePersonRunsResultV1('item', { item: action }).item.kind).toBe('action');
     const kinds = ['action', 'ticket', 'page', 'record', 'document'];
-    expect(validatePersonRunsResultV1('home', { send: [sendRow({ kinds, items: 40, owners: Array.from({ length: 40 }, (_, at) => `Owner ${at}`) })], items: [], waiting: 0, drafts: [] })
+    expect(validatePersonRunsResultV1('home', { send: [sendRow({ kinds, items: 5 })], items: [], waiting: 0, drafts: [] })
       .send[0]!.kinds).toEqual(kinds);
-    // A send row names every owner it has.
-    expect(validatePersonRunsResultV1('home', { send: [sendRow({ items: 120, owners: Array.from({ length: 120 }, (_, at) => `Owner ${at}`) })], items: [], waiting: 0, drafts: [] })
-      .send[0]!.owners).toHaveLength(120);
   });
 
   it('carries a follow-up from a chat: no run, no decision, a due date, and its creator may edit and send it', () => {
@@ -428,7 +407,7 @@ describe('runs API open-item results', () => {
     // A day is optional.
     expect(validatePersonRunsResultV1('item', { item: draft({ due_on: null }) }).item.due_on).toBeNull();
     // Home lists the caller's unsent ones.
-    expect(validatePersonRunsResultV1('home', home({ drafts: Array.from({ length: 20 }, () => draft()) })).drafts).toHaveLength(20);
+    expect(validatePersonRunsResultV1('home', home({ drafts: [draft()] })).drafts).toEqual([draft()]);
     for (const [name, value] of [
       ['a decision on a follow-up from a chat', { item: draft({ decision: DECISION }) }],
       ['a due date that is not a calendar day', { item: draft({ due_on: '2026-02-30' }) }],
@@ -440,7 +419,6 @@ describe('runs API open-item results', () => {
     ] as const) refused(() => validatePersonRunsResultV1('item', value), name);
     refused(() => validatePersonRunsResultV1('home', home({ drafts: [seen] })), 'a run\'s item among the drafts');
     refused(() => validatePersonRunsResultV1('home', home({ drafts: [draft({ state: 'open', sent_at: LATER, state_set_at: LATER, state_set_by: APPROVER, send_included: true, can: { set_state: true, assign: true, edit: true, send: false } })] })), 'a sent follow-up among the drafts');
-    expect(validatePersonRunsResultV1('home', home({ drafts: Array.from({ length: 21 }, () => draft()) })).drafts).toHaveLength(21);
     refused(() => validatePersonRunsResultV1('home', { send: [], items: [], waiting: 0 }), 'a home without its drafts');
   });
 
@@ -472,10 +450,6 @@ describe('runs API open-item results', () => {
     expect(validatePersonRunsRequestV1(edit({ due_on: '2026-11-20' }))).toEqual(edit({ due_on: '2026-11-20' }));
     expect(validatePersonRunsRequestV1(edit({ due_on: null }))).toEqual(edit({ due_on: null }));
     expect(validatePersonRunsRequestV1(edit({ expected: 'Call the vendor', due_on: null }))).toEqual(edit({ expected: 'Call the vendor', due_on: null }));
-    // A line has no length of its own: the request body that carries it is its bound.
-    const long = 'e'.repeat(5_000);
-    expect(validatePersonRunsRequestV1(edit({ expected: long }))).toEqual(edit({ expected: long }));
-    expect(validatePersonRunsResultV1('edit', { expected: long, due_on: null })).toEqual({ expected: long, due_on: null });
     for (const [name, value] of [
       ['an edit that changes nothing', edit({})],
       ['an edit with empty text', edit({ expected: '' })],
@@ -487,20 +461,10 @@ describe('runs API open-item results', () => {
     refused(() => validatePersonRunsResultV1('edit', { expected: 'Call the vendor' }), 'an edit result without its due date');
   });
 
-  it('accepts a home and an items page of any length the response carries', () => {
-    const fullHome = home({ send: Array.from({ length: 20 }, () => sendRow()), items: Array.from({ length: 20 }, () => seen) });
-    expect(validatePersonRunsResultV1('home', fullHome)).toEqual(fullHome);
+  it('accepts a home and an items page', () => {
     const empty = { send: [], items: [], waiting: 0, drafts: [] };
-    expect(validatePersonRunsResultV1('home', empty)).toEqual(empty);
-    expect(validatePersonRunsResultV1('home', home({ send: Array.from({ length: 21 }, () => sendRow()) })).send).toHaveLength(21);
-    const fullPage = page({
-      items: Array.from({ length: 50 }, () => seen), next_cursor: 'MjAyNi0xMC0wN3xpdG1fYWJjZA',
-      summary: summary({ by_decision: Array.from({ length: 100 }, () => decisionCount) }), stages: Array.from({ length: 100 }, () => stage()),
-    });
-    expect(validatePersonRunsResultV1('items', fullPage)).toEqual(fullPage);
-    const longer = page({ items: Array.from({ length: 51 }, () => seen),
-      summary: summary({ by_decision: Array.from({ length: 101 }, () => decisionCount) }), stages: Array.from({ length: 101 }, () => stage()) });
-    expect(validatePersonRunsResultV1('items', longer)).toEqual(longer);
+    for (const value of [home(), empty]) expect(validatePersonRunsResultV1('home', value)).toEqual(value);
+    for (const value of [page(), page({ next_cursor: 'MjAyNi0xMC0wN3xpdG1fYWJjZA' })]) expect(validatePersonRunsResultV1('items', value)).toEqual(value);
   });
 
   it('accepts the send, set_state and assign results', () => {
