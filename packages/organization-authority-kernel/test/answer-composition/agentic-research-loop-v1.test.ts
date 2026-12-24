@@ -696,7 +696,7 @@ describe("research loop: need kinds (ADR-0041)", () => {
   it("shows each Ask need's kind in its plan and bundle, and never a task's", async () => {
     // Step 1 declares nothing, so its needs are content; step 2's proposal declares each need's kind again.
     const h = harness([
-      step([part("When is launch, and which actions are open?", [kinded("launch date", undefined, "open"), kinded("open actions", "Which Items", "open")])], [{ tool: "search", args: { query: "launch" } }, { tool: "list", args: { source: "meetings", kind: "action" } }]),
+      step([part("When is launch, and which actions are open?", [kinded("launch date", undefined, "open"), kinded("open actions", "which_items", "open")])], [{ tool: "search", args: { query: "launch" } }, { tool: "list", args: { source: "meetings", kind: "action" } }]),
       step([part("When is launch, and which actions are open?", [withId("N1", kinded("launch date", "content", "found", ["E1"])), withId("N2", kinded("open actions", "which_items", "found", ["L1"]))])], [{ tool: "finish", args: {} }]),
       writer,
     ], { search: async () => result([launch]), list: async () => result([]) });
@@ -781,15 +781,15 @@ describe("research loop: corrections of model output (model scaffolding audit 20
     expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it("counts a loose source name, an id in another spelling, and a title passed as an id", async () => {
+  it("counts a loose source name and an id in another spelling", async () => {
     const [first, second] = [listed("display-a"), listed("display-b")];
     const open = vi.fn(async (input: { readonly item: string }) => result([record(input.item === first.id ? "display-a" : "display-b", "Decided: two decimals.")]));
     const h = harness([
       reads("open", [{ tool: "search", args: { query: "display", source: "Meetings" } }]),
-      reads("open", [{ tool: "open", args: { id: "e2" } }, { tool: "open", args: { id: second.label } }]),
+      reads("open", [{ tool: "open", args: { id: "e2" } }, { tool: "open", args: { id: "E3" } }]),
       settled("E2", "E3"),
     ], { openCitation: async () => result([approved]), search: async () => result([first, second]), open });
-    expect(await corrected(research(h))).toEqual({ step_source_alias: 1, model_id_respelled: 1, step_title_as_id: 1 });
+    expect(await corrected(research(h))).toEqual({ step_source_alias: 1, model_id_respelled: 1 });
     expect(open.mock.calls.map(([input]) => input.item)).toEqual([first.id, second.id]);
   });
 

@@ -144,16 +144,6 @@ describe("agentic Ask model protocol parity", () => {
     }
   });
 
-  it("reads a need's kind in common spellings and defaults to content (ADR-0041)", () => {
-    const kinds = (values: readonly unknown[], options: Parameters<typeof parseStep>[1]) => parseStep({
-      parts: [{ question: "q", needs: [...values.map((kind, index) => ({ need: `n${index}`, ...(kind === undefined ? {} : { kind }), status: "open", evidence: [] })), "bare need"], notes: "" }], actions: [{ tool: "finish", args: {} }],
-    }, options).parts[0]!.needs.map(need => "kind" in need ? need.kind : "none");
-    // At most 6 needs a part: two parts' worth.
-    expect(kinds(["which_items", "Which Items", "which-items", " WHICH_ITEMS ", "which_say"], { lists: true })).toEqual(["which_items", "which_items", "which_items", "which_items", "which_say", "content"]);
-    expect(kinds(["Which-Say", "content", "list", "", 3], { lists: true })).toEqual(["which_say", "content", "content", "content", "content", "content"]);
-    expect(kinds(["which_items"], {})).toEqual(["none", "none"]);
-  });
-
   it("keeps list ids in a need's evidence only for Ask, and every id a need or a sentence names", () => {
     const items = (from: number, count: number) => Array.from({ length: count }, (_, index) => `E${from + index}`);
     const need = (evidence: readonly string[], options?: Parameters<typeof parseStep>[1]) =>
@@ -293,19 +283,9 @@ describe("agentic Ask model protocol parity", () => {
       .toEqual({ sentences: [{ text: "Done.", evidence: ["E2", "E3"], item: { block: 0, kind: "answer" } }], not_found: ["owner"], placed: [] });
   });
 
-  it("reads the A2 input field and bare strings as the tool's main argument, and browse as list", () => {
-    const step = parseStep({ parts: [{ question: "q", needs: ["a fact"], notes: "" }], actions: [
-      { tool: "search", input: "fixture owner" }, { tool: "open", args: "E4" }, { tool: "browse", input: "meetings" }, { tool: "list", args: { source: "documents", channel: "#hw-dvt", since: 7 } },
-    ] });
-    expect(step.parts[0]!.needs).toEqual([{ need: "a fact", status: "open", evidence: [] }]);
-    expect(step.actions).toEqual([
-      { tool: "search", args: { query: "fixture owner" } }, { tool: "open", args: { id: "E4" } }, { tool: "list", args: { source: "meetings" } }, { tool: "list", args: { source: "documents", channel: "#hw-dvt", since: "7" } },
-    ]);
-  });
-
-  it("maps need status spellings and drops duplicate needs", () => {
-    const step = parseStep({ parts: [{ question: "q", needs: [{ need: "A", status: "Answered", evidence: [] }, { need: "a", status: "open", evidence: [] }, { need: "B", status: "not found", evidence: [] }, { need: "C", status: "??", evidence: [] }], notes: "" }], actions: [{ tool: "finish", args: {} }] });
-    expect(step.parts[0]!.needs.map(need => [need.need, need.status])).toEqual([["A", "found"], ["B", "not_found"], ["C", "open"]]);
+  it("reads an unknown need status as open and drops duplicate needs", () => {
+    const step = parseStep({ parts: [{ question: "q", needs: [{ need: "A", status: "found", evidence: [] }, { need: "a", status: "open", evidence: [] }, { need: "B", status: "??", evidence: [] }], notes: "" }], actions: [{ tool: "finish", args: {} }] });
+    expect(step.parts[0]!.needs.map(need => [need.need, need.status])).toEqual([["A", "found"], ["B", "open"]]);
   });
 
   it("reads a need's id in common spellings, ignores the rest, and drops a second need with the same id", () => {
@@ -359,13 +339,8 @@ describe("agentic Ask model protocol parity", () => {
 
     it.each([
       ["a step the schema already holds", step(), ask, {}],
-      ["a tool in another case", actions([{ tool: " Search ", args: { query: "OPS-17" } }]), ask, { model_enum_respelled: 1 }],
-      ["browse for list", actions([{ tool: "browse", args: { source: "meetings" } }]), ask, { model_enum_respelled: 1 }],
-      ["the A2 input field", actions([{ tool: "search", input: "fixture owner" }]), ask, { model_bare_string: 1 }],
-      ["a bare string for args", actions([{ tool: "open", args: "E4" }]), ask, { model_bare_string: 1 }],
-      ["a bare string for a need", needs(["a fact"]), ask, { model_bare_string: 1 }],
-      ["need statuses in other spellings, unknown or missing", needs([content({ need: "A", status: "Answered" }), content({ need: "B", status: "not found" }), content({ need: "C", status: "??" }), content({ need: "D", status: undefined })]), ask, { model_enum_respelled: 4 }],
-      ["need kinds in another spelling, unknown or missing", needs([content({ need: "A", kind: "Which Items" }), content({ need: "B", kind: "list" }), content({ need: "C", kind: undefined })]), ask, { model_enum_respelled: 3 }],
+      ["need statuses unknown or missing", needs([content({ need: "A", status: "??" }), content({ need: "B", status: undefined })]), ask, { model_enum_respelled: 2 }],
+      ["need kinds unknown or missing", needs([content({ need: "A", kind: "list" }), content({ need: "B", kind: undefined })]), ask, { model_enum_respelled: 2 }],
       ["a task need's kind, which is never read", needs([content({ need: "A", kind: "Which Items" })]), task, {}],
       ["need ids in other spellings, or unreadable", needs([content({ id: " n2 ", need: "A" }), content({ id: 4, need: "B" }), content({ id: "E5", need: "C" })]), ask, { model_id_respelled: 2, model_entry_dropped: 1 }],
       ["evidence ids respelled, repeated or unreadable", needs([content({ need: "A", evidence: ["e4", "E4", "THERM-48"] })]), ask, { model_id_respelled: 1, model_repeat_dropped: 1, model_entry_dropped: 1 }],
@@ -374,7 +349,7 @@ describe("agentic Ask model protocol parity", () => {
         parts: Array.from({ length: 6 }, (_, at) => ({ question: `q${at} ${"q".repeat(401)}`, needs: Array.from({ length: 7 }, (_, index) => content({ need: `need ${index} ${"n".repeat(201)}`, evidence: items(1, 41) })), notes: "n".repeat(801) })),
         actions: Array.from({ length: 30 }, (_, index) => ({ tool: "search", args: { query: `q${index} ${"x".repeat(241)}` } })),
       }), options, {}] as const),
-      ["a blank or repeated need", needs([content({ need: " " }), content({ need: "A" }), content({ need: "a" })]), ask, { model_entry_dropped: 1, model_repeat_dropped: 1 }],
+      ["a need that is no object, is blank or is repeated", needs(["a fact", content({ need: " " }), content({ need: "A" }), content({ need: "a" })]), ask, { model_entry_dropped: 2, model_repeat_dropped: 1 }],
       ["an argument with no text, or one its tool does not take", actions([{ tool: "search", args: { query: "OPS-17", since: "" } }, { tool: "open", args: { id: "E1", query: "OPS-17" } }]), ask, { model_entry_dropped: 2 }],
     ] as const)("in a step: %s", (_name, value, options, expected) => {
       expect(corrected(() => parseStep(value, options))).toEqual(expected);
@@ -400,8 +375,9 @@ describe("agentic Ask model protocol parity", () => {
     });
 
     it("counts what it reads of a reply it then rejects, and nothing outside a span", () => {
-      expect(corrected(() => { try { parseStep({ parts: [{ question: "q".repeat(401), needs: [], notes: "" }], actions: [{ tool: "delete", args: {} }] }); } catch { /* rejected */ } })).toEqual({});
-      expect(() => parseStep(actions([{ tool: "browse", args: { source: "meetings" } }]), ask)).not.toThrow();
+      const respelled = needs([content({ need: "A", evidence: ["e4"] })]);
+      expect(corrected(() => { try { parseStep({ ...respelled, actions: [{ tool: "delete", args: {} }] }, ask); } catch { /* rejected */ } })).toEqual({ model_id_respelled: 1 });
+      expect(() => parseStep(respelled, ask)).not.toThrow();
     });
   });
 

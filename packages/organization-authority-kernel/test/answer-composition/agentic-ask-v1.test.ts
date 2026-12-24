@@ -895,10 +895,10 @@ describe("agentic Ask: research loop", () => {
     expect(audit[0]).toMatchObject({ repairs: 1, model_calls: 4 });
   });
 
-  it("accepts schema-permitted but untidy output (whitespace, casing, id spellings, A2 input fields)", async () => {
+  it("accepts schema-permitted but untidy output (whitespace, id spellings)", async () => {
     const script = scripted([
-      { parts: [{ question: "  When is launch?  ", needs: [" launch date "], notes: "" }], actions: [{ tool: "Search", input: " launch " }] },
-      { parts: [{ question: "When is launch? ", needs: [{ need: "Launch date", status: "Answered", evidence: ["e1", "[E1]"] }], notes: "line one\nline two" }], actions: [{ tool: "finish" }] },
+      { parts: [{ question: "  When is launch?  ", needs: [{ need: " launch date ", kind: "content", status: "open", evidence: [] }], notes: "" }], actions: [{ tool: "search", args: { query: " launch " } }] },
+      { parts: [{ question: "When is launch? ", needs: [{ need: "Launch date", kind: "content", status: "found", evidence: ["e1", "[E1]"] }], notes: "line one\nline two" }], actions: [{ tool: "finish", args: {} }] },
       answer([{ text: " Launch is Tuesday. ", evidence: ["1"] }], [""]),
     ]);
     const result = await ask({ desk: desk({ search: () => [item("a")] }), model: script.model }).answer({ question: "When is launch?" });
@@ -1182,21 +1182,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(result.parts[0]!.gap).toContain("couldn't complete the search");
     expect(result.citations).toEqual([]);
     expect(queries).toBe(3);
-  });
-
-  it("opens by title when the model passes a seen title instead of an id", async () => {
-    const listed = listedItem("mrd", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
-    const passage = item("mrd", "SCOUT is an indoor courier robot.", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
-    const evidence = desk({ list: () => [listed], open: () => [passage] });
-    const script = scripted([
-      step([{}], [{ tool: "list", args: { source: "documents" } }]),
-      step([{}], [open("SCOUT-MRD-v0.1")]),
-      finish([found(["E1"])]),
-      answer([{ text: "An indoor courier robot.", evidence: ["E1"] }]),
-    ]);
-    await ask({ desk: evidence, model: script.model }).answer({ question: "What is SCOUT?" });
-    expect(evidence.open).toHaveBeenCalledWith(expect.objectContaining({ item: listed.id, neighbours: 2 }));
-    expect(script.prompt(2).last_results[0]).toMatchObject({ tool: "open", opened: ["E1"] });
   });
 
   it("ends under repeated invalid output after each call's one repair, with no call budget", async () => {

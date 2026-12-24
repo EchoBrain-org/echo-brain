@@ -225,14 +225,14 @@ describe('LangSmith projection of the shared observer', () => {
     const runs = await exported(async () => {
       observeCoreModelCorrectionV1('research_no_progress_stop');
       await stage('research', 'research_loop', {}, async () => {
-        observeCoreModelCorrectionV1('step_title_as_id', 2);
+        observeCoreModelCorrectionV1('step_source_alias', 2);
         await observeCoreRuntimeV1('ask_planner', () => observeCoreRuntimeV1('model_call', async () => {
           observeCoreRuntimeSyncV1('model_parse', () => observeCoreModelCorrectionV1('model_json_fence_stripped'));
         }));
       });
-      await stage('renderer', 'research_output', {}, async () => { observeCoreModelCorrectionV1('step_title_as_id'); observeCoreModelCorrectionV1('writer_fallback'); });
+      await stage('renderer', 'research_output', {}, async () => { observeCoreModelCorrectionV1('step_source_alias'); observeCoreModelCorrectionV1('writer_fallback'); });
     });
-    expect(runs[0]!.extra.metadata.model_corrections).toEqual({ step_title_as_id: 3, research_no_progress_stop: 1, model_json_fence_stripped: 1, writer_fallback: 1 });
+    expect(runs[0]!.extra.metadata.model_corrections).toEqual({ step_source_alias: 3, research_no_progress_stop: 1, model_json_fence_stripped: 1, writer_fallback: 1 });
     // Another operation's corrections never reach the run, and a run that made none has no field.
     const quiet = await exported(() => observeCoreRuntimeRootV1('worker_execution', async () => { observeCoreModelCorrectionV1('extraction_repeat_dropped'); }));
     expect(quiet[0]!.extra.metadata).not.toHaveProperty('model_corrections');

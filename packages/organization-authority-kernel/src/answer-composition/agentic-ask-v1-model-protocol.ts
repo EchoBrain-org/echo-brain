@@ -17,11 +17,11 @@ import type { StructuredGenerationJsonSchema } from "./structured-generation-v1.
  *
  * Two JSON shapes only: a research `step` and the final `answer`.
  * Parity rule: schema-permitted values are accepted unless required text is blank.
- * Values a provider failed to hold to the schema (whitespace, over-long text,
- * id spelling, a string where args belong) are normalized, not rejected. An
- * unusable shape or missing required argument names the problem so the repair
- * prompt can correct it before a tool runs. Each normalization is counted by
- * name (observeCoreModelCorrectionV1), never with the text it changed.
+ * Whitespace and an id's spelling, which the schema leaves free, are
+ * normalized, not rejected. An unusable shape or missing required argument
+ * names the problem so the repair prompt can correct it before a tool runs.
+ * Each normalization is counted by name (observeCoreModelCorrectionV1), never
+ * with the text it changed.
  */
 export const AGENTIC_ASK_LIST_PAGE_ROWS_V1 = 50;
 /** A need's id is a short label the step mints (N1, N2...): its shape, not a cap on what it says. */
@@ -365,25 +365,16 @@ function closedValue<T extends string>(value: unknown, known: readonly T[]): T |
   return (known as readonly string[]).includes(normalized) ? respelled(value, normalized as T) : undefined;
 }
 function needStatus(value: unknown): NeedStatus {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/gu, "_") : "";
-  if (normalized === "found" || normalized === "answered") return respelled(value, "found");
-  if (normalized === "not_found" || normalized === "notfound" || normalized === "missing") return respelled(value, "not_found");
-  return respelled(value, "open");
+  return value === "found" || value === "not_found" ? value : respelled(value, "open");
 }
-/** A need's declared kind (ADR-0041): "which_items" or "which_say" in any common spelling; anything else, or nothing, is content. */
+/** A need's declared kind (ADR-0041); anything else, or nothing, is content. */
 function needKind(value: unknown): AgenticResearchNeedKindV1 {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/gu, "_") : "";
-  return normalized === "which_items" || normalized === "which_say" ? normalized : "content";
+  return value === "which_items" || value === "which_say" ? value : respelled(value, "content");
 }
 function tool(value: unknown): StepTool | null {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (normalized === "browse") return respelled(value, "list");
-  return normalized === "search" || normalized === "open" || normalized === "list" || normalized === "finish" ? respelled(value, normalized) : null;
+  return value === "search" || value === "open" || value === "list" || value === "finish" ? value : null;
 }
-/**
- * Args are an object of short strings. A bare string, or the A2 `input` field, is read as the tool's main argument. An
- * argument with no text, or one the tool does not take, is dropped.
- */
+/** Args are an object of short strings. An argument with no text, or one the tool does not take, is dropped. */
 function args(name: StepTool, entry: Record<string, unknown>, ask = false): StepArgs {
   const result: Record<string, string> = {};
   const names: readonly (keyof StepArgs)[] = actionArgs(ask)[name];
@@ -399,14 +390,6 @@ function args(name: StepTool, entry: Record<string, unknown>, ask = false): Step
     }
     const unread = Object.keys(raw).filter(key => !(names as readonly string[]).includes(key)).length;
     if (unread > 0) observeCoreModelCorrectionV1("model_entry_dropped", unread);
-  }
-  const bare = typeof entry.args === "string" ? entry.args : typeof entry.input === "string" ? entry.input : undefined;
-  if (bare !== undefined) {
-    const text = cleanModelLine(bare);
-    if (text.length > 0 && primary !== undefined && result[primary] === undefined) {
-      result[primary] = text;
-      observeCoreModelCorrectionV1("model_bare_string");
-    }
   }
   if (primary !== undefined && result[primary] === undefined) throw new AgenticAskOutputErrorV1(`${name} requires args.${primary} as a non-empty string`);
   return Object.freeze(result);
@@ -430,18 +413,15 @@ function needs(value: unknown, lists: boolean): readonly StepNeed[] {
   const result: StepNeed[] = [];
   for (const raw of value) {
     const entry = object(raw);
-    const need = entry === null ? cleanModelLine(raw) : cleanModelLine(entry.need);
-    const id = entry === null ? undefined : needId(entry.id);
-    if (need.length === 0) { observeCoreModelCorrectionV1("model_entry_dropped"); continue; }
+    const need = cleanModelLine(entry?.need);
+    if (entry === null || need.length === 0) { observeCoreModelCorrectionV1("model_entry_dropped"); continue; }
+    const id = needId(entry.id);
     if (result.some(existing => existing.need.toLowerCase() === need.toLowerCase() || (id !== undefined && existing.id === id))) { observeCoreModelCorrectionV1("model_repeat_dropped"); continue; }
-    if (entry === null) observeCoreModelCorrectionV1("model_bare_string");
-    else if (id === undefined && entry.id !== undefined) observeCoreModelCorrectionV1("model_entry_dropped");
+    if (id === undefined && entry.id !== undefined) observeCoreModelCorrectionV1("model_entry_dropped");
     else if (id !== undefined && id !== entry.id) observeCoreModelCorrectionV1("model_id_respelled");
-    const kind = lists ? needKind(entry?.kind) : undefined;
-    if (kind !== undefined && entry !== null) respelled(entry.kind, kind);
     result.push(Object.freeze({
-      ...(id === undefined ? {} : { id }), need, ...(kind === undefined ? {} : { kind }),
-      status: entry === null ? "open" : needStatus(entry.status), evidence: entry === null ? Object.freeze([]) : cleanIds(entry.evidence, lists),
+      ...(id === undefined ? {} : { id }), need, ...(lists ? { kind: needKind(entry.kind) } : {}),
+      status: needStatus(entry.status), evidence: cleanIds(entry.evidence, lists),
     }));
   }
   return Object.freeze(result);

@@ -675,23 +675,11 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     };
     return admit === undefined ? apply() : admit(apply);
   };
-  /** Models sometimes pass a title instead of an id; resolve it only when a seen title matches. */
-  const entryByTitle = (raw: string): Entry | undefined => {
-    const wanted = raw.trim().toLowerCase().replace(/\.(md|txt|pdf|docx)$/u, "");
-    if (wanted.length < 3) return undefined;
-    const matches = [...entries.values()].filter(entry => {
-      const title = entry.item.label.toLowerCase();
-      return title === wanted || title.replace(/\.(md|txt|pdf|docx)$/u, "") === wanted || title.includes(wanted);
-    });
-    return matches.find(entry => !entry.opened) ?? matches[0];
-  };
   const open = async (args: StepArgs, admit?: OrderedAdmission, signal: AbortSignal = activeSignal): Promise<ToolResult> => {
     const raw = args.id ?? "";
-    const byId = entryOf(raw);
-    const entry = byId ?? entryByTitle(raw);
+    const entry = entryOf(raw);
     if (entry === undefined) return { tool: "open", args, error: "unknown id; pass an id such as E4 from your scratchpad" };
-    if (byId === undefined) observeCoreModelCorrectionV1("step_title_as_id");
-    else if (raw !== entry.short) observeCoreModelCorrectionV1("model_id_respelled");
+    if (raw !== entry.short) observeCoreModelCorrectionV1("model_id_respelled");
     // Like a repeated search: an item already read around whose full text was in the scratchpad the planner just read is
     // not read again (the access check before every model call already covers it), and adds nothing new. An item an open
     // cut (for a task goal, any truncated open) or noticed is still read again: only a clean open of it resolves that limit.
@@ -1454,10 +1442,8 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
               if (!sourceCatalog.some(value => readSource(value.source) === source)) throw new AgenticAskOutputErrorV1(`source is unavailable; choose from ${sourceCatalog.map(value => value.source).join(', ')}`);
             }
             if (action.tool !== 'open') continue;
-            const id = action.args.id ?? '';
-            // Keep the existing normalization of a discovered title, but
-            // never advance research with an invented item reference.
-            if (entryOf(id) !== undefined || entryByTitle(id) !== undefined) continue;
+            // Never advance research with an invented item reference.
+            if (entryOf(action.args.id ?? '') !== undefined) continue;
             throw new AgenticAskOutputErrorV1(openIds.length === 0
               ? `open is unavailable: no items have been discovered. Use ${listAvailable ? 'search or list' : 'search'} first.`
               : `open requires a discovered id from your scratchpad, such as ${openIds.slice(0, 12).join(', ')}`);
