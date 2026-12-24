@@ -129,6 +129,26 @@ describe('Slack approval presenter V1', () => {
     } finally { providerCalls.mockRestore(); }
   });
 
+  it.each<[string, boolean, string[]]>([
+    ['marks the connection for reinstall when Slack rejects its refreshed token', false, ['con_1']],
+    ['marks nothing when the owner reconnected while Slack was rejecting that token', true, []],
+  ])('%s', async (_case, reconnected, marked) => {
+    let active = 'con_1';
+    const marks: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (reconnected && new Headers(init?.headers).get('authorization') === 'Bearer xoxb-refreshed') active = 'con_2';
+      return new Response(JSON.stringify({ ok: false, error: 'invalid_auth' }));
+    });
+    const poster = createTargetBoundSlackApprovalPosterV1({ target,
+      activeConnection: () => ({ connection: { connection_id: active } }) as never,
+      targetCurrent: candidate => active === candidate.connection_id, reviewerActive: () => true,
+      botToken: { async botToken(_connection: unknown, options?: { force_refresh?: boolean }) { return options?.force_refresh === true ? 'xoxb-refreshed' : 'xoxb-cached'; } } as never,
+      needsReinstall: () => false, markNeedsReinstall: selected => { marks.push(selected.connection.connection_id); },
+    });
+    await expect(poster.postMarker({ approval_id: 'apr_live', dm_channel_id: 'D0A' })).resolves.toEqual({ kind: 'retry_allowed' });
+    expect(marks).toEqual(marked);
+  });
+
   it('refuses a token selected while its reviewer was removed, though the target stayed current, before Slack receives a request', async () => {
     const sent = acceptingSlack();
     let removed = false, tokenReads = 0;
