@@ -137,7 +137,6 @@ test("writes a private report outside the repository that applies the five pre-r
   const report = JSON.parse(readFileSync(passing.reportPath, "utf8"));
   assert.deepEqual([report.kind, report.complete, report.echo_picks_threads, report.founder_review], ["echo-ask-thread-evaluation-v1", true, true, false]);
   assert.equal(report.cases_sha256, sha256(readFileSync(THREAD_CASES_FILE)));
-  assert.ok(Object.hasOwn(report.code.before.files_sha256, "tools/evals/ask-follow-up/thread-cases.json"));
   assert.equal(report.results.length, 84);
   assert.deepEqual(report.limits, { cases: 28, trials: 3, timeout_ms: 15_000, max_total_model_calls: 168 });
   assert.deepEqual(report.groups.several_others, { trials: 18, passed: 18, named_all: 18, merged: 0, fallback: 0, errors: 0 });
@@ -187,7 +186,6 @@ test("reports the open thread's labels beside the rules: how many came back past
     assert.equal(report.cases_sha256, plain.report.cases_sha256);
   }
   assert.deepEqual(plain.report.labels, { reported_only: true, open_trials: openTrials, labelled: 0 });
-  assert.ok(Object.hasOwn(plain.report.code.before.files_sha256, "packages/organization-api/dist/person-answer-previous-v1.js"));
   // Only the open thread's trials are counted; another place carries no label key.
   assert.ok(plain.report.results.filter((result) => result.thread !== "open").every((result) => !("labellable" in result) && !("label" in result)));
 });

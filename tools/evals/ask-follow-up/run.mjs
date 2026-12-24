@@ -25,26 +25,13 @@ const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 const MAX_TRIALS = 3;
 const MIN_TIMEOUT_MS = 15_000;
 
-/** The files every report fingerprints, beside the commit, its uncommitted changes and the set's own cases file. */
-const CODE_FILES = Object.freeze([
-  "tools/evals/ask-follow-up/run.mjs",
-  "tools/evals/shared/runner.mjs",
-  "tools/evals/ask-follow-up/grade.mjs",
-  "packages/organization-authority-kernel/dist/answer-composition/agentic-follow-up-resolver-v1.js",
-  "packages/organization-authority-kernel/dist/answer-composition/agentic-model-gate-v1.js",
-  "packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js",
-  "packages/organization-api/dist/person-answer-previous-v1.js",
-  "providers/openrouter/dist/openrouter-answer-composition-generation-bundle-v1.js",
-  "providers/openrouter/dist/adapters/answer-composition/openrouter/openrouter-structured-generation-adapter.js",
-]);
-
 const groupCounts = (trials, more) => Object.freeze({ trials: trials.length, passed: trials.filter((entry) => entry.passed).length, ...more(trials),
   fallback: trials.filter((entry) => entry.fallback === true).length, errors: trials.filter((entry) => entry.error !== undefined).length });
 
 /** The two pre-registered sets; the follow-up set is exactly what it was before the thread set existed. */
 const SETS = Object.freeze({
   "follow-up": Object.freeze({
-    cases_file: CASES_FILE, cases_path: "tools/evals/ask-follow-up/cases.json", groups: GROUPS, load: loadCases,
+    cases_file: CASES_FILE, groups: GROUPS, load: loadCases,
     trial: runTrial, summarize: summarizeRules,
     group: (trials) => groupCounts(trials, (list) => ({ clarify: list.filter((entry) => entry.clarify).length })),
     report_kind: "echo-ask-follow-up-evaluation-v1", progress_kind: "echo-ask-follow-up-evaluation-progress-v1", report_prefix: "ask-follow-up-evaluation",
@@ -52,7 +39,7 @@ const SETS = Object.freeze({
     ships: "follow_ups_ship",
   }),
   threads: Object.freeze({
-    cases_file: THREAD_CASES_FILE, cases_path: "tools/evals/ask-follow-up/thread-cases.json", groups: THREAD_GROUPS, load: loadThreadCases,
+    cases_file: THREAD_CASES_FILE, groups: THREAD_GROUPS, load: loadThreadCases,
     // The grader itself says whether the trials are the whole registered run: the gate is its, not the selection's.
     // Labels (ADR-0057) are counted beside the rules, never in them.
     trial: runThreadTrial, summarize: (results, document) => Object.freeze({ ...summarizeThreadRules(results, document.cases), labels: summarizeThreadLabels(results) }),
@@ -199,8 +186,7 @@ export async function run(options, dependencies = {}) {
   const set = setOf(options);
   const document = set.load();
   const selected = options.caseIds === null ? document.cases : options.caseIds.map((id) => document.cases.find((entry) => entry.id === id));
-  const codeFiles = [...CODE_FILES, set.cases_path];
-  const identityBefore = codeIdentity(ROOT, codeFiles);
+  const code = codeIdentity(ROOT);
   const loaded = dependencies.loaded ?? createOpenRouterAnswerCompositionGenerationBundleV1({ credential_file: options.credentialFile }).load();
   const results = [];
   for (const caseDefinition of selected) {
@@ -210,7 +196,6 @@ export async function run(options, dependencies = {}) {
       (dependencies.progress ?? ((line) => process.stderr.write(line)))(`${JSON.stringify({ kind: set.progress_kind, case_id: result.case_id, trial, ...set.progress(result), passed: result.passed })}\n`);
     }
   }
-  const identityAfter = codeIdentity(ROOT, codeFiles);
   const summary = set.summarize(results, document);
   const report = Object.freeze({
     kind: set.report_kind,
@@ -219,7 +204,7 @@ export async function run(options, dependencies = {}) {
     // Only the whole registered set, three trials each, decides; the thread grader checks that case by case.
     complete: summary.complete ?? (selected.length === caseCount(set) && options.trials === MAX_TRIALS),
     cases_sha256: sha256(readFileSync(set.cases_file)),
-    code: Object.freeze({ before: identityBefore, after: identityAfter, unchanged: sha256(JSON.stringify(identityBefore)) === sha256(JSON.stringify(identityAfter)) }),
+    code,
     model: Object.freeze({ adapter_id: loaded.generation.generation_adapter_id, answer_model: loaded.generation.answer_model }),
     limits: Object.freeze({ cases: selected.length, trials: options.trials, timeout_ms: options.timeoutMs, max_total_model_calls: maxModelCalls(set) }),
     ...summary,

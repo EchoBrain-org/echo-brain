@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { personAnswerCitationKeyV8 } from "@echo-brain/organization-api";
 import { caseAsk, caseItems, deskItem as releasedItem, scriptedModel } from "../shared/ask-cases.mjs";
-import { assertExplicitRun, assertWriterRoute, boundedInteger, codeIdentity, generationMetadata, importedModules, json, observedGeneration, outputDirectory, pooled, readFlags, safeError, sha256, writerFlags, writerRoute } from "../shared/runner.mjs";
+import { assertExplicitRun, assertWriterRoute, boundedInteger, codeIdentity, generationMetadata, json, observedGeneration, outputDirectory, pooled, readFlags, safeError, sha256, writerFlags, writerRoute } from "../shared/runner.mjs";
 import { CASES_FILE, CASE_COUNT, TRIALS, decideGate, evidenceOf, gradeTrial, loadCases, readReleased, summarize } from "./grade.mjs";
 import { CASES_FILE as WORDING_CASES_FILE, GROUPS, gradeTrial as gradeWording, loadCases as loadWordingCases, summarizeRules } from "./wording.mjs";
 import { CASES_FILE as FOLLOW_UPS_CASES_FILE, CASE_IDS as FOLLOW_UP_CASE_IDS, gradeTrial as gradeFollowUps, loadCases as loadFollowUpCases, summarize as summarizeFollowUps } from "./follow-ups.mjs";
@@ -130,14 +130,6 @@ export function parseArgs(argv) {
   return Object.freeze(options);
 }
 
-/**
- * The files a report fingerprints, beside the commit and its uncommitted changes: every case set, the pre-registration
- * and every module the evaluation loads (its own, the kernel's writer, checks and shared modules, the answer contract and
- * the writer routes), found by following its imports.
- */
-const codeFiles = () => Object.freeze(["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json",
-  "tools/evals/ask-blocks/README.md", ...importedModules(ROOT, ["tools/evals/ask-blocks/run.mjs"])]);
-
 export const deskItem = (caseId, index, item) => releasedItem("blocks", caseId, index, item);
 
 /**
@@ -239,7 +231,7 @@ export async function run(options, dependencies = {}) {
   const set = CASE_SETS[caseSet];
   const document = set.load();
   const cases = options.caseIds === null ? document.cases : options.caseIds.map((id) => document.cases.find((entry) => entry.id === id));
-  const identityBefore = codeIdentity(ROOT, codeFiles());
+  const code = codeIdentity(ROOT);
   const { route, loaded } = writerRoute(options, dependencies.loaded);
   const model = Object.freeze({ route, adapter_id: loaded.generation.generation_adapter_id, answer_model: loaded.generation.answer_model });
   const progress = dependencies.progress ?? ((line) => process.stderr.write(line));
@@ -261,7 +253,6 @@ export async function run(options, dependencies = {}) {
   }
   const trials = await pooled(tasks, options.concurrency);
 
-  const identityAfter = codeIdentity(ROOT, codeFiles());
   // Only every case of the set, three trials each, decides its gate.
   const complete = cases.length === set.count && options.trials === TRIALS;
   const summary = set.summarize(trials, complete);
@@ -287,7 +278,7 @@ export async function run(options, dependencies = {}) {
     // Only the record run on main credits the reply shape before ADR-0054.
     ...(options.oldReplyShape === true ? { reply_shape: "before-adr-0054" } : {}),
     cases_sha256: sha256(readFileSync(set.file)),
-    code: Object.freeze({ before: identityBefore, after: identityAfter, unchanged: sha256(JSON.stringify(identityBefore)) === sha256(JSON.stringify(identityAfter)) }),
+    code,
     model,
     errors: Object.freeze({ writer_calls: trials.reduce((sum, trial) => sum + trial.attempts.filter((attempt) => attempt.error !== undefined).length, 0),
       trials_without_reply: trials.filter(withoutReply).length }),

@@ -1172,10 +1172,8 @@ cd /absolute/private/main-record && npm ci && npm run build:workspaces
 node tools/evals/ask-blocks/run.mjs --run --case-set lists --reply-shape before-adr-0054 --credential-file /absolute/private/credential-file --out /absolute/private/report-directory
 ```
 
-That runs the changed harness against `main`'s kernel with uncommitted files.
-`checkout -- tools/evals` stages them, so `git diff` and the report's
-`code.before.tracked_patch_sha256` do not show them; the report's
-`code.before.files_sha256` records each of them by its digest. With
+That runs the changed harness against `main`'s kernel with uncommitted files,
+so the report's `code` gives `main`'s commit and says the tree was dirty. With
 `--reply-shape before-adr-0054`, which only this run passes and its report
 records, the grader also reads the reply's top-level `lists` as the writer's
 placements. There
