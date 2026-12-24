@@ -317,8 +317,8 @@ Owners: [deploy/organization-authority/README.md](../../deploy/organization-auth
 ## How the architecture is enforced
 
 - `npm run check:architecture-boundaries` follows every module import against
-  the `source-boundary.v1.json` manifests: dependency direction, no cycles, no
-  provider importing another provider.
+  the workspace's `package.json` and its `source-boundary.v1.json` layers:
+  dependency direction, no cycles, no provider importing another provider.
 - `tests/architecture` compiles the neutral packages in isolation and checks
   the Person and Authority artifacts, CI shape and deployment profile.
 - `npm run check:docs` checks record metadata, backlinks, the component

@@ -7,45 +7,29 @@ import process from 'node:process';
 import ts from 'typescript';
 import { collectModuleReferences } from './lib/module-references.mjs';
 import { repositoryWorktree, textFile } from './lib/repository-files.mjs';
-import { checkProviderOwnership } from './lib/provider-ownership.mjs';
+import { checkProviderOwnership, repositoryWorkspaces } from './lib/provider-ownership.mjs';
 
 const REPO = process.cwd();
 
-const WORKSPACE_BOUNDARY_REGISTRY = 'tools/workspace-source-boundaries.v1.json';
 const PRODUCT_BOUNDARY_MANIFEST = 'product/source-boundary.v1.json';
-const BOUNDARY_MANIFEST_RE = /(?:^|\/)source-boundary\.v1\.json$/;
 const SOURCE_FILE_RE = /\.(?:[cm]?[jt]sx?)$/;
 
-function matchesGlob(path, pattern) {
-  if (!pattern.includes('*')) return path === pattern;
-  let expression = '^';
-  for (let index = 0; index < pattern.length; index += 1) {
-    const character = pattern[index];
-    if (character === '*') {
-      if (pattern[index + 1] === '*') {
-        expression += '.*';
-        index += 1;
-      } else {
-        expression += '[^/]*';
-      }
-    } else {
-      expression += character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    }
-  }
-  return new RegExp(`${expression}$`).test(path);
-}
-
-function isRepositoryPath(path) {
-  return (
-    typeof path === 'string' &&
-    path !== '' &&
-    !path.startsWith('/') &&
-    !path.includes('\\') &&
-    posix.normalize(path) === path &&
-    path !== '..' &&
-    !path.startsWith('../')
-  );
-}
+// Node builtins for the workspaces without layer rules. A workspace with a
+// source-boundary.v1.json allows them per layer.
+const ALLOWED_BUILTINS = {
+  'packages/federation-protocol': ['buffer', 'crypto'],
+  'packages/organization-protocol': ['buffer'],
+  'providers/confluence': ['crypto'],
+  'providers/granola': ['crypto'],
+  'providers/jira': ['crypto'],
+  'providers/openrouter': [
+    'child_process', 'crypto', 'fs', 'fs/promises', 'http', 'https', 'os', 'path', 'string_decoder',
+  ],
+  'providers/shared': ['crypto'],
+  'providers/slack/client': ['buffer'],
+  'providers/slack/server': ['crypto', 'path'],
+  'providers/synthetic-demo': ['fs/promises', 'path'],
+};
 
 function isWithin(path, root) {
   return path === root || path.startsWith(`${root}/`);
@@ -75,20 +59,6 @@ function resolveRelative(tree, importer, spec) {
   cands.push(target, target + '.ts', target + '.mts', posix.join(target, 'index.ts'));
   for (const c of cands) if (tree.has(c)) return c;
   return null;
-}
-
-function parseJsonFile(tree, path, errors) {
-  const source = textFile(tree, path);
-  if (source === null) {
-    errors.push(`workspace boundary file is missing: ${path}`);
-    return null;
-  }
-  try {
-    return JSON.parse(source);
-  } catch (error) {
-    errors.push(`workspace boundary JSON is invalid at ${path}: ${error.message}`);
-    return null;
-  }
 }
 
 function packageName(specifier) {
@@ -127,392 +97,85 @@ function isPublicWorkspaceSpecifier(specifier, workspaceName, packageJson) {
   return keys.some((key) => exportPatternMatches(subpath, key));
 }
 
-function isStringArray(value) {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
-}
-
 function checkWorkspaceBoundaries(tree, errors) {
-  const registry = parseJsonFile(tree, WORKSPACE_BOUNDARY_REGISTRY, errors);
-  if (registry === null) {
-    return { report: [] };
-  }
-  if (
-    registry.registry_version !== 1 ||
-    registry.kind !== 'echo-workspace-source-boundary-registry' ||
-    !Array.isArray(registry.manifests)
-  ) {
-    errors.push(`invalid workspace boundary registry: ${WORKSPACE_BOUNDARY_REGISTRY}`);
-    return { report: [] };
-  }
-  if (new Set(registry.manifests).size !== registry.manifests.length) {
-    errors.push(`workspace boundary registry contains duplicate manifest paths`);
-  }
+  const workspaces = repositoryWorkspaces(tree);
+  const workspaceByName = new Map(workspaces.map((workspace) => [workspace.name, workspace]));
 
-  // A manifest nobody enumerates is inert: it declares a boundary the gate
-  // never opens. Glob the worktree so a dropped-in manifest cannot go unnoticed.
-  const registeredManifests = new Set([...registry.manifests, PRODUCT_BOUNDARY_MANIFEST]);
-  for (const [path] of tree) {
-    if (BOUNDARY_MANIFEST_RE.test(path) && !registeredManifests.has(path)) {
-      errors.push(`source boundary manifest is not registered: ${path}`);
+  for (const path of tree.keys()) {
+    if (!path.startsWith('providers/') || !SOURCE_FILE_RE.test(path)) continue;
+    // Use the nearest package so a nested, unregistered package cannot borrow
+    // its parent's registration.
+    let packageRoot = posix.dirname(path);
+    while (isWithin(packageRoot, 'providers') && !tree.has(`${packageRoot}/package.json`)) {
+      packageRoot = posix.dirname(packageRoot);
+    }
+    if (!workspaces.some(({ root }) => root === packageRoot)) {
+      errors.push(`provider source must belong to a registered workspace package: ${path}`);
     }
   }
 
-  const boundaries = [];
-  for (const manifestPath of registry.manifests) {
-    if (!isRepositoryPath(manifestPath)) {
-      errors.push('workspace boundary registry contains a non-string manifest path');
-      continue;
-    }
-    const manifest = parseJsonFile(tree, manifestPath, errors);
-    if (manifest === null) continue;
-    if (
-      manifest.boundary_version !== 1 ||
-      manifest.kind !== 'echo-workspace-source-boundary' ||
-      typeof manifest.name !== 'string' ||
-      typeof manifest.workspace !== 'boolean' ||
-      typeof manifest.boundary_root !== 'string' ||
-      typeof manifest.source_root !== 'string' ||
-      (manifest.workspace === true && typeof manifest.package_json !== 'string') ||
-      !isStringArray(manifest.entry_points) ||
-      !isStringArray(manifest.owned_source_paths) ||
-      !isStringArray(manifest.allowed_internal_paths) ||
-      !isStringArray(manifest.allowed_workspace_packages) ||
-      !isStringArray(manifest.allowed_external_packages) ||
-      !isStringArray(manifest.allowed_node_builtins) ||
-      !isStringArray(manifest.forbidden_repository_roots ?? []) ||
-      !isStringArray(manifest.runtime_assets ?? []) ||
-      !Array.isArray(manifest.layer_rules)
-    ) {
-      errors.push(`invalid workspace source boundary manifest: ${manifestPath}`);
-      continue;
-    }
-    if (manifest.name === '' || manifest.entry_points.length === 0 || manifest.owned_source_paths.length === 0) {
-      errors.push(`${manifestPath}: boundary name, entry_points, and owned_source_paths must be non-empty`);
-    }
-    if (!isRepositoryPath(manifest.boundary_root)) {
-      errors.push(`${manifest.name}: boundary_root is not a normalized repository path`);
-    }
-    if (
-      !isRepositoryPath(manifest.source_root) ||
-      !isWithin(manifest.source_root, manifest.boundary_root)
-    ) {
-      errors.push(`${manifest.name}: source_root must be contained by boundary_root`);
-    }
-    if (
-      manifest.workspace === true &&
-      (!isRepositoryPath(manifest.package_json) ||
-        !isWithin(manifest.package_json, manifest.boundary_root))
-    ) {
-      errors.push(`${manifest.name}: package_json must be contained by boundary_root`);
-    }
-    if (manifest.workspace === false && manifest.package_json !== undefined) {
-      errors.push(`${manifest.name}: non-workspace boundaries must not claim a package_json`);
-    }
-    for (const [field, paths, containmentRoot] of [
-      ['entry_points', manifest.entry_points, manifest.source_root],
-      ['owned_source_paths', manifest.owned_source_paths, manifest.source_root],
-      ['runtime_assets', manifest.runtime_assets ?? [], manifest.boundary_root],
-    ]) {
-      for (const path of paths) {
-        if (!isRepositoryPath(path) || !isWithin(path, containmentRoot)) {
-          errors.push(`${manifest.name}: ${field} path leaves ${containmentRoot}: ${path}`);
-        }
-      }
-    }
-    for (const [field, paths] of [
-      ['allowed_internal_paths', manifest.allowed_internal_paths],
-      ['forbidden_repository_roots', manifest.forbidden_repository_roots ?? []],
-    ]) {
-      for (const path of paths) {
-        if (!isRepositoryPath(path)) {
-          errors.push(`${manifest.name}: ${field} contains a non-normalized path: ${path}`);
-        }
-      }
-    }
-    let layerRulesAreValid = true;
-    const layerRuleNames = new Set();
-    for (const rule of manifest.layer_rules) {
-      if (
-        rule === null ||
-        typeof rule !== 'object' ||
-        typeof rule.name !== 'string' ||
-        typeof rule.from !== 'string' ||
-        !isStringArray(rule.allowed_imports) ||
-        !isStringArray(rule.allowed_workspace_packages) ||
-        !isStringArray(rule.allowed_external_packages) ||
-        !isStringArray(rule.allowed_node_builtins)
-      ) {
-        errors.push(`${manifest.name}: invalid layer rule in ${manifestPath}`);
-        layerRulesAreValid = false;
-        continue;
-      }
-      if (layerRuleNames.has(rule.name)) {
-        errors.push(`${manifest.name}: duplicate layer rule name '${rule.name}'`);
-      }
-      layerRuleNames.add(rule.name);
-      if (!isRepositoryPath(rule.from) || !isWithin(rule.from, manifest.source_root)) {
-        errors.push(`${manifest.name}: layer rule '${rule.name}' leaves source_root`);
-      }
-      for (const path of rule.allowed_imports) {
-        if (!isRepositoryPath(path)) {
-          errors.push(
-            `${manifest.name}: layer rule '${rule.name}' contains a non-normalized import path: ${path}`,
-          );
-        }
-      }
-    }
-    if (!layerRulesAreValid) continue;
-    boundaries.push({ manifestPath, manifest });
-  }
-
-  const rootPackage = parseJsonFile(tree, 'package.json', errors);
-  const workspaceBoundaries = boundaries.filter(({ manifest }) => manifest.workspace === true);
-  const declaredWorkspaces = Array.isArray(rootPackage?.workspaces)
-    ? [...rootPackage.workspaces].sort()
-    : [];
-  const manifestWorkspaces = workspaceBoundaries
-    .map(({ manifest }) => manifest.boundary_root)
-    .sort();
-  if (JSON.stringify(declaredWorkspaces) !== JSON.stringify(manifestWorkspaces)) {
-    errors.push(
-      `root workspaces do not match checked workspace boundaries: declared=${JSON.stringify(declaredWorkspaces)} checked=${JSON.stringify(manifestWorkspaces)}`,
-    );
-  }
-
-  const workspaceByName = new Map();
-  const boundaryNames = new Set();
-  for (const { manifest } of boundaries) {
-    if (boundaryNames.has(manifest.name)) errors.push(`duplicate boundary name: ${manifest.name}`);
-    boundaryNames.add(manifest.name);
-  }
-  for (let index = 0; index < boundaries.length; index += 1) {
-    for (let other = index + 1; other < boundaries.length; other += 1) {
-      const left = boundaries[index].manifest;
-      const right = boundaries[other].manifest;
-      if (isWithin(left.source_root, right.source_root) || isWithin(right.source_root, left.source_root)) {
-        errors.push(
-          `workspace boundary source roots overlap: ${left.name} (${left.source_root}) and ${right.name} (${right.source_root})`,
-        );
-      }
-    }
-  }
-  for (const boundary of workspaceBoundaries) {
-    const packageJson = parseJsonFile(tree, boundary.manifest.package_json, errors);
-    boundary.packageJson = packageJson;
-    if (packageJson === null) continue;
-    if (packageJson.name !== boundary.manifest.name) {
-      errors.push(
-        `workspace package name mismatch: ${boundary.manifest.package_json} declares ${packageJson.name} but boundary declares ${boundary.manifest.name}`,
-      );
-      continue;
-    }
-    if (workspaceByName.has(packageJson.name)) {
-      errors.push(`duplicate workspace package name: ${packageJson.name}`);
-      continue;
-    }
-    workspaceByName.set(packageJson.name, boundary);
-  }
-
-  for (const boundary of boundaries) {
-    if (boundary.manifest.workspace !== true) boundary.packageJson = rootPackage;
-  }
-
-  for (const [path] of tree) {
-    if (!SOURCE_FILE_RE.test(path)) continue;
-    if (path.startsWith('providers/')) {
-      // A provider declaration is not workspace admission. Use the nearest
-      // package so a nested, unregistered package cannot borrow its parent's
-      // registration and bypass that package's checked source boundary.
-      let packageRoot = posix.dirname(path);
-      while (isWithin(packageRoot, 'providers') && !tree.has(`${packageRoot}/package.json`)) {
-        packageRoot = posix.dirname(packageRoot);
-      }
-      if (
-        !isWithin(packageRoot, 'providers') ||
-        !declaredWorkspaces.includes(packageRoot) ||
-        !workspaceBoundaries.some(({ manifest }) =>
-          manifest.boundary_root === packageRoot &&
-          manifest.package_json === `${packageRoot}/package.json`)
-      ) {
-        errors.push(`provider source must belong to a registered workspace package: ${path}`);
-      }
-    }
-    const owners = boundaries.filter(({ manifest }) =>
-      manifest.owned_source_paths.some((pattern) => matchesGlob(path, pattern)),
-    );
-    if (owners.length > 1) {
-      errors.push(
-        `source file has overlapping workspace boundary owners: ${path} (${owners.map(({ manifest }) => manifest.name).join(', ')})`,
-      );
-    }
-    for (const { manifest } of boundaries) {
-      if (
-        isWithin(path, manifest.source_root) &&
-        !manifest.owned_source_paths.some((pattern) => matchesGlob(path, pattern))
-      ) {
-        errors.push(`${manifest.name}: source file is not covered by owned_source_paths: ${path}`);
-      }
-    }
-  }
-
-  for (const boundary of boundaries) {
-    const { manifest } = boundary;
-    const packageJson =
-      boundary.packageJson ?? parseJsonFile(tree, manifest.package_json, errors);
-    boundary.packageJson = packageJson;
-    const allowedWorkspacePackages = new Set(manifest.allowed_workspace_packages);
-    const allowedExternalPackages = new Set(manifest.allowed_external_packages);
+  for (const { root, source, name, packageJson } of workspaces) {
+    const dependencies = runtimeDependencies(packageJson);
+    const layers = textFile(tree, `${root}/source-boundary.v1.json`);
+    const layerRules = layers === null ? null : JSON.parse(layers).layer_rules;
     const allowedBuiltins = new Set(
-      manifest.allowed_node_builtins.map((name) => name.replace(/^node:/, '')),
+      layerRules?.flatMap((rule) => rule.allowed_node_builtins) ?? ALLOWED_BUILTINS[root],
     );
-    const forbiddenRoots = manifest.forbidden_repository_roots ?? [];
-    const layerRules = manifest.layer_rules;
-    const dependencies = runtimeDependencies(packageJson ?? {});
 
-    for (const dependency of allowedWorkspacePackages) {
-      if (!workspaceByName.has(dependency)) {
-        errors.push(`${manifest.name}: allowed workspace package does not exist: ${dependency}`);
-      } else if (dependency === manifest.name) {
-        errors.push(`${manifest.name}: boundary cannot allow a workspace dependency on itself`);
-      } else if (manifest.workspace === true && !dependencies.has(dependency)) {
-        errors.push(`${manifest.name}: allowed workspace package is not a declared dependency: ${dependency}`);
-      }
-    }
-    for (const dependency of allowedExternalPackages) {
-      if (!dependencies.has(dependency)) {
-        errors.push(`${manifest.name}: allowed external package is not a declared dependency: ${dependency}`);
-      }
-    }
-    for (const builtin of allowedBuiltins) {
-      if (!isBuiltin(builtin)) {
-        errors.push(`${manifest.name}: boundary allowlists unknown Node builtin: ${builtin}`);
-      }
-    }
-    for (const rule of layerRules) {
-      for (const dependency of rule.allowed_workspace_packages) {
-        if (!allowedWorkspacePackages.has(dependency)) {
-          errors.push(
-            `${manifest.name}: layer rule '${rule.name}' allows workspace package outside boundary allowlist: ${dependency}`,
-          );
-        }
-      }
-      for (const path of rule.allowed_imports) {
-        if (!manifest.allowed_internal_paths.some((pattern) => matchesGlob(path, pattern))) {
-          errors.push(
-            `${manifest.name}: layer rule '${rule.name}' allows internal path outside boundary allowlist: ${path}`,
-          );
-        }
-      }
-      for (const dependency of rule.allowed_external_packages) {
-        if (!allowedExternalPackages.has(dependency)) {
-          errors.push(
-            `${manifest.name}: layer rule '${rule.name}' allows external package outside boundary allowlist: ${dependency}`,
-          );
-        }
-      }
-      for (const builtin of rule.allowed_node_builtins.map((name) => name.replace(/^node:/, ''))) {
-        if (!allowedBuiltins.has(builtin)) {
-          errors.push(
-            `${manifest.name}: layer rule '${rule.name}' allows Node builtin outside boundary allowlist: ${builtin}`,
-          );
-        }
-      }
-    }
-
-    for (const entryPoint of manifest.entry_points) {
-      if (!tree.has(entryPoint)) {
-        errors.push(`${manifest.name}: boundary entry point is missing: ${entryPoint}`);
-      } else if (!manifest.owned_source_paths.some((pattern) => matchesGlob(entryPoint, pattern))) {
-        errors.push(`${manifest.name}: boundary entry point is not owned: ${entryPoint}`);
-      }
-    }
-    for (const asset of manifest.runtime_assets ?? []) {
-      if (!tree.has(asset)) errors.push(`${manifest.name}: runtime asset is missing: ${asset}`);
-    }
-
-    if (manifest.workspace === true && packageJson !== null) {
-      for (const [dependency, version] of dependencies) {
-        const target = workspaceByName.get(dependency);
-        if (target !== undefined) {
-          if (!allowedWorkspacePackages.has(dependency)) {
-            errors.push(`${manifest.name}: undeclared workspace dependency direction to ${dependency}`);
-          }
-          if (version !== target.packageJson?.version) {
-            errors.push(
-              `${manifest.name}: workspace dependency ${dependency} must exactly match version ${target.packageJson?.version ?? '<missing>'}`,
-            );
-          }
-        } else if (!allowedExternalPackages.has(dependency)) {
-          errors.push(`${manifest.name}: external dependency ${dependency} is not boundary-allowlisted`);
-        }
-      }
-    }
-
-    for (const [path] of tree) {
-      if (
-        !SOURCE_FILE_RE.test(path) ||
-        !manifest.owned_source_paths.some((pattern) => matchesGlob(path, pattern))
-      ) {
-        continue;
-      }
-      const source = textFile(tree, path);
-      const matchingLayerRules = layerRules.filter((rule) => matchesGlob(path, rule.from));
-      if (matchingLayerRules.length === 0) {
-        errors.push(`${manifest.name}: owned source file has no layer rule: ${path}`);
-      } else if (matchingLayerRules.length > 1) {
+    for (const [dependency, version] of dependencies) {
+      const target = workspaceByName.get(dependency);
+      if (target !== undefined && version !== target.packageJson.version) {
         errors.push(
-          `${manifest.name}: owned source file matches multiple layer rules: ${path} (${matchingLayerRules.map((rule) => rule.name).join(', ')})`,
+          `${name}: workspace dependency ${dependency} must exactly match version ${target.packageJson.version}`,
         );
       }
-      for (const reference of moduleReferences(path, source)) {
+    }
+
+    for (const path of tree.keys()) {
+      if (!SOURCE_FILE_RE.test(path) || !isWithin(path, source)) continue;
+      const matchingLayerRules = layerRules?.filter((rule) => posix.matchesGlob(path, rule.from)) ?? [];
+      if (layerRules !== null && matchingLayerRules.length === 0) {
+        errors.push(`${name}: owned source file has no layer rule: ${path}`);
+      }
+      for (const reference of moduleReferences(path, textFile(tree, path))) {
         const specifier = reference.specifier;
         if (reference.kind === 'module-loader') {
           errors.push(
-            `${manifest.name}: module loaders are forbidden; use a static import or import() in ${path}:${reference.line}`,
+            `${name}: module loaders are forbidden; use a static import or import() in ${path}:${reference.line}`,
           );
           continue;
         }
         if (specifier === null) {
           errors.push(
-            `${manifest.name}: non-literal module loading is forbidden in ${path}:${reference.line} (${reference.kind})`,
+            `${name}: non-literal module loading is forbidden in ${path}:${reference.line} (${reference.kind})`,
           );
           continue;
         }
         if (specifier.startsWith('.')) {
           const resolved = resolveRelative(tree, path, specifier);
           if (resolved === null) {
-            errors.push(`${manifest.name}: unresolved repository edge ${specifier} from ${path}`);
+            errors.push(`${name}: unresolved repository edge ${specifier} from ${path}`);
             continue;
           }
-          if (forbiddenRoots.some((root) => matchesGlob(resolved, root))) {
-            errors.push(`${manifest.name}: edge enters forbidden root: ${path} -> ${resolved}`);
-          }
-          if (!manifest.allowed_internal_paths.some((pattern) => matchesGlob(resolved, pattern))) {
-            errors.push(`${manifest.name}: edge leaves allowed source boundary: ${path} -> ${resolved}`);
+          if (!isWithin(resolved, source)) {
+            errors.push(`${name}: edge leaves allowed source boundary: ${path} -> ${resolved}`);
           }
           for (const rule of matchingLayerRules) {
-            if (!rule.allowed_imports.some((pattern) => matchesGlob(resolved, pattern))) {
-              errors.push(`${manifest.name}: layer rule '${rule.name}' rejects edge: ${path} -> ${resolved}`);
+            if (!rule.allowed_imports.some((pattern) => posix.matchesGlob(resolved, pattern))) {
+              errors.push(`${name}: layer rule '${rule.name}' rejects edge: ${path} -> ${resolved}`);
             }
           }
           continue;
         }
 
-        const builtin = specifier.replace(/^node:/, '');
-        if (specifier.startsWith('node:') || isBuiltin(specifier)) {
-          if (!isBuiltin(builtin)) {
-            errors.push(`${manifest.name}: unknown Node builtin ${specifier} from ${path}`);
-          } else if (!allowedBuiltins.has(builtin)) {
-            errors.push(`${manifest.name}: Node builtin ${specifier} is not boundary-allowlisted in ${path}`);
+        if (isBuiltin(specifier)) {
+          const builtin = specifier.replace(/^node:/, '');
+          if (!allowedBuiltins.has(builtin)) {
+            errors.push(`${name}: Node builtin ${specifier} is not boundary-allowlisted in ${path}`);
           }
           for (const rule of matchingLayerRules) {
-            const layerBuiltins = rule.allowed_node_builtins.map((name) =>
-              name.replace(/^node:/, ''),
-            );
-            if (!layerBuiltins.includes(builtin)) {
-              errors.push(
-                `${manifest.name}: layer rule '${rule.name}' rejects Node builtin ${specifier} in ${path}`,
-              );
+            if (!rule.allowed_node_builtins.includes(builtin)) {
+              errors.push(`${name}: layer rule '${rule.name}' rejects Node builtin ${specifier} in ${path}`);
             }
           }
           continue;
@@ -520,60 +183,30 @@ function checkWorkspaceBoundaries(tree, errors) {
 
         const importedPackage = packageName(specifier);
         const workspace = workspaceByName.get(importedPackage);
-        if (workspace !== undefined) {
-          if (!allowedWorkspacePackages.has(importedPackage)) {
-            errors.push(`${manifest.name}: workspace import ${importedPackage} is not allowed in ${path}`);
-          }
-          if (!dependencies.has(importedPackage)) {
-            errors.push(`${manifest.name}: workspace import ${importedPackage} is not a declared dependency`);
-          }
-          if (!isPublicWorkspaceSpecifier(specifier, importedPackage, workspace.packageJson ?? {})) {
-            errors.push(`${manifest.name}: workspace deep import is not exported: ${specifier} in ${path}`);
-          }
-          for (const rule of matchingLayerRules) {
-            if (!rule.allowed_workspace_packages.includes(importedPackage)) {
-              errors.push(
-                `${manifest.name}: layer rule '${rule.name}' rejects workspace import ${importedPackage} in ${path}`,
-              );
-            }
-          }
-        } else {
-          if (!allowedExternalPackages.has(importedPackage)) {
-            errors.push(`${manifest.name}: external import ${importedPackage} is not allowed in ${path}`);
-          }
-          if (!dependencies.has(importedPackage)) {
-            errors.push(`${manifest.name}: external import ${importedPackage} is not a declared dependency`);
-          }
-          for (const rule of matchingLayerRules) {
-            if (!rule.allowed_external_packages.includes(importedPackage)) {
-              errors.push(
-                `${manifest.name}: layer rule '${rule.name}' rejects external import ${importedPackage} in ${path}`,
-              );
-            }
+        const kind = workspace === undefined ? 'external' : 'workspace';
+        if (!dependencies.has(importedPackage)) {
+          errors.push(`${name}: ${kind} import ${importedPackage} is not allowed in ${path}`);
+        }
+        if (workspace !== undefined && !isPublicWorkspaceSpecifier(specifier, importedPackage, workspace.packageJson)) {
+          errors.push(`${name}: workspace deep import is not exported: ${specifier} in ${path}`);
+        }
+        for (const rule of matchingLayerRules) {
+          if (!rule[`allowed_${kind}_packages`].includes(importedPackage)) {
+            errors.push(
+              `${name}: layer rule '${rule.name}' rejects ${kind} import ${importedPackage} in ${path}`,
+            );
           }
         }
       }
     }
   }
-
-  return {
-    report: boundaries
-      .map(({ manifest }) => ({
-        name: manifest.name,
-        root: manifest.boundary_root,
-        entry_points: [...manifest.entry_points].sort(),
-        allowed_workspace_packages: [...manifest.allowed_workspace_packages].sort(),
-        layer_rules: manifest.layer_rules.map((rule) => rule.name).sort(),
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name)),
-  };
 }
 
 function main() {
   const tree = repositoryWorktree(REPO);
   const boundary = JSON.parse(textFile(tree, PRODUCT_BOUNDARY_MANIFEST));
   const errors = [];
-  const { report: workspaceBoundaries } = checkWorkspaceBoundaries(tree, errors);
+  checkWorkspaceBoundaries(tree, errors);
 
   const accepted = new Set(['boundary_version', 'adapter_architecture']);
   for (const field of Object.keys(boundary)) if (!accepted.has(field)) {
@@ -590,7 +223,6 @@ function main() {
   const result = {
     ok: errors.length === 0,
     provider_architecture: providerOwnership,
-    workspace_boundaries: workspaceBoundaries,
     errors,
   };
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');

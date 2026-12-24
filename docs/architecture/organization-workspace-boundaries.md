@@ -42,8 +42,10 @@ modules; ordinary source modules still obey their narrower layer rules.
   Housing this second upstream in the OpenRouter workspace is provider-ownership
   debt; the folder-based import checks cannot detect that semantic distinction.
 
-The registry is
-[`tools/workspace-source-boundaries.v1.json`](../../tools/workspace-source-boundaries.v1.json).
+A workspace may import only its own source and the packages its `package.json`
+declares. Workspaces with layers add a `source-boundary.v1.json` that says what
+each layer may import, Node builtins included. The other workspaces' builtins
+are listed in `tools/check-architecture-boundaries.mjs`.
 Every production module has an owner. The gate follows whole modules, including
 unused re-exports, namespace/side-effect imports, type queries and literal dynamic
 imports. Runtime asset references obey the same direction. The native Swift
@@ -96,7 +98,7 @@ independently identified tools without imposing a provider's identity grammar.
 
 `product/source-boundary.v1.json` declares the provider folders and the
 bootstrap modules that may select them. The gate refuses any other field:
-active products are checked through their registered workspace boundaries.
+active products are checked as workspaces.
 
 ## Authority layers
 

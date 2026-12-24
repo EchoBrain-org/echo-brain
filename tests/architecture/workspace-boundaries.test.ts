@@ -16,7 +16,6 @@ import {
 } from "../fixtures/coherent-worktree.js";
 
 const REPO = resolve(import.meta.dirname, "../..");
-const REGISTRY = "tools/workspace-source-boundaries.v1.json";
 const tmpDirs: string[] = [];
 let snapshot: string | undefined;
 const dockerfile = readFileSync(
@@ -30,23 +29,6 @@ afterAll(() =>
     .reverse()
     .forEach((path) => rmSync(path, { recursive: true, force: true })),
 );
-
-interface Registry {
-  registry_version: number;
-  kind: string;
-  manifests: string[];
-}
-
-interface BoundaryManifest {
-  name: string;
-  workspace: boolean;
-  boundary_root: string;
-  entry_points: string[];
-  owned_source_paths: string[];
-  allowed_workspace_packages: string[];
-  allowed_external_packages: string[];
-  allowed_node_builtins: string[];
-}
 
 interface PackageManifest {
   name: string;
@@ -238,10 +220,6 @@ describe("workspace source boundaries", () => {
         const pkg = readFixtureJson<PackageManifest>(fixture, packagePath);
         pkg[field] = { ...pkg[field], [target.name]: target.version };
         writeFixtureJson(fixture, packagePath, pkg);
-        const manifestPath = `${from}/source-boundary.v1.json`;
-        const manifest = readFixtureJson<BoundaryManifest>(fixture, manifestPath);
-        manifest.allowed_workspace_packages.push(target.name);
-        writeFixtureJson(fixture, manifestPath, manifest);
       }
       result = runBoundary(fixture);
     });
@@ -379,20 +357,11 @@ describe("workspace source boundaries", () => {
 
   it("ships only the current baselines", () => {
     for (const [root, expectedBaselines] of Object.entries(expectedByRoot)) {
-      const manifest = readJson<{ runtime_assets?: string[] }>(
-        `${root}/source-boundary.v1.json`,
-      );
       const packageManifest = readJson<PackageManifest>(`${root}/package.json`);
       expect(packedFiles(root)?.filter(path => path.endsWith(".sql")).sort())
         .toEqual(expectedBaselines.map(name => `baselines/${name}`).sort());
       expect(packageManifest.files?.filter(path => path.startsWith("baselines/")).sort())
         .toEqual(expectedBaselines.map(name => `baselines/${name}`).sort());
-      expect(
-        [...(manifest.runtime_assets ?? [])]
-          .filter((path) => path.startsWith(`${root}/baselines/`))
-          .map((path) => path.slice(`${root}/baselines/`.length))
-          .sort(),
-      ).toEqual([...expectedBaselines].sort());
       expect(dockerfile).not.toContain(`/app/${root}/baselines ./${root}/baselines`);
     }
   });
@@ -698,42 +667,14 @@ describe("workspace source boundaries", () => {
     writeFileSync(join(fixture, source), "export const decode = (value: unknown) => ({ value });\n");
     expect(runBoundary(fixture).stdout).toContain("provider source must belong to a registered workspace package");
     const name = "@echo-brain/provider-unseen-adapter";
-    writeFixtureJson(fixture, `${root}/package.json`, { name, version: "0.0.0-dev.0", type: "module", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } } });
+    writeFixtureJson(fixture, `${root}/package.json`, { name, version: "0.0.0-dev.0", type: "module", exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } }, files: ["dist/**"] });
     writeFixtureJson(fixture, `${root}/tsconfig.json`, { compilerOptions: { rootDir: "src", outDir: "dist" } });
-    const manifest = { boundary_version: 1, kind: "echo-workspace-source-boundary", name, workspace: true,
-      boundary_root: root, source_root: `${root}/src`, package_json: `${root}/package.json`, entry_points: [source],
-      owned_source_paths: [`${root}/src/**`], allowed_internal_paths: [`${root}/src/**`],
-      allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [], runtime_assets: [],
-      layer_rules: [{ name: "provider-owned", from: `${root}/src/**`, allowed_imports: [`${root}/src/**`], allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [] }],
-    };
-    writeFixtureJson(fixture, `${root}/source-boundary.v1.json`, manifest);
     const pkg = readFixtureJson<{ workspaces: string[] }>(fixture, "package.json");
     pkg.workspaces.push(root); writeFixtureJson(fixture, "package.json", pkg);
-    const registry = readFixtureJson<Registry>(fixture, REGISTRY);
-    registry.manifests.push(`${root}/source-boundary.v1.json`); writeFixtureJson(fixture, REGISTRY, registry);
     expect(runBoundary(fixture).stdout).toContain("production module has no architecture owner");
     const product = readFixtureJson<{ adapter_architecture: { provider_roots: string[] } }>(fixture, "product/source-boundary.v1.json");
     product.adapter_architecture.provider_roots.push(root); writeFixtureJson(fixture, "product/source-boundary.v1.json", product);
     const result = runBoundary(fixture);
     expect(result.status, result.stdout + result.stderr).toBe(0);
-  });
-
-  it("rejects manifests that narrow ownership or point outside their boundary", () => {
-    const fixture = fixtureRepository();
-    const manifestPath =
-      "services/organization-authority/source-boundary.v1.json";
-    const manifest = readFixtureJson<BoundaryManifest>(fixture, manifestPath);
-    manifest.owned_source_paths = [
-      "services/organization-authority/src/domain/**",
-    ];
-    manifest.entry_points = ["tests/not-an-authority-entry.ts"];
-    writeFixtureJson(fixture, manifestPath, manifest);
-
-    const result = runBoundary(fixture);
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain("entry_points path leaves");
-    expect(result.stdout + result.stderr).toContain(
-      "source file is not covered by owned_source_paths",
-    );
   });
 });

@@ -86,10 +86,7 @@ function fixture() {
 }
 function buildTemplate() {
   const root = mkdtempSync(join(tmpdir(), "echo-docs-validator-template-"));
-  write(
-    join(root, "tools/workspace-source-boundaries.v1.json"),
-    '{"manifests":[]}\n',
-  );
+  write(join(root, "package.json"), '{"workspaces":[]}\n');
   write(join(root, "tests/regression.test.ts"), "export {};\n");
   write(
     join(root, "docs/components/README.md"),
@@ -306,10 +303,7 @@ describe("documentation validator", () => {
     [
       "a workspace missing from the component catalog",
       (root: string) =>
-        write(
-          join(root, "tools/workspace-source-boundaries.v1.json"),
-          '{"manifests":["packages/unlisted/source-boundary.v1.json"]}\n',
-        ),
+        write(join(root, "package.json"), '{"workspaces":["packages/unlisted"]}\n'),
       "component catalog does not mention registered workspace packages/unlisted",
     ],
     [

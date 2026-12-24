@@ -1,35 +1,4 @@
 {
-  "boundary_version": 1,
-  "kind": "echo-workspace-source-boundary",
-  "name": "@echo-brain/organization-control-plane",
-  "workspace": true,
-  "boundary_root": "packages/organization-control-plane",
-  "source_root": "packages/organization-control-plane/src",
-  "package_json": "packages/organization-control-plane/package.json",
-  "entry_points": [
-    "packages/organization-control-plane/src/organization-control-database-v1.ts",
-    "packages/organization-control-plane/src/record-visibility-policy-contracts-v1.ts",
-    "packages/organization-control-plane/src/security/file-secret-store.ts",
-    "packages/organization-control-plane/src/application/organization-secret-store-contracts.ts"
-  ],
-  "owned_source_paths": [
-    "packages/organization-control-plane/src/**"
-  ],
-  "allowed_internal_paths": [
-    "packages/organization-control-plane/src/**"
-  ],
-  "allowed_workspace_packages": [],
-  "allowed_external_packages": [
-    "better-sqlite3"
-  ],
-  "allowed_node_builtins": [
-    "crypto",
-    "fs",
-    "path"
-  ],
-  "runtime_assets": [
-    "packages/organization-control-plane/baselines/organization-control-plane-baseline-v4.sql"
-  ],
   "layer_rules": [
     {
       "name": "control-plane-entrypoint-exports-public-api",
