@@ -468,6 +468,18 @@ describe('Home altitudes, when loads are cut short or the list is long', () => {
     await flush(200);
     expect(store.getState().altitude.settled).toBe(true);
   });
+
+  it('reads every one of a person’s follow-ups live, however often Home zooms on them', async () => {
+    rows[BATTERY.project_id] = Array.from({ length: 25 }, (_, index) => row(`b${index}`, BATTERY));
+    const store = await startStore();
+    store.zoomTo('person', { membership_id: MINA.membership_id, name: MINA.name });
+    await flush(200);
+    store.zoomTo('projects');
+    await flush(80);
+    store.zoomTo('person');
+    await flush(200);
+    expect(new Set(requests().filter(request => request.operation === 'item').map(request => request.item_id)).size).toBe(26);
+  });
 });
 
 describe('Home altitudes when your projects change', () => {

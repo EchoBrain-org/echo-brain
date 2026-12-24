@@ -801,6 +801,17 @@ describe('Follow-up lists and item pages', () => {
     expect(store.followUpShown()).toBeNull();
   });
 
+  it('sends a large approved meeting in one Send, however many items it has', async () => {
+    const ids = Array.from({ length: 145 }, (_, i) => String(i + 1));
+    fx.page = listPage(ids.map(id => unsent(id)));
+    const store = await start();
+    await store.openYourFollowUps();
+    for (const row of list(store).items) store.tickFollowUp(row.item_id);
+    fx.page = listPage(ids.map(id => item(id)));
+    await store.sendTicked(true);
+    expect(requests('send').map(request => (request.items as unknown[]).length)).toEqual([145]);
+  });
+
   it('keeps the command of a large Send whose outcome is unknown, and replays it whole', async () => {
     const ids = Array.from({ length: 145 }, (_, i) => String(i + 1));
     fx.page = listPage(ids.map(id => unsent(id)));
