@@ -1184,6 +1184,15 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(queries).toBe(3);
   });
 
+  it("keeps a local adapter contract error terminal instead of hiding it in a fallback", async () => {
+    const failure = Object.assign(new Error("local adapter contract"), { diagnostic: { failure_class: "adapter_response", http_status: null } });
+    const audit: AgenticAskAuditEntryV1[] = [];
+    const script = scripted([step([{}], [search("launch")]), () => { throw failure; }]);
+    await expect(ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" })).rejects.toBe(failure);
+    expect(script.inputs).toHaveLength(2);
+    expect(audit).toEqual([]);
+  });
+
   it("ends under repeated invalid output after each call's one repair, with no call budget", async () => {
     const model: StructuredGenerationPort = { generate: vi.fn(async () => ({ nonsense: true })) };
     const result = await ask({ desk: desk(), model }).answer({ question: "When is launch?" });

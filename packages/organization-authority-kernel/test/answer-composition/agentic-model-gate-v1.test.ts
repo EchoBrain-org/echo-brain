@@ -406,7 +406,6 @@ describe("agentic model gate", () => {
       ["a reply its caller rejects", [{ bad: true }, { good: true }], { model_repair_rejected: 1 }],
       ["a reply that is not JSON", [failure("adapter_json"), { good: true }], { model_repair_json: 1 }],
       ["a reply with no usable content", [failure("adapter_response", { http_status: 200 }), { good: true }], { model_repair_empty: 1 }],
-      ["a local adapter contract error, which is terminal", [failure("adapter_response"), { good: true }], {}],
       ["a reply cut off at its length", [failure("adapter_finish", { finish_reason: "length" }), { good: true }], { model_repair_unfinished: 1 }],
       ["a provider timeout before the request was sent", [failure("adapter_timeout", { unbilled: true }), { good: true }], { model_retry: 1 }],
       ["a provider timeout after the request may have been accepted, which is never repeated", [failure("adapter_timeout"), { good: true }], {}],
