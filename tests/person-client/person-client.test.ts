@@ -1511,8 +1511,9 @@ describe("Person client", () => {
     });
   });
 
-  it("lists and revokes an employee whose stored address a new invite would refuse", async () => {
+  it("lists, asks to reissue and revokes an employee whose stored address a new invite would refuse", async () => {
     await withHome(async (home) => {
+      const out = join(home, "reissued-onboarding.json");
       const observed: Array<{ path: string; method: string; body?: unknown }> = [];
       const client = await signedInClient(home, async (input, init) => {
         observed.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET", ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }) });
@@ -1520,15 +1521,19 @@ describe("Person client", () => {
           return json({ schema_version: 1, kind: "echo-clean-person-employee-roster-v1",
             employees: [{ email: "alice@localhost", display_name: "Alice Legacy", membership_status: "active", invitation_state: "pending" }] });
         }
-        return new Response(null, { status: 204 });
+        return init?.method === "PUT" ? json({ error: { code: "invalid_request", message: "request failed" } }, 400) : new Response(null, { status: 204 });
       }, OWNER_SESSION);
 
       await expect(client.employees()).resolves.toMatchObject({ employees: [expect.objectContaining({ email: "alice@localhost" })] });
+      await expect(client.reissueEmployee({ email: "alice@localhost", output_path: out }))
+        .rejects.toMatchObject({ code: "request_rejected", mutation_outcome: "rejected" } satisfies Partial<EmployeeMutationError>);
+      expect(existsSync(out)).toBe(false);
       await expect(client.revokeEmployee("alice@localhost")).resolves.toBeUndefined();
       await expect(client.inviteEmployee({ name: "Alice Legacy", email: "alice@localhost", output_path: join(home, "strict-new-invite.json") }))
         .rejects.toThrow(/canonical lowercase mailbox/);
       expect(observed).toEqual([
         { path: "/v1/person/employees", method: "GET" },
+        { path: "/v1/person/employees", method: "PUT", body: { email: "alice@localhost" } },
         { path: "/v1/person/employees", method: "DELETE", body: { email: "alice@localhost" } },
       ]);
     });
