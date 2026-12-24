@@ -33,10 +33,6 @@ type RunOutput = { readonly result: object; readonly writes?: (transaction: Data
 interface CreatePersonTriggerRunsV1Options {
   readonly runs: SqliteTriggerRunsV1;
   readonly sessions: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
-  /**
-   * `recordIndexLags` holds a pending run unclaimed while the index lags; without it a start claims and the anchor
-   * refuses.
-   */
   readonly records: PersonRecordAnchorV1 & PersonRecordActionsV1 & PersonRecordProjectsV1 & PersonReadableDecisionsV1 & Partial<PersonRecordIndexReadinessV1>;
   readonly items: Pick<SqliteImpactItemsV1, 'insertForRun'>;
   readonly people: ImpactOwnerPeopleV1;
@@ -51,7 +47,7 @@ interface CreatePersonTriggerRunsV1Options {
   readonly now?: () => Date;
 }
 
-/** Liveness, not a whole-run clock: every desk read renews the lease, so a run that keeps reading is never stopped. */
+/** Liveness, not a whole-run clock: every desk read renews it. */
 const LEASE_MS = 600_000;
 const MAX_RUNNING = 4;
 const actorOf = (value: PersonAccessAuthorization): ApprovalActorV1 => ({ organization_id: value.organization_id, principal_id: value.principal_id, membership_id: value.membership_id });
@@ -59,17 +55,11 @@ const sameActor = (left: ApprovalActorV1, right: ApprovalActorV1) => left.organi
 function unavailable(error: unknown): boolean {
   return error instanceof AuthorityOperationError && error.code === 'unavailable';
 }
-/** Worth writing once more, unlike an outage, which the run's attempts retry. */
 function invalidCard(error: unknown): boolean {
   return (error instanceof AuthorityOperationError && error.code === 'invalid_output') || isOrganizationApiValidationError(error);
 }
 /** The owner name is used only to match a member and is never stored. */
 type ItemCandidateV1 = Omit<ImpactItemDraftV1, 'owner_membership_id' | 'owner_match'> & ImpactOwnerCandidateV1;
-/**
- * From the card: one per affected item that conflicts or needs updating, never the meeting's own records or their
- * siblings, and one per item however often the card cites it. Then one per action the approved meeting decided, its
- * text on one line, never cut, with the owner the approver confirmed.
- */
 function itemCandidates(record_sha256: Sha256Digest, siblings: readonly Sha256Digest[], card: PersonImpactCardV1, stored: StoredImpactCardV1,
   actions: readonly PersonRecordActionV1[]): readonly ItemCandidateV1[] {
   const own = new Set<unknown>([record_sha256, ...siblings]);
@@ -122,15 +112,13 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
     signal: AbortSignal): Promise<RunOutput> => {
     const { record_sha256 } = row;
     const anchor = options.records.recordAnchor({ access_token: token, record_sha256 });
-    // `recordAnchor` has already refused a record the approver cannot read.
     const actions = options.records.recordActions({ access_token: token, record_sha256 });
     const scope = personRecordRunScopeV1(options.records, token, record_sha256);
-    // The same meeting sent to other destinations, and its unapproved notes. Research reads as the approver and the
-    // card's words reach this record's audience, so the run's desk never offers them.
+    // Research reads as the approver but the card reaches this record's audience, so its desk never offers the
+    // meeting's other records or its unapproved notes.
     const siblings = options.runs.siblingRecords(row.actor, record_sha256);
     const source = options.runs.meetingSource(row.actor, record_sha256);
-    // What only the approver may see never enters the research of a shared record, so no model-written line can carry
-    // it to the audience.
+    // What only the approver may see stays out, or a model-written line could carry it to the audience.
     const shared = anchor.policy_id !== RESTRICTED_REVIEWER_PERSON_POLICY_ID;
     let card: PersonImpactCardV1;
     let outsideLabels: string[] = [];
@@ -146,8 +134,7 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
       try {
         assessed = await assess();
       } catch (error) {
-        // A finished run is frozen, so an invalid card is written once more before the run settles for "not
-        // assessed".
+        // A finished run is frozen, so an invalid card is tried once more before it settles.
         signal.throwIfAborted();
         if (!invalidCard(error)) throw error;
         observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'research', event: 'failed', error_kind: coreRuntimeDiagnosticErrorKindV1(error), data: { run_id: row.run_id, retry: 'invalid_card' } });
@@ -158,8 +145,7 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
         .filter(item => (item.citation as { readonly kind?: unknown }).kind !== 'approved_record' && (item.citation as { readonly kind?: unknown }).kind !== 'source_revision').map(item => item.title);
     } catch (error) {
       signal.throwIfAborted();
-      // A finished run is frozen, so falling back on the first timeout or outage would lose the impact check for
-      // good. Only the attempt that would fail the run falls back.
+      // Only the last attempt falls back: a finished run is frozen, so an earlier fallback would lose the check.
       const triedAgain = (unavailable(error) || error instanceof AgenticAskStalledErrorV1) && row.attempts + 1 < TRIGGER_RUN_ATTEMPTS_MAX_V1;
       if (triedAgain || !actions.some(action => impactCardLineV1(action.text) !== '') ||
           error instanceof PersonRecordSearchIndexLagV1 ||
@@ -187,7 +173,6 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
   const authenticates = (token: string) => { try { options.sessions.authenticateAccess({ access_token: token }); return true; } catch { return false; } };
   const launch = (row: TriggerRunRowV1, token: string, authorization: PersonAccessAuthorization, lease_token: string) => {
     const controller = new AbortController(); controllers.add(controller);
-    // A run that no longer owns its lease stops before it reads on.
     const renewing = (desk: Desk): Desk => new Proxy(desk, { get(target, key, receiver) {
       const value: unknown = Reflect.get(target, key, receiver);
       return typeof value !== 'function' ? value : (...args: unknown[]) => {
@@ -223,10 +208,7 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
       } finally { controllers.delete(controller); }
     }).catch(() => undefined); // The durable run owns the terminal result.
   };
-  /**
-   * A run is enqueued before the search index publishes its record. While the index lags it stays pending, with no
-   * claim, attempt or trace: a desk would read ECHO records as unreadable.
-   */
+  /** A run is enqueued before the index publishes its record: until then a desk reads ECHO records as unreadable. */
   const startRow = (authorization: PersonAccessAuthorization, token: string, run_id: string): PersonRunsResultsV1['start'] => {
     const actor = actorOf(authorization);
     const queued = options.runs.read(actor, run_id);
@@ -251,8 +233,7 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
     },
     async next(input: Parameters<PersonTriggerRunsHttpApplicationV1['next']>[0]) {
       input.signal?.throwIfAborted(); const authorization = options.sessions.authenticateAccess({ access_token: input.access_token });
-      // Started with this request's token, so a check starts only while its approver is signed in. `claim` keeps one
-      // live run per person.
+      // Uses this request's token, so a check starts only while its approver is signed in.
       const queued = options.runs.nextQueued(actorOf(authorization));
       if (queued === undefined) return IDLE;
       try {

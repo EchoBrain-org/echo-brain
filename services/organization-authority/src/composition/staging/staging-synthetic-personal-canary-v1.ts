@@ -10,7 +10,6 @@ import type { StagingSyntheticCanaryOutcomeV1 } from '../organization-authority-
 export type { StagingSyntheticCanaryOutcomeV1 };
 const MAXIMUM_PASSES = 5;
 
-/** The single active owner of this Authority's organization holds the staging synthetic source. */
 function stagingSyntheticOwnerV1(database: Database.Database): MeetingIntakePersonV1 {
   const owners = database.prepare(`SELECT membership.organization_id, membership.principal_id, membership.membership_id
       FROM authority_memberships AS membership
@@ -33,11 +32,6 @@ function queued(database: Database.Database, sourceKey: string, entry: string): 
   return readStagingSyntheticCheckpointV1(row.cursor).manual.includes(entry);
 }
 
-/**
- * Ensures the owner's synthetic source, queues this release's canary meeting,
- * runs passes over that source only, and reports the proposal for this
- * release's revision.
- */
 export async function runStagingSyntheticPersonalCanaryV1(input: {
   readonly database: Database.Database;
   readonly runtime: ReturnType<typeof createPersonMeetingRuntimeV1>;
@@ -49,7 +43,7 @@ export async function runStagingSyntheticPersonalCanaryV1(input: {
   const entry = stagingSyntheticCanaryEntryV1(input.release_id);
   const revision = stagingSyntheticCanaryMeetingV1(input.release_id).provenance.canonical_revision;
   const setting = await runtime.queue({ person: stagingSyntheticOwnerV1(database), tool_id: STAGING_SYNTHETIC_TOOL_ID_V1, meeting_ids: [entry], signal });
-  // Each pass waits for one already running on this source; earlier fixture imports may be ahead, so allow a few.
+  // Earlier fixture imports may be queued ahead, so one pass may not reach the canary.
   for (let pass = 0; pass < MAXIMUM_PASSES && queued(database, setting.source_key, entry); pass++) {
     await runtime.pollAndStageSource(setting.source_key, signal);
   }

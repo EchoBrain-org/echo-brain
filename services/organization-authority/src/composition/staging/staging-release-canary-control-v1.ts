@@ -30,7 +30,6 @@ interface OpenStagingSyntheticPrivateDmCanaryControlV1Input {
   readonly authority_host: string;
   readonly release_id: string;
   readonly runtime: Pick<StagingCanaryRuntimeV1, "run_staging_synthetic_canary">;
-  /** A focused test seam. Production uses the fixed non-mounted runtime path. */
   readonly socket_path?: string;
   readonly operation_timeout_ms?: number;
 }
@@ -157,8 +156,7 @@ function raceOperationWithAbort<T>(
     removeAbortListener = () =>
       signal.removeEventListener("abort", rejectAborted);
   });
-  // A queued serialized operation can reject after the request has timed out.
-  // Keep that eventual rejection observed after the race has already returned.
+  // The operation can still reject after the request timed out, so its rejection must stay observed.
   void operation.catch(() => undefined);
   return Promise.race([operation, aborted]).finally(() =>
     removeAbortListener?.(),
@@ -166,9 +164,8 @@ function raceOperationWithAbort<T>(
 }
 
 /**
- * Opens the staging rehearsal trigger only on a Unix socket inside the
- * Authority container. Caddy has no filesystem access to this socket, so it
- * cannot become a public route; SSM plus Docker access is the operator gate.
+ * Only a Unix socket inside the container, which Caddy cannot reach, so it never becomes a public route. SSM plus
+ * Docker access is the operator gate.
  */
 export async function openStagingSyntheticPrivateDmCanaryControlV1(
   input: OpenStagingSyntheticPrivateDmCanaryControlV1Input,
@@ -220,7 +217,6 @@ export async function openStagingSyntheticPrivateDmCanaryControlV1(
     response.once("close", abortIfUnfinished);
     try {
       const result = await raceOperationWithAbort(
-        // The canary is bound to the release this runtime started with, never to the request.
         runCanary(input.release_id, { signal: controller.signal }),
         controller.signal,
       );
