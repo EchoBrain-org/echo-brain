@@ -165,7 +165,9 @@ describe('Document custody and retrieval V1',()=>{
   const {app,repository,db}=setup();const bytes=Buffer.from('atomic representation');const doc=app.uploadV2('owner',input(bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}}),bytes);const claim=repository.claimExtraction()!;
   db.exec(`CREATE TRIGGER fail_representation BEFORE INSERT ON authority_source_representations_v1 BEGIN SELECT RAISE(ABORT,'representation unavailable'); END;`);
   expect(()=>repository.completeExtraction(claim,result(claim,'derived'))).toThrow('representation unavailable');expect(db.prepare('SELECT count(*) n FROM authority_person_document_text_v1').get()).toEqual({n:0});expect(db.prepare('SELECT count(*) n FROM authority_sources_v1').get()).toEqual({n:0});expect(app.readV2('owner',doc.document_id).extraction_state).toBe('extracting');
-  db.exec('DROP TRIGGER fail_representation');expect(repository.completeExtraction({...claim,source_scope:{...claim.source_scope,custody_ref:'membership:forged'},contributor:{principal_id:'forged',membership_id:'forged'}},result(claim,'derived'))).toBe(true);
+  db.exec('DROP TRIGGER fail_representation');
+  expect(()=>repository.completeExtraction(claim,{...result(claim,'derived'),sourceSha256:sha256Digest(Buffer.from('other bytes'))})).toThrow(expect.objectContaining({code:'invalid_output'}));
+  expect(repository.completeExtraction({...claim,source_scope:{...claim.source_scope,custody_ref:'membership:forged'},contributor:{principal_id:'forged',membership_id:'forged'}},result(claim,'derived'))).toBe(true);
   expect(db.prepare('SELECT custody_ref FROM authority_sources_v1').get()).toEqual({custody_ref:`project:${PROJECT_ALPHA}`});const retained=db.prepare('SELECT manifest_json FROM authority_source_revisions_v1').get() as {manifest_json:string};expect(JSON.parse(retained.manifest_json).contributor).toEqual({principal_id:OWNER.principal_id,membership_id:OWNER.membership_id});expect(db.prepare('SELECT count(*) n FROM authority_source_representations_v1').get()).toEqual({n:1});
  });
  it('does not trust declared size/digest and enforces exact original byte limit',()=>{
