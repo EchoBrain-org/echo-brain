@@ -217,18 +217,21 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     for (const raw of jiraArray(page.issues, count)) each(parseJiraIssueV1(raw, { cloudid, origin, inventory }));
   }
 
+  /** A bulk read's issues by id, for exactly these ids. Hidden and deleted issues are left out. Synchronous, as `bulkIssues` is. */
+  function issuesById(value: unknown, ids: readonly string[], origin: string, inventory: boolean, signal?: AbortSignal): Map<string, ParsedJiraIssueV1> {
+    const found = new Map<string, ParsedJiraIssueV1>();
+    bulkIssues(value, ids.length, origin, inventory, signal, parsed => {
+      if (!ids.includes(parsed.id) || found.has(parsed.id)) jiraFailure('invalid_output');
+      if (pinnedProject !== undefined && parsed.project_id !== pinnedProject.id) jiraFailure('unauthorized');
+      found.set(parsed.id, parsed);
+    });
+    return found;
+  }
+
   async function revalidateIssues(ids: readonly string[], origin: string, signal?: AbortSignal): Promise<void> {
     for (let offset = 0; offset < ids.length; offset += JIRA_BULK_FETCH_MAX) {
       const batch = ids.slice(offset, offset + JIRA_BULK_FETCH_MAX);
-      // Missing issues must not be treated as a successful partial check.
-      const expected = new Set(batch);
-      const returned = new Set<string>();
-      bulkIssues(await bulkRead(batch, true, signal), batch.length, origin, true, signal, parsed => {
-        if (!expected.has(parsed.id) || returned.has(parsed.id)) jiraFailure('invalid_output');
-        if (pinnedProject !== undefined && parsed.project_id !== pinnedProject.id) jiraFailure('unauthorized');
-        returned.add(parsed.id);
-      });
-      if (returned.size !== expected.size) jiraFailure('not_found');
+      if (issuesById(await bulkRead(batch, true, signal), batch, origin, true, signal).size !== batch.length) jiraFailure('not_found');
     }
   }
 
@@ -305,20 +308,10 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     return { selected, token, tokens, ids };
   }
 
-  /**
-   * One bulk fetch per discovered page; it applies current issue permissions.
-   * It omits hidden and deleted issues without saying which, so an omitted hit
-   * gets its own exact read, whose refusal fails the page as before.
-   */
+  /** A discovered page's issues. One the bulk fetch leaves out gets its own exact read, whose refusal fails the page. */
   async function currentIssues(ids: readonly string[], origin: string, inventory: boolean, signal?: AbortSignal): Promise<readonly ParsedJiraIssueV1[]> {
     if (ids.length === 0) return Object.freeze([]);
-    const expected = new Set(ids);
-    const found = new Map<string, ParsedJiraIssueV1>();
-    bulkIssues(await bulkRead(ids, inventory, signal), ids.length, origin, inventory, signal, parsed => {
-      if (!expected.has(parsed.id) || found.has(parsed.id)) jiraFailure('invalid_output');
-      if (pinnedProject !== undefined && parsed.project_id !== pinnedProject.id) jiraFailure('unauthorized');
-      found.set(parsed.id, parsed);
-    });
+    const found = issuesById(await bulkRead(ids, inventory, signal), ids, origin, inventory, signal);
     const missing = ids.filter(id => !found.has(id));
     for (let offset = 0; offset < missing.length; offset += 4) {
       for (const parsed of await Promise.all(missing.slice(offset, offset + 4).map(id => issue(id, origin, inventory, signal)))) found.set(parsed.id, parsed);

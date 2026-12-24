@@ -121,19 +121,21 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
       ...(content === undefined ? {} : { text: content }) }) });
 }
 
+/** Jira's bulk fetch reads at most 100 issues per call. */
+const JIRA_BULK_FETCH_MAX_IDS = 100;
+
 /**
- * The issues of these distinct issue ids, read in bulk calls of `batch` ids that apply this person's current issue permissions:
+ * The issues of these distinct issue ids, read in bulk calls that apply this person's current issue permissions:
  * hidden, deleted and unknown issues do not come back. Each comes once, with its id and the `fields` asked for; a malformed
- * page fails the whole read. With `issue_errors`, an issue Jira could not return just now fails it too; with `abort`, a call
- * that returns to an aborted signal stops it.
+ * page fails the whole read. With `issue_errors`, an issue Jira could not return just now fails it too.
  */
 async function* jiraBulkIssues(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal },
-  options: { readonly batch: number; readonly fields: readonly string[]; readonly issue_errors: boolean; readonly abort: boolean }): AsyncGenerator<{ readonly id: string; readonly fields: unknown }> {
-  for (let offset = 0; offset < input.ticket_ids.length; offset += options.batch) {
-    const batch = new Set(input.ticket_ids.slice(offset, offset + options.batch));
+  options: { readonly fields: readonly string[]; readonly issue_errors: boolean }): AsyncGenerator<{ readonly id: string; readonly fields: unknown }> {
+  for (let offset = 0; offset < input.ticket_ids.length; offset += JIRA_BULK_FETCH_MAX_IDS) {
+    const batch = new Set(input.ticket_ids.slice(offset, offset + JIRA_BULK_FETCH_MAX_IDS));
     const page = jiraRecord(await transport.request({ path: `/ex/jira/${input.cloud_id}/rest/api/3/issue/bulkfetch`, method: 'POST',
       body: { issueIdsOrKeys: [...batch], fields: [...options.fields] }, signal: input.signal }));
-    if (options.abort) input.signal?.throwIfAborted();
+    input.signal?.throwIfAborted();
     if (options.issue_errors && jiraArray(page.issueErrors === undefined ? [] : page.issueErrors, batch.size).length > 0) jiraFailure('unavailable');
     const seen = new Set<string>();
     for (const raw of jiraArray(page.issues, batch.size)) {
@@ -146,8 +148,6 @@ async function* jiraBulkIssues(transport: JiraCloudTransportV1, input: { readonl
   }
 }
 
-/** Jira's bulk fetch reads at most 100 issues per call; the Ask source check and assignee read take that many at a time. */
-const JIRA_BULK_FETCH_MAX_IDS = 100;
 /** Readability only: one small field, never read. */
 const TICKET_CHECK_FIELDS = Object.freeze(['status']);
 
@@ -158,7 +158,7 @@ const TICKET_CHECK_FIELDS = Object.freeze(['status']);
  */
 export async function readJiraReadableTicketsV1(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
-  for await (const issue of jiraBulkIssues(transport, input, { batch: JIRA_BULK_FETCH_MAX_IDS, fields: TICKET_CHECK_FIELDS, issue_errors: true, abort: true })) found.add(issue.id);
+  for await (const issue of jiraBulkIssues(transport, input, { fields: TICKET_CHECK_FIELDS, issue_errors: true })) found.add(issue.id);
   return found;
 }
 
@@ -171,7 +171,7 @@ const JIRA_ACCOUNT_ID = /^[A-Za-z0-9:_-]{1,128}$/;
  */
 export async function readJiraAssigneeAccountsV1(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
-  for await (const issue of jiraBulkIssues(transport, input, { batch: JIRA_BULK_FETCH_MAX_IDS, fields: ['assignee'], issue_errors: false, abort: false })) {
+  for await (const issue of jiraBulkIssues(transport, input, { fields: ['assignee'], issue_errors: false })) {
     const assignee = jiraRecord(issue.fields).assignee;
     if (assignee !== null && assignee !== undefined) found.set(issue.id, jiraString(jiraRecord(assignee).accountId, 128, JIRA_ACCOUNT_ID));
   }
