@@ -1023,11 +1023,19 @@ The wrapper checks the staging origin, exact running accepted/candidate image
 and profile, exclusive operation lock, ownership and private modes. A failed
 stop leaves selection unchanged; a failed write leaves Authority stopped.
 
-To renew native sign-in, run `personal-claude login` again. Sign-in leaves the
-selected route in place. The wrapper refuses a provider change after source
-admission. An existing OpenRouter rehearsal may serve and roll back while the
-operator prepares its replacement. Use a fresh rehearsal to move that slot to
-Claude. Do not change stored processor commitments.
+After source admission, an unavailable Claude session can make setup report
+`install_provider_credentials` even when the file installer reports
+`credentials_ready=true`. Reinstalling that file cannot renew Claude sign-in.
+With Claude already selected, `sudo ./onboard-clean-v1.sh resume` restores
+the accepted runtime if stopped and pauses for the operator. Check
+`sudo ./onboard-clean-v1.sh personal-claude status`. If signed out, run
+`sudo ./onboard-clean-v1.sh personal-claude login` and check again. Once signed
+in, rerun `sudo ./onboard-clean-v1.sh resume` and `sudo ./onboard-clean-v1.sh status`.
+
+Sign-in leaves the selected route in place. The wrapper refuses a provider
+change after source admission. An existing OpenRouter rehearsal may serve
+and roll back while the operator prepares its replacement. Use a fresh
+rehearsal to move that slot to Claude. Do not change stored processor commitments.
 
 After setup, run a fresh canary, authenticated reads and cited Ask checks,
 including another member's permissions and background processing. Native login
