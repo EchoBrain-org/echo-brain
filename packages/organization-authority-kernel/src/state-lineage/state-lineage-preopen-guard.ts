@@ -20,21 +20,8 @@ import type {
 } from "./state-lineage-manifest-v1.js";
 
 /**
- * Read-only pre-open verifier for one versioned Authority state directory.
- *
- * The guard takes an explicit state directory and expectation — no default,
- * no discovery, no environment read — and either returns a verified coherence
- * result or throws a refusal naming its family: a state condition from the
- * canonical refusal matrix of the lineage contract, or `invalid_input` for a
- * malformed caller expectation, which is a caller-error family outside that
- * state matrix. It opens every database strictly read-only with `query_only`
- * on, never creates, migrates, checkpoints, or writes. Runtime composition
- * and stopped-state validation call this before opening writable state.
- * Symlinks inside the state directory are
- * followed, exactly as the production openers would follow them: the guard
- * verifies the bytes those openers would open, wherever they resolve.
- * Baseline application is separate from database opening and accepts only
- * empty databases. This verifier supplies no automatic upgrade path.
+ * Runs before anything opens writable state, so it must never create, migrate, checkpoint or write. It follows symlinks
+ * because the production openers do: it must check the bytes they would open.
  */
 
 export type StateLineageRefusalFamilyV1 =
@@ -104,10 +91,7 @@ const ACTIVE_GENERATION_TABLE =
 const GENERATIONS_DIRECTORY = "generations" as const;
 const GENERATION_MANIFEST_FILENAME = "manifest.json" as const;
 const SEGMENTS_DIRECTORY = "segments" as const;
-// Historical and current publishers use both a bare operation prefix
-// (`.installing-...`) and a prepared-file suffix
-// (`.integrations.sqlite.installing-...`). Accept neither as state: either
-// name signals an interrupted publish that must refuse before opening.
+// Matches `.installing-...` and `.integrations.sqlite.installing-...`: either name is an interrupted publish.
 const STATE_ROOT_DEBRIS =
   /^\.(?:(?:installing|rebuilding)-|.+\.(?:installing|rebuilding)-)/;
 const GENERATIONS_DEBRIS = /^\.staging-/;
@@ -125,7 +109,6 @@ interface InspectedDatabase {
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
-/** One opened source of lineage identity, named for coherence refusals. */
 interface LineageBinding extends StateLineageExpectedBindingV1 {
   readonly label: string;
 }
@@ -174,7 +157,6 @@ function validatedExpectation(
   }
 }
 
-/** A stat that folds unreadable entries into a familied refusal. */
 function statEntry(path: string, label: string): Stats {
   try {
     return statSync(path);
@@ -183,7 +165,6 @@ function statEntry(path: string, label: string): Stats {
   }
 }
 
-/** Opens SQLite read-only and never creates, migrates, checkpoints, or writes. */
 function inspectDatabase(
   databasePath: string,
   role: StateLineageRoleV2,
@@ -296,9 +277,6 @@ function verifyDatabase(
   label: string,
 ): StateLineageDatabaseManifestV1 {
   const manifest = inspected.manifest;
-  // Roles are location-determined, so a duplicated role always surfaces here
-  // as a wrong-role manifest at the duplicated location; the matrix's
-  // duplicated-manifest family is the duplicated stored row, refused above.
   if (manifest.role !== role) {
     refuse(
       "wrong_role",
@@ -504,11 +482,6 @@ function scanRetrievalTree(
   };
 }
 
-/**
- * Verify one state directory against an explicit expectation without opening
- * anything writable. Returns the verified coherence result or throws a
- * `StateLineagePreopenRefusal` naming the canonical refusal family.
- */
 export function verifyStateLineageBeforeOpen(
   expectation: StateLineagePreopenExpectationV1,
 ): StateLineagePreopenResultV1 {

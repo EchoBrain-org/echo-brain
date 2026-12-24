@@ -53,10 +53,6 @@ export type NewOidcIdentityBinding = Omit<
   'status' | 'bound_at' | 'revoked_at' | 'revocation_reason'
 >;
 
-/**
- * An application-sealed PKCE verifier envelope. A raw byte array cannot be
- * supplied where durable, authenticated ciphertext is required.
- */
 export interface SealedPkceVerifier {
   key_id: string;
   sealed_bytes: Uint8Array;
@@ -75,12 +71,11 @@ export interface StoredOidcLoginAttempt {
   redirect_uri: string;
   tenant_constraint_sha256: Sha256Digest;
   oidc_configuration_sha256: Sha256Digest;
-  /** Null when an already-bound identity starts the attempt. */
   login_grant_sha256: Sha256Digest | null;
   state_sha256: Sha256Digest;
   nonce_sha256: Sha256Digest;
   pkce_verifier_seal_key_id: string | null;
-  /** Ciphertext/sealed bytes only. The repository never accepts a verifier. */
+  /** Ciphertext only: a plain verifier must never be stored. */
   pkce_verifier_sealed: Uint8Array | null;
   created_at: string;
   expires_at: string;
@@ -119,7 +114,6 @@ export interface StoredPersonLoginGrant
   extends AuthorityPersonMembershipBinding {
   login_grant_sha256: Sha256Digest;
   grant_purpose: 'oidc_identity_bootstrap';
-  /** Exact issuer this bootstrap grant permits; no subject is known yet. */
   expected_issuer: string;
   /** Domain-separated digest of the canonical invited work email. */
   expected_email_sha256: Sha256Digest;
@@ -127,7 +121,6 @@ export interface StoredPersonLoginGrant
   issued_at: string;
   expires_at: string;
   consumed_at: string | null;
-  /** Pending grants can be invalidated by a safe reissue or membership revoke. */
   invalidated_at: string | null;
 }
 
@@ -166,7 +159,6 @@ export interface StoredPersonSessionCredential {
   token_sha256: Sha256Digest;
   issued_at: string;
   expires_at: string;
-  /** Non-null only after a refresh credential has been used for rotation. */
   consumed_at: string | null;
   revoked_at: string | null;
   revocation_reason: string | null;
