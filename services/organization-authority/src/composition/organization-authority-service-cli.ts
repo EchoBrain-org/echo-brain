@@ -37,16 +37,13 @@ const PROCESS_IO: OrganizationAuthorityServiceCliIo = {
   stderr: (value) => process.stderr.write(value),
 };
 
-// The only line a worker failure writes: it never carries the failure. It is
-// also the only stderr signal for failures outside a lifecycle phase (a
-// source poll, a personal meeting lane, retiring an old search generation),
-// and the host's worker-failure metric counts it.
+// The host's worker-failure metric counts this line. It must never carry the failure.
 const CLEAN_LIVE_WORKER_FAILURE_EVENT_V1 = canonicalJson({
   schema_version: 1,
   kind: "echo-clean-live-worker-failed-v1",
 } as never);
 
-// The only line a failed start writes: it never carries the failure.
+// Must never carry the failure.
 const CLEAN_LIVE_STARTUP_FAILURE_EVENT_V1 = canonicalJson({
   schema_version: 1,
   kind: "echo-clean-live-startup-failed-v1",
@@ -130,12 +127,6 @@ function stagingCanaryReleaseId(argv: readonly string[]): string {
   return argv[1];
 }
 
-/**
- * Starts from the private, non-secret onboarding manifest. It deliberately does
- * not repeat the Authority URL, OIDC configuration or PKCE key at the command
- * line. The same command serves Person onboarding, the owner's in-app Slack
- * setup and personal meeting intake; meetings enter only through personal sources.
- */
 export async function runOrganizationAuthorityServiceCli(
   argv: readonly string[],
   io: OrganizationAuthorityServiceCliIo = PROCESS_IO,
@@ -176,7 +167,6 @@ export async function runOrganizationAuthorityServiceCli(
     if (confluenceRequested && (parsed['--confluence-cloud-id'] === undefined || parsed['--confluence-nango-integration'] === undefined || (parsed['--nango-base-url'] !== undefined && parsed['--nango-base-url'] !== 'https://api.nango.dev'))) {
       throw new Error('Confluence live selection requires its accepted release gate, one configured cloud site and Nango Cloud');
     }
-    // Read once into memory; the startup-failure event below never carries it.
     const nango = {
       ...(parsed["--nango-base-url"] === undefined ? {} : { base_url: parsed["--nango-base-url"] }),
       secret_key: readPrivateAuthorityCredential(`file:${required(parsed, "--nango-secret-key-file")}`),
@@ -207,7 +197,6 @@ export async function runOrganizationAuthorityServiceCli(
             authority_url: manifest.authority_url,
             meetings_directory: requestedSyntheticMeetingsDirectory,
           });
-    // The fixed staging connector profile only selects providers and switches of the one composition root.
     const stagingProfile = readStagingConnectorRehearsalSelection({
       state_directory: stateDirectory, authority_url: manifest.authority_url, environment: process.env,
     });
@@ -251,7 +240,6 @@ export async function runOrganizationAuthorityServiceCli(
     const jiraCloudId = parsed['--jira-cloud-id'] ?? (stagingJiraAsk === 'true' ? stagingProfile?.jira.cloud_id : undefined);
     const jiraIntegration = parsed['--jira-nango-integration'] ?? (stagingJiraAsk === 'true' ? stagingProfile?.jira.integration_key : undefined);
     // Staging shares only the validated Atlassian site, never Jira's project or grant.
-    // Other deployments select Confluence with both explicit profile-owned flags.
     const confluenceCloudId = parsed['--confluence-cloud-id'] ?? (stagingConfluenceAsk === 'true' ? stagingProfile?.jira.cloud_id : undefined);
     const confluenceIntegration = parsed['--confluence-nango-integration'] ?? (stagingConfluenceAsk === 'true' ? 'confluence' : undefined);
     const telemetryEnvironment = manifest.authority_url === STAGING_AUTHORITY_ORIGIN_V1 ? "staging" : "production";
@@ -301,7 +289,7 @@ export async function runOrganizationAuthorityServiceCli(
         integration_id: confluenceIntegration!,
         nango_authorization: () => nango.secret_key,
       } }),
-      // The manifest retains its serialized compatibility field.
+      // The manifest's `llm_credential_file` field name is frozen.
       openrouter_credential_file: manifest.llm_credential_file,
       ...(stagingSyntheticMeetingsDirectory === undefined
         ? {}
@@ -313,7 +301,6 @@ export async function runOrganizationAuthorityServiceCli(
         io.stderr(`${CLEAN_LIVE_WORKER_FAILURE_EVENT_V1}\n`);
       },
       on_worker_telemetry: (event) => {
-        // The lifecycle reporter constructs this closed, content-free schema.
         io.stderr(`${canonicalJson(event as never)}\n`);
       },
       on_search_capacity: (event) => {
@@ -349,9 +336,7 @@ export async function runOrganizationAuthorityServiceCli(
         processing: runtime.processing,
       } as never)}\n`,
     );
-    // Liveness is deliberately activated only after openOrganizationAuthorityService
-    // and the optional staging canary control have both completed successfully.
-    // A failed or still-pending runtime open must not make staging look alive.
+    // Liveness starts only now: a failed or pending runtime open must not make staging look alive.
     journeyTelemetry.start();
     langSmith.start();
     await new Promise<void>((resolve, reject) => {

@@ -21,47 +21,17 @@ import {
 } from "./organization-authority-api-runtime.js";
 import { clearReadableSearchActiveGenerationV1, readableSearchExceededLimitV1 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 
-/**
- * The narrow durable-work seam for the Organization Authority's admitted
- * meeting-processing cycle. The concrete
- * adapters own their respective stores: source cursor and staged approvals in
- * Authority/control, then the V4 record append outbox. Keeping those writes
- * behind this seam makes the process lifecycle independent of old runtime
- * installation, enrollment, lease, and record-writer machinery. Each
- * processing implements the phases it has: the Authority's own runs search, the
- * personal meeting runtime runs meetings and their approvals.
- */
 export interface OrganizationAuthorityProcessingCycleV1 {
-  /** Replays finalized control-plane actions that were not appended to V4. */
   recoverV4Appends?(signal: AbortSignal): Promise<void>;
-  /**
-   * Polls admitted sources and durably stages their meetings for approval. Given `report`, it may leave passes
-   * running after it returns, send their failures there and call `settled` as each one settles (neither throws);
-   * `settle` waits for them. The Authority's own processing has no intake.
-   */
+  /** With `report`, passes may outlive this call; they send failures to `report` and call `settled`, and neither callback throws. */
   pollAndStageAdmittedMeetings?(signal: AbortSignal, report?: (failure: unknown) => void, settled?: () => void): Promise<void>;
-  /**
-   * Resolves once no meeting pass is running: detached lanes, their top-ups and targeted passes (the staging canary).
-   * With `stop` (shutdown), no new lane starts from then on.
-   */
+  /** Resolves once no meeting pass is running. With `stop` (shutdown), no new lane starts from then on. */
   settle?(stop?: boolean): Promise<void>;
-  /** Appends finalized actions to V4; rejected actions produce no readable fact. */
   appendFinalizedApprovalsToV4?(signal: AbortSignal): Promise<void>;
-  /**
-   * Optional bounded provider presentation reconciliation after durable approval
-   * work, never at startup. Confirmed progress schedules another bounded turn;
-   * an idle queue or uncertain outcome waits for a new wake.
-   */
   reconcileApprovalPresentations?(signal: AbortSignal): Promise<ApprovalPresentationReconciliationResultV1 | void>;
-  /**
-   * Reconciles the immutable permission-aware search generation with the V4
-   * record head after the complete append phase. Only the primary processing's
-   * runs.
-   */
   reconcileReadableSearchGeneration?(signal: AbortSignal): Promise<{
     readonly status: "current" | "published" | "superseded";
   } | void>;
-  /** Optional composition seam for source/extraction/staging phase telemetry; intake emits its own phases. */
   setWorkerLifecycle?(lifecycle: MeetingProcessingWorkerPhaseRunnerV1): void;
 }
 
@@ -80,60 +50,28 @@ export interface OrganizationAuthorityServiceLifecycleDependencies {
     dependencies: OrganizationAuthorityApiRuntimeDependencies,
   ) => Promise<RunningOrganizationAuthorityApiRuntime>;
   readonly on_worker_error?: SerializedMeetingProcessingWorkerOptions["onError"];
-  /** Content-free lifecycle events; observer failures never affect the worker. */
   readonly on_worker_telemetry?: (event: MeetingProcessingWorkerTelemetryEventV1) => void;
   readonly worker_telemetry_now?: () => number;
-  /** Test seam; production always clears the sole lean-V1 process handle. */
   readonly clear_readable_search_handle?: () => void;
 }
 
 export interface RunningOrganizationAuthorityServiceLifecycle {
   readonly address: AddressInfo;
-  /**
-   * Runs bounded operator work that appends no records (the staging canary)
-   * outside the writer gate, one at a time, on the shutdown signal. Search and
-   * the worker keep running; drain and close wait for it.
-   */
+  /** Only for work that appends no records: it runs outside the writer gate, one at a time, and drain and close wait for it. */
   runUngated<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T>;
-  /** Waits for the running cycle, meeting lanes, card presentation, ungated work and queued writer/search work; callers
-   * must supply a bounded signal. This is a readiness barrier, not operator exclusion or a retry trigger. */
+  /** Callers must supply a bounded signal. This is a readiness barrier, not operator exclusion or a retry trigger. */
   drain(signal: AbortSignal): Promise<void>;
-  /**
-   * Asks the worker to publish queued approval actions now instead of at the
-   * next periodic cycle. It runs only the approval phases (finalize, append,
-   * then requests search and card presentation) through the same writer gate
-   * as the periodic cycle's recovery and publication, never behind its source
-   * intake.
-   * Requests made while one is still waiting for
-   * the gate coalesce into that one run; a request made while a publication is
-   * already executing schedules exactly one follow-up run. It never throws and
-   * never blocks the caller; failures go to `on_worker_error`.
-   */
+  /** Never throws or blocks the caller; failures go to `on_worker_error`. */
   requestApprovalPublication(): void;
-  /**
-   * Starts no new meeting lane and gives running ones up to 20 s to finish, then stops the worker (cancelling any
-   * still running) and waits for meeting lanes, card presentation and ungated work before closing the Authority API
-   * database handles.
-   */
   close(): Promise<void>;
 }
 
-/** How long close() lets running meeting lanes finish before cancelling them; under the retry wrapper's 30 s stop. */
+/** Must stay under the 30 s stop the retry wrapper gives the container. */
 const MEETING_LANE_GRACE_MS = 20_000;
 
-/**
- * Runs exactly one Organization Authority processing cycle. Recovery leads so
- * a restart completes every recoverable finalized action before consuming new
- * source input; a row that cannot publish waits for a later pass. Every operation
- * is awaited in order. Only recovery and publication, which append to the record
- * log, hold the writer gate (`exclusive`); source intake waits on providers and
- * models outside it, kept correct by durable fences (leases, cursor
- * compare-and-swap). Direct callers run everything in place. Given `report`, a
- * failed primary intake (when the primary processing has one, as the
- * authority-core eval's does) is reported and the cycle goes on, and the
- * personal intake may leave detached meeting lanes running, reporting their
- * failures there and calling `settled` as each one settles.
- */
+/** Recovery leads, so a restart completes every recoverable finalized action before it takes new source input. Only recovery and
+ *  publication, which append to the record log, hold the writer gate; source intake waits on providers and models outside it,
+ *  kept correct by durable fences (leases, cursor compare-and-swap). */
 export async function runOrganizationAuthorityProcessingCycleV1(
   processing: OrganizationAuthorityProcessingCycleV1,
   signal: AbortSignal,
@@ -161,18 +99,7 @@ export async function runOrganizationAuthorityProcessingCycleV1(
   await exclusive(() => runOrganizationAuthorityApprovalPublicationV1(processing, signal, lifecycle, additional));
 }
 
-/**
- * Runs only the approval-publication phases of the cycle: finalize queued
- * actions and append approved ones to V4. The lifecycle requests search after
- * releasing the writer gate.
- * Source intake and card presentation are deliberately excluded, and run
- * outside the gate, so an approval never waits behind a source poll, an
- * extraction call or a Slack post; it waits only for other gated turns
- * (recovery, publication, operator work).
- * The periodic cycle still runs these same phases, so a lost or failed
- * publication request is recovered by the next tick rather than by any retry
- * logic here.
- */
+/** Source intake and card presentation stay out, so an approval never waits behind a source poll, an extraction call or a Slack post. */
 export async function runOrganizationAuthorityApprovalPublicationV1(
   processing: OrganizationAuthorityProcessingCycleV1,
   signal: AbortSignal,
@@ -183,19 +110,13 @@ export async function runOrganizationAuthorityApprovalPublicationV1(
     name: Parameters<MeetingProcessingWorkerPhaseRunnerV1["runPhase"]>[0],
     operation: () => Promise<T>,
   ): Promise<T> => lifecycle?.runPhase(name, operation, signal) ?? operation();
-  // An approval is final when it is decided, so this phase does nothing; it stays so worker telemetry keeps its phases.
+  // Empty: it stays so worker telemetry keeps its phases.
   await phase("approval_observation", async () => undefined);
   signal.throwIfAborted();
   await phase("record_append", async () => { await processing.appendFinalizedApprovalsToV4?.(signal); await additional?.appendFinalizedApprovalsToV4?.(signal); });
   signal.throwIfAborted();
 }
 
-/**
- * Owns the Organization Authority process lifecycle: the self-session-
- * authenticated API plus one serialized source-processing worker. The API
- * runtime owns request handling and database handles; this component owns
- * their startup and shutdown order around the worker.
- */
 export async function startOrganizationAuthorityServiceLifecycle(
   config: OrganizationAuthorityServiceLifecycleConfig,
   dependencies: OrganizationAuthorityServiceLifecycleDependencies,
@@ -214,8 +135,7 @@ export async function startOrganizationAuthorityServiceLifecycle(
   dependencies.processing.setWorkerLifecycle?.(lifecycle);
   let api: RunningOrganizationAuthorityApiRuntime | undefined;
   try {
-    // Recovery can append a finalized approval and advance the V4 head. Finish
-    // it before validating the generation that will be served at startup.
+    // Recovery can advance the V4 head, so it finishes before the generation served at startup is validated.
     await lifecycle.runPhase(
       "recovery",
       async () => { await dependencies.processing.recoverV4Appends?.(startup.signal); await dependencies.additional_processing?.recoverV4Appends?.(startup.signal); },
@@ -223,10 +143,8 @@ export async function startOrganizationAuthorityServiceLifecycle(
       false,
     );
     startup.signal.throwIfAborted();
-    // A persisted pointer is not ready until its immutable generation has been
-    // validated into the sole process-local handle. Never bind the API
-    // listener before that startup boundary succeeds. Clearing first makes
-    // startup fully validate even a generation an earlier run left warm.
+    // The API listener must not bind before the persisted generation is validated into the process-local handle. Clearing first
+    // forces full validation even of a generation an earlier run left warm.
     clearHandle();
     try {
       await lifecycle.runPhase(
@@ -236,10 +154,8 @@ export async function startOrganizationAuthorityServiceLifecycle(
         false,
       );
     } catch (error) {
-      // The one exception: records past the search ceiling never keep the API
-      // down. The refused build touched nothing, record reads treat the
-      // published generation as a lag, and the search task reports the
-      // overflow on every later cycle, as it does once running.
+      // Records past the search ceiling never keep the API down: the refused build touched nothing, and record reads treat the
+      // published generation as a lag.
       if (readableSearchExceededLimitV1(error) === undefined) throw error;
       try { dependencies.on_worker_error?.(error as Error); } catch { /* observational only */ }
     }
@@ -267,7 +183,6 @@ export async function startOrganizationAuthorityServiceLifecycle(
     );
     let closing = false;
     const shutdown = new AbortController();
-    // Work outside the writer gate runs on the shutdown signal in its own trace; close and drain wait for it.
     const ungated = <T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> => observeCoreRuntimeRootV1("worker_execution", async () => {
       shutdown.signal.throwIfAborted();
       return operation(shutdown.signal);
@@ -279,9 +194,8 @@ export async function startOrganizationAuthorityServiceLifecycle(
     let presentationTail: Promise<void> = Promise.resolve();
     let completePresentation: (() => void) | undefined;
     let requestApprovalPresentation!: () => void;
-    // The running cycle, so drain also waits for its ungated intake.
     let cycleTail: Promise<void> = Promise.resolve();
-    // The personal intake's meeting lanes outlive the cycle that started them, on the worker's signal.
+    // Meeting lanes outlive the cycle that started them, on the worker's signal.
     const meetingLanes = async (stop?: boolean): Promise<void> => { await dependencies.additional_processing?.settle?.(stop); };
     const worker = new SerializedMeetingProcessingWorker({
       ...(dependencies.core_runtime_observation === undefined ? {} : { observation: dependencies.core_runtime_observation }),
@@ -309,8 +223,6 @@ export async function startOrganizationAuthorityServiceLifecycle(
         } finally { finished(); }
       },
       onCycleComplete: () => {
-        // Search is durable-derived work and must be requested even when the
-        // later, provider-only terminal-card redraw fails.
         search.request();
         requestApprovalPresentation();
       },
@@ -322,14 +234,12 @@ export async function startOrganizationAuthorityServiceLifecycle(
     };
     const schedulePresentation = (): void => {
       if (closing || !presentationPending || presentationActive || presentationImmediate !== undefined) return;
-      // Each turn handles one bounded page of cards outside the writer gate.
-      // Compare-and-swap guards the transitions, and turns run one at a time.
+      // Cards run outside the writer gate; compare-and-swap guards their transitions.
       presentationImmediate = setImmediate(() => {
         presentationImmediate = undefined;
         presentationActive = true;
         void ungated(async (signal) => {
-          // Coalesce wakes while queued, but preserve one that arrives
-          // after this attempt starts, including if the provider fails.
+          // Cleared before the attempt, so a wake that arrives during it is kept even if the provider fails.
           presentationPending = false;
           const primary = dependencies.processing.reconcileApprovalPresentations;
           const additional = dependencies.additional_processing?.reconcileApprovalPresentations;
@@ -341,8 +251,7 @@ export async function startOrganizationAuthorityServiceLifecycle(
             if (result === "rendered") presentationPending = true;
           })
           .catch((failure: unknown) => {
-            // Durable approval and search already have their own wake. A
-            // failed/uncertain redraw never generates its own retry.
+            // A failed or uncertain redraw never schedules its own retry.
             if (!closing) reportError(failure);
           })
           .finally(() => {
@@ -377,8 +286,7 @@ export async function startOrganizationAuthorityServiceLifecycle(
         cancelPublication = undefined;
         void worker
           .runExclusive(async (signal) => {
-            // Clear before running so a request that arrives mid-publication
-            // schedules one follow-up run rather than being dropped.
+            // Cleared before the run, so a request that arrives mid-publication schedules one follow-up run.
             publicationPending = false;
             await runOrganizationAuthorityApprovalPublicationV1(
               dependencies.processing,
@@ -388,13 +296,11 @@ export async function startOrganizationAuthorityServiceLifecycle(
             );
           })
           .catch((failure: unknown) => {
-            // `publicationPending` was already cleared when the run started;
-            // the only pre-start failure is the closed worker's aborted signal.
+            // The only failure before `publicationPending` is cleared is the closed worker's aborted signal.
             if (!closing) reportError(failure);
           })
           .then(() => {
-            // Search and cards derive from durable state, so a failed run
-            // still wakes them.
+            // Search and cards derive from durable state, so a failed run still wakes them.
             if (!closing) {
               search.request();
               requestApprovalPresentation();
@@ -414,8 +320,7 @@ export async function startOrganizationAuthorityServiceLifecycle(
       drain: async (deadline) => {
         const signal = AbortSignal.any([deadline, shutdown.signal]);
         signal.throwIfAborted();
-        // A caller's deadline bounds waiting only; it must not abort shared
-        // work. Cleanup and handle ownership always remain with close().
+        // A caller's deadline bounds waiting only; it must not abort shared work.
         let abort!: () => void;
         const cancelled = new Promise<never>((_resolve, reject) => {
           abort = () => reject(signal.reason);
@@ -467,14 +372,11 @@ export async function startOrganizationAuthorityServiceLifecycle(
         }
         startedApi.stopAcceptingRequests?.();
         const searchClosed = search.close();
-        // No lane starts from now on. Running ones get the grace before the worker's signal cancels them, so a deploy
-        // or an operator grant cancels (and leaves for an operator) only extractions that run past it.
         let grace: ReturnType<typeof setTimeout> | undefined;
         const lanesFinished = Promise.race([meetingLanes(true), new Promise<void>((resolve) => { grace = setTimeout(resolve, MEETING_LANE_GRACE_MS); })])
           .finally(() => clearTimeout(grace));
         // Once the worker has stopped no cycle can start a meeting lane, so its aborted lanes are the last to wait for.
         const workerClosed = lanesFinished.then(() => worker.close(), () => worker.close()).finally(() => meetingLanes());
-        // The other lanes outside the gate settle on the aborted shutdown signal.
         const lanesSettled = Promise.all([presentationTail, ungatedTail]);
         closed = (async () => {
           try {

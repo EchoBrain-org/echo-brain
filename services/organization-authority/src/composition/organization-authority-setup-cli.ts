@@ -77,9 +77,7 @@ const USAGE = `usage:
   echo-organization-authority-setup finalize --state-dir <absolute-path> [--staging-synthetic-meetings-dir <absolute-path>]
   echo-organization-authority-setup status --state-dir <absolute-path>`;
 
-// The remaining `clean-founder` filenames, command paths, instance IDs, wire
-// kinds, status fields, and next-step literals are frozen V1 compatibility
-// vocabulary. They do not name this component or limit setup to an initial owner.
+// The `clean-founder` filenames, command paths, instance IDs, wire kinds, status fields and next-step literals are frozen V1 vocabulary.
 
 interface CliIo {
   readonly stdout: (value: string) => void;
@@ -91,7 +89,6 @@ const PROCESS_IO: CliIo = {
   stderr: (value) => process.stderr.write(value),
 };
 
-/** Slack is set up in the ECHO app, so the manifest names no Slack connection or channel. */
 interface OrganizationAuthoritySetupManifestV3 {
   readonly schema_version: 3;
   readonly kind: "echo-clean-founder-onboarding-manifest-v3";
@@ -153,14 +150,12 @@ export interface OrganizationAuthoritySetupCliDependencies {
     readonly meetings_directory?: string;
     readonly llm_credential_file: string;
   }) => Promise<void>;
-  /** Test seam only; production derives these facts from durable state. */
   readonly read_initial_owner_setup_status?: (
     manifest: OrganizationAuthoritySetupManifestV3,
   ) => InitialOwnerSetupStatus;
   readonly read_setup_canary_evidence?: (
     manifest: OrganizationAuthoritySetupManifestV3,
   ) => SetupCanaryEvidence;
-  /** Test seam only; production derives these facts from durable state. */
   readonly read_setup_stage?: (
     manifest: OrganizationAuthoritySetupManifestV3,
   ) => OrganizationAuthoritySetupStage;
@@ -179,11 +174,7 @@ const DEFAULT_DEPENDENCIES: OrganizationAuthoritySetupCliDependencies = {
   },
 };
 
-/**
- * Ensures the owner's staging synthetic personal source with the current
- * selected processor commitments and queues each fixture meeting into it. Queueing is
- * idempotent: a retry re-queues meetings whose frozen proposals are reused.
- */
+/** Idempotent: a retry re-queues meetings whose frozen proposals are reused. */
 async function queueStagingSyntheticSetupMeetings(input: {
   readonly state_directory: string;
   readonly authority_url: string;
@@ -218,8 +209,7 @@ async function queueStagingSyntheticSetupMeetings(input: {
   }
 }
 
-// The deployed EC2 profile supplies the fixed selection path. Standalone
-// simulations have no native account mount.
+// Only the deployed EC2 profile sets this path; standalone simulations have no native account mount.
 function hostedStagingRequiresClaude(authorityUrl: string): boolean {
   return authorityUrl === STAGING_AUTHORITY_ORIGIN_V1 && process.env.ECHO_STAGING_CLAUDE_ACCOUNT_FILE !== undefined;
 }
@@ -367,8 +357,7 @@ function writeCanonicalPrivateFile(
     closeSync(descriptor);
   }
   try {
-    // link(2) is an exclusive no-clobber publish: unlike rename it cannot
-    // overwrite another concurrent setup plan at the final path.
+    // link(2) never overwrites; rename could replace a concurrent setup plan at the final path.
     linkSync(temporaryPath, path);
     const parent = openSync(dirname(path), constants.O_RDONLY);
     try {
@@ -385,7 +374,6 @@ function writeCanonicalPrivateFile(
   }
 }
 
-/** The same seed rule genesis applies, reported as one setup error. */
 function assertSetupSeed(seed: AuthorityStateSeedV1): void {
   try {
     validateAuthorityStateSeed(seed);
@@ -791,14 +779,9 @@ interface InitialOwnerSetupStatus {
   readonly source_mode?: "staging_synthetic" | "staging_canary";
 }
 
-/**
- * A deliberately non-descriptive proof that the one-note setup rehearsal
- * reached the durable read boundary.  This is status output, so it must never
- * reveal a record, reader, query, source cursor, or timestamp.
- */
+/** Status output: it must never reveal a record, reader, query, source cursor or timestamp. */
 interface SetupCanaryEvidence {
   readonly source_progress_observed: boolean;
-  /** A release-bound synthetic rehearsal is accepted only on the exact staging origin. */
   readonly synthetic_staging_canary_observed?: boolean;
   readonly approved_record_present: boolean;
   readonly active_generation_current: boolean;
@@ -1055,10 +1038,6 @@ interface StagingSyntheticSourceState {
   readonly proposals: readonly { readonly meeting_id: string; readonly revision: unknown; readonly approval_id: string }[];
 }
 
-/**
- * The owner's staging synthetic personal source as setup finalize and the
- * release canary leave it, on the exact staging origin only.
- */
 function readStagingSyntheticSource(
   manifest: OrganizationAuthoritySetupManifestV3,
   authority: Database.Database,
@@ -1112,12 +1091,6 @@ function readStagingSyntheticSource(
   return Object.freeze({ fixtures, fixture_pending: fixturePending, proposals });
 }
 
-/**
- * Durable synthetic-source evidence: the owner's proposals and the published
- * records that approved them. With fixture meetings, every one must be
- * approved and none still queued; otherwise the release canary must be. Only
- * the canary revision for the release running on the exact staging host counts.
- */
 function stagingSyntheticSourceEvidence(
   manifest: OrganizationAuthoritySetupManifestV3,
   authority: Database.Database,
@@ -1125,9 +1098,8 @@ function stagingSyntheticSourceEvidence(
 ): { readonly proposal_staged: boolean; readonly fixture_mode: boolean; readonly fixtures_approved: boolean; readonly canary_approved: boolean } | undefined {
   const source = readStagingSyntheticSource(manifest, authority);
   if (source === undefined) return undefined;
-  // A proposal is approved once its decision's receipt is written: the publisher writes it in one transaction, only after
-  // every destination's record is in the log, so a decision still publishing has none. Each record the receipt names must
-  // be in the log too, under its own approval id (the log's unique approval index, no envelope scan).
+  // The publisher writes a decision's receipt only after every destination's record is in the log, so a decision still
+  // publishing has none.
   const receiptOf = authority.prepare(
     `SELECT receipt_json FROM authority_approval_decisions_v1
       WHERE approval_id = ? AND action = 'approve' AND receipt_json IS NOT NULL`,
@@ -1163,11 +1135,7 @@ function stagingSyntheticSourceEvidence(
   });
 }
 
-/**
- * Read only durable proof. The head and active-generation pointer are read
- * before and after the proof query: any append or generation publication in
- * between makes the terminal claim fail closed until the owner reruns status.
- */
+/** The record head and generation pointer are read before and after the proof, so an append or publication in between fails closed. */
 function setupCanaryEvidence(
   manifest: OrganizationAuthoritySetupManifestV3,
 ): SetupCanaryEvidence {
@@ -1185,8 +1153,6 @@ function setupCanaryEvidence(
     });
     const initialHead = currentRecordHead(record);
     const initialPointer = activeGenerationPointer(authority);
-    // Meetings enter only through personal sources; on staging the owner's
-    // synthetic source is the one whose progress setup can prove.
     const synthetic = stagingSyntheticSourceEvidence(manifest, authority, record);
     const sourceProgressObserved = synthetic?.proposal_staged ?? false;
     const syntheticStagingCanaryObserved = synthetic?.canary_approved ?? false;
@@ -1320,8 +1286,7 @@ async function bootstrap(
   io: CliIo,
   dependencies: OrganizationAuthoritySetupCliDependencies,
 ): Promise<void> {
-  // This must happen before a durable setup plan or genesis. The same current
-  // OIDC parser and callback rule power the Person CLI.
+  // Must happen before a durable setup plan or genesis.
   const oidc = readPersonOidcConfiguration(input.oidc_config_path);
   assertPersonAuthorityCallback(input.authority_url, oidc.configuration);
   let setup = loadSetupManifest(input.state_directory);
@@ -1348,8 +1313,7 @@ async function bootstrap(
       seed: manifest.setup_seed,
     });
   }
-  // Genesis verifies its rename target. Verify it once more before the plan
-  // crosses from its sibling file into the published state directory.
+  // Genesis must verify before the plan crosses from its sibling file into the published state directory.
   verifySetupGenesis(manifest);
   publishSetupPlan(manifest);
   const stage = () => readSetupStage(manifest, dependencies);
@@ -1412,8 +1376,6 @@ async function resume(
     );
   }
   const manifest = setup.manifest;
-  // A terminal rehearsal is durable state, not a signal to replay setup. This
-  // keeps `resume` safe to rerun after the final status check.
   const genesisPublished = genesisIsPublished(manifest);
   const durable = readSetupStage(manifest, dependencies);
   const full = await readInitialOwnerSetupStatus(manifest, dependencies);
@@ -1470,8 +1432,7 @@ async function finalize(
   dependencies: OrganizationAuthoritySetupCliDependencies,
 ): Promise<void> {
   const manifest = readOrganizationAuthoritySetupManifest(input.state_directory);
-  // This is a stopped-state publication gate, not merely a convenience
-  // command. Prove genesis before a dependency can admit anything.
+  // Genesis must be proven before a dependency can admit anything.
   verifySetupGenesis(manifest);
   const full = await readInitialOwnerSetupStatus(manifest, dependencies);
   const missing = [
@@ -1492,8 +1453,6 @@ async function finalize(
         });
   const staging = manifest.authority_url === STAGING_AUTHORITY_ORIGIN_V1;
   if (staging) {
-    // Staging admits no organization source: the owner's synthetic personal
-    // source carries the release canary and, when selected, the fixture meetings.
     await (dependencies.queue_staging_synthetic_meetings ?? queueStagingSyntheticSetupMeetings)({
       state_directory: manifest.state_directory,
       authority_url: manifest.authority_url,
@@ -1577,8 +1536,6 @@ async function status(
   const canary = nextStep === "ready_to_start"
     ? readSetupCanaryEvidence(setup.manifest, dependencies)
     : EMPTY_SETUP_CANARY_EVIDENCE;
-  // Outside staging no organization source exists to rehearse, so setup
-  // completes source-free; only staging proves its synthetic canary or fixtures.
   const canaryNotRequired = nextStep === "ready_to_start" &&
     setup.manifest.authority_url !== STAGING_AUTHORITY_ORIGIN_V1;
   const terminalStep: OrganizationAuthoritySetupNextStep = canary.complete || canaryNotRequired
