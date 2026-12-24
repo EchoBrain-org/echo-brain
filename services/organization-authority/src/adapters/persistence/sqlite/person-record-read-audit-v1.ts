@@ -24,11 +24,7 @@ export class SqlitePersonRecordReadAuditV1 {
   constructor(private readonly database: Database.Database) {}
 
   append(entry: PersonRecordReadAuditEntryV1): Sha256Digest {
-    if (
-      !Number.isSafeInteger(entry.result_count) ||
-      entry.result_count < 0 ||
-      entry.result_count > 100
-    ) {
+    if (!Number.isSafeInteger(entry.result_count) || entry.result_count < 0) {
       throw new Error("Person record read result count is invalid");
     }
     if (new Date(entry.checked_at).toISOString() !== entry.checked_at) {
