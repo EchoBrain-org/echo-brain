@@ -5244,7 +5244,6 @@ function saved(compose: ComposeState, extraction: Extraction | undefined, receiv
     for (const destination of destinations) {
       const key = ownSeenKey(destination);
       const last = seen[key];
-      // Keep an unread note from elsewhere if the latest arrival is not this save.
       if (ownUnread(destination) && ownArrivals.get(destination) !== receivedAt) continue;
       if (last !== undefined && Date.parse(last) >= Date.parse(receivedAt)) continue;
       seen = { ...seen, [key]: receivedAt };
@@ -5878,7 +5877,6 @@ export function loadAltitude(fresh = true, projects?: readonly string[]): Promis
   // A load on its way is joined only for the same zoom over the same projects: one that just joined your list is read.
   const key = [level, project_id, membership_id, ...altitudeProjects().map(project => project.project_id)].join(' ');
   if (!again && !projects && altitudeLoading?.key === key) return altitudeLoading.done;
-  // Carry local changes through a zoom that overtakes their read, and finish a zoom that a change overtook.
   const changed = new Set(altitudeLoading?.changed);
   for (const id of projects ?? []) changed.add(id);
   const rowsOnly = projects !== undefined && !again && (!altitudeLoading || altitudeLoading.rowsOnly);
@@ -6062,7 +6060,6 @@ async function readHome(mine: number, fresh: boolean): Promise<void> {
   updateDecisionRuns(home.runs);
 }
 
-/** A local change can update the sidebar before an older Home read finishes. */
 let waitingSeq = 0;
 
 /**
@@ -6487,9 +6484,7 @@ interface ListFields extends ChangeView {
   summary: OpenItemsView['summary'] | null;
   /** A meeting's own check, from its list's reads: `mine` when you approved it, so its decision page is yours to open. */
   stage: PersonImpactStageV1 | null;
-  /** Selected current rows. A meeting initially selects its sendable rows. */
   ticks: Readonly<Record<string, boolean>>;
-  /** Confirmed open dismissals that the last result can undo. */
   undoDismissals?: readonly OpenItemView[];
   sends: Readonly<Record<string, SendCommand>>;
   expanded: Readonly<Partial<Record<ClosedState, true>>>;
@@ -6572,7 +6567,6 @@ function changeView(): FollowUpList | ItemPage | null {
 
 function setView(view: FollowUpView): void {
   const stack = followUpsShown();
-  // Drop an owner filter with no rows left and keep ticks only on selectable rows that show.
   const next = view.kind === 'list' ? {
     ...view, owner: ownerShown(view.items, view.owner) ?? undefined, ticks: selectedTicks(tickedRows(view)),
   } : view;
@@ -6882,7 +6876,6 @@ export function filterOwner(owner: string | null): void {
   setView({ ...list, owner: next, picker: null });
 }
 
-/** Current rows a viewer can select, including unowned drafts and open follow-ups they may dismiss. */
 export function canDismissFollowUp(item: OpenItemView): boolean {
   return dismissable(item) || (item.state === 'open' && item.can.set_state);
 }
@@ -6920,13 +6913,11 @@ function changeFailed(failure: Failure): Said {
   return { words: failure.code === 'conflict' ? 'That changed meanwhile.' : message(failure), error: true };
 }
 
-/** If a write finished out of sight, returning reads Home itself, or just its badge on other pages. */
 const hiddenBadge: Surface = {
   areas: [], shows: () => state.home !== null && !homeUnder(),
   read: () => readWaiting(state.home!.seq, false, true),
 };
 
-/** The Home badge shows on every page. Only a readable decision can also put the changed item in Home's projects. */
 function refreshHomeAfterFollowUp(items: readonly OpenItemView[] = []): void {
   if (!expect()) return;
   if (!canSee()) { owed.set(hiddenBadge, false); return; }
@@ -7096,7 +7087,6 @@ export async function sendTicked(include: boolean): Promise<void> {
   if (![...tried.values()].some(result => result.failure)) {
     for (const item of ticked.filter(item => item.state === 'open')) {
       if (!viewOf('list', list.seq) || !sameAccount(account)) return;
-      // A prior batch may have taken time. Check this is still open and you can dismiss it before writing its state.
       const read = await readOne(account, item.item_id);
       if (!viewOf('list', list.seq) || !sameAccount(account)) return;
       const failure: Failure | undefined = 'failure' in read ? read.failure
@@ -7117,7 +7107,6 @@ export async function sendTicked(include: boolean): Promise<void> {
   const triedRows = ticked.filter(item => tried.has(item.item_id));
   const failedOf = (item: OpenItemView) => tried.get(item.item_id)?.failure;
   const unknown = (item: OpenItemView) => tried.get(item.item_id)?.unknown === true;
-  // A row missing from the list is read on its own when settling a lost reply or checking whether an open dismissal can be undone.
   const unread = triedRows.filter(item => (unknown(item) || (item.state === 'open' && failedOf(item) === undefined)) && !fresh.has(item.item_id));
   for (const read of await Promise.all(unread.map(item => readOne(account, item.item_id)))) if ('item' in read) fresh.set(read.item.item_id, read.item);
   if (!viewOf('list', list.seq) || !sameAccount(account)) return;
@@ -7154,7 +7143,6 @@ export async function sendTicked(include: boolean): Promise<void> {
     return !read || read.state !== item.state || read.state_set_at !== item.state_set_at;
   }).length;
   const left = ticked.length - went.length - elsewhere.length - unconfirmed;
-  // An unknown send still Not sent (or dismissal still Open) may be tried again.
   const missed = triedRows.some(unknown) && triedRows.every(item => went.includes(item) || elsewhere.includes(item) || fresh.get(item.item_id)?.state === item.state);
   const rest = left === 0 ? null : `${left} not ${include ? 'sent' : 'dismissed'}, try again`;
   const uncertain = unconfirmed === 0 ? null : `${unconfirmed} dismissal${unconfirmed === 1 ? '' : 's'} unconfirmed. Check Dismissed or try reading again.`;

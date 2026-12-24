@@ -59,7 +59,6 @@ describe('a meeting\'s list', () => {
     // One owner (you): no owner line.
     expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Select follow-ups', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
     expect(text(byTestId(parts, 'follow-ups-foot')[0]).startsWith('Send 3Dismiss 3')).toBe(true);
-    // Every selectable row has a tick just before its mark; the open row starts unchecked.
     const rows = byTestId(tree, 'follow-up-row');
     expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', 'send-box']);
   });
@@ -162,7 +161,6 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     // What it is, a faint mark beside its title, for a document only.
     expect(part(row(tree, 2), 'follow-up-kind')!.props.title).toBe('Page');
     expect(part(row(tree, 3), 'follow-up-kind')).toBeUndefined();
-    // All current rows you can dismiss have a tick, unchecked until selected.
     const ticks = byTestId(tree, 'follow-up-row').flatMap(node => elements(node).filter(entry => entry.props.class === 'send-box').map(box => [node.props['data-item'], box.props.checked]));
     expect(ticks).toEqual([1, 2, 4, 5, 3].map(n => [id(n), false]));
   });

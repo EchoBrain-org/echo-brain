@@ -117,7 +117,6 @@ describe('a follow-ups list with a follow-up from a chat', () => {
     expect(byTestId(row('itm_chat-0001'), 'follow-up-from').map(text)).toEqual(['From a chat']);
     expect(byTestId(row(meeting.item_id), 'follow-up-from')).toEqual([]);
     expect(row('itm_chat-0001').props.title).toBe('Follow-up · From a chat · No owner yet · Due Nov 20');
-    // Even without an owner, the draft can be selected for dismissal.
     const box = (id: string) => elements(row(id)).filter(node => node.props.class === 'send-box');
     expect([box('itm_chat-0001').length, box('itm_chat-0002').length, box(meeting.item_id).length]).toEqual([1, 1, 1]);
     expect(store.sendable(draft(1))).toBe(false);

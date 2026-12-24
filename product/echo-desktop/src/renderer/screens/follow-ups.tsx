@@ -297,7 +297,6 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   const toSend = tickedRows(list, 'send').length;
   const eligible = selectableRows(list).length;
   const frozen = !listActs(list);
-  // Keep the marks in one column whenever any shown row has a tick.
   const ticking = eligible > 0;
   const mores = moreAfter(list);
   const listed = (entries: readonly OpenItemView[]) => entries.map(item => (

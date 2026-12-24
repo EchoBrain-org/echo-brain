@@ -1115,7 +1115,6 @@ export function createOrganizationAuthorityHttpServer(
       }
       const personGet = method === "GET" ? personReadGets.get(url.pathname) : undefined;
       if (personGet !== undefined) {
-        // Authenticated first; only the project activity read accepts the own-notes opt-in.
         const access_token = accessToken(request.headers.authorization);
         options.sessions.authenticateAccess({ access_token });
         const includeOwnNotes = url.pathname === PERSON_PROJECT_ACTIVITY_PATH_V1 && url.search === PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY;

@@ -167,7 +167,6 @@ describe('Only me reads and changes', () => {
     override('list.page', () => ok({ items: privateRows, next_cursor: null, meetings_held: false }));
     const store = await startStore();
     expect(store.getState().news.size).toBe(0);
-    // A capture from the phone, newer on the Authority's clock but older than Date.now().
     latest = '2026-10-20T10:00:01.000Z';
     const phone = row('Phone note', { added_at: latest });
     privateRows = [phone, note];
