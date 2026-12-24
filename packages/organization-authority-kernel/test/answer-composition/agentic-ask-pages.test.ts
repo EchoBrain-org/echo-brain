@@ -77,7 +77,7 @@ describe('Agentic Ask live pages', () => {
 });
 
 
-it('plans two registered page providers without a provider-specific selector or routing branch', async () => {
+it('plans two registered page providers without a provider-specific selector or routing branch, and takes a source id for its selector', async () => {
   const descriptors = [
     { source_id: 'knowledge-a', selector: 'handbook', kind: 'page' as const, description: 'Company handbook pages.', metadata_only_list: true },
     { source_id: 'knowledge-b', selector: 'runbooks', kind: 'page' as const, description: 'Operational runbook pages.', metadata_only_list: true },
@@ -87,14 +87,14 @@ it('plans two registered page providers without a provider-specific selector or 
   }));
   const desk: EvidenceDeskPortV2 = {
     scope: { kind: 'global' }, live_sources: descriptors,
-    list: vi.fn(async input => { expect(input.source).toBe('knowledge-a'); return pageResult(items[0]!); }),
+    list: vi.fn(async input => input.cursor === undefined ? { ...pageResult(items[0]!), next_cursor: 'page-2' } : { items: [], truncated: false, receipt_digests: [] }),
     search: vi.fn(async input => { expect(input.source).toBe('knowledge-b'); expect(input.kinds).toEqual(['page']); return pageResult(items[1]!); }),
     open: vi.fn(async input => { const item = items.find(value => value.id === input.item)!; if (item.citation.kind !== 'page') throw new Error('Expected a page fixture'); return pageResult({ ...item, text, citation: { ...item.citation, text_sha256: sha256Digest(text) } }); }),
     revalidate: vi.fn(async () => checked),
   };
   const part = (status: 'open' | 'found') => [{ question: 'Compare the two plans.', notes: '', needs: [{ need: 'Both plans', status, evidence: status === 'found' ? ['E1', 'E2'] : [] }] }];
   const replies = [
-    { parts: part('open'), actions: [{ tool: 'list', args: { source: 'handbook' } }, { tool: 'search', args: { source: 'runbooks', query: 'launch plan' } }] },
+    { parts: part('open'), actions: [{ tool: 'list', args: { source: 'handbook' } }, { tool: 'list', args: { source: 'knowledge-a' } }, { tool: 'search', args: { source: 'runbooks', query: 'launch plan' } }] },
     { parts: part('open'), actions: [{ tool: 'open', args: { id: 'E1' } }, { tool: 'open', args: { id: 'E2' } }] },
     { parts: part('found'), actions: [{ tool: 'finish', args: {} }] },
     writerReply([{ text: 'Both plans say EVT begins Tuesday.', evidence: ['E1', 'E2'] }]),
@@ -104,5 +104,6 @@ it('plans two registered page providers without a provider-specific selector or 
   expect(answer).toMatchObject({ schema_version: 8, outcome: 'answered' });
   expect(answer.citations.map(value => value.citation.kind === 'page' ? value.citation.tool_id : undefined)).toEqual(['knowledge-a', 'knowledge-b']);
   expect(JSON.parse(prompts[0]!.user_prompt).source_catalog.map((value: { source: string }) => value.source)).toEqual(['meetings', 'documents', 'handbook', 'runbooks']);
-  expect(desk.list).toHaveBeenCalledOnce(); expect(desk.search).toHaveBeenCalledOnce(); expect(desk.open).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(desk.list).mock.calls.map(([input]) => [input.source, input.cursor])).toEqual([['knowledge-a', undefined], ['knowledge-a', 'page-2']]);
+  expect(desk.search).toHaveBeenCalledOnce(); expect(desk.open).toHaveBeenCalledTimes(2);
 });
