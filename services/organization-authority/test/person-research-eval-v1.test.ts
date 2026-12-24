@@ -289,14 +289,15 @@ describe('staging research evaluation runs', () => {
   });
 
   it.each([
-    [new Error('socket closed'), 'stale_access_state'],
-    [new AuthorityOperationError('unauthorized', 'grant revoked'), 'unauthorized'],
-  ])('refuses and drops a result when its access check fails with %s, even for a reader who cancelled', async (thrown, code) => {
+    [new Error('socket closed'), 'stale_access_state', true],
+    [new AuthorityOperationError('unauthorized', 'grant revoked'), 'unauthorized', true],
+    [new DOMException('provider gave up', 'AbortError'), 'stale_access_state', false],
+  ])('refuses and drops a result when its access check fails with %s as %s (the reader cancelled: %s)', async (thrown, code, cancelled) => {
     const h = harness();
     const run = await h.application.start({ access_token: 'token-a', request: ask('Checked?') });
     await h.settled('token-a', run.run_id);
     const controller = new AbortController();
-    h.deskAuthorize.mockImplementationOnce(() => { controller.abort(); throw thrown; });
+    h.deskAuthorize.mockImplementationOnce(() => { if (cancelled) controller.abort(); throw thrown; });
     expect(await h.application.read({ access_token: 'token-a', request: { schema_version: 1, run_id: run.run_id }, signal: controller.signal })).toMatchObject({ status: 'failed', error: { code } });
     await expect(h.read('token-a', run.run_id)).rejects.toMatchObject({ code: 'not_found' });
     h.application.close();
