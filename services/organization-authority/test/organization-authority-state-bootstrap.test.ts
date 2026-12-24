@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
-  renameSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +12,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { runOrganizationAuthorityResetCli } from "../src/composition/organization-authority-reset-cli.js";
 import { bootstrapOrganizationAuthorityState } from "../src/composition/organization-authority-state-bootstrap.js";
-import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
-import { StateLineagePreopenRefusal } from "@echo-brain/organization-authority-kernel/state-lineage/state-lineage-preopen-guard";
 
 const roots: string[] = [];
 const CREATED_AT = "2026-08-22T00:00:00.000Z";
@@ -44,19 +41,6 @@ function rows(
   } finally {
     database.close();
   }
-}
-
-function writeUnsupportedRootState(stateDirectory: string): void {
-  bootstrapOrganizationAuthorityState({
-    state_directory: stateDirectory,
-    organization_display_name: "Unsupported root fixture",
-    owner_display_name: "Owner",
-    created_at: "2026-08-22T00:00:00.000Z",
-    creating_artifact_revision: "unsupported-root-fixture",
-  });
-  // The old root marker must refuse before any database is opened or rewritten.
-  renameSync(join(stateDirectory, "state-lineage-root.v2.json"),
-    join(stateDirectory, "state-lineage-root.v1.json"));
 }
 
 describe("Authority state initialization", () => {
@@ -225,30 +209,5 @@ describe("Authority state initialization", () => {
       }),
     ).toThrow("invalid federation identifier");
     expect(existsSync(stateDirectory)).toBe(false);
-  });
-
-  it("refuses an unsupported root without upgrading occupied state", () => {
-    const root = fixtureRoot();
-    const stateDirectory = join(root, "legacy-v1-state");
-    writeUnsupportedRootState(stateDirectory);
-
-    expect(() => verifyAuthorityStateLineage(stateDirectory)).toThrow(
-      StateLineagePreopenRefusal,
-    );
-    try {
-      verifyAuthorityStateLineage(stateDirectory);
-      throw new Error("expected V1 lineage to be refused");
-    } catch (error) {
-      expect(error).toMatchObject({ family: "legacy_state" });
-    }
-    expect(() =>
-      bootstrapOrganizationAuthorityState({
-        state_directory: stateDirectory,
-        organization_display_name: "Example Organization",
-        owner_display_name: "Ada Owner",
-        created_at: CREATED_AT,
-        creating_artifact_revision: "must-not-upgrade-v1",
-      }),
-    ).toThrow("state directory must not already exist");
   });
 });

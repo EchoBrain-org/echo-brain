@@ -24,17 +24,13 @@ describe('the line', () => {
   it('while it reads, say how many items before their names come, then the first place of the read and how many other places', () => {
     expect(headline(steps({ type: 'stage', stage: 'reading', pending: 3 }))).toBe('Reading 3 items');
     expect(headline(steps({ type: 'stage', stage: 'reading', pending: 1 }))).toBe('Reading 1 item');
-    // Two decisions of one meeting are one place, as the row names them: two other places.
     const reading = steps({ type: 'searched' }, { type: 'stage', stage: 'reading', pending: 4 },
       { type: 'read', items: [decision('1'), decision('2'), ticket('THERM-48'), passage('6')] });
     expect(headline(reading)).toBe('Reading Tuesday sync and 2 more');
-    // A file is named as a person says it, and a read of one place names it alone.
     expect(headline(steps({ type: 'stage', stage: 'reading', pending: 2 }, { type: 'read', items: [passage('6'), passage('7')] }))).toBe('Reading Launch plan');
-    // The names came for a read before the search after it: nothing to name yet.
     expect(headline(withStep(withStep(reading, { type: 'searched' }), { type: 'stage', stage: 'reading' }))).toBe('Reading');
     expect(placeLabel(passage('6', 'launch_plan_v2.md'))).toBe('launch plan');
     expect(placeLabel(decision('1'))).toBe('Tuesday sync');
-    // Your project, and a Jira project, are places of their own, named by their labels (research tool contract v1).
     const project: AnswerSource = { kind: 'project', label: 'Thermal recovery', project_id: 'prj_6b0f8a52-55a4-4f6e-9a39-6d3c8c3c2a10' };
     const jira: AnswerSource = { kind: 'container', tool_id: 'jira', label: 'Thermal', permalink: 'https://example.atlassian.net/browse/THERM', container: 'jira_project', key: 'THERM' };
     expect(headline(steps({ type: 'stage', stage: 'reading', pending: 2 }, { type: 'read', items: [project, jira] }))).toBe('Reading Thermal recovery and 1 more');
@@ -49,9 +45,7 @@ describe('the line', () => {
       { type: 'read', items: [ticket('THERM-48'), ticket('THERM-46')] },
     );
     expect(progress.read).toEqual([decision('1'), ticket('THERM-48'), ticket('THERM-48'), ticket('THERM-46')]);
-    // Every name the reads promised came.
     expect(progress.pending).toBe(0);
-    // A stage keeps them; a search starts the names over, and a read with no items names nothing new.
     expect(withStep(progress, { type: 'stage', stage: 'checking_access' }).read).toEqual(progress.read);
     const searched = withStep(progress, { type: 'searched' });
     expect(searched.read).toEqual([]);
@@ -65,11 +59,9 @@ describe('the line', () => {
       { type: 'stage', stage: 'reading', pending: 5 },
       { type: 'read', items: [decision('1'), decision('2'), page, ticket('THERM-48'), page] },
     );
-    // Each item read stays, so its count is the Authority's; its names are its places.
     expect(progress.read).toEqual([decision('1'), decision('2'), page, ticket('THERM-48'), page]);
     expect(progress.pending).toBe(0);
     expect(headline(progress)).toBe('Reading Tuesday sync and 2 more');
-    // Reading 7 items of two places: two names.
     const seven = [decision('1'), decision('2'), decision('3'), decision('4'), passage('6'), passage('7'), passage('8')];
     expect(headline(steps({ type: 'stage', stage: 'reading', pending: 7 }, { type: 'read', items: seven }))).toBe('Reading Tuesday sync and 1 more');
   });
@@ -85,7 +77,6 @@ describe('the receipt', () => {
     expect(lookedThrough({ looked_through: 3_000 })).toBe('Looked through 3,000 items');
     expect(duration(52_900)).toBe('52s');
     expect(duration(72_400)).toBe('1m 12s');
-    // As the live timer shows it: whole seconds gone.
     expect(duration(72_000)).toBe('1m 12s');
     expect(duration(33_900)).toBe('33s');
     expect(duration(400)).toBe('0s');

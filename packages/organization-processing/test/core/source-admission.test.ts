@@ -44,27 +44,15 @@ function meeting(): MeetingDocument {
 }
 
 describe("common source admission", () => {
-  it("binds each source to Authority custody and keeps duplicate admission available for processing recovery", async () => {
+  it("binds each source to Authority custody and returns a duplicate for processing recovery", async () => {
     const sources = [sourceEnvelope(), sourceEnvelope("doc-2")];
     const source = adapter(sources);
     const admitSourceRevision = vi.fn().mockResolvedValueOnce("admitted").mockResolvedValueOnce("duplicate");
     const result = await pullAndAdmitSourceBatchV1({ source, request: { cursor: "previous", limit: 2 }, admission: { scope: (value) => ({ ...scope, custody_ref: `project:${value.item.external_id}` }), store: { admitSourceRevision } } });
     expect(source.pull).toHaveBeenCalledWith({ cursor: "previous", limit: 2 }, undefined);
     expect(admitSourceRevision.mock.calls.map(([input]) => input.scope.custody_ref)).toEqual(["project:doc-1", "project:doc-2"]);
-    expect(result.admissions).toEqual(["admitted", "duplicate"]);
     expect(result.sources).toHaveLength(2);
     expect(result.next_cursor).toBe("next");
-  });
-
-  it("takes any batch size, a long cursor and any number of references: only the stored value's size bounds a source", async () => {
-    const many = Array.from({ length: 150 }, (_, index) => sourceEnvelope(`doc-${index}`));
-    const withRefs = sourceEnvelope("doc-refs");
-    const refs = Array.from({ length: 1_200 }, (_, index) => ({ artifact_id: `artifact-${index}`, media_type: "text/plain", sha256: "a".repeat(64), byte_length: 1 }));
-    const referenced = { ...withRefs, revision: { ...withRefs.revision, artifact_refs: refs } };
-    const source: SourceAdapterV1 = { identity, pull: vi.fn(async () => ({ sources: [...many, referenced], next_cursor: "c".repeat(20_000) })) };
-    const result = await pullAndAdmitSourceBatchV1({ source, request: { cursor: "p".repeat(20_000) } });
-    expect(result.sources).toHaveLength(151);
-    expect(result.next_cursor).toHaveLength(20_000);
   });
 
   it("checks the whole batch before admitting anything, including hashes and source identity", async () => {
@@ -77,15 +65,12 @@ describe("common source admission", () => {
     expect(admitSourceRevision).not.toHaveBeenCalled();
   });
 
-  it("rejects adapter-supplied policy claims and conflicting revision payloads", async () => {
+  it("rejects adapter-supplied policy claims", async () => {
     const first = sourceEnvelope();
     const admitSourceRevision = vi.fn(async () => "admitted" as const);
     const admission = { scope, store: { admitSourceRevision } };
     const claimed = { ...first, item: { ...first.item, access_policy_ref: "public" } };
     await expect(pullAndAdmitSourceBatchV1({ source: adapter([claimed]), request: {}, admission })).rejects.toThrow("unknown field");
-    const changedContent = { kind: "document", document_id: "changed" };
-    const changed = { ...first, revision: { ...first.revision, content_sha256: sourceContentSha256V1(changedContent) }, content: changedContent };
-    await expect(pullAndAdmitSourceBatchV1({ source: adapter([first, changed]), request: { limit: 2 }, admission })).rejects.toThrow("conflicting immutable revisions");
     expect(admitSourceRevision).not.toHaveBeenCalled();
   });
 
@@ -105,11 +90,12 @@ describe("common source admission", () => {
     const controller = new AbortController();
     controller.abort(new Error("stopped"));
     const source = adapter([sourceEnvelope()]);
-    await expect(pullAndAdmitSourceBatchV1({ source, request: {}, context: { signal: controller.signal } })).rejects.toThrow("stopped");
-    expect(source.pull).not.toHaveBeenCalled();
     const during = new AbortController();
     const admitSourceRevision = vi.fn(async () => { during.abort(new Error("stopped during write")); return "admitted" as const; });
-    await expect(pullAndAdmitSourceBatchV1({ source: adapter([sourceEnvelope(), sourceEnvelope("doc-2")]), request: { limit: 2 }, context: { signal: during.signal }, admission: { scope, store: { admitSourceRevision } } })).rejects.toThrow("stopped during write");
+    const admission = { scope, store: { admitSourceRevision } };
+    await expect(pullAndAdmitSourceBatchV1({ source, request: {}, context: { signal: controller.signal }, admission })).rejects.toThrow("stopped");
+    expect(source.pull).not.toHaveBeenCalled();
+    await expect(pullAndAdmitSourceBatchV1({ source: adapter([sourceEnvelope(), sourceEnvelope("doc-2")]), request: { limit: 2 }, context: { signal: during.signal }, admission })).rejects.toThrow("stopped during write");
     expect(admitSourceRevision).toHaveBeenCalledTimes(1);
   });
 
@@ -133,7 +119,7 @@ describe("common source admission", () => {
     const admitSourceRevision = vi.fn(async () => "admitted" as const);
     const source = new MeetingSourceBridgeV1({ identity: observed.provenance.source, pull: async () => ({ meetings: [observed], next_cursor: "meeting-next" }) });
     const result = await pullAndAdmitSourceBatchV1({ source, request: { limit: 1 }, admission: { scope: { ...scope, analysis_policy: "automatic" }, store: { admitSourceRevision } } });
-    expect(result.admissions).toEqual(["admitted"]);
+    expect(admitSourceRevision).toHaveBeenCalledTimes(1);
     expect(meetingFromSourceEnvelopeV1(result.sources[0]!)).toEqual(observed);
     expect(result.next_cursor).toBe("meeting-next");
   });

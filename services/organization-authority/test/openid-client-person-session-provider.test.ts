@@ -362,25 +362,14 @@ describe('OpenIdClientPersonSessionProvider', () => {
     expect(Object.fromEntries(issuer.tokenRequests[0]!.body)).toMatchObject(body);
   });
 
-  it.each<{
-    mode: TokenMode;
-    diagnosticStage: 'redemption' | 'response' | 'verification';
-  }>([
-    { mode: 'missing_access_token', diagnosticStage: 'response' },
-    { mode: 'missing_id_token', diagnosticStage: 'verification' },
-    { mode: 'missing_issued_at', diagnosticStage: 'response' },
-    { mode: 'tampered_signature', diagnosticStage: 'response' },
-    { mode: 'invalid_nonce_claim', diagnosticStage: 'verification' },
-    { mode: 'transport_failure', diagnosticStage: 'redemption' },
-  ])('maps $mode to a secret-free terminal stage', async ({ mode, diagnosticStage }) => {
+  it.each<TokenMode>([
+    'missing_access_token', 'missing_id_token', 'missing_issued_at', 'tampered_signature', 'invalid_nonce_claim', 'transport_failure',
+  ])('ends %s in a terminal failure with nothing from the provider', async mode => {
     const issuer = new OfflineOidcIssuer();
     issuer.mode = mode;
     const provider = await discover(issuer);
 
-    await expect(redeem(provider)).resolves.toEqual({
-      kind: 'terminal_failure',
-      diagnostic_stage: diagnosticStage,
-    });
+    await expect(redeem(provider)).resolves.toEqual({ kind: 'terminal_failure' });
     expect(issuer.tokenRequests).toHaveLength(1);
   });
 
@@ -410,10 +399,7 @@ describe('OpenIdClientPersonSessionProvider', () => {
         ...FROZEN_CONFIGURATION,
         client_id: 'another-client',
       }),
-    ).resolves.toEqual({
-      kind: 'terminal_failure',
-      diagnostic_stage: 'configuration',
-    });
+    ).resolves.toEqual({ kind: 'terminal_failure' });
     expect(issuer.tokenRequests).toHaveLength(0);
   });
 });

@@ -1,52 +1,40 @@
 import { Fragment } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Member, OpenItemView, ProjectSummary } from '../../shared/protocol.js';
 import { externalSourceProvider } from '../answer.js';
 import { message } from '../messages.js';
 import {
-  CLOSED_STATES, followUpAge, followUpHover, followUpMark, followUpOrder, followUpProgress, itemHistory, itemKind, itemNames, itemTitle,
+  CLOSED_STATES, dueOnWords, followUpAge, followUpHover, followUpMark, followUpOrder, followUpProgress, fromChat, itemHistory, itemKind, itemNames, itemTitle,
   liveFacts, markWords, monthDay, ownerLine, ownerRows, ownerShown, ownerUnmatched, ownerWords, progressWords, reopenLabel, saysNow, sendLabel, STAGES,
-  summaryTotal, type OwnerFace,
+  summaryTotal, taskOrigin, type OwnerFace,
 } from '../needs.js';
 import {
-  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, filterOwner, findOwner, listDecision, moreAfter, moreFollowUps, openFollowUp, openFollowUps,
-  openListDecision, ownerChoices, pickFollowUpOwner, retryFollowUp, retryFollowUps, sendable, sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows,
-  tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
+  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, canDismissFollowUp, dismissable, editFollowUp, filterOwner, findOwner, listActs, listDecision, moreAfter, moreFollowUps,
+  openCapturedSummary, openFollowUp, openFollowUps, openListDecision, ownerChoices, pageActs, pickFollowUpOwner, retryFollowUp, retryFollowUps, selectableRows, selectFollowUps, sendable,
+  sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows, tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
 } from '../store.js';
 import { FaceMark, KIND_ICON, Tile } from './altitude.js';
 import { OpenIn } from './ask.js';
 import { Face } from './card.js';
 import { within } from './change.js';
+import { EditFollowUp } from './edit-follow-up.js';
 import { Chevron } from './icons.js';
 import { useKeptPlace } from './items.js';
 import { ProgressBar } from './progress-bar.js';
-// Follow-ups from a chat (ADR-0053).
-import { useState } from 'preact/hooks';
-import { dueOnWords, taskOrigin, fromChat } from '../needs.js';
-import { dismissable, editFollowUp, openCapturedSummary, pageActs } from '../store.js';
-import { EditFollowUp } from './edit-follow-up.js';
 
-/** A person, as a chip: their initials in their color, and their first name. */
 function Chip({ person, label }: { person: { membership_id: string; name: string }; label: string }) {
   return <span class="owner-chip"><Face name={person.name} keyed={person.membership_id} /><span class="owner-chip-name">{label}</span></span>;
 }
 
-/** You, as an owner picker offers you. */
 function meOf(state: State): Member | null {
   const account = state.status?.account;
   return account ? { membership_id: account.membership_id, display_name: account.display_name } : null;
 }
 
-/** Nothing has the focus any more: the control that had it went, or was disabled while a change was on its way. */
 function focusLost(): boolean {
   return document.activeElement === null || document.activeElement === document.body;
 }
 
-/**
- * Where the focus goes when an owner picker closes (a pick, Cancel or
- * Escape): back to the item's owner chip, or, when the item left what you
- * see, to the line that says what happened.
- */
 function usePickerFocus(pickerItem: string | undefined, box: { current: HTMLElement | null }, said: { current: HTMLElement | null }) {
   const last = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -58,20 +46,11 @@ function usePickerFocus(pickerItem: string | undefined, box: { current: HTMLElem
   }, [pickerItem]);
 }
 
-/** After a change, focus left with nowhere to go (Send N went, a button changed) moves to the line that says what happened. */
 function useSaidFocus(shown: Said | null, said: { current: HTMLElement | null }) {
   useEffect(() => { if (shown && focusLost()) said.current?.focus({ preventScroll: true }); }, [shown]);
 }
 
-/**
- * An item's owner: a chip ("You" when it is you), or "Pick owner" while it is
- * not sent and ECHO found no one, so it fell back to its approver: a dashed
- * button where you may pick, else plain faint words. Where you may change the
- * owner, it opens the people picker; while a change is on its way it does
- * nothing, and keeps the focus. On a list's row (`flat`, K) it is a face and
- * a first name, dimmed while the item is not sent (it is not with them yet),
- * and "Pick owner" is orange beside an empty circle where a face would be.
- */
+/** aria-disabled while a change is on its way, not disabled, so the button keeps the focus. */
 export function Owner({ state, busy, picking, item, name, flat = false }: { state: State; busy: boolean; picking: boolean; item: OpenItemView; name: string; flat?: boolean }) {
   const me = state.status?.account?.membership_id;
   const unmatched = ownerUnmatched(item);
@@ -96,7 +75,6 @@ export function Owner({ state, busy, picking, item, name, flat = false }: { stat
   );
 }
 
-/** The people picker under an owner chip: you first ("You", as a chip says), then the organization's people by name. Picking one changes the owner at once. */
 export function OwnerPicker({ state, picker, item }: { state: State; picker: Picker; item: OpenItemView }) {
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { field.current?.focus(); }, []);
@@ -120,25 +98,15 @@ export function OwnerPicker({ state, picker, item }: { state: State; picker: Pic
   );
 }
 
-/**
- * What the last change did, in place: "Sent to Mina", "Done · Undo", or why
- * it did not go. Always there, so a screen reader announces each change; it
- * takes the focus when the control that had it went.
- */
-function SaidLine({ said, testid, line }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null } }) {
+/** Always mounted, so a screen reader announces each change. */
+function SaidLine({ said, testid, line, undoLabel = 'Undo', disabled = false }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null }; undoLabel?: string; disabled?: boolean }) {
   return (
     <div ref={line} class={`result-line${said?.error ? ' error' : ''}${said ? '' : ' sr-only'}`} data-testid={testid} role="status" tabIndex={-1}>
-      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" onClick={() => void undoFollowUp()}>Undo</button></>}</>}
+      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" disabled={disabled} onClick={() => void undoFollowUp()}>{undoLabel}</button></>}</>}
     </div>
   );
 }
 
-/**
- * A follow-up's state mark (K): a dashed ring not sent, a ring open, a tick
- * done, a struck ring dismissed; orange when it needs attention, a solid disc
- * once it waited over a week. Its words are its hover, and what a screen
- * reader hears.
- */
 export function StateMark({ item, now }: { item: OpenItemView; now: number }) {
   const { state, tone } = followUpMark(item, now);
   const words = markWords(item, now);
@@ -154,23 +122,14 @@ export function StateMark({ item, now }: { item: OpenItemView; now: number }) {
   );
 }
 
-/** Your projects you know by id (the sidebar's, every page Home read, and archived ones), in the order a row names them. */
 function projectsOf(state: State, ids: readonly string[]): ProjectSummary[] {
   const known = [...altitudeProjects(state), ...state.archivedProjects.items];
   return ids.flatMap(id => known.find(project => project.project_id === id) ?? []);
 }
 
-/**
- * One row (K): a tick when it is not sent and you may send it, its state mark,
- * its title (with a faint mark of what it is when it is not the meeting's own
- * action), its owner, its project's tile and how long it has waited. What it
- * is, its meeting and where it stands with whom are its hover. A click
- * anywhere but its tick and its owner button opens its page.
- */
 function Row({ state, list, item, label, name, now, ticking }: {
   state: State; list: FollowUpList; item: OpenItemView; label: string; name: string; now: number; ticking: boolean;
 }) {
-  // Read rows only first: while ECHO reads it in its tool, its title says what it is and its meeting, faintly.
   const reading = list.reading && awaitingLive(item);
   const me = state.status?.account?.membership_id ?? null;
   const projects = projectsOf(state, item.decision?.project_ids ?? []);
@@ -179,8 +138,8 @@ function Row({ state, list, item, label, name, now, ticking }: {
     <div class={`follow-up-row${ticking ? ' ticking' : ''}`} data-testid="follow-up-row" data-item={item.item_id} data-state={item.state}
       title={followUpHover(item, me, now, state.tools?.items)}
       onClick={event => { if (!within(event, '.send-box, .follow-up-owner-button')) void openFollowUp(item.item_id, item); }}>
-      {ticking && (sendable(item) ? (
-        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={list.busy}
+      {ticking && (canDismissFollowUp(item) ? (
+        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={!listActs(list)}
           onChange={() => tickFollowUp(item.item_id)} />
       ) : <span aria-hidden="true" />)}
       <StateMark item={item} now={now} />
@@ -188,7 +147,6 @@ function Row({ state, list, item, label, name, now, ticking }: {
         <span class={`follow-up-title${reading ? ' reading-title' : ''}`} data-reading={reading || undefined}>{label}</span>
         {item.kind !== 'action' && <span class="follow-up-kind" title={itemKind(item, state.tools?.items)}>{KIND_ICON[item.kind]()}</span>}
         {fromChat(item) && <span class="follow-up-from" data-testid="follow-up-from">{taskOrigin(item)}</span>}
-        {/* Its own day (ADR-0053), faint like where it came from: two same-worded actions read apart. */}
         {item.due_on !== null && <span class="follow-up-from" data-testid="follow-up-row-due">{dueOnWords(item.due_on, now)}</span>}
       </button>
       <Owner state={state} busy={list.busy} picking={list.picker?.item_id === item.item_id} item={item} name={name} flat />
@@ -201,13 +159,6 @@ function Row({ state, list, item, label, name, now, ticking }: {
   </>;
 }
 
-/**
- * The owner line (K, F3): All, then a face for everyone who owns a row read,
- * counted by what they hold open now, then No owner. A face shows only their
- * rows; All, or the same face again, shows everyone's. Each button's hover,
- * over its face too, says whose ("You" for you) and what a click does. Counts
- * cover the rows read so far: they grow as More reads more.
- */
 function Owners({ faces, shown, me }: { faces: readonly OwnerFace[]; shown: string | null; me: string | null }) {
   const pick = (face: OwnerFace) => {
     const who = face.key === me ? 'You' : face.name;
@@ -230,22 +181,15 @@ function Owners({ faces, shown, me }: { faces: readonly OwnerFace[]; shown: stri
   );
 }
 
-/**
- * The list's head: its name, and under it what it is. A meeting's says how
- * far its follow-ups have come ("Approved Oct 6 · 1 of 4 sent · 0 done",
- * dismissed ones left out), with a thin bar under it; a project's says the
- * project.
- */
 function Head({ list }: { list: FollowUpList }) {
   const progress = list.scope === 'record' && list.summary ? followUpProgress(list.summary) : null;
   const decision = listDecision(list);
   const heading = list.scope === 'record' ? list.title ?? decision?.title ?? 'Follow-ups' : list.ids ? list.title ?? 'Follow-ups' : 'Follow-ups';
   const day = decision ? monthDay(decision.approved_at) : null;
-  // A meeting's approval opens its decision page over the list, when you approved it.
   const approved = list.scope !== 'record' || !day ? null
     : list.stage?.mine ? <button type="button" class="link-button inline faint-link" onClick={() => void openListDecision()}>Approved {day}</button> : <span>Approved {day}</span>;
   const count = progress && progress.total > 0 ? progressWords(progress) : null;
-  // Yours has no heading on the page (the title row names it), but for a screen reader, and to take the focus when it opens.
+  // Yours has no visible heading (the title row names it), but a screen reader hears one and it takes the focus.
   return (
     <header class={`follow-ups-head${list.scope === 'involved' ? ' sr-only' : ''}`}>
       <h1 tabIndex={-1}>{heading}</h1>
@@ -259,23 +203,9 @@ function Head({ list }: { list: FollowUpList }) {
   );
 }
 
-/**
- * A follow-ups list (One place to look v1, K): a meeting's, a project's, a
- * notification's, or yours (everything you sent or own), each the same. Its
- * owner line, while two or more own its rows, shows one owner's rows at a
- * time. Its current work is one list, what needs attention first, with its
- * own More; once that is read to its end, each closed status folds at the
- * end, counted over the whole list ("Done 12"), opening and closing (yours
- * and a project's start closed) with its own More. Send N and Dismiss N act
- * on the ticked Not sent rows that show, right under the current rows (held
- * at the window's foot while the list runs past it); the list stays where it
- * was, and the same foot says what happened. Every row opens its page, and
- * Back returns to that row.
- */
 export function FollowUps({ state, list }: { state: State; list: FollowUpList }) {
   const { column, returned } = useKeptPlace(`follow-ups:${list.seq}`);
   const said = useRef<HTMLDivElement>(null);
-  // Opened, the heading takes the focus; come back to, the row it was left from does, and again once a read moved that row.
   const openedRow = () => (list.opened ? column.current?.querySelector<HTMLElement>(`[data-item="${list.opened}"] .follow-up-open`) ?? null : null);
   useEffect(() => {
     const row = returned.current ? openedRow() : null;
@@ -285,7 +215,6 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   useEffect(() => { if (!list.loading && returned.current && focusLost()) openedRow()?.focus({ preventScroll: true }); }, [list.loading]);
   usePickerFocus(list.picker?.item_id, column, said);
   useSaidFocus(list.said, said);
-  // Each row as it shows, its live part laid over it, and its names, worked out once each time the rows change.
   const items = useMemo(() => list.items.map(item => shownItem(item, list.live)), [list.items, list.live]);
   const names = useMemo(() => itemNames(items), [items]);
   const now = Date.now();
@@ -294,8 +223,10 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   const owner = ownerShown(items, list.owner);
   const rows = followUpOrder(ownerRows(items, list.owner), now);
   const ticked = tickedRows(list).length;
-  // A tick's room in every row once one row has a tick (only current work is ever sent), so the marks stay in one column.
-  const ticking = rows.active.some(sendable);
+  const toSend = tickedRows(list, 'send').length;
+  const eligible = selectableRows(list).length;
+  const frozen = !listActs(list);
+  const ticking = eligible > 0;
   const mores = moreAfter(list);
   const listed = (entries: readonly OpenItemView[]) => entries.map(item => (
     <Row key={item.item_id} state={state} list={list} item={item} label={names.get(item.item_id)!.label} name={names.get(item.item_id)!.name} now={now} ticking={ticking} />
@@ -304,8 +235,6 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
     <button type="button" class="link-button more" data-testid={part === 'active' ? 'follow-ups-more' : 'follow-ups-more-closed'} disabled={list.loading}
       onClick={() => void moreFollowUps(part)}>More</button>
   );
-  // Current work read to its end, each closed status folds at the end, counted over the whole list ("Done 12"), or, under a
-  // filter, not counted (the counts are everyone's); opened, its rows show.
   const ended = list.reads.some(read => read.parts.includes('active') && read.next === null);
   const fold = (status: (typeof CLOSED_STATES)[number]) => {
     const total = list.summary?.[status] ?? rows[status].length;
@@ -332,15 +261,20 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
     <div class="column follow-ups" data-testid="follow-ups" ref={column} aria-busy={list.loading || list.busy}>
       <Head list={list} />
       {faces.length > 1 && <Owners faces={faces} shown={owner} me={me} />}
+      {ticking && <div class="follow-ups-select" role="group" aria-label="Select follow-ups">
+        <button type="button" class="link-button" disabled={frozen || ticked === eligible} onClick={() => selectFollowUps(true)}>Select all shown</button>
+        <button type="button" class="link-button" disabled={frozen || ticked === 0} onClick={() => selectFollowUps(false)}>Clear selection</button>
+        <span class="faint" aria-live="polite">{ticked} selected</span>
+      </div>}
       {rows.active.length > 0 && <section class="follow-ups-rows" aria-label="Follow-ups not done yet">{listed(rows.active)}</section>}
-      {/* Under the rows it acts on. No tick and nothing said: it takes no room, and its status line stays where a screen reader hears it. */}
+      {/* Always mounted, so its status line stays where a screen reader hears it. */}
       <div class={foot ? 'follow-ups-foot' : 'sr-only'} data-testid="follow-ups-foot">
         {ticked > 0 && <>
-          <button type="button" class="primary-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(true)}>Send {ticked}</button>
-          <button type="button" class="plain-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
+          {toSend > 0 && <button type="button" class="primary-button small" title="Send selected follow-ups ready to send" disabled={frozen} onClick={() => void sendTicked(true)}>Send {toSend}</button>}
+          <button type="button" class="plain-button small" title="Dismiss all selected follow-ups" disabled={frozen} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
         </>}
         {list.busy && <span class="asking" aria-hidden="true"><i /><i /><i /></span>}
-        <SaidLine said={list.said} testid="follow-ups-said" line={said} />
+        <SaidLine said={list.said} testid="follow-ups-said" line={said} disabled={frozen} undoLabel={`Reopen ${list.undoDismissals?.length ?? 0}`} />
       </div>
       {more('active')}
       {CLOSED_STATES.map(fold)}
@@ -356,21 +290,12 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   );
 }
 
-/**
- * Open in Jira (or the item's own tool), only for an item ECHO opened for you
- * just now: the tool checks your access when it opens.
- */
 function OpenInTool({ state, item }: { state: State; item: OpenItemView }) {
   const source = item.reach === 'opened' ? item.current?.source : undefined;
   if (!source || !('permalink' in source)) return null;
   return <OpenIn source={source} provider={externalSourceProvider(source, state.tools?.items)} item />;
 }
 
-/**
- * Why a document is a follow-up: what it says now (with its tool's facts in
- * one faint line) beside what the meeting decided. A meeting's action needs
- * none: its line above says it came from the meeting.
- */
 function Why({ state, item, reading }: { state: State; item: OpenItemView; reading: boolean }) {
   const facts = liveFacts(item);
   return (
@@ -390,18 +315,15 @@ function Why({ state, item, reading }: { state: State; item: OpenItemView; readi
   );
 }
 
-/** Edit, under a follow-up from a chat you may edit (ADR-0053): its one line and its due date, in place. */
 function Edit({ page, item }: { page: ItemPage; item: OpenItemView }) {
   const [editing, setEditing] = useState(false);
   if (!editing) return <button type="button" class="link-button inline" data-testid="follow-up-edit" disabled={page.busy} onClick={() => setEditing(true)}>Edit</button>;
   return <EditFollowUp item={item} meeting={item.meeting_origin !== undefined} busy={page.busy} save={editFollowUp} close={() => setEditing(false)} />;
 }
 
-/** The one next step, by status and your rights: one primary button, one secondary at most. */
 function Actions({ state, page, item }: { state: State; page: ItemPage; item: OpenItemView }) {
   const me = state.status?.account?.membership_id ?? null;
   const frozen = page.busy;
-  // A follow-up from a chat (ADR-0053) offers nothing from a copy not read since: only once the page's own read succeeded.
   if (!pageActs(page)) return null;
   if (sendable(item)) {
     return <>
@@ -409,7 +331,6 @@ function Actions({ state, page, item }: { state: State; page: ItemPage; item: Op
       <button type="button" class="plain-button" disabled={frozen} onClick={() => void sendFollowUp(false)}>Dismiss</button>
     </>;
   }
-  // A follow-up from a chat that nobody owns yet (ADR-0053) is sent once someone is picked; it may be dismissed meanwhile.
   if (dismissable(item)) {
     return <>
       <div class="faint">Pick an owner to send it</div>
@@ -426,13 +347,6 @@ function Actions({ state, page, item }: { state: State; page: ItemPage; item: Op
   return <button type="button" class="primary-button" disabled={frozen} onClick={() => void setFollowUpState('open')}>{reopenLabel(item, me)}</button>;
 }
 
-/**
- * One follow-up's page (F5): its title and status; what it is and the
- * meeting it came from (which opens that meeting's follow-ups, or goes back
- * to them); why it is here; what happened to it; and, beside them, its owner
- * and the one next step. After a change the page stays and says what
- * happened; one that took it out of what you see says so, with Back.
- */
 export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
@@ -450,12 +364,10 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
       </div>
     );
   }
-  // Gone (with no copy, the only way here): it no longer exists for you, whatever its kind.
   if (page.gone || !item) {
     return (
       <div class="column center" ref={box} data-testid="follow-up-gone">
         <h1 class="card-title" tabIndex={-1}>{item ? itemTitle(item) : 'Follow-up'}</h1>
-        {/* Gone, nothing acts on it: no Undo either, only Back. */}
         <SaidLine said={page.said && { ...page.said, undo: undefined }} testid="follow-up-said" line={said} />
         <div class="notice">You no longer see this follow-up</div>
         <button type="button" class="link-button" onClick={closeFollowUp}>Back</button>
@@ -466,7 +378,6 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
   const { decision } = item;
   const day = decision ? monthDay(decision.approved_at) : null;
   const due = dueOnWords(item.due_on);
-  // Its row shows at once; while ECHO reads it in its tool, its title says what it is and its meeting, faintly.
   const reading = page.loading && awaitingLive(item);
   return (
     <div class="column card" ref={box}>
@@ -505,7 +416,6 @@ export function FollowUp({ state, page }: { state: State; page: ItemPage }) {
             <Owner state={state} busy={page.busy} picking={page.picker !== null} item={pageActs(page) ? item : { ...item, can: { ...item.can, assign: false } }} name={itemTitle(item)} />
             {page.picker && <OwnerPicker state={state} picker={page.picker} item={item} />}
             <div class="card-rule" />
-            {/* Undo is an action: on a follow-up from a chat, only from a copy read since (ADR-0053). */}
             <SaidLine said={page.said && !pageActs(page) ? { ...page.said, undo: undefined } : page.said} testid="follow-up-said" line={said} />
             <Actions state={state} page={page} item={item} />
             {page.busy && <span class="asking card-busy"><i /><i /><i /></span>}

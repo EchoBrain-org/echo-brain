@@ -1,27 +1,16 @@
-import { runPersonClientCli } from "../../src/product/person-client/composition.js";
 import type { PersonToolProviderV1 } from "@echo-brain/organization-api";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { emptyHome, runCli } from "./signed-in-home.js";
 
 // Help and refusals never reach the store, but they still run against a home of their own.
-const home = mkdtempSync(join(tmpdir(), "echo-person-help-"));
-afterAll(() => rmSync(home, { recursive: true, force: true }));
+const home = emptyHome("echo-person-help-");
 
 async function run(argv: readonly string[], tool_providers?: readonly PersonToolProviderV1[]) {
-  let stdout = "";
-  let stderr = "";
   const network = vi.fn();
-  const code = await runPersonClientCli(argv, {
-    home_directory: home,
-    fetch: network,
-    ...(tool_providers === undefined ? {} : { tool_providers }),
-    stdout: { write: (value) => ((stdout += String(value)), true) },
-    stderr: { write: (value) => ((stderr += String(value)), true) },
-  });
-  return { code, stdout, stderr, network };
+  return { ...await runCli(argv, { home_directory: home, fetch: network, ...(tool_providers === undefined ? {} : { tool_providers }) }), network };
 }
 
 async function help(argv: readonly string[]): Promise<string> {

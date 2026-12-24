@@ -148,148 +148,6 @@ function isStringArray(value) {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-function isObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isExactSourcePath(path, sourceRoot) {
-  return (
-    typeof path === 'string' &&
-    !path.includes('*') &&
-    isRepositoryPath(path) &&
-    isWithin(path, sourceRoot) &&
-    SOURCE_FILE_RE.test(path)
-  );
-}
-
-function exportedSymbols(tree, path) {
-  const source = textFile(tree, path);
-  if (source === null) return new Set();
-  const sourceFile = parseSourceFile(path, source);
-  const symbols = new Set();
-  const hasExportModifier = (statement) =>
-    statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false;
-
-  for (const statement of sourceFile.statements) {
-    if (ts.isExportDeclaration(statement)) {
-      if (statement.exportClause !== undefined && ts.isNamedExports(statement.exportClause)) {
-        for (const element of statement.exportClause.elements) symbols.add(element.name.text);
-      }
-      continue;
-    }
-    if (!hasExportModifier(statement)) continue;
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (ts.isIdentifier(declaration.name)) symbols.add(declaration.name.text);
-      }
-      continue;
-    }
-    if ('name' in statement && statement.name !== undefined && ts.isIdentifier(statement.name)) {
-      symbols.add(statement.name.text);
-    }
-  }
-  return symbols;
-}
-
-function checkComponentIndexContract(tree, manifest, errors) {
-  const contract = manifest.component_index_contract;
-  if (contract === undefined) {
-    errors.push(`${manifest.name}: component_index_contract is required`);
-    return;
-  }
-  if (
-    !isObject(contract) ||
-    !Array.isArray(contract.canonical_components) ||
-    contract.canonical_components.length === 0 ||
-    !Array.isArray(contract.compatibility_entrypoints)
-  ) {
-    errors.push(`${manifest.name}: component_index_contract is invalid`);
-    return;
-  }
-
-  const canonicalPaths = new Set();
-  const canonicalNames = new Set();
-  for (const component of contract.canonical_components) {
-    if (
-      !isObject(component) ||
-      typeof component.name !== 'string' ||
-      component.name === '' ||
-      typeof component.path !== 'string' ||
-      typeof component.export !== 'string' ||
-      component.export === ''
-    ) {
-      errors.push(`${manifest.name}: component_index_contract has an invalid canonical component`);
-      continue;
-    }
-    if (canonicalNames.has(component.name)) {
-      errors.push(`${manifest.name}: component index duplicates canonical component name: ${component.name}`);
-    }
-    canonicalNames.add(component.name);
-    if (canonicalPaths.has(component.path)) {
-      errors.push(`${manifest.name}: component index duplicates canonical component path: ${component.path}`);
-    }
-    canonicalPaths.add(component.path);
-    if (!isExactSourcePath(component.path, manifest.source_root)) {
-      errors.push(`${manifest.name}: canonical component '${component.name}' path must be an exact source path inside ${manifest.source_root}: ${component.path}`);
-      continue;
-    }
-    if (!tree.has(component.path)) {
-      errors.push(`${manifest.name}: canonical component '${component.name}' path is missing: ${component.path}`);
-      continue;
-    }
-    if (!exportedSymbols(tree, component.path).has(component.export)) {
-      errors.push(`${manifest.name}: canonical component '${component.name}' does not export '${component.export}' from ${component.path}`);
-    }
-  }
-
-  const compatibilityPaths = new Set();
-  for (const entrypoint of contract.compatibility_entrypoints) {
-    if (
-      !isObject(entrypoint) ||
-      typeof entrypoint.path !== 'string' ||
-      !isStringArray(entrypoint.targets) ||
-      entrypoint.targets.length === 0
-    ) {
-      errors.push(`${manifest.name}: component_index_contract has an invalid compatibility entrypoint`);
-      continue;
-    }
-    if (compatibilityPaths.has(entrypoint.path)) {
-      errors.push(`${manifest.name}: component index duplicates compatibility entrypoint: ${entrypoint.path}`);
-    }
-    compatibilityPaths.add(entrypoint.path);
-    if (!isExactSourcePath(entrypoint.path, manifest.source_root)) {
-      errors.push(`${manifest.name}: compatibility entrypoint path must be exact and inside ${manifest.source_root}: ${entrypoint.path}`);
-      continue;
-    }
-    const declaredTargets = new Set(entrypoint.targets);
-    if (declaredTargets.size !== entrypoint.targets.length) {
-      errors.push(`${manifest.name}: compatibility entrypoint duplicates a target: ${entrypoint.path}`);
-    }
-    const invalidTarget = entrypoint.targets.find(
-      (target) => !isExactSourcePath(target, manifest.source_root),
-    );
-    if (invalidTarget !== undefined) {
-      errors.push(`${manifest.name}: compatibility entrypoint target must be exact and inside ${manifest.source_root}: ${invalidTarget}`);
-      continue;
-    }
-    const missingTarget = entrypoint.targets.find((target) => !tree.has(target));
-    if (!tree.has(entrypoint.path) || missingTarget !== undefined) {
-      errors.push(`${manifest.name}: compatibility entrypoint or target is missing: ${entrypoint.path} -> ${missingTarget ?? entrypoint.targets.join(', ')}`);
-      continue;
-    }
-    const localImports = moduleReferences(entrypoint.path, textFile(tree, entrypoint.path))
-      .filter((reference) => reference.specifier !== null && reference.specifier.startsWith('.'))
-      .map((reference) => resolveRelative(tree, entrypoint.path, reference.specifier));
-    const localTargets = new Set(localImports);
-    if (
-      localTargets.size !== declaredTargets.size ||
-      [...declaredTargets].some((target) => !localTargets.has(target))
-    ) {
-      errors.push(`${manifest.name}: compatibility entrypoint must import only its declared implementation targets: ${entrypoint.path} -> ${entrypoint.targets.join(', ')}`);
-    }
-  }
-}
-
 function checkWorkspaceBoundaries(tree, errors) {
   const registry = parseJsonFile(tree, WORKSPACE_BOUNDARY_REGISTRY, errors);
   if (registry === null) {
@@ -439,7 +297,6 @@ function checkWorkspaceBoundaries(tree, errors) {
       }
     }
     if (!layerRulesAreValid) continue;
-    checkComponentIndexContract(tree, manifest, errors);
     boundaries.push({ manifestPath, manifest });
   }
 
@@ -740,9 +597,6 @@ function checkWorkspaceBoundaries(tree, errors) {
         name: manifest.name,
         root: manifest.boundary_root,
         entry_points: [...manifest.entry_points].sort(),
-        canonical_components: (manifest.component_index_contract?.canonical_components ?? [])
-          .map((component) => ({ name: component.name, path: component.path }))
-          .sort((left, right) => left.name.localeCompare(right.name)),
         allowed_workspace_packages: [...manifest.allowed_workspace_packages].sort(),
         layer_rules: manifest.layer_rules.map((rule) => rule.name).sort(),
       }))

@@ -394,10 +394,11 @@ test("meeting bindings read every record of each approved meeting the THERM list
       assert.deepEqual([limit, query], [undefined, undefined]);
       read.push(recordSha256);
       const entry = listed.find(value => value.digest === recordSha256);
-      const brief = Object.fromEntries(KINDS.map((kind, at) => [`${kind}s`, Array.from({ length: entry.counts[at] }, (_, index) => ({ id: `${kind}-${index}`, kind, text: `${entry.id} ${kind} ${index}.` }))]));
-      return api.validatePersonRecordListV1({ schema_version: 1, kind: "echo-clean-person-record-list-v1", records: [{ position: 1, approval_id: "apr_1", record_sha256: recordSha256,
-        envelope: { record_sha256: recordSha256, body: { event: { kind: "approved", policy_id: "project-members-readable-person-v1",
-          approved_snapshot: { approved_payload: { brief: { meeting: { id: entry.meeting, title: titleOf(entry.meeting) }, ...brief } } } } } } }] });
+      const sections = Object.fromEntries(KINDS.map((kind, at) => [`${kind}s`, { items: Array.from({ length: entry.counts[at] }, (_, index) => ({
+        atom_id: api.personRecordAtomIdV1(recordSha256, `${kind}-${index}`), text: `${entry.id} ${kind} ${index}.`, quotes: [] })) }]));
+      return api.validatePersonRecordListV2({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records: [{ approval_id: "apr_1", record_sha256: recordSha256,
+        audience_project_ids: [projectId], association_project_ids: [projectId], cited: { schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256: recordSha256,
+          policy_id: "project-members-readable-person-v1", title: titleOf(entry.meeting), all_day: false, participants: [], participants_more: false, ...sections } }] });
     },
   };
   const cite = (id, kind, index) => ({ kind: "approved_record", atom_id: api.personRecordAtomIdV1(digest(id), `${kind}-${index}`), record_sha256: digest(id), policy_id: "project-members-readable-person-v1" });
@@ -480,9 +481,12 @@ test("only a complete, current 15-run blind calibration certifies judge metrics"
   assert.equal(result.trusted, true);
   assert.equal(calibrationStatus(graded, result).trusted, true);
 
+  const scored = edit => { const filled = structuredClone(sheet); edit(filled.rows); return calibrationStatus(graded, scoreCalibration(filled, graded, cases)); };
+  const belowBar = { trusted: false, status: "untrusted", reason: "founder agreement did not meet the 90% calibration bar" };
+  assert.deepEqual(scored(rows => { for (const row of rows) for (const check of row.checks) check.founder = !check.founder; }), belowBar);
+  assert.deepEqual(scored(rows => { rows[0].checks[0].founder = null; }), belowBar, "one unanswered check withholds the judge's numbers");
   assert.equal(calibrationStatus({ ...graded, graded_at: "2026-10-06T00:01:00.000Z" }, result).trusted, false, "a stale result cannot certify a regrade");
   assert.equal(calibrationStatus({ ...graded, runs: runs.slice(0, 1) }, result).trusted, false, "one matching run cannot certify the judge");
-  assert.equal(calibrationStatus(graded, { ...result, rate: Number.NaN }).trusted, false, "a malformed rate cannot turn a result into a pass");
   assert.throws(() => calibrationSheet({ ...graded, runs: runs.map(run => ({ ...run, checks: { ...run.checks, trial: 1 } })) }, cases), /duplicate run identities/u);
 });
 

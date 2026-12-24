@@ -30,7 +30,6 @@ async function signIn(page: Page) {
   await page.getByTestId('signin-url').fill('https://authority.example');
   await page.getByTestId('signin-button').click();
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
-  // Neither the sign-in address, the loopback receiver nor a token reaches the page.
   const html = await page.content();
   for (const secret of ['accounts.example', '127.0.0.1', 'A'.repeat(43), 'R'.repeat(43)]) expect(html).not.toContain(secret);
 }
@@ -44,11 +43,9 @@ test('signing in lands on Home, and signing in again as the same person keeps th
   await page.keyboard.press('Escape');
   await page.getByTestId('ask-field').fill('apollo');
   await expect(page.getByTestId('ask-field')).toHaveValue('apollo');
-  // Signed out elsewhere, as the terminal's `person logout` does.
   rmSync(join(home, '.local', 'share', 'echo-brain', 'person', 'session.v1.json'));
   await emit(app, 'echo-test:shown');
   await signIn(page);
-  // Signing out is a real change of access: the bar's text went with it.
   await expect(page.getByTestId('ask-field')).toHaveValue('');
   await emit(app, 'echo-test:capture');
   await expect(page.getByTestId('compose-body')).toHaveValue('Half a thought');
@@ -120,7 +117,6 @@ test('an offline foreground refresh keeps you signed in, and a note is not sent 
   const { page, app } = run;
   await expect(page.getByTestId('home-error')).toContainText('ECHO cannot be reached. Check your connection');
   await expect(page.getByTestId('signed-out')).toHaveCount(0);
-  // Nothing reaches the Authority.
   await expectOfflineStartup();
   // Returning to ECHO reads local status, Home and the change check again. Each still fails before sending.
   const statuses = () => readFileSync(join(run.userData, 'logs', 'desktop.log'), 'utf8').match(/app\.status ok/g)?.length ?? 0;
@@ -165,7 +161,6 @@ test('past the weekly sign-in, ECHO asks to sign in again in plain words, never 
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByTestId('signed-out')).toContainText('Sign in again to use ECHO');
   await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in once a week.');
-  // The client knew the week was over: no refresh went out, so no refresh token was spent.
   expect(refreshes()).toHaveLength(0);
   // The call that asked for the refresh says why; the calls waiting behind it say signed out. None says the account changed.
   const log = () => readFileSync(join(userData, 'logs', 'desktop.log'), 'utf8');
@@ -185,7 +180,6 @@ test('past the weekly sign-in, ECHO asks to sign in again in plain words, never 
   await expect.poll(async () => (await host('app.status', {})).value?.session_ended, { timeout: 10_000 })
     .toEqual({ reason: 'reauthentication_required', authority: 'https://authority.example' });
   await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in once a week.');
-  // One click: Google in the browser (the fixture's), for the same organization, and a new week.
   await page.getByTestId('signin-again').click();
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
   await expect(page.getByTestId('signin-reason')).toHaveCount(0);
@@ -201,7 +195,6 @@ test('a host that keeps exiting is given up on, the page says ECHO could not sta
   await expect.poll(log, { timeout: 10_000 }).toContain('host gave-up');
   expect(log().match(/host exit/g)).toHaveLength(3);
   await expect(page.getByTestId('start-failed')).toBeVisible();
-  // Saving an invitation under the same name works again.
   const folder = join(home, 'ECHO invitation for Kim');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never; }, folder);
   type Reply = { ok: boolean; value?: { handle: string }; failure?: { code: string; mutation_outcome?: string } };
@@ -214,7 +207,6 @@ test('a host that keeps exiting is given up on, the page says ECHO could not sta
   const first = await invite();
   expect(first.invited).toMatchObject({ ok: false, failure: { code: 'host_failed', mutation_outcome: 'not_submitted' } });
   expect(existsSync(folder)).toBe(false);
-  // Not 'file_exists': nothing was issued, so the folder was never kept.
   expect((await invite()).chosen).toMatchObject({ ok: true });
 });
 

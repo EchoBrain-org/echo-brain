@@ -74,7 +74,6 @@ test('a short latest answer stays in view below long history when its source ope
   await page.getByTestId('source-close').click();
   await expect(page.getByTestId('source-pane')).toHaveCount(0);
   await expect.poll(bottom).toBeLessThan(1);
-  // A source row has no sentence focus: opening that pane preserves bottom-following intent too.
   await latest.getByTestId('sources-toggle').click();
   await page.getByTestId('ask-view').evaluate(view => { view.scrollTop = view.scrollHeight; });
   await expect.poll(bottom).toBeLessThan(1);
@@ -106,7 +105,6 @@ test('opening an older citation preserves its sentence rather than a different v
   await page.getByTestId('source-close').click();
   await expect(page.getByTestId('source-pane')).toHaveCount(0);
   await expect.poll(async () => Math.abs(await offset(sentence) - 180)).toBeLessThanOrEqual(1);
-  // Manually reading somewhere else replaces the citation focus even while that source stays open.
   await older.getByTestId('citation').nth(7).click();
   const other = older.getByTestId('statement-text').nth(2);
   await other.evaluate(element => {
@@ -173,7 +171,6 @@ for (const place of ['latest', 'earlier'] as const) {
     await page.getByTestId('source-close').click();
     await expect(page.getByTestId('source-pane')).toHaveCount(0);
     await expect.poll(async () => Math.abs(await offset(paragraph) - before)).toBeLessThanOrEqual(1);
-    // Closing a source while reading history must not send the person to the latest turn.
     const remaining = await page.getByTestId('ask-view').evaluate(view => view.scrollHeight - view.scrollTop - view.clientHeight);
     expect(Math.abs(remaining - remainingBefore)).toBeLessThanOrEqual(1);
     expect(remaining).toBeGreaterThan(0);
@@ -206,7 +203,6 @@ for (const place of ['latest', 'earlier'] as const) {
     });
     expect(measurements).toBeLessThan(await page.getByTestId('statement-text').count() / 2);
     if (place === 'latest') {
-      // A new question still takes the reader to the new answer, even with a source open.
       await turn.getByTestId('citation').nth(2).click();
       await ask(page, 'Next readout');
       await expect.poll(() => page.getByTestId('ask-view').evaluate(view => view.scrollHeight - view.scrollTop - view.clientHeight)).toBeLessThan(1);
@@ -233,7 +229,6 @@ for (const narrower of [0, 100]) {
       await expect.poll(bottom).toBeLessThan(1);
       await settled(page);
     }
-    // From the end, an earlier turn's citation in view opens its source; closing it brings the view back to the end.
     const cited = earlier.getByTestId('citation').last();
     await expect(cited).toBeInViewport({ ratio: 1 });
     await cited.click();
@@ -241,7 +236,6 @@ for (const narrower of [0, 100]) {
     await page.getByTestId('source-close').click();
     await expect(page.getByTestId('source-pane')).toHaveCount(0);
     await expect.poll(bottom).toBeLessThan(1);
-    // Back at the end, the latest turn's citation keeps the end: its foot is not clipped by the narrower view.
     await latest.getByTestId('citation').click();
     await expect(page.getByTestId('source-pane')).toBeVisible();
     await expect.poll(bottom).toBeLessThan(1);
@@ -363,8 +357,8 @@ test('a sentence held by scrolling stays held when a wider window brings the vie
     await expect.poll(() => view.evaluate(element => element.clientWidth)).toBe(widthBefore + by);
     await settled(page);
   };
-  // A reply is at most 816px wide (ADR-0057's plain reply), and wider than that a window re-wraps nothing. The window
-  // "as it was" is 40px narrower than it launches: 100px wider than that is still under the limit and re-wraps every line.
+  // A reply is at most 816px wide, and wider than that a window re-wraps nothing. The window "as it was" is 40px narrower
+  // than it launches: 100px wider than that is still under the limit and re-wraps every line.
   const AS_IT_WAS = -40, WIDER = AS_IT_WAS + 100, NARROWER = -100;
   try {
     // At the end of a window 100px wider, the first sentence that starts in view, and where it reads there.
@@ -459,7 +453,6 @@ test('a routed answer arrives at the end of the same scrollable history', async 
   await page.getByTestId('sidebar-home').click();
   await ask(page, 'When does the pilot start?');
   await ask(page, 'Long readout on billing invoices');
-  await expect(page.getByTestId('moved-note')).toHaveCount(0);
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?', 'Long readout on billing invoices']);
   const bottom = () => page.getByTestId('ask-view').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight);
   await expect.poll(bottom).toBeLessThan(1);

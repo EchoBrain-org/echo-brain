@@ -4,13 +4,12 @@
  * given. No model judges.
  */
 import { readFileSync } from "node:fs";
-import { validatePersonAnswerResponseV8, validatePersonQuestionText } from "@echo-brain/organization-api";
-import { ITEM_KINDS, nonEmptyStrings, says, wordIndex, words } from "../shared/grading.mjs";
+import { validatePersonAnswerResponseV8 } from "@echo-brain/organization-api";
+import { checkedCases, says, wordIndex, words } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./cases.json", import.meta.url);
 export const CASE_COUNT = 15;
 export const TRIALS = 3;
-export const SHAPES = Object.freeze(["single", "prose", "parallel", "ordered", "grid", "sequence", "profile", "verbatim", "sections"]);
 /** The pre-registered thresholds, over 45 trials (rules 1 to 4) and 15 cases (rule 5). */
 export const RULES = Object.freeze({ valid: 43, grounded: 43, nothing_lost: 41, fit: 36, stable: 12 });
 const QUOTE_WORDS = 6;
@@ -43,47 +42,7 @@ function openingDate(text) {
   return named === null ? null : ([...datesIn(named[0])][0] ?? null);
 }
 
-const itemText = (item) => [item.title, item.label, item.text, item.owner, item.status, item.due_at, item.key, item.priority, item.decision?.title, item.decision?.first_line]
-  .filter((value) => typeof value === "string").join("\n");
-
-export function caseProblems(document) {
-  const problems = [];
-  if (document === null || typeof document !== "object" || document.kind !== "echo-ask-blocks-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(document.today ?? "") || typeof document.time_zone !== "string" || typeof document.asker !== "string" || Number.isNaN(Date.parse(document.asked_at))) problems.push("today, asked_at, time_zone and asker are required");
-  const cases = Array.isArray(document.cases) ? document.cases : [];
-  if (cases.length !== CASE_COUNT) problems.push(`there are ${cases.length} cases, not ${CASE_COUNT}`);
-  const ids = new Set();
-  for (const entry of cases) {
-    const where = `case ${entry?.id}`;
-    if (typeof entry?.id !== "string" || !/^[a-z0-9-]{3,80}$/u.test(entry.id) || ids.has(entry.id)) problems.push(`${where}: id is missing or repeated`);
-    ids.add(entry?.id);
-    try { validatePersonQuestionText(entry.question); } catch { problems.push(`${where}: the question is not a valid Ask question`); continue; }
-    const items = Array.isArray(entry.items) ? entry.items : [];
-    if (items.length === 0 || !items.every((item) => ITEM_KINDS.has(item?.kind))) problems.push(`${where}: items must be follow-ups, decisions or tickets`);
-    if (typeof entry.research?.query !== "string" || typeof entry.research?.need !== "string") problems.push(`${where}: research needs a query and a need`);
-    const expect = entry.expect ?? {};
-    const shapes = Array.isArray(expect.shapes) ? expect.shapes : [];
-    if (shapes.length === 0 || !shapes.every((shape) => shape === "any" || SHAPES.includes(shape))) problems.push(`${where}: shapes must be known shapes`);
-    if (!Array.isArray(expect.fallback) || !expect.fallback.every((shape) => SHAPES.includes(shape))) problems.push(`${where}: fallback must be known shapes`);
-    const evidence = items.map(itemText).join("\n");
-    if (!Array.isArray(expect.facts) || expect.facts.length === 0 || !expect.facts.every((alternatives) => nonEmptyStrings(alternatives))) problems.push(`${where}: facts are required`);
-    else for (const alternatives of expect.facts) {
-      if (!alternatives.some((fact) => fact === "you" || says(evidence, fact) || [...datesIn(fact)].some((day) => evidence.includes(day)))) problems.push(`${where}: no item says ${alternatives[0]}`);
-    }
-    if (!Array.isArray(expect.people) || !expect.people.every((person) => typeof person === "string" && says(evidence, person))) problems.push(`${where}: people must each appear in an item`);
-    if (expect.order !== undefined && typeof expect.order !== "boolean") problems.push(`${where}: order must be true or false`);
-    if (expect.forbidden_event_dates !== undefined && !(Array.isArray(expect.forbidden_event_dates) && expect.forbidden_event_dates.every((day) => /^\d{4}-\d{2}-\d{2}$/u.test(day)))) problems.push(`${where}: forbidden event dates must be YYYY-MM-DD`);
-  }
-  return problems;
-}
-
-/** The pre-registered cases, refused when they are not the set the README registered. */
-export function loadCases() {
-  const document = JSON.parse(readFileSync(CASES_FILE, "utf8"));
-  const problems = caseProblems(document);
-  if (problems.length > 0) throw new Error(`block eval cases are invalid: ${problems.slice(0, 5).join("; ")}`);
-  return document;
-}
+export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
 /** The evidence the writer was given, by id, from its user prompt: each item's text to quote from, and its dates. */
 export function evidenceOf(userPrompt) {

@@ -76,6 +76,13 @@ describe('Confluence spaces as a tool container source (research tool contract v
     for (const hidden of ['never-follow', 'never-release', 'untrusted']) expect(JSON.stringify([first, second, f.releases])).not.toContain(hidden);
   });
 
+  it('refuses a transport opened for another grant before any request', async () => {
+    const { fetch } = fixture();
+    const transport = createConfluenceCloudTransportV1({ binding: { ...binding, read_grant_sha256: canonicalSha256({ replacement: true }) }, fetch });
+    await expect(createConfluencePersonLiveContainerReaderV1({ binding, transport, echo_projects: () => new Map() })).rejects.toMatchObject({ code: 'stale_access_state' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('links a personal space by its encoded key', async () => {
     const f = fixture(); f.state.spaces = [{ id: '45', key: '~557058:ab-12', name: 'Dana Example' }];
     const source = await f.make();

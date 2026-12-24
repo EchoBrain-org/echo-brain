@@ -5,22 +5,22 @@ import {
   agenticCalendarDayV1, agenticListCompleteV1, agenticListEndUnverifiedV1, agenticListFillV1, agenticListFilterNoticeV1, agenticListFilterPhraseV1, agenticListIdV1,
   agenticListMembersNounV1, agenticListMembershipV1, agenticListNounV1, agenticListSelectionNotFoundV1, agenticListSelectV1, agenticListShownNoteV1,
   agenticListStatementsV2, agenticListTableV1,
-  agenticNeedReadsListV1, agenticOpenReadsV1, agenticPlanListsV1, agenticWriterListMemberV1, agenticWriterListV1, createAgenticListEvidenceV1, parseAgenticListIdV1,
-  type AgenticListEvidenceInputV1, type AgenticListEvidenceV1, type AgenticListFilterApplicationV1, type AgenticListIdV1,
+  agenticNeedReadsListV1, agenticOpenReadsV1, agenticPlanListsV1, agenticWriterListMemberV1, agenticWriterListV1, parseAgenticListIdV1,
+  type AgenticListEvidenceV1, type AgenticListIdV1,
   type AgenticListNounFormsV1, type AgenticListSelectionV1, type AgenticListStatementInputV1, type AgenticOpenActionV1, type AgenticPlacedListV1, type AgenticWriterListMemberV1,
 } from "../../src/answer-composition/agentic-list-evidence-v1.js";
 import type { AgenticResearchResultV1 } from "../../src/answer-composition/agentic-research-v1.js";
 import type { EvidenceDeskResultV1 } from "../../src/shared/evidence-desk-v1.js";
 import type { EvidenceDeskItemV2, EvidenceDeskResultV2 } from "../../src/shared/evidence-desk-v2.js";
 import type { PersonLiveEvidencePageV1, PersonLiveEvidenceResultV1 } from "../../src/shared/person-live-evidence-v1.js";
-import { EMPTY_BUNDLE } from "./fixtures/agentic-scenarios.js";
+import { EMPTY_BUNDLE, listEvidence } from "./fixtures/agentic-scenarios.js";
 
 /**
  * The list-evidence contract (ADR-0041): the list record, the two support
  * kinds and the writer's view. The October 4 list is the run that held the
  * release (trace ee2f0973): 8 page rows, read to their end.
  */
-const OCTOBER_4: AgenticListEvidenceInputV1 = {
+const OCTOBER_4: Omit<AgenticListEvidenceV1, "complete"> = {
   id: "L1", source: "pages", filter: { date_field: "created", since: "2026-10-04", until: "2026-10-04", time_zone: "America/Los_Angeles" },
   filter_applied: { date_field: "applied", since: "applied", until: "applied" },
   members: ["E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"], shown: 8,
@@ -66,41 +66,11 @@ describe("list ids", () => {
 });
 
 describe("the list record", () => {
-  it("is complete for a list read to a confirmed end with every member shown, an empty one too, and derives complete itself", () => {
-    const list = createAgenticListEvidenceV1(OCTOBER_4);
-    expect(list).toEqual({ ...OCTOBER_4, complete: true });
-    expect([list, list.members, list.filter, list.filter_applied].every(value => Object.isFrozen(value))).toBe(true);
-    expect(createAgenticListEvidenceV1({ ...OCTOBER_4, id: "L2", members: [], shown: 0 })).toMatchObject({ members: [], complete: true });
-    // @ts-expect-error complete is derived, never passed
-    expect(createAgenticListEvidenceV1({ ...OCTOBER_4, shown: 0, complete: true }).complete).toBe(false);
-  });
-
   it.each([
     ["more pages remain", { ended: false }], ["the last page was exactly full with no next link", { unverified_end: true }], ["a page said more exist than list can show", { truncated: true }],
     ["a page carried an availability notice", { available: false }], ["one member was never shown to the research model", { shown: 7 }],
   ] as const)("is not complete when %s", (_reason, change) => {
-    expect([createAgenticListEvidenceV1({ ...OCTOBER_4, ...change }).complete, agenticListCompleteV1({ ...OCTOBER_4, ...change })]).toEqual([false, false]);
-  });
-
-  it("names a requested filter the source ignored and keeps it out of the applied filter", () => {
-    const tickets = createAgenticListEvidenceV1({ ...OCTOBER_4, id: "L2", source: "tickets", filter: { status: "open" }, filter_applied: { owner: "ignored", status: "partial" } });
-    expect([tickets.filter, tickets.filter_applied]).toEqual([{ status: "open" }, { owner: "ignored", status: "partial" }]);
-    expectTypeOf<AgenticListFilterApplicationV1>().toEqualTypeOf<"applied" | "partial" | "ignored">();
-  });
-
-  it.each([
-    ["a malformed id", { id: "E1" as AgenticListIdV1 }, "id"],
-    ["no source", { source: " " }, "source"],
-    ["a member that is not an item id", { members: ["E1", "L2"], shown: 1 }, "members must be item ids"],
-    ["a repeated member", { members: ["E1", "E1"], shown: 2 }, "distinct"],
-    ["more shown than members", { shown: 9 }, "shown"],
-    ["a read time that is not UTC", { read_at: "2026-10-17T06:58:33-07:00" }, "read_at"],
-    ["an ignored field still in the filter", { filter_applied: { date_field: "ignored", since: "applied", until: "applied" } }, "filter.date_field"],
-    ["an applied field missing from the filter", { filter_applied: { ...OCTOBER_4.filter_applied, owner: "applied" } }, "filter.owner"],
-    ["an unknown filter field", { filter_applied: { ...OCTOBER_4.filter_applied, title: "applied" } as AgenticListEvidenceInputV1["filter_applied"] }, "unknown field title"],
-    ["an unknown application", { filter_applied: { since: "widened", until: "applied", date_field: "applied" } as unknown as AgenticListEvidenceInputV1["filter_applied"] }, "applied, partial or ignored"],
-  ] as const)("refuses %s", (_case, change, message) => {
-    expect(() => createAgenticListEvidenceV1({ ...OCTOBER_4, ...change })).toThrow(new RegExp(`List evidence is invalid: .*${message.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "u"));
+    expect([agenticListCompleteV1(OCTOBER_4), agenticListCompleteV1({ ...OCTOBER_4, ...change })]).toEqual([true, false]);
   });
 });
 
@@ -239,24 +209,15 @@ describe("the writer's view", () => {
     expect(agenticWriterListMemberV1({ short: "E2", item: unowned }, false)).toMatchObject({ owner: "none recorded", due: "2026-09-12" });
   });
 
-  it('keeps all 105 rows available to the writer before applying its actual prompt budget', () => {
-    const ids = Array.from({ length: 105 }, (_, index) => `E${index + 1}`);
-    const list = createAgenticListEvidenceV1({ ...OCTOBER_4, members: ids, shown: 105 });
-    const rows = ids.map((id, index) => agenticWriterListMemberV1({ short: id, item: pageRow(String(index + 1), `Page ${index + 1}`) }, false));
-    const view = agenticWriterListV1(list, rows);
-    expect(view.members).toHaveLength(105);
-    expect(view).not.toHaveProperty('members_omitted');
-  });
-
   it("preserves a long list and counts all checked members, reducing rows only for an explicit prompt bound", () => {
-    const short = createAgenticListEvidenceV1(OCTOBER_4);
+    const short = listEvidence(OCTOBER_4);
     const eight = short.members.map((id, index) => agenticWriterListMemberV1({ short: id, item: pageRow(String(index + 1), `Page ${index + 1}`) }, false));
     expect(agenticWriterListV1(short, eight, 3)).toMatchObject({ count: 8, members: eight.slice(0, 3), members_omitted: 5 });
     expect(agenticWriterListV1(short, eight, 0)).toMatchObject({ count: 8, members: [], members_omitted: 8 });
     expect(() => agenticWriterListV1(short, eight, -1)).toThrow(/max_members/u);
     expect(agenticWriterListV1(short, eight)).not.toHaveProperty("members_omitted");
     const ids = Array.from({ length: 120 }, (_, index) => `E${index + 1}`);
-    const list = createAgenticListEvidenceV1({ ...OCTOBER_4, members: ids, shown: 120 });
+    const list = listEvidence({ ...OCTOBER_4, members: ids, shown: 120 });
     const rows = ids.map((id, index) => agenticWriterListMemberV1({ short: id, item: pageRow(String(index + 1), `Page ${index + 1}`) }, index === 0 || index === 110));
     const view = agenticWriterListV1(list, rows);
     expect(view).toMatchObject({ id: "L1", source: "pages", complete: true, count: 120, checked: 2, read_at: OCTOBER_4.read_at });
@@ -285,7 +246,7 @@ describe("the bundle and the evaluation view", () => {
   it("carries lists for Ask and leaves them out for a task goal", () => {
     expectTypeOf<AgenticEvidenceBundleV1["lists"]>().toEqualTypeOf<readonly AgenticListEvidenceV1[] | undefined>();
     expectTypeOf<AgenticResearchResultV1["lists"]>().toEqualTypeOf<readonly AgenticListEvidenceV1[] | undefined>();
-    const list = createAgenticListEvidenceV1(OCTOBER_4);
+    const list = listEvidence(OCTOBER_4);
     expect(trimAgenticEvidenceBundleV1({ ...EMPTY_BUNDLE, lists: [list] }).lists).toEqual([list]);
     expect(trimAgenticEvidenceBundleV1(EMPTY_BUNDLE)).not.toHaveProperty("lists");
   });

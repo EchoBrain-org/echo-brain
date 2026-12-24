@@ -37,22 +37,17 @@ import {
   isOidcRedemptionClaimInNamespace,
   namespaceOidcRedemptionClaimId,
 } from "./ports/person-session-repository.js";
-import {
-  isPersonMembershipWriteRepository,
-  type PersonMembershipWriteTransaction,
-} from "./ports/person-membership-write.js";
+import type { PersonMembershipWriteTransaction } from "./ports/person-membership-write.js";
 import type {
   FrozenPersonSessionOidcConfiguration,
   OidcTenantConstraint,
   PersonSessionOidcConfiguration,
-  PersonSessionOidcFailureReason,
   PersonSessionRandomPurpose,
   PersonSessionDependencies,
   VerifiedOidcIdentityToken,
 } from "@echo-brain/organization-authority-kernel/application/ports/person-session-dependencies";
 import { personLoginGrantExpectedEmailDigestInput } from "@echo-brain/organization-authority-kernel/domain/person-email-binding";
 
-const SHA256_BYTES = 32;
 const LOCAL_UUID_BYTES = 16;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -134,13 +129,6 @@ interface BootstrapAttemptSecrets {
   readonly verifier: string;
 }
 
-class PersonSessionOidcDiagnosticError extends Error {
-  constructor(readonly reason: PersonSessionOidcFailureReason) {
-    super(reason);
-    this.name = "PersonSessionOidcDiagnosticError";
-  }
-}
-
 /**
  * A terminal, token-protected loopback handoff may tell its initiating client
  * that the selected identity cannot be bound to the requested Authority
@@ -173,8 +161,10 @@ type CallbackWriteResult =
    * effect. Its per-attempt reservation keeps the bounded pending attempt
    * available for one deliberate restart with the invited account.
    */
-  | { kind: "retry"; reason: "bootstrap_email_mismatch" }
-  | { kind: "denied"; reason: PersonSessionOidcFailureReason };
+  | { kind: "retry" }
+  /** The verified account is not the one this login can bind. */
+  | { kind: "not_bound" }
+  | { kind: "denied" };
 
 type RefreshWriteResult =
   { kind: "issued"; session: IssuedPersonSession } | { kind: "denied" };
@@ -394,37 +384,20 @@ export class PersonIdentitySessionApplication {
       observed_at: string,
     ) => SynchronousResult<T>;
   }): SynchronousResult<T> {
-    if (!isPersonMembershipWriteRepository(this.repository)) {
-      throw new Error("Person membership write transaction is unavailable");
-    }
     let tokenSha256: Sha256Digest;
     try {
       tokenSha256 = this.digestSecret(input.access_token);
     } catch {
       throw personSessionUnauthorized();
     }
-    const outcome = this.repository.writeMembershipAtLinearization(
+    const outcome = this.repository.writeAtLinearization(
       () => this.runtime.clock.now(),
       (transaction, observedAt):
         | { kind: "denied" }
         | { kind: "committed"; result: SynchronousResult<T> } => {
-        const resolution = this.resolveAccess(
-          transaction as unknown as PersonSessionReadTransaction,
-          tokenSha256,
-          observedAt,
-        );
+        const resolution = this.resolveAccess(transaction, tokenSha256, observedAt);
         if (resolution.kind === "denied") return { kind: "denied" };
-        const result = input.commit(
-          resolution.authorization,
-          transaction as PersonMembershipWriteTransaction &
-            PersonSessionWriteTransaction,
-          observedAt,
-        );
-        this.assertSynchronousCommit(
-          result,
-          "Person membership write commit must be synchronous",
-        );
-        return { kind: "committed", result };
+        return { kind: "committed", result: input.commit(resolution.authorization, transaction, observedAt) };
       },
     );
     if (outcome.kind === "denied") throw personSessionUnauthorized();
@@ -578,8 +551,6 @@ export class PersonIdentitySessionApplication {
             }
             return this.begunLogin(existing, material, verifiedLoginHint);
           }
-        } else if (input.kind !== "existing_identity_login") {
-          throw personSessionUnauthorized();
         }
         // Scrub expired verifier material before admitting a new unauthenticated
         // attempt. The bounded query and following insert share this write
@@ -627,21 +598,10 @@ export class PersonIdentitySessionApplication {
               : Buffer.from(verifier, "ascii"),
           authenticated_data: this.pkceAuthenticatedData(attempt),
         });
-        validateText(seal.key_id, "PKCE sealing key ID", 200);
-        if (
-          !(seal.sealed_bytes instanceof Uint8Array) ||
-          seal.sealed_bytes.length < 32 ||
-          seal.sealed_bytes.length > 8192
-        ) {
-          throw new Error("PKCE sealer returned invalid sealed bytes");
-        }
         const { created_at: _createdAt, ...fields } = attempt;
         const stored = transaction.insertOidcLoginAttempt({
           ...fields,
-          sealed_pkce_verifier: {
-            key_id: seal.key_id,
-            sealed_bytes: Uint8Array.from(seal.sealed_bytes),
-          },
+          sealed_pkce_verifier: seal,
         });
         return this.begunLogin(stored, { state, nonce, verifier }, verifiedLoginHint);
       },
@@ -658,7 +618,6 @@ export class PersonIdentitySessionApplication {
     try {
       stateSha256 = this.digestSecret(input.state);
     } catch {
-      this.diagnoseOidcFailure("attempt_unavailable");
       throw personSessionUnauthorized();
     }
     const generatedRedemptionClaimId = namespaceOidcRedemptionClaimId(
@@ -678,11 +637,9 @@ export class PersonIdentitySessionApplication {
           ),
       );
     } catch {
-      this.diagnoseOidcFailure("attempt_unavailable");
       throw personSessionUnauthorized();
     }
     if (claimedAttempt === undefined) {
-      this.diagnoseOidcFailure("attempt_unavailable");
       throw personSessionUnauthorized();
     }
     const attempt = claimedAttempt.attempt;
@@ -692,45 +649,29 @@ export class PersonIdentitySessionApplication {
       (redemptionClaimId !== generatedRedemptionClaimId &&
         !isOidcRedemptionClaimInNamespace(redemptionClaimId, "retry"))
     ) {
-      this.diagnoseOidcFailure("attempt_unavailable");
       throw personSessionUnauthorized();
     }
     let releasedForRetry = false;
     try {
       if (!this.attemptUsesCurrentConfiguration(attempt)) {
-        throw new PersonSessionOidcDiagnosticError("attempt_invalid");
+        throw personSessionUnauthorized();
       }
       if (
         typeof input.authorization_code !== "string" ||
         input.authorization_code.length > 16_384 ||
         /[\u0000-\u001f\u007f]/.test(input.authorization_code)
       ) {
-        throw new PersonSessionOidcDiagnosticError("attempt_invalid");
+        throw personSessionUnauthorized();
       }
       if (input.authorization_code.length === 0) {
-        throw new PersonSessionOidcDiagnosticError(
-          "provider_authorization_failed",
-        );
+        throw personSessionUnauthorized();
       }
-      let verifier: string;
-      try {
-        verifier = this.unsealVerifier(attempt);
-      } catch {
-        throw new PersonSessionOidcDiagnosticError("attempt_invalid");
-      }
-      let providerResult;
-      try {
-        providerResult =
-          await this.runtime.oidc_provider.redeemAuthorizationCode({
-            configuration: this.configuration,
-            authorization_code: input.authorization_code,
-            pkce_verifier: verifier,
-          });
-      } catch {
-        throw new PersonSessionOidcDiagnosticError(
-          "provider_redemption_failed",
-        );
-      }
+      const providerResult =
+        await this.runtime.oidc_provider.redeemAuthorizationCode({
+          configuration: this.configuration,
+          authorization_code: input.authorization_code,
+          pkce_verifier: this.unsealVerifier(attempt),
+        });
       if (providerResult?.kind === "retryable_before_redemption") {
         const released = this.repository.writeAtLinearization(
           () => this.runtime.clock.now(),
@@ -745,21 +686,10 @@ export class PersonIdentitySessionApplication {
           throw new Error("OIDC redemption claim could not be released");
         }
         releasedForRetry = true;
-        throw new PersonSessionOidcDiagnosticError(
-          "provider_redemption_failed",
-        );
+        throw personSessionUnauthorized();
       }
       if (providerResult?.kind !== "verified") {
-        const stage = providerResult?.diagnostic_stage;
-        throw new PersonSessionOidcDiagnosticError(
-          stage === "configuration"
-            ? "provider_configuration_failed"
-            : stage === "redemption"
-              ? "provider_redemption_failed"
-              : stage === "response"
-                ? "provider_response_invalid"
-                : "provider_verification_failed",
-        );
+        throw personSessionUnauthorized();
       }
       const identity = this.validateVerifiedIdentity(
         attempt,
@@ -772,9 +702,9 @@ export class PersonIdentitySessionApplication {
       const outcome = this.repository.writeAtLinearization(
         () => this.runtime.clock.now(),
         (transaction, observedAt): CallbackWriteResult => {
-          const deny = (reason: PersonSessionOidcFailureReason): CallbackWriteResult => {
+          const deny = (kind: "not_bound" | "denied"): CallbackWriteResult => {
             this.completeDeniedAttempt(transaction, stateSha256, redemptionClaimId);
-            return { kind: "denied", reason };
+            return { kind };
           };
           const succeed = (resolvedIdentityBindingId: string): void => {
             if (
@@ -794,17 +724,17 @@ export class PersonIdentitySessionApplication {
             current.redemption_claim_id !== redemptionClaimId ||
             !isStrictlyBefore(observedAt, current.expires_at)
           ) {
-            return { kind: "denied", reason: "attempt_unavailable" };
+            return { kind: "denied" };
           }
           if (!this.attemptUsesCurrentConfiguration(current)) {
-            return deny("attempt_invalid");
+            return deny("denied");
           }
 
           let binding: StoredOidcIdentityBinding;
           if (current.attempt_purpose === "identity_bootstrap") {
             const grantSha256 = current.login_grant_sha256;
             if (grantSha256 === null) {
-              return deny("bootstrap_binding_denied");
+              return deny("not_bound");
             }
             const grant = transaction.personLoginGrant(grantSha256);
             if (
@@ -816,7 +746,7 @@ export class PersonIdentitySessionApplication {
                 current.oidc_configuration_sha256 ||
               !isStrictlyBefore(observedAt, grant.expires_at)
             ) {
-              return deny("bootstrap_binding_denied");
+              return deny("not_bound");
             }
             // One verified wrong-account result is safe to retry. No
             // credential has been issued and the authority has proved only
@@ -825,13 +755,13 @@ export class PersonIdentitySessionApplication {
             // account terminalizes and consumes the grant. Every other denial
             // below remains terminal as well.
             if (identity.bootstrap_email_sha256 === null) {
-              return deny("bootstrap_binding_denied");
+              return deny("not_bound");
             }
             if (
               grant.expected_email_sha256 !== identity.bootstrap_email_sha256
             ) {
               if (claimedAttempt.bootstrap_email_mismatch_retry_reserved) {
-                return deny("bootstrap_binding_denied");
+                return deny("not_bound");
               }
               if (
                 !transaction.reserveOidcLoginAttemptBootstrapEmailMismatchRetry(
@@ -839,9 +769,9 @@ export class PersonIdentitySessionApplication {
                   redemptionClaimId,
                 )
               ) {
-                return { kind: "denied", reason: "attempt_unavailable" };
+                return { kind: "denied" };
               }
-              return { kind: "retry", reason: "bootstrap_email_mismatch" };
+              return { kind: "retry" };
             }
             const existing = transaction.activeOidcIdentityBinding(
               identity.issuer,
@@ -852,12 +782,12 @@ export class PersonIdentitySessionApplication {
               grant,
             );
             if (existing !== undefined || !activeTuple) {
-              return deny("bootstrap_binding_denied");
+              return deny("not_bound");
             }
             const consumedGrant =
               transaction.consumePersonLoginGrant(grantSha256);
             if (consumedGrant === undefined) {
-              return deny("bootstrap_binding_denied");
+              return deny("not_bound");
             }
             succeed(bindingId);
             binding = transaction.insertOidcIdentityBinding({
@@ -875,7 +805,7 @@ export class PersonIdentitySessionApplication {
             });
           } else {
             if (current.login_grant_sha256 !== null) {
-              return deny("attempt_invalid");
+              return deny("denied");
             }
             const existing = transaction.activeOidcIdentityBinding(
               identity.issuer,
@@ -886,7 +816,7 @@ export class PersonIdentitySessionApplication {
               existing.status !== "active" ||
               !this.hasActiveExactMembership(transaction, existing)
             ) {
-              return deny("identity_binding_denied");
+              return deny("not_bound");
             }
             binding = existing;
             succeed(binding.identity_binding_id);
@@ -906,11 +836,10 @@ export class PersonIdentitySessionApplication {
       );
       if (outcome.kind === "retry") {
         releasedForRetry = true;
-        throw new PersonSessionOidcDiagnosticError(outcome.reason);
+        throw personSessionUnauthorized();
       }
-      if (outcome.kind === "denied") {
-        throw new PersonSessionOidcDiagnosticError(outcome.reason);
-      }
+      if (outcome.kind === "not_bound") throw new PersonOidcIdentityNotBoundError();
+      if (outcome.kind === "denied") throw personSessionUnauthorized();
       return outcome.session;
     } catch (error) {
       if (!releasedForRetry) {
@@ -921,19 +850,8 @@ export class PersonIdentitySessionApplication {
           // it if durable terminalization is temporarily unavailable.
         }
       }
-      const reason =
-        error instanceof PersonSessionOidcDiagnosticError
-          ? error.reason
-          : "internal_failure";
-      this.diagnoseOidcFailure(reason);
       if (releasedForRetry) throw new PersonOidcRetryableError();
-      if (
-        reason === "identity_binding_denied" ||
-        reason === "bootstrap_binding_denied" ||
-        reason === "claim_email_invalid"
-      ) {
-        throw new PersonOidcIdentityNotBoundError();
-      }
+      if (error instanceof PersonOidcIdentityNotBoundError) throw error;
       throw personSessionUnauthorized();
     }
   }
@@ -1057,28 +975,10 @@ export class PersonIdentitySessionApplication {
   }
 
   expireOidcLoginAttempts(input: { limit: number }): number {
-    if (
-      !Number.isSafeInteger(input.limit) ||
-      input.limit < 1 ||
-      input.limit > 1000
-    ) {
-      throw new AuthorityOperationError(
-        "invalid_request",
-        "OIDC login attempt expiry limit must be between 1 and 1000",
-      );
-    }
     return this.repository.writeAtLinearization(
       () => this.runtime.clock.now(),
       (transaction) => transaction.expireOidcLoginAttempts(input.limit),
     );
-  }
-
-  private diagnoseOidcFailure(reason: PersonSessionOidcFailureReason): void {
-    try {
-      this.runtime.diagnostics?.oidcLoginDenied(reason);
-    } catch {
-      // Operator diagnostics must never alter authentication state or outcome.
-    }
   }
 
   private completeDeniedAttempt(
@@ -1198,12 +1098,12 @@ export class PersonIdentitySessionApplication {
     validatedAt: string,
   ): VerifiedIdentity {
     if (token.issuer !== this.configuration.issuer) {
-      throw new PersonSessionOidcDiagnosticError("claim_issuer_mismatch");
+      throw personSessionUnauthorized();
     }
     try {
       assertOpaqueSubject(token.subject);
     } catch {
-      throw new PersonSessionOidcDiagnosticError("claim_subject_invalid");
+      throw personSessionUnauthorized();
     }
     const audiences =
       typeof token.audience === "string"
@@ -1223,16 +1123,16 @@ export class PersonIdentitySessionApplication {
         token.authorized_party !== undefined &&
         token.authorized_party !== this.configuration.client_id)
     ) {
-      throw new PersonSessionOidcDiagnosticError("claim_audience_mismatch");
+      throw personSessionUnauthorized();
     }
     if (
       typeof token.nonce !== "string" ||
       this.digestUtf8(token.nonce) !== attempt.nonce_sha256
     ) {
-      throw new PersonSessionOidcDiagnosticError("claim_nonce_mismatch");
+      throw personSessionUnauthorized();
     }
     if (!Number.isSafeInteger(token.issued_at)) {
-      throw new PersonSessionOidcDiagnosticError("claim_issued_at_invalid");
+      throw personSessionUnauthorized();
     }
     const assertionIssuedAtMilliseconds = token.issued_at * 1000;
     const attemptMilliseconds = timestampMillis(
@@ -1250,14 +1150,14 @@ export class PersonIdentitySessionApplication {
       assertionIssuedAtMilliseconds >
         validationMilliseconds + OIDC_ASSERTION_ISSUED_AT_SKEW_MS
     ) {
-      throw new PersonSessionOidcDiagnosticError("claim_issued_at_invalid");
+      throw personSessionUnauthorized();
     }
     if (
       this.configuration.tenant.kind === "claim" &&
       token.claims[this.configuration.tenant.claim_name] !==
         this.configuration.tenant.claim_value
     ) {
-      throw new PersonSessionOidcDiagnosticError("claim_tenant_mismatch");
+      throw personSessionUnauthorized();
     }
     let bootstrapEmailSha256: Sha256Digest | null = null;
     if (attempt.attempt_purpose === "identity_bootstrap") {
@@ -1266,7 +1166,7 @@ export class PersonIdentitySessionApplication {
         !isCanonicalPersonEmail(email) ||
         token.claims["email_verified"] !== true
       ) {
-        throw new PersonSessionOidcDiagnosticError("claim_email_invalid");
+        throw new PersonOidcIdentityNotBoundError();
       }
       bootstrapEmailSha256 = this.expectedEmailSha256(email);
     }
@@ -1278,19 +1178,6 @@ export class PersonIdentitySessionApplication {
         assertionIssuedAtMilliseconds,
       ).toISOString(),
     };
-  }
-
-  private assertSynchronousCommit(
-    value: unknown,
-    message = "Person read audit commit must be synchronous",
-  ): void {
-    if (
-      value !== null &&
-      (typeof value === "object" || typeof value === "function") &&
-      typeof (value as { then?: unknown }).then === "function"
-    ) {
-      throw new Error(message);
-    }
   }
 
   private issueFamily(
@@ -1308,7 +1195,7 @@ export class PersonIdentitySessionApplication {
       PERSON_SESSION_HARD_REAUTHENTICATION_MS,
     );
     if (!isStrictlyBefore(observedAt, hardReauthenticationAt)) {
-      return { kind: "denied", reason: "claim_issued_at_invalid" };
+      return { kind: "denied" };
     }
     const family = transaction.insertPersonSessionFamily({
       session_family_id: familyId,
@@ -1569,7 +1456,7 @@ export class PersonIdentitySessionApplication {
     prefix: "ola" | "olc" | "oib" | "psf" | "psc",
     purpose: PersonSessionRandomPurpose,
   ): string {
-    const bytes = this.randomBytes(purpose, LOCAL_UUID_BYTES);
+    const bytes = this.runtime.random.bytes(purpose, LOCAL_UUID_BYTES);
     bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
     bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
     const hex = Buffer.from(bytes).toString("hex");
@@ -1581,7 +1468,7 @@ export class PersonIdentitySessionApplication {
 
   private secret(purpose: PersonSessionRandomPurpose): string {
     return Buffer.from(
-      this.randomBytes(purpose, PERSON_SESSION_SECRET_BYTES),
+      this.runtime.random.bytes(purpose, PERSON_SESSION_SECRET_BYTES),
     ).toString("base64url");
   }
 
@@ -1603,17 +1490,6 @@ export class PersonIdentitySessionApplication {
     return Uint8Array.from(decoded);
   }
 
-  private randomBytes(
-    purpose: PersonSessionRandomPurpose,
-    length: number,
-  ): Uint8Array {
-    const value = this.runtime.random.bytes(purpose, length);
-    if (!(value instanceof Uint8Array) || value.length !== length) {
-      throw new Error("person session random source returned invalid bytes");
-    }
-    return Uint8Array.from(value);
-  }
-
   private digestSecret(value: string): Sha256Digest {
     this.decodeSecret(value);
     return this.digestUtf8(value);
@@ -1621,9 +1497,6 @@ export class PersonIdentitySessionApplication {
 
   private digestUtf8(value: string): Sha256Digest {
     const digest = this.runtime.hash.sha256(Buffer.from(value, "utf8"));
-    if (!(digest instanceof Uint8Array) || digest.length !== SHA256_BYTES) {
-      throw new Error("person session hash port returned an invalid digest");
-    }
     return `sha256:${Buffer.from(digest).toString("hex")}`;
   }
 
@@ -1662,9 +1535,6 @@ export class PersonIdentitySessionApplication {
 
   private pkceChallenge(verifier: string): string {
     const digest = this.runtime.hash.sha256(Buffer.from(verifier, "ascii"));
-    if (!(digest instanceof Uint8Array) || digest.length !== SHA256_BYTES) {
-      throw new Error("person session hash port returned an invalid digest");
-    }
     return Buffer.from(digest).toString("base64url");
   }
 }

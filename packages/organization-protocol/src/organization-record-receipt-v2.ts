@@ -465,9 +465,7 @@ export async function createOrganizationRecordReceiptV2(
     body,
     signingKeyDescriptor.key_id,
   );
-  // Snapshot every caller-owned value and the exact bytes before the first
-  // await. Phase 3 must supply record_position through an unforgeable append
-  // allocation and atomically persist the record, complete facts, and receipt.
+  // Snapshot every caller-owned value and the exact bytes before the first await.
   const bytesToSign = Buffer.from(
     organizationRecordReceiptSignatureInputV2Bytes(signatureInput),
   );

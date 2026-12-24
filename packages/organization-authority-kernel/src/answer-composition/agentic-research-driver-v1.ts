@@ -7,12 +7,11 @@ export interface AgenticResearchDriverV1 {
   run(session: AgenticResearchDriverSessionV1): Promise<void>;
 }
 
-/** Native harness notes are not constrained by the old step protocol's numerical caps. */
 export function parseAgenticDriverFinishV1(value: unknown, question: boolean): { readonly completed: boolean; readonly parts: readonly StepPart[]; readonly unsupported_action?: true; readonly follow_up_requested?: true } {
   const body = object(value);
   if (body === null || typeof body.completed !== 'boolean' || !Array.isArray(body.parts)) throw new AgenticAskOutputErrorV1('finish requires completed and parts');
   if (body.unsupported_action !== undefined && (body.unsupported_action !== true || !question)) throw new AgenticAskOutputErrorV1('unsupported_action is true only for an Ask request to change data or send a message');
-  // A task to hand on or track (ADR-0053) is no unsupported action: Ask's writer may draft it.
+  // A task to hand on or track is no unsupported action: Ask's writer may draft it.
   if (body.follow_up_requested !== undefined && (body.follow_up_requested !== true || !question)) throw new AgenticAskOutputErrorV1('follow_up_requested is true only for an Ask request to hand someone a task or track one');
   if (body.parts.length === 0 && body.unsupported_action !== true && body.follow_up_requested !== true) throw new AgenticAskOutputErrorV1('finish requires factual parts unless the request is only an unsupported action or a follow-up');
   const text = (value: unknown, field: string): string => {
@@ -40,7 +39,7 @@ export interface AgenticResearchDriverSessionV1 {
   readonly question: boolean;
   readonly research_clarification?: true;
   readonly signal: AbortSignal;
-  /** How long one model request may send nothing before the gate treats it as stalled. Research itself has no clock. */
+  /** How long one model request may send nothing before the gate treats it as stalled. */
   readonly silence_ms: number;
   /** Every outbound model request, including retries/compaction, must use this gate. */
   readonly model_request: AgenticModelGateV1['external'];

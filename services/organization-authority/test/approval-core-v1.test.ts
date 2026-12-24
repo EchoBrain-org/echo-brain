@@ -303,6 +303,12 @@ describe('approval core: decide', () => {
     expect(g.core.decide('desktop', g.reject(), () => g.session)).toEqual({ kind: 'decided', status: 'rejected', surface: 'desktop' });
     expect(g.wakes()).toBe(1);
   });
+  it('does not wake for a decision the database refuses', async () => {
+    const f = await approvalCoreFixture();
+    f.db.exec("CREATE TRIGGER refuse_decision BEFORE INSERT ON authority_approval_decisions_v1 BEGIN SELECT RAISE(ABORT, 'decision refused'); END");
+    expect(() => f.core.decide('desktop', f.approve(), () => f.session)).toThrow('decision refused');
+    expect([f.decisionCount(), f.wakes()]).toEqual([0, 0]);
+  });
   it('keeps an item for the reviewer alone inside its projects: the same project checks, and the route stored verbatim', async () => {
     const f = await approvalCoreFixture();
     const routes = f.routes(id => ({ 'decision-1': [f.projectA], 'act-1': [f.projectA], 'act-2': [] })[id] ?? null)

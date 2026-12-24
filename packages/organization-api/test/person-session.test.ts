@@ -1,6 +1,7 @@
 import {
   isCanonicalPersonEmail,
   isExpectedPersonEmail,
+  validateOrganizationAuthorityOrigin,
   validateOrganizationPersonOidcBeginRequest,
   validateOrganizationPersonOidcBeginResponse,
   validateOrganizationPersonSession,
@@ -138,6 +139,25 @@ describe('Person session HTTP DTOs', () => {
         login_hint: 'founder@example.com',
       }),
     ).toThrow(/unexpected shape/);
+  });
+
+  it('takes only a clean https sign-in URL, a loopback handoff on 127.0.0.1 and a bare Authority origin', () => {
+    const begun = (authorization_url: string) => () => validateOrganizationPersonOidcBeginResponse({ authorization_url, expires_at: '2026-08-18T00:10:00.000Z' });
+    for (const url of ['http://identity.example/a', 'https://user:pass@identity.example/a', 'https://identity.example/a#state', 'https://']) {
+      expect(begun(url), url).toThrow(/authorization_url is invalid/);
+    }
+    const path = `/${'P'.repeat(43)}`;
+    for (const url of [`https://127.0.0.1:49152${path}`, `http://localhost:49152${path}`, `http://127.0.0.1${path}`, `http://user:pass@127.0.0.1:49152${path}`,
+      'http://127.0.0.1:49152/short', `http://127.0.0.1:49152${path}?a=1`, `http://127.0.0.1:49152${path}#a`, 'http://[']) {
+      expect(() => bootstrap({ loopback_handoff: { url, token: 'T'.repeat(43) } }), url).toThrow(/url is invalid/);
+    }
+    for (const origin of ['https://authority.example', 'https://authority.example:8443', 'http://127.0.0.1:8080', 'http://[::1]:8080']) {
+      expect(validateOrganizationAuthorityOrigin(origin)).toBe(origin);
+    }
+    for (const origin of ['http://authority.example', 'http://localhost:8080', 'https://authority.example/', 'https://authority.example/v1', 'https://user:pass@authority.example',
+      'https://authority.example?a=1', 'https://authority.example#a', 'https://', 7]) {
+      expect(() => validateOrganizationAuthorityOrigin(origin), String(origin)).toThrow(/invitation authority base URL/);
+    }
   });
 
   it('rejects extra keys, malformed secrets, and inconsistent pairs', () => {

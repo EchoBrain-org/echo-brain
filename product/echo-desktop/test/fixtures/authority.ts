@@ -14,8 +14,6 @@ const NOW = '2026-09-21T22:01:00.000Z';
 const LATER = '2026-09-21T22:30:00.000Z';
 /** Half an hour past the weekly sign-in of the session the fixture installs. */
 const WEEK_LATER = '2026-09-28T22:30:00.000Z';
-/** When the answer's meeting, Tuesday sync, was approved. */
-const TUESDAY_ADDED = '2026-09-15T18:00:00.000Z';
 
 interface Note { context_id: string; received_at: string; audience: Record<string, unknown>; title: string; text: string }
 /** A saved document: its metadata, its original's text, and its extracted text in pages. */
@@ -29,8 +27,8 @@ interface DesktopFixtures {
   /** Saved V3 notes the person can read. */
   notes: Note[];
   answer: Record<string, unknown>;
-  /** The approved record the answer cites, as its brief was approved. */
-  record: { record_sha256: string; approved_by: string; brief: Record<string, unknown> };
+  /** The approved record the answer cites, Tuesday sync, as the record list carries it. */
+  record: organizationApi.PersonCitedRecordV1;
   evidence_text: string;
   evidence_label: string;
   /** Everyone in the organization, as the project and organization directories find them. */
@@ -59,7 +57,7 @@ interface Contract {
   /** The Ask timeline's reads (ADR-0047): the source check's request and answer, and what arrived in your projects. */
   validatePersonAskCheckRequestV1(value: unknown): { items: { citation: Record<string, unknown> }[] };
   validatePersonAskCheckV1(value: unknown): unknown;
-  validatePersonProjectActivityV1(value: unknown): unknown;
+  validatePersonProjectActivityV1(value: unknown, includeOwnNotes?: boolean): unknown;
   validatePersonRunsRequestV1(value: unknown): RunsRequest;
   validatePersonRunsResultV1(operation: string, value: unknown): unknown;
   /** Personal review requests never select a provider. */
@@ -167,7 +165,7 @@ const routesTo = (projects: readonly string[] | null) => PILOT_ITEMS.map(item =>
 interface Meeting {
   record_sha256: string; title: string; added_at: string; meeting_date: string; visibility: 'only_me' | 'project';
   project_ids: string[]; approver: string; started_at: string; timezone: string; participants: string[]; approved_by: string;
-  atoms: { kind: 'decision' | 'action' | 'rationale'; text: string; status?: string; owner?: string }[];
+  atoms: { kind: 'decision' | 'action' | 'rationale'; text: string; owner?: string }[];
 }
 
 interface Store {
@@ -379,8 +377,9 @@ function threadsAnswer(request: {
 }
 
 /** Project activity (C2): every project you are in, with its newest arrival from someone else, or null. */
-function projectActivityOf(projects: readonly { project_id: string }[], arrivals: ReadonlyMap<string, string>): Record<string, unknown> {
-  return { schema_version: 1, kind: 'echo-person-project-activity-v1', items: projects.map(project => ({ project_id: project.project_id, latest_at: arrivals.get(project.project_id) ?? null })) };
+function projectActivityOf(projects: readonly { project_id: string }[], arrivals: ReadonlyMap<string, string>, own?: { projectAt(id: string): string | null; privateAt: string | null }): Record<string, unknown> {
+  return { schema_version: 1, kind: 'echo-person-project-activity-v1', items: projects.map(project => ({ project_id: project.project_id, latest_at: arrivals.get(project.project_id) ?? null,
+    ...(own ? { latest_own_note_at: own.projectAt(project.project_id) } : {}) })), ...(own ? { latest_private_note_at: own.privateAt } : {}) };
 }
 
 export function installTestAuthority(home: string, fixturesDirectory: string, SessionStore: new (home: string) => unknown) {
@@ -701,30 +700,30 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   });
   /**
    * An approved record as `GET /v1/person/records?record_sha256` lists it, or null for none you can read: the answer's
-   * own (Tuesday sync), its brief as approved; or a meeting's, its atoms as the brief's signals, each with the transcript
-   * line it came from, its owners as the approver confirmed them. Its envelope was issued when the meeting was added.
+   * own (Tuesday sync), or a meeting's, its atoms each with the transcript line it came from and its confirmed owner. It
+   * was approved when the meeting was added.
    */
-  const listedRecord = (digest: string): Record<string, unknown> | null => {
+  const listedRecord = (digest: string): organizationApi.PersonRecordListItemV2 | null => {
+    const item = (cited: organizationApi.PersonCitedRecordV1, association: string[]): organizationApi.PersonRecordListItemV2 => {
+      const projects = association as organizationApi.ProjectIdV1[];
+      return { approval_id: 'apr_fixture', record_sha256: cited.record_sha256,
+        audience_project_ids: cited.policy_id === 'restricted-reviewer-person-v2' ? [] : projects, association_project_ids: projects, cited };
+    };
+    if (digest === desktop.record.record_sha256) return item(desktop.record, [apollo]);
     const meeting = meetings.find(entry => entry.record_sha256 === digest);
-    const answers = digest === desktop.record.record_sha256;
-    if (!answers && !meeting) return null;
-    const signals = (meeting?.atoms ?? []).map((atom, index) => ({ ...atom, id: `s${index + 1}` }));
-    const brief = answers ? desktop.record.brief : {
-      meeting: { id: digest, title: meeting!.title, time: { actual_start_at: meeting!.started_at, timezone: meeting!.timezone },
-        participants: meeting!.participants.map((name, index) => ({ id: `p${index + 1}`, display_name: name })) },
-      ...Object.fromEntries((['decision', 'action', 'rationale'] as const).map(kind => [`${kind}s`,
-        signals.filter(signal => signal.kind === kind).map(({ owner: _owner, ...signal }) => ({
-          ...signal, evidence: [{ quote: `[10:00] ${meeting!.participants[0]}: ${signal.text}` }],
-        }))])),
-    };
-    const owners = signals.flatMap(signal => (signal.owner === undefined ? [] : [{ signal_id: signal.id, owner: signal.owner }]));
-    const event = { kind: 'approved', policy_id: meeting?.visibility === 'only_me' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1',
-      approved_snapshot: { approved_payload: { brief } } };
-    return {
-      position: 1, approval_id: 'apr_fixture', record_sha256: digest,
-      envelope: { record_sha256: digest, body: { issued_at: meeting?.added_at ?? TUESDAY_ADDED, event, human_act_resolution_ref: { action_owners: owners } } },
-      source_metadata: { record_approved_by: { display_name: answers ? desktop.record.approved_by : meeting!.approved_by } },
-    };
+    if (!meeting) return null;
+    const record_sha256 = digest as `sha256:${string}`;
+    const section = (kind: Meeting['atoms'][number]['kind']): organizationApi.PersonCitedRecordSectionV1 => ({ items: meeting.atoms.flatMap((atom, index) => atom.kind !== kind ? [] : [{
+      atom_id: organizationApi.personRecordAtomIdV1(digest, `s${index + 1}`), text: atom.text, ...(atom.owner === undefined ? {} : { owner: atom.owner }),
+      quotes: [{ quote: `[10:00] ${meeting.participants[0]}: ${atom.text}` }],
+    }]) });
+    return item({
+      schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256,
+      policy_id: meeting.visibility === 'only_me' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1',
+      title: meeting.title, approved_at: meeting.added_at, started_at: meeting.started_at, timezone: meeting.timezone, all_day: false,
+      approved_by: meeting.approved_by, participants: meeting.participants, participants_more: false,
+      decisions: section('decision'), actions: section('action'), rationales: section('rationale'),
+    }, meeting.project_ids);
   };
   /** Ari's access admits a note or a document: any audience but Only me, and Only me when it is Ari's own (ADR-0049). */
   const readsNote = (id: string) => catalog.get(id)?.audience.kind !== 'only_me' || ownNotes.has(id);
@@ -1034,8 +1033,16 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // clock the page keeps when you last opened a project: Apollo's newest arrival, and a row of its list.
   const arrivals = new Map<string, string>();
   const arrive = () => {
+    if (mode === 'capture-activity' && elsewhere('captures-arrived')) {
+      const captures = JSON.parse(readFileSync(join(home, 'captures-arrived'), 'utf8')) as { title: string; at: string; private: boolean }[];
+      for (const capture of captures) {
+        const id = `ctx_${createHash('sha256').update(capture.title).digest('hex')}`;
+        catalog.set(id, { received_at: capture.at, title: capture.title, text: capture.title, audience: capture.private ? { kind: 'only_me' } : { kind: 'project', project_id: apollo } });
+        ownNotes.add(id);
+        if (!capture.private) filed.set(apollo, [...new Set([...(filed.get(apollo) ?? []), id])]);
+      }
+    }
     if (mode !== 'project-activity' || arrivals.size > 0 || !elsewhere('activity-arrived')) return;
-    const apollo = desktop.projects[0]!.project_id;
     const at = new Date().toISOString();
     const id = `ctx_${'d'.repeat(64)}`;
     catalog.set(id, { received_at: at, title: 'Launch checklist v2', text: 'Mina added the launch checklist v2.', audience: { kind: 'projects' } });
@@ -1449,7 +1456,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           if (!item) return failure('not_found', 404);
           if (item.state === 'unsent') return failure('invalid_request', 400);
           if (item.state !== request.state) Object.assign(item, { state: request.state, state_set_at: now(), state_set_by: ARI });
-          return result('set_state', { state: request.state });
+          return result('set_state', { state: request.state, ...(request.expected ? { state_set_at: item.state_set_at } : {}) });
         }
         // An owner picked (F2): before Send by its approver only (`picked`), after it by its approver or owner (`reassigned`).
         // Its owner again writes nothing, unless the item only fell back to its approver: then the pick claims it.
@@ -1903,8 +1910,12 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }
     if (method === 'GET' && path === '/v1/person/project-activity') {
       arrive();
-      const activity = projectActivityOf(listed(), arrivals);
-      api.validatePersonProjectActivityV1(activity);
+      const includeOwn = url.search === '?include_own_notes=1';
+      const newest = (ids: readonly string[]) => ids.filter(id => ownNotes.has(id)).map(id => catalog.get(id)!.received_at).sort().at(-1) ?? null;
+      const activity = projectActivityOf(listed().filter(project => (projectStatus.get(project.project_id) ?? 'active') === 'active'), arrivals, includeOwn ? {
+        projectAt: id => newest(filed.get(id) ?? []), privateAt: newest([...ownNotes].filter(id => catalog.get(id)?.audience.kind === 'only_me')),
+      } : undefined);
+      api.validatePersonProjectActivityV1(activity, includeOwn);
       return json(activity);
     }
     // Ask, `/v7` (research tool contract v1): the V8 answer, which every Ask asks for.
@@ -2024,7 +2035,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'GET' && path === '/v1/person/records' && url.searchParams.has('record_sha256')) {
       if ([...url.searchParams.keys()].length !== 1) return failure('invalid_request', 400);
       const listed = listedRecord(url.searchParams.get('record_sha256')!);
-      return json({ schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: listed === null ? [] : [listed] });
+      return json({ schema_version: 2, kind: 'echo-clean-person-record-list-v2', records: listed === null ? [] : [listed] });
     }
     return failure('not_found', 404);
   };

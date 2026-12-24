@@ -40,7 +40,6 @@ echo '{"seconds":1,"speaker":"Call audio","text":"Send the agenda."}'
     await clickAndClose(panel, 'Dismiss meeting prompt');
     await expect.poll(() => run.app.windows().length).toBe(1);
     await detect();
-    // Manual start is available even after dismissing this call's prompt.
     const manual = run.app.waitForEvent('window');
     await run.app.evaluate(() => {
       const tray = (globalThis as { echoTestTrayMenu?: Electron.Menu }).echoTestTrayMenu!;
@@ -115,7 +114,6 @@ test('a draft that fails can be asked again, and the task it then drafts shows i
     await panel.getByRole('button', { name: 'Send transcript' }).click();
     await expect(panel.getByRole('heading', { name: 'Agenda handoff' })).toBeVisible();
     await clickAndClose(panel, 'Draft tasks');
-    // The read failed. The meeting is not said to have no tasks, and the same button asks again.
     await expect(run.page.getByText('Couldn’t draft tasks. Try again.')).toBeVisible();
     await expect(run.page.getByText('No tasks found', { exact: true })).toHaveCount(0);
     await run.page.getByRole('button', { name: 'Draft tasks' }).click();
@@ -148,7 +146,6 @@ test('a task asked for on the meeting page lands under its Follow-ups without le
     const page = run.page;
     const cards = page.getByTestId('ask-follow-up');
     await expect(cards).toHaveCount(1);
-    // The bar names the meeting; what is asked there is asked from it, and the page stays.
     const field = page.getByTestId('ask-field');
     await expect(field).toHaveAttribute('placeholder', 'Ask about Agenda handoff');
     await field.fill('Also send the agenda slides.');
@@ -162,6 +159,18 @@ test('a task asked for on the meeting page lands under its Follow-ups without le
     await expect(added.getByTestId('ask-follow-up-line')).toContainText('Added by ECHO');
     await added.getByTestId('see-answer').click();
     await expect(page.getByTestId('ask-view')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const select = page.getByRole('button', { name: 'Select follow-ups' });
+    await expect(select).toBeVisible();
+    await select.click();
+    const list = page.getByTestId('follow-ups');
+    await expect(list.getByRole('checkbox')).toHaveCount(2);
+    await list.getByRole('button', { name: 'Select all shown' }).click();
+    await list.getByRole('button', { name: 'Dismiss 2', exact: true }).click();
+    await expect(list.getByTestId('follow-ups-said')).toHaveText('Dismissed 2');
+    await page.getByTestId('back').click();
+    await expect(page.getByText('Dismissed · 2', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('ask-follow-up-dismiss')).toHaveCount(0);
   } finally { await run.close(); }
 });
 

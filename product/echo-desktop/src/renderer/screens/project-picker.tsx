@@ -1,10 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { ProjectSummary } from '../../shared/protocol.js';
 
-/**
- * A controlled, multi-project picker for a screen that already owns its choices: any number of projects may be ticked.
- * `partly` are projects only some of what it sets have, part-ticked.
- */
+/** `partly`: projects only some of what it sets have, part-ticked. */
 export function ProjectPicker({ projects, ticked, partly = [], onTick, onMore, more, disabled = false }: {
   projects: readonly ProjectSummary[];
   ticked: readonly string[];
@@ -12,7 +9,6 @@ export function ProjectPicker({ projects, ticked, partly = [], onTick, onMore, m
   onTick(id: string): void;
   onMore(): void;
   more: boolean;
-  /** The choices are locked: nothing can be ticked, found or loaded. */
   disabled?: boolean;
 }) {
   const [find, setFind] = useState('');

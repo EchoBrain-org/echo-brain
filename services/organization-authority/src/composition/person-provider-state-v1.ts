@@ -10,11 +10,8 @@ export function assertPrivatePersonProviderDatabaseV1(path: string): void {
 }
 
 /**
- * Opens a person provider's own database in the Authority state directory, the same way for every
- * provider: a file that exists must already be a private regular file of this user (one that is not is
- * refused, never repaired), a new one is made 0600, and the shared pragmas apply before `bind`, the
- * provider's lineage binding where it has one. A database the caller supplies (tests, the staging
- * rehearsal's sidecar) skips the file checks; `close` leaves it open.
+ * An existing file must already be a private regular file of this user; one that is not is refused, never repaired. A
+ * supplied database skips the file checks, and `close` leaves it open.
  */
 export function openPersonProviderDatabaseV1(path: string, options: {
   readonly supplied?: Database.Database;
@@ -34,7 +31,6 @@ export function openPersonProviderDatabaseV1(path: string, options: {
   return Object.freeze({ database, close() { if (owned) database.close(); } });
 }
 
-/** Binds metadata-only provider state to the exact Authority lineage and provider selection. */
 export function bindPersonProviderStateV1(db: Database.Database, table: string, binding: unknown, mismatch: string): void {
   if (!/^authority_[a-z_0-9]+_binding_v1$/.test(table)) throw new Error('Invalid provider state binding table');
   const bytes = canonicalJson(binding);

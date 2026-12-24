@@ -19,7 +19,6 @@ const item = (patch: Partial<OpenItemView> = {}): OpenItemView => ({
 const ticket = { kind: 'ticket' as const, tool_id: 'jira', label: 'ECHO-12 · Pilot launch', permalink: 'https://example.atlassian.net/browse/ECHO-12' };
 const OKAFOR = { membership_id: 'mem_00000000-0000-4000-8000-000000000003', name: 'S. Okafor', active: true };
 const pilot = { approval_id: 'apr_1', record_sha256: 'sha256:1', title: 'Pilot planning', first_line: 'Launch the pilot next week.', approved_at: '2026-10-06T12:00:00.000Z', project_ids: [] };
-/** One of the meeting's own actions: its title is its words, and it is never read live. */
 const action = (patch: Partial<OpenItemView> = {}) => item({ kind: 'action', relation: 'needs_updating', expected: 'Send the revised quote', reach: 'not_read', decision: pilot, ...patch });
 const now = Date.parse('2026-10-14T12:00:00.000Z');
 const daysAgo = (count: number) => new Date(now - count * 86_400_000).toISOString();
@@ -47,9 +46,7 @@ describe('the words Home and the follow-ups use', () => {
     expect(itemTitle(action({ expected: null }))).toBe('An action');
     expect(itemTitle(item({ current: { source: ticket, says_now: 'Planned.' } }))).toBe('ECHO-12 · Pilot launch');
     expect(itemTitle(item({ reach: 'no_access' }))).toBe('A Jira ticket you can\'t open');
-    // An outage or a rate limit is not lost access.
     expect(itemTitle(item({ reach: 'unavailable' }))).toBe('A Jira ticket ECHO couldn\'t read just now');
-    // Not read yet (a rows-only read, before the live read fills it): what it is and its meeting, from ECHO's own fields.
     expect(itemTitle(item({ reach: 'not_read', decision: pilot }))).toBe('Jira ticket · Pilot planning');
     expect(itemTitle(item({ kind: 'page', reach: 'not_read', decision: pilot }))).toBe('Page · Pilot planning');
     expect(itemTitle(item({ reach: 'not_read' }))).toBe('Jira ticket');
@@ -73,14 +70,11 @@ describe('the words Home and the follow-ups use', () => {
     expect(Object.fromEntries([...names].map(([id, { name }]) => [id, name]))).toEqual({
       itm_00000001: 'A Jira ticket you can\'t open → confirm the trace by Friday', itm_00000002: 'A Jira ticket you can\'t open → order six weeks ahead',
       itm_00000003: 'A Jira ticket ECHO couldn\'t read just now', itm_00000004: 'ECHO-12 · Pilot launch',
-      // An action's title is already what the meeting requires: never said twice.
       itm_00000005: 'Send the revised quote (1)', itm_00000006: 'Send the revised quote (2)',
     });
     expect(itemNames([item()]).get('itm_00000001')).toEqual({ name: 'A Jira ticket you can\'t open', label: 'A Jira ticket you can\'t open' });
-    // A row's title gains only its position, where nothing else on the row tells it apart.
     expect(Object.fromEntries([...itemNames([item({ item_id: 'itm_00000001', expected: 'x', decision: pilot }), item({ item_id: 'itm_00000002', expected: 'x', decision: pilot })])]
       .map(([id, { label }]) => [id, label]))).toEqual({ itm_00000001: 'A Jira ticket you can\'t open (1)', itm_00000002: 'A Jira ticket you can\'t open (2)' });
-    // Where the title tells it apart, the label is the title alone.
     expect(names.get('itm_00000001')?.label).toBe('A Jira ticket you can\'t open');
   });
 
@@ -114,9 +108,7 @@ describe('one status vocabulary (F7)', () => {
   it('says "Pick owner" for a follow-up not sent whose owner ECHO fell back to its approver, as Home does (ADR-0040)', () => {
     const fallback = item({ owner: { ...person, match: 'approver' }, state: 'unsent', sent_at: null });
     expect(ownerUnmatched(fallback)).toBe(true);
-    // To its approver too: nobody has picked an owner yet.
     expect([ownerAndStatus(fallback, 'mem_someone-else'), ownerAndStatus(fallback, person.membership_id)]).toEqual(['Pick owner · Not sent', 'Pick owner · Not sent']);
-    // Once sent, the approver kept it: they own it.
     expect(ownerUnmatched(item({ owner: { ...person, match: 'approver' }, state: 'open' }))).toBe(false);
     expect(ownerAndStatus(item({ owner: { ...person, match: 'approver' }, state: 'open' }), person.membership_id)).toBe('You · Open');
     expect(ownerUnmatched(item({ state: 'unsent' }))).toBe(false);
@@ -125,7 +117,6 @@ describe('one status vocabulary (F7)', () => {
   it('totals not sent and open as follow-ups, never as "open"', () => {
     expect(activeTotal({ unsent: 2, open: 3 })).toBe(5);
     expect([followUpCount(activeTotal({ unsent: 1, open: 3 })), followUpCount(1)]).toEqual(['4 follow-ups', '1 follow-up']);
-    // A project's line says its follow-ups as a meeting's does.
     expect(stateCounts({ ...summary, unsent: 3, open: 1 })).toBe('1 open · 3 not sent');
   });
 
@@ -177,7 +168,6 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
   it('files each row under its owner, or under No owner while it waits for one', () => {
     expect(ownerKey(open(1))).toBe(person.membership_id);
     expect(ownerKey(notSent(1, noOwner))).toBe('none');
-    // Once sent, its approver kept it: theirs.
     expect(ownerKey(open(1, noOwner))).toBe(ME.membership_id);
   });
 
@@ -204,7 +194,6 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
     expect(ownerRows(items, person.membership_id).map(entry => entry.item_id)).toEqual(['itm_00000001', 'itm_00000002']);
     expect(ownerRows(items, 'none').map(entry => entry.item_id)).toEqual(['itm_00000003']);
     expect([ownerShown(items, 'none'), ownerShown(items, undefined)]).toEqual(['none', null]);
-    // Rafael has no row any more: the filter falls back to everyone.
     expect(ownerShown(items, RAFAEL.membership_id)).toBeNull();
     expect(ownerRows(items, RAFAEL.membership_id)).toHaveLength(3);
     expect(ownerRows(items, undefined)).toHaveLength(3);
@@ -220,7 +209,6 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
     expect([followUpMark(notSent(0.5), now), followUpMark(notSent(0.5, noOwner), now), followUpMark(notSent(1.5), now)]).toEqual([
       { state: 'unsent', tone: 'quiet' }, { state: 'unsent', tone: 'signal' }, { state: 'unsent', tone: 'signal' },
     ]);
-    // Closed: never orange, however old.
     expect([followUpMark(open(30, { state: 'done' }), now), followUpMark(open(30, { state: 'not_relevant' }), now)]).toEqual([
       { state: 'done', tone: 'quiet' }, { state: 'not_relevant', tone: 'quiet' },
     ]);
@@ -242,7 +230,6 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
   it('says on hover what its marks leave out: what it is, its meeting, where it stands with whom', () => {
     expect(followUpHover(open(4, { decision: pilot }), ME.membership_id, now)).toBe('Jira ticket · from Pilot planning · Sent to Mina 4 days ago');
     expect(followUpHover(open(0.5, { owner: { ...ME, match: 'name' } }), ME.membership_id, now)).toBe('Jira ticket · Sent to you today');
-    // Handed on since it was sent: whose it is now, not who it was sent to.
     expect(followUpHover(open(4, { owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: daysAgo(1), owner_set_by: person }), ME.membership_id, now))
       .toBe('Jira ticket · With Rafael');
     expect(followUpHover(action({ state: 'unsent', sent_at: null, state_set_at: null }), ME.membership_id, now)).toBe('Meeting action · from Pilot planning · For Mina, not sent yet');
@@ -257,28 +244,21 @@ describe('Home item rows and the item page', () => {
   const ari = { membership_id: 'mem_00000000-0000-4000-8000-000000000002', name: 'Ari', active: true };
   const mina = person;
   const page = { kind: 'page' as const, tool_id: 'confluence', label: 'Thermostat PRD · Pilot scope', permalink: 'https://example.atlassian.net/wiki/pages/12345' };
-  /** Ari's own page, from Ari's own meeting: the founder's example. */
   const own = item({ kind: 'page', relation: 'needs_updating', expected: 'pilot starts next week', approver: ari, owner: { ...ari, match: 'approver' }, decision: pilot,
     current: { source: page, says_now: 'starts after freeze' } });
-  /** ECHO-12, sent by Ari to Mina. */
   const theirs = item({ approver: ari, owner: { ...mina, match: 'jira_account' }, decision: pilot, current: { source: ticket, says_now: 'Planned.', assignee: 'Mina Patel', due_at: '2026-10-30' } });
 
   it('says on a row\'s second line what the meeting needs, what the item says now, and whose it is, in plain words', () => {
     const facts = (current: Partial<NonNullable<OpenItemView['current']>>) => ({ current: { source: ticket, says_now: 'Planned.', ...current } });
-    // The founder's example: a ticket Mina owns, read live just now.
     expect(itemLine(item({ expected: 'qualified before DVT-R2 starts Nov 2', ...facts({ status: 'In Review', due_at: '2026-11-20', assignee: 'Mina Patel' }) }), ari.membership_id))
       .toBe('Needs: qualified before DVT-R2 starts Nov 2 · Now: In Review, due Nov 20 · Mina\'s to update');
-    // The tool's facts: its status and due date, in that order; its assignee is never said twice beside whose it is.
     expect(itemLine(theirs, ari.membership_id)).toBe('Needs: launch next week · Now: due Oct 30 · Mina\'s to update');
     expect(itemLine(item({ owner: { ...ari, match: 'jira_account' }, ...facts({ status: 'Blocked' }) }), ari.membership_id)).toBe('Needs: launch next week · Now: Blocked');
-    // A page with neither says what it says now, its own words cut short.
     expect(itemLine(own, ari.membership_id)).toBe('Needs: pilot starts next week · Now: “starts after freeze”');
     expect(itemLine(item({ owner: { ...ari, match: 'picked' }, ...facts({ says_now: 'x'.repeat(100) }) }), ari.membership_id))
       .toBe(`Needs: launch next week · Now: “${'x'.repeat(79)}…”`);
-    // Not opened for you (yet, or ever): what the meeting needs, and whose it is.
     expect(itemLine(item({ approver: mina, owner: { ...ari, match: 'picked' } }), ari.membership_id)).toBe('Needs: launch next week');
     expect(itemLine(item({ owner: { ...OKAFOR, match: 'name' } }), ari.membership_id)).toBe('Needs: launch next week · S. Okafor\'s to update');
-    // Where it came from is on its page, never on the row.
     expect(itemLine(theirs, ari.membership_id)).not.toContain('Pilot planning');
   });
 
@@ -288,7 +268,6 @@ describe('Home item rows and the item page', () => {
     expect(itemLine(item({ expected: null, owner: { ...ari, match: 'picked' } }), ari.membership_id)).toBe('Jira ticket');
     expect(itemLine(item({ kind: 'page', expected: null, owner: { ...ari, match: 'picked' }, current: { source: page, says_now: 'x', status: 'Draft' } }), ari.membership_id, null))
       .toBe('Now: Draft');
-    // Nobody signed in to compare with: nothing is said to be someone else's.
     expect(itemLine(theirs, null)).toBe('Needs: launch next week · Now: due Oct 30');
   });
 
@@ -311,7 +290,6 @@ describe('Home item rows and the item page', () => {
 
   it('says what a Send did, on a list or a page, counting only past one', () => {
     const rafael = { membership_id: 'mem_00000000-0000-4000-8000-000000000009', name: 'Rafael Moreno' };
-    // By first name, as the buttons name them.
     expect(sentWords([mina], ari.membership_id)).toBe('Sent to Mina');
     expect(sentWords([mina, mina], ari.membership_id)).toBe('Sent 2 to Mina');
     expect(sentWords([mina, rafael, ari], ari.membership_id)).toBe('Sent 2 · 1 kept for you');
@@ -341,7 +319,6 @@ describe('a follow-up\'s history (F4)', () => {
     expect(words(item({ ...sent, state: 'not_relevant', state_set_at: '2026-10-07T12:00:00.000Z' }))).toEqual(['10:05 Found', '11:00 Sent to Mina Patel by you', '12:00 Dismissed by you']);
     expect(words(item({ ...sent, state: 'open', state_set_at: '2026-10-07T12:00:00.000Z', state_set_by: person })))
       .toEqual(['10:05 Found', '11:00 Sent to Mina Patel by you', '12:00 Reopened by Mina Patel']);
-    // Its owner sees themselves as "you".
     expect(words(item(sent), person.membership_id)).toEqual(['10:05 Found', '11:00 Sent to you by Ari']);
   });
 
@@ -353,15 +330,11 @@ describe('a follow-up\'s history (F4)', () => {
   it('says one Send dismissed and opened since went to its owner then; any other opened again was reopened', () => {
     const dismissed = { approver: ari, owner: { ...person, match: 'name' as const }, send_included: false, state_set_at: '2026-10-07T12:00:00.000Z', state_set_by: ari };
     expect(words(item({ ...dismissed, state: 'open' }))).toEqual(['10:05 Found', '11:00 Dismissed by you', '12:00 Sent to Mina Patel by you']);
-    // Its owner sees it sent to them.
     expect(words(item({ ...dismissed, state: 'open' }), person.membership_id)).toEqual(['10:05 Found', '11:00 Dismissed by Ari', '12:00 Sent to you by Ari']);
-    // Its owner changed since it went: the owner it went to is not named.
     expect(words(item({ ...dismissed, state: 'open', owner: { ...rafael, match: 'reassigned' }, owner_set_at: '2026-10-07T13:00:00.000Z', owner_set_by: person })))
       .toEqual(['10:05 Found', '11:00 Dismissed by you', '12:00 Sent by you', '13:00 Owner set to Rafael Moreno by Mina Patel']);
-    // Closed again since: only the last change of its status shows.
     expect(words(item({ ...dismissed, state: 'done', state_set_by: person }))).toEqual(['10:05 Found', '11:00 Dismissed by you', '12:00 Done by Mina Patel']);
     expect(words(item({ ...dismissed, state: 'not_relevant' }))).toEqual(['10:05 Found', '11:00 Dismissed by you', '12:00 Dismissed by you']);
-    // One Send included, dismissed and opened again since, was reopened.
     expect(words(item({ ...dismissed, send_included: true, state: 'open', state_set_by: person })))
       .toEqual(['10:05 Found', '11:00 Sent to Mina Patel by you', '12:00 Reopened by Mina Patel']);
   });
@@ -369,9 +342,7 @@ describe('a follow-up\'s history (F4)', () => {
   it('offers to send a closed follow-up only when Send dismissed it and nothing opened it since; any other reopens', () => {
     const dismissed = item({ approver: ari, owner: { ...person, match: 'name' }, state: 'not_relevant', send_included: false, state_set_by: ari });
     expect(reopenLabel(dismissed, ari.membership_id)).toBe('Send to Mina');
-    // Yours: it reopens, to you.
     expect(reopenLabel(dismissed, person.membership_id)).toBe('Reopen');
-    // Opened and dismissed again since, sent and dismissed later, or done: Reopen.
     expect(reopenLabel(item({ ...dismissed, state_set_at: '2026-10-07T12:00:00.000Z' }), ari.membership_id)).toBe('Reopen');
     expect(reopenLabel(item({ ...dismissed, send_included: true, state_set_at: '2026-10-07T12:00:00.000Z' }), ari.membership_id)).toBe('Reopen');
     expect(reopenLabel(item({ ...dismissed, send_included: true, state: 'done', state_set_at: '2026-10-07T12:00:00.000Z' }), ari.membership_id)).toBe('Reopen');
@@ -390,7 +361,6 @@ describe('a follow-up\'s history (F4)', () => {
 describe('a follow-up from a chat (ADR-0053)', () => {
   const ari = { membership_id: 'mem_00000000-0000-4000-8000-000000000002', name: 'Ari', active: true };
   const sam = { membership_id: 'mem_00000000-0000-4000-8000-000000000007', name: 'Sam Lee', active: true };
-  /** Ari's draft from a chat, not sent: no run, no decision, nobody owns it yet, due Nov 20. */
   const draft = (patch: Partial<OpenItemView> = {}): OpenItemView => item({
     item_id: 'itm_chat-0001', run_id: null, kind: 'action', relation: 'needs_updating', expected: 'Update the pricing page', due_on: '2026-11-20',
     approver: ari, owner: { ...ari, match: 'approver' }, waits_on: 'approver', state: 'unsent', created_at: '2026-11-18T10:00:00.000Z', sent_at: null,
@@ -411,7 +381,6 @@ describe('a follow-up from a chat (ADR-0053)', () => {
     expect(draftLine(draft(), ari.membership_id, NOON)).toBe('From a chat · No owner yet · Due Nov 20');
     expect(draftLine(draft({ owner: { ...sam, match: 'picked' }, due_on: null }), ari.membership_id, NOON)).toBe('From a chat · For Sam');
     expect(draftLine(draft({ owner: { ...ari, match: 'picked' } }), ari.membership_id, NOON)).toBe('From a chat · For you · Due Nov 20');
-    // Sent to its owner, an Update row says where it came from and when it is due, never "Needs" its own title again.
     // A row reads this computer's calendar, so the day is pinned: two days ahead it names the date, not "tomorrow" or "today".
     vi.useFakeTimers({ toFake: ['Date'], now: NOON });
     try { expect(itemLine(draft({ state: 'open', owner: { ...ari, match: 'picked' } }), ari.membership_id)).toBe('From a chat · Due Nov 20'); }
@@ -445,12 +414,10 @@ describe('a follow-up from a chat (ADR-0053)', () => {
 describe('a meeting action with a due date (ADR-0053)', () => {
   const NOON = Date.parse('2026-11-18T12:00:00');
   const ari = { membership_id: 'mem_00000000-0000-4000-8000-000000000002', name: 'Ari', active: true };
-  /** Sent to Ari, due Nov 20: its words carry no deadline, its day is its own field. */
   const due = (patch: Partial<OpenItemView> = {}) => action({ expected: 'Prepare the document', due_on: '2026-11-20', owner: { ...ari, match: 'name' }, ...patch });
 
   it('is titled by its words alone, as written, whatever they say', () => {
     expect(itemTitle(due())).toBe('Prepare the document');
-    // A line that happens to read like a deadline is left as written: there is no deadline in a line any more.
     expect(itemTitle(due({ expected: 'Prepare the document · Due 2026-11-20T17:00:00.000Z' }))).toBe('Prepare the document · Due 2026-11-20T17:00:00.000Z');
   });
 
@@ -461,7 +428,6 @@ describe('a meeting action with a due date (ADR-0053)', () => {
       expect(itemLine(due({ due_on: '2026-11-18' }), ari.membership_id)).toBe('Due today');
       expect(itemLine(due({ due_on: '2026-11-19' }), ari.membership_id)).toBe('Due tomorrow');
       expect(itemLine(due({ due_on: '2026-11-17' }), ari.membership_id)).toBe('Was due Nov 17');
-      // With no day, the row says what it is, as before.
       expect(itemLine(due({ due_on: null }), ari.membership_id)).toBe('Meeting action');
     } finally { vi.useRealTimers(); }
     expect(followUpHover(due(), ari.membership_id, NOON)).toMatch(/^Meeting action · from Pilot planning · .* · Due Nov 20$/u);

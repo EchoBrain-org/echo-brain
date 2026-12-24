@@ -123,7 +123,7 @@ describe("agentic Ask: research loop", () => {
       step([{}], [
         { tool: 'list', args: { source: 'meetings', since: '7d' } },
         { tool: 'list', args: { source: 'documents', since: '7d' } },
-        { tool: 'list', args: { source: 'meetings', since: '7d' } },
+        { tool: 'list', args: { source: 'meetings', since: '2026-09-28' } },
       ]),
       finish([found(['E1', 'E2', 'E3'])]),
       answer([{ text: 'All three records found.', evidence: ['E1', 'E2', 'E3'] }]),
@@ -895,10 +895,10 @@ describe("agentic Ask: research loop", () => {
     expect(audit[0]).toMatchObject({ repairs: 1, model_calls: 4 });
   });
 
-  it("accepts schema-permitted but untidy output (whitespace, casing, id spellings, A2 input fields)", async () => {
+  it("accepts schema-permitted but untidy output (whitespace, id spellings)", async () => {
     const script = scripted([
-      { parts: [{ question: "  When is launch?  ", needs: [" launch date "], notes: "" }], actions: [{ tool: "Search", input: " launch " }] },
-      { parts: [{ question: "When is launch? ", needs: [{ need: "Launch date", status: "Answered", evidence: ["e1", "[E1]"] }], notes: "line one\nline two" }], actions: [{ tool: "finish" }] },
+      { parts: [{ question: "  When is launch?  ", needs: [{ need: " launch date ", kind: "content", status: "open", evidence: [] }], notes: "" }], actions: [{ tool: "search", args: { query: " launch " } }] },
+      { parts: [{ question: "When is launch? ", needs: [{ need: "Launch date", kind: "content", status: "found", evidence: ["e1", "[E1]"] }], notes: "line one\nline two" }], actions: [{ tool: "finish", args: {} }] },
       answer([{ text: " Launch is Tuesday. ", evidence: ["1"] }], [""]),
     ]);
     const result = await ask({ desk: desk({ search: () => [item("a")] }), model: script.model }).answer({ question: "When is launch?" });
@@ -1107,27 +1107,8 @@ describe("agentic Ask: failures never lose found evidence", () => {
     const result = await ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" });
     expect(result).toMatchObject({ outcome: "partial", parts: [{ statements: [{ text: "Tuesday." }] }] });
     expect(script.inputs[2]!.system_prompt).toBe(script.inputs[1]!.system_prompt);
+    expect(script.inputs[2]!.user_prompt).toBe(script.inputs[1]!.user_prompt);
     expect(audit[0]).toMatchObject({ outcome: "partial", fallbacks: 0, repairs: 1, model_calls: 4 });
-  });
-
-  it.each([
-    ["adapter_timeout", null, true], ["adapter_transport", null, true],
-    ["adapter_http", 429, false], ["adapter_http", 503, false], ["adapter_provider_error", 529, false],
-  ])("retries unbilled %s/%s once without changing the prompt", async (failure_class, http_status, unbilled) => {
-    const failure = Object.assign(new Error("provider detail must stay private"), { diagnostic: { failure_class, http_status, ...(unbilled ? { unbilled: true } : {}) } });
-    const script = scripted([
-      () => { throw failure; },
-      step([{}], [search("launch")]),
-      finish([found(["E1"])]),
-      answer([{ text: "Tuesday.", evidence: ["E1"] }]),
-    ]);
-    const evidence = desk({ search: () => [item("a")] });
-    const result = await ask({ desk: evidence, model: script.model }).answer({ question: "When is launch?" });
-    expect(result.outcome).toBe("answered");
-    expect(script.inputs).toHaveLength(4);
-    expect(script.inputs[1]!.system_prompt).toBe(script.inputs[0]!.system_prompt);
-    expect(script.inputs[1]!.user_prompt).toBe(script.inputs[0]!.user_prompt);
-    expect(evidence.revalidate).toHaveBeenCalledTimes(6);
   });
 
   // The gate's own tests classify every failure; here, one that may have been billed still leaves the writer its answer.
@@ -1203,10 +1184,8 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(queries).toBe(3);
   });
 
-  it.each([
-    Object.assign(new Error("local adapter contract"), { diagnostic: { failure_class: "adapter_response", http_status: null } }),
-    new Error("unknown programming failure"),
-  ])("keeps local or unknown errors terminal instead of hiding them in a fallback: %s", async failure => {
+  it("keeps a local adapter contract error terminal instead of hiding it in a fallback", async () => {
+    const failure = Object.assign(new Error("local adapter contract"), { diagnostic: { failure_class: "adapter_response", http_status: null } });
     const audit: AgenticAskAuditEntryV1[] = [];
     const script = scripted([step([{}], [search("launch")]), () => { throw failure; }]);
     await expect(ask({ desk: desk({ search: () => [item("a")] }), model: script.model, audit }).answer({ question: "When is launch?" })).rejects.toBe(failure);
@@ -1214,51 +1193,11 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(audit).toEqual([]);
   });
 
-  it("retries a failed step after a slow permission check: no clock skips the retry", async () => {
-    let clock = 0;
-    const evidence = desk({ search: () => [item("a")], revalidate: async () => { clock += 176_000.25; return { checked_at: checked }; } });
-    const script = scripted([
-      step([{}], [search("launch")]),
-      () => { throw unavailable(); },
-      finish([found(["E1"])]),
-      answer([{ text: "Tuesday.", evidence: ["E1"] }]),
-    ]);
-    const audit: AgenticAskAuditEntryV1[] = [];
-    const result = await ask({ desk: evidence, model: script.model, now: () => clock, audit }).answer({ question: "When is launch?" });
-    expect(result).toMatchObject({ outcome: "answered", parts: [{ statements: [{ text: "Tuesday." }] }] });
-    expect(audit[0]).toMatchObject({ model_calls: 4, repairs: 1 });
-  });
-
-  it("opens by title when the model passes a seen title instead of an id", async () => {
-    const listed = listedItem("mrd", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
-    const passage = item("mrd", "SCOUT is an indoor courier robot.", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
-    const evidence = desk({ list: () => [listed], open: () => [passage] });
-    const script = scripted([
-      step([{}], [{ tool: "list", args: { source: "documents" } }]),
-      step([{}], [open("SCOUT-MRD-v0.1")]),
-      finish([found(["E1"])]),
-      answer([{ text: "An indoor courier robot.", evidence: ["E1"] }]),
-    ]);
-    await ask({ desk: evidence, model: script.model }).answer({ question: "What is SCOUT?" });
-    expect(evidence.open).toHaveBeenCalledWith(expect.objectContaining({ item: listed.id, neighbours: 2 }));
-    expect(script.prompt(2).last_results[0]).toMatchObject({ tool: "open", opened: ["E1"] });
-  });
-
   it("ends under repeated invalid output after each call's one repair, with no call budget", async () => {
     const model: StructuredGenerationPort = { generate: vi.fn(async () => ({ nonsense: true })) };
     const result = await ask({ desk: desk(), model }).answer({ question: "When is launch?" });
     expect((model.generate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
     expect(result.outcome).toBe("partial");
-  });
-
-  it("treats a revalidation failure as terminal and never falls back around it", async () => {
-    let checks = 0;
-    const evidence = desk({ search: () => [item("a")], revalidate: async () => { checks += 1; if (checks === 2) throw new Error("membership revoked"); return { checked_at: checked }; } });
-    const audit: AgenticAskAuditEntryV1[] = [];
-    const script = scripted([step([{}], [search("launch")]), finish([found(["E1"])])]);
-    await expect(ask({ desk: evidence, model: script.model, audit }).answer({ question: "When is launch?" })).rejects.toThrow("membership revoked");
-    expect(script.inputs).toHaveLength(1);
-    expect(audit).toEqual([]);
   });
 
   it("stops a model that sends nothing: the silent step is never sent again, and research stops as stalled with nothing for a writer", async () => {

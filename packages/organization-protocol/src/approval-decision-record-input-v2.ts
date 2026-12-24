@@ -11,31 +11,22 @@ import { isApprovalOwnerTextV1, isApprovalSignalIdV1 } from './approval-owner-ch
 import type { RecordInputCodecV4, ValidatedRecordInputV4 } from './record-input-codec-v4.js';
 import type { OrganizationRecordSignalV1 } from './contracts.js';
 
-/**
- * The one neutral record proof of a meeting approval decided in the approval core, on any surface (desktop or Slack).
- * A decision routes each decision and action to a destination; the publisher writes one record per destination group
- * (ADR-0046), each holding only its own items. The approval core's publisher writes it; the Authority's record codecs
- * and the approval-decision projector read it.
- */
+/** The publisher writes one record per destination group of a decision, each holding only its own items. */
 export const APPROVAL_DECISION_REF_KIND_V2 = 'echo-approval-decision-ref-v2';
 export const APPROVAL_DECISION_CONSEQUENCE_KIND_V1 = 'echo-approval-decision-consequence-v1';
 export const APPROVAL_DECISION_FIELD_V2 = 'approval_decision_ref_v2';
 /** provider_action_kind of every approval decision record; provider_action_sha256 = canonicalSha256(witness.decision). */
 export const APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2 = 'echo-approval-decision-v2';
-/** approved_payload.surface of every snapshot the approval core freezes. approval-core-v1.ts aliases it as APPROVAL_SNAPSHOT_SURFACE_V1. */
 export const APPROVAL_DECISION_SNAPSHOT_SURFACE_V1 = 'echo-approval-core';
-/** The kind a destination's record approval id is derived under. */
 const APPROVAL_ROUTE_KIND_V1 = 'echo-approval-route-v1';
 export type ApprovalDecisionSurfaceV1 = 'desktop' | 'slack';
-/** Only me (restricted reviewer) or projects; any other policy is refused (spec 1 ruling 2). */
 export type ApprovalDecisionPolicyIdV1 = typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
 export interface ApprovalDecisionActionOwnerV1 { readonly signal_id: string; readonly owner: string }
 export interface ApprovalDecisionRefV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_REF_KIND_V2;
   readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string;
-  /** This record's own approval id: approvalRecordIdV2(proposal_approval_id, association_project_ids, isPrivateApprovalRecordV2(…)). */
+  /** This record's own approval id, from approvalRecordIdV2. */
   readonly approval_id: string;
-  /** The decided proposal, which every record of the decision shares. */
   readonly proposal_approval_id: string;
   readonly command_id: string; readonly action: 'approve'; readonly surface: ApprovalDecisionSurfaceV1;
   readonly candidate_sha256: Sha256Digest;
@@ -48,21 +39,17 @@ export interface ApprovalDecisionRefV2 {
   readonly final_approver: { readonly principal_id: string; readonly membership_id: string };
   readonly selected_policy_id: ApprovalDecisionPolicyIdV1; readonly policy_contract_sha256: Sha256Digest; readonly policy_consequence_sha256: Sha256Digest;
   readonly audience_project_ids: readonly string[]; readonly association_project_ids: readonly string[];
-  /** Confirmed owners of this record's actions, in brief order, each once (the Slack V3 shape). [] = none confirmed. */
+  /** Confirmed owners of this record's actions, in brief order, each once. */
   readonly action_owners: readonly ApprovalDecisionActionOwnerV1[];
   readonly audit_event_id: string; readonly audit_sequence: number; readonly audit_entry_sha256: Sha256Digest;
   readonly provider_action_kind: typeof APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2; readonly provider_action_schema_version: 2;
   readonly provider_action_sha256: Sha256Digest; readonly authorization_proof_sha256: Sha256Digest; readonly approved_at: string;
 }
-/**
- * What a destination's policy selects: its project audience and its association. Projects: both are the projects. Only me:
- * neither. Kept private inside projects (ADR-0049): the restricted reviewer, no audience, and the projects as its association.
- */
+/** A record kept private inside projects has the restricted reviewer, no audience, and the projects as its association. */
 export interface ApprovalDecisionConsequenceV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_CONSEQUENCE_KIND_V1; readonly policy_id: ApprovalDecisionPolicyIdV1;
   readonly audience_project_ids: readonly string[]; readonly association_project_ids: readonly string[];
 }
-/** One destination's approved event: its subset snapshot, its policy and the consequence that policy selects. */
 export interface ApprovalDecisionEventV2 {
   readonly kind: 'approved'; readonly approved_snapshot: ApprovedDecisionSnapshotV2; readonly approved_snapshot_sha256: Sha256Digest;
   readonly policy_id: ApprovalDecisionPolicyIdV1; readonly policy_contract_sha256: Sha256Digest;
@@ -85,51 +72,41 @@ const CONSEQUENCE_KEYS = ['schema_version', 'kind', 'policy_id', 'audience_proje
 const PROJECT_ID = /^prj_[0-9a-f-]{36}$/;
 /** The record identifier pattern (the Authority's CHECK pins the proposal's apr_* separately). */
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
-/** The approval core's command rule. */
 const COMMAND = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const SLACK_COMMAND = /^slack:[A-Za-z0-9._:-]+$/;
 
 /**
- * The record approval id of one destination of a decided proposal: `apr_` and the hex of the route's digest. Each
- * destination has its own, so the record log's one record per approval holds per destination and its baseline stays. A
- * destination kept private inside its projects (ADR-0049) hashes `private: true` in, so its id is never that of the same
- * projects shared, nor Only me's; every other destination hashes as it always has.
+ * Each destination has its own id, so the record log's one record per approval holds per destination. A private destination
+ * hashes `private: true` in, so its id is never that of the same projects shared, nor Only me's.
  */
 export function approvalRecordIdV2(proposalApprovalId: string, projectIds: readonly string[], isPrivate = false): string {
   return `apr_${canonicalSha256({ kind: APPROVAL_ROUTE_KIND_V1, approval_id: proposalApprovalId, project_ids: [...projectIds],
     ...(isPrivate ? { private: true } : {}) } as unknown as JsonValue).slice(7)}`;
 }
 
-/**
- * Whether a record is kept private inside its projects (ADR-0049): its approver alone reads it (the restricted reviewer)
- * and it is filed in at least one project. Only me is filed in none; a project record's audience is its projects.
- */
+/** Its approver alone reads it, though it is filed in projects. */
 export function isPrivateApprovalRecordV2(record: { readonly policy_id: string; readonly association_project_ids: readonly string[] }): boolean {
   return record.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID && record.association_project_ids.length > 0;
 }
 
 /**
- * One destination group of a decision: the record's own approval id, its project set ([] = Only me), whether it is kept
- * private inside those projects (only with at least one), its decisions then actions, and, on a private group only,
- * `unsupported_reasons`: it takes the reasons that support no item. The grouping sets it on the first private group when the
- * decision keeps nothing for Only me; the Only-me group, when there is one, always takes them.
+ * `project_ids`: [] = Only me. `unsupported_reasons`, on a private group only: it takes the reasons that support no item. The
+ * grouping sets it on the first private group when the decision keeps nothing for Only me.
  */
 export interface ApprovalDecisionGroupV2 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly unsupported_reasons?: true;
   readonly signal_ids: readonly string[];
 }
 /**
- * The snapshot one destination group's record carries: the frozen proposal snapshot the reviewer saw, under the record's own
- * approval id, holding only the group's decisions and actions and the reasons for them. A reason's text may speak of any
- * item it supports, so a project group takes a reason only when every item it supports is the group's. A quote is the text
- * of the evidence unit the item cites (a note line, or part of a paragraph or turn), which may speak of any item of the
- * meeting, so a project group's spans keep their meeting, block and times but never a quote. A group only its approver
- * reads (Only me, or kept private inside its projects) keeps its quotes and takes every reason that supports one of its
- * items, its links pruned to them. A reason that supports nothing goes to one record only: the Only-me group's, else the
- * first private group's (`unsupported_reasons`); with neither it is left out, as is any other reason. Pure: the publisher
- * builds each record with it and the append projector recomputes it from the proposal snapshot, so the two cannot drift.
- * Throws unless every group item is a decision or action of the proposal, unless a private group names a project, and
- * unless only a private group takes the unsupported reasons.
+ * A reason's text may speak of any item it supports, so a project group takes a reason only when every item it supports is
+ * the group's. A quote is the text of the evidence unit the item cites, which may speak of any item of the meeting, so a
+ * project group's spans keep their meeting, block and times but never a quote. A group only its approver reads (Only me, or
+ * kept private inside its projects) keeps its quotes and takes every reason that supports one of its items, its links pruned
+ * to them. A reason that supports nothing goes to one record only: the Only-me group's, else the first private group's; with
+ * neither it is left out.
+ *
+ * The publisher builds each record with this and the append projector recomputes it from the proposal snapshot, so the two
+ * cannot drift.
  */
 export function approvalDecisionSubsetSnapshotV2(proposal: unknown, group: ApprovalDecisionGroupV2): ApprovedDecisionSnapshotV2 {
   const snapshot = validateApprovedDecisionSnapshotV2(proposal);
@@ -161,14 +138,12 @@ function exact(value: unknown, keys: readonly string[], label: string): Record<s
 }
 const same = (a: unknown, b: unknown) => canonicalSha256(a as JsonValue) === canonicalSha256(b as JsonValue);
 
-/** Only me (restricted reviewer) or projects; Team is not a destination (spec 1 ruling 2). */
 function policy(value: unknown): ApprovalDecisionPolicyIdV1 {
   if (value !== RESTRICTED_REVIEWER_PERSON_POLICY_ID && value !== PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID) fail('Approval decision audience is Only me or projects');
   return value;
 }
 const policyContract = (policyId: ApprovalDecisionPolicyIdV1): Sha256Digest => policyId === RESTRICTED_REVIEWER_PERSON_POLICY_ID
   ? restrictedReviewerPersonPolicyContractSha256() : projectMembersReadablePersonPolicyContractSha256();
-/** Canonical project ids, sorted and unique, with no count of their own; at least one when required. */
 function projectIds(value: unknown, label: string, required: boolean): readonly string[] {
   if (!Array.isArray(value) || (required && value.length === 0)) fail(`${label} has an invalid project count`);
   value.forEach((id: unknown, index) => {
@@ -177,10 +152,7 @@ function projectIds(value: unknown, label: string, required: boolean): readonly 
   });
   return Object.freeze([...value as string[]]);
 }
-/**
- * Projects: the audience is the association, at least one project. The restricted reviewer: no audience, and an association
- * of no projects (Only me) or any number (kept private inside them, ADR-0049), which narrows where the record shows and never who reads it.
- */
+/** The restricted reviewer's association narrows where the record shows, never who reads it. */
 function consequenceOf(value: unknown): ApprovalDecisionConsequenceV2 {
   const record = exact(value, CONSEQUENCE_KEYS, 'Approval decision consequence');
   if (record.schema_version !== 2 || record.kind !== APPROVAL_DECISION_CONSEQUENCE_KIND_V1) fail('Approval decision consequence has an unsupported envelope');
@@ -192,7 +164,6 @@ function consequenceOf(value: unknown): ApprovalDecisionConsequenceV2 {
   if (!projects && audience.length !== 0) fail('Approval decision consequence for Only me must not carry an audience project');
   return Object.freeze({ schema_version: 2, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id: policyId, audience_project_ids: audience, association_project_ids: association });
 }
-/** The approved event, its snapshot digest, and the consequence and contract its policy selects. A rejection writes no record. */
 function eventOf(value: unknown): ApprovalDecisionEventV2 {
   if (asRecord(value, 'Approval decision event').kind === 'rejected') fail('A rejection writes no approval decision record');
   const event = exact(value, EVENT_KEYS, 'Approval decision event');
@@ -234,8 +205,6 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
   for (const key of ['audience_project_ids', 'association_project_ids'] as const) {
     if (!same(ref[key], event.policy_consequence[key])) fail('Approval decision audience differs from its event');
   }
-  // The association is validated (sorted, unique, canonical) by the event's consequence, which the reference equals: a
-  // project record's audience, none for Only me, or the projects a private record is kept in.
   const destination = event.policy_consequence;
   if (ref.approval_id !== approvalRecordIdV2(ref.proposal_approval_id as string, destination.association_project_ids, isPrivateApprovalRecordV2(destination))) {
     fail('Approval decision record is not its destination\'s');
@@ -245,14 +214,12 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
   const brief = payload.brief;
   if (brief.decisions.length + brief.actions.length === 0) fail('Approval decision brief keeps no decision or action');
   const routed = ref.route_signal_ids;
-  // A record holds the items routed to it and nothing else: its decisions then actions are exactly its routes.
   if (!Array.isArray(routed) || routed.some(id => !isApprovalSignalIdV1(id))
     || !same(routed, [...brief.decisions, ...brief.actions].map(signal => signal.id))) fail('Approval decision routes differ from its brief');
   const actions = brief.actions;
   // Every action, named or not: proposed owners are cleared at the freeze, and only the reference names confirmed ones.
   if (actions.some(action => action.owner !== null)) fail('Approval decision snapshot must not carry an owner');
   const owners = ref.action_owners;
-  // At most one per action, which the strictly increasing action order below enforces; no count of its own.
   if (!Array.isArray(owners)) fail('Approval decision owners are invalid');
   let prior = -1;
   owners.forEach((item: unknown, index: number) => {
@@ -270,7 +237,6 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
 function result(input: ValidatedApprovalDecisionRecordInputV2): ValidatedRecordInputV4 {
   return { human_act_resolution_ref: input.approval_decision_ref_v2, event: input.event, semantic_idempotency_key: input.semantic_idempotency_key };
 }
-/** Plain closures for clarity. (The registry copies validateInput onto its own frozen object, so `this` would also work.) */
 export const APPROVAL_DECISION_RECORD_INPUT_CODEC_V2: RecordInputCodecV4 = Object.freeze({
   input_reference_field: APPROVAL_DECISION_FIELD_V2, reference_kind: APPROVAL_DECISION_REF_KIND_V2, reference_schema_version: 2,
   validateInput: (value: unknown) => result(validateApprovalDecisionRecordInputV2(value)),

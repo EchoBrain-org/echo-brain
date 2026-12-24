@@ -2,6 +2,7 @@ import {
   PERSON_ANSWER_FALLBACK_RECORD_MAX_BYTES_V4,
   personAnswerCitationKeyV8,
   validatePersonAnswerBlocksV2,
+  validatePersonAnswerResponseV8,
   type PersonAnswerBlockV2,
   type PersonAnswerResponseV8,
   type PersonAnswerPartV4,
@@ -29,7 +30,7 @@ import {
   type AnswerItem,
   type AnswerSentence,
 } from "../agentic-ask-v1-model-protocol.js";
-import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1, compactAndValidateAgenticAskResponseV1 } from "../agentic-ask-v1-response.js";
+import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1 } from "../agentic-ask-v1-response.js";
 import {
   agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
   type AgenticEvidenceBundleV1,
@@ -85,25 +86,21 @@ function draftedGap(count: number): string {
 }
 const COPIED_RUN_WORDS = 6;
 /**
- * One character of a script written without spaces (Han, kana, Thai, Lao, Khmer, Myanmar), or a run of any other letters
- * and digits. Matched by script extensions, so a mark these scripts share (the prolonged sound mark ー, script Common, or
- * an iteration mark) is a character of their writing too, never glued to its neighbours.
+ * Scripts written without spaces. Matched by script extensions, so a mark they share (ー, or an iteration mark) counts as a
+ * character of their writing.
  */
 const UNSPACED = String.raw`\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}`;
-// Script extensions also take in punctuation these scripts share (。、「」): only a letter, digit or mark is a word, so
-// punctuation, changed or dropped, still hides no copy.
+// Script extensions also take in shared punctuation (。、「」): only a letter, digit or mark is a word.
 const UNSPACED_CHARACTER_OR_WORD = new RegExp(String.raw`(?=[\p{L}\p{N}\p{M}])[${UNSPACED}]|(?:(?![${UNSPACED}])[\p{L}\p{N}\p{M}])+`, "gu");
 function wordRuns(text: string): readonly string[] {
-  // A script written without spaces between words has no word to count: each of its characters counts as one, so a copied
-  // Chinese, Japanese or Thai sentence is a run like any other. Code points only, no locale data: the same on every runtime.
+  // Each character of a script without spaces counts as a word, so a copied Chinese, Japanese or Thai sentence is a run too.
+  // Code points only, no locale data: the same on every runtime.
   const words = text.normalize("NFC").toLowerCase().match(UNSPACED_CHARACTER_OR_WORD) ?? [];
   return words.length < COPIED_RUN_WORDS ? [] : words.slice(0, words.length - COPIED_RUN_WORDS + 1).map((_, at) => words.slice(at, at + COPIED_RUN_WORDS).join(" "));
 }
 /**
- * ECHO's own items, whose titles a stored line may keep: its records and documents, as for an impact card, and the
- * asker's workspace directory (a project, a person, a tool), whose names a task and its owner must be free to use. Every
- * other item's title, a ticket's, a page's, a tool container's or a follow-up's (which carries its ticket's), is screened
- * out (ADR-0032, ADR-0053).
+ * ECHO's own items, whose titles a stored line may keep: records, documents and the asker's workspace directory. Every other
+ * item's title is screened out, a follow-up's included, since it carries its ticket's.
  */
 const ECHO_CITATION_KINDS: ReadonlySet<string> = new Set(["approved_record", "source_revision", "project", "person", "tool"]);
 function listEndGap(noun: string): string { return `The list of ${noun} could not be read to its end, so more may exist.`; }
@@ -118,26 +115,19 @@ type DraftShape = { readonly kind: "text" } | {
 const PROSE: DraftShape = Object.freeze({ kind: "text" });
 
 export interface AskRendererInputV1 {
-  /** The question the answer answers: a follow-up's is the one its resolver rewrote (ADR-0047). */
+  /** For a follow-up, the question its resolver rewrote. */
   readonly question: string;
-  /**
-   * What the person typed in this request, when it differs from `question`. Only these words, never the resolver's
-   * rewrite or the previous answer it drew on, may vouch for a follow-up's task (ADR-0053). Defaults to `question`.
-   */
+  /** Only the words the person typed may vouch for a follow-up's task, never the resolver's rewrite. Defaults to `question`. */
   readonly typed_question?: string;
 }
 export interface AskRenderedV1 {
   readonly response: PersonAnswerResponseV8;
-  /** Short ids the writer was given, in order: items whose text it read, then list rows it saw; empty when no writer call ran. */
+  /** Short ids the writer was given: items whose text it read, then list rows it saw. */
   readonly writer_evidence: readonly string[];
-  /** The follow-ups the answer drafted, as code checked them (ADR-0053), in the order the response lists their ids; empty for none. */
   readonly follow_ups: readonly AskFollowUpDraftV1[];
 }
 
-/**
- * The earlier answer an Ask again compares with (ADR-0047): the day it was asked, in the request's time zone, and its
- * sentences, each with the labels of the sources it cited. The asker's own context, never evidence.
- */
+/** The earlier answer an Ask again compares with. The asker's own context, never evidence. */
 export interface AskEarlierAnswerV1 {
   readonly asked_on: string;
   readonly statements: readonly { readonly text: string; readonly sources: readonly string[] }[];
@@ -150,23 +140,14 @@ export interface CreateAskRendererV1Options {
   readonly scope: string;
   readonly context: { readonly asked_by?: string; readonly today: string; readonly time_zone?: string };
   readonly desk_scope: AgenticEvidenceBundleV1["gathered_for"]["scope"];
-  /**
-   * For an Ask that carried its previous turn (ADR-0047): the full question the answer answers, which the response names.
-   * Without it the response names none.
-   */
+  /** The full question the answer answers, for an Ask that carried its previous turn. The response names it. */
   readonly answers?: string;
   /** User message indexes beside a mixed answer; only live evidence reaches its writer. */
   readonly recalled?: readonly number[];
-  /**
-   * For an Ask that carried threads (ADR-0056): what the response says of them, as resolved, and the open thread's label
-   * for an Ask that reads labels (ADR-0057); the writer never sees it.
-   */
+  /** What the response says of the threads an Ask carried. The writer never sees it. */
   readonly placed?: Pick<PersonAnswerResponseV8, "thread" | "merge" | "label">;
   readonly earlier?: AskEarlierAnswerV1;
-  /**
-   * For an answer whose follow-ups the request saves (ADR-0053): the request's id, shared by its every attempt, which
-   * fixes each draft's id. Only then is the writer told to draft follow-ups; without it, any it drafts are dropped.
-   */
+  /** The request's id, shared by its every attempt, fixes each draft's id. Without it, drafts are dropped. */
   readonly follow_ups?: { readonly request_id: string };
 }
 
@@ -176,13 +157,7 @@ function released(statements: readonly { readonly text: string; readonly citatio
   return Object.freeze(statements.map(value => Object.freeze({ text: value.text, citation_indexes: Object.freeze(value.citation_indexes), private: value.private })));
 }
 
-/**
- * Items research checked (addition 4, ADR-0041): read in full, or opened by an
- * open that was not truncated, carried no notice or error, and returned only
- * bodies research then read in full. A list member's row is checked through
- * the open of that row, whose bodies may have new ids. A limited open leaves
- * it unchecked until a later clean open.
- */
+/** A list member's row is checked through the open of that row, whose bodies may have new ids. */
 function checkedItems(bundle: AgenticEvidenceBundleV1, opens: AgenticOpenReadsV1): ReadonlySet<string> {
   return new Set([...opens.clean, ...bundle.items.filter(entry => entry.full && !opens.limited.has(entry.short)).map(entry => entry.short)]);
 }
@@ -196,11 +171,7 @@ function privateItem(item: Entry["item"]): boolean {
 }
 
 function folded(value: string): string { return value.toLowerCase().replace(/\s+/gu, " ").trim(); }
-/**
- * A completed answer can report source coverage separately from a requested
- * fact gap. A limited open matters when it requested or returned a cited body;
- * a later clean open of that same returned body resolves the limitation.
- */
+/** A later clean open of the same returned body resolves an earlier limited one. */
 function coverageIsLimitedFor(bundle: AgenticEvidenceBundleV1, used: readonly Entry[]): boolean {
   const usedIds = new Set(used.map(entry => entry.short));
   const limited = new Set<string>();
@@ -222,7 +193,7 @@ type Cited = readonly { readonly citation_indexes: readonly number[] }[];
 function asText(block: PersonAnswerBlockV2): PersonAnswerBlockV2 {
   return Object.freeze({ kind: "text" as const, ...("title" in block && block.title !== undefined && block.kind !== "card" ? { title: block.title } : {}), statements: block.statements });
 }
-/** Which contract rule a refused block broke, as the runtime counts it: content-free, from the contract's own message. */
+/** Reads the contract's own message, so the count is content-free. */
 function layoutRule(error: unknown): "writer_block_shape_repaired" | "writer_block_text_repaired" | "writer_block_citations_repaired" | "writer_block_order_repaired" {
   const message = error instanceof Error ? error.message : "";
   if (/citation/u.test(message)) return "writer_block_citations_repaired";
@@ -230,11 +201,7 @@ function layoutRule(error: unknown): "writer_block_shape_repaired" | "writer_blo
   if (/title|text|who|label|value|from|column|cell|caption/u.test(message)) return "writer_block_text_repaired";
   return "writer_block_shape_repaired";
 }
-/**
- * Blocks that pass the contract against the part's statements. A block the contract refuses is read as text in its
- * place, alone, and the rule it broke is counted; only when that still fails is the part one text block. Blocks add no
- * claim, so an answer whose blocks code could not build reads as text rather than failing.
- */
+/** Blocks add no claim, so a block the contract refuses is read as text in its place instead of failing the answer. */
 export function contracted(blocks: readonly PersonAnswerBlockV2[], statements: Cited, citations: number): readonly PersonAnswerBlockV2[] {
   const valid = (value: readonly PersonAnswerBlockV2[]) => { try { return validatePersonAnswerBlocksV2(value, statements, citations); } catch (error) { return error as Error; } };
   const whole = valid(blocks);
@@ -269,11 +236,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         return id === null ? undefined : byShort.get(id);
       };
       const describe = (entry: Entry) => describeAgenticEvidenceItemV1(entry, timeZone);
-      /**
-       * The days an item records or writes, for a v2 timeline's check (ADR-0051): its dates as `describe` shows them to the
-       * writer, in the request's time zone, and every day its title, text or attributes write, a month and day with no year
-       * read as the nearest such day to one the item records, or to today when it records none.
-       */
+      /** A month and day with no year is the nearest such day to one the item records, or to today when it records none. */
       const daysOf = (entry: Entry): ReadonlySet<string> => {
         const { dates, date } = agenticEvidenceDatesV1(entry.item, timeZone);
         const recorded = [...new Set([...Object.values(dates ?? {}), date].flatMap(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? [value.slice(0, 10)] : []))];
@@ -285,16 +248,13 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
 
       const lists = bundle.lists ?? [];
       const listById = new Map(lists.map(list => [list.id, list]));
-      /** Which list member an item is, or is part of: an opened page's section is its page. */
       const membership = agenticListMembershipV1(lists, bundle.items);
       const needs = bundle.plan.flatMap(part => part.needs);
       const { stated, unlisted } = agenticPlanListsV1(needs, id => listById.has(id));
       const checked = checkedItems(bundle, agenticOpenReadsV1(bundle.rounds, short => byShort.get(short)?.full === true));
       const rows = new Map(lists.map(list => [list.id, list.members.map(short => agenticWriterListMemberV1(byShort.get(short)!, checked.has(short), options.context.time_zone))]));
-      // With no usable writer reply only (ADR-0054), a which_items need research has not given up on, found or still open
-      // when research stopped, has code state its lists (agenticNeedReadsListV1); an interrupted answer stays partial. Its E
-      // ids name those members of each list it cites, opened bodies mapped back to their rows. Only a need that cites no
-      // member declares its lists whole: a need citing members never brings another list's inventory.
+      // Only with no usable writer reply does code state a which_items need's lists. A need that cites members never brings
+      // another list's inventory.
       const listNeeds = needs.flatMap(need => {
         if (need.kind !== "which_items" || !agenticNeedReadsListV1(need)) return [];
         const cited = [...new Set(need.evidence)].flatMap(id => listById.has(id as AgenticListIdV1) ? [id as AgenticListIdV1] : [])
@@ -313,9 +273,8 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           members.length === 0 && list.filter.kind !== undefined ? [list.filter.kind] : members);
       };
 
-      // A page with more rows is not a truncated final list. Keep page history
-      // in diagnostics; give the writer the final state of each filtered list.
-      // Failed reads and notices still matter, including reads with no list.
+      // A page with more rows is not a truncated final list, so the writer gets each list's final state. Failed reads and notices
+      // still matter.
       const listedSources = new Set(lists.map(list => list.source));
       const reads = [
         ...bundle.coverage.reads.filter(read => read.tool !== "list" || read.unavailable || read.notice || !listedSources.has(read.source)),
@@ -353,9 +312,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       };
       for (const entry of cited) admit(entry);
       for (const entry of bundle.items.filter(value => value.full).sort((left, right) => right.touched - left.touched)) admit(entry);
-      // Search already released these passage bodies through the desk. The writer
-      // can read them even when research stopped at their previews; `full` still
-      // records what research read, not what the writer is allowed to read now.
+      // The desk already released these bodies, so the writer can read them even when research saw only a preview.
       for (const entry of bundle.items.filter(value => !value.full && value.item.text !== undefined).sort((left, right) => right.touched - left.touched)) admit(entry);
       answerContext.research.omitted_evidence_items = bundle.items.filter(entry => entry.item.text !== undefined && !evidence.includes(entry)).length;
       const textGiven = new Set(evidence.map(entry => entry.short));
@@ -372,10 +329,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       });
       const researchNotes = bytes(JSON.stringify(notes)) <= noteRoom ? { research_notes: notes } : {};
 
-      /**
-       * The lists a sentence uses (ADR-0054): each the writer was shown whose id it cites, or a row of which it cites that the
-       * writer saw as a row only. A sentence citing a member's text alone uses no list.
-       */
+      /** A sentence citing a member's text alone uses no list. */
       const listsCitedBy = (ids: readonly string[]): readonly AgenticListIdV1[] => [...new Set(ids.flatMap(id => {
         const list = parseAgenticListIdV1(id);
         if (list !== null) return writerById.has(list) ? [list] : [];
@@ -400,8 +354,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const writerRuns = evidence.length > 0 || writerLists.some(list => list.count > 0) || (drafting && followUpRequested);
       const written = !writerRuns ? null : await callRendererModelV1(input, WRITER_CALL, writerPrompt, {
         ...answerContext,
-        // Research's working notes are data, marked as research's own: never instructions, never the person's question and never evidence.
-        // The writer assesses the original question against released text.
         ...researchNotes,
         lists: writerLists,
         evidence: evidence.map(entry => ({ ...describe(entry), text: entry.item.text })),
@@ -460,11 +412,10 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const followUpIds = drafts.length === 0 ? {} : { follow_ups: Object.freeze(drafts.map(draft => draft.item_id)) };
 
       type Statement = { text: string; citation_indexes: number[]; private: boolean };
-      // One citation per key, the key the Ask response checks for duplicates: a listed ticket's row and its opened body
-      // are two items with one key, so they share one citation.
+      // A listed ticket's row and its opened body are two items with one key, so they share one citation.
       const keyOf = (short: string) => personAnswerCitationKeyV8(byShort.get(short)!.item.citation);
       const question = partQuestion(askedQuestion);
-      /** The lists whose block a reply that takes the fallback placed and code dropped (ADR-0054): the fallback never states them. */
+      /** Lists a dropped block placed: the fallback never states them. */
       let withheld: ReadonlySet<AgenticListIdV1> = new Set();
       const respond = (reply: Answer | null, count: boolean, withSince: boolean, keep?: number) => {
         const correct = (correction: CoreRuntimeModelCorrectionV1, times?: number) => { if (count) observeCoreModelCorrectionV1(correction, times); };
@@ -501,7 +452,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           const list = views.get(placed.list)!, all = rows.get(placed.list)!;
           const fill = agenticListFillV1({
             placed, all, list: listById.get(placed.list)!, member_of: id => membership.in(placed.list, id),
-            // The rows it saw listed, and the items whose text it read: a row's opened body names its row.
             shown: new Set([...shown.members.map(member => member.id), ...textGiven]),
           });
           if ((fill.kind === "rows" || fill.kind === "dropped") && fill.unknown > 0) correct("writer_unknown_id_dropped", fill.unknown);
@@ -516,11 +466,8 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         const placedRows = new Map<string, readonly string[]>();
         for (const { list, fill } of filled) placedRows.set(list.id, [...(placedRows.get(list.id) ?? []), ...fill.selected.map(member => member.id)]);
         /**
-         * The rows whose facts a sentence citing `id` may carry (ADR-0054 W1, W6): a row the writer saw, or every row of a list
-         * the writer saw that it cites, with the rows a block placing that list shows. A row states its member's title, dates,
-         * status and owner, so a sentence may state those, or a count across rows, from them. Every such row is cited whatever
-         * its visibility (visibility follows citations), so the sentence is hidden once any row it rests on is no longer
-         * readable, and it is private when any of them is.
+         * Visibility follows citations: every row a sentence rests on is cited, whatever its visibility. So the sentence is private
+         * when any of them is, and hidden once any is no longer readable.
          */
         const rowFacts = (id: string): readonly string[] => {
           if (shownRows.has(id)) return [id];
@@ -554,7 +501,10 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         type Laid = {
           text: string; shorts: readonly string[]; read?: readonly string[]; shape: DraftShape; item?: AnswerItem; block?: number;
           uses?: readonly AgenticListIdV1[];
-          /** A placed list's statements share one `group`; `listed` counts the selected members this one names, and all of them. */
+          /**
+           * A placed list's statements share one `group`; `listed` counts the selected members this one names, and all
+           * of them.
+           */
           group?: number; listed?: { readonly members: number; readonly selected: number };
         };
         const writerSentences: (Laid & { item: AnswerItem })[] = sentences.flatMap(given => {
@@ -654,18 +604,14 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         const cut: readonly Laid[] = keep === undefined ? reading : reading.slice(0, keep);
         if (cut.length < reading.length) dropped = true;
         /**
-         * The lists the answer uses (ADR-0054), read from what is left after fitting: those a kept statement states, those a
-         * kept sentence or kept since sentence cites (listsCitedBy), and those the writer placed or code states with no
-         * usable writer reply that state nothing (a selection matching none, an empty list). Their limits follow them: a list
-         * not read to its end, a filter that did not apply, and items its date filter could not test. No other list's limits
-         * are said, and a list whose every statement fitting left out says none.
+         * The lists the answer uses, read from what is left after fitting. Their limits follow them (not read to its end, a filter
+         * that did not apply, items it could not test), and no other list's limits are said.
          */
         const statedLists = new Set([...listStatements, ...placedStatements].flatMap(sentence => sentence.uses ?? []));
         const usedLists = [...new Set([...[...fallbackLists.map(use => use.id), ...placedLists].filter(id => !statedLists.has(id)),
           ...cut.flatMap(sentence => sentence.uses ?? []), ...(sinceKept ?? []).flatMap(value => value.uses)])].map(id => views.get(id)!);
         for (const list of usedLists) if (!list.complete) listGaps.push({ text: listEndGap(nounOf(list).plural), partial: true });
-        // A list whose date filter could not test some items (research tool contract v1) supports neither "none" nor "all" of
-        // them: the part says how many were not checked, and is partial, even when the list is empty.
+        // A list whose date filter could not test some items supports neither "none" nor "all" of them, even when it is empty.
         let uncheckedEmpty = false;
         for (const list of usedLists) {
           const text = agenticListUncheckedNoticeV1(list, nounOf(list));
@@ -711,11 +657,8 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
               : gapText ?? (unsupportedAction && needs.length === 0 ? undefined : uncheckedEmpty ? UNCHECKED_EMPTY_GAP : NOT_FOUND_GAP))! };
         }
         const anyEvidence = draft.statements.length > 0 || (draft.records?.length ?? 0) > 0;
-        // A writer's missing text has no per-list provenance, so a list the answer uses that was not read to its end, or whose
-        // filter could not test every item, leaves it unproven, as it does a where selection over such a list (ADR-0054): the
-        // answer's outcome follows the writer and the run, never a need's kind or status. With no usable writer reply the
-        // plan's needs still decide, as before: for a which_items need not found (not_found or open), a list it cites, or
-        // every list when it cites none, whose coverage is incomplete.
+        // A writer's missing text has no per-list provenance, so an incomplete list the answer uses leaves it unproven. A need's
+        // kind and status decide only when there is no usable writer reply.
         const coverageIncomplete = (list: Pick<AgenticWriterListV1, "complete" | "unchecked">) => !list.complete || (list.unchecked?.count ?? 0) > 0;
         const absenceUnconfirmed = usedLists.some(coverageIncomplete) || (reply === null && (needs.some(need => {
             if (need.kind !== "which_items" || need.status === "found") return false;
@@ -780,12 +723,11 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         fitted = respond(reply, false, false, low);
       }
       const { result, used } = fitted;
-      const validated = compactAndValidateAgenticAskResponseV1(result as PersonAnswerResponseV8);
+      // One sentence that alone is past the byte bound leaves nothing to show: partial, never proof that nothing was found.
+      const validated = validatePersonAnswerResponseV8(inBytes(fitted) ? result : { ...result, outcome: "partial", citations: [],
+        parts: result.parts.map(({ question, gap_details }) => ({ question, status: "not_found", statements: [], gap: FIT_GAP, ...(gap_details === undefined ? {} : { gap_details }) })) });
       return Object.freeze({
         result: Object.freeze({ response: validated, writer_evidence: writerEvidence, follow_ups: drafts }),
-        // `used` is in first-citation order, and fitting the byte bound drops
-        // whole statements or records from the end, so the citations released
-        // are always the first ones of `used`.
         cited: Object.freeze(used.slice(0, validated.citations.length).map(entry => entry.short)),
         outcome: validated.outcome as Exclude<PersonAnswerResponseV8["outcome"], "clarify">,
         fallbacks: noReply || !usable ? 1 : 0,

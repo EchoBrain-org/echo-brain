@@ -1,21 +1,15 @@
-// A follow-up an answer cites (ADR-0040), in the store and on the page:
-// it opens in Ask's side panel with its title, owner and status
-// while Ask keeps running; once the answer came, Open goes to its item page;
-// and its source row says "owner · status", with no kind label.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, AnswerSource, AskReceipt, Expect, OpenItemView } from '../../src/shared/protocol.js';
 import { ACCOUNT, asking as askingWith, byTestId, elements, fail, flush, Held, ok, paneTurn, plainHooks, project, rpcFor, storeLifecycle, text } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
-// Components are called as plain functions below.
 vi.mock('preact/hooks', original => plainHooks(original));
 
 const EXPECT: Expect = { authority: ACCOUNT.authority, membership_id: ACCOUNT.membership_id };
 const ITEM = 'itm_launch-1';
 const followUp: AnswerSource = { kind: 'follow_up', label: 'Ship the launch checklist', item_id: ITEM };
 const mina = { membership_id: 'mem_00000000-0000-4000-8000-000000000011', name: 'Mina Patel', active: true };
-/** The follow-up's row, as `runs item` reads it rows only. */
 const row = (owner = mina): OpenItemView => ({
   item_id: ITEM, run_id: 'run_00000001', kind: 'ticket', expected: 'Ship the launch checklist', relation: 'needs_updating',
   approver: mina, owner: { ...owner, match: 'name' }, waits_on: 'owner', state: 'open',
@@ -45,7 +39,6 @@ beforeEach(() => {
 const itemReads = () => rpc.mock.calls.filter(([name, params]) => name === 'runs' && (params as { request: { operation: string } }).request.operation === 'item')
   .map(([, params]) => params as Record<string, unknown>);
 
-/** A question on its way, its reply held; and the page's pane and thread as they show now. */
 const asking = (question = 'What are my open tasks?') => askingWith(rpc, held, question);
 
 describe('a follow-up opens beside Ask (ADR-0040)', () => {
@@ -55,28 +48,23 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     await flush();
     const { store, pane } = first;
     const earlier = paneTurn(store)!;
-    // A follow-up question on its way: the follow-up the first answer cites, chosen meanwhile, opens beside Ask.
     const release = held.hold('ask.run');
     void store.ask('And who owns it?');
     await flush();
     store.chooseSource(0, null, earlier);
     await flush();
-    // Its row, read as Home reads it, rows only.
     expect(itemReads()).toEqual([{ expect: EXPECT, request: { schema_version: 1, operation: 'item', item_id: ITEM, read: 'rows' } }]);
     const shown = pane();
     expect(text(byTestId(shown, 'source-pane'))).toContain('Follow-up');
     expect(text(byTestId(shown, 'pane-follow-up').flatMap(node => elements(node).filter(child => child.type === 'h2')))).toBe('Ship the launch checklist');
-    // Owner and status in the source row's own two words, with no field labels.
     expect(text(byTestId(shown, 'pane-follow-up-meta'))).toBe('Mina · Open');
     expect(elements(byTestId(shown, 'pane-follow-up')).some(node => node.type === 'dl' || node.type === 'dt')).toBe(false);
     expect(text(byTestId(shown, 'pane-follow-up'))).not.toMatch(/Owner|Status/u);
-    // Leaving Ask would cancel it: no Open, and Open does nothing.
     expect(byTestId(shown, 'source-open')).toEqual([]);
     store.openFullPage();
     expect(store.getState().ask?.asking).not.toBeNull();
     expect(rpc.mock.calls.some(([name]) => name === 'ask.cancel')).toBe(false);
 
-    // The answer comes: chosen again, the follow-up shows what was read for it, and Open.
     release(ok(answer));
     await flush();
     store.chooseSource(0, null, earlier);
@@ -84,7 +72,6 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
     await flush();
-    // Its item page, with the row the pane read, read again; Ask is gone and was never cancelled.
     expect(store.getState().ask).toBeNull();
     expect(store.followUpShown()).toMatchObject({ kind: 'item', item_id: ITEM, item: { item_id: ITEM, state: 'open' } });
     expect(itemReads().length).toBeGreaterThanOrEqual(3);
@@ -99,9 +86,7 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     const { store, release, thread } = await asking();
     release(ok({ ...answer, receipt: undefined }));
     await flush();
-    // Read in the background once the answer came, for the row's qualifier.
     expect(store.getState().sources?.followUps[ITEM]).toMatchObject({ loading: false, value: { item_id: ITEM } });
-    // The sources start closed (ADR-0045): their line opens them.
     store.toggleSourceList(paneTurn(store));
     const [source] = byTestId(thread(), 'source-row');
     expect(text(source)).toBe(`1Ship the launch checklist${words}`);
@@ -129,7 +114,6 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     release(ok({ ...answer, receipt: undefined }));
     await flush();
     store.toggleSourceList(paneTurn(store));
-    // A row whose follow-up was not read says nothing more than its title.
     expect(text(byTestId(thread(), 'source-row'))).toBe('1Ship the launch checklist');
     store.chooseSource(0, null, paneTurn(store));
     await flush();

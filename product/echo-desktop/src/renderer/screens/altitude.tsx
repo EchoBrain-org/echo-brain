@@ -3,22 +3,12 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { OpenItemView, ProjectSummary } from '../../shared/protocol.js';
 import { byDecision, byOwner, byProject, needsAttention, rollup, unowned, waitedDays, type Face, type Health } from '../altitude.js';
 import { identity, initial, initials } from '../format.js';
-import { itemKind, itemTitle, monthDay } from '../needs.js';
-// A follow-up's own day on its row (ADR-0053).
-import { dueOnWords } from '../needs.js';
+import { dueOnWords, itemKind, itemTitle, monthDay } from '../needs.js';
 import {
   altitudeProjects, awaitingLive, loadProjects, openCategory, openFollowUp, openFollowUps, openNewProject, openProject, shownItem, zoomOut, zoomTo, type AltLevel,
   type NeedCategory, type ProjectRead, type State,
 } from '../store.js';
 import { Calendar, Chevron, Doc, Folder, Grid, HealthDot, KindMark, OnePerson, Page, Plus, Ring, Ticket, Ticks } from './icons.js';
-
-/**
- * Home's altitudes (Home altitude v1, One place to look v1): the stops, in
- * the title row; your projects at Home's top, one row each; then one project
- * and one person, each in the same row: a mark, who or what, its name, what
- * needs attention, its people, how far along, and how long. Words are in each
- * mark's tooltip.
- */
 
 const HEALTH: Readonly<Record<Health, string>> = { on: 'On track', risk: 'At risk', off: 'Off track' };
 const UNREAD = 'Couldn’t read just now';
@@ -33,7 +23,6 @@ export function Tile({ project }: { project: ProjectSummary }) {
   return <span class="alt-tile" style={identity(project.project_id)} aria-hidden="true">{initial(project.name)}</span>;
 }
 
-/** A person's face: their initials on their colour, named on hover, unless what holds it has its own hover (`titled` false), which then shows over it too. */
 export function FaceMark({ membership_id, name, needs = false, titled = true }: { membership_id: string; name: string; needs?: boolean; titled?: boolean }) {
   return <span class={`face${needs ? ' needs' : ''}`} style={identity(membership_id)} title={titled ? name : undefined}>{initials(name)}</span>;
 }
@@ -46,7 +35,6 @@ function Faces({ faces }: { faces: readonly Face[] }) {
   return <>{faces.slice(0, 4).map(face => <FaceMark key={face.membership_id} {...face} />)}</>;
 }
 
-/** One row, in a project and for a person: the same columns, so the page reads the same however far in it is. */
 function Row({ testid, nav, mark, markTitle, who, name, needs = null, needsTitle, people = null, progress = null, date = null, onClick, data = {} }: {
   testid: string; nav: string; mark: ComponentChildren; markTitle: string; who: ComponentChildren; name: ComponentChildren;
   needs?: ComponentChildren; needsTitle?: string; people?: ComponentChildren; progress?: ComponentChildren; date?: ComponentChildren;
@@ -70,7 +58,6 @@ function Progress({ done, total, needs }: { done: number; total: number; needs: 
   return <><Ring fraction={total === 0 ? 1 : done / total} tone={all ? 'done' : needs > 0 ? 'signal' : 'muted'} />{percent(done, total)}%</>;
 }
 
-/** A follow-up's row: its ring (dashed until sent, full once done), what it is, its title, its owner, how long it has waited. */
 function ItemRow({ state, item, now, reading }: { state: State; item: OpenItemView; now: number; reading: boolean }) {
   const shown = shownItem(item, state.altitude.live);
   const needs = needsAttention(shown, now);
@@ -82,7 +69,6 @@ function ItemRow({ state, item, now, reading }: { state: State; item: OpenItemVi
       markTitle={waited === null ? words : `${words} · waiting ${days(waited)}`}
       who={<span class="alt-kind" data-kind={shown.kind} title={itemKind(shown, state.tools?.items)}>{KIND_ICON[shown.kind]()}</span>}
       name={<><span class={reading && awaitingLive(shown) ? 'reading-title' : undefined}>{itemTitle(shown)}</span>
-        {/* Its own day (ADR-0053), faintly: two same-worded actions read apart. */}
         {shown.due_on !== null && <span class="faint" data-testid="alt-item-due"> · {dueOnWords(shown.due_on, now)}</span>}</>}
       needs={needs ? '!' : null} needsTitle={unowned(shown) ? 'No owner' : waited === null ? undefined : `Waiting ${days(waited)}`}
       people={unowned(shown) ? <NoOwner /> : <FaceMark membership_id={shown.owner.membership_id} name={shown.owner.name} />}
@@ -91,20 +77,16 @@ function ItemRow({ state, item, now, reading }: { state: State; item: OpenItemVi
   );
 }
 
-/** The project zoomed into's follow-ups as far as Home read them: every one once read, else those still waiting. */
 function rowsOf(read: ProjectRead | undefined): readonly OpenItemView[] {
   return read?.all ?? read?.active ?? [];
 }
 
-/** A project Home has not read yet, or read before and is reading again with nothing to show meanwhile. */
 const unknown = (read: ProjectRead | undefined) => read === undefined || (read.loading && read.counts === null && read.active.length === 0 && !read.failure);
 
-/** What a header says in place of health and progress while its project is unread. */
 function Unread({ failed }: { failed: boolean }) {
   return <span class="alt-chip faint" data-testid="alt-chip" title={failed ? UNREAD : 'Reading'}><Ring fraction={0} tone="faint" />{failed ? UNREAD : 'Reading'}</span>;
 }
 
-/** The stops, in the title row on Home: My projects (its top, and any kind's list there), then the project and the person Home last zoomed on. */
 export function Stops({ state }: { state: State }) {
   const { level, project_id, membership_id, name } = state.altitude;
   const project = project_id === null ? null : altitudeProjects(state).find(each => each.project_id === project_id) ?? null;
@@ -120,7 +102,7 @@ export function Stops({ state }: { state: State }) {
       <div class="alt-pill">
         {stop('projects', 'My projects', 'My projects', <Grid />, false)}
         <span class="alt-link" aria-hidden="true" />
-        {/* A remembered project Home cannot see yet (past the sidebar's first page) still opens: the zoom reads your whole list. */}
+        {/* Offered for a project Home cannot see yet too (past the sidebar's first page): the zoom reads your whole list. */}
         {stop('project', project ? `Project, ${project.name}` : 'Project', project?.name ?? '', project ? <Tile project={project} /> : <Folder />, project_id === null)}
         <span class="alt-link" aria-hidden="true" />
         {stop('person', person ? `Person, ${person.name}` : 'Person', person?.name ?? '', person ? <FaceMark {...person} /> : <OnePerson />, person === null)}
@@ -129,21 +111,12 @@ export function Stops({ state }: { state: State }) {
   );
 }
 
-/** A project at Home's top, as its reads roll up; null while it is unread, or its read failed. */
+/** `up` is null while the project is unread, or when its last read failed. */
 interface ProjectLine { project: ProjectSummary; read: ProjectRead | undefined; up: ReturnType<typeof rollup> | null }
 
-/**
- * One project at Home's top (One place to look v1): a mark only when it is
- * not on track (a solid orange dot off track, an orange ring at risk; a faint
- * ring while unread), its tile and name, and, faint, why: the follow-up that
- * has needed attention longest, and whose it is. Then a grey bar of how much
- * of its work is done (none with no follow-ups), and how long its oldest has
- * waited. A click zooms into it.
- */
 function ProjectRow({ state, line: { project, read, up } }: { state: State; line: ProjectLine }) {
   const label = up ? HEALTH[up.health] : read?.failure ? UNREAD : 'Reading';
   const detail = up ? [up.needs > 0 ? `${up.needs} need attention` : null, up.oldest !== null ? `oldest waiting ${days(up.oldest)}` : null].filter(Boolean).join(' · ') : '';
-  // Its title as the live reads Home already made say it (its own, and its altitudes'), so it reads as in Needs you above.
   const why = up?.reason
     ? `${itemTitle(shownItem(up.reason, { ...state.home?.live, ...state.altitude.live }))} · ${unowned(up.reason) ? 'no owner' : up.reason.owner.name}` : null;
   return (
@@ -166,17 +139,11 @@ function ProjectRow({ state, line: { project, read, up } }: { state: State; line
   );
 }
 
-/**
- * Your projects, under Home's Needs you: off track, then at risk, then on
- * track (those needing attention most, then waiting longest, first), then any
- * it could not read. Order carries the grouping: there are no group bars.
- */
 export function MyProjects({ state }: { state: State }) {
   const projects = altitudeProjects(state);
   const now = Date.now();
   const lines: ProjectLine[] = projects.map(project => {
     const read = state.altitude.reads[project.project_id];
-    // A project whose last read failed is never shown as on track: it says it couldn't be read.
     const known = read !== undefined && !read.failure && !unknown(read);
     return { project, read, up: known ? rollup(read.active, read.counts, now) : null };
   });
@@ -205,11 +172,9 @@ export function MyProjects({ state }: { state: State }) {
   );
 }
 
-/** One project: its decisions, then its follow-ups by owner, those needing attention first. */
 export function ProjectLevel({ state }: { state: State }) {
   const project = altitudeProjects(state).find(each => each.project_id === state.altitude.project_id);
   if (!project) {
-    // A remembered project Home cannot see yet: your projects are still being read, or could not be read at all.
     const failed = Boolean(state.altitude.listFailure) || (Boolean(state.projects.failure) && altitudeProjects(state).length === 0);
     return (
       <div class="alt-level-body" data-testid="alt-project-level">
@@ -267,7 +232,6 @@ export function ProjectLevel({ state }: { state: State }) {
   );
 }
 
-/** One person: what of theirs is waiting in each of your projects, project by project. */
 export function PersonLevel({ state }: { state: State }) {
   const { membership_id, name } = state.altitude;
   const projects = altitudeProjects(state);
@@ -279,8 +243,7 @@ export function PersonLevel({ state }: { state: State }) {
   // A follow-up filed in two projects shows in both, and counts once.
   const theirs = [...new Map(groups.flatMap(group => group.rows).map(item => [item.item_id, item])).values()];
   const needs = theirs.filter(item => needsAttention(item, now)).length;
-  // Your projects themselves read (or none to read), and each of them read: only then is "nothing waiting" true.
-  // A sidebar page that failed counts only when nothing of your list could be read; Home's own read of every page, while it is the list in use.
+  // "Nothing waiting" is said only once your list of projects, and each project on it, was read.
   const listFailed = (Boolean(state.projects.failure) && projects.length === 0) || (Boolean(state.altitude.listFailure) && state.projects.next !== null);
   const failed = reads.some(read => read?.failure) || listFailed;
   const read = !failed && (projects.length > 0 || !state.projects.loading) && reads.every(read => read !== undefined && !unknown(read));
@@ -312,10 +275,9 @@ export function PersonLevel({ state }: { state: State }) {
   );
 }
 
-/** When the last pinch zoomed: a pinch zooms at most once every 400 ms, starting with the first. */
 let lastPinch = Number.NEGATIVE_INFINITY;
 
-/** A trackpad pinch (a wheel with ctrl): spread over a row to zoom into it, pinch to zoom out. Plain scrolling scrolls. */
+/** A trackpad pinch arrives as a wheel event with ctrl held. */
 function pinch(event: WheelEvent): void {
   if (!event.ctrlKey) return;
   event.preventDefault();
@@ -329,10 +291,8 @@ function pinch(event: WheelEvent): void {
   else if (level === 'category' && id) openCategory(id as NeedCategory);
 }
 
-/** The rows ↑ and ↓ move between, each `data-alt-nav` naming its row (`item:…`, `project:…`), in the order they show. */
 const navRows = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-alt-nav]:not([disabled])')];
 
-/** ↑ and ↓ move between rows once one (or the level itself) has the focus; the Ask bar keeps its own keys. */
 function arrows(event: KeyboardEvent): void {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   const here = document.activeElement;
@@ -349,37 +309,19 @@ function arrows(event: KeyboardEvent): void {
   next.focus();
 }
 
-/** How far in Home is: its top, one kind's list just under it, then a project, then a person. */
 const DEPTH: Readonly<Record<AltLevel, number>> = { projects: 0, project: 2, person: 3 };
 const depth = (level: AltLevel, category: NeedCategory | null) => DEPTH[level] + (category === null ? 0 : 1);
 
-/**
- * The row Home's focus was on last, kept while Home is away (a row's page, a
- * decision, another page): at which altitude, which row, and where it was
- * among the rows.
- */
+/** The row that last had the focus, kept outside the component so it outlives Home being away. */
 let held: { at: string; row: string; index: number } | null = null;
 
-/** Nothing has the focus: whatever had it went, or a click let go of it. */
 const focusLost = () => document.activeElement === null || document.activeElement === document.body;
 
-/** A row took the focus: Home keeps it, to give it back. */
 function hold(event: FocusEvent, at: string): void {
   const row = event.target as HTMLElement;
   if (row.dataset?.altNav !== undefined) held = { at, row: row.dataset.altNav, index: navRows(event.currentTarget as HTMLElement).indexOf(row) };
 }
 
-/**
- * Home: the altitude it shows, re-made at each zoom so it eases in. At the
- * top it shows `top` (what needs you and your projects, or one kind's list).
- * A zoom that took away the row with the focus (Enter on it, Escape from it)
- * gives the focus, on the way out, to the row it came from; on the way in, to
- * the first row; with no rows yet, to the level itself, where ↓ finds them.
- * Back on Home as it was left, the row it was left on has it again, else the
- * row now in its place. A read that takes the focus from the level (it moves
- * the row with it, reads that row away, or takes Try again) gives it back the
- * same way; a focus already elsewhere (a click let go of it) stays there.
- */
 export function Altitude({ state, top }: { state: State; top: ComponentChildren }) {
   const { level, category, project_id, membership_id } = state.altitude;
   const at = `${level} ${category} ${project_id} ${membership_id}`;
@@ -404,13 +346,12 @@ export function Altitude({ state, top }: { state: State; top: ComponentChildren 
     const left = kept ? rows.find(row => row.dataset.altNav === kept.row) ?? rows[Math.min(kept.index, rows.length - 1)] : undefined;
     const target = back ?? left ?? rows[0];
     if (target) { target.focus(); return; }
-    // No rows yet: the level holds the focus (↓ finds the rows once they come), and lets go of it after, so a click never lands on it.
+    // No rows yet: the level holds the focus until ↓ finds them, and gives up its tabindex on blur so a click never lands on it.
     root.tabIndex = -1;
     root.addEventListener('blur', () => root.removeAttribute('tabindex'), { once: true });
     root.focus();
   }, [level, category, project_id, membership_id]);
-  // This render took the focus from the level (a reload moved or read away what had it): the row it was on takes it again, else the
-  // row now in its place, else the last row. Home stays scrolled where the person left it.
+  // A reload in this render moved or removed the row that had the focus.
   useEffect(() => {
     const root = box.current;
     const kept = held;

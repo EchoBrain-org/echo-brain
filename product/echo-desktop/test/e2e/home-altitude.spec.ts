@@ -1,7 +1,7 @@
-// Home (Home altitude v1, One place to look v1), against the fixture Authority's worlds. In `altitude`, Apollo is off track
-// (Mina's ticket open nine days, a follow-up with no owner, Rafael's done), Beacon at risk (Rafael's page open four days, Ari's
-// open today, which waits on Ari: Home's one Update), and two of Ari's wait on others. In `granola-owner`, Mina sent Ari
-// three to update, the oldest a ticket from a meeting Ari cannot read ("order six weeks ahead").
+// In the `altitude` world, Apollo is off track (Mina's ticket open nine days, a follow-up with no owner, Rafael's done),
+// Beacon at risk (Rafael's page open four days, Ari's open today, which waits on Ari: Home's one Update), and two of
+// Ari's wait on others. In `granola-owner`, Mina sent Ari three to update, the oldest a ticket from a meeting Ari cannot
+// read ("order six weeks ahead").
 import { expect, test, type Page } from '@playwright/test';
 import { launch, type Launched } from './launch.js';
 
@@ -40,7 +40,6 @@ test('Home paints what needs you above your projects with no Back link, and move
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('alt-projects')).toBeVisible();
   await expect(apollo).toBeFocused();
-  // Back into Apollo, the focus starts on its first row, not on Mina from the zoom before.
   await page.keyboard.press('Enter');
   await expect(level).toBeVisible();
   await expect(level.getByTestId('alt-decision').first()).toBeFocused();
@@ -53,6 +52,21 @@ test('Home paints what needs you above your projects with no Back link, and move
   await expect(page.getByTestId('need-row')).toBeFocused();
 });
 
+test('dismissing a task clears the Home badge on its page and removes it from its owner’s waiting tasks on Back', async () => {
+  const page = await myProjects();
+  const badge = page.getByTestId('sidebar-badge');
+  await expect(badge).toHaveText('1');
+  await page.getByTestId('alt-project').filter({ hasText: 'Beacon' }).click();
+  await page.getByTestId('alt-owner').filter({ hasText: 'Ari' }).click();
+  const ari = page.getByTestId('alt-person-level');
+  await ari.getByTestId('alt-item').filter({ hasText: 'Order samples' }).click();
+  await page.getByTestId('follow-up').getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByTestId('follow-up-state')).toHaveText('Dismissed');
+  await expect.soft(badge).toHaveCount(0);
+  await page.getByTestId('back').click();
+  await expect(ari).toContainText('Nothing of theirs is waiting');
+});
+
 test('back on a row that Home’s read then moves to the top, the focus stays on that row and the arrows go on from there', async () => {
   app = await launch('granola-owner');
   const { page } = app;
@@ -61,7 +75,6 @@ test('back on a row that Home’s read then moves to the top, the focus stays on
   const vendor = rows.filter({ hasText: 'order six weeks ahead' });
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(2)).toContainText('order six weeks ahead');
-  // The last row's page: Mark done, then Undo, which makes it the newest to update.
   await vendor.click();
   const item = page.getByTestId('follow-up');
   await item.getByRole('button', { name: 'Mark done', exact: true }).click();
@@ -69,7 +82,6 @@ test('back on a row that Home’s read then moves to the top, the focus stays on
   await page.getByTestId('follow-up-said').getByRole('button', { name: 'Undo', exact: true }).click();
   // Settled: Escape does nothing while a change is on its way, and the line empties as soon as Undo starts.
   await expect(page.getByTestId('follow-up-said')).toHaveText('Reopened');
-  // Back: the list as it was left, that row focused; Home's read then moves it to the top, and it keeps the focus.
   await page.keyboard.press('Escape');
   await expect(list(page)).toBeVisible();
   await expect(rows.first()).toContainText('order six weeks ahead');

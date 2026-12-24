@@ -133,11 +133,11 @@ describe("core runtime observations", () => {
 
   it("counts named corrections of model output on the span that made them, by name only", async () => {
     const events: CoreRuntimeObservationV1[] = [];
-    observeCoreModelCorrectionV1("step_title_as_id");
+    observeCoreModelCorrectionV1("step_source_alias");
     await observeCoreRuntimeV1("research_loop", async () => {
-      observeCoreModelCorrectionV1("step_title_as_id");
+      observeCoreModelCorrectionV1("step_source_alias");
       observeCoreModelCorrectionV1("model_text_truncated", 3);
-      observeCoreModelCorrectionV1("step_title_as_id");
+      observeCoreModelCorrectionV1("step_source_alias");
       await observeCoreRuntimeV1("research_output", async () => { observeCoreModelCorrectionV1("writer_fallback"); });
       // A name outside the vocabulary or a count that is not a positive whole number is never recorded.
       observeCoreModelCorrectionV1("PRIVATE QUOTE" as "writer_fallback");
@@ -145,7 +145,7 @@ describe("core runtime observations", () => {
       observeCoreModelCorrectionV1("model_retry", 1.5);
     }, { observer: event => { events.push(event); } });
     const terminal = (phase: string) => events.find(event => event.phase === phase && event.event === "succeeded")!;
-    expect(terminal("research_loop").model_corrections).toEqual({ step_title_as_id: 2, model_text_truncated: 3 });
+    expect(terminal("research_loop").model_corrections).toEqual({ step_source_alias: 2, model_text_truncated: 3 });
     expect(terminal("research_output").model_corrections).toEqual({ writer_fallback: 1 });
     expect(events.filter(event => event.event === "started").every(event => event.model_corrections === undefined)).toBe(true);
     expect(JSON.stringify(events)).not.toContain("PRIVATE");

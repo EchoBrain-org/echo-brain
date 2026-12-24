@@ -139,8 +139,8 @@ container's released value instead.
 Ticket tools use
 [`PersonTicketCitationV1`](../../packages/organization-api/src/person-ticket-citation-v1.ts),
 whose coordinates include the tool, tenant and ticket identity. Ask cites
-tickets through the evidence citations of `PersonAnswerCitationV8`
-(`PersonAnswerEvidenceCitationV5` and its successors), in `PersonAnswerResponseV8`.
+tickets through the evidence citations of `PersonAnswerCitationV8`, in
+`PersonAnswerResponseV8`.
 
 [`createAuditedPersonLiveEvidenceSourceV1`](../../packages/organization-authority-kernel/src/shared/audited-person-live-evidence-v1.ts)
 implements the common release boundary:
@@ -225,10 +225,9 @@ readers to the dates their sources declare.
 - **Tool containers.** A connector may register a source of kind
   `tool_container` for its containers. `jira_projects` and
   `confluence_spaces` register at minimum response version 8, so only the V8
-  answer binds and cites them, and the registry refuses a container without
-  capabilities. They declare no filters, dates or links, and refuse a date
-  window. A tool's items and containers share one runtime
-  (`sharePersonLiveRuntimeV1` in the registry). Each person connection's
+  answer binds and cites them. They declare no filters, dates or links, and
+  refuse a date window. A tool's items and containers share one runtime
+  (`personToolLiveConnectorsV1` in the registry). Each person connection's
   `containerSource` binds behind the same fences as its item source and
   through the same audited boundary, pinned in a project scope to the mapped
   containers; an unmapped project reads none. The shared reader

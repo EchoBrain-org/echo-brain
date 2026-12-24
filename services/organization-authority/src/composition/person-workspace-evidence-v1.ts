@@ -36,101 +36,82 @@ import {
 } from './person-local-source-helpers-v1.js';
 
 /**
- * The asker's workspace as three Ask sources (research tool contract v1): the projects they belong to, the people in their
- * organization, and their tools, each read as the asker through the project context application and the person tools
- * list. A request reads what its scope shows once, at its first call, and audits every release before it leaves.
+ * Each source is read as the asker. A request reads what its scope shows once, at its first call, and audits every
+ * release before it leaves.
  */
 
 export interface PersonWorkspaceSourcesV1 {
-  /** The asker's project list (V2), each project's roster and the organization directory: each read authorized and audited there. */
   readonly projects: Pick<ProjectContextApplicationV1, 'listProjectsV2' | 'listMembers' | 'searchOrganizationDirectory'>;
-  /** The asker's project grants now, read without a release (`personWorkspaceGrantsV1`). The checks read them. */
+  /** Read without a release. */
   readonly grants: (person: PersonAccessAuthorization) => readonly Pick<ProjectMembershipGrantV1, 'project_id' | 'project_membership_id'>[];
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people'>;
-  /** The asker's tools, as the person tools list (`/v4/person/tools`) lists them, read locally with no provider call. */
+  /** Read locally, with no provider call. */
   readonly tools: (access_token: string) => Promise<readonly OrganizationPersonToolV4[]>;
 }
 
 interface CreatePersonWorkspaceEvidenceSourcesV1Options {
   readonly sources: PersonWorkspaceSourcesV1;
   readonly access_token: string;
-  /** The asker's session now. The sources are bound to the person it names at creation; every call and check reads it again. */
+  /** The sources are bound to the person it names at creation; every call and check reads it again. */
   readonly authenticate: () => PersonAccessAuthorization;
   readonly scope: { readonly kind: 'global' } | { readonly kind: 'project'; readonly project_id: string };
-  /** One audit for the request, shared by the three sources (`SqlitePersonAgenticAskAuditV1.forWorkspaceRequest`). */
   readonly audit: PersonWorkspaceReleaseAuditV1;
 }
 
-/** One workspace source; the request's desk dispatches to it by its selector. */
 interface PersonWorkspaceEvidenceSourceV1 {
   readonly descriptor: WorkspaceSourceDescriptorV1;
   search(input: EvidenceDateFilterV1 & { readonly query: string; readonly limit?: number; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
   list(input: EvidenceDeskListInputV2): Promise<EvidenceDeskResultV2>;
-  /** An item of this source's kind that any of the three sources released in this request, as a row or beside one. */
+  /** An item of this source's kind that any of the three sources released in this request. */
   open(input: { readonly item: string; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
 }
-/** Projects and people: ECHO's own state, read synchronously, so the desk runs their checks with its final local ones. */
+/** ECHO's own state, read synchronously, so the desk runs its checks with its final local ones. */
 interface PersonWorkspaceLocalSourceV1 extends PersonWorkspaceEvidenceSourceV1 {
   /**
-   * Every item this source released since its last successful check (`incremental`), or every one (`full`, the default),
-   * against the asker's grants and the organization's memberships now. Fails with `stale_access_state` when the session is
-   * another person, the asker no longer holds the same grant for a released project or a project a released person's text
-   * named, or a released person is no longer an active member. A project renamed, archived or re-roled meanwhile is not an
-   * access change.
+   * `stale_access_state` when the session is another person, a released project's grant changed, a project a released
+   * person's text named is gone, or a released person is no longer an active member. A project renamed, archived or
+   * re-roled meanwhile is not an access change.
    */
   revalidate(input: Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>): void;
 }
-/** Tools: the person tools list is read through each tool's own store and fences, so the desk awaits its check. */
+/** Read through each tool's own store and fences, so the desk awaits its check. */
 interface PersonWorkspaceToolsSourceV1 extends PersonWorkspaceEvidenceSourceV1 {
   /**
-   * As the local check, against the person tools list read again: fails with `stale_access_state` when a released tool's
-   * connection changed (its status, availability, site or account) or the asker no longer sees the organization setup a
-   * release named.
+   * `stale_access_state` when a released tool's connection changed or the asker no longer sees the organization setup
+   * a release named.
    */
   revalidate(input: Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>): Promise<void>;
 }
-/** The three sources of one request, sharing what it released: one source opens an item another released beside its result. */
 export interface PersonWorkspaceEvidenceSourcesV1 {
   readonly projects: PersonWorkspaceLocalSourceV1;
   readonly people: PersonWorkspaceLocalSourceV1;
   readonly tools: PersonWorkspaceToolsSourceV1;
 }
 
-
-/** The asker's project grants as the project repository holds them now, in a read transaction of their own with no release. */
 export function personWorkspaceGrantsV1(repository: Pick<ProjectContextRepositoryV1, 'withReadTransaction'>): PersonWorkspaceSourcesV1['grants'] {
   return person => repository.withReadTransaction(transaction => transaction.captureAuthorization(person, { operation: 'project_list' }).grants);
 }
 
 type WorkspaceItemKind = (typeof WORKSPACE_SOURCE_KINDS_V1)[WorkspaceSourceIdV1];
 type Person = Pick<OrganizationDirectoryEntryV1, 'membership_id' | 'display_name'>;
-/** What the request read once, at its first call: the asker's projects in scope, newest first, and what each names. */
 interface View {
   readonly projects: readonly ProjectSummaryV2[];
   readonly grants: ReadonlyMap<string, string>;
   readonly members: ReadonlyMap<string, readonly ProjectMemberV1[]>;
-  /** Each member's projects in scope, in the projects' order, with their role in each. */
   readonly memberships: ReadonlyMap<string, readonly { readonly project: ProjectSummaryV2; readonly role: ProjectRoleV1 }[]>;
 }
-/** What a release must still be at a check. */
 type Release =
   | { readonly kind: 'project'; readonly project_id: string; readonly grant: string }
-  /** The projects its text named, each with the asker's grant when it was read. */
   | { readonly kind: 'person'; readonly membership_id: string; readonly projects: ReadonlyMap<string, string> }
   | { readonly kind: 'tool'; readonly tool_id: string; readonly connection: string; readonly setup: boolean };
 type Fields = Omit<EvidenceDeskItemV2, 'id' | 'receipt_sha256'>;
 type Shaped = { readonly id: string; readonly kind: WorkspaceItemKind; readonly key: string; readonly fields: Fields; readonly release: Release };
 type CheckInput = Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>;
-/**
- * How one source reads, from which `local` builds its search, list and open. By default a source refuses every date and
- * list filter, keeps every item and binds its cursors to no selection; only the tools list loads asynchronously.
- */
 interface Reads<C, T> {
   readonly descriptor: WorkspaceSourceDescriptorV1;
   readonly dates?: (input: EvidenceDateFilterV1) => void;
   readonly filters?: (input: EvidenceDeskListInputV2) => void;
   readonly load?: (signal?: AbortSignal) => Promise<unknown>;
-  /** What the request read for the source, the asker's session checked first; `all` is every item its scope shows. */
   readonly read: (signal?: AbortSignal) => C;
   readonly all: (read: C, signal?: AbortSignal) => readonly T[];
   readonly keyOf: (value: T) => string;
@@ -147,11 +128,10 @@ const TOOL_SETUP: Readonly<Record<OrganizationToolSetupStatusV4, string>> = Obje
 
 const stale = (): never => { throw new AuthorityOperationError('stale_access_state', 'A workspace item is no longer available to this person'); };
 
-/** People and tools have no dates, so a date bound is refused rather than ignored. A time zone alone bounds nothing. */
+/** A date bound is refused rather than ignored. A time zone alone bounds nothing. */
 function refuseDates(input: EvidenceDateFilterV1, source: string): void {
   if (input.since !== undefined || input.until !== undefined || input.date_field !== undefined) invalid(`${source} have no dates; leave out since, until and date_field`);
 }
-/** Refuses a filter of another source, or one this source does not take. */
 function otherFilters(input: EvidenceDeskListInputV2, source: WorkspaceSourceIdV1, takes: readonly ('status' | 'role')[]): void {
   const kind = WORKSPACE_SOURCE_KINDS_V1[source];
   if (input.owner !== undefined || input.kinds?.some(value => value !== kind) ||
@@ -160,7 +140,6 @@ function otherFilters(input: EvidenceDeskListInputV2, source: WorkspaceSourceIdV
   }
 }
 const newestFirst = newestFirstV1<ProjectSummaryV2>(project => project.project_id);
-/** The connection a tool's release reflects: whether it is set up and linked, and to which site and account. */
 function connectionOf(tool: OrganizationPersonToolV4): string {
   return canonicalJson({ availability: tool.availability, personal_status: tool.personal_status, external_scope_id: tool.external_scope_id, external_subject_id: tool.external_subject_id });
 }
@@ -180,13 +159,10 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const { sources, scope, access_token: token } = options;
   const bound = options.authenticate();
   const grantsOf = (person: PersonAccessAuthorization): ReadonlyMap<string, string> => new Map(sources.grants(person).map(grant => [grant.project_id, grant.project_membership_id]));
-  /** Each item released in this request, by desk id, so that the source of its kind can open it. */
   const issued = new Map<string, { readonly kind: WorkspaceItemKind; readonly key: string }>();
-  /** What each source released, and what it released since its last successful check (ADR-0038). */
   const ledgers = Object.freeze({ projects: createReleaseLedgerV1<Release>(), people: createReleaseLedgerV1<Release>(), tools: createReleaseLedgerV1<Release>() });
   const cursors = createEvidenceCursorsV1<string>();
 
-  /** The asker's session, still the person these sources were bound to. */
   const current = (signal?: AbortSignal): PersonAccessAuthorization => {
     signal?.throwIfAborted();
     const authorization = options.authenticate();
@@ -197,7 +173,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const count = [...grantsOf(bound).keys()].filter(inScope).length;
 
   let view: View | undefined;
-  /** The asker's projects in scope, each project's roster and its tools' settings, read once a request at its first call. */
   const readView = (signal?: AbortSignal): View => {
     const authorization = current(signal);
     if (view !== undefined) return view;
@@ -217,7 +192,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     return view;
   };
   let directory: readonly Person[] | undefined;
-  /** The people a scope shows: the organization directory, or in a project its roster. The directory is read once a request. */
   const readPeople = (shown: View, signal?: AbortSignal): readonly Person[] => {
     if (scope.kind === 'project') return shown.members.get(scope.project_id) ?? [];
     directory ??= Object.freeze(everyProjectPageV1(paging => sources.projects.searchOrganizationDirectory(token, paging), signal));
@@ -237,7 +211,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const project = (shown: View, value: ProjectSummaryV2, members?: readonly string[]): Shaped | undefined => {
     const roster = shown.members.get(value.project_id) ?? [];
     const leads = roster.filter(member => member.role === 'lead').map(member => member.display_name);
-    // A project's Jira project and Confluence spaces are their own sources, which name the projects mapped to them.
+    // Jira projects and Confluence spaces are their own sources, which name the projects mapped to them.
     const lines = [`Members: ${roster.map(member => `${member.display_name} (${member.role})`).join(', ')}`];
     return item('project', value.project_id, { kind: 'project', project_id: value.project_id, grant: shown.grants.get(value.project_id)! }, {
       ref: `project:${value.project_id}` as const, label: value.name,
@@ -268,16 +242,13 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
             : `${name} is not available in this organization.`,
       ...(value.organization_setup === null ? [] : [`Organization setup: ${TOOL_SETUP[value.organization_setup]}`]),
     ];
-    // Never the site or account a connection names: the tools page shows them, research has no use for them.
+    // Never the site or account a connection names: research has no use for them.
     return item('tool', value.tool_id, { kind: 'tool', tool_id: value.tool_id, connection: connectionOf(value), setup: value.organization_setup !== null }, {
       ref: `tool:${value.tool_id}` as const, label: name, attributes: Object.freeze({ status: TOOL_STATUS[state] }), text: lines.join('\n'), visibility: 'only_me' as const,
     });
   };
 
-  /**
-   * Rows with what each links to (a project's members, a person's shared projects), every linked item released once beside
-   * them. A row links only to an item released here or before.
-   */
+  /** A row links only to an item released here or before. */
   const withLinks = <R, L>(chosen: readonly R[], linksOf: (row: R) => readonly L[], idOf: (link: L) => string,
     beside: (link: L) => Shaped | undefined, row: (value: R, links: readonly string[]) => Shaped | undefined) => {
     const links = chosen.map(linksOf);
@@ -289,7 +260,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     return { rows, linked };
   };
 
-  /** Audits one call's items and the items beside them before they leave, then remembers each for `open` and the checks. */
+  /** Audits before anything leaves. */
   const release = (source: WorkspaceSourceIdV1, operation: PersonWorkspaceReleaseV1['operation'], rows: readonly Shaped[], beside: readonly Shaped[],
     page: { readonly truncated: boolean; readonly next_cursor?: string | undefined; readonly page_full?: boolean }): EvidenceDeskResultV2 => {
     const digest = (value: Shaped) => canonicalSha256({ id: value.id, ...value.fields });
@@ -324,7 +295,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     return { page, next_cursor };
   };
 
-  /** A source's search, list and open: its refusals first, then what its scope shows, then one audited release. */
   const local = <C, T>(reads: Reads<C, T>): PersonWorkspaceEvidenceSourceV1 => {
     const { descriptor } = reads;
     const source = descriptor.source_id;
@@ -354,7 +324,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         const { page, next_cursor } = paged(source, matching, reads.keyOf, size, reads.selection?.(input) ?? '{}', input.cursor);
         const { rows, linked } = reads.shape(shown, page);
         input.signal?.throwIfAborted();
-        // This source holds every item the asker can see, so a list's end is always confirmed (ADR-0041).
+        // This source holds every item the asker can see, so a list's end is always confirmed.
         return release(source, 'list', rows, linked, { truncated: false, next_cursor, page_full: false });
       },
       async open(input) {
@@ -437,7 +407,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     const due = ledger.due(input.mode);
     return due.ids.length === 0 ? undefined : { releases: () => due.ids.map(id => ledger.get(id)!), checked: due.checked };
   }
-  /** A local source's check: the session, the asker's grants and each released person's membership, read now. */
   function check(source: 'projects' | 'people', input: CheckInput): void {
     const due = pending(source, input);
     if (due === undefined) return;

@@ -13,8 +13,8 @@ const SPACE_PAGE = 250;
 
 /**
  * The Confluence spaces the asker can view, as a tool container source (research tool contract v1). Confluence lists and
- * reads only the spaces the asker's own account can view. It has no space search, so a search looks through the spaces
- * the asker can view, a bounded number of pages. Construct once per request from trusted ECHO state.
+ * reads only the spaces the asker's own account can view. It has no space search, so a search looks through every space
+ * the asker can view. Construct once per request from trusted ECHO state.
  */
 export async function createConfluencePersonLiveContainerReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;
@@ -28,11 +28,9 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
 }): Promise<PersonLiveEvidenceReaderV1<PersonToolContainerCitationV1>> {
   if (options.space_ids !== undefined && options.space_ids.some(id => typeof id !== 'string' || !ID.test(id))) confluenceFailure('invalid_request');
   const binding = copyConfluenceBindingV1(options.binding);
-  const bindingDigest = canonicalSha256(binding);
   const { transport } = options;
+  if (canonicalSha256(transport.binding) !== canonicalSha256(binding)) confluenceFailure('stale_access_state');
   const cloud = binding.external_scope_id!;
-  const fence = () => { if (canonicalSha256(transport.binding) !== bindingDigest) confluenceFailure('stale_access_state'); };
-  fence();
   let origin = options.expected_origin;
   const verification = createAtlassianVerificationBatchV1(async (signal?: AbortSignal) => (await verifyAtlassianConnectionV1(CONFLUENCE_PERSON_PROVIDER_V1, transport, { signal, expected_origin: origin,
     require_account(account) { if (account !== binding.external_subject_id) confluenceFailure('unauthorized'); } })).origin);
@@ -53,7 +51,7 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
 
   return createPersonToolContainerReaderV1({
     provider: {
-      binding, tool: 'Confluence', container: 'confluence_space', noun: 'Confluence space', failure: confluenceFailure, fence, page_max: SPACE_PAGE,
+      binding, tool: 'Confluence', container: 'confluence_space', noun: 'Confluence space', failure: confluenceFailure, page_max: SPACE_PAGE,
       verify: async signal => (origin = await verification(signal)),
       permalink: (site, value) => `${site}/wiki/spaces/${encodeURIComponent(value.key)}`,
       async page({ cursor, limit, signal }) {
@@ -74,7 +72,7 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
           if (tokens.has(cursor)) confluenceFailure('invalid_output');
           tokens.add(cursor);
         }
-        return { containers: Object.freeze(found), left_out, more: false };
+        return { containers: Object.freeze(found), left_out };
       },
       async exact(id, signal) {
         const value = space(await transport.request({ path: `/api/v2/spaces/${id}`, signal }));

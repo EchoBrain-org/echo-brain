@@ -6,7 +6,7 @@ import {
   PERSON_ASK_CLIENT_NOW_HEADER_V1, PERSON_ASK_PROGRESS_CONTENT_TYPE_V1, PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1, PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1, PERSON_ASK_TIME_ZONE_HEADER_V1, PERSON_CHANGES_ROUTE_V1,
   PERSON_DIRECTORY_PATH_V1, PERSON_DOCUMENTS_PATH_V2, PERSON_DOCUMENT_JSON_MAX_BYTES, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, PERSON_EMPLOYEES_PATH_V1,
   PERSON_LIST_PATH_V1, PERSON_LIST_RESPONSE_MAX_BYTES_V1, PERSON_OPEN_PATH_V1, PERSON_OPEN_RESPONSE_MAX_BYTES_V1, PERSON_PROJECTS_PATH_V1,
-  PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_PROJECT_RENAME_PATH_V1, PERSON_RECORDS_PATH_V1,
+  PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_PROJECT_RENAME_PATH_V1, PERSON_RECORDS_PATH_V1,
   PERSON_RESEARCH_EVAL_MAX_RESPONSE_BYTES_V1, PERSON_RESEARCH_EVAL_READ_PATH_V1, PERSON_RESEARCH_EVAL_START_PATH_V1, PERSON_RUNS_MAX_RESPONSE_BYTES_V1, PERSON_RUNS_PATH_V1,
   PERSON_SOURCE_EVIDENCE_PATH_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1,
   CAPTURE_MODEL_TIMEOUT_MS, CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
@@ -18,7 +18,7 @@ import {
   validatePersonDocumentDissociateV1, validatePersonDocumentIdV1, validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentSearchV2,
   validatePersonDocumentStatusV2, validatePersonDocumentUploadMetadataV2, validatePersonDocumentUploadResultV2,
   validatePersonListRequestV1, validatePersonListResponseV1, validatePersonOpenRequestV1, validatePersonOpenResponseV1,
-  validatePersonProjectActivityV1, validatePersonRecordListV1, validatePersonRecordSearchRequestV2, validatePersonRecordSearchV2, validatePersonResearchEvalReadRequestV1,
+  validatePersonProjectActivityV1, validatePersonRecordListV2, validatePersonRecordSearchRequestV2, validatePersonRecordSearchV2, validatePersonResearchEvalReadRequestV1,
   validatePersonResearchEvalReadResponseV1, validatePersonResearchEvalStartReceiptV1, validatePersonResearchEvalStartRequestV1, validatePersonRunsRequestV1,
   validatePersonRunsResultV1, validatePersonSourceEvidenceReadRequestV1, validatePersonSourceEvidenceV1, validatePersonUpdateReceiptV3, validatePersonUpdateRequestId,
   validatePersonUpdateStatusResultV3, validatePersonUpdateSubmitV3,
@@ -32,7 +32,7 @@ import {
   type PersonAskCheckRequestV1, type PersonAskCheckV1, type PersonAskProgressStepEventV3, type PersonAskProgressTerminalEventV3, type PersonAskReceiptV3,
   type PersonChangesV1, type PersonDocumentAssociateV1,
   type PersonDocumentDissociateV1, type PersonDocumentSearchV2, type PersonListRequestV1,
-  type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1, type PersonRecordListV1, type PersonRecordSearchV2,
+  type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1, type PersonRecordListV2, type PersonRecordSearchV2,
   type PersonResearchEvalReadResponseV1, type PersonResearchEvalStartReceiptV1, type PersonResearchEvalStartRequestV1, type PersonRunsRequestV1, type PersonRunsResultsV1,
   type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolGetRequestV1, type PersonToolJsonRequestV1, type PersonToolTransportV1,
   type PersonUpdateSubmitV3, type ProjectIdV1,
@@ -53,8 +53,9 @@ export const ASK_SILENCE_MS = 4 * PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1;
  */
 export const ASK_CHECK_TIMEOUT_MS = 2 * DEFAULT_TIMEOUT_MS;
 const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
+const MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES = 128 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
-export type { EmployeeRosterV1, PersonRecordListItemV1, PersonRecordListV1, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
+export type { EmployeeRosterV1, PersonRecordListItemV2, PersonRecordListV2, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
 export type PersonAnswerV8 = OrganizationPersonAnswerV8;
 export type PersonAskSourceEvidenceV1 = PersonSourceEvidenceV1;
@@ -815,14 +816,14 @@ export class PersonAuthorityClient {
       } });
   }
 
-  records(accessToken: string, limit?: number, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV1> {
+  records(accessToken: string, limit?: number, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV2> {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
       throw new PersonQueryInputError("invalid_limit", "Person record limit must be a positive integer");
     }
     if (recordSha256 !== undefined && !/^sha256:[a-f0-9]{64}$/.test(recordSha256)) throw new Error("Person record SHA-256 is invalid");
     return this.getJson({
       path: recordSha256 !== undefined ? `${PERSON_RECORDS_PATH_V1}?record_sha256=${recordSha256}` : limit === undefined ? PERSON_RECORDS_PATH_V1 : `${PERSON_RECORDS_PATH_V1}?limit=${limit}`,
-      access_token: accessToken, validate_response: validatePersonRecordListV1, maximum_response_bytes: MAXIMUM_RECORDS_RESPONSE_BYTES,
+      access_token: accessToken, validate_response: validatePersonRecordListV2, maximum_response_bytes: MAXIMUM_RECORDS_RESPONSE_BYTES,
     });
   }
 
@@ -844,7 +845,16 @@ export class PersonAuthorityClient {
    * Project activity (Ask timeline v1, C2): when each of this person's active projects last had something new from someone
    * else that they can read, and no content; 500 projects fit the ordinary bound. Every Authority serves it (ADR-0048).
    */
-  projectActivity(accessToken: string, signal?: AbortSignal): Promise<PersonProjectActivityV1> {
+  async projectActivity(accessToken: string, signal?: AbortSignal, includeOwnNotes = false): Promise<PersonProjectActivityV1> {
+    if (includeOwnNotes) {
+      try {
+        return await this.getJson({ path: `${PERSON_PROJECT_ACTIVITY_PATH_V1}${PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY}`, access_token: accessToken,
+          validate_response: value => validatePersonProjectActivityV1(value, true), maximum_response_bytes: MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES, signal });
+      } catch (error) {
+        // Earlier Authorities reject every query on this route.
+        if (!(error instanceof PersonAuthorityClientError && error.code === 'invalid_request' && error.status === 400)) throw error;
+      }
+    }
     return this.getJson({ path: PERSON_PROJECT_ACTIVITY_PATH_V1, access_token: accessToken, validate_response: validatePersonProjectActivityV1,
       maximum_response_bytes: MAXIMUM_ORDINARY_RESPONSE_BYTES, signal });
   }

@@ -238,10 +238,6 @@ export function assertPlainJsonData(
   }
 }
 
-/**
- * Snapshots a plain JSON object that has exactly `keys`. Callers pass their
- * document byte limit, as for canonicalSnapshot.
- */
 export function exactObject(
   value: unknown,
   keys: readonly string[],

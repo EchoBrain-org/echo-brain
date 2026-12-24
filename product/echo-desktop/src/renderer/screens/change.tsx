@@ -1,17 +1,12 @@
 import { message } from '../messages.js';
 import { askOnScreen, dismissChange, findingSheet, keepChange, retryChange, type ChangeState, type State } from '../store.js';
 
-/** What a refused change says: a member change that would leave no lead says that. */
 function refusal(change: ChangeState): string {
   const member = change.change.kind.startsWith('member-');
   return member && change.failure?.code === 'conflict' ? 'A project must keep at least one lead.' : message(change.failure!);
 }
 
-/**
- * Where a project change stands: on its way, refused, or unknown. Unknown is
- * never called made or not: Try again resends exactly it, and Dismiss is
- * asked first.
- */
+/** An unknown outcome is never called made or not. */
 export function ChangeLine({ change }: { change: ChangeState }) {
   if (change.status === 'sending') return <div class="change-line notice" data-testid="change-line" aria-live="polite">Saving</div>;
   if (change.status === 'failed') {
@@ -41,7 +36,6 @@ export function ChangeLine({ change }: { change: ChangeState }) {
   );
 }
 
-/** The change shows where it was asked for; anywhere else, at the top of the page. */
 export function changeShownInPlace(state: State): boolean {
   const change = state.change;
   if (!change || state.concealed) return false;
@@ -50,7 +44,7 @@ export function changeShownInPlace(state: State): boolean {
   return state.reader?.ref.id === target && !askOnScreen(state);
 }
 
-/** Whether a click started inside what the selector names. The path is the one it had then: a menu may have changed since. */
+/** The path as it was at the click: a menu may have changed since. */
 export function within(event: Event, selector: string): boolean {
   return event.composedPath().some(node => node instanceof Element && node.matches(selector));
 }

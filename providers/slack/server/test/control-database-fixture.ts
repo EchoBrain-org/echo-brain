@@ -52,19 +52,6 @@ export function openSlackControlDatabase(state_directory?: string): Database.Dat
   return database;
 }
 
-export function insertSlackConnectionRows(
-  database: Database.Database,
-  input: { readonly contract: { readonly connection_id: string }; readonly state: object; readonly connection_id?: string; readonly current_status?: "active" | "revoked" },
-): void {
-  const connectionId = input.connection_id ?? input.contract.connection_id;
-  const contractSha256 = canonicalSha256(input.contract);
-  database.prepare(`INSERT INTO organization_tool_connection_contracts (connection_id, contract_json, contract_sha256, created_at)
-    VALUES (?, ?, ?, ?)`).run(connectionId, canonicalJson(input.contract), contractSha256, SEEDED_AT);
-  database.prepare(`INSERT INTO organization_tool_connection_current_state (connection_id, connection_contract_sha256, state_json,
-    state_sha256, current_status, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .run(connectionId, contractSha256, canonicalJson(input.state), canonicalSha256(input.state), input.current_status ?? "active", SEEDED_AT);
-}
-
 /**
  * The organization's Slack connection as activation stores it, always under CONNECTION_ID, with `contract` and `state`
  * fields overridden. The row's status follows the state's unless `current_status` says otherwise.
@@ -89,7 +76,12 @@ export function seedSlackConnection(
     verification_event_id: "verify_connection_01", verification_evidence_sha256: canonicalSha256({ connection: "ok" }),
     verification_revision: 1, verified_at: SEEDED_AT, ...input.state,
   });
-  insertSlackConnectionRows(database, { contract, state, connection_id: CONNECTION_ID, current_status: input.current_status ?? state.connection_status });
+  const contractSha256 = canonicalSha256(contract);
+  database.prepare(`INSERT INTO organization_tool_connection_contracts (connection_id, contract_json, contract_sha256, created_at)
+    VALUES (?, ?, ?, ?)`).run(CONNECTION_ID, canonicalJson(contract), contractSha256, SEEDED_AT);
+  database.prepare(`INSERT INTO organization_tool_connection_current_state (connection_id, connection_contract_sha256, state_json,
+    state_sha256, current_status, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(CONNECTION_ID, contractSha256, canonicalJson(state), canonicalSha256(state), input.current_status ?? state.connection_status, SEEDED_AT);
   return { contract, state };
 }
 

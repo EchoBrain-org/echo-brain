@@ -699,6 +699,22 @@ describe("Person Layer 2 route", () => {
     }
   });
 
+  it("releases and audits every match of a search, past 100", () => {
+    const value = setup(false);
+    const record = recordLog();
+    const meeting = policyAtom({ id: "member", policy_id: PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1 });
+    const atoms = Array.from({ length: 101 }, (_, index) => ({
+      ...meeting, atom_id: sha256Digest(`broad-atom-${index}`), atom_order: index, signal_id_sha256: sha256Digest(`broad-signal-${index}`),
+    }));
+    try {
+      publish(value, record, atoms, { position: 1, record_sha256: meeting.record_sha256 });
+      const batch = createRoute(value, { record }).searchBatch({ access_token: "reader", query: "policy" });
+      expect(batch.response.items.map(item => item.atom_id).sort()).toEqual(atoms.map(atom => atom.atom_id).sort());
+      expect(value.authority.prepare("SELECT row_sha256, json_extract(body_json, '$.result_count') AS result_count FROM authority_person_read_decision_audit_v2").all())
+        .toEqual([{ row_sha256: batch.release.record_read_audit_row_sha256, result_count: 101 }]);
+    } finally { record.close(); value.record.close(); value.authority.close(); }
+  });
+
   it.each([
     ["returns a mismatched generation", digest("other-generation"), 0],
     ["returns a mismatched head", digest("generation"), 1],

@@ -41,8 +41,8 @@ describe('agentic Ask concurrent reads', () => {
         if (inputs.length === 1) return {
           parts: [{ question: 'Which?', needs: [{ need: 'both', status: 'open', evidence: [] }], notes: '' }],
           actions: [
-            { tool: 'search', args: { query: 'alpha' } },
-            { tool: 'search', args: { query: 'alpha' } },
+            { tool: 'search', args: { query: 'alpha', source: 'documents' } },
+            { tool: 'search', args: { query: 'alpha', source: 'documents' } },
             { tool: 'search', args: { query: 'beta' } },
           ],
         };

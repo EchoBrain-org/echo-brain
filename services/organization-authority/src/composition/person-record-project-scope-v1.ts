@@ -4,7 +4,7 @@ import { AuthorityOperationError } from "@echo-brain/organization-authority-kern
 import type { PersonAccessAuthorization } from "@echo-brain/organization-authority-kernel/application/ports/person-access-authorization";
 import type { ProjectContextRepositoryV1, ProjectMembershipGrantV1 } from "../application/ports/project-context-v1.js";
 
-/** Server-only projection of the existing project authorization snapshot. */
+/** Server-only. */
 export interface RecordProjectAuthorizationV1 {
   readonly project_ids: readonly string[];
   readonly grants_sha256: Sha256Digest;
@@ -17,18 +17,15 @@ export function createRecordProjectAuthorizationV1(repository: ProjectContextRep
     recordProjectAuthorizationOfGrantsV1(transaction.captureAuthorization(person, { operation: "project_list" }).grants));
 }
 
-/**
- * The record reads' projection of a person's project grants, from grants already read: by the capture above, or by the
- * change check inside its own read transaction (ADR-0036).
- */
+/** Takes grants already read: a caller inside its own read transaction cannot capture them again, since transactions do not nest. */
 export function recordProjectAuthorizationOfGrantsV1(
   value: readonly Pick<ProjectMembershipGrantV1, "project_id" | "project_membership_id">[],
 ): RecordProjectAuthorizationV1 {
   const grants = value.map(({ project_id, project_membership_id }) => ({ project_id, project_membership_id }));
   return Object.freeze({
     project_ids: Object.freeze(grants.map((grant) => grant.project_id)),
-    // Only this person's exact grants affect a release; unrelated organization
-    // project mutations are not an authorization change for this request.
+    // Only this person's exact grants affect a release; unrelated organization project mutations are not an
+    // authorization change for this request.
     grants_sha256: canonicalSha256(grants),
   });
 }

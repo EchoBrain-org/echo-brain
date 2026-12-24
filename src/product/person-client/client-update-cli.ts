@@ -159,14 +159,8 @@ function runningRelease(): string {
 export function installedUpdateRoot(moduleUrl = import.meta.url): string | undefined {
   const releaseRoot = releaseRootOf(moduleUrl);
   if (!existsSync(join(releaseRoot, '.echo-owned-release-v1')) || dirname(releaseRoot).split(/[\\/]/).at(-1) !== 'releases') return undefined;
-  if (process.platform === 'darwin') {
-    if (!process.env.HOME || dirname(dirname(releaseRoot)) !== join(process.env.HOME, 'Library/Application Support/ECHO/cli')) return undefined;
-    // The old Mac kit owns a matched desktop app/CLI pair. Only the separate
-    // CLI kit may enroll for independent update checks and manual installation.
-    const manifest = JSON.parse(readUpdateFile(join(releaseRoot, 'kit-manifest.v1.json'), UPDATE_METADATA_LIMIT).toString('utf8'));
-    if (manifest.schema_version !== 3 || manifest.kind !== 'echo-person-cli-kit-v1' ||
-        manifest.runtime?.platform !== 'darwin' || manifest.runtime?.architecture !== 'arm64') return undefined;
-  }
+  if (process.platform === 'darwin' &&
+      (!process.env.HOME || dirname(dirname(releaseRoot)) !== join(process.env.HOME, 'Library/Application Support/ECHO/cli'))) return undefined;
   return dirname(dirname(releaseRoot));
 }
 

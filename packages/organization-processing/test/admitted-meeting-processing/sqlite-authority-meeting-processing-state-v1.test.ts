@@ -11,11 +11,13 @@ import {
 import type Database from "better-sqlite3";
 import { EXTRACTION_FAILURE_STAGES_V1 } from "../../src/admitted-meeting-processing/extraction-failure-stage-v1.js";
 import type { AdmittedMeetingProcessingAdmissionV1 } from "../../src/admitted-meeting-processing/meeting-processing-cycle-v1.js";
+import { reviewInputSha256V1, reviewLineageIdV1 } from "../../src/admitted-meeting-processing/review-lineage-semantics.js";
+import { canonicalSourceContentV1, meetingSourceEnvelopeV1, sourceContentSha256V1 } from "../../src/core/index.js";
 import type {
   DecisionSet,
   MeetingDocument,
 } from "../../src/core/index.js";
-import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting, NEXT_CUTOFF, nextCursor, REVIEW_POLICY, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
+import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, insertProgress, meeting, NEXT_CUTOFF, nextCursor, REVIEW_POLICY, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
 afterEach(() => { for (const value of databases.splice(0)) value.close(); });
 
 function stateFixture() {
@@ -80,6 +82,23 @@ async function stageOtherMeeting(state: SqliteAuthorityMeetingProcessingStateV1,
   assertActionable(candidate);
   return candidate;
 }
+/** Parks the fixture meeting's revision over `retained`, written as source custody writes it: with valid digests and no meeting check. */
+async function holdOverCustody(retained: MeetingDocument) {
+  const { value, state } = stateFixture();
+  const { item, revision, content } = meetingSourceEnvelopeV1(retained);
+  const { captured_at, ...immutable } = revision;
+  value.prepare("INSERT INTO authority_sources_v1 VALUES ('org_test', ?, ?, ?, ?, 'organization:org_test', 'meeting-source:fixture', 'automatic')")
+    .run(item.source_id, item.adapter.adapter_id, item.adapter.instance_id, item.external_id);
+  value.prepare("INSERT INTO authority_source_revisions_v1 VALUES ('org_test', ?, ?, ?, ?, ?, ?, ?)")
+    .run(item.source_id, revision.revision_id, item.adapter.version, captured_at, revision.content_sha256, sourceContentSha256V1(immutable), canonicalSourceContentV1(revision));
+  value.prepare("INSERT INTO authority_source_contents_v1 VALUES ('org_test', ?, ?, ?)").run(item.source_id, revision.revision_id, canonicalSourceContentV1(content));
+  const { processor } = await state.readAdmission();
+  const { source: { adapter_id, instance_id }, external_id } = meeting.provenance;
+  await state.holdExtraction({ meeting, attempt: 1, failure_stage: "unknown",
+    key: { admission_sha256: SHA, review_lineage_id: reviewLineageIdV1({ adapter_id, instance_id, external_id }), review_input_sha256: reviewInputSha256V1({ meeting, processor }) } });
+  const [held] = await state.listHeldExtractions();
+  return { state, held: held! };
+}
 const rows = (value: Database.Database, table: string) => value.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
 
 describe("SQLite admitted meeting-processing state", () => {
@@ -89,6 +108,7 @@ describe("SQLite admitted meeting-processing state", () => {
     const first = value.prepare('SELECT * FROM authority_live_source_admission_v2').get() as Record<string, unknown>;
     value.prepare(`INSERT INTO authority_live_source_admission_v2 (${columns.join(',')}, source_key) VALUES (${columns.map(() => '?').join(',')}, ?)`)
       .run(...columns.map(column => column === 'semantic_input_sha256' ? `sha256:${'b'.repeat(64)}` : column === 'source_adapter_instance_id' ? 'second-person-source' : column === 'singleton' ? 2 : first[column]), 'second');
+    insertProgress(value, 'second', `sha256:${'b'.repeat(64)}`);
     const second = new SqliteAuthorityMeetingProcessingStateV1(value, fixtureCursorPolicy, 'llm', () => ADVANCED_AT, 'second');
     const admission = await second.readAdmission();
     expect(admission.source.instance_id).toBe('second-person-source');
@@ -150,6 +170,15 @@ describe("SQLite admitted meeting-processing state", () => {
         review_policy: REVIEW_POLICY,
       }),
     ).rejects.toThrow("meeting content block ids must be unique");
+
+    await expect(
+      state.stageCandidate({
+        admission: current,
+        meeting,
+        decisions: { ...decisions, meeting_id: "another-meeting" },
+        review_policy: REVIEW_POLICY,
+      }),
+    ).rejects.toThrow("a result for a different meeting revision");
 
     expect(rows(value, "authority_live_source_candidates_v2")).toBe(0);
   });
@@ -320,7 +349,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     expect(state.listPendingApprovalDeliveries()).toEqual([]);
   });
 
-  it("materializes one progress row from the immutable admission and advances it by CAS", async () => {
+  it("reads the admitted cursor and advances it by CAS", async () => {
     const { value, state } = stateFixture();
 
     await expect(state.readAdmission()).resolves.toMatchObject({
@@ -330,20 +359,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         version: FIXTURE_PROCESSOR_VERSION,
       },
     });
-    expect(
-      value
-        .prepare(
-          `SELECT admission_semantic_input_sha256, cursor, cursor_version, updated_at
-             FROM authority_live_source_progress_v2`,
-        )
-        .get(),
-    ).toEqual({
-      admission_semantic_input_sha256: SHA,
-      cursor: sourceCursor,
-      cursor_version: 0,
-      updated_at: ADMITTED_AT,
-    });
-
     await expect(
       state.advanceCursor({
         expected_cursor: sourceCursor,
@@ -392,7 +407,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     ]);
   });
 
-  it("will not initialize or advance a source after its owner is revoked", async () => {
+  it("will not read or advance a source after its owner is revoked", async () => {
     const { value, state } = stateFixture();
     await state.readAdmission();
     value
@@ -785,6 +800,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     const row = value.prepare("SELECT * FROM authority_live_source_admission_v2").get() as Record<string, unknown>;
     value.prepare(`INSERT INTO authority_live_source_admission_v2 (${columns.join(",")}, source_key) VALUES (${columns.map(() => "?").join(",")}, ?)`)
       .run(...columns.map(column => column === "semantic_input_sha256" ? `sha256:${"b".repeat(64)}` : column === "source_adapter_id" ? "other-source" : column === "source_adapter_instance_id" ? "second-person-source" : row[column]), "pms_second");
+    insertProgress(value, "pms_second", `sha256:${"b".repeat(64)}`);
     const otherPolicy = { source_adapter_id: "other-source", assert_live_cursor: fixtureCursorPolicy.assert_live_cursor };
     const second = new SqliteAuthorityMeetingProcessingStateV1(value, otherPolicy, "llm", () => ADVANCED_AT, "pms_second");
     const secondAdmission = await second.readAdmission();
@@ -818,6 +834,14 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     expect(other.review_lineage_id).not.toBe(first.review_lineage_id);
     // Neither supersedes the other: both stay pending.
     expect(state.listPendingApprovalDeliveries().map(item => item.approval_id).sort()).toEqual([first.approval_id, other.approval_id].sort());
+  });
+
+  it.each([
+    ["is not a canonical meeting", { ...meeting, content: [{ ...meeting.content[0]!, text: 7 }] }, "meeting.content[0].text"],
+    ["names another source version", { ...meeting, provenance: { ...meeting.provenance, source: { ...meeting.provenance.source, version: "2.1.0" } } }, "does not match the meeting-source adapter instance"],
+  ])("refuses a held meeting whose custody %s", async (_label, retained, message) => {
+    const { state, held } = await holdOverCustody(retained as MeetingDocument);
+    await expect(state.readHeldMeeting(held)).rejects.toThrow(message);
   });
 
   it("pins the held-extraction failure_stage CHECK to the TypeScript allowlist", () => {

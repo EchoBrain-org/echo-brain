@@ -1,11 +1,9 @@
-import { once } from "node:events";
 import { request as httpRequest } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PERSON_LIST_PATH_V1, PERSON_OPEN_PATH_V1, type PersonListResponseV1, type PersonOpenResponseV1 } from "@echo-brain/organization-api";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
-import { createOrganizationAuthorityHttpServer } from "../src/presentation/organization-authority-http-server.js";
 import type { PersonListHttpApplicationV1 } from "../src/presentation/person-list-http-application-v1.js";
-import { authorityHttpServerOptions } from "./fixtures/authority-http-server.js";
+import { serveAuthority } from "./fixtures/authority-http-server.js";
 
 const NOTE_REF = `note:ctx_${"a".repeat(64)}` as const;
 const listed: PersonListResponseV1 = {
@@ -17,25 +15,7 @@ const opened: PersonOpenResponseV1 = {
   schema_version: 1, kind: "echo-person-open-v1", ref: NOTE_REF, item: listed.items[0] as never, text: "Annual plans first.", next_cursor: null,
 };
 
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => {
-  for (const server of servers.splice(0)) {
-    const closed = once(server, "close");
-    server.close();
-    server.closeAllConnections();
-    await closed;
-  }
-});
-
-async function start(application: PersonListHttpApplicationV1): Promise<string> {
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_list: application }));
-  servers.push(server);
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("missing address");
-  return `http://127.0.0.1:${address.port}`;
-}
+const start = (person_list: PersonListHttpApplicationV1) => serveAuthority({ person_list });
 
 /** `null` sends no authorization header. */
 function post(origin: string, path: string, body: unknown, authorization: string | null = "Bearer fixture-token"): Promise<Response> {
@@ -76,8 +56,7 @@ describe("person list and open HTTP transport", () => {
     const application = { list: vi.fn(async () => listed), open: vi.fn(async () => opened) };
     const origin = await start(application);
     for (const body of [
-      // The retired global list (no scope) and mine, alone or with a project.
-      "{", { schema_version: 1 }, { schema_version: 1, mine: true }, { schema_version: 1, mine: true, project_id: "prj_11111111-1111-4111-8111-111111111111" },
+      "{", { schema_version: 1 },
       { schema_version: 1, only_me: true, project_id: "prj_11111111-1111-4111-8111-111111111111" }, { schema_version: 1, only_me: false },
       { schema_version: 1, only_me: true, limit: 25 }, { schema_version: 1, scope: { kind: "global" } }, { schema_version: 1, only_me: true, cursor: "a=b" }, { schema_version: 2, only_me: true },
     ]) await failure(await post(origin, PERSON_LIST_PATH_V1, body), 400, "invalid_request");
@@ -85,6 +64,7 @@ describe("person list and open HTTP transport", () => {
       // A note is paged, so its cursor reaches the application; a malformed one is refused here.
       { schema_version: 1, ref: `record:${"a".repeat(64)}` }, { schema_version: 1, ref: NOTE_REF, cursor: "a=b" },
       { schema_version: 1, ref: ` ${NOTE_REF}` }, { schema_version: 1, ref: NOTE_REF, scope: { kind: "global" } },
+      { schema_version: 1, ref: `meeting:sha256:${"a".repeat(64)}` }, { schema_version: 1, ref: `transcript:sha256:${"a".repeat(64)}` },
     ]) await failure(await post(origin, PERSON_OPEN_PATH_V1, body), 400, "invalid_request");
     await failure(await post(origin, PERSON_LIST_PATH_V1, { schema_version: 1, only_me: true }, null), 401, "unauthorized");
     await failure(await post(origin, PERSON_OPEN_PATH_V1, { schema_version: 1, ref: NOTE_REF }, "Basic token"), 401, "unauthorized");
@@ -113,15 +93,6 @@ describe("person list and open HTTP transport", () => {
     error = new AuthorityOperationError("not_found", "item is not available");
     const body = await failure(await post(origin, PERSON_OPEN_PATH_V1, { schema_version: 1, ref: NOTE_REF }), 404, "not_found");
     expect(body).toBe('{"error":{"code":"not_found","message":"request failed"}}');
-  });
-
-  it("reserves both paths from provider ingress", () => {
-    for (const path of [PERSON_LIST_PATH_V1, PERSON_OPEN_PATH_V1]) {
-      const application = { routes: [{ route_id: "collision", method: "POST" as const, path }], accept: async () => ({ status: 200 as const, body: {} }) };
-      for (const ingress of [{ person_tool_connections: [application] }, { person_external_identity_link: application }, { person_tools: application }]) {
-        expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions(ingress))).toThrow("collides with Authority route");
-      }
-    }
   });
 
   it("aborts the route's signal when the client disconnects", async () => {

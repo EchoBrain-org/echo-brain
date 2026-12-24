@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import {
@@ -6,7 +6,8 @@ import {
 } from '@echo-brain/organization-api';
 import type { StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { createPersonLiveAnswerRouteV1 } from '../src/composition/person-live-answer-route-v1.js';
-import { askClient, auditBodies, closeAskServers, decodeAll, liveAskOptions, myOpenTasksPlanner, serveAsk } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, auditBodies, decodeAll, liveAskOptions, myOpenTasksPlanner } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -18,11 +19,10 @@ import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
  * do.
  */
 
-afterEach(closeAskServers);
 
 /** The `/v7` route as the runtime composes it, with the follow-up sources. */
 function origin(f: OpenItemsFixtureV1, model: StructuredGenerationPort) {
-  return serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
+  return serveAuthority({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
 }
 const ask = askClient({ path: PERSON_ANSWER_PATH_V7, question: 'What are my open tasks?' });
 const decode = (text: string) => decodeAll(createPersonAskProgressDecoderV3(), text);

@@ -82,7 +82,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
   readonly signal?: AbortSignal;
 }): Promise<PersonLiveEvidenceReaderV1<PersonPageCitationV1>> {
   const binding = copyConfluenceBindingV1(options.binding);
-  const bindingHash = canonicalSha256(binding);
   const cloud = binding.external_scope_id!;
   const selected = options.space_ids === undefined ? undefined : Object.freeze([...new Set(options.space_ids)]);
   if (selected !== undefined && (selected.length === 0 || selected.some(id => !ID.test(id)))) confluenceFailure('invalid_request');
@@ -91,23 +90,15 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
   const lists = createPersonLiveListV1<Page, ListState>('confluence_cursor_', confluenceFailure);
   let origin = options.expected_origin;
   const transport = options.transport;
-  function current(signal?: AbortSignal): void {
-    signal?.throwIfAborted();
-    if (canonicalSha256(options.transport.binding) !== bindingHash) confluenceFailure('stale_access_state');
-  }
+  if (canonicalSha256(transport.binding) !== canonicalSha256(binding)) confluenceFailure('stale_access_state');
   const verifyQueued = createAtlassianVerificationBatchV1(async (signal?: AbortSignal): Promise<void> => {
-    current(signal);
     const result = await verifyAtlassianConnectionV1(CONFLUENCE_PERSON_PROVIDER_V1, transport, { signal, expected_origin: origin,
       require_account(account) { if (account !== binding.external_subject_id) confluenceFailure('unauthorized'); } });
     origin = result.origin;
-    current(signal);
   });
   async function verify(signal?: AbortSignal): Promise<void> {
-    // Every caller retains its own binding/abort fences. Only checks queued
-    // before remote verification starts can share that verification.
-    current(signal);
     await verifyQueued(signal);
-    current(signal);
+    signal?.throwIfAborted();
   }
   function inScope(page: Page): void { if (selected !== undefined && !selected.includes(page.space_id)) confluenceFailure('unauthorized'); }
   function permalink(page: Page): string { return `${origin}/wiki/pages/viewpage.action?pageId=${page.id}`; }
@@ -219,13 +210,13 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       const tokens = new Set<string>();
       let cursor: string | undefined;
       do {
-        current(signal);
+        signal?.throwIfAborted();
         // GET /pages applies the asker's current permissions to this exact ID
         // set. Never retrieve bodies merely to revalidate inventory metadata.
         const response = confluenceRecord(await transport.request({ path: '/api/v2/pages',
           query: { id: [...expected.keys()], limit: String(batch.length), status: LIST_STATUSES,
             ...(cursor === undefined ? {} : { cursor }) }, signal }));
-        current(signal);
+        signal?.throwIfAborted();
         const rows = confluenceArray(response.results, batch.length);
         for (const raw of rows) {
           const page = metadata(raw);
@@ -306,7 +297,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       validateEvidenceDateFilterV1(input, DATE_SELECTIONS);
       const wanted = limit(input.limit);
       const maximum = Math.min(wanted, CONFLUENCE_PAGE_MAX);
-      // Any length: the request's query string carries the CQL, and the transport refuses one past its capacity.
       const query = confluenceString(input.query, Number.MAX_SAFE_INTEGER).trim();
       if (query === '') confluenceFailure('invalid_request');
       await verify(input.signal);
@@ -379,7 +369,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       // An incremental check carries only sections released since the caller's
       // last successful check (ADR-0038). It reads them and then verifies the
       // account and site once; a full check also verifies before its reads.
-      if (input.mode === 'incremental' && origin !== undefined) current(input.signal);
+      if (input.mode === 'incremental' && origin !== undefined) input.signal?.throwIfAborted();
       else await verify(input.signal);
       const grouped = new Map<string, Item[]>();
       for (const raw of input.citations) {
@@ -395,8 +385,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
         // bodies also keep their exact read and same-version digest check.
         (items.every(item => item.text === undefined && LIST_STATUSES.includes(item.page.status)) ? metadataOnly : exactReads).push(items);
       }
-      // Every request here, incremental or full, is fence traffic (MAX_REQUESTS only), never a content read: a check
-      // must still run after research spent the content cap.
       await revalidateMetadata(metadataOnly, input.signal);
       await parallel(exactReads, async items => {
         const needsBody = items.some(item => item.text !== undefined);

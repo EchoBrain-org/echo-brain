@@ -5,67 +5,18 @@
  * writer's.
  */
 import { readFileSync } from "node:fs";
-import { validatePersonQuestionText } from "@echo-brain/organization-api";
-import { nonEmptyStrings, says, words } from "../shared/grading.mjs";
+import { checkedCases, says, words } from "../shared/grading.mjs";
 import { claimsOf } from "./grade.mjs";
 
 export const CASES_FILE = new URL("./lists-cases.json", import.meta.url);
 /** The pre-registered cases, by id, covering ADR-0054's six new evaluation cases (its second is two). */
 export const CASE_IDS = Object.freeze(["which-items", "part-by-fact", "part-by-meaning", "one-named-item", "note-not-found", "note-disagrees", "how-many"]);
 export const PASS = Object.freeze({ trials: 19, per_case: 2 });
-const LISTS = new Set(["whole", "part", "none"]);
-const NEED_KINDS = new Set(["which_items", "which_say", "content"]);
-const NEED_STATUSES = new Set(["open", "found", "not_found"]);
 
-const alternatives = (value) => Array.isArray(value) && value.length > 0 && value.every((entry) => nonEmptyStrings(entry) && entry.length > 0);
 /** The E ids of a case's list: its listed items, first in the case, in order. */
 const membersOf = (caseDefinition) => caseDefinition.items.filter((item) => item.listed === true).map((_, at) => `E${at + 1}`);
 
-export function caseProblems(document) {
-  const problems = [];
-  if (document === null || typeof document !== "object" || document.kind !== "echo-ask-lists-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(document.today ?? "") || typeof document.time_zone !== "string" || typeof document.asker !== "string" || Number.isNaN(Date.parse(document.asked_at ?? ""))) {
-    problems.push("today, time_zone, asked_at and asker are required");
-  }
-  const cases = Array.isArray(document.cases) ? document.cases : [];
-  const ids = cases.map((entry) => entry?.id);
-  if (JSON.stringify(ids) !== JSON.stringify(CASE_IDS)) problems.push(`the cases are ${ids.join(", ")}, not ${CASE_IDS.join(", ")}`);
-  for (const entry of cases) {
-    const where = `case ${entry?.id}`;
-    try { validatePersonQuestionText(entry.question); } catch { problems.push(`${where}: the question is not a valid Ask question`); continue; }
-    const items = Array.isArray(entry.items) ? entry.items : [];
-    const listed = items.filter((item) => item?.listed === true);
-    // The list comes first, so its members are E1 to En; at least two, differing in status or owner, so it is a table.
-    if (listed.length < 2 || !listed.every((item) => item.kind === "ticket") || items.slice(0, listed.length).some((item) => item.listed !== true)) problems.push(`${where}: the list must be two or more tickets, first among the items`);
-    else if (new Set(listed.map((item) => `${item.status}\n${item.owner}`)).size < 2) problems.push(`${where}: the list's members must differ in status or owner`);
-    if (!items.every((item) => item?.kind === "ticket" || item?.kind === "decision")) problems.push(`${where}: items must be tickets or decisions`);
-    const research = entry.research ?? {};
-    const steps = Array.isArray(research.steps) ? research.steps : [];
-    if (!nonEmptyStrings(research.needs) || research.needs.length === 0) problems.push(`${where}: research needs its needs' wording`);
-    else if (steps.length === 0 || steps[0].actions?.[0]?.tool !== "list" || steps.at(-1).actions?.[0]?.tool !== "finish") problems.push(`${where}: research must list first and finish last`);
-    else if (!steps.every((step) => Array.isArray(step.needs) && step.needs.length === research.needs.length
-      && step.needs.every((need) => NEED_KINDS.has(need.kind) && NEED_STATUSES.has(need.status) && Array.isArray(need.evidence)))) problems.push(`${where}: each step gives every need a kind, status and evidence`);
-    const expect = entry.expect ?? {};
-    const members = membersOf({ items });
-    if (expect.list !== undefined && !LISTS.has(expect.list)) problems.push(`${where}: list must be whole, part or none`);
-    if (expect.list === "part" && !(Array.isArray(expect.members) && expect.members.length >= 2 && expect.members.length < members.length
-      && new Set(expect.members).size === expect.members.length && expect.members.every((id) => members.includes(id)))) problems.push(`${where}: a part names two or more of its list's members, not all`);
-    if (expect.list !== "part" && (expect.members !== undefined || expect.by !== undefined)) problems.push(`${where}: only a part names members`);
-    if (expect.by !== undefined && expect.by !== "where_or_members") problems.push(`${where}: by must be where_or_members`);
-    for (const field of ["says", "not_found_mentions"]) if (expect[field] !== undefined && !alternatives(expect[field])) problems.push(`${where}: ${field} must be lists of alternatives`);
-    if (expect.not_found_never_mentions !== undefined && !(nonEmptyStrings(expect.not_found_never_mentions) && expect.not_found_never_mentions.length > 0)) problems.push(`${where}: not_found_never_mentions must be words`);
-    if (expect.count !== undefined && (expect.count !== members.length || expect.list !== "whole" || typeof expect.count_noun !== "string")) problems.push(`${where}: count is the whole list's, with its noun`);
-  }
-  return problems;
-}
-
-/** The pre-registered cases, refused when they are not the set the README registered. */
-export function loadCases() {
-  const document = JSON.parse(readFileSync(CASES_FILE, "utf8"));
-  const problems = caseProblems(document);
-  if (problems.length > 0) throw new Error(`list eval cases are invalid: ${problems.slice(0, 5).join("; ")}`);
-  return document;
-}
+export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
 const cleanId = (value) => (typeof value === "string" ? value.trim().toUpperCase() : null);
 const narrowing = (entry) => ({

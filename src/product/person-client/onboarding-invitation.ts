@@ -20,25 +20,7 @@ import {
 const MAXIMUM_INVITATION_BYTES = 8 * 1024;
 const LOGIN_GRANT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-export interface PersonOnboardingInvitationV1 {
-  readonly schema_version: 1;
-  readonly kind: "echo-person-onboarding-invitation";
-  readonly authority_url: string;
-  readonly login_grant: string;
-  readonly expires_at: string;
-  /**
-   * v1 has no expected-email field. `never` retains convenient optional
-   * property access on the versioned union without allowing callers to build
-   * a v1 artifact that carries a value.
-   */
-  readonly expected_email?: never;
-}
-
-/**
- * v2 introduces the expected account as a required field. It must not be
- * emitted as an additive v1 extension: released v1 readers reject that shape.
- */
-export interface PersonOnboardingInvitationV2 {
+export interface PersonOnboardingInvitation {
   readonly schema_version: 2;
   readonly kind: "echo-person-onboarding-invitation";
   readonly authority_url: string;
@@ -50,10 +32,6 @@ export interface PersonOnboardingInvitationV2 {
    */
   readonly expected_email: string;
 }
-
-export type PersonOnboardingInvitation =
-  | PersonOnboardingInvitationV1
-  | PersonOnboardingInvitationV2;
 
 function invitationPath(value: string): string {
   if (
@@ -126,24 +104,15 @@ function validate(value: unknown): PersonOnboardingInvitation {
     throw new Error("Person onboarding invitation is invalid");
   }
   const record = value as Record<string, unknown>;
-  // Each version owns an exact key set. In particular, never accept
-  // `expected_email` on schema v1: that would make a newly written invitation
-  // unreadable by released strict v1 clients.
-  const keys = Object.keys(record).sort().join(",");
   if (
-    !(
-      (record.schema_version === 1 &&
-        keys === "authority_url,expires_at,kind,login_grant,schema_version") ||
-      (record.schema_version === 2 &&
-        keys ===
-          "authority_url,expected_email,expires_at,kind,login_grant,schema_version")
-    ) ||
+    Object.keys(record).sort().join(",") !==
+      "authority_url,expected_email,expires_at,kind,login_grant,schema_version" ||
+    record.schema_version !== 2 ||
     record.kind !== "echo-person-onboarding-invitation" ||
     typeof record.authority_url !== "string" ||
     typeof record.login_grant !== "string" ||
     typeof record.expires_at !== "string" ||
-    (record.schema_version === 2 &&
-      !isExpectedPersonEmail(record.expected_email))
+    !isExpectedPersonEmail(record.expected_email)
   ) {
     throw new Error("Person onboarding invitation is invalid");
   }
@@ -160,24 +129,14 @@ function validate(value: unknown): PersonOnboardingInvitation {
   ) {
     throw new Error("Person onboarding invitation is invalid");
   }
-  return Object.freeze(
-    record.schema_version === 1
-      ? {
-          schema_version: 1,
-          kind: "echo-person-onboarding-invitation",
-          authority_url: record.authority_url,
-          login_grant: record.login_grant,
-          expires_at: record.expires_at,
-        }
-      : {
-          schema_version: 2,
-          kind: "echo-person-onboarding-invitation",
-          authority_url: record.authority_url,
-          login_grant: record.login_grant,
-          expires_at: record.expires_at,
-          expected_email: record.expected_email as string,
-        },
-  );
+  return Object.freeze({
+    schema_version: 2,
+    kind: "echo-person-onboarding-invitation",
+    authority_url: record.authority_url,
+    login_grant: record.login_grant,
+    expires_at: record.expires_at,
+    expected_email: record.expected_email,
+  });
 }
 
 export function readPersonOnboardingInvitation(

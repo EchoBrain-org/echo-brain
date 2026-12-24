@@ -1,6 +1,4 @@
-// The app's updater (ADR-0035) with fakes for the release-bound client, the
-// detached script and the quit: no Electron. macOS staging runs the real
-// unzip, ditto, plutil and codesign against an ad-hoc signed stand-in bundle.
+// macOS staging runs the real unzip, ditto, plutil and codesign against an ad-hoc signed stand-in bundle.
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -104,14 +102,12 @@ function harness<Client extends ClientUpdateModule = ReturnType<typeof fakeClien
     quit, relaunch, log, start: args => { started.push([...args]); }, commands: { pkexec: options.pkexec ?? s.pkexec }, poll_ms: 10,
     ...options.device ? { device: options.device } : {},
   };
-  /** Main's unresolved work, as the page reports it. */
   const hold = (held: boolean) => { holding = held; };
   /** The attempt id the last activation script was given. */
   const attempt = () => h.started.at(-1)![7]!;
   const h = { ...s, client, deps, run: createUpdater(deps), sent, started, quit, relaunch, log, fetcher, hold, attempt, state: () => state };
   return h;
 }
-/** Another volume for the app's own data than for the bundle's folder. */
 const otherVolume = (path: string) => path.includes(`${sep}appData${sep}`) ? 2 : 1;
 
 it('refuses a writable, linked, malformed or other-platform identity', () => {
@@ -199,7 +195,6 @@ describe('what a check shows', () => {
     const installing: UpdateState = { state: 'installing', release: B };
     expect(checkedState(installing, available(C))).toBe(installing);
     expect(checkedState(installing, result('current'))).toBe(installing);
-    // No check runs while updates are off; one that did would not offer a release.
     const off: UpdateState = { state: 'off' };
     expect(checkedState(off, available(C))).toBe(off);
     expect(checkedState(off, onDisk(C))).toBe(off);
@@ -211,7 +206,6 @@ describe('what a check shows', () => {
       expect(checkedState(failed, available(B))).toBe(failed);
       expect(checkedState(failed, available(C))).toEqual({ state: 'available', release: C });
       expect(checkedState(failed, result('current'))).toEqual({ state: 'none' });
-      // Installed after all, by this attempt or another.
       expect(checkedState(failed, onDisk(B))).toEqual({ state: 'restart', release: B });
       expect(checkedState(failed, onDisk(C))).toEqual({ state: 'restart', release: C });
     }
@@ -247,7 +241,6 @@ describe('the outcome of the last install, at launch', () => {
   }
 
   it('clears the row and every leftover when the expected release is running, whatever its script reported', () => {
-    // Another attempt, or another user's update, may have put it there after all.
     for (const outcome of [outcomeOf(B, 'installed'), outcomeOf(B, 'failed', randomUUID())]) {
       const s = seat();
       const updater = leftovers(s.root, outcome);
@@ -261,7 +254,6 @@ describe('the outcome of the last install, at launch', () => {
     const updater = leftovers(s.root, outcomeOf(B, 'installed'));
     expect(launchOutcome(s.root, A)).toEqual({ state: 'failed', release: B, reason: 'failed' });
     expect(existsSync(join(updater, 'outcome.json'))).toBe(false);
-    // The old bundle stays until the expected release starts.
     expect(existsSync(join(updater, 'previous', 'ECHO.app'))).toBe(true);
     writeJson(join(updater, 'outcome.json'), outcomeOf(B, 'failed', randomUUID()), 0o600);
     expect(launchOutcome(s.root, A)).toEqual({ state: 'failed', release: B, reason: 'failed' });
@@ -295,14 +287,12 @@ it('launch releases an interrupted run, then reads the outcome, then offers its 
   expect(h.client.configureClientUpdates).toHaveBeenCalledWith(h.root, { pinned: A }, expect.objectContaining({ activation: 'restart', archive_name: 'ECHO.zip', download_timeout_ms: 900_000 }));
   expect(h.client.releaseInterruptedClientUpdate.mock.invocationCallOrder[0]).toBeLessThan(h.client.configureClientUpdates.mock.invocationCallOrder[0]!);
   expect(statSync(h.root).mode & 0o777).toBe(0o700);
-  // The core rewrites the same trust and refuses a different one: the app never skips that check.
   h.client.readClientUpdateConfig.mockReturnValue({ automatic: false });
   expect(h.run.launch()).toBe(true);
   expect(h.client.configureClientUpdates).toHaveBeenLastCalledWith(h.root, { pinned: A, automatic: false }, expect.objectContaining({ activation: 'restart' }));
   h.client.configureClientUpdates.mockImplementationOnce(() => { throw Object.assign(new Error('ECHO update: already_configured'), { code: 'already_configured' }); });
   expect(h.run.launch()).toBe(false);
   expect(h.log).toHaveBeenCalledWith('update off already_configured');
-  // The row says Updates are off, in place of one the updater can no longer act on; the log keeps the code.
   expect(h.state()).toEqual({ state: 'off' });
 });
 
@@ -314,7 +304,6 @@ describe('checks', () => {
       root: h.root, platform: MAC, installation: expect.objectContaining({ activation: 'restart' }), running_release: A, handle_signals: false, fetch: h.fetcher,
     });
     expect(h.sent).toEqual([{ state: 'available', release: B }]);
-    // The same answer again sends nothing.
     await h.run.check();
     expect(h.sent).toHaveLength(1);
   });
@@ -337,11 +326,9 @@ describe('checks', () => {
     translocated.client.runClientUpdate.mockResolvedValueOnce(result('running_release_mismatch', { installed_release: C }));
     await translocated.run.check();
     expect(translocated.sent).toEqual([{ state: 'failed', release: B, reason: 'location' }, { state: 'failed', release: C, reason: 'location' }]);
-    // The updater's folder on another volume than the bundle's: no rename can swap it.
     const elsewhere = harness({ state: { state: 'none' }, device: otherVolume });
     await elsewhere.run.check();
     expect(elsewhere.sent).toEqual([{ state: 'failed', release: B, reason: 'location' }]);
-    // Linux replaces /opt/ECHO as root, wherever the app's own data is.
     const linux = harness({ target: LINUX, state: { state: 'none' }, device: otherVolume });
     await linux.run.check();
     expect(linux.sent).toEqual([{ state: 'available', release: B }]);
@@ -368,7 +355,6 @@ describe('checks', () => {
 describe('install', () => {
   it('relaunches into files already installed, without installing, only at the will-quit of a Restart\'s own quit', async () => {
     const h = harness({ state: { state: 'restart', release: B } });
-    // An ordinary quit.
     h.run.willQuit();
     await h.run.install(B);
     expect(h.quit).toHaveBeenCalledOnce();
@@ -376,7 +362,6 @@ describe('install', () => {
     h.run.quitCancelled();
     h.run.willQuit();
     expect(h.relaunch).not.toHaveBeenCalled();
-    // Restart clicked again, and this time the quit goes through.
     await h.run.install(B);
     h.run.willQuit();
     expect(h.relaunch).toHaveBeenCalledOnce();
@@ -390,7 +375,6 @@ describe('install', () => {
     // Translocated, on another volume than the updater's folder, or in a folder it cannot write (root writes anywhere).
     for (const h of [harness({ bundle: TRANSLOCATED }), harness({ device: otherVolume }), ...process.getuid?.() === 0 ? [] : [readOnly]]) {
       await h.run.install(B);
-      // Clicked again from the same row: the page still hears back.
       await h.run.install(B);
       expect(h.sent).toEqual([{ state: 'failed', release: B, reason: 'location' }, { state: 'failed', release: B, reason: 'location' }]);
       expect(h.client.runClientUpdate).not.toHaveBeenCalled();
@@ -426,7 +410,6 @@ describe('install', () => {
     expect(h.sent).toEqual([{ state: 'installing', release: B }]);
     expect(h.started).toHaveLength(1);
     const [script, ...args] = h.started[0]!;
-    // Each attempt has its own id, which names its script too.
     const attempt = h.attempt();
     expect(attempt).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(script).toBe(join(h.updater, `activate-${attempt}.sh`));
@@ -461,14 +444,12 @@ describe('install', () => {
     const progress = join(h.updater, 'progress');
     expect(args).toEqual(['4242', join(h.updater, 'staged', 'feed.json'), join(h.updater, 'staged', 'echo-desktop.deb'), progress,
       join(h.updater, 'outcome.json'), B, h.attempt(), h.pkexec, '/opt/ECHO/resources/echo-desktop-update-helper', '/usr/bin/echo-desktop']);
-    // An earlier attempt's outcome is not this one's.
     expect(existsSync(join(h.updater, 'outcome.json'))).toBe(false);
     // The password prompt an earlier attempt left open, answered now: a relauncher from before a quit can still finish.
     const earlier = randomUUID();
     writeFileSync(progress, `attempt ${earlier}\nverified\n`);
     writeJson(join(h.updater, 'outcome.json'), outcomeOf(B, 'failed', earlier), 0o600);
     await new Promise(resolve => setTimeout(resolve, 100));
-    // Progress that names no attempt is no attempt's.
     writeFileSync(progress, 'verified\n');
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(h.quit).not.toHaveBeenCalled();
@@ -531,7 +512,6 @@ describe('staging an update', () => {
   });
 
   describe.runIf(process.platform === 'darwin')('on macOS', () => {
-    /** An ad-hoc signed stand-in ECHO.app, zipped as electron-builder ships it. */
     function signedApp(s: ReturnType<typeof seat>, options: { bundleId?: string; release?: string; tamper?: boolean; extra?: boolean } = {}): string {
       const work = mkdtempSync(join(s.base, 'build-'));
       const app = join(work, 'ECHO.app');
@@ -572,7 +552,6 @@ describe('staging an update', () => {
         [{ tamper: true }, 'invalid_signature'],
         [{ release: C }, 'release_mismatch'],
         [{ extra: true }, 'invalid_archive'],
-        // Staged on another volume than the running bundle's, the swap could not be a rename.
         [{}, 'other_volume', otherVolume],
       ] as const) {
         const installation = desktopInstallation(s, {}, line => { codes.push(line); }, device);
@@ -580,7 +559,6 @@ describe('staging an update', () => {
         expect(existsSync(staged(s)), code).toBe(false);
       }
       expect(codes).toEqual(['wrong_bundle_id', 'invalid_signature', 'release_mismatch', 'invalid_archive', 'other_volume'].map(code => `update staging ${code}`));
-      // The manifest's record digest is checked too, not only its release id.
       await expect(desktopInstallation(s, {}, () => {}).install(input(s, signedApp(s), { release_id: B, release_sha256: sha256(C) }))).rejects.toThrow('release_mismatch');
     });
   });
@@ -604,13 +582,11 @@ describe('with the real client updater core', () => {
     }));
     return Buffer.from(JSON.stringify({ payload: payload.toString('base64'), signature: sign(null, payload, privateKey).toString('base64') }));
   }
-  /** A Linux seat whose updater folder the core makes. */
   function fresh() {
     const s = seat(LINUX);
     rmSync(s.updater, { recursive: true });
     return s;
   }
-  /** The app launched as `release` with the core this checkout built, carrying `bootstrap` in its identity. */
   async function launched(s: ReturnType<typeof seat>, bootstrap: unknown, fetch?: typeof globalThis.fetch, release = A) {
     writeJson(s.identity_path, identityOf(LINUX, release, { update_bootstrap: bootstrap }));
     const client = await import(pathToFileURL(resolve(import.meta.dirname, '../../../../src/product/person-client/dist/client-update.js')).href) as ClientUpdateModule;
@@ -635,7 +611,6 @@ describe('with the real client updater core', () => {
     expect(readFileSync(join(s.updater, 'staged', 'echo-desktop.deb'))).toEqual(deb);
     expect(readFileSync(join(s.updater, 'staged', 'feed.json'))).toEqual(envelope);
     expect(h.started[0]!.slice(1, 4)).toEqual(['4242', join(s.updater, 'staged', 'feed.json'), join(s.updater, 'staged', 'echo-desktop.deb')]);
-    // The core's download folder and lock are gone; only what activation needs stays.
     expect(readdirSync(s.updater).filter(name => name.startsWith('.'))).toEqual([]);
     writeJson(join(s.updater, 'outcome.json'), outcomeOf(B, 'cancelled', h.attempt()), 0o600);
     await expect.poll(() => h.state()).toEqual({ state: 'available', release: B });
@@ -658,7 +633,6 @@ describe('with the real client updater core', () => {
     // config.json keeps its first floor: builds from before the floor could rise read it.
     expect(h.client.readClientUpdateConfig(s.root)).toEqual(config);
     expect(h.state()).toEqual({ state: 'none' });
-    // The last check's offer is not shown again, and once due the same feed offers nothing.
     await h.run.check();
     expect(h.log).toHaveBeenLastCalledWith('update check not_due');
     /** Past the core's hourly gate: the app gives the core no clock of its own. */
@@ -667,7 +641,6 @@ describe('with the real client updater core', () => {
     await h.run.check();
     expect(h.log).toHaveBeenLastCalledWith('update check stale_metadata');
     expect(h.state()).toEqual({ state: 'none' });
-    // The next feed, at the floor, carries the release this build runs.
     feed = feedOf(privateKey, 20, C);
     later();
     await h.run.check();

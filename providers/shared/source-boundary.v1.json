@@ -59,15 +59,5 @@
         "crypto"
       ]
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Personal tool connection lifecycle",
-        "path": "providers/shared/src/person-connection-lifecycle-v1.ts",
-        "export": "createPersonConnectionLifecycleV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

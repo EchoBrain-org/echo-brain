@@ -13,8 +13,9 @@ Atlassian documents the relevant APIs and grant behavior: [pages](https://develo
 Within a request, simultaneous connection checks with the same abort signal
 share a verification only while it is queued, before remote requests begin.
 Checks arriving after it starts perform a new verification; no result is cached.
-Each caller retains its local binding and cancellation checks. Post-read access
-checks, current space-key resolution, and exact page revalidation remain fresh.
+Each caller retains its own cancellation check. Post-read access checks,
+current space-key resolution, and exact page revalidation remain fresh. A
+reader compares its transport's binding with its own once, when it is built.
 
 ## Connection and Ask
 

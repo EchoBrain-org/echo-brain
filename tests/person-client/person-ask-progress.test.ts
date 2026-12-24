@@ -1,8 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
@@ -12,77 +9,47 @@ import {
   formatPersonAskProgressEventV3,
   validatePersonAskProgressLineV3,
   validatePersonAskProgressResultLineV3,
-  type OrganizationPersonSessionV2,
   type PersonAnswerScopeV3,
   type PersonAskProgressEventV3,
   type PersonAskProgressStepEventV3,
 } from '@echo-brain/organization-api';
 import { ASK_SILENCE_MS, PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
 import { PersonClient } from '../../src/product/person-client/client.js';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
+import { json, lines, personCli, signedInHome } from './signed-in-home.js';
 
 const ORIGIN = 'https://authority.example.test';
 const NOW = '2026-10-16T10:00:00.000Z';
-const SESSION: OrganizationPersonSessionV2 = {
-  organization_id: 'org_00000000-0000-4000-8000-000000000001', principal_id: 'prn_00000000-0000-4000-8000-000000000001', membership_id: 'mem_00000000-0000-4000-8000-000000000001',
-  display_name: 'Maya Chen', membership_type: 'employee', identity_binding_id: 'oib_00000000-0000-4000-8000-000000000001', session_family_id: 'psf_00000000-0000-4000-8000-000000000001',
-  access_token: 'A'.repeat(43), refresh_token: 'R'.repeat(43), access_expires_at: '2026-10-16T10:10:00.000Z', refresh_expires_at: '2026-10-23T10:00:00.000Z', hard_reauthentication_at: '2026-10-23T10:00:00.000Z',
-};
+const MEMBERSHIP = 'mem_00000000-0000-4000-8000-000000000001';
 
 const record = canonicalSha256('record');
 // Non-ASCII labels put multi-byte characters across chunk boundaries.
 const decision = { citation: { kind: 'approved_record' as const, atom_id: canonicalSha256('atom'), record_sha256: record, policy_id: 'project-members-readable-person-v1' as const }, kind: 'decision' as const, label: 'THERM DVT recovery sync — café', visibility: 'team' as const, ref: `meeting:${record}` as const };
 const ticket = { citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: 'cloud-1', ticket_id: '10048', permalink: 'https://example.atlassian.net/browse/THERM-48', text_sha256: canonicalSha256('THERM-48') }, kind: 'ticket' as const, label: 'THERM-48: Fan curve ✓', visibility: 'only_me' as const };
-const answer = (scope: PersonAnswerScopeV3 = { kind: 'global' }) => ({ schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope, outcome: 'answered' as const, citations: [decision], parts: [{ question: 'What did we decide?', status: 'answered' as const, statements: [{ text: 'The team chose the recovery plan.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer' as const, statements: [0] }] }] });
-const receipt = () => ({ looked_through: 3, elapsed_ms: 48_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'tickets' as const, tool_id: 'jira' }], found: 22 }, { type: 'read' as const, items: [decision, ticket] }] });
-const STEPS: readonly PersonAskProgressStepEventV3[] = [
-  { type: 'stage', stage: 'searching' },
-  { type: 'searched', sources: [{ kind: 'meetings' }, { kind: 'tickets', tool_id: 'jira' }], found: 22 },
-  { type: 'stage', stage: 'reading', pending: 2 },
-  { type: 'read', items: [decision, ticket] },
-  { type: 'stage', stage: 'checking_access' },
-  { type: 'stage', stage: 'writing' },
-];
-const ANSWERED: PersonAskProgressEventV3 = { type: 'answer', response: answer(), receipt: receipt() };
-const frames = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
-const STREAM = `${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames([ANSWERED])}`;
-
 const followUp = { citation: { kind: 'follow_up' as const, item_id: 'itm_launch-1' }, kind: 'follow_up' as const, label: 'Ship the launch checklist', visibility: 'team' as const, ref: 'follow_up:itm_launch-1' as const };
-
 const projectId = 'prj_00000000-0000-4000-8000-000000000021' as const;
 const project = { citation: { kind: 'project' as const, project_id: projectId }, kind: 'project' as const, label: 'Thermal recovery', visibility: 'project' as const, ref: `project:${projectId}` as const };
 const container = {
   citation: { kind: 'tool_container' as const, tool_id: 'jira', external_scope_id: 'cloud-1', container: 'jira_project' as const, container_id: '10001', permalink: 'https://example.atlassian.net/browse/THERM' },
   kind: 'tool_container' as const, label: 'Thermal — DVT ✓', visibility: 'only_me' as const, key: 'THERM',
 };
-const answerV8 = (scope: PersonAnswerScopeV3 = { kind: 'global' }) => ({ schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope, outcome: 'answered' as const, citations: [project, container, followUp],
-  parts: [{ question: 'Where is Thermal recovery tracked?', status: 'answered' as const, statements: [{ text: 'Thermal recovery is tracked in the THERM Jira project.', citation_indexes: [0, 1], private: true }], blocks: [{ kind: 'answer' as const, statements: [0] }] }] });
-const receiptV3 = () => ({ looked_through: 2, elapsed_ms: 24_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'projects' as const }, { kind: 'containers' as const, tool_id: 'jira' }], found: 5 }, { type: 'read' as const, items: [project, container] }] });
-const STEPS_V3: readonly PersonAskProgressStepEventV3[] = [
+const answer = (scope: PersonAnswerScopeV3 = { kind: 'global' }) => ({ schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope, outcome: 'answered' as const, citations: [decision, project, container, followUp],
+  parts: [{ question: 'What did we decide?', status: 'answered' as const, statements: [{ text: 'The team chose the recovery plan, tracked in the THERM Jira project.', citation_indexes: [0, 1, 2], private: true }], blocks: [{ kind: 'answer' as const, statements: [0] }] }] });
+const STEPS: readonly PersonAskProgressStepEventV3[] = [
   { type: 'stage', stage: 'searching' },
-  { type: 'searched', sources: [{ kind: 'projects' }, { kind: 'containers', tool_id: 'jira' }], found: 5 },
-  { type: 'stage', stage: 'reading', pending: 2 },
-  { type: 'read', items: [project, container] },
+  { type: 'searched', sources: [{ kind: 'meetings' }, { kind: 'tickets', tool_id: 'jira' }, { kind: 'projects' }, { kind: 'containers', tool_id: 'jira' }], found: 22 },
+  { type: 'stage', stage: 'reading', pending: 4 },
+  { type: 'read', items: [decision, ticket, project, container] },
   { type: 'stage', stage: 'writing' },
   { type: 'stage', stage: 'checking_access' },
 ];
-const ANSWERED_V3: PersonAskProgressEventV3 = { type: 'answer', response: answerV8(), receipt: receiptV3() };
-const framesV3 = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
-const STREAM_V3 = `${framesV3(STEPS_V3.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${framesV3(STEPS_V3.slice(2))}${framesV3([ANSWERED_V3])}`;
-
-const SEARCHED_PROJECT = { type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'documents' as const }], found: 1 };
-const READ_PROJECT = { type: 'read' as const, items: [decision] };
-const STEPS_PROJECT: readonly PersonAskProgressStepEventV3[] = [
-  { type: 'stage', stage: 'searching' }, SEARCHED_PROJECT, { type: 'stage', stage: 'reading', pending: 1 }, READ_PROJECT,
-  { type: 'stage', stage: 'writing' }, { type: 'stage', stage: 'checking_access' },
-];
-const receiptProject = () => ({ looked_through: 1, elapsed_ms: 12_000, rows: [SEARCHED_PROJECT, READ_PROJECT] });
-const answerProjectV8 = () => answer({ kind: 'project', project_id: projectId });
+const receipt = () => ({ looked_through: 5, elapsed_ms: 48_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'containers' as const, tool_id: 'jira' }], found: 22 }, { type: 'read' as const, items: [decision, ticket, project, container] }] });
+const ANSWERED: PersonAskProgressEventV3 = { type: 'answer', response: answer(), receipt: receipt() };
+const frames = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
+const STREAM = `${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames([ANSWERED])}`;
 
 const encoder = new TextEncoder();
 const STREAM_HEADERS = { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' };
-const json = (value: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 function sse(body: string | Uint8Array, size = Number.MAX_SAFE_INTEGER, init: { status?: number; headers?: Record<string, string> } = {}): Response {
   const bytes = typeof body === 'string' ? encoder.encode(body) : body;
@@ -109,29 +76,14 @@ function openStream(headers: Record<string, string> = STREAM_HEADERS) {
   };
 }
 
-const homes: string[] = [];
-afterEach(() => {
-  vi.restoreAllMocks();
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
-});
-function sessionHome(): string {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-ask-progress-'))); homes.push(home);
-  new PersonSessionStore(home).install(ORIGIN, 'oau_00000000-0000-4000-8000-000000000001', SESSION);
-  return home;
-}
+afterEach(() => { vi.restoreAllMocks(); });
+const sessionHome = () => signedInHome({ prefix: 'echo-person-ask-progress-', now: NOW });
 const authority = (fetch: typeof globalThis.fetch) => new PersonAuthorityClient({ authority_origin: ORIGIN, fetch });
 const pathOf = (input: unknown) => new URL(String(input)).pathname;
 const headersOf = (init: RequestInit | undefined) => new Headers(init?.headers);
 
-function cli(home: string, fetch: typeof globalThis.fetch, abort_signal?: AbortSignal) {
-  const output = { stdout: '', stderr: '' };
-  const run = (argv: readonly string[]) => runPersonClientCli(argv, {
-    home_directory: home, now: () => NOW, fetch, ...(abort_signal === undefined ? {} : { abort_signal }),
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } },
-  });
-  return { output, run };
-}
-const lines = (text: string) => text.split('\n').filter(line => line !== '').map(line => JSON.parse(line) as unknown);
+const cli = (home: string, fetch: typeof globalThis.fetch, abort_signal?: AbortSignal) =>
+  personCli({ home_directory: home, now: () => NOW, fetch, ...(abort_signal === undefined ? {} : { abort_signal }) });
 
 describe('Ask progress stream on the Person client (ADR-0039)', () => {
   it('asks /v7 and reads every event across any chunking, heartbeats included', async () => {
@@ -252,17 +204,17 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
 
   it('turns an error inside the stream into the error its JSON response would have been, never a fallback', async () => {
     for (const [status, code] of [[404, 'not_found'], [503, 'unavailable'], [401, 'unauthorized']] as const) {
-      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(`${framesV3(STEPS_V3.slice(0, 2))}${framesV3([{ type: 'error', status, error: { code, message: 'request failed' } }])}`));
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(`${frames(STEPS.slice(0, 2))}${frames([{ type: 'error', status, error: { code, message: 'request failed' } }])}`));
       const progress: PersonAskProgressStepEventV3[] = [];
       await expect(new PersonClient({ home_directory: sessionHome(), now: () => NOW, fetch }).askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event)))
         .rejects.toMatchObject({ name: 'PersonAuthorityClientError', code, status });
-      expect(progress).toEqual(STEPS_V3.slice(0, 2));
+      expect(progress).toEqual(STEPS.slice(0, 2));
       expect(fetch.mock.calls.map(([url]) => pathOf(url))).toEqual(['/v7/person/ask']);
     }
   });
 
   it('refuses an answer in JSON: only an error comes before the stream', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(answerV8()));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(answer()));
     const progress: PersonAskProgressStepEventV3[] = [];
     await expect(new PersonClient({ home_directory: sessionHome(), now: () => NOW, fetch }).askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event)))
       .rejects.toMatchObject({ code: 'invalid_response', status: 200 });
@@ -404,17 +356,17 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
     const progress: PersonAskProgressStepEventV3[] = [];
     for (const account of [
       { authority: ORIGIN, membership_id: 'mem_00000000-0000-4000-8000-000000000002' },
-      { authority: 'https://other.example.test', membership_id: SESSION.membership_id },
+      { authority: 'https://other.example.test', membership_id: MEMBERSHIP },
     ]) {
       await expect(new PersonClient({ home_directory: home, now: () => NOW, fetch, account }).askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event)))
         .rejects.toMatchObject({ name: 'PersonAuthorityClientError', code: 'stale_access_state', status: null, message: 'Person account changed during the request' });
     }
     expect(fetch).not.toHaveBeenCalled();
     expect(progress).toEqual([]);
-    fetch.mockResolvedValueOnce(sse(STREAM_V3));
-    await expect(new PersonClient({ home_directory: home, now: () => NOW, fetch, account: { authority: ORIGIN, membership_id: SESSION.membership_id } })
-      .askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event))).resolves.toEqual({ result: answerV8(), receipt: receiptV3() });
-    expect(progress).toEqual(STEPS_V3);
+    fetch.mockResolvedValueOnce(sse(STREAM));
+    await expect(new PersonClient({ home_directory: home, now: () => NOW, fetch, account: { authority: ORIGIN, membership_id: MEMBERSHIP } })
+      .askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event))).resolves.toEqual({ result: answer(), receipt: receipt() });
+    expect(progress).toEqual(STEPS);
   });
 
   it('stops handing on steps once another account is signed in, and drops the stream', async () => {
@@ -425,7 +377,7 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
       .askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event));
     stream.write(frames(STEPS.slice(0, 1)));
     await vi.waitFor(() => expect(progress).toHaveLength(1));
-    new PersonSessionStore(home).install(ORIGIN, 'oau_00000000-0000-4000-8000-000000000001', { ...SESSION, membership_id: 'mem_00000000-0000-4000-8000-000000000002' });
+    new PersonSessionStore(home).install(ORIGIN, 'oau_00000000-0000-4000-8000-000000000001', { ...new PersonSessionStore(home).read().session, membership_id: 'mem_00000000-0000-4000-8000-000000000002' });
     stream.write(frames(STEPS.slice(1, 2)));
     await expect(pending).rejects.toThrow('did not match the current account');
     expect(stream.state.cancelled).toBe(true);
@@ -445,73 +397,73 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
     const read = vi.spyOn(PersonSessionStore.prototype, 'read');
     stream.write(frames(STEPS.slice(1, 2)));
     await vi.waitFor(() => expect(read.mock.results.some(result => result.type === 'throw')).toBe(true));
-    store.completeRefresh(claim, { ...SESSION, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-10-16T10:20:00.000Z' });
-    stream.write(`${framesV3(STEPS_V3.slice(2))}${framesV3([ANSWERED_V3])}`);
+    store.completeRefresh(claim, { ...claim.stored.session, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-10-16T10:20:00.000Z' });
+    stream.write(`${frames(STEPS.slice(2))}${frames([ANSWERED])}`);
     stream.close();
-    await expect(pending).resolves.toEqual({ result: answerV8(), receipt: receiptV3() });
-    expect(progress).toEqual([STEPS[0], ...STEPS_V3.slice(2)]);
+    await expect(pending).resolves.toEqual({ result: answer(), receipt: receipt() });
+    expect(progress).toEqual([STEPS[0], ...STEPS.slice(2)]);
   });
 });
 
 describe('person ask --progress', () => {
   it('prints each step as its own line, then today\'s final line with the receipt, the workspace included', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(STREAM_V3, 7));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(STREAM, 7));
     const { output, run } = cli(sessionHome(), fetch);
     await expect(run(['ask', '--question', 'Where is Thermal recovery tracked?', '--progress'])).resolves.toBe(0);
     expect(output.stderr).toBe('');
     const all = lines(output.stdout);
-    expect(all[2]).toEqual({ ok: true, alive: true });
-    const printed = all.filter(line => !(line as { alive?: unknown }).alive);
-    expect(printed).toHaveLength(all.length - 1);
-    expect(printed.slice(0, -1).map(line => validatePersonAskProgressLineV3(line))).toEqual(STEPS_V3.map(progress => ({ ok: true, progress })));
-    expect(validatePersonAskProgressResultLineV3(printed.at(-1))).toEqual({ ok: true, result: answerV8(), receipt: receiptV3() });
+    expect(all[3]).toEqual({ ok: true, alive: true });
+    const printed = all.filter(line => !line.alive);
+    expect(printed).toHaveLength(all.length - 3);
+    expect(printed.slice(0, -1).map(line => validatePersonAskProgressLineV3(line))).toEqual(STEPS.map(progress => ({ ok: true, progress })));
+    expect(validatePersonAskProgressResultLineV3(printed.at(-1))).toEqual({ ok: true, result: answer(), receipt: receipt() });
     expect(output.stdout.endsWith('\n')).toBe(true);
     expect(pathOf(fetch.mock.calls[0]![0])).toBe('/v7/person/ask');
   });
 
   it('prints an answer that drafted follow-ups with their ids, as the Authority sent them (ADR-0053)', async () => {
-    const drafted = { ...answerV8(), follow_ups: ['itm_chat-0001', 'itm_chat-0002'] };
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(framesV3([...STEPS_V3, { type: 'answer', response: drafted, receipt: receiptV3() }]), 7));
+    const drafted = { ...answer(), follow_ups: ['itm_chat-0001', 'itm_chat-0002'] };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([...STEPS, { type: 'answer', response: drafted, receipt: receipt() }]), 7));
     const { output, run } = cli(sessionHome(), fetch);
     await expect(run(['ask', '--question', 'Give the pricing page to Sam, due Friday.', '--progress'])).resolves.toBe(0);
     const printed = lines(output.stdout);
-    expect(validatePersonAskProgressResultLineV3(printed.at(-1))).toEqual({ ok: true, result: drafted, receipt: receiptV3() });
+    expect(validatePersonAskProgressResultLineV3(printed.at(-1))).toEqual({ ok: true, result: drafted, receipt: receipt() });
     expect((printed.at(-1) as { result: { follow_ups: string[] } }).result.follow_ups).toEqual(['itm_chat-0001', 'itm_chat-0002']);
   });
 
   it('keeps the project scope on the streamed request', async () => {
     const project = 'prj_00000000-0000-4000-8000-000000000019' as const;
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(framesV3([{ type: 'answer', response: answerV8({ kind: 'project', project_id: project }), receipt: receiptV3() }])));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([{ type: 'answer', response: answer({ kind: 'project', project_id: project }), receipt: receipt() }])));
     const { output, run } = cli(sessionHome(), fetch);
     await expect(run(['ask', '--question', 'What did we decide?', '--progress', '--project', project])).resolves.toBe(0);
     expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toEqual({ schema_version: 3, question: 'What did we decide?', project_id: project });
-    expect(lines(output.stdout)).toEqual([{ ok: true, result: answerV8({ kind: 'project', project_id: project }), receipt: receiptV3() }]);
+    expect(lines(output.stdout)).toEqual([{ ok: true, result: answer({ kind: 'project', project_id: project }), receipt: receipt() }]);
   });
 
   // One Ask transport: a plain Ask streams too, under the session's own credential, and prints only the answer's line.
   it('streams an Ask without --progress too, and prints just its answer line, on /v7 in every scope', async () => {
     for (const [argv, body, request] of [
-      [['ask', '--question', 'What did we decide?'], answerV8(), { schema_version: 3, question: 'What did we decide?' }],
-      [['ask', '--question', 'What did we decide?', '--project', projectId], answerProjectV8(), { schema_version: 3, question: 'What did we decide?', project_id: projectId }],
+      [['ask', '--question', 'What did we decide?'], answer(), { schema_version: 3, question: 'What did we decide?' }],
+      [['ask', '--question', 'What did we decide?', '--project', projectId], answer({ kind: 'project', project_id: projectId }), { schema_version: 3, question: 'What did we decide?', project_id: projectId }],
     ] as const) {
-      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(framesV3([...STEPS_V3, { type: 'answer', response: body, receipt: receiptV3() }]), 7));
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([...STEPS, { type: 'answer', response: body, receipt: receipt() }]), 7));
       const { output, run } = cli(sessionHome(), fetch);
       await expect(run(argv)).resolves.toBe(0);
       const [url, init] = fetch.mock.calls[0]!;
       expect([pathOf(url), init?.method, JSON.parse(String(init?.body))]).toEqual(['/v7/person/ask', 'POST', request]);
-      expect(headersOf(init).get('authorization')).toBe(`Bearer ${SESSION.access_token}`);
+      expect(headersOf(init).get('authorization')).toBe(`Bearer ${'A'.repeat(43)}`);
       expect(output).toEqual({ stdout: `${JSON.stringify({ ok: true, result: body })}\n`, stderr: '' });
     }
   });
 
   it('streams a project Ask with --progress, step by step', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([...STEPS_PROJECT, { type: 'answer', response: answerProjectV8(), receipt: receiptProject() }]), 7));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(frames([...STEPS, { type: 'answer', response: answer({ kind: 'project', project_id: projectId }), receipt: receipt() }]), 7));
     const { output, run } = cli(sessionHome(), fetch);
     await expect(run(['ask', '--question', 'What did we decide?', '--progress', '--project', projectId])).resolves.toBe(0);
     expect(output.stderr).toBe('');
     expect(fetch.mock.calls.map(([url, init]) => [pathOf(url), JSON.parse(String(init?.body))]))
       .toEqual([['/v7/person/ask', { schema_version: 3, question: 'What did we decide?', project_id: projectId }]]);
-    expect(lines(output.stdout)).toEqual([...STEPS_PROJECT.map(progress => ({ ok: true, progress })), { ok: true, result: answerProjectV8(), receipt: receiptProject() }]);
+    expect(lines(output.stdout)).toEqual([...STEPS.map(progress => ({ ok: true, progress })), { ok: true, result: answer({ kind: 'project', project_id: projectId }), receipt: receipt() }]);
   });
 
   it('pins the streamed Ask to the expected account: another one signed in prints no step and sends nothing', async () => {
@@ -523,14 +475,14 @@ describe('person ask --progress', () => {
     expect(refused.output.stdout).toBe('');
     expect(JSON.parse(refused.output.stderr)).toMatchObject({ ok: false, action: 'ask' });
 
-    fetch.mockResolvedValueOnce(sse(STREAM_V3));
+    fetch.mockResolvedValueOnce(sse(STREAM));
     const pinned = cli(sessionHome(), fetch);
-    await expect(pinned.run(['ask', '--question', 'What did we decide?', '--progress', ...pin(SESSION.membership_id)])).resolves.toBe(0);
-    expect(lines(pinned.output.stdout)).toHaveLength(STEPS_V3.length + 2);
+    await expect(pinned.run(['ask', '--question', 'What did we decide?', '--progress', ...pin(MEMBERSHIP)])).resolves.toBe(0);
+    expect(lines(pinned.output.stdout)).toHaveLength(STEPS.length + 4);
 
     // Only a streamed Ask takes a pin: a plain Ask never checks it.
     const unpinned = cli(sessionHome(), vi.fn<typeof globalThis.fetch>());
-    await expect(unpinned.run(['ask', '--question', 'What did we decide?', ...pin(SESSION.membership_id)])).resolves.toBe(2);
+    await expect(unpinned.run(['ask', '--question', 'What did we decide?', ...pin(MEMBERSHIP)])).resolves.toBe(2);
     expect(JSON.parse(unpinned.output.stderr)).toEqual({ ok: false, error: '--expected-membership-id and --expected-authority require --progress with `echo-brain person ask`' });
   });
 

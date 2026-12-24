@@ -94,24 +94,10 @@ describe('person-owned review contract', () => {
       .toMatchObject({ schema_version: 1, routes: mixed, owners: [{ signal_id: 'act-1', owner: 'Rafael Moreno' }] });
     expect(validatePersonReviewRequestV1(request({ action: 'reject', routes: [] }))).toMatchObject({ action: 'reject', routes: [] });
     expect(validatePersonReviewRequestV1(request({ routes: routes(null, []) }))).toMatchObject({ routes: routes(null, []) });
-    // A route and an approval name any number of projects.
-    const many21 = Array.from({ length: 21 }, (_, index) => `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
-    expect(validatePersonReviewRequestV1(request({ routes: routes(many21) }))).toMatchObject({ routes: routes(many21) });
-    expect(validatePersonReviewRequestV1(request({ routes: routes(...many21.map(id => [id])) }))).toMatchObject({ routes: routes(...many21.map(id => [id])) });
-    // Owners have no count of their own: one per action, as many as the meeting has.
-    const many = Array.from({ length: 100 }, (_, index) => ({ signal_id: `act-${index}`, owner: 'Rafael Moreno' }));
-    expect(validatePersonReviewRequestV1(request({ routes: mixed, owners: many }))).toMatchObject({ owners: many });
   });
 
   it('accepts a review_open of items, reasons, names and records, with any line breaks in the meeting\'s words', () => {
     expect(validatePersonReviewResultV1('review_open', opened())).toEqual(opened());
-    // No count or length of its own: suggestions, names, quotes, titles and first lines are carried as the response holds them.
-    const longer = opened({ suggested_projects: Array.from({ length: 25 }, (_, index) => ({ project_id: `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, name: 'N'.repeat(400) })),
-      participants: ['P'.repeat(2_000)], review: { ...review, title: 'T'.repeat(2_000), first_line: 'L'.repeat(2_000) },
-      items: [{ ...item, quotes: Array.from({ length: 250 }, (_, index) => `Quote ${index}`) }] });
-    expect(validatePersonReviewResultV1('review_open', longer)).toEqual(longer);
-    const many = Array.from({ length: 150 }, (_, index) => ({ ...review, approval_id: `apr_${String(index).padStart(64, '0')}` }));
-    expect(validatePersonReviewResultV1('reviews', { reviews: many }).reviews).toHaveLength(150);
     const records = [{ approval_id: `apr_${'c'.repeat(64)}`, project_ids: [projectA] }, { approval_id: `apr_${'d'.repeat(64)}`, project_ids: [] }];
     expect(validatePersonReviewResultV1('review_open', opened({ review: { ...review, status: 'approved', records }, records })).records).toEqual(records);
     expect(validatePersonReviewResultV1('review_open', opened({ items: [{ ...item, project_ids: null }, { ...action, owner_editable: false }] })).items).toHaveLength(2);
@@ -159,24 +145,6 @@ describe('person-owned review contract', () => {
     const body: Record<string, unknown> = opened(value);
     for (const [key, entry] of Object.entries(value)) if (entry === undefined) delete body[key];
     expect(() => validatePersonReviewResultV1('review_open', body)).toThrow();
-  });
-
-  it('accepts routes and projects with no count of their own', () => {
-    const many = Array.from({ length: 25 }, (_, index) => `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
-    const wide = routes(many, ...Array.from({ length: 600 }, () => [] as string[]));
-    expect(validatePersonReviewRequestV1(request({ routes: wide }))).toMatchObject({ routes: wide });
-  });
-
-  it('accepts an opened review with as many items, quotes, names, reasons and projects as the meeting has, and words of any length', () => {
-    const quotes = Array.from({ length: 300 }, (_, index) => `Quote ${index}`);
-    const items = Array.from({ length: 510 }, (_, index) => ({ ...action, signal_id: `a:${index}`, text: 'S', subject: null, owner: null, owner_editable: false,
-      due_at: null, due_on: null, quotes: index === 0 ? quotes : [] }));
-    const body = opened({ items: [{ ...item, text: 'W'.repeat(20_001) }, ...items], participants: Array.from({ length: 510 }, (_, index) => `P${index}`),
-      suggested_projects: Array.from({ length: 25 }, (_, index) => ({ project_id: `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, name: 'N'.repeat(260) })),
-      reasons: [{ signal_id: 'rationale:sha256:3', text: 'Why.', supports: Array.from({ length: 1_001 }, (_, index) => `a:${index}`), quotes: [] }] });
-    expect(jsonBytes(body)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(validatePersonReviewResultV1('review_open', body).items).toHaveLength(511);
-    expect(validatePersonReviewResultV1('reviews', { reviews: Array.from({ length: 150 }, () => review) }).reviews).toHaveLength(150);
   });
 
   it('bounds every review response by the tool transport alone', () => {

@@ -1,17 +1,25 @@
 import type { JsonObject, Sha256Digest } from "@echo-brain/federation-protocol";
+import {
+  PERSON_CITED_RECORD_KIND_V1, PERSON_CITED_RECORD_TIMEZONE_V1, personCitedRecordTextV1, personRecordAtomIdV1,
+  type PersonCitedRecordQuoteV1, type PersonCitedRecordSectionV1, type PersonCitedRecordV1,
+} from "@echo-brain/organization-api";
 import { isCalendarDay } from "@echo-brain/organization-api/validation";
 import { localDateV1 } from "@echo-brain/organization-processing/core";
-import type { OrganizationRecordDecisionBriefV1, OrganizationRecordMeetingTimeV1 } from "@echo-brain/organization-protocol";
+import {
+  validateApprovalDecisionRecordInputV2,
+  type OrganizationRecordDecisionBriefV1, type OrganizationRecordMeetingTimeV1, type OrganizationRecordSignalV1,
+} from "@echo-brain/organization-protocol";
 import type { RecordApproverProjectorV1 } from "@echo-brain/organization-record/organization-record-api-v1";
 import { READABLE_SEARCH_ADMISSION_BUDGET_V1 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import { boundedTextV1 } from "../application/person-item-text-v1.js";
 
 /**
- * Pure meeting presentation for the person list, the desk (ADR-0024) and a
- * review's items. Every value here is projected from an approved record the
- * caller was already admitted to, or from the proposal its reviewer opened;
- * nothing here reads a database or decides access.
+ * Pure meeting presentation for the person list, the desk (ADR-0024), the
+ * record list (ADR-0020) and a review's items. Every value here is projected
+ * from an approved record the caller was already admitted to, or from the
+ * proposal its reviewer opened; nothing here reads a database or decides
+ * access.
  */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,9 +44,8 @@ function zonedDay(milliseconds: number, timezone: string | undefined): string | 
 }
 
 /**
- * The meeting's own calendar day: in its brief timezone when Intl accepts
- * the zone, as stored for an all-day meeting, and otherwise in UTC. The time
- * precedence is the desk label's.
+ * The meeting's own calendar day: in its brief timezone when Intl accepts the zone, as stored for an all-day meeting,
+ * and otherwise in UTC.
  */
 export function meetingDateV1(time: OrganizationRecordMeetingTimeV1 | undefined): string | undefined {
   const value = time?.actual_start_at ?? time?.scheduled_start_at ?? time?.actual_end_at ?? time?.scheduled_end_at;
@@ -50,15 +57,10 @@ export function meetingDateV1(time: OrganizationRecordMeetingTimeV1 | undefined)
 }
 
 /**
- * A meeting action's deadline as the one calendar day every reader is shown (ADR-0053): the day of `due_at` in the
- * meeting's own time zone, the zone extraction normalised it in (UTC when the meeting names none, or one that is not a
- * time zone). The proposal, the approved decision, the action's follow-up and what Ask reads of the meeting all say this
- * day. Null with no deadline, and for a deadline whose day is not a calendar day in the contract's form (a year the
- * local form writes with fewer than four digits): a day must never fail what carries it.
- *
- * A zone that is no time zone is read here as none, before localDateV1 sees it. Given one, localDateV1 answers with the
- * timestamp's own first ten characters, not with UTC's local form, so a year below 1000 would have a day under an unknown
- * zone and none under UTC. Asked in UTC, the two always agree.
+ * The day of `due_at` in the meeting's own time zone, so every reader is shown the same day. Null for a deadline
+ * whose day is not a calendar day in the contract's form: a day must never fail what carries it. An unknown zone is
+ * read as none here, because localDateV1 answers one with the timestamp's own first ten characters, which gives a
+ * year below 1000 a day it has none of under UTC.
  */
 export function meetingActionDueOnV1(dueAt: string | null, timeZone: string | undefined): string | null {
   const day = dueAt === null ? null : localDateV1(dueAt, knownTimeZone(timeZone));
@@ -76,10 +78,8 @@ function knownTimeZone(timeZone: string | undefined): string | undefined {
 }
 
 /**
- * Owners the approver confirmed (ADR-0021), carried by the approval decision
- * reference by signal ID; the approved brief never carries them. Read by
- * field, never by kind. The search text of an owned action ends with
- * " Owner: <name>." and must match exactly. A repeated signal ID is refused.
+ * The approved brief never carries these. The search text of an owned action ends with " Owner: <name>." and must
+ * match exactly. A repeated signal ID is refused.
  */
 export function confirmedOwners(reference: unknown): ReadonlyMap<string, string> {
   const owners = new Map<string, string>();
@@ -95,9 +95,8 @@ export function confirmedOwners(reference: unknown): ReadonlyMap<string, string>
 }
 
 /**
- * A meeting's participants as one row fact (research tool contract v1): display names only, each once, every one,
- * joined with ", ". Never participant ids, identities, roles,
- * organizations, metadata, the meeting or brief id, provenance, subjects or confidence.
+ * Display names only. Never participant ids, identities, roles, organizations, metadata, the meeting or brief id,
+ * provenance, subjects or confidence.
  */
 export function meetingParticipantsV1(brief: OrganizationRecordDecisionBriefV1): string | undefined {
   const participants: string[] = [];
@@ -130,10 +129,7 @@ export interface ApproverMembershipsV1 {
   } | undefined;
 }
 
-/**
- * The final approver of an already-admitted record, from the composed
- * projectors. Server-only: it is compared or named, never released as ids.
- */
+/** Server-only: compared or named, never released as ids. */
 export function approverTupleV1(
   envelope: JsonObject,
   approval_id: string,
@@ -169,17 +165,65 @@ export function approverDisplayNameV1(
     membership.principal_id !== approver.principal_id ||
     membership.membership_id !== approver.membership_id
   ) return undefined;
-  // A revoked membership can still identify a historical approver. It never
-  // authorizes this read. Names are current directory labels, not job titles.
+  // A revoked membership can still identify a historical approver. It never authorizes this read. Names are current
+  // directory labels, not job titles.
   const name = membership.display_name.trim();
   if (name.length === 0 || name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(name)) return undefined;
   return name;
 }
 
+/**
+ * An admitted record as Ask cites it, from its stored envelope: all the record list says of what was approved (ADR-0020).
+ * The record codec reads only an approval under one of the two record policies and throws for anything else, so nothing
+ * else is ever projected.
+ */
+export function citedRecordV1(
+  { envelope, record_sha256 }: { readonly envelope: JsonObject; readonly record_sha256: Sha256Digest },
+  approved_by: string | undefined,
+): PersonCitedRecordV1 {
+  const body = envelope.body as JsonObject;
+  const { approval_decision_ref_v2: reference, event } = validateApprovalDecisionRecordInputV2({
+    approval_decision_ref_v2: body.human_act_resolution_ref, event: body.event,
+  });
+  const { meeting, decisions, actions, rationales } = event.approved_snapshot.approved_payload.brief;
+  const owners = confirmedOwners(reference);
+  const section = (signals: readonly OrganizationRecordSignalV1[]): PersonCitedRecordSectionV1 => Object.freeze({
+    items: Object.freeze(signals.flatMap((signal) => {
+      const text = personCitedRecordTextV1(signal.text);
+      if (text === undefined) return [];
+      const quotes = new Map<string, PersonCitedRecordQuoteV1>();
+      for (const { quote: stored = "", started_at } of signal.evidence) {
+        const quote = personCitedRecordTextV1(stored);
+        if (quote !== undefined && !quotes.has(quote)) quotes.set(quote, Object.freeze({ quote, ...(started_at === undefined ? {} : { started_at }) }));
+      }
+      const owner = owners.get(signal.id);
+      return Object.freeze({
+        atom_id: personRecordAtomIdV1(record_sha256, signal.id), text,
+        ...(signal.kind === "decision" ? { status: signal.status } : owner === undefined ? {} : { owner }),
+        quotes: Object.freeze([...quotes.values()]),
+      });
+    })),
+  });
+  const title = personCitedRecordTextV1(meeting.title ?? "");
+  const started_at = meeting.time?.actual_start_at ?? meeting.time?.scheduled_start_at;
+  const timezone = meeting.time?.timezone;
+  return Object.freeze({
+    schema_version: 1, kind: PERSON_CITED_RECORD_KIND_V1, record_sha256, policy_id: event.policy_id,
+    ...(title === undefined ? {} : { title }),
+    approved_at: reference.approved_at,
+    ...(started_at === undefined ? {} : { started_at }),
+    ...(timezone === undefined || !PERSON_CITED_RECORD_TIMEZONE_V1.test(timezone) ? {} : { timezone }),
+    all_day: meeting.time?.all_day === true,
+    ...(approved_by === undefined ? {} : { approved_by }),
+    participants: Object.freeze([...new Set(meeting.participants.flatMap(({ display_name = "" }) => personCitedRecordTextV1(display_name) ?? []))]),
+    participants_more: false,
+    decisions: section(decisions), actions: section(actions), rationales: section(rationales),
+  });
+}
+
 /** Immutable per-record facts read at query time (ADR-0024, D11). */
 export interface RecordMetadataV1 {
   readonly envelope_sha256: Sha256Digest;
-  /** The signed receipt's issue time, canonical. */
   readonly added_at?: string;
   /** null: no approver projects, so the record names no approver. */
   readonly approver?: RecordApproverTupleV1 | null;
@@ -189,10 +233,7 @@ export interface RecordMetadataV1 {
 /** A generation admits at most one record per atom, so every record a list can reach stays cached. */
 const RECORD_METADATA_CACHE_ENTRIES = READABLE_SEARCH_ADMISSION_BUDGET_V1.maximum_atoms;
 
-/**
- * A bounded cache keyed by the immutable record digest. It decorates or
- * filters records a reader was already admitted to; it never admits one.
- */
+/** Decorates or filters records a reader was already admitted to; it never admits one. */
 export class RecordMetadataCacheV1 {
   private readonly entries = new Map<Sha256Digest, RecordMetadataV1>();
 

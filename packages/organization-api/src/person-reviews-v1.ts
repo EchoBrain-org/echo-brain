@@ -3,36 +3,27 @@ import { validateProjectIdV1 } from './project-context-v1.js';
 import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1, type PersonToolHostV1 } from './person-tool-client.js';
 import { asEnumerableRecord, assertExactKeys, assertTimestamp, fail, isCalendarDay, utf8ByteLength } from './validation.js';
 
-/**
- * Meeting reviews (ADR-0046) belong to the authenticated person, independently of connected or advertised source tools:
- * `reviews` lists the caller's, `review_open` opens one card, and `review` approves or rejects it.
- */
+/** Reviews belong to the authenticated person, whatever source tools they have connected. */
 export const PERSON_REVIEWS_PATH_V1 = '/v1/person/reviews';
-/**
- * Where one decision or action goes: null = not kept, [] = Only me, otherwise project ids, sorted and unique.
- * `private: true` files it in those projects for the reviewer alone (ADR-0049); it needs a project and is sent only when true.
- */
+/** `project_ids`: null = not kept, [] = Only me. `private: true` files it in those projects for the reviewer alone. */
 export interface PersonMeetingRouteV2 { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }
-/** One published record of an approved meeting: its own approval id and its destination ([] = Only me; `private` as its route). */
 export interface PersonMeetingRecordV2 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
 
 export interface PersonMeetingReviewItemV2 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
-  /** An action's, as the meeting set it; null for a decision or when it set none. */
   readonly due_at: string | null;
   /**
-   * The day to show for `due_at`: its calendar day in the meeting's own time zone (UTC when the meeting names none), the
-   * day the action's follow-up carries, so every reader reads the same day (ADR-0053). Null without `due_at`, and when
+   * The day of `due_at` in the meeting's own time zone (UTC when it names none), so every reader reads the same day. Null when
    * that deadline cannot be written as a day.
    */
   readonly due_on: string | null;
   readonly quotes: readonly string[];
-  /** Pending: the owner the meeting proposes (editable). Decided: the owner the reviewer confirmed. */
+  /** Pending: the owner the meeting proposes. Decided: the owner the reviewer confirmed. */
   readonly owner: string | null; readonly owner_editable: boolean;
   /** Pending: the suggestion the reviewer can read now ([] = Only me). Decided: the chosen destination (null = not kept). */
   readonly project_ids: readonly string[] | null;
-  /** Decided only: filed in `project_ids` for the reviewer alone. Present only when true. */
+  /** Decided only. */
   readonly private?: true;
 }
 export interface PersonMeetingReviewReasonV2 { readonly signal_id: string; readonly text: string; readonly supports: readonly string[]; readonly quotes: readonly string[] }
@@ -45,7 +36,7 @@ export interface PersonMeetingReviewV2 {
   readonly first_line: string | null;
   readonly action_count: number;
   readonly meeting_at: string | null;
-  /** A whole-day meeting: `meeting_at`'s UTC date is its day, and it has no time of day to show. Never without `meeting_at`. */
+  /** `meeting_at`'s UTC date is its day, and it has no time of day to show. */
   readonly all_day: boolean;
   readonly records: readonly PersonMeetingRecordV2[];
 }
@@ -56,16 +47,11 @@ export type PersonReviewOperationV1 =
   | { readonly operation: 'review'; readonly approval_id: string; readonly command_id: string; readonly snapshot_sha256: string; readonly action: 'approve' | 'reject'; readonly routes: readonly PersonMeetingRouteV2[]; readonly owners: readonly { readonly signal_id: string; readonly owner: string }[] };
 export type PersonReviewRequestV1 = PersonReviewOperationV1 & { readonly schema_version: 1 };
 export interface PersonReviewResultsV1 {
-  /**
-   * One page of the caller's reviews, undecided first, then newest. The Authority fits each page to the transport bound, so
-   * no list is too long to answer (ADR-0055). `next_cursor` is there only when the list goes on. On the last page it is
-   * left out, not null: a desktop from before the list paged takes exactly `reviews`, so it still reads a list that fits
-   * one page as it always did.
-   */
+  /** Undecided first, then newest. `next_cursor` is left out, not null, on the last page. */
   reviews: { readonly reviews: readonly PersonMeetingReviewV2[]; readonly next_cursor?: string };
   review_open: { readonly review: PersonMeetingReviewV2; readonly snapshot_sha256: string; readonly participants: readonly string[];
     readonly items: readonly PersonMeetingReviewItemV2[]; readonly reasons: readonly PersonMeetingReviewReasonV2[];
-    /** Names for every project id the items name that the reviewer can read. */
+    /** Only projects the reviewer can read. */
     readonly suggested_projects: readonly { readonly project_id: string; readonly name: string }[];
     readonly records: readonly PersonMeetingRecordV2[] };
   review: { readonly status: 'publishing' | 'approved' | 'rejected'; readonly decided_on: 'desktop' | 'slack' };
@@ -75,19 +61,12 @@ const fields: Record<PersonReviewOperationV1['operation'], readonly string[]> = 
 };
 const label = 'Personal review request';
 const SIGNAL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
-/**
- * A reviews response has no bound of its own: every one is bounded by the tool transport that carries it
- * (PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1), the one bound per transport. Kept as names for the Authority's own check.
- * The list pages to stay inside it.
- */
 export const PERSON_REVIEW_RESPONSE_MAX_BYTES_V1 = PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1;
 export const PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1 = PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1;
-/** A page cursor's own shape, as the Authority frames one: a line of at most 512 characters. Only the Authority reads what it says. */
 const CURSOR_MAX_CHARACTERS = 512;
 function text(value: unknown, maximum = 256): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > maximum || /[\u0000-\u001f\u007f]/.test(value)) fail(label);
 }
-/** A title, name or line people read: non-empty, one line, with no length of its own (the response bound applies). */
 function line(value: unknown, message: string): asserts value is string {
   if (typeof value !== 'string' || value.length === 0 || /[\u0000-\u001f\u007f]/.test(value)) fail(message);
 }
@@ -97,7 +76,6 @@ function projectIds(value: unknown): asserts value is readonly string[] {
   let previous: string | undefined;
   for (const id of value) { validateProjectIdV1(id); if (previous !== undefined && previous >= id) fail(label); previous = id; }
 }
-/** A destination kept for the reviewer alone inside its projects says `private: true`, only then, and only with a project. */
 function privateDestination(row: Record<string, unknown>, message: string): void {
   if (Object.hasOwn(row, 'private') && (row.private !== true || !Array.isArray(row.project_ids) || row.project_ids.length === 0)) fail(message);
 }
@@ -114,8 +92,6 @@ function routes(value: unknown): asserts value is readonly PersonMeetingRouteV2[
   }
 }
 function ownerChoices(input: unknown): asserts input is readonly { readonly signal_id: string; readonly owner: string }[] {
-  // The shared owner rule (organization-protocol approval-owner-choice-v1.ts), which the approval core checks again.
-  // One owner per action at most (no repeated signal id); the request body bounds how many.
   if (!Array.isArray(input)) fail(label);
   const seen = new Set<string>();
   for (const value of input) {
@@ -150,10 +126,8 @@ export function validatePersonReviewRequestV1(value: unknown): PersonReviewReque
   return Object.freeze({ ...row }) as PersonReviewRequestV1;
 }
 /**
- * Transport and UTF-8 bounds apply before parsing; typed response checks also run at the Authority.
- * `joined` says the value is the whole `reviews` list as a client joined it from every page (personReviewCommandV1): its
- * rows are checked as a page's are, but it is no one response, so no response's bound applies to it. Each page was held to
- * that bound as it arrived.
+ * `joined`: the whole `reviews` list as a client joined it from its pages, each already held to the response's bound, so no
+ * bound applies here.
  */
 export function validatePersonReviewResultV1<K extends keyof PersonReviewResultsV1>(operation: K, value: unknown, joined = false): PersonReviewResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(fields, operation)) fail('Personal review response operation is invalid');
@@ -206,9 +180,7 @@ export function validatePersonReviewResultV1<K extends keyof PersonReviewResults
       if (item.kind === 'decision' ? !['proposed','decided','unresolved'].includes(item.status as string) || item.due_at !== null
         : item.kind !== 'action' || item.status !== null) fail('Invalid meeting review item');
       if (item.due_at !== null) assertTimestamp(item.due_at, 'Meeting review due date');
-      // The day is a deadline's: never without one, and a real calendar day when there.
       if (item.due_on !== null && (item.due_at === null || !isCalendarDay(item.due_on))) fail('Invalid meeting review due day');
-      // An owner is an action's, on one line (the shared owner rule); only a proposed one is editable.
       if (item.owner !== null && (item.kind !== 'action' || !isApprovalOwnerTextV1(item.owner))) fail('Invalid meeting review owner');
       if (typeof item.owner_editable !== 'boolean' || (item.owner_editable && item.owner === null)) fail('Invalid meeting review owner');
       if (item.project_ids !== null) projectIds(item.project_ids);
@@ -223,17 +195,12 @@ export function validatePersonReviewResultV1<K extends keyof PersonReviewResults
   if (operation === 'review' && (!['publishing','approved','rejected'].includes(String(row.status)) || !['desktop', 'slack'].includes(String(row.decided_on)))) fail('Invalid meeting outcome');
   return Object.freeze({ ...row }) as unknown as PersonReviewResultsV1[K];
 }
-/**
- * One review request under one tool session. The Authority answers `reviews` a page at a time, each within the transport
- * bound, so the client reads every page, sending each `next_cursor` back, and answers the whole list with no cursor left.
- * A proposal decided between two page reads is on both pages: it is kept once, as it was last read.
- */
+/** A proposal decided between two page reads is on both pages: it is kept once, as it was last read. */
 export function personReviewCommandV1<K extends PersonReviewOperationV1['operation']>(host: PersonToolHostV1, request: PersonReviewRequestV1 & { readonly operation: K }): Promise<PersonReviewResultsV1[K]> {
   const body = validatePersonReviewRequestV1(request);
   return host.withToolSession(async session => {
     const send = <O extends keyof PersonReviewResultsV1>(operation: O, sent: PersonReviewRequestV1) => session.transport.json({ path: PERSON_REVIEWS_PATH_V1, body: sent,
       validate_request: validatePersonReviewRequestV1, validate_response: value => validatePersonReviewResultV1(operation, value), maximum_request_bytes: PERSON_TOOL_REQUEST_MAX_BYTES_V1,
-      // The transport's ceiling, which the Authority's response shares: at least either typed bound above.
       maximum_response_bytes: PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, timeout_ms: 75_000 });
     if (body.operation !== 'reviews') return send(request.operation, body);
     const reviews = new Map<string, PersonMeetingReviewV2>(), cursors = new Set([body.cursor]);
@@ -241,7 +208,6 @@ export function personReviewCommandV1<K extends PersonReviewOperationV1['operati
       const page: PersonReviewResultsV1['reviews'] = await send('reviews', next);
       for (const review of page.reviews) { reviews.delete(review.approval_id); reviews.set(review.approval_id, review); }
       if (page.next_cursor === undefined) return { reviews: [...reviews.values()] } as unknown as PersonReviewResultsV1[K];
-      // A list never comes to the same place twice: a cursor given again would be followed for ever.
       if (cursors.has(page.next_cursor)) fail('Personal review response repeats a cursor');
       cursors.add(page.next_cursor);
       next = { ...body, cursor: page.next_cursor };

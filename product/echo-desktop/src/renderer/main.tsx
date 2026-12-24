@@ -32,10 +32,9 @@ import { woke } from './freshness.js';
 
 if (navigator.userAgent.includes('Mac')) document.documentElement.classList.add('mac');
 
-/** How long a toast that says something went well stays: one that warns stays until the next page. */
 const TOAST_MS = 8_000;
 
-/** Counts the person's clicks and keys, so a caret waiting for a frame can tell they acted before it came. */
+/** Counts clicks and keys, so a caret waiting for a frame can tell the person acted before it came. */
 let inputs = 0;
 for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => { inputs += 1; }, true);
 
@@ -45,7 +44,6 @@ function focusBar(): void {
   requestAnimationFrame(() => { if (!sheetUp() && inputs === seen) document.getElementById('ask-field')?.focus(); });
 }
 
-/** Escape: the bar's text goes first, when the caret is in the bar; otherwise one level back. */
 function escape(): void {
   const state = getState();
   const inBar = document.activeElement?.id === 'ask-field';
@@ -53,12 +51,6 @@ function escape(): void {
   back();
 }
 
-/**
- * Back steps back one level: a sheet (or what is open in it), compose, Ask's
- * door, the answer (and the source beside it), an item page or a follow-ups
- * list (the one before it, or the page under them), reader, then a project or
- * People & invites. An owner picker closes first.
- */
 function back(): void {
   const state = getState();
   const finding = findingSheet(state);
@@ -68,18 +60,13 @@ function back(): void {
   if (sheet?.kind === 'new-project' && sheet.skip !== null) return cancelSkip();
   if (sheet?.kind === 'new-project' && sheet.confirmClose) return keepNewProject();
   if (sheet) return closeSheet();
-  // A project settings dialog owns Escape: a write on its way keeps it.
   const settings = state.projectSettings;
   if (settings?.write) { if (settings.write.status !== 'sending') dismissProjectSetting(); return; }
   if (settings && (settings.tools || settings.rename !== null || settings.confirm)) return cancelProjectSettingsAction();
   if (!state.status?.signed_in) return closeSigninForm();
-  // Escape closes Capture's place list first, and only the list.
   if (state.compose && !state.compose.hidden) return state.compose.picking ? closeProjects() : closeCompose();
-  // An owner picker under a follow-up an answer drafted (ADR-0053) closes before Ask does.
   if (cardOwnerPickerShown()) return closeOwnerPicker();
-  // The door (ADR-0057) closes before Ask does.
   if (state.ask?.door) return closeDoor();
-  // An Ask over a meeting's page (ADR-0059) is not on screen: Back leaves the page, and the Ask with it.
   if (askOnScreen(state)) return closeAsk();
   const view = followUpShown(state);
   if (view?.kind !== 'decision' && view?.picker) return closeOwnerPicker();
@@ -88,7 +75,6 @@ function back(): void {
   if (state.reader) return closeReader();
   if (state.organization?.confirm) return cancelRevoke();
   if (state.organization?.menu) return toggleEmployeeMenu(state.organization.menu);
-  // On Home zoomed on a project or a person, or into one kind of what needs you, Escape zooms one level out.
   if (state.route.page === 'home' && zoomOut()) return;
   if (state.route.page !== 'home') return goHome();
 }
@@ -96,17 +82,13 @@ function back(): void {
 function App() {
   const state = useStore();
 
-  // Capture closed (saved, or put away): the caret goes back to the bar.
   const capturing = Boolean(state.compose && !state.compose.hidden);
   useLayoutEffect(() => { if (!capturing) focusBar(); }, [capturing]);
-  // New project stepped aside or closed: the caret goes to the bar of the project it opened.
   const making = sheetShown(state)?.kind === 'new-project';
   useLayoutEffect(() => { if (!making) focusBar(); }, [making]);
-  // Ask's door closed (a pick, Escape, a click elsewhere): the caret goes back to the bar, for the next question.
   const door = !pageCovered(state) && state.ask?.door === true;
   useLayoutEffect(() => { if (!door) focusBar(); }, [door]);
 
-  // A toast that says something went well goes by itself, counted while it can be seen.
   useEffect(() => {
     const toast = state.toast;
     if (!toast || WARNINGS.has(toast) || state.concealed) return;
@@ -117,11 +99,9 @@ function App() {
 
   useEffect(() => {
     void refreshStatus().then(focusBar);
-    // The update row is main's, signed in or out: read once, then main says each change.
     void readUpdate();
     const stops = [
       on('capture.open', () => { if (getState().status?.signed_in) openCapture(); }),
-      // Covered while another app is in front; back on screen and in front, what shows is read again, and the caret waits in the bar.
       on('window.state', next => { if (windowState(next)) focusBar(); }),
       on('system.woke', woke),
       on('signin.phase', payload => signinPhase(payload.browser_opened)),
@@ -132,10 +112,8 @@ function App() {
       on('update.changed', updateChanged),
       on('meeting.open', payload => { void openCapturedSummary(payload.contextId, payload.draft, payload.expect); }),
       on('notice.open', payload => openNotified(payload.target)),
-      // A step of the Ask on its way: the store drops one of another Ask or account.
       on('ask.progress', askProgress),
     ];
-    // One Escape handler for the whole window: it steps back exactly one level.
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); escape(); } };
     window.addEventListener('keydown', onKey);
     return () => { stops.forEach(stop => stop()); window.removeEventListener('keydown', onKey); };
@@ -161,20 +139,13 @@ function App() {
   const inProject = state.route.page === 'project' ? state.route.project : null;
   const decision = state.route.page === 'decision' ? state.decision : null;
   const view = followUpShown(state);
-  // A decision opened from a meeting's follow-ups shows over them.
   const listDecision = view?.kind === 'decision' && state.decision?.seq === view.seq ? state.decision : null;
-  // The Follow-ups page (yours) is a page whose list is the first view: only views over it count as over the page.
+  // The Follow-ups page is itself the first view: only views over it count as over the page.
   const over = (followUpsShown(state)?.views.length ?? 0) - (state.route.page === 'follow-ups' ? 1 : 0);
   const organization = state.route.page === 'organization' ? state.organization : null;
   const onlyMe = state.route.page === 'only-me';
   const tools = state.route.page === 'tools' ? state.tools : null;
-  // Another app is in front: cover what a project, Only me, People & invites,
-  // an answer or an original shows until ECHO is back. The sidebar's project
-  // rows stay, so a file dragged from Finder can still be dropped on one.
   const covered = pageCovered(state);
-  // Home itself, nothing over it: the title row holds its stops where a page's name would be (One place to look v1). Never under
-  // the cover, since a stop names a project or a person.
-  // Ask on screen: not while it runs over a meeting's page (ADR-0059), which stays.
   const asking = askOnScreen(state);
   const homeShows = !covered && !asking && !view && !state.reader && state.route.page === 'home';
   const pageName = inProject ? inProject.name : organization ? 'People & invites' : tools ? 'Tools' : onlyMe ? 'Only me' : decision ? 'Decision'
@@ -182,20 +153,14 @@ function App() {
   const viewName = view?.kind === 'list' ? view.title ?? 'Follow-ups'
     : view?.kind === 'item' ? (view.item ? itemTitle(shownItem(view.item, view.live)) : 'Follow-up') : view?.kind === 'decision' ? 'Decision' : null;
   const title = covered ? 'ECHO' : asking ? 'Ask' : viewName ?? pageName ?? 'ECHO';
-  // Back leaves Ask for the page it was asked from; asked over a reader (or a follow-ups view), Back goes to it.
-  // A follow-ups view goes back to the one before it, or to the reader it was opened over.
-  // Follow-ups and Only me are places of their own, opened from the sidebar: no link back Home. A page reached by drilling in keeps
-  // its link, and so does one kind's list on Home.
   const overlay = over > 0;
   const covering = state.reader !== null || overlay;
   const sidebarPage = state.route.page === 'follow-ups' || state.route.page === 'only-me';
   const backLabel = covered ? null : (asking && covering) || (overlay && (state.reader !== null || over > 1)) ? 'Back'
     : asking || covering ? pageName ?? 'Home' : pageName ? (sidebarPage ? null : 'Home') : homeShows && state.altitude.category !== null ? 'Home' : null;
   const pane = !covered && paneTarget(state) !== null;
-  // A project change not shown where it was asked for shows at the top of the page.
   const banner = state.change && !state.concealed && !changeShownInPlace(state) ? state.change : null;
   const sheet = state.sheet;
-  // New project, stepped aside after Create: the toast says how far it got, when nothing else has just been said.
   const progress = sheet?.kind === 'new-project' ? newProjectProgress(sheet) : null;
   const toasts = !state.concealed;
   return (
@@ -214,7 +179,7 @@ function App() {
           : decision ? <Decision state={state} decision={decision} />
           : onlyMe ? <OnlyMe state={state} /> : <Home state={state} />}
       </main>
-      {/* Always there, so a screen reader announces each toast as it appears. A save in no project opens Only me. */}
+      {/* Always mounted, so a screen reader announces each toast. */}
       <div role="status">
         {toasts && state.toast ? (toastOpensOnlyMe(state.toast) ? (
           <button type="button" class="toast" data-testid="toast" onClick={() => void openOnlyMe()}><Saved /><span>{state.toast}</span></button>
@@ -227,7 +192,6 @@ function App() {
           </div>
         )}
       </div>
-      {/* Under a toast, not hidden by it: Try again and Dismiss stay in reach. */}
       {banner && <div class={`banner${state.toast ? ' below' : ''}`} data-testid="change-banner"><ChangeLine change={banner} /></div>}
       <Bar state={state} />
       {door && <Door state={state} />}
@@ -243,18 +207,11 @@ function App() {
   );
 }
 
-/**
- * One window: the sidebar (unless hidden), then the title bar and the page.
- * The title bar names the page, or holds `center` in its place (Home's
- * stops). A file dropped anywhere but a project row goes to Capture: into the
- * open sheet, or a new capture for the project on screen, or in no project.
- */
 function Shell({ state, title, center = null, backLabel, pane = false, trailing = null, children }: {
   state: State; title: string; center?: ComponentChildren; backLabel: string | null; pane?: boolean; trailing?: ComponentChildren; children: ComponentChildren;
 }) {
   const open = state.sidebarOpen;
   const onDrop = (event: DragEvent) => {
-    // Text and links drop as usual, into the note or the bar.
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) return;
     event.preventDefault();

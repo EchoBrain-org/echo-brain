@@ -5,136 +5,77 @@ import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerCitationV8, va
 import { asEnumerableRecord as object, assertExactKeys, assertToolId, fail, validateOrganizationApiError } from './validation.js';
 
 /**
- * Ask progress V3 (ADR-0039, ADR-0042): while an Ask runs, `POST /v7/person/ask`
- * streams what ECHO is doing as server-sent events, then the released V8
- * answer with a receipt. Every Ask streams: since 2026-11-11 there is no
- * opt-in header and no JSON answer, and only an error before the stream
- * starts is JSON. V1 (the V6 answer on `/v5`) and V2 (the V7 answer on `/v6`)
- * were retired with those routes. V3 keeps their framing, heartbeat, stages,
- * bounds and terminal error unchanged, which is why those keep their V1 names.
+ * Each server-sent event is one `data: <JSON>` line and a blank line; the last is `answer` or `error`.
  *
- * Framing: each event is exactly one `data: <JSON>` line followed by a blank
- * line, with no `event`, `id` or `retry` fields. A comment heartbeat keeps
- * proxies from timing out an idle stream. The last event is the one terminal
- * event (`answer` or `error`); nothing follows it.
- *
- * Before the answer, events carry only the stage, the source kinds a step
- * searched with a count of what those reads released to this person and gave
- * research, how many items are about to be read, and the citation projection
- * of items whose full text the research model is about to be given, sent only
- * after the access check before that model call. Never notes, needs, plans,
- * model-written or provider queries, bodies, excerpts, scratchpad ids, rounds
- * or hidden counts. A searched row may name ECHO's shared follow-ups, the
- * workspace or a connected tool's containers, up to 16 sources; a named item
- * is a V8 citation. The receipt's `looked_through` counts every item research
- * was shown, rows included (ADR-0043).
+ * Before the answer, events carry only the stage, the kinds of source a step searched, counts of what was released to this
+ * person, and the citations of items whose full text the research model is about to be given, sent only after the access
+ * check before that call. Never notes, needs, plans, queries, bodies, excerpts, scratchpad ids, rounds or hidden counts.
  */
 
-/** The streamed response's media type; a JSON response is an error from before the stream started. */
 export const PERSON_ASK_PROGRESS_CONTENT_TYPE_V1 = 'text/event-stream';
+/** Keeps proxies from timing out an idle stream. */
 export const PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 = 10_000;
 export const PERSON_ASK_PROGRESS_HEARTBEAT_V1 = ': keep-alive\n\n';
-/**
- * An event's counts, sources, items, rows and elapsed time have no number of their own: the event, line and stream byte
- * bounds below are the bounds.
- */
 /** Transport: a receipt's share of its answer event's byte bound. */
 export const PERSON_ASK_RECEIPT_MAX_BYTES_V1 = 64 * 1024;
-/**
- * Transport: canonical JSON bytes of any one event, the answer event included: above a whole answer
- * (PERSON_ANSWER_RESPONSE_MAX_BYTES_V4) and its receipt, with 64 KiB for the event's own keys, so a valid answer always
- * fits its event.
- */
+/** Transport: above a whole answer and its receipt, with 64 KiB for the event's own keys, so a valid answer always fits. */
 const PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 = PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 + PERSON_ASK_RECEIPT_MAX_BYTES_V1 + 64 * 1024;
-/** Transport: characters of one stream line the decoder buffers before it fails closed, above the largest event and its `data: ` framing. */
+/** Transport: above the largest event and its `data: ` framing. */
 export const PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1 = PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 + 128 * 1024;
 /**
- * Transport and host: UTF-8 bytes of one whole stream, what the clients' buffers hold (the desktop keeps a run's whole
- * CLI output, MAX_OUTPUT_BYTES, twice this). Research has no step count, so this is the one bound on how much a run may
- * stream: sixteen answer events' worth, room for thousands of steps beside the answer. A client stops reading and
- * fails closed beyond it, saying so.
+ * Transport and host: research has no step count, so this is the one bound on how much a run may stream. The desktop keeps
+ * a run's whole CLI output (MAX_OUTPUT_BYTES, twice this).
  */
 export const PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1 = 16 * PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1;
 
-/**
- * What ECHO is doing now, from what it actually ran: `searching` while a
- * research step's search or list reads run, `reading` while its open reads
- * run and while the research model reads, `checking_access` during the final
- * access check and audit, `writing` during the answer writer's call.
- */
+/** `reading` covers both open reads and the research model reading. `checking_access` is the final access check and audit. */
 export type PersonAskProgressStageV1 = 'searching' | 'reading' | 'checking_access' | 'writing';
 
-/**
- * A source kind a step read, from the request's server-selected catalog: ECHO's
- * meetings, documents, shared follow-ups and workspace (your projects, the
- * people in your organization and your tools), or a connected tool's tickets,
- * pages or containers, by its tool id (`jira`, `confluence`), which the client
- * turns into the tool's display name; never a selector the model wrote.
- */
+/** From the request's server-selected catalog, never a selector the model wrote. */
 export type PersonAskProgressSourceV3 =
   | { readonly kind: 'meetings' | 'documents' | 'follow_ups' | 'projects' | 'people' | 'tools' }
   | { readonly kind: 'tickets' | 'pages' | 'containers'; readonly tool_id: string };
 
-/**
- * A named item: exactly the projection a V8 answer citation uses, so one
- * kind-to-opener mapping serves live rows, the receipt and the answer.
- */
 export type PersonAskProgressItemV3 = PersonAnswerCitationV8;
 
 export interface PersonAskProgressStageEventV1 {
   readonly type: 'stage';
   readonly stage: PersonAskProgressStageV1;
-  /**
-   * Only with `reading`: items the research model is about to be given in
-   * full for the first time. Their names follow in `read` events once the
-   * access check before that call passes.
-   */
+  /** Items the research model is about to be given in full for the first time. */
   readonly pending?: number;
 }
 
 export interface PersonAskProgressSearchedEventV3 {
   readonly type: 'searched';
-  /** Distinct, in first-read order; a read with no source names every catalog source it covered. */
+  /** In first-read order; a read with no source names every catalog source it covered. */
   readonly sources: readonly PersonAskProgressSourceV3[];
   /**
-   * Distinct items these reads gave research that no earlier read in the run
-   * gave it, so consecutive rows add up exactly: a search's hits and a list's
-   * page, never the rows a list fetched behind its page (ADR-0043).
+   * Distinct items these reads gave research that no earlier read in the run gave it, so rows add up exactly; never the rows
+   * a list fetched behind its page.
    */
   readonly found: number;
 }
 
 /**
- * Items whose complete released text the research model is given for the
- * first time in the call that follows: an opened item, a search hit shown in
- * full, or a starting item. Never a metadata-only row, a related reference
- * or a neighbour an open admitted. Sent at the gate's `before_call` point,
- * after the access check before that call, and each item at most once a run.
+ * Items whose complete released text the research model is given for the first time in the call that follows, each at most
+ * once a run, sent only after that call's access check. Never a metadata-only row, a related reference or a neighbour an
+ * open admitted.
  */
 export interface PersonAskProgressReadEventV3 {
   readonly type: 'read';
   readonly items: readonly PersonAskProgressItemV3[];
 }
 
-/**
- * Built by the Authority after the final access check passed, from its own
- * record of the run, never from what the client received.
- */
+/** Built by the Authority after the final access check passed, from its own record of the run. */
 export interface PersonAskReceiptV3 {
   /**
-   * Distinct items research was shown after an access check, as a row or in
-   * full (ADR-0043); at least the items listed. It never counts a neighbour
-   * an open brought along, or an item released beside a row.
+   * Distinct items research was shown after an access check, as a row or in full; never a neighbour an open brought along or
+   * an item released beside a row.
    */
   readonly looked_through: number;
   /** Authority time from the start of the request to release, across any restarted attempt. */
   readonly elapsed_ms: number;
-  /**
-   * The run's searched and read rows in order, already merged: no two
-   * neighbours share a type, sources are united, `found` is summed and items
-   * are concatenated. Items appear once and may stop short of
-   * `looked_through` when the named or byte bound was reached.
-   */
+  /** Already merged; read items may stop short of `looked_through` when the byte bound was reached. */
   readonly rows: readonly PersonAskReceiptRowV3[];
 }
 export type PersonAskReceiptRowV3 = PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
@@ -145,11 +86,7 @@ export interface PersonAskProgressAnswerEventV3 {
   readonly receipt: PersonAskReceiptV3;
 }
 
-/**
- * Terminal: an error after the stream started, with the status and body the
- * JSON response would have had. An error before the stream starts is the
- * ordinary JSON error response.
- */
+/** The status and body the JSON response would have had. */
 export interface PersonAskProgressErrorEventV1 {
   readonly type: 'error';
   readonly status: PersonAskProgressErrorStatusV1;
@@ -274,18 +211,10 @@ export function formatPersonAskProgressEventV3(event: PersonAskProgressEventV3):
 }
 
 export interface PersonAskProgressDecoderV3 {
-  /** Feeds decoded stream text; returns the events it completed, in order. Throws on any malformed frame. */
   push(text: string): readonly PersonAskProgressEventV3[];
-  /** The stream ended. Throws unless it ended just after its terminal event. */
   end(): void;
 }
 
-/**
- * Reads the stream exactly as framed above and fails closed: a line other
- * than a comment, one `data: ` line or a blank line, a second data line in
- * one event, an over-long line, an invalid event, or anything after the
- * terminal event throws.
- */
 export function createPersonAskProgressDecoderV3(): PersonAskProgressDecoderV3 {
   let buffered = '';
   let data: string | undefined;

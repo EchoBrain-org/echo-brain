@@ -158,7 +158,7 @@ its last stdout line, exactly as the API validator accepts it. Every Authority
 serves the check, so a failure keeps the code the Authority sent, a 404's
 `not_found` included
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md),
-[`person-changes.test.ts`](../../tests/person-client/person-changes.test.ts)).
+[`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
 
 `person project-activity` takes no options but the account pin and reads the
 Authority's project
@@ -168,7 +168,7 @@ active project, when something new last arrived from someone else that the
 caller can read, or null) as its last stdout line, exactly as the API validator
 accepts it. As with the change check, a failure keeps the code the Authority
 sent
-([`person-project-activity.test.ts`](../../tests/person-client/person-project-activity.test.ts)).
+([`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
 
 The shared `person tools <verb> --tool <id>` dispatcher selects client-only
 provider fragments at composition. Slack and the Jira and Confluence flows (Jira

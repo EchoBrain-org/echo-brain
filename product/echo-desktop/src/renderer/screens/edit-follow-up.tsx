@@ -2,11 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { OpenItemView } from '../../shared/protocol.js';
 import type { ItemEdit } from '../store.js';
 
-/**
- * Edit, on a follow-up from a chat that you may edit (ADR-0053): its one line
- * and its due date, in place. Save sends only what changed and closes once it
- * went; Cancel or Escape closes it unchanged. An empty date clears it.
- */
 export function EditFollowUp({ item, busy, save, close, meeting = false }: {
   meeting?: boolean; item: OpenItemView; busy: boolean; save: (edit: ItemEdit) => Promise<boolean>; close: () => void;
 }) {

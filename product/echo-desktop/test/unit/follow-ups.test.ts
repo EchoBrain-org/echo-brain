@@ -1,4 +1,3 @@
-// The follow-ups screens as they show (follow-ups thread v1): called as functions, their hooks holding nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList, ItemPage, State } from '../../src/renderer/store.js';
 import type { OpenItemsView, OpenItemView } from '../../src/shared/protocol.js';
@@ -48,7 +47,6 @@ describe('a meeting\'s list', () => {
     const tree = await meeting();
     const head = elements(tree).find(node => node.type === 'header')!;
     expect(text(head)).toContain('Approved Oct 14 · 1 of 4 sent · 0 done');
-    // Nothing done yet: only the open share is filled, over the not sent track.
     const bar = byTestId(tree, 'follow-ups-progress')[0]!;
     expect(elements(bar.props.children).map(node => [node.props.class, (node.props.style as { width: string }).width])).toEqual([['open', '25%']]);
   });
@@ -56,24 +54,21 @@ describe('a meeting\'s list', () => {
   it('puts Send and Dismiss right under its current rows, one list of them, above the closed ones folded at the end', async () => {
     const tree = await meeting();
     const parts = [tree.props.children].flat(Infinity as 1).filter((node): node is Node => Boolean(node) && typeof node === 'object' && 'props' in (node as object));
-    // One owner (you): no owner line.
-    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
+    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Select follow-ups', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
     expect(text(byTestId(parts, 'follow-ups-foot')[0]).startsWith('Send 3Dismiss 3')).toBe(true);
-    // Each row you may send keeps its tick, just before its mark.
     const rows = byTestId(tree, 'follow-up-row');
-    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', undefined]);
+    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', 'send-box']);
   });
 });
 
-/** Now, in these tests: noon on the 14th. */
 const NOW = Date.parse('2026-10-14T12:00:00.000Z');
 const daysAgo = (count: number) => new Date(NOW - count * 86_400_000).toISOString();
 const PROJECT = project(1, 1, { name: 'Apollo' });
 
 /**
- * Your Follow-ups page, as K draws it: Mina's ticket open nine days (late), Rafael's page open four (needs attention), yours open
- * since this morning, one ECHO found no owner for (not sent for two days), Mina's next not sent since this morning, and
- * Rafael's done one, folded.
+ * Mina's ticket open nine days (late), Rafael's page open four (needs attention), yours open since this morning, one
+ * ECHO found no owner for (not sent for two days), Mina's next not sent since this morning, and Rafael's done one,
+ * folded.
  */
 async function yours(patch: Partial<Pick<FollowUpList, 'owner' | 'expanded'>> = {}): Promise<Node> {
   const { getState } = await import('../../src/renderer/store.js');
@@ -118,7 +113,6 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     expect(buttons.map(button => button.props['aria-label'])).toEqual(['All owners', 'Mina Patel, 1 open', 'Rafael Moreno, 1 open', 'You, 1 open', 'No owner, 1']);
     expect(buttons.map(button => button.props['aria-pressed'])).toEqual([true, false, false, false, false]);
     expect(buttons.map(button => text(button))).toEqual(['All', 'MP1', 'RM1', 'F1', '1']);
-    // All's name starts with the word it shows, so saying "click All" finds it.
     expect(String(buttons[0]!.props['aria-label'])).toMatch(/^All\b/);
   });
 
@@ -128,7 +122,6 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
       'Show every follow-up', 'Mina Patel · 1 open now · show only theirs', 'Rafael Moreno · 1 open now · show only theirs', 'You · 1 open now · show only yours',
       'No owner yet · 1 · show only those',
     ]);
-    // Nothing in a button has a hover of its own, which would show in place of the button's.
     expect(buttons.flatMap(button => elements(button.props.children).filter(node => node.props.title !== undefined).map(node => node.props.title))).toEqual([]);
   });
 
@@ -149,22 +142,18 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     expect(mark(3)).toEqual(['open', 'quiet', 'Open · waiting under a day']);
     expect(mark(4)).toEqual(['unsent', 'signal', 'Not sent yet · no owner · needs attention']);
     expect(mark(5)).toEqual(['unsent', 'quiet', 'Not sent yet']);
-    // Owner: face and first name ("You" for you), dimmed while not sent; Pick owner while nobody owns it.
     expect(text(part(row(tree, 1), 'follow-up-owner'))).toBe('MPMina');
     expect(text(part(row(tree, 3), 'follow-up-owner'))).toBe('FYou');
     expect(part(row(tree, 5), 'follow-up-owner')!.props.class).toBe('follow-up-owner later');
     const pick = elements(row(tree, 4)).find(node => node.type === 'button' && String(node.props['aria-label']).startsWith('Pick owner: '))!;
     expect(text(pick)).toBe('Pick owner');
-    // The project's tile, named on hover; the age in days.
     expect([part(row(tree, 1), 'follow-up-tile')!.props.title, text(part(row(tree, 1), 'follow-up-tile'))]).toEqual(['Apollo', 'A']);
     expect([text(part(row(tree, 1), 'follow-up-age')), part(row(tree, 1), 'follow-up-age')!.props.title]).toEqual(['9d', 'Waiting 9 days']);
     expect(row(tree, 1).props.title).toBe('Jira ticket · from Pilot planning · Sent to Mina 9 days ago');
-    // What it is, a faint mark beside its title, for a document only.
     expect(part(row(tree, 2), 'follow-up-kind')!.props.title).toBe('Page');
     expect(part(row(tree, 3), 'follow-up-kind')).toBeUndefined();
-    // A tick only where you may send: your two not sent, none ticked until you tick it.
     const ticks = byTestId(tree, 'follow-up-row').flatMap(node => elements(node).filter(entry => entry.props.class === 'send-box').map(box => [node.props['data-item'], box.props.checked]));
-    expect(ticks).toEqual([[id(4), false], [id(5), false]]);
+    expect(ticks).toEqual([1, 2, 4, 5, 3].map(n => [id(n), false]));
   });
 
   it('shows only one owner\'s rows under a filter, open and closed, with their face pressed and no count on what it folds', async () => {
@@ -172,7 +161,6 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     expect(byTestId(tree, 'follow-up-row').map(node => node.props['data-item'])).toEqual([2, 6].map(id));
     expect(ownerButtons(tree).map(button => button.props['aria-pressed'])).toEqual([false, false, true, false, false]);
     expect(elements(tree).find(node => node.props['aria-expanded'] === true)!.props['aria-label']).toBe('Done');
-    // An owner with no row left: everyone's again.
     const gone = await yours({ owner: 'mem_gone' });
     expect(byTestId(gone, 'follow-up-row')).toHaveLength(5);
     expect(ownerButtons(gone)[0]!.props['aria-pressed']).toBe(true);

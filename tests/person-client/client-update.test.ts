@@ -69,7 +69,7 @@ const appState = (root: string) => JSON.parse(readFileSync(join(root, 'updater/s
 afterEach(() => { for (const p of roots.splice(0)) rmSync(p, { recursive: true, force: true }); });
 
 describe('signed cross-platform client updates', () => {
-  it.skipIf(process.platform !== 'darwin')('enrolls only the independent Mac CLI root and rejects legacy paired kits', () => {
+  it.skipIf(process.platform !== 'darwin')('enrolls only a release under the Mac CLI root', () => {
     const home = mkdtempSync(join(realpathSync(tmpdir()), 'echo Mac enrollment '));
     roots.push(home);
     vi.stubEnv('HOME', home);
@@ -78,18 +78,11 @@ describe('signed cross-platform client updates', () => {
       const release = join(macRoot, 'releases/clean-v1-mac-enrollment');
       mkdirSync(release, { recursive: true, mode: 0o700 });
       writeFileSync(join(release, '.echo-owned-release-v1'), 'clean-v1-mac-enrollment', { mode: 0o600 });
-      const metadata = join(release, 'kit-manifest.v1.json');
-      const url = pathToFileURL(join(release, 'package/dist/client-update-cli.js')).href;
-      writeFileSync(metadata, JSON.stringify({ schema_version: 1, kind: 'echo-person-onboarding-kit-v1' }), { mode: 0o600 });
-      expect(installedUpdateRoot(url)).toBeUndefined();
-      const manifest = { schema_version: 3, kind: 'echo-person-cli-kit-v1', runtime: { platform: 'darwin', architecture: 'arm64' } };
-      writeFileSync(metadata, JSON.stringify(manifest));
-      expect(installedUpdateRoot(url)).toBe(macRoot);
-      const paired = join(home, 'Library/Application Support/ECHO/releases/clean-v1-mac-enrollment');
-      mkdirSync(paired, { recursive: true, mode: 0o700 });
-      writeFileSync(join(paired, '.echo-owned-release-v1'), 'clean-v1-mac-enrollment', { mode: 0o600 });
-      writeFileSync(join(paired, 'kit-manifest.v1.json'), JSON.stringify(manifest), { mode: 0o600 });
-      expect(installedUpdateRoot(pathToFileURL(join(paired, 'package/dist/client-update-cli.js')).href)).toBeUndefined();
+      expect(installedUpdateRoot(pathToFileURL(join(release, 'package/dist/client-update-cli.js')).href)).toBe(macRoot);
+      const elsewhere = join(home, 'Library/Application Support/ECHO/releases/clean-v1-mac-enrollment');
+      mkdirSync(elsewhere, { recursive: true, mode: 0o700 });
+      writeFileSync(join(elsewhere, '.echo-owned-release-v1'), 'clean-v1-mac-enrollment', { mode: 0o600 });
+      expect(installedUpdateRoot(pathToFileURL(join(elsewhere, 'package/dist/client-update-cli.js')).href)).toBeUndefined();
     } finally { vi.unstubAllEnvs(); }
   });
 

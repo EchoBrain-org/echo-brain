@@ -16,10 +16,10 @@ import {
   validateProjectContextAssociateV1, validateProjectContextDissociateV1,
   validatePersonUpdateRequestId,
   validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateStatusResultV3,
+  type ProjectPageRequestV2,
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
-import type { PersonDocumentUploadStagingV1 } from '../application/ports/document-upload-staging-v1.js';
 import { createPersonDocumentsHttpHandlerV1, uniqueMemberJsonV1 } from './person-documents-http-route-v1.js';
 import { PERSON_DOCUMENTS_PATH_V2, MAX_ORGANIZATION_API_BODY_BYTES, PERSON_UPDATE_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import { PERSON_EMPLOYEES_PATH_V1, PERSON_RECORDS_PATH_V1, validatePersonRecordSearchRequestV2 } from "@echo-brain/organization-api";
@@ -81,7 +81,7 @@ import {
 import type { PersonListHttpApplicationV1 } from "./person-list-http-application-v1.js";
 import { CAPTURE_REQUEST_BYTES, PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import type { PersonChangesHttpApplicationV1 } from "./person-changes-http-application.js";
-import { PERSON_PROJECT_ACTIVITY_PATH_V1 } from '@echo-brain/organization-api';
+import { PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY } from '@echo-brain/organization-api';
 import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-activity-http-application.js";
 
 /**
@@ -156,27 +156,18 @@ export interface OrganizationAuthorityHttpServerOptions {
   readonly person_record_read: PersonRecordReadHttpApplicationV1;
   readonly person_record_search: PersonRecordSearchHttpApplicationV1;
   readonly person_employees: PersonEmployeeHttpApplication;
-  /**
-   * Ask (`/v7`, the V8 answer, research tool contract v1): it may read and cite live tickets and pages, ECHO's shared
-   * follow-ups (ADR-0040), and the asker's projects, people, tools and their connected tools' containers.
-   */
   readonly person_answer_v7: PersonAnswerV7HttpApplication;
-  /** The Ask source check (ADR-0047); it needs no answer model, and reads the database and the caller's own tool connections. */
   readonly person_ask_check: PersonAskCheckHttpApplicationV1;
   readonly person_research_eval?: PersonResearchEvalHttpApplicationV1;
   readonly person_trigger_runs: PersonTriggerRunsHttpApplicationV1;
   readonly person_tool_connections?: readonly ProviderHttpApplicationV1[];
   readonly person_source_evidence: PersonSourceEvidenceHttpApplicationV1;
-  /** The person list and open by ref (ADR-0024); it needs no answer model. */
   readonly person_list: PersonListHttpApplicationV1;
-  /** The change check (ADR-0036); it needs no answer model and reads only the database. */
   readonly person_changes: PersonChangesHttpApplicationV1;
-  /** Project activity (Ask timeline v1, C2); like the change check, it needs no answer model and reads only the database. */
   readonly person_project_activity: PersonProjectActivityHttpApplicationV1;
   readonly project_context: ProjectContextApplicationV1;
   readonly person_document_reviews?: PersonDocumentReviewsHttpApplicationV1;
   readonly person_documents: PersonDocumentApplicationV1;
-  readonly document_upload_staging: PersonDocumentUploadStagingV1;
 }
 
 function providerIngressRoutes(
@@ -493,7 +484,7 @@ async function personBody<Request>(request: IncomingMessage, validate: (value: u
 
 type PersonPostHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
-/** A Person read GET (the change check, ADR-0036; project activity, ADR-0047): no query, no body, no audit row. */
+/** A Person read GET (the change check, ADR-0036; project activity, ADR-0047): no body or audit row. */
 interface PersonReadGetApplication {
   read(input: { readonly access_token: string; readonly signal?: AbortSignal }): Promise<unknown>;
 }
@@ -531,7 +522,7 @@ function personCancellablePost<Application, Request>(
 }
 
 /**
- * `POST /v1/person/document-reviews`. Once a model is asked for a draft the reply is kept alive (ADR-0060); a failure
+ * `POST /v1/person/document-reviews`. Once a model is asked for a draft the reply is kept alive; a failure
  * before that is the JSON error, and one after it travels in the kept-alive reply with its own status.
  */
 function personDocumentReviewPost(application: PersonDocumentReviewsHttpApplicationV1): PersonPostHandler {
@@ -562,18 +553,13 @@ function personDocumentReviewPost(application: PersonDocumentReviewsHttpApplicat
 /**
  * The status a streamed Ask's terminal error event carried, by its response.
  * Once the stream starts the HTTP status is 200, so the request's span
- * records this one instead, as the JSON route's failure would (ADR-0039).
+ * records this one instead, as the JSON route's failure would.
  */
 const streamedFailureStatus = new WeakMap<ServerResponse, number>();
 
 /**
- * `POST /v7/person/ask`, the V8 answer (research tool contract v1): the only
- * Ask route, since `/v3` to `/v6` were retired. Every Ask streams as
- * server-sent events in Ask progress V3 (ADR-0039) once the request
- * authenticated and validated; before that, a failure is the JSON error. The
- * plain JSON answer and the opt-in header were retired on 2026-11-11. The
- * request may carry the asker's previous turn (ADR-0047). A disconnect still
- * cancels the Ask, and nothing more is written.
+ * An Ask streams server-sent events once the request authenticated and validated; before that, a failure is the JSON
+ * error. A disconnect cancels the Ask, and nothing more is written.
  */
 function personAskV7Post(application: PersonAnswerV7HttpApplication): PersonPostHandler {
   return async (request, response) => {
@@ -678,7 +664,7 @@ async function projectBody(request: IncomingMessage, maximum = MAX_ORGANIZATION_
   } catch { throw new AuthorityOperationError('invalid_request', 'request failed'); }
 }
 
-function projectPage(url: URL): unknown {
+function projectPage(url: URL): ProjectPageRequestV2 {
   const page: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
     if ((key !== 'limit' && key !== 'cursor' && key !== 'status') || Object.hasOwn(page, key)) {
@@ -705,14 +691,15 @@ function projectResponse(response: ServerResponse, status: number, value: unknow
 }
 
 type ProjectBodyOperation = Exclude<keyof ProjectContextApplicationV1, 'listProjectsV2' | 'readProjectV2'>;
-const PROJECT_BODY_ROUTES: ReadonlyMap<string, {
-  readonly operation: ProjectBodyOperation;
-  readonly request: (value: unknown) => unknown;
-  readonly response: (value: unknown) => unknown;
+type ProjectBodyRoute = { [Operation in ProjectBodyOperation]: {
+  readonly operation: Operation;
+  readonly request: (value: unknown) => Parameters<ProjectContextApplicationV1[Operation]>[1];
+  readonly response: (value: unknown) => ReturnType<ProjectContextApplicationV1[Operation]>;
   readonly status: number;
-  /** The route's request body bound, an abuse bound; the organization API's 16 KiB when absent. */
+  /** The route's request body bound, an abuse bound; the organization API's 1 MiB when absent. */
   readonly maximum_body_bytes?: number;
-}> = new Map([
+} }[ProjectBodyOperation];
+const PROJECT_BODY_ROUTES: ReadonlyMap<string, ProjectBodyRoute> = new Map<string, ProjectBodyRoute>([
   [PERSON_PROJECTS_PATH_V1, { operation: 'createProject', request: validateProjectCreateV1, response: validateProjectCreateReceiptV1, status: 201 }],
   [PERSON_PROJECT_RENAME_PATH_V1, { operation: 'renameProject', request: validateProjectRenameV1, response: validateProjectSettingsReceiptV1, status: 200 }],
   [PERSON_PROJECT_ARCHIVE_PATH_V1, { operation: 'archiveProject', request: validateProjectArchiveV1, response: validateProjectSettingsReceiptV1, status: 200 }],
@@ -738,8 +725,8 @@ async function projectRoute(
   if (method === 'POST' && route !== undefined) {
     const token = accessToken(request.headers.authorization);
     if (url.search !== '') throw new AuthorityOperationError('invalid_request', 'request failed');
-    const input = projectInput(route.request, await projectBody(request, route.maximum_body_bytes));
-    return response => projectResponse(response, route.status, application[route.operation](token, input), route.response);
+    const input = projectInput<unknown>(route.request, await projectBody(request, route.maximum_body_bytes));
+    return response => projectResponse(response, route.status, application[route.operation](token, input as never), route.response);
   }
   if (method !== 'GET') return undefined;
   // Static POST paths cannot be misinterpreted as project/request identifiers.
@@ -773,7 +760,7 @@ export function createOrganizationAuthorityHttpServer(
 ): Server {
   const providerRoutes = providerIngressRoutes(options);
   const documents = createPersonDocumentsHttpHandlerV1(
-    options.person_documents, options.document_upload_staging, options.is_closing === undefined ? {} : { isClosing: options.is_closing },
+    options.person_documents, options.is_closing === undefined ? {} : { isClosing: options.is_closing },
   );
   const personReadPosts: ReadonlyMap<string, PersonPostHandler> = new Map([
     [PERSON_ANSWER_PATH_V7, personAskV7Post(options.person_answer_v7)],
@@ -970,7 +957,6 @@ export function createOrganizationAuthorityHttpServer(
         if (handoff === undefined || Date.parse(handoff.expires_at) <= Date.now()) {
           // A callback can still complete the Authority-side state after a
           // process restart, but credential bytes never fall back to JSON.
-          void completed;
           expiredHandoffHtml(response);
         } else {
           handoffHtml(response, {
@@ -1115,15 +1101,16 @@ export function createOrganizationAuthorityHttpServer(
       }
       const personGet = method === "GET" ? personReadGets.get(url.pathname) : undefined;
       if (personGet !== undefined) {
-        // Authenticated first; the read takes no query and no body.
         const access_token = accessToken(request.headers.authorization);
         options.sessions.authenticateAccess({ access_token });
-        if (url.search !== "" || (await rawBody(request)).byteLength !== 0) {
+        const includeOwnNotes = url.pathname === PERSON_PROJECT_ACTIVITY_PATH_V1 && url.search === PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY;
+        if ((url.search !== "" && !includeOwnNotes) || (await rawBody(request)).byteLength !== 0) {
           throw new AuthorityOperationError("invalid_request", "request is invalid");
         }
         const disconnect = disconnectSignal(request, response);
         try {
-          json(response, 200, await personGet.read({ access_token, signal: disconnect.signal }));
+          json(response, 200, await (includeOwnNotes ? options.person_project_activity.read({ access_token, signal: disconnect.signal, include_own_notes: true })
+            : personGet.read({ access_token, signal: disconnect.signal })));
         } finally {
           disconnect.dispose();
         }

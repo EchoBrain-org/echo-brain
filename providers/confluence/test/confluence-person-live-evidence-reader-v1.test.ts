@@ -101,39 +101,11 @@ describe('Confluence live reader through the audited evidence source', () => {
     expect(f.calls.filter(call => call.path === '/rest/api/user/current')).toHaveLength(4);
   });
 
-  it('can finish both release fences after a multi-step Ask discovers fifteen pages and opens three sections', async () => {
-    const f = await fixture({ pages: Array.from({ length: 15 }, (_, index) => page({ id: String(100 + index),
-      document: document('Gate readiness evidence. '.repeat(270)) })) });
-    // Reproduce the live failure: six research calls, one answer call, then
-    // the pre-audit and post-audit fences over every released citation.
-    await f.source.revalidate({});
-    const found = await f.source.list({ limit: 20 });
-    await f.source.revalidate({});
-    const opened = await f.source.open({ item: found.items[0]!.id });
-    expect(opened.items).toHaveLength(3);
-    await f.source.revalidate({});
-    await f.source.revalidate({});
-    await Promise.all(opened.items.slice(0, 2).map(item => f.source.open({ item: item.id })));
-    await f.source.revalidate({});
-    await f.source.revalidate({});
-    await f.source.revalidate({});
-    await f.source.revalidate({});
-    await expect(f.source.revalidate({})).resolves.toBeUndefined();
-    expect(f.calls.length).toBeLessThan(160);
-    expect(JSON.stringify(f.audits)).not.toContain('Gate readiness evidence.');
-  });
-
-  it('keeps fencing a long background run past 160 requests: checks and revalidation do not spend the content cap', async () => {
-    const f = await fixture({ pages: Array.from({ length: 15 }, (_, index) => page({ id: String(100 + index),
-      document: document('Gate readiness evidence. '.repeat(270)) })) });
-    const found = await f.source.list({ limit: 20 });
-    const opened = await f.source.open({ item: found.items[0]!.id });
-    expect(opened.items).toHaveLength(3);
-    // A 48-call budget fences before every model call and twice at release.
-    for (let fence = 0; fence < 50; fence += 1) await f.source.revalidate({});
-    f.state.searchIds = ['101'];
-    await expect(f.source.search({ query: 'gate readiness' })).resolves.toMatchObject({ items: [{ kind: 'page' }] });
-    expect(f.calls.length).toBeGreaterThan(300);
+  it('refuses a transport opened for another grant before any request', async () => {
+    const { fetch } = await fixture(); fetch.mockClear();
+    const transport = createConfluenceCloudTransportV1({ binding: { ...binding, read_grant_sha256: canonicalSha256({ replacement: true }) }, fetch });
+    await expect(createConfluencePersonLiveEvidenceReaderV1({ binding, transport, expected_origin: ORIGIN })).rejects.toMatchObject({ code: 'stale_access_state' });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('says when a last list page was exactly full, so its end is unverified (ADR-0041)', async () => {
@@ -196,6 +168,7 @@ describe('Confluence live reader through the audited evidence source', () => {
     const cql = f.calls.find(call => call.path === '/rest/api/search')!;
     expect(cql.query.get('cql')).toBe('type = page AND text ~ "EVT requirements" AND space IN ("RENAMED", "~personal:key")');
     expect(cql.query.get('includeArchivedSpaces')).toBe('true');
+    expect(cql.query.get('limit')).toBe('5');
     expect(first.items[0]).toMatchObject({ label: 'ECHO product requirements', citation: { page_id: '123', version: '3' } });
     expect(first.items[0]!.text).toBeUndefined();
     expect(f.calls.some(call => call.path === '/api/v2/pages/123' && !call.query.has('body-format'))).toBe(true);
@@ -204,16 +177,6 @@ describe('Confluence live reader through the audited evidence source', () => {
     f.state.keys.set('42', 'RENAMED_AGAIN');
     await f.source.search({ query: 'EVT requirements' });
     expect(f.calls.filter(call => call.path === '/rest/api/search').at(-1)!.query.get('cql')).toContain('"RENAMED_AGAIN"');
-  });
-
-  it('returns as many search matches as asked for, and says when more matched', async () => {
-    const ids = Array.from({ length: 50 }, (_, index) => String(200 + index));
-    const f = await fixture({ pages: ids.map(id => page({ id })) });
-    f.state.searchIds = ids; f.state.searchNext = '/wiki/rest/api/search?cursor=second';
-    const found = await f.source.search({ query: 'requirements', limit: 50 });
-    expect(found.items.map(item => item.citation.page_id)).toEqual(ids);
-    expect(found.truncated).toBe(true);
-    expect(f.calls.find(call => call.path === '/rest/api/search')!.query.get('limit')).toBe('50');
   });
 
   it('lists every page of more mapped spaces than one space-id filter takes, a filter of 100 at a time, through the cursor', async () => {

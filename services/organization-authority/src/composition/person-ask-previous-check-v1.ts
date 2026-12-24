@@ -10,10 +10,8 @@ import {
 import type { PersonAskCheckHttpApplicationV1 } from '../presentation/person-ask-check-http-application.js';
 
 /**
- * The previous turn and its thread's older turns (ADR-0047, ADR-0056) as the Authority lets its model read them (R6):
- * the client's check is a convenience, since access can change before the send and a retry can resend an old turn.
- * One check of every citation, each at its own turn's time; a sentence stays only if it rests on citations all found
- * `same`, and only the kept citations stay, renumbered. Questions always stay; with no check, only they go.
+ * The client's own check is a convenience: access can change before the send, and a retry can resend an old turn. A
+ * sentence stays only if it rests on citations all found `same`. Questions always stay; with no check, only they go.
  */
 export async function readablePreviousV1(previous: PersonAnswerPreviousV1, input: {
   readonly access_token: string;

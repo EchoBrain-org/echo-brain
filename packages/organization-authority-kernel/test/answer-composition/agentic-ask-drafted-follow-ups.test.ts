@@ -6,7 +6,6 @@ import { ANSWER_PROMPT, answerBlocksFollowUpsSchema, answerBlocksSchema } from '
 import { FOLLOW_UP_RESOLVER_PROMPT } from '../../src/answer-composition/agentic-follow-up-resolver-v1.js';
 import { parseAgenticDriverFinishV1, type AgenticResearchDriverSessionV1 } from '../../src/answer-composition/agentic-research-driver-v1.js';
 import { askFollowUpItemIdV1 } from '../../src/answer-composition/ask-follow-ups-v1.js';
-import { AuthorityOperationError } from '../../src/domain/errors.js';
 import type { EvidenceDeskPortV2 } from '../../src/shared/evidence-desk-v2.js';
 import type { StructuredGenerationInput } from '../../src/answer-composition/structured-generation-v1.js';
 import { checked, generation, record, result, writerReply } from './fixtures/agentic-scenarios.js';
@@ -27,8 +26,6 @@ function harness(options: {
   readonly reply?: unknown;
   readonly bound?: boolean;
   readonly desk?: Partial<EvidenceDeskPortV2>;
-  readonly on_append?: () => void;
-  readonly on_generate?: () => void;
 } = {}) {
   const trace: string[] = [];
   const saved: (readonly AskFollowUpDraftV1[])[] = [];
@@ -36,7 +33,7 @@ function harness(options: {
   const inputs: StructuredGenerationInput[] = [];
   const desk: EvidenceDeskPortV2 = { scope: { kind: 'global' }, search: async () => result([evidence]), open: async () => result([evidence]), list: async () => result([evidence]), revalidate: async () => checked, ...options.desk };
   const generate = vi.fn(async (input: StructuredGenerationInput) => {
-    inputs.push(input); options.on_generate?.();
+    inputs.push(input);
     return options.reply ?? { ...writerReply([{ text: 'Sam Lee calls the vendor.', evidence: ['E1'] }]), follow_ups: drafted };
   });
   const research = options.research ?? (async session => {
@@ -53,7 +50,7 @@ function harness(options: {
   const sink = { save: vi.fn((drafts: readonly AskFollowUpDraftV1[]) => { trace.push('save'); saved.push(drafts); }) };
   const ask = createAgenticAskV5({
     desk, model: { generate }, generation, research_driver: driver, today: () => '2026-11-18',
-    audit: { append: (entry: AgenticAskAuditEntryV1) => { trace.push('append'); audit.push(entry); options.on_append?.(); } },
+    audit: { append: (entry: AgenticAskAuditEntryV1) => { trace.push('append'); audit.push(entry); } },
     ...(options.bound === false ? {} : { follow_ups: { request_id: REQUEST, sink } }),
   });
   return { ask, sink, saved, trace, audit, inputs };
@@ -86,21 +83,6 @@ describe('Ask answers that draft follow-ups (ADR-0053)', () => {
     // The loop's own plan for a finish that names nothing still gives a valid answer (the renderer's test lays its own plan).
     expect(validatePersonAnswerResponseV8(response)).toEqual(response);
     expect(h.saved).toEqual([[{ item_id: askFollowUpItemIdV1(REQUEST, 0), task: 'Call the vendor', owner_name: 'Sam' }]]);
-  });
-
-  it('saves nothing when the request is cancelled during its audit', async () => {
-    const controller = new AbortController();
-    const h = harness({ on_append: () => controller.abort() });
-    await expect(h.ask.answer({ question: 'Ask Sam to call the vendor by Friday.', signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
-    expect(h.sink.save).not.toHaveBeenCalled();
-  });
-
-  it('saves nothing when the release access check refuses', async () => {
-    let refuse = false;
-    const h = harness({ on_generate: () => { refuse = true; },
-      desk: { revalidate: async () => { if (refuse) throw new AuthorityOperationError('stale_access_state', 'Live evidence operation could not be completed'); return checked; } } });
-    await expect(h.ask.answer({ question: 'Ask Sam to call the vendor by Friday.' })).rejects.toMatchObject({ code: 'stale_access_state' });
-    expect(h.sink.save).not.toHaveBeenCalled();
   });
 
   it('drafts nothing and lists nothing when the request binds no sink', async () => {

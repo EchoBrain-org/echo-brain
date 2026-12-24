@@ -5,13 +5,8 @@ import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
 import { asEnumerableRecord, fail, MAX_ORGANIZATION_API_BODY_BYTES, utf8ByteLength } from './validation.js';
 
 /**
- * Staging-only research evaluation (research loop evaluation v1). A signed-in
- * person starts one research run and reads its research result once it
- * completes. Production never composes these routes.
- *
- * The start request is an envelope: a trigger's name and its input. This
- * package cannot see the Authority's trigger definitions, so it checks only
- * the envelope's form; the named definition checks its own input.
+ * Staging only: production never composes these routes. This package cannot see the Authority's trigger definitions, so it
+ * checks only the envelope's form; the named definition checks its own input.
  */
 export const PERSON_RESEARCH_EVAL_START_PATH_V1 = '/v1/person/research-eval/start';
 export const PERSON_RESEARCH_EVAL_READ_PATH_V1 = '/v1/person/research-eval/read';
@@ -20,9 +15,7 @@ export type PersonResearchEvalBudgetV1 = 'live' | 'background';
 
 export interface PersonResearchEvalStartRequestV1 {
   readonly schema_version: 1;
-  /** A trigger definition's name. */
   readonly trigger: string;
-  /** The trigger's event; its definition on the Authority checks it. */
   readonly input: Readonly<Record<string, unknown>>;
   /** Overrides the trigger's own budget profile. */
   readonly budget?: PersonResearchEvalBudgetV1;
@@ -48,11 +41,9 @@ export interface PersonResearchEvalReadResponseV1 {
   readonly kind: 'echo-person-research-eval-result-v1';
   readonly run_id: string;
   readonly status: PersonResearchEvalStatusV1;
-  /** The loop's research result (eval view, the trimmed bundle); present once completed. */
   readonly research?: Readonly<Record<string, unknown>>;
-  /** A question's output: the writer's input ids and the V8 answer, as `/v7` answers (research tool contract v1). */
   readonly ask?: { readonly writer_evidence: readonly string[]; readonly response: PersonAnswerResponseV8 };
-  /** A task's output when its trigger has a renderer: the impact card of an approved record. A research-only trigger has none. */
+  /** Absent when the trigger has no renderer. */
   readonly rendered?: PersonImpactCardV1;
   readonly error?: { readonly code: string; readonly message: string };
 }

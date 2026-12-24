@@ -1,26 +1,27 @@
+import { validatePersonCitedRecordV1, type PersonCitedRecordV1 } from './person-cited-record-v1.js';
 import { PersonQueryInputError, validatePersonQueryText } from './person-query.js';
+import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
 import { asPlainRecord, exactKeys } from './validation.js';
 
 /** The record list (GET) and the record search (POST) share one path. */
 export const PERSON_RECORDS_PATH_V1 = "/v1/person/records";
 
-export interface PersonRecordListV1 {
-  readonly schema_version: 1;
-  readonly kind: "echo-clean-person-record-list-v1";
-  readonly records: readonly PersonRecordListItemV1[];
+/** The approved records this reader may read, newest first. */
+export interface PersonRecordListV2 {
+  readonly schema_version: 2;
+  readonly kind: "echo-clean-person-record-list-v2";
+  readonly records: readonly PersonRecordListItemV2[];
 }
 
-export interface PersonRecordListItemV1 {
-  readonly position: number;
+/** An allowlist (ADR-0020): a record says nothing else to its reader, and a new field is released only by an ADR that names it. */
+export interface PersonRecordListItemV2 {
   readonly approval_id: string;
   readonly record_sha256: `sha256:${string}`;
-  readonly envelope: Readonly<Record<string, unknown>>;
-  readonly source_metadata?: PersonRecordSourceMetadataV1;
-}
-
-/** Optional presentation metadata, resolved now; not part of the signed record. */
-export interface PersonRecordSourceMetadataV1 {
-  readonly record_approved_by?: { readonly display_name: string };
+  /** Of the projects whose members may read it, those this reader is a member of. */
+  readonly audience_project_ids: readonly ProjectIdV1[];
+  /** Of the projects it is filed in, those this reader is a member of. */
+  readonly association_project_ids: readonly ProjectIdV1[];
+  readonly cited: PersonCitedRecordV1;
 }
 
 export interface PersonRecordSearchV2 {
@@ -39,9 +40,9 @@ export interface PersonRecordSearchItemV1 {
     | "project-members-readable-person-v1";
 }
 
-export function validatePersonRecordListV1(
+export function validatePersonRecordListV2(
   value: unknown,
-): PersonRecordListV1 {
+): PersonRecordListV2 {
   const response = asPlainRecord(value, "record list response is invalid");
   exactKeys(
     response,
@@ -49,67 +50,46 @@ export function validatePersonRecordListV1(
     "record list response is invalid",
   );
   if (
-    response.schema_version !== 1 ||
-    response.kind !== "echo-clean-person-record-list-v1" ||
+    response.schema_version !== 2 ||
+    response.kind !== "echo-clean-person-record-list-v2" ||
     !Array.isArray(response.records)
   ) {
     throw new Error("record list response is invalid");
   }
-  let previousPosition = Number.POSITIVE_INFINITY;
   const records = response.records.map((value) => {
     const record = asPlainRecord(value, "record list item is invalid");
     exactKeys(
       record,
-      ["position", "approval_id", "record_sha256", "envelope",
-        ...(record.source_metadata === undefined ? [] : ["source_metadata"])],
+      ["approval_id", "record_sha256", "audience_project_ids", "association_project_ids", "cited"],
       "record list item is invalid",
     );
+    const cited = validatePersonCitedRecordV1(record.cited);
     if (
-      typeof record.position !== "number" ||
-      !Number.isSafeInteger(record.position) ||
-      record.position < 1 ||
-      record.position >= previousPosition ||
       typeof record.approval_id !== "string" ||
       record.approval_id.length === 0 ||
       record.approval_id.length > 256 ||
-      typeof record.record_sha256 !== "string" ||
-      !/^sha256:[a-f0-9]{64}$/.test(record.record_sha256)
+      record.record_sha256 !== cited.record_sha256
     ) {
       throw new Error("record list item is invalid");
     }
-    const envelope = asPlainRecord(
-      record.envelope,
-      "record list item is invalid",
-    );
-    previousPosition = record.position;
     return Object.freeze({
-      position: record.position,
       approval_id: record.approval_id,
-      record_sha256: record.record_sha256 as `sha256:${string}`,
-      envelope,
-      ...(record.source_metadata === undefined ? {} : {
-        source_metadata: validateSourceMetadata(record.source_metadata),
-      }),
+      record_sha256: cited.record_sha256,
+      audience_project_ids: projectIds(record.audience_project_ids),
+      association_project_ids: projectIds(record.association_project_ids),
+      cited,
     });
   });
   return Object.freeze({
-    schema_version: 1,
-    kind: "echo-clean-person-record-list-v1",
+    schema_version: 2,
+    kind: "echo-clean-person-record-list-v2",
     records: Object.freeze(records),
   });
 }
 
-function validateSourceMetadata(value: unknown): NonNullable<PersonRecordListItemV1["source_metadata"]> {
-  const metadata = asPlainRecord(value, "source metadata is invalid");
-  exactKeys(metadata, metadata.record_approved_by === undefined ? [] : ["record_approved_by"], "source metadata is invalid");
-  if (metadata.record_approved_by === undefined) return Object.freeze({});
-  const approver = asPlainRecord(metadata.record_approved_by, "source approver is invalid");
-  exactKeys(approver, ["display_name"], "source approver is invalid");
-  if (typeof approver.display_name !== "string" || approver.display_name.trim().length === 0 ||
-    /[\p{Cc}\p{Cf}]/u.test(approver.display_name)) {
-    throw new Error("source approver is invalid");
-  }
-  return Object.freeze({ record_approved_by: Object.freeze({ display_name: approver.display_name }) });
+function projectIds(value: unknown): readonly ProjectIdV1[] {
+  if (!Array.isArray(value)) throw new Error("record list item is invalid");
+  return Object.freeze(value.map((id) => validateProjectIdV1(id)));
 }
 
 export function validatePersonRecordSearchRequestV2(value: unknown): {

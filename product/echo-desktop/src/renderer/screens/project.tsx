@@ -8,11 +8,6 @@ import { FollowUpsLabel } from './impact-card.js';
 import { ItemRow, useKeptPlace } from './items.js';
 import { ProgressBar } from './progress-bar.js';
 
-/**
- * What the project reads from its tools, above its feed: Set up tools for a
- * lead while it reads none, and what it reads once it does. Only when the
- * organization has a tool a project can read.
- */
 function ToolsLine({ state, project }: { state: State; project: ProjectSummary }) {
   const reads = state.projectReads?.project_id === project.project_id ? state.projectReads : null;
   if (!reads?.available || reads.jira === undefined || reads.confluence === undefined) return null;
@@ -37,16 +32,6 @@ function ToolsLine({ state, project }: { state: State; project: ProjectSummary }
   );
 }
 
-/**
- * A project's one list: its notes, documents and approved meetings, newest
- * first, one line each, and one More for older ones. Choosing a row reads it
- * in place. Above it, the project's follow-ups counted by status as a
- * meeting's are ("Follow-ups · 1 open · 3 not sent", canvas 9.7), with how far
- * they have come in a thin bar under the words: the line opens the project's
- * follow-ups, and each meeting's row says how many of its follow-ups are not
- * closed ("4 follow-ups"). Rows that arrived since your previous visit say
- * "New" for this visit (ADR-0047).
- */
 export function Project({ state, project }: { state: State; project: ProjectSummary }) {
   const list = state.list?.scope.kind === 'project' && state.list.scope.project_id === project.project_id ? state.list : null;
   const { column } = useKeptPlace(list ? `project:${list.opened}` : undefined);
@@ -109,7 +94,6 @@ export function Project({ state, project }: { state: State; project: ProjectSumm
   );
 }
 
-/** The project's members, up to three, in the title bar: they open People. */
 export function MembersButton({ state }: { state: State }) {
   const route = state.route;
   const roster = route.page === 'project' && state.roster?.projectId === route.project.project_id ? state.roster : null;

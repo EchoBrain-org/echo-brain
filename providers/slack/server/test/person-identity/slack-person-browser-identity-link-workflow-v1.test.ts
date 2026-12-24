@@ -107,6 +107,27 @@ describe("Slack browser identity link workflow", () => {
     await expect(workflow.status({ attempt_id: first.attempt_id }, "bearer")).resolves.toMatchObject({ status: "cancelled" });
   });
 
+  it("leaves a member's finished attempt and another member's pending one alone", async () => {
+    const colleague = { ...authorization, principal_id: "prn_00000000-0000-4000-8000-000000000002", membership_id: "mem_00000000-0000-4000-8000-000000000002",
+      identity_binding_id: "oib_00000000-0000-4000-8000-000000000002", session_family_id: "psf_00000000-0000-4000-8000-000000000002" };
+    let current: PersonAccessAuthorization = authorization;
+    const { workflow, callback } = setup({ authorization: () => current });
+    const first = { request_id: "psb_00000000-0000-4000-8000-000000000001" };
+    const finished = await workflow.begin(first, "bearer");
+    await callback();
+    await expect(workflow.status({ attempt_id: finished.attempt_id }, "bearer")).resolves.toMatchObject({ status: "complete" });
+    current = colleague;
+    const pending = await workflow.begin({ request_id: "psb_00000000-0000-4000-8000-000000000002" }, "bearer");
+    current = authorization;
+    const again = await workflow.begin(first, "bearer");
+    expect(again.attempt_id).not.toBe(finished.attempt_id);
+    workflow.invalidateMembership(authorization.membership_id);
+    await expect(workflow.status({ attempt_id: finished.attempt_id }, "bearer")).resolves.toMatchObject({ status: "complete" });
+    await expect(workflow.status({ attempt_id: again.attempt_id }, "bearer")).resolves.toMatchObject({ status: "cancelled" });
+    current = colleague;
+    await expect(workflow.status({ attempt_id: pending.attempt_id }, "bearer")).resolves.toMatchObject({ status: "pending" });
+  });
+
   it("builds each attempt's provider for the tool active at begin and verifies its callback with it", async () => {
     let state = "";
     const ownApp: SlackBrowserIdentityProvider = {

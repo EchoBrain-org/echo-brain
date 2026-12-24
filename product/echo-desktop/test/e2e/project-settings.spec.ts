@@ -31,7 +31,6 @@ test('a lead maps Granola history for project search without enabling extraction
 
 const settingCalls = () => run.calls().filter(call => call.path === '/v1/person/projects/rename' || call.path === '/v1/person/projects/archive' || call.path === '/v1/person/projects/leave');
 
-/** Opens Apollo and its settings menu, then the menu's item if one is named. */
 async function openApolloSetting(page: Page, item?: string): Promise<void> {
   await page.getByTestId('sidebar-project').first().click();
   await page.getByTestId('project-settings').click();
@@ -99,7 +98,6 @@ test('an unconfirmed rename is retried with its same request instead of being ca
   await page.getByTestId('project-rename-save').click();
   await expect(page.getByTestId('project-settings-error')).toHaveText('This may not have been sent.');
   const request = settingCalls().at(-1)?.body?.request_id;
-  // A blocking sheet closes only transient menus; the unresolved write must survive it.
   await chooseFromTray(run, 'Sign out…');
   await expect(page.getByTestId('confirm-signout')).toBeDisabled();
   await page.getByTestId('confirm-cancel').click();

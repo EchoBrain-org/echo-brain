@@ -1,7 +1,3 @@
-// The ask bar's own words: "Try asking" for an empty bar (the questions you
-// asked in the bar's scope, from the Ask timeline, each reopening its turn;
-// then the meetings ECHO shows there, then the question for any week; at most
-// three, each once). A question has no length of its own: the bar never counts or cuts it.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, HomeView, ListItem, OpenItemView } from '../../src/shared/protocol.js';
 import { decidedIn, MAX_SUGGESTIONS, suggestedQuestions, weekQuestion } from '../../src/renderer/bar.js';
@@ -53,7 +49,6 @@ beforeEach(() => {
   }, () => ({ active: [apollo], archived: [] })));
 });
 
-/** What the bar suggests, as words. */
 const questions = (suggestions: readonly { question: string }[]) => suggestions.map(suggestion => suggestion.question);
 
 describe('what an empty bar suggests', () => {
@@ -61,10 +56,8 @@ describe('what an empty bar suggests', () => {
     expect(MAX_SUGGESTIONS).toBe(3);
     const asked = (question: string, turn: string) => ({ question, turn });
     expect(suggestedQuestions([], [], 'What did we decide this week?')).toEqual([{ question: 'What did we decide this week?' }]);
-    // One you asked reopens its turn; the others are asked.
     expect(suggestedQuestions([asked('When do we ship?', 't1')], ['Pilot planning'], 'What did we decide this week?'))
       .toEqual([{ question: 'When do we ship?', turn: 't1' }, { question: 'What did we decide in Pilot planning?' }, { question: 'What did we decide this week?' }]);
-    // The same question twice (by case or spacing), or one a meeting would make again, shows once.
     expect(questions(suggestedQuestions([asked('what did we decide in pilot planning?', 't1'), asked('When  do we ship?', 't2')], ['Pilot planning', 'Pilot planning'],
       'When do we ship?'))).toEqual(['what did we decide in pilot planning?', 'When do we ship?']);
     expect(questions(suggestedQuestions(['One?', 'Two?', 'Three?', 'Four?'].map((question, at) => asked(question, `t${at}`)), ['Pilot planning'], 'What did we decide this week?')))
@@ -92,13 +85,11 @@ describe('what an empty bar suggests', () => {
     await store.ask('Who leads the pilot?');
     await flush();
     expect(questions(store.barSuggestions())).toEqual(['Who leads the pilot?', 'When do we ship?', 'What did we decide in Supplier review?']);
-    // Asked again, a question moves up rather than showing twice, and reopens its newest turn.
     await store.ask('when do we ship?');
     await flush();
     const turns = store.getState().timeline.turns;
     expect(store.barSuggestions()).toEqual([{ question: 'when do we ship?', turn: turns[2]!.id }, { question: 'Who leads the pilot?', turn: turns[1]!.id },
       { question: 'What did we decide in Supplier review?' }]);
-    // Kept in the account's timeline on this computer, by the host, never in the page's storage.
     expect(timelineFiles.get(fileOf(ACCOUNT))?.map(turn => turn.text)).toEqual(['When do we ship?', 'Who leads the pilot?', 'when do we ship?']);
     expect(JSON.stringify(vi.mocked(localStorage.setItem).mock.calls)).not.toMatch(/ship|pilot/i);
   });
@@ -117,7 +108,6 @@ describe('what an empty bar suggests', () => {
     await flush();
     expect(rpc.mock.calls.filter(([method]) => method === 'ask.run')).toHaveLength(asked);
     expect(store.getState().ask).toMatchObject({ opened: first!.id, focus: first!.id, asked: [] });
-    // The latest is in full already: it stays so, brought into view, and is the turn the next question continues.
     const latest = store.barSuggestions().find(each => each.question === 'Who leads the pilot?')!;
     store.closeAsk();
     store.pickSuggestion(latest);
@@ -137,7 +127,6 @@ describe('what an empty bar suggests', () => {
     await store.ask('What is left for launch?');
     await flush();
     expect(store.barSuggestions()[0]?.question).toBe('What is left for launch?');
-    // Back Home: Home suggests every question, the project's newest first.
     store.goHome();
     expect(questions(store.barSuggestions())).toEqual(['What is left for launch?', 'When do we ship?', 'What did we decide this week?']);
   });
@@ -176,7 +165,6 @@ describe('the bar only asks (DSK-23)', () => {
     store.setBarText('apollo');
     await vi.advanceTimersByTimeAsync(300);
     await flush();
-    // What you type leaves the page only when you ask it.
     expect(JSON.stringify(rpc.mock.calls.slice(before))).not.toContain('apollo');
     cover(store);
     expect(store.pageCovered()).toBe(true);
@@ -191,7 +179,6 @@ describe('the bar only asks (DSK-23)', () => {
     await flush();
     expect(store.getState().barScope).toEqual({ kind: 'project', project_id: apollo.project_id });
     expect(store.getState().barText).toBe('apollo');
-    // A row read in place stays while you type over it.
     await store.openListItem(store.getState().list!.items[0]!);
     store.setBarText('apollo update');
     await vi.advanceTimersByTimeAsync(300);

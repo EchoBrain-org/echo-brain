@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
-import { JiraConnectionStoreV1 } from '@echo-brain/provider-jira/jira-connection-store-v1';
-import type { JiraNangoV1 } from '@echo-brain/provider-jira/jira-nango-v1';
+import { JIRA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-jira/jira-validation-v1';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { openJiraPersonLiveRuntimeV1 } from '../src/composition/jira-person-live-runtime-v1.js';
 import { authorization } from './fixtures/project-context-sqlite.js';
 import { FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1 } from './fixtures/fake-jira-v1.js';
@@ -20,7 +21,7 @@ afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
 /** The real Jira runtime over an in-memory connection store, a fake Nango and a fake Jira Cloud. Ari is the caller. */
 async function jiraRuntimeFixture(options: { readonly bulk: unknown | ((ids: readonly string[]) => Response | unknown) }) {
   const database = new Database(':memory:');
-  const store = new JiraConnectionStoreV1(database);
+  const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
   const references = new Map<string, Readonly<Record<string, string>>>();
   const connect = (person: Person, account: string, cloud = FIXTURE_JIRA_CLOUD_V1) => {
     const begun = store.begin(person);
@@ -30,7 +31,7 @@ async function jiraRuntimeFixture(options: { readonly bulk: unknown | ((ids: rea
   };
   connect(ARI, 'acct-ari');
   const unused = async () => { throw new Error('unused'); };
-  const nango: JiraNangoV1 = { connect: vi.fn(unused), find: vi.fn(unused), disconnect: vi.fn(unused),
+  const nango: NangoPersonConnectionV1 = { connect: vi.fn(unused), find: vi.fn(unused), disconnect: vi.fn(unused),
     connection: vi.fn(async reference => {
       const tags = references.get(reference);
       if (tags === undefined) throw new AuthorityOperationError('not_found', 'fixture Jira connection is absent');

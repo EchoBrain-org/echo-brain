@@ -1,18 +1,19 @@
 import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
-import type { PersonRecordListItemV1 } from './person-records-v1.js';
 import { asRecord, assertDigest, assertExactKeys, fail, oneOf } from './validation.js';
 
 /**
- * One approved meeting record as an Ask citation of it reads: what
- * `person records --record-sha256 <digest> --brief` prints in place of the
- * signed envelope. Every decision, action and rationale is kept, each with the
- * atom id Ask citations carry, so a reader can light the ones an answer cites;
- * the envelope, its signal and participant ids, identities and provenance stay
- * behind. Texts are display text (controls and format characters as spaces,
- * trimmed, never empty), each no longer than the record it comes from.
+ * One approved meeting record as an Ask citation of it reads: what the record
+ * list carries of each record, and `person records --record-sha256 <digest>
+ * --brief` prints alone. Every decision, action and rationale with visible text
+ * is kept, each with the atom id Ask citations carry, so a reader can light the
+ * ones an answer cites; the signed envelope, its signal and participant ids,
+ * identities and provenance never leave the Authority (ADR-0020). Texts are
+ * display text (personCitedRecordTextV1), each no longer than the record it
+ * comes from.
  */
 export const PERSON_CITED_RECORD_KIND_V1 = 'echo-person-cited-record-v1';
-const TIMEZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
+/** How a cited record spells its meeting's time zone; one spelled any other way is left out. */
+export const PERSON_CITED_RECORD_TIMEZONE_V1 = /^[A-Za-z0-9_+\-/]{1,64}$/;
 
 export type PersonCitedRecordPolicyV1 = 'restricted-reviewer-person-v2' | 'project-members-readable-person-v1';
 const POLICIES: readonly PersonCitedRecordPolicyV1[] = ['restricted-reviewer-person-v2', 'project-members-readable-person-v1'];
@@ -37,7 +38,7 @@ export interface PersonCitedRecordV1 {
   readonly record_sha256: Sha256Digest;
   readonly policy_id: PersonCitedRecordPolicyV1;
   readonly title?: string;
-  /** When the record was approved (ISO 8601): the signed envelope's issue time. */
+  /** When the record was approved (ISO 8601). */
   readonly approved_at?: string;
   /** When the meeting started (ISO 8601), in which time zone, and whether it was all day. */
   readonly started_at?: string;
@@ -62,107 +63,21 @@ export function personRecordAtomIdV1(recordSha256: string, signalId: string): Sh
   return canonicalSha256({ kind: 'echo-organization-record-atom', record_hash: recordSha256, signal_id: signalId });
 }
 
-type Json = Readonly<Record<string, unknown>>;
-function object(value: unknown): Json | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Json : undefined;
-}
 /** Text as a reader shows it: controls and format characters as spaces, trimmed. Nothing left is none. */
-function displayText(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const text = value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
-  return text === '' ? undefined : text;
-}
-function isoTime(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length <= 64 && !Number.isNaN(Date.parse(value)) ? value : undefined;
+export function personCitedRecordTextV1(value: string): string | undefined {
+  return value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() || undefined;
 }
 function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
 }
 
-/** Every owner the approver confirmed, by action id, from the signed approval: the brief itself never has them. */
-function confirmedOwners(entries: unknown): ReadonlyMap<string, string> {
-  const owners = new Map<string, string>();
-  for (const entry of Array.isArray(entries) ? entries : []) {
-    const found = object(entry);
-    const owner = displayText(found?.owner);
-    if (typeof found?.signal_id === 'string' && owner !== undefined) owners.set(found.signal_id, owner);
-  }
-  return owners;
-}
-
-/** One section of the brief, whole. Every item must be of its kind, with its own id and some text, or the whole record is refused. */
-function section(raw: unknown, kind: Kind, recordSha256: string, owners: ReadonlyMap<string, string>): PersonCitedRecordSectionV1 {
-  if (!Array.isArray(raw)) fail(`Cited record ${kind}s are invalid`);
-  const ids = new Set<string>();
-  const items: PersonCitedRecordItemV1[] = [];
-  for (const entry of raw) {
-    const item = object(entry);
-    const text = displayText(item?.text);
-    if (item === undefined || item.kind !== kind || typeof item.id !== 'string' || item.id === '' || ids.has(item.id) || text === undefined) {
-      fail(`Cited record ${kind} is invalid`);
-    }
-    ids.add(item.id);
-    const quotes: PersonCitedRecordQuoteV1[] = [];
-    // Every distinct quote, in the item's order.
-    for (const span of Array.isArray(item.evidence) ? item.evidence : []) {
-      const found = object(span);
-      const quote = displayText(found?.quote);
-      if (quote === undefined || quotes.some(seen => seen.quote === quote)) continue;
-      quotes.push(Object.freeze({ quote, ...optional('started_at', isoTime(found?.started_at)) }));
-    }
-    const status = kind === 'decision' && (STATUSES as readonly unknown[]).includes(item.status) ? item.status as PersonCitedRecordItemV1['status'] : undefined;
-    items.push(Object.freeze({
-      atom_id: personRecordAtomIdV1(recordSha256, item.id), text, ...optional('status', status),
-      ...optional('owner', kind === 'action' ? owners.get(item.id) : undefined), quotes: Object.freeze(quotes),
-    }));
-  }
-  return Object.freeze({ items: Object.freeze(items) });
-}
-
-/**
- * One record `person records --record-sha256` listed, as Ask cites it: only an
- * approved record, its own digest, under one of the two record policies.
- */
-export function personCitedRecordV1(record: PersonRecordListItemV1): PersonCitedRecordV1 {
-  const body = object(record.envelope.body);
-  const event = object(body?.event);
-  if (record.envelope.record_sha256 !== record.record_sha256 || body === undefined || event?.kind !== 'approved') fail('Cited record is not an approved record');
-  const policy_id = oneOf(event.policy_id, POLICIES, 'Cited record policy_id');
-  const brief = object(object(object(event.approved_snapshot)?.approved_payload)?.brief);
-  const meeting = object(brief?.meeting);
-  if (brief === undefined || meeting === undefined) fail('Cited record brief is invalid');
-  const owners = confirmedOwners(object(body.human_act_resolution_ref)?.action_owners);
-  const participants: string[] = [];
-  for (const entry of Array.isArray(meeting.participants) ? meeting.participants : []) {
-    const name = displayText(object(entry)?.display_name);
-    if (name === undefined || participants.includes(name)) continue;
-    participants.push(name);
-  }
-  const time = object(meeting.time) ?? {};
-  return Object.freeze({
-    schema_version: 1, kind: PERSON_CITED_RECORD_KIND_V1, record_sha256: record.record_sha256, policy_id,
-    ...optional('title', displayText(meeting.title)),
-    // The approval's decided_at, as the Authority dates an approved meeting: the envelope's issue time.
-    ...optional('approved_at', isoTime(body.issued_at)),
-    ...optional('started_at', isoTime(time.actual_start_at) ?? isoTime(time.scheduled_start_at)),
-    ...optional('timezone', typeof time.timezone === 'string' && TIMEZONE.test(time.timezone) ? time.timezone : undefined),
-    all_day: time.all_day === true,
-    ...optional('approved_by', displayText(record.source_metadata?.record_approved_by?.display_name)),
-    // Every participant is named, so none is ever left out.
-    participants: Object.freeze(participants), participants_more: false,
-    decisions: section(brief.decisions, 'decision', record.record_sha256, owners),
-    actions: section(brief.actions, 'action', record.record_sha256, owners),
-    rationales: section(brief.rationales, 'rationale', record.record_sha256, owners),
-  });
-}
-
 function validText(value: unknown, label: string): string {
-  if (typeof value !== 'string' || displayText(value) !== value) fail(`${label} is invalid`);
+  if (typeof value !== 'string' || personCitedRecordTextV1(value) !== value) fail(`${label} is invalid`);
   return value;
 }
 function validTime(value: unknown, label: string): string {
-  if (isoTime(value) === undefined) fail(`${label} is invalid`);
-  return value as string;
+  if (typeof value !== 'string' || value.length > 64 || Number.isNaN(Date.parse(value))) fail(`${label} is invalid`);
+  return value;
 }
 function validFlag(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') fail(`${label} is invalid`);
@@ -207,7 +122,7 @@ export function validatePersonCitedRecordV1(value: unknown): PersonCitedRecordV1
     'Person cited record');
   if (input.schema_version !== 1 || input.kind !== PERSON_CITED_RECORD_KIND_V1) fail('Person cited record is invalid');
   assertDigest(input.record_sha256, 'Person cited record record_sha256');
-  if (Object.hasOwn(input, 'timezone') && (typeof input.timezone !== 'string' || !TIMEZONE.test(input.timezone))) fail('Person cited record timezone is invalid');
+  if (Object.hasOwn(input, 'timezone') && (typeof input.timezone !== 'string' || !PERSON_CITED_RECORD_TIMEZONE_V1.test(input.timezone))) fail('Person cited record timezone is invalid');
   const participants = validList(input.participants, 'Person cited record participants').map((name) => validText(name, 'Person cited record participant'));
   if (new Set(participants).size !== participants.length) fail('Person cited record participants repeat');
   return Object.freeze({

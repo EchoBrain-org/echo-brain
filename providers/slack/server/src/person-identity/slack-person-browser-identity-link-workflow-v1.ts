@@ -6,7 +6,7 @@ import type { PersonAccessAuthorization } from "@echo-brain/organization-authori
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import type { SlackBrowserIdentityProvider } from "../adapters/oidc/slack-browser-identity-provider.js";
 import type { CompleteBrowserSlackIdentityLinkInputV1, SqliteSlackPersonIdentityLinkRepositoryV1 } from "./sqlite-slack-person-identity-link-repository-v1.js";
-import { personSession, sameTool } from "./slack-person-identity-link-workflow-v1.js";
+import { personSession, samePersonSession, sameTool } from "./slack-person-identity-link-workflow-v1.js";
 
 const ATTEMPT_LIFETIME_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 500;
@@ -47,12 +47,6 @@ interface SlackPersonBrowserIdentityLinkWorkflowOptionsV1 {
   readonly now?: () => string;
 }
 
-function sameSession(left: PersonSlackIdentityLinkSession, right: PersonSlackIdentityLinkSession): boolean {
-  return left.authority_id === right.authority_id && left.organization_id === right.organization_id &&
-    left.principal_id === right.principal_id && left.membership_id === right.membership_id &&
-    left.identity_binding_id === right.identity_binding_id && left.session_family_id === right.session_family_id;
-}
-
 function sameLinkOwner(left: PersonSlackIdentityLinkSession, right: PersonSlackIdentityLinkSession): boolean {
   return left.authority_id === right.authority_id && left.organization_id === right.organization_id &&
     left.principal_id === right.principal_id && left.membership_id === right.membership_id &&
@@ -81,7 +75,6 @@ function statusResponse(attempt: Pick<BrowserAttempt, "attempt_id" | "status" | 
 export class SlackPersonBrowserIdentityLinkWorkflowV1 {
   private readonly attempts = new Map<string, BrowserAttempt>();
   private readonly attemptByState = new Map<string, string>();
-  private readonly attemptByMembership = new Map<string, string>();
 
   constructor(private readonly options: SlackPersonBrowserIdentityLinkWorkflowOptionsV1) {}
 
@@ -94,9 +87,9 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
       this.expireAttempts(this.now());
       this.trimTerminalAttempts();
       const session = personSession(current, this.options.authority_id);
-      const existing = this.attemptForMembership(session.membership_id);
-      if (existing !== null) {
-        if (existing.request_id === request.request_id && sameSession(existing.session, session)) return this.beginResponse(existing);
+      const existing = this.pendingAttempt(session.membership_id);
+      if (existing !== undefined) {
+        if (existing.request_id === request.request_id && samePersonSession(existing.session, session)) return this.beginResponse(existing);
         if (!sameLinkOwner(existing.session, session)) {
           throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
         }
@@ -123,7 +116,6 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
         created_at: this.now(), status: "pending", failure_reason: null, proof: null };
       this.attempts.set(attemptId, attempt);
       this.attemptByState.set(state, attemptId);
-      this.attemptByMembership.set(session.membership_id, attemptId);
       return this.beginResponse(attempt);
     });
   }
@@ -136,7 +128,7 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
       if (attempt === undefined) return this.restartedStatus(request.attempt_id);
       this.expireAttempt(attempt, this.now());
       const session = personSession(current, this.options.authority_id);
-      if (!sameSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
+      if (!samePersonSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
       if (attempt.status !== "pending" || attempt.proof === null) return statusResponse(attempt);
       const activeTool = this.options.repository.activeSlackOrganizationTool();
       if (!sameTool(attempt.organization_tool, activeTool)) {
@@ -167,7 +159,7 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
       const attempt = this.attempts.get(request.attempt_id);
       if (attempt === undefined) return this.restartedStatus(request.attempt_id);
       this.expireAttempt(attempt, this.now());
-      if (!sameSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
+      if (!samePersonSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
       if (attempt.status === "pending") this.settle(attempt, "cancelled");
       return statusResponse(attempt);
     });
@@ -175,11 +167,8 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
 
   /** Called synchronously by the DM workflow's disconnect, right after the durable revoke. */
   invalidateMembership(membershipId: string): void {
-    for (const attempt of this.attempts.values()) {
-      if (attempt.session.membership_id === membershipId && attempt.status === "pending") {
-        this.settle(attempt, "cancelled");
-      }
-    }
+    const pending = this.pendingAttempt(membershipId);
+    if (pending !== undefined) this.settle(pending, "cancelled");
   }
 
   /** Called by the unauthenticated provider callback route. It never commits a link. */
@@ -237,9 +226,9 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
     return authorization;
   }
 
-  private attemptForMembership(membershipId: string): BrowserAttempt | null {
-    const attemptId = this.attemptByMembership.get(membershipId);
-    return attemptId === undefined ? null : this.attempts.get(attemptId) ?? null;
+  /** A membership has at most one: a fresh begin cancels the one before it. */
+  private pendingAttempt(membershipId: string): BrowserAttempt | undefined {
+    return [...this.attempts.values()].find((attempt) => attempt.status === "pending" && attempt.session.membership_id === membershipId);
   }
 
   private expireAttempts(now: string): void {
@@ -252,12 +241,6 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
     }
   }
 
-  private releaseMembership(attempt: BrowserAttempt): void {
-    if (this.attemptByMembership.get(attempt.session.membership_id) === attempt.attempt_id) {
-      this.attemptByMembership.delete(attempt.session.membership_id);
-    }
-  }
-
   private settle(
     attempt: BrowserAttempt,
     status: Exclude<BrowserAttemptStatus, "pending">,
@@ -266,7 +249,6 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
     attempt.status = status;
     attempt.failure_reason = failure_reason;
     this.attemptByState.delete(attempt.state);
-    this.releaseMembership(attempt);
   }
 
   private trimTerminalAttempts(): void {

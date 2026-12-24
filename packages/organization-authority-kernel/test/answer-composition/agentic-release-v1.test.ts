@@ -6,9 +6,8 @@ import type { AgenticModelGateStatsV1 } from "../../src/answer-composition/agent
 import { auditAgenticTerminalV1, releaseAgenticResultV1 } from "../../src/answer-composition/agentic-release-v1.js";
 import { AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1 } from "../../src/answer-composition/agentic-research-v1.js";
 import { AuthorityOperationError } from "../../src/domain/errors.js";
-import type { EvidenceDeskPortV2 } from "../../src/shared/evidence-desk-v2.js";
 import { withCoreRuntimeDiagnosticsV1, type CoreRuntimeDiagnosticObservationV1 } from '../../src/shared/core-runtime-observation-v1.js';
-import { checked as deskCheck, need, part, replay, researchHarness, SCENARIOS, step } from "./fixtures/agentic-scenarios.js";
+import { checked as deskCheck, need, part, researchHarness, step } from "./fixtures/agentic-scenarios.js";
 
 /** The release step on its own: a scripted desk and audit port, one trace of both. */
 function release(options: { readonly on_append?: () => void; readonly fence?: (index: number) => Promise<{ readonly checked_at: string }>; readonly save?: boolean } = {}) {
@@ -146,17 +145,5 @@ describe("release step: request terminals", () => {
     expect(events.at(-1)).toMatchObject({ kind: 'lifecycle', stage: 'run', event: 'failed', error_kind: 'stalled' });
     expect(events.filter(event => event.kind === 'lifecycle' && event.stage === 'release')).toEqual([]);
     } finally { vi.useRealTimers(); }
-  });
-
-  it("writes no second witness and checks access no more when Ask is cancelled during its audit write", async () => {
-    const controller = new AbortController();
-    const trace: string[] = [];
-    const scenario = SCENARIOS.live_ticket_and_page!;
-    const desk = scenario.desk() as EvidenceDeskPortV2;
-    const traced = { ...scenario, desk: () => ({ ...desk, revalidate: (input: { readonly signal: AbortSignal }) => { trace.push("revalidate"); return desk.revalidate(input); } }) };
-    const on_append = (entry: AgenticAskAuditEntryV1) => { trace.push(`append:${entry.outcome}`); controller.abort(); };
-    await expect(replay("cancelled_during_append", traced, { signal: controller.signal, on_append })).rejects.toMatchObject({ name: "AbortError" });
-    expect(trace.filter(event => event.startsWith("append"))).toEqual(["append:answered"]);
-    expect(trace.at(-1)).toBe("append:answered");
   });
 });

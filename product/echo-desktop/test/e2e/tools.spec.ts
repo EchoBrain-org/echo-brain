@@ -77,7 +77,6 @@ test('Escape cancels a connection still waiting on the browser at the Authority,
   await page.getByTestId('sidebar-tools').click();
   await page.locator('[data-tool="jira"]').getByTestId('tool-connect').click();
   await expect(page.getByTestId('tool-connect-waiting')).toBeVisible();
-  // Concealed, the sheet is covered and the attempt goes on waiting.
   await emit(app, 'echo-test:conceal');
   await expect(page.getByTestId('concealed')).toBeVisible();
   await expect(page.getByTestId('tool-connect-sheet')).toHaveCount(0);
@@ -91,7 +90,6 @@ test('Escape cancels a connection still waiting on the browser at the Authority,
   await expect.poll(toolCalls).toContain('jira cancel');
   const attempts = run.calls().filter(call => /^\/v1\/person\/tools\/jira\/(status|cancel)$/.test(call.path)).map(call => call.body?.attempt);
   expect(new Set(attempts).size).toBe(1);
-  // The page stays, and Jira is still to connect.
   await expect(page.getByRole('region', { name: 'Available' }).getByTestId('tool-row')).toHaveText(['JJiraNot connectedConnect', 'CConfluenceNot connectedConnect']);
 });
 
@@ -113,13 +111,11 @@ test('a meeting added through Granola reaches Home as a decision to approve, eac
   await expect(card.getByRole('heading', { name: 'Pilot planning' })).toBeFocused();
   await expect(card).toContainText('Approve');
   await expect(card).toContainText('Launch the pilot next week.');
-  // The card reads the review the Authority sent: what was decided, who does what by when, what was said, and where each goes.
   await expect(card).toContainText('1 decision · 2 actions');
   // The action's day is the one the Authority sent (the meeting's own), said by this computer's calendar: October 10, 2026
   // is behind every day this runs on, so it always reads "Was due".
   await expect(card.getByTestId('card-signal').filter({ hasText: 'Confirm the trace' })).toContainText('Was due Oct 10');
   await expect(card.getByRole('region', { name: 'In the meeting · 3' })).toContainText('Rafael Moreno');
-  // The meeting's words are behind one button in the head, not one per item, and open at the card's full width.
   await expect(card.getByRole('button', { name: /^In the meeting:/ })).toHaveCount(0);
   await card.getByTestId('card-notes-toggle').click();
   await expect(card.getByTestId('card-notes-toggle')).toHaveText('Hide the notes');
@@ -131,12 +127,10 @@ test('a meeting added through Granola reaches Home as a decision to approve, eac
   await expect(card.getByTestId('route-readers')).toHaveText(['Project members can read it', 'Project members can read it', 'Project members can read it']);
   await expect(card.getByTestId('route-all')).toHaveText('Thermostat redesign');
   await expect(card.getByTestId('route-summary')).toHaveText('3 to Thermostat redesign');
-  // Nothing on the card shares the transcript, and no one picks a single audience for the whole meeting.
   await expect(card.getByText(/transcript/i)).toHaveCount(0);
   await expect(card.getByText('Seen by')).toHaveCount(0);
   await routeAll(card, 'No project');
   await expect(card.getByTestId('route-chip')).toHaveText(['No project', 'No project', 'No project']);
-  // In no project the lock stays on: only Ari reads them, and each says so.
   for (let index = 0; index < 3; index += 1) {
     await expect(card.getByTestId('route-lock').nth(index)).toHaveAttribute('aria-pressed', 'true');
     await expect(card.getByTestId('route-lock').nth(index)).toHaveAttribute('aria-disabled', 'true');
@@ -155,7 +149,6 @@ test('a meeting added through Granola reaches Home as a decision to approve, eac
   });
   expect(sent).not.toHaveProperty('share_transcript');
   expect(sent).not.toHaveProperty('project_ids');
-  // Back on Home: the row says the check is on its way, then what it found waits to be sent.
   await expect(page.getByTestId('title').getByTestId('alt-stops')).toBeVisible();
   await expect(page.getByTestId('toast')).toContainText('Approved');
   await expect(page.getByTestId('need-row')).toHaveAttribute('data-kind', /checking|send/);
@@ -170,14 +163,12 @@ test('Granola imports my meetings automatically with no folder, suggests a proje
   const automatic = meetings.getByRole('group', { name: 'Automatic extraction' });
   const save = meetings.getByRole('button', { name: 'Save', exact: true });
   const apollo = 'prj_11111111-1111-4111-8111-111111111111', beacon = 'prj_44444444-4444-4444-8444-444444444444';
-  // Imported meetings are private by default, so the sheet says nothing about who reads them.
   await expect(meetings).toContainText('I allow ECHO to retain');
   await expect(meetings).not.toContainText('Project members can read');
   await expect(meetings).not.toContainText('stay private');
   await automatic.getByLabel('Extract').selectOption({ label: 'My meetings' });
   await expect(automatic.getByLabel('Folder', { exact: true })).toHaveCount(0);
   await expect(automatic.getByLabel('Suggest')).toHaveValue('');
-  // Consent comes first.
   await expect(save).toBeDisabled();
   await automatic.getByLabel('Suggest').selectOption({ label: 'Apollo' });
   await meetings.getByLabel('I allow ECHO to retain', { exact: false }).check();
@@ -185,13 +176,11 @@ test('Granola imports my meetings automatically with no folder, suggests a proje
   const watch = meetings.getByTestId('meeting-watch');
   await expect(watch).toHaveText(/^PreparingStop$/);
   await expect(meetings.getByRole('status')).toHaveText('Saved.');
-  // The controls show the watch that runs; Save is back only once they differ from it.
   await expect(automatic.getByLabel('Extract')).toHaveValue('mine');
   await expect(automatic.getByLabel('Suggest')).toHaveValue(apollo);
   await expect(save).toHaveCount(0);
   await meetings.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(watch).toContainText('Checked');
-  // Another suggestion updates the running watch, with no Stop first.
   await automatic.getByLabel('Suggest').selectOption({ label: 'Beacon' });
   await save.click();
   await expect(meetings.getByRole('status')).toHaveText('Saved.');
@@ -206,7 +195,6 @@ test('Granola imports my meetings automatically with no folder, suggests a proje
   await expect(watch).toHaveCount(0);
   await expect(automatic.getByLabel('Extract')).toHaveValue('off');
   expect(run.calls().filter(call => call.body?.operation === 'watch').at(-1)?.body).toMatchObject({ watch: 'off', folder_id: null, project_id: null });
-  // The next watch starts with no suggestion, as a first one does.
   await automatic.getByLabel('Extract').selectOption({ label: 'My meetings' });
   await expect(automatic.getByLabel('Suggest')).toHaveValue('');
   const add = meetings.getByRole('group', { name: 'Extract from one meeting' });

@@ -23,11 +23,7 @@ export interface OrganizationPersonToolsV4 {
   readonly tools: readonly OrganizationPersonToolV4[];
 }
 
-/**
- * Generic bounded tool status, with each tool's organization-wide setup
- * lifecycle (non-null only for owners). Provider protocols validate their own
- * external identities.
- */
+/** Provider protocols validate their own external identities. */
 export function validateOrganizationPersonToolsV4(value: unknown): OrganizationPersonToolsV4 {
   const r = asRecord(value, 'Person tools');
   assertExactKeys(r, ['schema_version', 'kind', 'organization_id', 'membership_id', 'tools'], 'Person tools');

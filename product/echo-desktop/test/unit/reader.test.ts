@@ -1,6 +1,3 @@
-// The reader on an approved meeting: read whole, as the source pane reads it,
-// it keeps what opening a meeting by its ref used to show and wait for: an
-// untitled meeting named as its row names it, and a read that may take as long.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovedRecord, ListItem } from '../../src/shared/protocol.js';
 import { HOST_TIMEOUT_MS } from '../../src/shared/protocol.js';
@@ -11,7 +8,6 @@ vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
 vi.mock('preact/hooks', original => plainHooks(original));
 
 const RECORD = `sha256:${'7'.repeat(64)}`;
-/** The meeting's row in Only me, as the Authority names one with no title. */
 const row: ListItem = { ref: { kind: 'meeting', id: RECORD }, title: 'Approved meeting', added_at: '2026-09-22T09:15:00.000Z', visibility: 'only-me', projects: [] };
 let record: ApprovedRecord;
 
@@ -25,7 +21,6 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(new Held(), { 'ask.record': () => ok(record) }, () => ({ active: [], archived: [] })));
 });
 
-/** The reader's heading, once the row is opened from Only me. */
 async function heading(): Promise<string> {
   const store = await startStore();
   await store.openOnlyMe();

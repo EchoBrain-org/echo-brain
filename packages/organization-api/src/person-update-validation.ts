@@ -5,7 +5,6 @@ import {
   fail,
 } from './validation.js';
 
-// Shared wire rules for the V2/V3 updates and the V2 project context; version-specific shapes stay in their validators.
 export { asEnumerableRecord as object, assertBoundedText as text } from './validation.js';
 
 export function timestamp(value: unknown): asserts value is string {

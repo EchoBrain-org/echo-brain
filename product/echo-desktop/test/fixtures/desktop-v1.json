@@ -63,28 +63,33 @@
     ]
   },
   "record": {
+    "schema_version": 1,
+    "kind": "echo-person-cited-record-v1",
     "record_sha256": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "policy_id": "project-members-readable-person-v1",
+    "title": "Tuesday sync",
+    "approved_at": "2026-09-15T18:00:00.000Z",
+    "started_at": "2026-09-15T17:00:00Z",
+    "timezone": "America/Los_Angeles",
+    "all_day": false,
     "approved_by": "Maya Chen",
-    "brief": {
-      "meeting": {
-        "id": "meeting-tuesday-sync",
-        "title": "Tuesday sync",
-        "time": { "scheduled_start_at": "2026-09-15T17:00:00Z", "timezone": "America/Los_Angeles" },
-        "participants": [
-          { "id": "p1", "display_name": "Maya Chen", "roles": ["invitee"] },
-          { "id": "p2", "display_name": "Ari" },
-          { "id": "p3", "display_name": "Maya Chen" },
-          { "id": "p4", "identities": [{ "kind": "email", "value": "private@example.test" }] }
-        ]
-      },
-      "decisions": [
+    "participants": ["Maya Chen", "Ari"],
+    "participants_more": false,
+    "decisions": {
+      "items": [
         {
-          "id": "d1", "kind": "decision", "status": "decided", "text": "Ship Apollo with annual plans first.",
-          "evidence": [{ "quote": "Annual plans first, monthly after launch.", "started_at": "2026-09-15T17:12:00Z" }]
+          "atom_id": "sha256:75638388db5506943373d643aab5f3e895fef9973957a8e177d95d83c433bf83",
+          "text": "Ship Apollo with annual plans first.",
+          "status": "decided",
+          "quotes": [{ "quote": "Annual plans first, monthly after launch.", "started_at": "2026-09-15T17:12:00Z" }]
         }
-      ],
-      "actions": [{ "id": "a1", "kind": "action", "text": "Maya updates the pricing page." }],
-      "rationales": [{ "id": "r1", "kind": "rationale", "text": "Annual plans fund the launch." }]
+      ]
+    },
+    "actions": {
+      "items": [{ "atom_id": "sha256:e891828fb764a69cd50e732ec822a25e1a44f44312eab0074335113d2af9b31b", "text": "Maya updates the pricing page.", "quotes": [] }]
+    },
+    "rationales": {
+      "items": [{ "atom_id": "sha256:cd71c197a6ef6c37ac01c0d2be6f03fb58c24da7dc4fa7adf10682e9369097e6", "text": "Annual plans fund the launch.", "quotes": [] }]
     }
   },
   "notes": [

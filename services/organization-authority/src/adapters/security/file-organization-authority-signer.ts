@@ -175,14 +175,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
       "org",
       "file organization_id",
     );
-    const existed = existsSync(options.directory);
     mkdirSync(options.directory, { recursive: true, mode: 0o700 });
-    if (!existed) {
-      const state = lstatSync(options.directory);
-      if ((state.mode & 0o777) !== 0o700) {
-        fail("new directory was not created with mode 0700");
-      }
-    }
     assertPrivateDirectory(options.directory);
     const keyPath = join(
       options.directory,
@@ -241,17 +234,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
         }
       }
     }
-    const stored = readKeyFile(keyPath);
-    if (
-      stored.descriptor.authority_id !== options.authority_id ||
-      stored.descriptor.organization_id !== options.organization_id
-    ) {
-      fail("persisted key belongs to another authority or organization");
-    }
-    return new FileOrganizationAuthoritySigner(
-      keyPath,
-      stored.descriptor,
-    );
+    return FileOrganizationAuthoritySigner.openExisting(options);
   }
 
   /**

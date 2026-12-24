@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
-  validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1, validatePersonDocumentAssociationReceiptV1,
+  validatePersonDocumentAssociationReceiptV1,
   type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1,
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -13,7 +13,7 @@ type AssociationRequest = PersonDocumentAssociateV1 | PersonDocumentDissociateV1
 type Operation = PersonDocumentAssociationReceiptV1['operation'];
 type Grant = { project_id: string; project_membership_id: string; role: string };
 type Document = { request_version: 1 | 2; document_id: string; principal_id: string; membership_id: string; membership_type: string; audience_kind: string; audience_project_id: string | null };
-function fail(code: 'invalid_request' | 'not_found' | 'unauthorized' | 'conflict' | 'stale_access_state' | 'invalid_output' = 'not_found'): never {
+function fail(code: 'not_found' | 'unauthorized' | 'conflict' | 'stale_access_state' | 'invalid_output' = 'not_found'): never {
   throw new AuthorityOperationError(code, 'Document association request failed');
 }
 function identity(actor: PersonAccessAuthorization): string {
@@ -36,9 +36,7 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
   }
   private transaction<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Document association transaction is not reentrant');
-    this.database.exec('BEGIN IMMEDIATE');
-    try { const result = operation(); this.database.exec('COMMIT'); return result; }
-    catch (error) { try { this.database.exec('ROLLBACK'); } catch {} throw error; }
+    return this.database.transaction(operation).immediate();
   }
   private relationships(documentId: string): readonly string[] {
     return (this.database.prepare('SELECT project_id FROM authority_person_document_associations_v1 WHERE document_id=? ORDER BY project_id').all(documentId) as { project_id: string }[]).map(row => row.project_id);
@@ -52,10 +50,7 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
     if (!state) fail('stale_access_state');
     return state.revision;
   }
-  private mutate(actor: PersonAccessAuthorization, operation: Operation, input: AssociationRequest, reauthenticate: () => PersonAccessAuthorization): PersonDocumentAssociationReceiptV1 {
-    let request: AssociationRequest;
-    try { request = operation === 'associate' ? validatePersonDocumentAssociateV1(input) : validatePersonDocumentDissociateV1(input); }
-    catch { return fail('invalid_request'); }
+  private mutate(actor: PersonAccessAuthorization, operation: Operation, request: AssociationRequest, reauthenticate: () => PersonAccessAuthorization): PersonDocumentAssociationReceiptV1 {
     return this.transaction(() => {
       const grants = this.grants(actor);
       assertPersonRequestNamespaceV1(this.database, actor, request.request_id, 'document_association');

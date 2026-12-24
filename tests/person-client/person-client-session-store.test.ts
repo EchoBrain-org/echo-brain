@@ -37,12 +37,13 @@ const SESSION = {
 
 const AUTHORITY_ID = id("oau", "000000000006");
 
-const INVITATION_V1 = {
-  schema_version: 1,
+const INVITATION = {
+  schema_version: 2,
   kind: "echo-person-onboarding-invitation",
   authority_url: "https://authority.example",
   login_grant: "G".repeat(43),
   expires_at: "2026-08-21T00:15:00.000Z",
+  expected_email: "founder@example.com",
 } as const;
 
 const NEXT = {
@@ -68,7 +69,7 @@ describe("Person session store", () => {
       const grant = "G".repeat(43);
       writeFileSync(
         path,
-        '{"authority_url":"https://authority.example","expires_at":"2026-08-21T00:15:00.000Z","kind":"echo-person-onboarding-invitation","login_grant":"GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG","schema_version":1}\n',
+        '{"authority_url":"https://authority.example","expected_email":"founder@example.com","expires_at":"2026-08-21T00:15:00.000Z","kind":"echo-person-onboarding-invitation","login_grant":"GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG","schema_version":2}\n',
         { mode: 0o600 },
       );
       chmodSync(path, 0o600);
@@ -82,7 +83,7 @@ describe("Person session store", () => {
     });
   });
 
-  it("accepts exact v1 and v2 invitation shapes, never an additive v1 extension", () => {
+  it("accepts only the exact invitation shape, for one canonical address", () => {
     withHome((home) => {
       const path = join(home, "person-onboarding.json");
       const write = (value: object) => {
@@ -90,34 +91,18 @@ describe("Person session store", () => {
         chmodSync(path, 0o600);
       };
 
-      write(INVITATION_V1);
-      expect(readPersonOnboardingInvitation(path)).toMatchObject({
-        schema_version: 1,
-        login_grant: INVITATION_V1.login_grant,
-      });
+      write(INVITATION);
+      expect(readPersonOnboardingInvitation(path)).toEqual(INVITATION);
 
-      write({
-        ...INVITATION_V1,
-        schema_version: 2,
-        expected_email: "founder@example.com",
-      });
-      expect(readPersonOnboardingInvitation(path)).toMatchObject({
-        schema_version: 2,
-        expected_email: "founder@example.com",
-      });
-
+      const { expected_email: _email, ...unnamed } = INVITATION;
       for (const invalid of [
-        { schema_version: 1, expected_email: "founder@example.com" },
-        { schema_version: 2 },
-        { schema_version: 2, expected_email: "Founder@example.com" },
-        { schema_version: 2, expected_email: "founder;$(id)@example.com" },
-        { schema_version: 2, expected_email: "founder@localhost" },
-        { schema_version: 2, expected_email: "founder@example" },
-        { schema_version: 2, expected_email: `${"a".repeat(65)}@example.com` },
-        { schema_version: 2, expected_email: `a@${"a".repeat(64)}.com` },
-        { schema_version: 1, unexpected: true },
+        unnamed,
+        { ...INVITATION, schema_version: 1 },
+        ...["Founder@example.com", "founder;$(id)@example.com", "founder@localhost", "founder@example",
+          `${"a".repeat(65)}@example.com`, `a@${"a".repeat(64)}.com`].map((expected_email) => ({ ...INVITATION, expected_email })),
+        { ...INVITATION, unexpected: true },
       ]) {
-        write({ ...INVITATION_V1, ...invalid });
+        write(invalid);
         expect(() => readPersonOnboardingInvitation(path), JSON.stringify(invalid)).toThrow("invalid");
       }
     });
@@ -129,7 +114,7 @@ describe("Person session store", () => {
       const existing = "existing bytes must survive\n";
       writeFileSync(path, existing, { mode: 0o600 });
       chmodSync(path, 0o600);
-      expect(() => writePersonOnboardingInvitation(path, INVITATION_V1)).toThrow();
+      expect(() => writePersonOnboardingInvitation(path, INVITATION)).toThrow();
       expect(readFileSync(path, "utf8")).toBe(existing);
       expect(lstatSync(path).mode & 0o777).toBe(0o600);
     });
@@ -148,9 +133,9 @@ describe("Person session store", () => {
       expect(preflightPersonOnboardingInvitationOutput(aliasPath)).toBe(
         canonicalPath,
       );
-      writePersonOnboardingInvitation(aliasPath, INVITATION_V1);
+      writePersonOnboardingInvitation(aliasPath, INVITATION);
       expect(readPersonOnboardingInvitation(aliasPath)).toMatchObject({
-        login_grant: INVITATION_V1.login_grant,
+        login_grant: INVITATION.login_grant,
       });
 
       const leafAlias = join(parentAlias, "leaf-alias.json");

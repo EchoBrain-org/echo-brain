@@ -114,8 +114,9 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       ? document.document.document_id.slice(-8) : null].filter(Boolean).join(' · ');
   const saving = saveLine(reader);
   const account = state.status?.account;
-  const reviewAccount = state.status?.document_reviews && account && content?.audience === 'only-me'
-    && reader.ref.kind === 'note' && !reader.importedNext && !reader.failure ? account : null;
+  const review = state.status?.document_reviews && account && content
+    && reader.ref.kind === 'note' && !reader.importedNext && !reader.failure ? { account, audience: content.audience } : null;
+  const reviewAccount = review?.audience === 'only-me' ? review.account : null;
   const titleIsNote = reviewAccount !== null && content?.text === title && !/[\r\n]/u.test(title ?? '')
     && !state.recordedMeetings.has(reader.ref.id);
   const readable = Boolean(content || document || record);
@@ -147,6 +148,7 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
       {reviewAccount && <div class="review-entry"><DocumentReview key={JSON.stringify([reviewAccount.authority, reviewAccount.membership_id, reader.ref.id])}
         account={reviewAccount} contextId={reader.ref.id} correction={reader.correction} /></div>}
+      {review?.audience === 'project' && !reader.loading && <div class="notice-line">Project members can read this note. To update a document, start with a note in Only me.</div>}
       {document && (document.chunks.length === 0 ? (
         <div class="body notice" data-testid="reader-text">Original saved · {EXTRACTION[document.document.extraction]}.</div>
       ) : (

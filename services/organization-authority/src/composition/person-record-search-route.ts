@@ -96,43 +96,29 @@ interface ActiveGenerationRow {
 
 type SearchGeneration = typeof searchReadableSearchGenerationV1;
 
-/** Only an observed head/pointer lag may put the request in originals-only mode. Diagnostics name it `index_lag` by its name. */
+/** Only an observed head/pointer lag may put the request in originals-only mode. */
 export class PersonRecordSearchIndexLagV1 extends AuthorityOperationError {
   constructor() { super("unavailable", "an exact-head readable-search generation is not available"); this.name = "PersonRecordSearchIndexLagV1"; }
 }
 
-/** A newer committed record head invalidated this request's evidence; a fresh request may retry. */
 export class PersonRecordSearchSnapshotChangedV1 extends EvidenceDeskSnapshotChangedV1 {
   constructor() { super(); this.name = "PersonRecordSearchSnapshotChangedV1"; }
 }
 
-/**
- * In-process input for a bounded record search (the evidence desk and the
- * HTTP search route). This is not part of the Person HTTP contract: the
- * bearer remains server-side while the query runs under one reader tuple and
- * one exact snapshot.
- */
+/** In-process only: the bearer never leaves the server. */
 interface PersonRecordSearchBatchInputV1 extends EvidenceDateFilterV1 {
   readonly access_token: string;
   readonly query: string;
-  /** Authority-checked project scope; association never replaces audience. */
+  /** Association never replaces audience. */
   readonly project_id?: string;
   readonly limit?: number;
-  /** Desk-only result kind narrowing, applied by Layer 2 before its cap. */
   readonly kinds?: readonly ReadableSearchResultItemV1["item_kind"][];
-  /** Internal desk release: bind immutable presentation metadata into audit. */
   readonly desk?: true;
-  /**
-   * Request-bound callers may require the pointer captured by an earlier
-   * release.  A changed active generation is unavailable rather than silently
-   * mixing evidence from two record heads.
-   */
+  /** A changed active generation is unavailable rather than mixing evidence from two record heads. */
   readonly expected_pointer?: PersonRecordSearchReleasePointerV1;
-  /** Desk-only: records and approver-only records a research run must not read, left out before the cap. */
   readonly exclude?: PersonRecordDeskExclusionV1;
 }
 
-/** What a desk read leaves out before its limit: records by digest, and every record only its approver may read. */
 interface PersonRecordDeskExclusionV1 {
   readonly record_sha256s: readonly Sha256Digest[];
   readonly approver_only: boolean;
@@ -151,11 +137,7 @@ export interface PersonRecordSearchReleasePointerV1 {
   }>;
 }
 
-/**
- * A route-local release witness. Its fields may be inspected, but only the
- * originating route instance accepts its object identity. It has no bearer
- * token or secret.
- */
+/** Only the route instance that issued it accepts its object identity. It holds no bearer token or secret. */
 export interface PersonRecordSearchBatchReleaseV1 {
   readonly initial_authorization: PersonRecordSearchReleaseAuthorizationV1;
   readonly current_authorization: PersonRecordSearchReleaseAuthorizationV1;
@@ -170,12 +152,11 @@ interface PersonRecordSearchBatchResultV1 {
   readonly release: PersonRecordSearchBatchReleaseV1;
   readonly desk_items?: readonly PersonRecordDeskItemV1[];
   readonly truncated?: boolean;
-  /** An open only: the anchor record's own text was left out; `truncated` also covers its meeting's other records (ADR-0041). */
+  /** The anchor record's own text was left out; `truncated` also covers its meeting's other records. */
   readonly anchor_truncated?: boolean;
   /**
-   * A dated desk read only: the atoms of its selection (scope and kinds, not a search's words) that its date filter
-   * could not test because they do not record that date, and the dates they do record (research tool contract v1). They
-   * are not in the result. Audited with the release.
+   * The atoms in scope that do not record the date the filter reads. They are not in the result, and are audited with
+   * the release.
    */
   readonly unchecked?: EvidenceDeskUncheckedV1;
 }
@@ -191,18 +172,12 @@ interface PersonRecordDeskItemV1 {
   readonly atom_order: number;
   readonly audience_project_count: number;
   readonly label: string;
-  /** How Ask's list rows name the record (ADR-0041): one line of its own text, then its meeting. Released and audited with the row. */
+  /** Released and audited with the row. */
   readonly list_label: string;
   readonly visibility: "project" | "projects" | "approver_only";
-  /**
-   * Where its record is filed among the reader's own projects (ADR-0058): their current grants ∩ the record's
-   * associations, sorted, each once. Absent when there are none, and always on a record only its approver reads.
-   */
+  /** The reader's current grants ∩ the record's associations. Absent on a record only its approver reads. */
   readonly projects?: readonly ProjectIdV1[];
-  /**
-   * The atom's own facts, and its meeting's: the participants' names, and the final approver's current directory name
-   * (research tool contract v1). Released with the atom only.
-   */
+  /** Released with the atom only. */
   readonly attributes?: Readonly<{ owner?: string; due_at?: string; status?: string; participants?: string; approved_by?: string }>;
   readonly occurred_at?: string;
   readonly dates?: EvidenceDatesV1;
@@ -218,11 +193,6 @@ interface PersonRecordSearchBatchApplicationV1 {
   }): PersonRecordSearchReleaseAuthorizationV1;
 }
 
-/**
- * The V3 evidence desk has no compatibility mode.  Keep its complete
- * request-bound surface separate from the record-search batch contract, whose
- * callers intentionally do not need inventory or bounded-open operations.
- */
 export interface PersonEvidenceDeskRecordsV1 extends Pick<
   PersonRecordSearchBatchApplicationV1,
   "searchBatch" | "revalidateBatchRelease"
@@ -253,132 +223,91 @@ export interface PersonEvidenceDeskRecordsV1 extends Pick<
   }): PersonRecordSearchBatchResultV1;
 }
 
-/** Where an approved record's research run reads (research trigger contract v1, section 5). */
 export interface PersonRecordProjectsV1 {
-  /**
-   * The record's projects this person can read now, as the person list shows
-   * them; empty for a record in none. A lookup, not a release: nothing is
-   * audited, and the run then opens the record through its own desk.
-   */
+  /** A lookup, not a release: nothing is audited, so the run opens the record through its own desk. */
   recordProjects(input: { readonly access_token: string; readonly record_sha256: Sha256Digest }): readonly ProjectIdV1[];
 }
 
-/** Where an approved record's run reads: the record's project when the person reads it in exactly one, else everything they read. */
 export function personRecordRunScopeV1(records: PersonRecordProjectsV1, access_token: string, record_sha256: Sha256Digest) {
   const projects = records.recordProjects({ access_token, record_sha256 });
   return projects.length === 1 ? Object.freeze({ kind: 'project' as const, project_id: projects[0]! }) : Object.freeze({ kind: 'global' as const });
 }
 
-/** Where an approved record's research run starts (runs store v1, section 3). */
 export interface PersonRecordAnchorV1 {
   /**
-   * The record's first atom in the active readable-search generation, as the
-   * approved-record citation the desk opens and the approved-record trigger
-   * takes as its event. `PersonRecordSearchIndexLagV1` while the generation
-   * has not caught up with the record log, `not_found` when this reader
-   * cannot read the record. A lookup, not a release: nothing is audited, and
-   * the run then opens the record through its own desk.
+   * `PersonRecordSearchIndexLagV1` while the generation is behind the record log, `not_found` when this reader cannot
+   * read the record. A lookup, not a release: nothing is audited, so the run opens the record through its own desk.
    */
   recordAnchor(input: { readonly access_token: string; readonly record_sha256: Sha256Digest }): Extract<PersonAnswerCitationV3, { readonly kind: "approved_record" }>;
 }
 
-/** Whether an approved record's run can start yet (runs store v1, section 3). */
 export interface PersonRecordIndexReadinessV1 {
   /**
-   * True while the active readable-search generation is a verified lag
-   * behind the record log: exactly when `recordAnchor` answers
-   * `PersonRecordSearchIndexLagV1`, whatever the record. Organization-wide
-   * and content-free: it reads no record as a person, audits nothing and
-   * says nothing of any one record.
+   * True exactly when `recordAnchor` answers `PersonRecordSearchIndexLagV1`, whatever the record. Organization-wide
+   * and content-free.
    */
   recordIndexLags(): boolean;
 }
 
-/** One action an approved meeting decided, as an impact run makes it into an open item (follow-ups thread v1). ECHO data only. */
 export interface PersonRecordActionV1 {
   readonly signal_id: string;
   readonly text: string;
   readonly due_at?: string;
   /**
-   * The day every reader is shown for `due_at` (meetingActionDueOnV1): its calendar day in the meeting's own time zone.
-   * Never without `due_at`, and absent too when that deadline cannot be written as a day.
+   * The calendar day of `due_at` in the meeting's own time zone; absent when that deadline cannot be written as a
+   * day.
    */
   readonly due_on?: string;
-  /** The owner the approver confirmed on Approve (ADR-0021), else null; never the brief's own owner field. */
+  /** The owner the approver confirmed, never the brief's own owner field. */
   readonly owner: string | null;
 }
 
-/** Where an approved record's impact run reads the meeting's own actions (follow-ups thread v1). */
 export interface PersonRecordActionsV1 {
   /**
-   * The approved record's brief actions in brief order, each with its
-   * confirmed owner. The exact Layer 1 read (`admittedRecord`) as this
-   * reader first: `not_found` when they cannot read the record. Nothing is
-   * audited here, like `recordAnchor`, but this is not only a lookup: each
-   * action's text is stored as its open item's line and shown to whoever
-   * sees the row, so once the approver sends it (their Send choice) its
-   * owner reads that line whether or not they can read the record.
+   * `not_found` when this reader cannot read the record. Not audited here, and not only a lookup: once the approver
+   * sends an action, its owner reads that text whether or not they can read the record.
    */
   recordActions(input: { readonly access_token: string; readonly record_sha256: Sha256Digest }): readonly PersonRecordActionV1[];
 }
 
-/** A decision as an open item names it (open items and Home v1, section 7): ECHO data only. */
 export interface PersonReadableDecisionV1 {
   readonly approval_id: string; readonly record_sha256: Sha256Digest; readonly title: string;
   readonly approved_at: string; readonly project_ids: readonly ProjectIdV1[];
-  /** Who the record is shared with, as a desk citation of it says (its policy and audience); Ask's follow-ups carry it (ADR-0040). */
   readonly visibility: "project" | "projects" | "approver_only";
 }
 
-/** Which decisions an open item's viewer can read (open items and Home v1, section 4). */
 export interface PersonReadableDecisionsV1 {
-  /** The records among these that this person can read now (the exact Layer 1 check `admittedRecord`), with what a list row shows of each. A lookup, not a release: nothing is audited. */
+  /** Only the records this person can read now. A lookup, not a release: nothing is audited. */
   readableDecisions(input: { readonly access_token: string; readonly record_sha256s: readonly Sha256Digest[] }): ReadonlyMap<Sha256Digest, PersonReadableDecisionV1>;
-  /**
-   * The records this person can read in one project now, newest first: every one, or the newest `limit` when named. Another's records kept
-   * private in the project are never candidates, so they cost no read.
-   */
+  /** Newest first. Another's records kept private in the project are never candidates. */
   projectRecords(input: { readonly access_token: string; readonly project_id: string; readonly limit?: number }): readonly Sha256Digest[];
 }
 
-/** Which decisions the change check's viewer reads, with their projects only (ADR-0036). */
 export interface PersonReadableDecisionProjectsV1 {
   /**
-   * `readableDecisions` without the record itself: the same exact Layer 1 check and the projects each record is filed in, with
-   * no envelope read or parsed. Nothing is audited. `projects` is this person's own grants, which the change check reads inside
-   * its own read transaction: capturing them here would open a second transaction, which cannot nest.
+   * Nothing is audited. `projects` is this person's own grants, read by the caller: capturing them here would open a
+   * second transaction, which cannot nest.
    */
   readableDecisionProjects(input: { readonly access_token: string; readonly record_sha256s: readonly Sha256Digest[]; readonly projects: RecordProjectAuthorizationV1 }):
     ReadonlyMap<Sha256Digest, Pick<PersonReadableDecisionV1, 'project_ids'>>;
 }
 
-/** The records filed in one of a person's projects, as the project activity read takes them (Ask timeline v1, C2). */
 interface PersonProjectRecordsV1 {
-  /**
-   * When the newest record filed in the project that this person reads now and did not approve arrived (its receipt time),
-   * else null. Filed records are looked at newest first, a page at a time, until that one is found, and no further.
-   */
+  /** The receipt time of the newest record filed here that this person reads now and did not approve. */
   readonly meeting_at: string | null;
   /**
-   * Every record filed in the project, newest first, one page (PROJECT_RECORDS_PAGE) at a time, each page read only as the
-   * caller takes it, so a caller holds one page, never the whole history: those its members read by the record's project
-   * audience, and those its approver alone reads (ADR-0049) only when this person is that approver, so another's private
-   * records never take the place of a record this person reads. A lookup, not a read: it checks no current grant, so the
-   * caller checks each one it uses (`readableDecisionProjects`). Taken inside the caller's same synchronous read.
+   * Newest first, a page at a time as the caller takes it, inside the caller's same synchronous read. A record its
+   * approver alone reads is left out for anyone else. It checks no current grant, so the caller checks each record it
+   * uses (`readableDecisionProjects`).
    */
   filed(): Iterable<readonly Sha256Digest[]>;
 }
 
-/** What arrived in a person's projects from approved meetings (Ask timeline v1, C2). */
 export interface PersonProjectRecordActivityV1 {
   /**
-   * For each of these projects this person holds (any other is left out), the records filed in it, newest first by log
-   * position, and when the newest of them that this person reads and that is not theirs arrived. A record is theirs when it is
-   * in `own` (the records their published decisions name, skipped with no record read) or when its signed record names them its
-   * approver (as while the decision's receipt is not written yet). The exact Layer 1 check reads candidates only until that
-   * record is found; a project whose records are all this person's own, or all unreadable to them, has no meeting time.
-   * Nothing is audited. `projects`
-   * is this person's own grants, read inside the caller's own read transaction, as `readableDecisionProjects` takes them.
+   * A record is this person's own when it is in `own` or when its signed record names them its approver, as while the
+   * decision's receipt is not written yet. Nothing is audited. `projects` is this person's own grants, read inside
+   * the caller's own read transaction, as `readableDecisionProjects` takes them.
    */
   projectRecordActivity(input: {
     readonly access_token: string;
@@ -419,12 +348,7 @@ export interface CreatePersonRecordSearchRouteV1Options {
   readonly memberships?: ApproverMembershipsV1;
 }
 
-/**
- * What the person list and open need beyond the records: the approver
- * (`approved_by`) and the directory that names it. The runtime and the
- * disclosure test compose them through this one function, so a dropped
- * option fails that test.
- */
+/** The runtime and the disclosure test both compose them here, so a dropped option fails that test. */
 export function personMeetingReleaseOptionsV1(input: {
   readonly record_approver: RecordApproverProjectorV1 | undefined;
   readonly memberships: ApproverMembershipsV1;
@@ -471,12 +395,7 @@ function isVerifiedIndexLag(
   return row !== undefined && row.record_sha256 === pointer.record_head_hash;
 }
 
-/**
- * The anchor's index-lag test on its own (`recordAnchor`): no active
- * generation, or one a verified lag behind the record log head. A generation
- * of another organization or contract is not lag; the anchor answers it as
- * unavailable.
- */
+/** A generation of another organization or contract is not lag; the anchor answers it as unavailable. */
 function personRecordSearchIndexLagsV1(
   options: Pick<CreatePersonRecordSearchRouteV1Options, "authority" | "record" | "organization_id" | "retrieval_contract_sha256">,
 ): boolean {
@@ -517,7 +436,7 @@ function releaseAuthorization(
   return Object.freeze({ ...authorization });
 }
 
-/** The shared query rule; a refusal carries the rule's own content-free reason, so research can be told why. */
+/** The refusal's reason is content-free, so research can be told why. */
 function assertBatchQuery(query: string): void {
   try {
     validatePersonQueryText(query);
@@ -526,7 +445,6 @@ function assertBatchQuery(query: string): void {
   }
 }
 
-/** The engine's form of a desk exclusion: sorted unique digests, and the restricted-reviewer policy for approver-only records. */
 function engineExclusion(exclude: PersonRecordDeskExclusionV1 | undefined): ReadableSearchExclusionV1 | undefined {
   if (exclude === undefined) return undefined;
   if (!Array.isArray(exclude.record_sha256s) || typeof exclude.approver_only !== "boolean" || exclude.record_sha256s.some((record) => typeof record !== "string" || !/^sha256:[0-9a-f]{64}$/.test(record))) invalidRequest();
@@ -598,9 +516,8 @@ function deskLabel(title: string | undefined, time: DeskMeetingTime): string {
 }
 
 /**
- * How Ask's list rows name a meeting record (ADR-0041): its own text whole, on one line, then its meeting, since every
- * record of a meeting carries the meeting's label. "Send fixture drawings to vendor (THERM DVT sync, 2026-10-04)".
- * `text` is the record's own text, without the owner the row already states.
+ * "Send fixture drawings to vendor (THERM DVT sync, 2026-10-04)": every record of a meeting carries the meeting's
+ * label, so a row starts with its own text.
  */
 function deskListLabel(text: string, title: string | undefined, time: DeskMeetingTime): string {
   const date = meetingStamp(time);
@@ -608,14 +525,13 @@ function deskListLabel(text: string, title: string | undefined, time: DeskMeetin
   return `${line} (${title ?? "Approved meeting"}${date === undefined ? "" : `, ${date.slice(0, 10)}`})`;
 }
 
-/** Store-raw: only the list route collapses these tokens (ADR-0024). */
+/** Store-raw: only the list route collapses these tokens. */
 function recordVisibility(policy_id: ReadableSearchResultItemV1["policy_id"], audience_project_count: number): Exclude<PersonStoreVisibilityV1, "only_me" | "team"> {
   if (policy_id === "restricted-reviewer-person-v2") return "approver_only";
   if (audience_project_count < 1) metadataUnavailable();
   return audience_project_count === 1 ? "project" : "projects";
 }
 
-/** The approval's decided_at: the record envelope's issue time (approval-publisher-v1.ts), canonical. */
 function approvalTime(envelope: RecordEnvelopeV4): string {
   return receiptTime(envelope.body.issued_at);
 }
@@ -624,10 +540,6 @@ type DeskPresentationV1 = Pick<CreatePersonRecordSearchRouteV1Options, "authorit
 
 type RecordEnvelopeV4 = ReturnType<typeof validateOrganizationRecordEnvelopeV4>;
 
-/**
- * The one envelope reader: an admitted record's stored approved row, bound to its digests (and to `envelopeSha256` when
- * given), parsed and validated as an approved record. Any mismatch is unavailable metadata.
- */
 function approvedEnvelope(record: Database.Database, codecs: RecordInputCodecRegistryV4, position: number, recordSha256: Sha256Digest, envelopeSha256?: Sha256Digest) {
   const row = record.prepare("SELECT canonical_envelope, envelope_sha256, receipt_issued_at, approval_id FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").get(position, recordSha256) as
     | { readonly canonical_envelope: string; readonly envelope_sha256: Sha256Digest; readonly receipt_issued_at: string; readonly approval_id: string }
@@ -644,10 +556,8 @@ function approvedEnvelope(record: Database.Database, codecs: RecordInputCodecReg
   return { row, parsed, envelope, event, brief: event.approved_snapshot.approved_payload.brief };
 }
 
-/** `filed`: each record's associations ∩ the reader's current grants (`recordAssociations`), which a shared record carries. */
 function deskItems(record: Database.Database, items: readonly ReadableSearchResultItemV1[], presentation: DeskPresentationV1, filed: ReadonlyMap<Sha256Digest, readonly ProjectIdV1[]>): readonly PersonRecordDeskItemV1[] {
   type Meeting = { readonly envelope_sha256: Sha256Digest; readonly envelope: RecordEnvelopeV4; readonly approved_at: string; readonly participants?: string; readonly approved_by?: string };
-  // Each record is read, checked and named once, however many of its atoms a release holds.
   const meetings = new Map<string, Meeting>();
   const meetingOf = (item: ReadableSearchResultItemV1): Meeting => {
     const key = `${item.record_position}:${item.record_sha256}`;
@@ -671,8 +581,7 @@ function deskItems(record: Database.Database, items: readonly ReadableSearchResu
     const owner = signal?.kind === "action" ? confirmedOwners(envelope.body.human_act_resolution_ref).get(signal.id) : undefined;
     const indexedText = signal === undefined ? undefined : owner === undefined ? signal.text : `${signal.text} Owner: ${owner}.`;
     if (signal === undefined || signal.kind !== item.item_kind || indexedText !== item.text) metadataUnavailable();
-    // An action's due date is the meeting's own day, the one its follow-up carries (ADR-0053), never an instant that a
-    // reader's time zone could move to the day before or after. A deadline that cannot be written as a day gives none.
+    // A day, never an instant that a reader's time zone could move to the day before or after.
     const due = signal.kind === "action" ? meetingActionDueOnV1(signal.due_at, brief.meeting.time?.timezone) : null;
     const attributes = {
       ...(signal.kind === "decision" ? { status: signal.status } : signal.kind === "action" ? { ...(owner === undefined ? {} : { owner }), ...(due === null ? {} : { due_at: due }) } : {}),
@@ -724,10 +633,7 @@ function readGeneration<T>(read: () => T): T {
 }
 
 const RECORD_SHA256 = /^sha256:[0-9a-f]{64}$/;
-/**
- * The filed records a project lookup reads per SQL page; it pages on until none is left. Batching, not a bound: host working
- * memory, since a project activity read holds one page of a project's filed history at a time, never all of it.
- */
+/** A page size, not a bound: a project activity read never holds a project's whole filed history. */
 const PROJECT_RECORDS_PAGE = 100;
 
 type MeetingCollectionState = {
@@ -742,7 +648,6 @@ type MeetingReleaseWitness = {
   readonly current: PersonRecordSearchReleaseAuthorizationV1;
   readonly grants_sha256: Sha256Digest;
 };
-/** An admitted approved record, validated; the parsed envelope feeds only the approver projectors. */
 type ApprovedRecordV1 = {
   readonly envelope: JsonObject;
   readonly brief: OrganizationRecordDecisionBriefV1;
@@ -773,7 +678,6 @@ function metadataUnavailable(): never {
   throw new AuthorityOperationError("unavailable", "record evidence metadata is unavailable");
 }
 
-/** The records half of a list scope: one project, or only_me, the records kept for the caller alone (ADR-0049). */
 function meetingScope(scope: PersonListStoreScopeV1): Readonly<{ project_id?: string; only_me: boolean }> {
   switch (scope.kind) {
     case "project": return { project_id: scope.project_id, only_me: false };
@@ -789,16 +693,12 @@ function meetingPosition(value: PersonItemPositionV1 | null | undefined): Person
   return Object.freeze({ added_at: value.added_at, id: value.id });
 }
 
-/** Newest first, then the record digest ascending (binary): meetings' list order. */
 function newestFirst(left: PersonItemPositionV1, right: PersonItemPositionV1): number {
   if (left.added_at !== right.added_at) return left.added_at > right.added_at ? -1 : 1;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
-/**
- * The policy an admitted record's envelope names, read without validating the
- * envelope: the hold probe only narrows by it, and anything else is no policy.
- */
+/** Read without validating the envelope: the hold probe only narrows by it. */
 function envelopePolicy(envelope: JsonObject): unknown {
   return (envelope.body as { readonly event?: { readonly policy_id?: unknown } } | null | undefined)?.event?.policy_id;
 }
@@ -811,10 +711,6 @@ function receiptTime(value: unknown): string {
   return metadataUnavailable();
 }
 
-/**
- * Resolves the current Person once, reads only an exact-head immutable Layer 2
- * generation, and commits the same compact release audit used by Layer 1.
- */
 export function createPersonRecordSearchRouteV1(
   options: CreatePersonRecordSearchRouteV1Options,
 ): PersonRecordSearchRouteV1 {
@@ -846,7 +742,6 @@ export function createPersonRecordSearchRouteV1(
     return { state_directory: options.state_directory, active_generation: activeGenerationAt(pointer), reader: readerOf(authorization, projects), ...(projectId === undefined ? {} : { project_id: projectId }) };
   }
 
-  /** One read of the generation at `pointer`: a dropped handle, or a result of another generation or head, is unavailable. */
   function generationRead<T extends Pick<ReadableSearchResultV1, "generation_id" | "exact_head">>(pointer: ActiveGenerationRow, read: () => T): T {
     const result = readGeneration(read);
     assertGeneration(result, pointer);
@@ -865,9 +760,8 @@ export function createPersonRecordSearchRouteV1(
   }
 
   /**
-   * The release fence: the bearer still names every admitted tuple (the same person and session; `checked_at` may
-   * advance), in this organization, with the same project grants. Nothing is released otherwise. A batch release's
-   * revalidation reads the grants first (`grantsFirst`), as it always has.
+   * Nothing is released unless the bearer still names the same person and session, in this organization, with the
+   * same project grants. `checked_at` may advance.
    */
   function fence(accessToken: string, admitted: readonly PersonAccessAuthorization[], grantsSha256: Sha256Digest | undefined, projectId?: string, grantsFirst = false): PersonRecordSearchReleaseAuthorizationV1 {
     const current = options.sessions.authenticateAccess({ access_token: accessToken });
@@ -882,8 +776,8 @@ export function createPersonRecordSearchRouteV1(
   }
 
   /**
-   * The published generation at the record log head, else unavailable. With `lag`, no generation, or one a verified lag
-   * behind the head, is index lag instead: the only failure which can legitimately select originals-only mode.
+   * With `lag`, no generation, or one a verified lag behind the head, is index lag: the only failure that may select
+   * originals-only mode.
    */
   function exactPointer(lag = false): ActiveGenerationRow {
     const head = recordHead(options.record);
@@ -893,7 +787,7 @@ export function createPersonRecordSearchRouteV1(
     return unavailable();
   }
 
-  /** Commits the audited bytes before admitting a route-local batch witness. */
+  /** Commits the audit before admitting the route-local witness. */
   function commitBatchRelease(input: {
     readonly initial_authorization: PersonRecordSearchReleaseAuthorizationV1;
     readonly current: PersonAccessAuthorization;
@@ -902,7 +796,6 @@ export function createPersonRecordSearchRouteV1(
     readonly scope: Pick<PersonRecordSearchBatchInputV1, "project_id">;
     readonly response: PersonRecordSearchV2;
     readonly desk_items?: readonly PersonRecordDeskItemV1[];
-    /** A dated desk read's untested atoms: released beside the items, so audited with them. */
     readonly unchecked?: EvidenceDeskUncheckedV1;
   }): PersonRecordSearchBatchReleaseV1 {
     const receipt = options.audit.append({
@@ -945,11 +838,8 @@ export function createPersonRecordSearchRouteV1(
   }
 
   /**
-   * The reader's records in the published generation. `rewarm` is set only
-   * during a verified index lag: a search, a superseded rebuild or a restart
-   * may have dropped the process handle while the pointer still names the
-   * same immutable generation, so it is validated and warmed again rather
-   * than failing the page.
+   * `rewarm` only during a verified index lag: the process handle may be gone while the pointer still names the same
+   * immutable generation.
    */
   function generationRecords(authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, pointer: ActiveGenerationRow, projectId?: string, rewarm = false): readonly ReadableSearchGenerationRecordV1[] {
     const input = generationInput(pointer, authorization, projects, projectId);
@@ -969,15 +859,8 @@ export function createPersonRecordSearchRouteV1(
     return listed.records;
   }
 
-  /**
-   * A dated read's selection, before the retrieval limit (research tool contract v1). Of the reader-admitted records,
-   * the atoms of the requested kinds whose date falls in the window, and a count
-   * of the atoms the filter could not test because they do not record that date, with the dates those atoms do record.
-   * No date field is the meeting's time, as before; `any` is any of an atom's dates. Every atom records its approval, an
-   * action its due date when one is set, and none when ECHO received it.
-   */
+  /** No date field is the meeting's time; `any` is any of an atom's dates. No atom records when ECHO received it. */
   function datedSelection(input: EvidenceDateFilterV1 & { readonly kinds?: readonly ReadableSearchResultItemV1["item_kind"][] }, authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, pointer: ActiveGenerationRow, projectId?: string): DatedRecordSelectionV1 {
-    // Meetings' one set of dates: an approved record takes `received` too, which none of its atoms records.
     validateEvidenceDateFilterV1(input, PERSON_MEETING_DATE_FIELDS_V1);
     if (input.since === undefined && input.until === undefined) return { records: undefined };
     const field = input.date_field ?? "occurred";
@@ -1004,7 +887,6 @@ export function createPersonRecordSearchRouteV1(
     return { records: Object.freeze([...atom_orders.keys()].sort()), atom_orders, ...(unchecked === undefined ? {} : { unchecked }) };
   }
 
-  /** Receipt times of admitted records: cached, else one batched read bound to both digests. */
   function addedAtOf(records: readonly ReadableSearchGenerationRecordV1[]): ReadonlyMap<Sha256Digest, string> {
     const result = new Map<Sha256Digest, string>();
     const missing: ReadableSearchGenerationRecordV1[] = [];
@@ -1036,7 +918,7 @@ export function createPersonRecordSearchRouteV1(
     return presentation;
   }
 
-  /** Association ∩ the caller's current grants; an unjoined project id never leaves this query. */
+  /** An unjoined project id never leaves this query. */
   function recordAssociations(records: readonly Pick<ReadableSearchGenerationRecordV1, "record_position" | "record_sha256">[], projectIds: readonly string[]): ReadonlyMap<Sha256Digest, readonly ProjectIdV1[]> {
     const result = new Map<Sha256Digest, ProjectIdV1[]>();
     if (records.length === 0 || projectIds.length === 0) return result;
@@ -1052,12 +934,7 @@ export function createPersonRecordSearchRouteV1(
     return result;
   }
 
-  /**
-   * One page of a project's filed records before a log position, newest first, that this person may read there: a project
-   * record by its audience in that project, and a record its approver alone reads (ADR-0049) only for that approver. Another's
-   * private records are left out before the page limit, so they never fill a page or cost an exact read. The statement is
-   * prepared once per read.
-   */
+  /** Another's private records are left out before the page limit, so they never fill a page or cost an exact read. */
   function filedPages(authorization: PersonAccessAuthorization): (projectId: string, before: number, limit: number) => readonly { readonly record_position: number; readonly record_sha256: Sha256Digest }[] {
     const statement = options.record.prepare(`SELECT association.record_position, association.record_sha256
       FROM organization_record_project_association_v1 AS association
@@ -1083,10 +960,6 @@ export function createPersonRecordSearchRouteV1(
     return rows.length === 1 && rows[0]!.record_sha256 === recordSha256 ? rows[0]! : undefined;
   }
 
-  /**
-   * The records among these this reader can read now (the exact Layer 1 read), with the reader's projects each is filed in. A
-   * malformed digest, like a record this reader cannot read, is simply left out.
-   */
   function readableWithProjects(authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, recordSha256s: readonly Sha256Digest[]) {
     const readable = [...new Set(recordSha256s)].flatMap((recordSha256) => {
       const row = typeof recordSha256 === "string" && RECORD_SHA256.test(recordSha256) ? readableRecord(authorization, projects, recordSha256) : undefined;
@@ -1095,7 +968,7 @@ export function createPersonRecordSearchRouteV1(
     return { readable, associations: recordAssociations(readable.map((row) => ({ record_position: row.position, record_sha256: row.record_sha256 })), projects.project_ids) };
   }
 
-  /** An admitted record's visibility: its policy, and for project members how many projects its audience names (never the reader's). */
+  /** The number of projects the audience names, never the reader's. */
   function readableVisibility(position: number, recordSha256: Sha256Digest, policyId: string): PersonReadableDecisionV1["visibility"] {
     const audience = policyId !== "project-members-readable-person-v1" ? 0 : (options.record.prepare(`SELECT COUNT(DISTINCT project_id) AS count
       FROM organization_record_project_members_readable_person_record_fact
@@ -1104,15 +977,12 @@ export function createPersonRecordSearchRouteV1(
     return recordVisibility(policyId as ReadableSearchResultItemV1["policy_id"], audience);
   }
 
-  /** The Layer 1 exact read with current grants: the only admission for open. */
+  /** The only admission for open. */
   function admittedRecord(authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, recordSha256: Sha256Digest) {
     return readableRecord(authorization, projects, recordSha256) ?? itemNotFound();
   }
 
-  /**
-   * One record lookup's admission: a well-formed digest, the caller signed in to this organization, then the exact Layer 1
-   * read with current grants. A record this reader cannot read is not_found, indexed or not.
-   */
+  /** A record this reader cannot read is not_found, indexed or not. */
   function admit(input: { readonly access_token: string; readonly record_sha256: Sha256Digest }) {
     if (typeof input.record_sha256 !== "string" || !RECORD_SHA256.test(input.record_sha256)) itemNotFound();
     const { authorization, projects } = reader(input.access_token);
@@ -1120,10 +990,8 @@ export function createPersonRecordSearchRouteV1(
   }
 
   /**
-   * Whether a record this reader can read in this scope was appended after the
-   * published head. An approval the reader cannot see, and under only_me one
-   * not kept for the reader alone, never changes what the reader sees. The
-   * probe reads only the log after the published head.
+   * An approval the reader cannot see, and under only_me one not kept for the reader alone, never changes what the
+   * reader sees.
    */
   function meetingWaiting(authorization: PersonAccessAuthorization, projects: RecordProjectAuthorizationV1, scope: { readonly only_me: boolean; readonly project_id?: string }, publishedHead: number): boolean {
     const waiting = new PersonRecordReaderV1(options.record).list({
@@ -1134,7 +1002,6 @@ export function createPersonRecordSearchRouteV1(
       after_position: publishedHead, limit: scope.only_me ? Number.MAX_SAFE_INTEGER : 1,
     });
     if (!scope.only_me) return waiting.length > 0;
-    // The Layer 1 read admits a restricted reviewer record to its approver alone.
     return waiting.some((record) => envelopePolicy(record.envelope) === RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2);
   }
 
@@ -1170,9 +1037,8 @@ export function createPersonRecordSearchRouteV1(
     const pointer = activeGeneration(options.authority);
     if (!ours(pointer) || !sameHead(pointer, head)) {
       annotateCoreRuntimeV1({ result: "unavailable", counts: { current_head: head.position, published_head: pointer?.record_head_position ?? null }, ...(pointer === null ? {} : { generation: pointer.generation_id }) });
-      // A lagging pointer keeps its handle: the handle is keyed to that
-      // immutable generation, so it can never serve a newer head, and the
-      // Person list still reads it until the rebuild publishes (ADR-0024).
+      // A lagging pointer keeps its handle: the handle is keyed to that immutable generation, and the person list
+      // still reads it until the rebuild publishes.
       if (!ours(pointer)) clearReadableSearchActiveGenerationV1();
       unavailable();
     }
@@ -1233,7 +1099,6 @@ export function createPersonRecordSearchRouteV1(
       resolvedAnchor.item_kind !== input.anchor.item_kind ||
       resolvedAnchor.text !== input.anchor.text ||
       resolvedAnchor.policy_id !== input.anchor.policy_id) unavailable();
-    // The anchor's record in its own order: decisions, actions, then rationales. The anchor read already admitted it.
     const record = generationRead(input.pointer, () => listReadableSearchGenerationV1({
       ...generationInput(input.pointer, input.current, input.projects, input.project_id), record_sha256s: [resolvedAnchor.record_sha256],
     }));
@@ -1246,7 +1111,6 @@ export function createPersonRecordSearchRouteV1(
       initial_authorization: input.initial_authorization,
       current: released, pointer: input.pointer, projects: input.projects, scope: input, response, desk_items: projection,
     });
-    // A record's text is released whole and the open reads every item of it, so nothing is cut (ADR-0041).
     return Object.freeze({ response, release, desk_items: projection, truncated: false, anchor_truncated: false });
   }
 
@@ -1267,12 +1131,9 @@ export function createPersonRecordSearchRouteV1(
       readonly access_token: string;
       readonly project_id?: string;
     }): PersonRecordSearchBatchResultV1 {
-      // Authenticate and capture scope before testing the only failure which
-      // can legitimately select originals-only mode: an index behind the log.
       reader(input.access_token, input.project_id);
       exactPointer(true);
-      // A one-item inventory both fixes the immutable release and ensures the
-      // warmed generation can actually be opened. Any later error is terminal.
+      // A one-item inventory fixes the immutable release and proves the warmed generation can be opened.
       return this.listDeskBatch({ access_token: input.access_token, ...(input.project_id === undefined ? {} : { project_id: input.project_id }), limit: 1 });
     },
     listDeskBatch(input: EvidenceDateFilterV1 & {
@@ -1323,9 +1184,8 @@ export function createPersonRecordSearchRouteV1(
       if (anchor === undefined || anchor.record_sha256 !== input.record_sha256 || anchor.policy_id !== input.policy_id) throw new AuthorityOperationError("not_found", "record evidence is not available");
       const released = fence(input.access_token, [authorization], projects.grants_sha256, input.project_id);
       assertCurrentSnapshot(pointer);
-      // Resolving a citation is an internal lookup, not a content release.
-      // `finalizeDeskOpen` performs the sole audit after the expanded packet
-      // and its metadata have passed the final Person and snapshot fence.
+      // Resolving a citation is a lookup, not a release. `finalizeDeskOpen` writes the only audit, after the final
+      // person and snapshot fence.
       return finalizeDeskOpen({
         access_token: input.access_token,
         current: released,
@@ -1341,9 +1201,7 @@ export function createPersonRecordSearchRouteV1(
       readonly release: PersonRecordSearchBatchReleaseV1;
       readonly anchor: Pick<ReadableSearchResultItemV1, "atom_id" | "record_sha256" | "record_position" | "envelope_sha256" | "atom_order" | "audience_project_count" | "item_kind" | "text" | "policy_id">;
     }): PersonRecordSearchBatchResultV1 {
-      // First prove the original release still binds the current person and
-      // exact head.  An anchor is accepted only from the caller's retained
-      // desk state; this method never turns a model string into a search.
+      // An anchor comes only from the caller's retained desk state, never from a model string.
       const current = this.revalidateBatchRelease({ access_token: input.access_token, release: input.release });
       const pointer = activeGeneration(options.authority);
       if (pointer === null || !matchesReleasePointer(pointer, input.release.active_pointer)) unavailable();
@@ -1417,7 +1275,6 @@ export function createPersonRecordSearchRouteV1(
     recordAnchor(input: Parameters<PersonRecordAnchorV1["recordAnchor"]>[0]): ReturnType<PersonRecordAnchorV1["recordAnchor"]> {
       // The exact Layer 1 read first, so index lag never tells a reader that a record exists.
       const { authorization, projects } = admit(input);
-      // The anchor is read at the log's head, as the desk opens it: a generation behind the log is index lag.
       const pointer = exactPointer(true);
       const listed = generationRead(pointer, () => listReadableSearchGenerationV1({ ...generationInput(pointer, authorization, projects), record_sha256s: [input.record_sha256], limit: 1 }));
       const first = listed.items[0];
@@ -1510,7 +1367,6 @@ export function createPersonRecordSearchRouteV1(
       const found: Sha256Digest[] = [];
       const filedIn = filedPages(authorization);
       let before = Number.MAX_SAFE_INTEGER;
-      // The project's records newest first, each through the exact Layer 1 read with current grants.
       while (found.length < wanted) {
         const candidates = filedIn(projectId, before, PROJECT_RECORDS_PAGE);
         for (const candidate of candidates) {

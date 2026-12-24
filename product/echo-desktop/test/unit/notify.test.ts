@@ -1,8 +1,3 @@
-// Notifications (desktop refresh and notifications v1, section 3): a change
-// someone else made to a follow-up you are involved in (you sent it, own it, or
-// last handed it on), and being added to a project, come as one system
-// notification per change check. Your own changes, checks, meetings, reviews,
-// removals and role changes only update the screen.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList, ItemPage } from '../../src/renderer/store.js';
 import type { Account, OpenItemView } from '../../src/shared/protocol.js';
@@ -20,7 +15,6 @@ let answers: (() => void)[] = [];
 
 const notices = () => rpc.mock.calls.filter(([method]) => method === 'notice.show').map(([, params]) => params);
 const texts = () => notices().map(notice => notice.text);
-/** Reads of the open follow-ups you are involved in: the check's, never Home's. */
 const followed = () => rpc.mock.calls.filter(([method, params]) => method === 'runs' && params.request.operation === 'items' && params.request.read === 'rows'
   && params.request.states?.join() === 'open');
 
@@ -40,7 +34,6 @@ beforeEach(() => {
   }));
 });
 
-/** Signed in with `items` already there: the first check learns them. */
 async function signedIn(items: OpenItemView[] = []) {
   authority.items = items;
   return startStore();
@@ -52,7 +45,6 @@ describe('the first check after sign-in', () => {
     expect(followed().map(([, params]) => params.request)).toEqual([{ schema_version: 1, operation: 'items', scope: 'involved', states: ['open'], read: 'rows' }]);
     await nextCheck();
     expect(notices()).toEqual([]);
-    // A check whose follow-ups did not move reads none of them again.
     expect(followed()).toHaveLength(1);
   });
 
@@ -63,15 +55,12 @@ describe('the first check after sign-in', () => {
       'runs': params => (refuse ? fail('unavailable', { retryable: true }) : fixture.runs!(params)),
     }));
     await startStore();
-    // Still refused: nothing learned, so nothing is lost either.
     await nextCheck();
     expect(followed()).toHaveLength(2);
     refuse = false;
-    // Nothing moved, yet the follow-ups are read, and only now learned.
     await nextCheck();
     expect(followed()).toHaveLength(3);
     expect(notices()).toEqual([]);
-    // The very next change is told.
     authority.items = [followUp(1), followUp(2)];
     await nextCheck();
     expect(texts()).toEqual(['Mina handed you Action 2']);
@@ -108,7 +97,6 @@ describe('what notifies (N2)', () => {
       await nextCheck();
     }
     expect(texts()).toEqual(told);
-    // What left your open ones was settled by the closed read: none was read by its id.
     expect(rpc.mock.calls.filter(([method, params]) => method === 'runs' && params.request.operation === 'item')).toEqual([]);
   });
 
@@ -140,7 +128,6 @@ describe('what notifies (N2)', () => {
       'projects.activity': () => (hold ? new Promise(resolve => { arrivals.push(resolve); }) : ok({ items: [] })),
     }));
     const store = await signedIn();
-    // The read of what arrived starts with the check and hangs; the check acts on what moved all the same.
     hold = true;
     const comet = project(2, 25, { name: 'Comet', role: 'member' });
     authority.active = [comet, project(1, 20)];
@@ -148,13 +135,11 @@ describe('what notifies (N2)', () => {
     await flush();
     expect(arrivals).toHaveLength(1);
     expect(texts()).toEqual(['You were added to Comet']);
-    // Coming back reads the account and the page again without it, too.
     let back = false;
     void show(store).then(() => { back = true; });
     await flush();
     expect(arrivals).toHaveLength(2);
     expect(back).toBe(true);
-    // Answered late, quietly.
     for (const arrived of arrivals) arrived(fail('unavailable', { retryable: true }));
     await flush();
     expect(texts()).toEqual(['You were added to Comet']);
@@ -170,7 +155,6 @@ describe('what notifies (N2)', () => {
     await nextCheck();
     expect(notices()).toEqual([{ text: 'You were added to Oldest', target: { kind: 'project', project_id: oldest.project_id } }]);
     expect(store.getState().projects.items.map(row => row.name)).not.toContain('Oldest');
-    // Another move tells nothing new.
     authority.active = authority.active.map(row => (row.name === 'Project 2' ? { ...row, name: 'Project 2, renamed' } : row));
     await nextCheck();
     expect(notices()).toHaveLength(1);
@@ -200,7 +184,6 @@ describe('what notifies (N2)', () => {
     await nextCheck();
     authority.items = [followUp(3, { expected: `Line one\nline two ${'x'.repeat(300)}` })];
     await nextCheck();
-    // Not read live, a document is what it is and its meeting, as its row says before the live read fills it.
     expect(texts().slice(0, 2)).toEqual(['Mina handed you Jira ticket · Pilot planning', 'Mina handed you Jira ticket']);
     const long = texts()[2]!;
     expect(long).toMatch(/^Mina handed you Line one line two x+…$/);
@@ -224,7 +207,6 @@ describe('a follow-up that leaves your open ones (P3)', () => {
     await nextCheck();
     expect(notices()).toEqual([]);
     refuse = false;
-    // Nothing moved since: it is read again all the same.
     await nextCheck();
     expect(texts()).toEqual(['Mina handed Action 1 to Rafael']);
     await nextCheck();
@@ -278,7 +260,6 @@ describe('a follow-up sent and closed between two checks (review C)', () => {
     await signedIn([mine]);
     authority.items = [stated(mine, 'done', MINA, 20), stated(sent(1, MINA), 'done', MINA, 20)];
     await nextCheck();
-    // One read by its id, one closed between the checks: both told once, together.
     expect(texts()).toEqual(['2 follow-ups changed']);
     // The next read asks from 10:20, which both changed at: they come again, and are not told again.
     authority.items = [...authority.items, followUp(30)];
@@ -368,7 +349,7 @@ describe('what never notifies (N3)', () => {
   });
 
   it.each([
-    // The fingerprint unchanged, the full read is tried again at the next check (review B).
+    // The fingerprint unchanged, the full read is tried again at the next check.
     ['tells the add once read', false, 'You were added to Oldest', project(40, 1).project_id],
     ['tells it with the next move, counted together', true, 'Added to 2 projects', project(41, 29).project_id],
   ])('a full read of your projects that fails part-way tells nothing, and %s', async (_, newer, text, opens) => {
@@ -379,7 +360,6 @@ describe('what never notifies (N3)', () => {
     }));
     await startStore();
     authority.active = [...authority.active, project(40, 1, { name: 'Oldest', role: 'member' })];
-    // The sidebar's own page reads; the full read's second page fails.
     refuseMore = true;
     await nextCheck();
     expect(notices()).toEqual([]);
@@ -427,7 +407,6 @@ describe('noise (N4)', () => {
     await nextCheck();
     expect(notices()).toEqual([
       { text: '3 follow-ups changed', target: { kind: 'items', item_ids: [id(2), id(3), id(1)] } },
-      // One follow-up beside a project add opens its own page.
       { text: '1 follow-up changed · added to 1 project', target: { kind: 'item', item_id: id(4) } },
       { text: 'Added to 2 projects', target: { kind: 'project', project_id: project(3, 26).project_id } },
     ]);
@@ -503,7 +482,6 @@ describe('noise (N4)', () => {
 });
 
 describe('a notification clicked (N6)', () => {
-  /** Signed in with nothing involving you; then `items` arrive and the next check tells of them. */
   async function told(...items: OpenItemView[]) {
     const store = await signedIn();
     authority.items = items;
@@ -548,11 +526,9 @@ describe('a notification clicked (N6)', () => {
     expect(store.getState().route).toEqual({ page: 'home' });
     expect(store.followUpShown()).toMatchObject({ kind: 'list', ids: [id(1), id(2)], title: 'Changed follow-ups', loading: false, summary: null });
     expect((store.followUpShown() as FollowUpList).items.map(item => item.item_id)).toEqual([id(1)]);
-    // Read by their ids, rows only: never a scope's list.
     expect(rpc.mock.calls.filter(([method, params]) => method === 'runs' && params.request.operation === 'item').map(([, params]) => params.request.item_id))
       .toEqual([id(1), id(2)]);
     store.closeFollowUp();
-    // The check that tells of those changes, then a project add on its own.
     await nextCheck();
     const comet = project(2, 25, { name: 'Comet', role: 'member' });
     authority.active = [comet, project(1, 20)];
@@ -571,12 +547,10 @@ describe('a notification clicked (N6)', () => {
     expect(store.followUpShown()).toBeNull();
     authority.items = [followUp(1), followUp(2), followUp(3)];
     await nextCheck();
-    // Told as two, together: neither opens alone, nor with another.
     store.openNotified({ kind: 'item', item_id: id(2) });
     store.openNotified({ kind: 'items', item_ids: [id(1), id(2), id(3)] });
     await flush();
     expect(store.followUpShown()).toBeNull();
-    // Switched: what the last account was told opens nothing.
     account = OTHER;
     await store.refreshStatus();
     await flush();

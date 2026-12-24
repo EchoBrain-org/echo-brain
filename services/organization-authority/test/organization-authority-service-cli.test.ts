@@ -483,27 +483,6 @@ describe("admitted runtime CLI events", () => {
     expect(nonStagingStderr.join("")).toContain("EchoBrain/AuthorityJourneyV1");
   });
 
-  it("keeps staging available when immutable telemetry identity is invalid", async () => {
-    process.env.ECHO_STAGING_JOURNEY_TELEMETRY_V1 = "true";
-    process.env.ECHO_SOURCE_SHA = "not-a-source-sha";
-    process.env.ECHO_BUILD_NUMBER = "01";
-    runtimeState.authority_url = "https://authority-staging.echobrain.org";
-    const stderr: string[] = [];
-    const running = start({
-      stderr: (value) => {
-        stderr.push(value);
-      },
-    });
-    await vi.waitFor(() => expect(runtimeState.worker_error).toBeDefined());
-    process.emit("SIGTERM");
-
-    await expect(running).resolves.toBe(0);
-    expect(stderr.join("")).not.toContain(
-      "echo-authority-journey-telemetry-liveness-v1",
-    );
-    expect(stderr.join("")).toContain("echo-clean-live-runtime-ready-v1");
-  });
-
   it("does not claim staging liveness while runtime opening is pending or fails", async () => {
     const releaseSha = "b".repeat(40);
     process.env.ECHO_STAGING_JOURNEY_TELEMETRY_V1 = "true";

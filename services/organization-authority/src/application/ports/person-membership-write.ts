@@ -1,7 +1,6 @@
 import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type { StoredAuthorityMembership } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
 
-/** The intentionally small, owner-visible employee lifecycle projection. */
 export interface EmployeeRosterEntry {
   readonly email: string;
   readonly display_name: string;
@@ -9,11 +8,6 @@ export interface EmployeeRosterEntry {
   readonly invitation_state: "pending" | "expired" | "redeemed" | "none";
 }
 
-/**
- * The only online membership mutation capability. It intentionally
- * has no installation, machine, lease, admin-bearer, or generic Authority
- * write surface.
- */
 export interface PersonMembershipWriteTransaction {
   metadata(): { readonly organization_id: string };
   employeeMembershipByEmailSha256(
@@ -33,26 +27,4 @@ export interface PersonMembershipWriteTransaction {
     membership_id: string,
     reason: "owner_revoked_employee",
   ): StoredAuthorityMembership | undefined;
-}
-
-export interface PersonMembershipWriteRepository {
-  writeMembershipAtLinearization<T>(
-    observe: () => string,
-    operation: (
-      transaction: PersonMembershipWriteTransaction,
-      observed_at: string,
-    ) => T,
-  ): T;
-}
-
-export function isPersonMembershipWriteRepository(
-  value: unknown,
-): value is PersonMembershipWriteRepository {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "writeMembershipAtLinearization" in value &&
-    typeof (value as { writeMembershipAtLinearization?: unknown })
-      .writeMembershipAtLinearization === "function"
-  );
 }

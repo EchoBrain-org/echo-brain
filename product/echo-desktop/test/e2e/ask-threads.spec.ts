@@ -1,5 +1,3 @@
-// The fixture Authority places each question using the context the desktop sends. The page keeps one chronological
-// conversation per scope and asks for clarification when the subject is ambiguous.
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,12 +14,11 @@ const RESOLVED = 'Resolved:';
 const TIMELINE_FOLDER = join('.local', 'share', 'echo-brain', 'person', 'ask-timeline-v1');
 const TIMELINE_FILE = join(TIMELINE_FOLDER, `${createHash('sha256').update('https://authority.example mem_22222222-2222-4222-8222-222222222222').digest('hex')}.json`);
 
-/** The Ask requests the person client sent to `/v7`, Ask's one route, with what each carried. */
+/** The Ask requests the person client sent, with what each carried. */
 const asks = () => run.calls().filter(call => call.path === '/v7/person/ask').map(call => call.body ?? {});
 
 interface Kept { id: string; text: string; question?: string; thread?: string; continues?: string[]; label?: string; carried?: string[] }
 
-/** The account's Ask timeline as this computer's file holds it. */
 function file(): Kept[] {
   const folder = join(run.home, TIMELINE_FOLDER);
   const [name] = existsSync(folder) ? readdirSync(folder).filter(each => each.endsWith('.json')) : [];
@@ -41,26 +38,22 @@ async function ask(page: Page, question: string): Promise<void> {
   await expect(page.getByTestId('asking')).toHaveCount(0);
 }
 
-/** Back from Ask to the page it was opened over. */
 async function back(page: Page): Promise<void> {
   await page.getByTestId('back').click();
   await expect(page.getByTestId('ask-view')).toHaveCount(0);
 }
 
-/** A question asked from Home's page, which starts or finds its conversation. */
 async function askAtHome(page: Page, question: string): Promise<void> {
   await page.getByTestId('sidebar-home').click();
   await ask(page, question);
 }
 
-/** A question asked from Apollo's page. */
 async function askInApollo(page: Page, question: string): Promise<void> {
   await page.getByTestId('sidebar-project').nth(0).click();
   await expect(page.getByTestId('title')).toHaveText('Apollo');
   await ask(page, question);
 }
 
-/** The door, opened from the title: its rows are the conversations. */
 async function openDoor(page: Page) {
   await page.getByTestId('ask-title').click();
   const door = page.getByTestId('door');
@@ -86,7 +79,6 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   const { page } = run;
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
   await ask(page, 'Who owns billing?');
-  // The page is the conversation and the bar: your message on the right, ECHO's reply on the left, and no list of anything.
   await expect(page.getByTestId('title')).toHaveText('Ask');
   await expect(page.getByTestId('door')).toHaveCount(0);
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?']);
@@ -95,18 +87,16 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await picture(page, 'ask-conversation');
   await back(page);
   await askAtHome(page, 'When does the pilot start?');
-  // A new subject: its own conversation, alone on the page.
   await expect(page.getByTestId('question')).toHaveText(['When does the pilot start?']);
   await back(page);
   await askInApollo(page, 'Which tests fail?');
-  // Each carried the conversations it could be placed in, a list that goes even when empty, and reads labels. A project
-  // Ask carries only that project's (R3): Apollo had none, so its list is empty though Home has two. Home's carried Home's.
+  // The list of conversations goes even when empty. A project Ask carries only that project's: Apollo had none, so its list
+  // is empty though Home has two.
   expect(asks().map(body => body.threads)).toEqual([[], [], []]);
   expect(asks().map(body => 'previous' in body)).toEqual([false, true, false]);
   expect(asks().map(body => body.labels)).toEqual([true, true, true]);
   expect(asks()[2]).toMatchObject({ question: 'Which tests fail?', project_id: APOLLO });
 
-  // The door: the title is a button that says what it opens only once it is open.
   const title = page.getByTestId('ask-title');
   const door = page.getByTestId('door');
   const rows = door.getByTestId('door-row');
@@ -118,17 +108,13 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   const dialog = page.getByRole('dialog', { name: 'Conversations' });
   await expect(dialog).toHaveAttribute('id', (await title.getAttribute('aria-controls'))!);
   await expect(dialog.getByRole('searchbox', { name: 'Find a conversation' })).toBeFocused();
-  // "New question" first, then a row a conversation, the one asked in most recently first: one flat list, no headings.
   await expect(dialog.getByRole('list')).toHaveCount(1);
   await expect(door.locator('.name')).toHaveText(['New question', 'Which tests fail?', 'When does the pilot start?', 'Who owns billing?']);
   await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
-  // Ask is in Apollo, where the shown conversation lives: the other two live in no project, so no row names one.
   await expect(door.getByTestId('door-project')).toHaveCount(0);
   await picture(page, 'ask-door');
-  // Find, by any question typed, in any case.
   await door.getByTestId('door-find').fill('PILOT');
   await expect(rows.locator('.name')).toHaveText(['When does the pilot start?']);
-  // Escape closes the door and nothing else, and the caret is back in the bar; so does a click elsewhere.
   await page.keyboard.press('Escape');
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('ask-view')).toBeVisible();
@@ -137,36 +123,30 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await expect(door).toBeVisible();
   await page.getByTestId('ask-field').click();
   await expect(door).toHaveCount(0);
-  // The up arrow in the empty bar opens it too, with nothing left in Find.
   await page.getByTestId('ask-field').press('ArrowUp');
   await expect(door.getByTestId('door-find')).toBeFocused();
   await expect(door.getByTestId('door-find')).toHaveValue('');
-  // A click on the list's own edge keeps the keyboard in it: Escape still closes the door, and not Ask.
   await door.click({ position: { x: 3, y: 3 } });
   await expect(door).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('ask-view')).toBeVisible();
-  // The keyboard leaving closes it too.
   await title.click();
   await expect(door.getByTestId('door-find')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('ask-view')).toBeVisible();
-  // With the door closed, Escape is the window's again: Ask closes, and with it the title's button.
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('ask-view')).toHaveCount(0);
   await expect(page.getByTestId('ask-title')).toHaveCount(0);
   await page.getByTestId('sidebar-ask').click();
   await expect(page.getByTestId('question')).toHaveText(['Which tests fail?']);
-  // The shown conversation's own row picks it: nothing moves, the door closes, and the caret is back in the bar.
   await openDoor(page);
   await rows.nth(0).click();
   await expect(door).toHaveCount(0);
   await expect(page.getByTestId('question')).toHaveText(['Which tests fail?']);
   await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('ask-field')).toBeFocused();
-  // The arrow keys move through the rows, and Return jumps: to the pilot's conversation, at Home, where the bar asks all context.
   await openDoor(page);
   await page.keyboard.press('ArrowDown');
   await expect(door.getByTestId('door-new')).toBeFocused();
@@ -178,8 +158,6 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await expect(page.getByTestId('question')).toHaveText(['When does the pilot start?']);
   await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask ECHO');
   await expect(page.getByTestId('ask-field')).toBeFocused();
-  // From Home, the one conversation that lives in a project names it. A click jumps to it, on Apollo's page: the hint
-  // names it, and a question typed there is asked from Apollo.
   await openDoor(page);
   await expect(rows.filter({ has: page.getByTestId('door-project') }).locator('.name')).toHaveText(['Which tests fail?']);
   await expect(door.getByTestId('door-project')).toHaveText(['Apollo']);
@@ -188,15 +166,12 @@ test('Ask shows one conversation and nothing that names a thread; its title open
   await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask about Apollo');
   await ask(page, 'and who fixes them?');
   expect(asks().at(-1)).toMatchObject({ question: 'and who fixes them?', project_id: APOLLO, previous: { purpose: 'follow_up', question: 'Which tests fail?' } });
-  // Still only Apollo's other conversations ride on it, and it has none: nothing from Home does.
   expect(asks().at(-1)!.threads).toEqual([]);
   await expect.poll(filed).toEqual({ 'Who owns billing?': 'Who owns billing?', 'When does the pilot start?': 'When does the pilot start?',
     'Which tests fail?': 'Which tests fail?', 'and who fixes them?': 'Which tests fail?' });
-  // Its label came back with the answer, made of words typed in it, and names its row from now on.
   await openDoor(page);
   await expect(rows.nth(0).locator('.name')).toHaveText('Which tests fail, and who fixes them');
   await page.keyboard.press('Escape');
-  // Apollo's page is not where a conversation with no project lives: a jump to one puts Home under Ask.
   await openDoor(page);
   await rows.filter({ hasText: 'Who owns billing?' }).click();
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?']);
@@ -213,16 +188,13 @@ test('"New question", behind the door, keeps the transcript, and the next questi
   const door = await openDoor(page);
   await door.getByTestId('door-new').click();
   await expect(door).toHaveCount(0);
-  // An empty chat: no message, no line, and the caret in the bar.
   await expect(page.getByTestId('ask-view')).toBeVisible();
   await expect(page.locator('.msg.you')).toHaveText(['When does the pilot start?']);
   await expect(page.getByTestId('ask-field')).toBeFocused();
-  // About the pilot, which ECHO would have placed there: asked fresh, nothing rides on it and nothing places it.
   await ask(page, 'is the pilot on track?');
   expect(asks().at(-1)).toEqual({ schema_version: 3, question: 'is the pilot on track?', labels: true, places: true, research_clarification: true });
   await expect(page.getByTestId('question')).toHaveText(['is the pilot on track?']);
   await expect.poll(filed).toEqual({ 'When does the pilot start?': 'When does the pilot start?', 'is the pilot on track?': 'is the pilot on track?' });
-  // Only that one question was fresh: the next continues the conversation it started.
   await ask(page, 'and who decides?');
   expect(asks().at(-1)).toMatchObject({ previous: { purpose: 'follow_up', question: 'is the pilot on track?' } });
 });
@@ -237,7 +209,7 @@ test('a named callback goes to the older subject without swapping the visible ch
   await ask(page, 'Who approves billing invoices?');
   expect(asks().at(-1)).toMatchObject({ question: 'Who approves billing invoices?', previous: { question: 'Who owns billing?', candidate: true } });
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?', 'Who approves billing invoices?']);
-  for (const note of ['clarify', 'moved-note', 'continues-note', 'placed-undo']) await expect(page.getByTestId(note)).toHaveCount(0);
+  await expect(page.getByTestId('clarify')).toHaveCount(0);
   await expect.poll(() => file().map(row => row.text)).toEqual(['Who owns billing?', 'When does the pilot start?', 'Who approves billing invoices?']);
 });
 
@@ -250,27 +222,20 @@ test('a conversation an answer names as the same thing is linked to the one the 
   await askAtHome(page, 'Is the ledger closed?');
   await back(page);
   await askAtHome(page, 'When does the pilot start?');
-  // Typed in the pilot's conversation: it belongs to billing's, and the answer says the ledger's is the same thing.
   const question = 'who approves billing invoices, same as ledger?';
   await ask(page, question);
-  // The words asked again in billing's continue its own turn, and the ledger's question rode on nothing.
   expect(asks().at(-1)).toMatchObject({ question, previous: { purpose: 'follow_up', question: 'Who owns billing?' } });
   expect(asks().at(-1)!.previous).not.toHaveProperty('earlier');
-  // No turn moved (R16): each is in the thread it was asked in, and the turn that landed names the ledger's thread.
   await expect.poll(filed).toEqual({ 'Who owns billing?': 'Who owns billing?', 'Is the ledger closed?': 'Is the ledger closed?',
     'When does the pilot start?': 'When does the pilot start?', [question]: 'Who owns billing?' });
   const ledger = file().find(turn => turn.text === 'Is the ledger closed?')!;
   expect(file().find(turn => turn.text === question)!.continues).toEqual([ledger.id]);
   expect(file().filter(turn => turn.text !== question).every(turn => turn.continues === undefined)).toBe(true);
-  // The page shows billing's own turns: the link put nothing of the ledger's on it, and said nothing of itself.
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'Is the ledger closed?', 'When does the pilot start?', question]);
-  await expect(page.getByTestId('continues-note')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveCount(0);
-  // One conversation now: the door lists it once, beside the pilot's.
   const door = await openDoor(page);
   await expect(door.getByTestId('door-row')).toHaveCount(2);
   await page.keyboard.press('Escape');
-  // And it goes to placement as one entry, with every question typed in it, oldest first.
   await back(page);
   await askAtHome(page, 'an unrelated one: what is for lunch?');
   expect((asks().at(-1)!.threads as { questions: string[] }[]).map(thread => thread.questions)).toEqual([
@@ -352,7 +317,6 @@ test('quotes the original message in place after restart and answers the deliver
 });
 
 test('an older implicit subject asks for clarification and a typed reply after restart completes the original question', async () => {
-  // A conversation last asked in eight days ago, as this computer's file kept it.
   const old = '11111111-1111-4111-8111-111111111111';
   const asked = new Date(Date.now() - 8 * 24 * 60 * 60_000).toISOString();
   const pilot = 'When does the pilot start?';
@@ -399,7 +363,6 @@ test('a label is kept only when every word of it was typed in the conversation: 
   await expect(door.getByTestId('door-row').locator('.name')).toHaveText(['When does the pilot start?']);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('ask-view')).not.toContainText('Invented by the model');
-  // The next one comes back in the person's own words, and is kept and sent from then on.
   await ask(page, 'and who pays?');
   await expect.poll(() => file().at(-1)?.label).toBe('When does the pilot start, and who pays');
   await ask(page, 'for how long?');
@@ -414,10 +377,8 @@ test('a question a model wrote is sent again only while every turn its request c
   await ask(page, 'What was drafted last week?');
   await (await openDoor(page)).getByTestId('door-new').click();
   await ask(page, 'When does the pilot start?');
-  // A follow-up in the pilot's conversation: its answer names the full question a resolver wrote.
   await ask(page, 'and who decided?');
   const rewrite = `${RESOLVED} and who decided? (after "When does the pilot start?")`;
-  // Everything in the conversation is readable: the next follow-up names that question in full, as it always did.
   await ask(page, 'and since when?');
   expect(asks().at(-1)).toMatchObject({ previous: { purpose: 'follow_up', question: rewrite, earlier: [{ question: 'When does the pilot start?' }] } });
   // An answer says the other conversation is the same thing, so its turn links it in. That one turn cites what this
@@ -427,20 +388,15 @@ test('a question a model wrote is sent again only while every turn its request c
   await ask(page, 'and why?');
   await ask(page, 'and then?');
   const [linking, first, second] = asks().slice(before) as { question: string; previous: { question: string; earlier: { question: string; statements: unknown[] }[] } }[];
-  // The request that made the link carried only this conversation's own turns.
   expect(linking!.previous.earlier.map(each => each.question)).toEqual(['When does the pilot start?', 'and who decided?']);
-  // So the turn it landed has a full question that may go: the next follow-up names it, and the linked turn rides with no sentence.
   expect(first!.previous.question).toBe(`${RESOLVED} and by whom, same as week? (after "${RESOLVED} and since when? (after "${rewrite}")")`);
   expect(first!.previous.earlier.map(each => [each.question, each.statements.length])).toEqual([
     ['What was drafted last week?', 0], ['When does the pilot start?', 1], ['and who decided?', 1], ['and since when?', 1]]);
-  // That follow-up carried the linked turn: the next names it by the words typed for it, and nothing a model wrote from
-  // the linked turn goes.
   expect(second!.previous.question).toBe('and why?');
   expect(JSON.stringify(second)).not.toContain(`${RESOLVED} and why?`);
   expect(JSON.stringify([linking, first, second])).not.toContain('Confirm the trace');
   const drafted = file().find(turn => turn.text === 'What was drafted last week?')!;
   expect(file().find(turn => turn.text === 'and why?')!.carried).toContain(drafted.id);
-  // Nothing moved to make that so: the drafted turn is in the thread it started.
   expect(filed()['What was drafted last week?']).toBe('What was drafted last week?');
 });
 
@@ -480,7 +436,6 @@ test('the door stays shut while a question is on its way, and opens after with n
   await page.getByTestId('ask-field').fill('Who owns billing?');
   await page.getByTestId('ask-field').press('Enter');
   await expect(page.getByTestId('asking')).toBeVisible();
-  // On its way, neither the title nor the up arrow opens it: nothing can jump while an answer has yet to land.
   await page.getByTestId('ask-title').click();
   await page.getByTestId('ask-field').press('ArrowUp');
   await expect(page.getByTestId('door')).toHaveCount(0);
@@ -497,7 +452,6 @@ test('Capture opened by its shortcut over the door closes it and keeps its own E
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
   await ask(page, 'Who owns billing?');
   await ask(page, 'unrelated, what is for lunch?');
-  // Find holds the other conversation, so a Return in it would jump there.
   const door = await openDoor(page);
   await door.getByTestId('door-find').fill('billing');
   await expect(door.getByTestId('door-row').locator('.name')).toHaveText(['Who owns billing?']);
@@ -529,7 +483,7 @@ test('Capture opened by its shortcut over the door closes it and keeps its own E
 });
 
 test('an answer that does not say where a question asked with the conversations belongs is refused and its submission remains available', async () => {
-  // This Authority names the question and leaves out its place: with no previous turn there is no thread that could mean (T2).
+  // This Authority names the question and leaves out its place.
   run = await launch('ask-threads-unplaced');
   const { page } = run;
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
@@ -549,20 +503,16 @@ test('from a person\'s only conversation a new subject starts a second one: the 
   await ask(page, 'When does the pilot start?');
   // The first question ever is one to be placed too: its list is empty.
   expect(asks()[0]).toEqual({ schema_version: 3, question: 'When does the pilot start?', threads: [], labels: true, places: true, research_clarification: true });
-  // In that conversation, a question about it continues it.
   await ask(page, 'who decided that?');
   expect(asks()[1]).toMatchObject({ previous: { purpose: 'follow_up', question: 'When does the pilot start?' }, threads: [] });
   await expect(page.getByTestId('question')).toHaveText(['When does the pilot start?', 'who decided that?']);
-  // An unrelated one, typed in the same conversation: the list still goes, empty, so the answer can say the subject is
-  // new. A new subject has no line and no Undo.
+  // The list still goes, empty, so the answer can say the subject is new.
   await ask(page, 'an unrelated one: what is for lunch?');
   expect(asks()[2]).toMatchObject({ question: 'an unrelated one: what is for lunch?', previous: { purpose: 'follow_up' }, threads: [] });
   await expect(page.locator('.msg.you').last()).toHaveText('an unrelated one: what is for lunch?');
-  await expect(page.getByTestId('placed-undo')).toHaveCount(0);
   await expect(page.locator('.note:not(.stamp)')).toHaveCount(0);
   await expect.poll(filed).toEqual({ 'When does the pilot start?': 'When does the pilot start?', 'who decided that?': 'When does the pilot start?',
     'an unrelated one: what is for lunch?': 'an unrelated one: what is for lunch?' });
-  // Two conversations behind the door now, the first under the label its follow-up brought.
   const door = await openDoor(page);
   await expect(door.getByTestId('door-row').locator('.name')).toHaveText(['an unrelated one: what is for lunch?', 'When does the pilot start, who decided that']);
 });

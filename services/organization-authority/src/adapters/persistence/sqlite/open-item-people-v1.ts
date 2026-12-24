@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 
 function comparableName(value: string): string {
   return value.normalize('NFC').toLowerCase().normalize('NFC').replace(/\s+/gu, ' ').trim();
@@ -11,11 +10,7 @@ function comparableName(value: string): string {
  * `authority_project_memberships_v1`. Nothing here reads outside ECHO.
  */
 export class SqliteOpenItemPeopleV1 {
-  constructor(private readonly database: Database.Database) {
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Open item people require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} state with foreign keys enabled`);
-    }
-  }
+  constructor(private readonly database: Database.Database) {}
 
   /** Display names and whether each membership is active, for these memberships of the organization. */
   people(organizationId: string, membershipIds: readonly string[]): ReadonlyMap<string, { readonly name: string; readonly active: boolean }> {

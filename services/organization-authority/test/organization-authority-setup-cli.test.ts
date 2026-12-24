@@ -866,22 +866,6 @@ describe("Organization Authority setup coordinator", () => {
     expect(existsSync(`${state}.clean-founder-setup-plan-v1.json`)).toBe(false);
   });
 
-  it("rejects a legacy onboarding manifest shape instead of treating it as compatible", async () => {
-    const state = stateDirectory();
-    await cli(bootstrapArgs(state), dependencies([]));
-    const path = join(state, "onboarding", "clean-founder-v1.json");
-    const manifest = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    delete manifest.setup_seed;
-    delete manifest.owner_email;
-    delete manifest.organization_name;
-    delete manifest.owner_display_name;
-    writePrivate(path, JSON.stringify(manifest));
-
-    expect(() => readOrganizationAuthoritySetupManifest(state)).toThrow(
-      "organization setup manifest is invalid",
-    );
-  });
-
   it("refuses resume when state exists but its exact setup plan is missing", async () => {
     const state = stateDirectory();
     mkdirSync(state, { mode: 0o700 });

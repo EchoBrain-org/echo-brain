@@ -8,45 +8,9 @@ import {
 } from './validation.js';
 
 /**
- * Trigger runs (runs store and impact card v1, section 5; ADR-0032). A signed-in
- * person lists the runs made for their own approvals, asks the Authority to
- * start their oldest queued one (`next`, which the desktop sends with each
- * change check) or one by id (`start`), asks to try a failed one again, and
- * views a finished one as an impact card. One envelope:
- * `{schema_version: 1, operation, ...}`.
- *
- * A run holds no word read from outside ECHO. `view` rebuilds the card from
- * fresh reads for the viewer on every call and the API never returns more than
- * the card, its check time and how many cited items the viewer could not open.
- *
- * Open items (open items and Home v1, section 7; ADR-0033) are the items a
- * finished impact run found, one shared row each: the approved meeting's own
- * actions (follow-ups thread v1) and the existing items the meeting affects.
- * `home` lists what waits on the caller, `items` and `item` show the rows the
- * caller can see, and `send`, `set_state` and `assign` change them. A row's
- * own fields are ECHO's: its decision is shown only to a viewer who can read
- * it, and what the item says now only to a viewer who opened it in its tool
- * in this request. Each row says how that live read went (`reach`), so an
- * outage is never shown as lost access. `read` says how much to read:
- * `rows` answers the same rows with no live read, so a list shows them at once
- * and reads live only the rows it shows; `counts` (`items` only) answers the
- * counts and stages alone and opens nothing. `items` with `states` pages over
- * the items in those states only, so a list reads its current work first and
- * never opens a closed item to throw it away; `mine` and `involved` with
- * `changed_since` page over the items sent, handed on or set since then, so a
- * change check's reader pages only what moved, not every closed item. Each
- * decision's stage says whether its impact run is the caller's own (`mine`).
- * `home` lists the newest handoffs first (the latest of `sent_at`,
- * `owner_set_at` and `state_set_at`). Notification discovery pages through
- * `items` separately so Home's twenty-row display limit does not hide
- * assignments.
- *
- * A follow-up may also come from a chat answer (ADR-0053): the Ask writer drafts
- * it and the Authority saves it with the answer, `unsent`, in the asker's own
- * list. It has no run and no decision (`run_id` is null). Only its creator
- * sees it until it is sent, then its owner does too. Its creator may change
- * its text and due date (`edit`) and sends or dismisses it on its own
- * (`send_item`). `home` lists the caller's unsent ones as `drafts`.
+ * A run holds no word read from outside ECHO: `view` rebuilds its card from fresh reads for the viewer on every call. An open
+ * item's decision is shown only to a viewer who can read it, and what the item says now only to a viewer who opened it in its
+ * tool in this request. A follow-up from a chat answer is seen only by its creator until it is sent, then by its owner too.
  */
 export const PERSON_RUNS_PATH_V1 = '/v1/person/runs';
 
@@ -54,11 +18,21 @@ export type PersonRunStateV1 = 'pending' | 'running' | 'done' | 'failed';
 export type PersonRunErrorCodeV1 = 'no_access' | 'unavailable' | 'timed_out' | 'research_failed';
 
 /**
- * How much an open-items read reads; absent, it reads each row live. `rows`: the same answer with no live read, so every item's
- * reach is `not_read` and no desk is bound (follow-ups thread v1, F8). `counts` (`items` only): the summary and stages alone,
- * no items and no cursor.
+ * Absent, each row is read live. `rows`: no live read, so every item's reach is `not_read`. `counts`: the summary and stages
+ * alone, no items and no cursor.
  */
 export type PersonOpenItemsReadV1 = 'rows' | 'counts';
+
+/**
+ * The state and owner when the caller selected a follow-up to dismiss or reopen. A guarded change
+ * answers `conflict` if either value or the time it was set has changed.
+ */
+export interface PersonOpenItemStateGuardV1 {
+  readonly state: 'open' | 'not_relevant';
+  readonly state_set_at: string | null;
+  readonly owner_membership_id: string;
+  readonly owner_set_at: string | null;
+}
 
 // `list` and `home` are separate variants so `Extract<…, { operation: 'list' }>` still names one.
 export type PersonRunsRequestV1 =
@@ -70,47 +44,25 @@ export type PersonRunsRequestV1 =
   | { readonly schema_version: 1; readonly operation: 'view'; readonly run_id: string }
   | { readonly schema_version: 1; readonly operation: 'items'; readonly scope: 'mine' | 'involved' | 'run' | 'record' | 'project'; readonly id?: string; readonly cursor?: string;
       readonly read?: PersonOpenItemsReadV1;
-      /**
-       * Items in these states only (a non-empty subset, each once; never beside `counts`): the page and its cursor go over them
-       * alone, while the summary and stages still cover the whole scope. A cursor pages the same list: the caller sends the same
-       * states with it.
-       */
+      /** Narrows the page and its cursor alone; the summary and stages still cover the whole scope. */
       readonly states?: readonly PersonOpenItemStateV1[];
-      /**
-       * `mine` and `involved` only, never beside `counts` (desktop refresh and notifications v1; ADR-0036): items whose latest
-       * of when they were sent, their owner set and their state set is at or after this UTC millisecond time. Like `states`, it
-       * narrows the page and its cursor alone (the caller sends it again with a cursor); the summary and stages still cover the
-       * whole scope.
-       */
+      /** Items sent, handed on or set at or after this time. Like `states`, it narrows the page and its cursor alone. */
       readonly changed_since?: string }
   | { readonly schema_version: 1; readonly operation: 'item'; readonly item_id: string; readonly read?: 'rows' }
   | { readonly schema_version: 1; readonly operation: 'send'; readonly run_id: string; readonly command_id: string;
       /**
-       * Any non-empty subset of the run's unsent items (follow-ups thread v1, F1): `include: true` sends one to its owner
-       * (`open`, with an optional owner pick), `include: false` dismisses it (`not_relevant`), and an unsent item not listed
-       * stays unsent. A listed item that is no longer unsent answers `conflict` and nothing is written. A `command_id` already
-       * sent answers its first counts again when it lists the same items, and `conflict` when it lists any others.
+       * `include: true` sends an item to its owner, `false` dismisses it, and an unsent item not listed stays unsent. A
+       * `command_id` already sent answers its first counts again for the same items, and `conflict` for any others.
        */
       readonly items: readonly { readonly item_id: string; readonly include: boolean; readonly owner_membership_id?: string }[] }
-  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant' }
-  /**
-   * Changes an item's owner to an active member. Before Send only its approver may (the owner is stored at once, `picked`;
-   * follow-ups thread v1, F2); once sent, its approver, its owner or a lead of one of the decision's active projects
-   * (`reassigned`). Its current owner again writes nothing, except the approver taking on an item ECHO gave them for want of
-   * a match (`approver`): that is stored as their choice (`picked`, or `reassigned` once sent).
-   */
+  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant';
+      readonly expected?: PersonOpenItemStateGuardV1 }
+  /** Before Send only its approver may; once sent, its approver, its owner or a lead of one of the decision's active projects. */
   | { readonly schema_version: 1; readonly operation: 'assign'; readonly item_id: string; readonly owner_membership_id: string }
-  /**
-   * Sends or dismisses one unsent follow-up that came from a chat (ADR-0053); only its creator may. `include: true` sends it to
-   * its owner (`open`), with an optional owner pick; it answers `invalid_request` while nobody owns it. `include: false`
-   * dismisses it (`not_relevant`). A `command_id` already used on the item answers its first result again.
-   */
+  /** One unsent follow-up from a chat, by its creator only; `include: false` dismisses it. */
   | { readonly schema_version: 1; readonly operation: 'send_item'; readonly item_id: string; readonly command_id: string; readonly include: boolean;
       readonly owner_membership_id?: string }
-  /**
-   * Changes the text, the due date or both of a follow-up that came from a chat (ADR-0053); only its creator may, and only
-   * until it is closed. `expected` is its one line; `due_on` is a calendar day, or null to clear it. At least one is given.
-   */
+  /** A follow-up from a chat, by its creator only, until it is closed. A null `due_on` clears the date. */
   | { readonly schema_version: 1; readonly operation: 'edit'; readonly item_id: string; readonly expected?: string; readonly due_on?: string | null };
 
 export interface PersonRunV1 {
@@ -122,19 +74,10 @@ export interface PersonRunV1 {
 }
 
 export type PersonOpenItemStateV1 = 'unsent' | 'open' | 'done' | 'not_relevant';
-/**
- * What an item is: an action the approved meeting decided (`action`, follow-ups thread v1), or an existing item the impact
- * check found the meeting affects: a Jira ticket, a page, another ECHO record or an ECHO document.
- */
+/** `action`: decided in the approved meeting. The others: existing items the impact check found the meeting affects. */
 export type PersonOpenItemKindV1 = 'action' | 'ticket' | 'page' | 'record' | 'document';
 export type PersonOpenItemOwnerMatchV1 = 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned';
-/**
- * How this request's live read of an item went, for this viewer. `opened`: it
- * was read, and `current` shows it. `no_access`: the viewer's own access
- * refused it. `unavailable`: the read failed otherwise (an outage, a rate
- * limit, a timeout), which says nothing about access. `not_read`: no read was
- * tried for it in this request.
- */
+/** `no_access`: the viewer's own access refused the read. `unavailable`: it failed otherwise, which says nothing about access. */
 export type PersonOpenItemReachV1 = 'opened' | 'no_access' | 'unavailable' | 'not_read';
 export interface PersonOpenItemPersonV1 { readonly membership_id: string; readonly name: string; readonly active: boolean }
 /** Only for a viewer who can read the decision now. ECHO data. */
@@ -153,38 +96,27 @@ export interface PersonOpenItemV1 {
   /** Only a creator gets the private meeting link. Other authorized task readers see its origin category. */
   readonly meeting_origin?: string | null;
   readonly item_id: string;
-  /** The impact run that found it, or null for a follow-up that came from a chat (ADR-0053): it has no run and no decision. */
+  /** Null for a follow-up from a chat, which has no run and no decision. */
   readonly run_id: string | null;
   readonly kind: PersonOpenItemKindV1;
   readonly decision?: PersonOpenItemDecisionV1;
   readonly current?: PersonOpenItemCurrentV1;
   readonly relation: 'conflicts' | 'needs_updating' | null;
   readonly expected: string | null;
-  /**
-   * ECHO's own due date for it, a calendar day, or null. A follow-up from a chat carries the day its creator set. A meeting's
-   * action carries the day of its approved deadline in the meeting's own time zone. The same day for every reader.
-   */
+  /** The same day for every reader: a meeting's action carries the day of its deadline in the meeting's own time zone. */
   readonly due_on: string | null;
   readonly approver: PersonOpenItemPersonV1;
   readonly owner: PersonOpenItemPersonV1 & { readonly match: PersonOpenItemOwnerMatchV1 };
   readonly waits_on: 'owner' | 'approver' | 'leads';
   readonly state: PersonOpenItemStateV1;
   readonly created_at: string; readonly sent_at: string | null; readonly state_set_at: string | null;
-  /** Who last set its state (Send included), with `state_set_at`; null exactly when `state_set_at` is (follow-ups thread v1, F3). */
   readonly state_set_by: PersonOpenItemPersonV1 | null;
-  /** When and by whom its owner was last picked or reassigned; both null while the owner is the one ECHO matched. */
+  /** Both null while the owner is the one ECHO matched. */
   readonly owner_set_at: string | null; readonly owner_set_by: PersonOpenItemPersonV1 | null;
-  /**
-   * What Send did with it, as stored and then frozen: null while it is unsent, true when Send included it (it went to its owner),
-   * false when Send dismissed it. A later state change leaves it as Send set it.
-   */
+  /** As Send set it, then frozen: a later state change leaves it. */
   readonly send_included: boolean | null;
-  /**
-   * `edit`: the caller may change its text and due date. `send`: the caller may send or dismiss it on its own (`send_item`).
-   * Both are only ever true on a follow-up from a chat, for its creator.
-   */
+  /** `edit` and `send` are only ever true on a follow-up from a chat, for its creator. */
   readonly can: { readonly set_state: boolean; readonly assign: boolean; readonly edit: boolean; readonly send: boolean };
-  /** `current` comes exactly with `opened`. */
   readonly reach: PersonOpenItemReachV1;
 }
 export interface PersonHomeSendV1 {
@@ -203,24 +135,20 @@ export interface PersonOpenItemsDecisionCountV1 {
 export interface PersonImpactStageV1 {
   readonly record_sha256: string; readonly run_id: string;
   readonly state: PersonRunStateV1; readonly error_code: PersonRunErrorCodeV1 | null;
-  /** The stage's run is the caller's own: they approved the decision, so they may Send or Try again. */
+  /** True when the caller approved the decision, so they may Send or Try again. */
   readonly mine: boolean;
 }
 
 export interface PersonRunsResultsV1 {
   list: { readonly runs: readonly PersonRunV1[] };
   /**
-   * `running` while an attempt is going, this call's or an earlier one's. `pending` when nothing started and the run stays
-   * queued: a run is held, unclaimed, while the search index has not caught up (its decision is not yet searchable). Holding
-   * costs the Authority a few reads, so the next check-in (`next`) or `start` tries it again; unlike `busy`, it is no reason to
-   * wait longer.
+   * `pending`: held, unclaimed, while the search index has not caught up, so the next check-in or `start` tries it again; unlike
+   * `busy`, it is no reason to wait longer.
    */
   start: { readonly state: 'pending' | 'running' | 'busy' | 'done' | 'failed' };
   /**
-   * The caller's oldest queued impact check (pending, or running with a lapsed lease), started as `start` starts one:
-   * `running` once this call or an earlier one runs it, `pending` while the search index lags (held, unclaimed), `busy` while
-   * another of the caller's runs is running or the Authority already runs as many as it allows, and `idle` when none is
-   * queued (or another check-in finished it first).
+   * The caller's oldest queued run, `pending` as in `start`. `busy`: another of the caller's runs is running, or the Authority
+   * already runs as many as it allows. `idle`: none is queued.
    */
   next: { readonly state: 'idle' | 'pending' | 'running' | 'busy' };
   retry: { readonly state: 'pending' };
@@ -229,25 +157,22 @@ export interface PersonRunsResultsV1 {
           /** At most twenty: newest handoffs first. */
           readonly items: readonly PersonOpenItemV1[];
           readonly waiting: number;
-          /** The caller's unsent follow-ups that came from a chat, newest first; at most twenty. */
+          /** Unsent follow-ups from a chat, newest first; at most twenty. */
           readonly drafts: readonly PersonOpenItemV1[] };
   items: { readonly items: readonly PersonOpenItemV1[]; readonly next_cursor: string | null;
            readonly summary: PersonOpenItemsSummaryV1; readonly stages: readonly PersonImpactStageV1[] };
   item: { readonly item: PersonOpenItemV1 };
   send: { readonly sent: number; readonly not_relevant: number };
-  set_state: { readonly state: 'open' | 'done' | 'not_relevant' };
+  set_state: { readonly state: 'open' | 'done' | 'not_relevant'; readonly state_set_at?: string | null };
   assign: { readonly owner: PersonOpenItemPersonV1 };
   send_item: { readonly state: 'open' | 'not_relevant' };
   edit: { readonly expected: string; readonly due_on: string | null };
 }
 
 export const PERSON_RUNS_MAX_RESPONSE_BYTES_V1 = 1024 * 1024;
-/** Transport: the open items one `items` page returns; `next_cursor` reads on. No validator checks it. */
+/** Transport: the open items one `items` page returns. */
 export const PERSON_OPEN_ITEMS_PAGE_V1 = 50;
-/**
- * Presentation: the Send rows, item rows and drafts Home shows at once; every
- * one is in the follow-ups list, which pages. No validator checks it.
- */
+/** Presentation: the rows Home shows at once; the follow-ups list pages through every one. */
 export const PERSON_HOME_ROWS_V1 = 20;
 
 const RUN_ID = /^run_[A-Za-z0-9-]{4,60}$/;
@@ -267,7 +192,7 @@ const RESULT_KEYS: Readonly<Record<keyof PersonRunsResultsV1, readonly string[]>
 });
 const START_STATES: readonly string[] = ['pending', 'running', 'busy', 'done', 'failed'];
 const NEXT_STATES: readonly string[] = ['idle', 'pending', 'running', 'busy'];
-/** `involved` (desktop refresh and notifications v1; ADR-0036): `mine` plus the items you last handed on, that you may read. */
+/** `involved`: `mine` plus the items you last handed on, that you may read. */
 const SCOPES = ['mine', 'involved', 'run', 'record', 'project'] as const;
 const SET_STATES = ['open', 'done', 'not_relevant'] as const;
 const ITEM_STATES = ['unsent', ...SET_STATES] as const;
@@ -277,7 +202,6 @@ const RELATIONS = ['conflicts', 'needs_updating'] as const;
 const WAITS_ON = ['owner', 'approver', 'leads'] as const;
 const REACHES = ['opened', 'no_access', 'unavailable', 'not_read'] as const;
 const CURRENT_DETAILS = ['assignee', 'status', 'due_at'] as const;
-/** No count of its own: the request or response body that carries a list bounds it. */
 const ANY = Number.POSITIVE_INFINITY;
 
 function matching(value: unknown, pattern: RegExp, label: string): string {
@@ -343,15 +267,24 @@ function sendItems(value: unknown): Extract<PersonRunsRequestV1, { readonly oper
   return Object.freeze(items);
 }
 
+function stateGuard(value: unknown): PersonOpenItemStateGuardV1 {
+  const expected = asEnumerableRecord(value, 'Runs request expected item');
+  assertExactKeys(expected, ['state', 'state_set_at', 'owner_membership_id', 'owner_set_at'], 'Runs request expected item');
+  return Object.freeze({
+    state: oneOf(expected.state, ['open', 'not_relevant'], 'Runs request expected state'),
+    state_set_at: timestampOrNull(expected.state_set_at, 'Runs request expected state time'),
+    owner_membership_id: membershipId(expected.owner_membership_id, 'Runs request expected owner'),
+    owner_set_at: timestampOrNull(expected.owner_set_at, 'Runs request expected owner time'),
+  });
+}
+
 export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1 {
   const request = asEnumerableRecord(value, 'Runs request');
   const operation = request.operation;
   if (typeof operation !== 'string' || !Object.hasOwn(REQUEST_KEYS, operation)) fail('Runs request operation is invalid');
   const kind = operation as PersonRunsRequestV1['operation'];
-  // `items` may leave out its scope id and its cursor, and may ask for items in some states only; `home`, `items` and `item` may
-  // say how much to read.
   const optional = (kind === 'items' ? ['id', 'cursor', 'read', 'states', 'changed_since'] : kind === 'home' || kind === 'item' ? ['read']
-    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'edit' ? ['expected', 'due_on'] : [])
+    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'set_state' ? ['expected'] : kind === 'edit' ? ['expected', 'due_on'] : [])
     .filter(key => Object.hasOwn(request, key));
   assertExactKeys(request, ['schema_version', 'operation', ...REQUEST_KEYS[kind], ...optional], 'Runs request');
   if (request.schema_version !== 1) fail('Runs request version is invalid');
@@ -368,7 +301,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
       return Object.freeze({ schema_version: 1 as const, operation: kind, run_id: runId(request.run_id, 'Runs request run id') });
     case 'items': {
       const scope = oneOf(request.scope, SCOPES, 'Runs request scope');
-      // `mine` and `involved` name no id; every other scope names its run, record or project.
       const personal = scope === 'mine' || scope === 'involved';
       if (personal === Object.hasOwn(request, 'id')) fail('Runs request scope id is invalid');
       const read = readMode(request, ['rows', 'counts'] as const);
@@ -376,7 +308,6 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
       if (read.read === 'counts' && (Object.hasOwn(request, 'cursor') || filtered)) fail('Runs request counts takes no cursor or states');
       const states = filtered ? list(request.states, 'Runs request states', ITEM_STATES.length, 1).map(state => oneOf(state, ITEM_STATES, 'Runs request state')) : [];
       unique(states, 'Runs request states');
-      // What changed since a time: one person's own items only, and a list to page, never the counts of a whole scope.
       const since = Object.hasOwn(request, 'changed_since');
       if (since && (!personal || read.read === 'counts')) fail('Runs request changed_since is for a mine or involved list');
       if (since) assertTimestamp(request.changed_since, 'Runs request changed_since');
@@ -397,7 +328,11 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
         command_id: matching(request.command_id, COMMAND_ID, 'Runs request command id'), items: sendItems(request.items),
       });
     case 'set_state':
-      return Object.freeze({ schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'), state: oneOf(request.state, SET_STATES, 'Runs request state') });
+      return Object.freeze({
+        schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'),
+        state: oneOf(request.state, SET_STATES, 'Runs request state'),
+        ...(Object.hasOwn(request, 'expected') ? { expected: stateGuard(request.expected) } : {}),
+      });
     case 'send_item': {
       const picked = Object.hasOwn(request, 'owner_membership_id');
       if (typeof request.include !== 'boolean') fail('Runs request send include is invalid');
@@ -467,7 +402,6 @@ function owner(value: unknown): PersonOpenItemV1['owner'] {
 function decision(value: unknown): PersonOpenItemDecisionV1 {
   const entry = asEnumerableRecord(value, 'Open item decision');
   assertExactKeys(entry, ['approval_id', 'record_sha256', 'title', 'first_line', 'approved_at', 'project_ids'], 'Open item decision');
-  // The same approval id a run names as its event ref.
   assertString(entry.approval_id, 'Open item decision approval id', 128);
   assertTimestamp(entry.approved_at, 'Open item decision approved_at');
   return Object.freeze({
@@ -475,7 +409,6 @@ function decision(value: unknown): PersonOpenItemDecisionV1 {
     title: line(entry.title, 'Open item decision title'),
     first_line: entry.first_line === null ? null : line(entry.first_line, 'Open item decision first line'),
     approved_at: entry.approved_at as string,
-    // A decision's projects are among its record's associations.
     project_ids: Object.freeze(list(entry.project_ids, 'Open item decision project list', ANY).map(id => validateProjectIdV1(id, 'Open item decision project id'))),
   });
 }
@@ -516,7 +449,6 @@ function openItem(value: unknown): PersonOpenItemV1 {
   if ((owner_set_by === null) !== (owner_set_at === null)) fail('Open item owner_set_by does not match owner_set_at');
   if (entry.send_included !== null && typeof entry.send_included !== 'boolean') fail('Open item send_included is invalid');
   if ((state === 'unsent') !== (entry.send_included === null)) fail('Open item send_included does not match its state');
-  // A follow-up from a chat has no run and no decision (ADR-0053); only one of those may be edited or sent on its own.
   const run_id = entry.run_id === null ? null : runId(entry.run_id, 'Open item run id');
   if ('meeting_origin' in entry && (run_id !== null || (entry.meeting_origin !== null &&
       (typeof entry.meeting_origin !== 'string' || !/^ctx_[0-9a-f]{64}$/.test(entry.meeting_origin))))) fail('Open item meeting source is invalid');
@@ -583,11 +515,11 @@ function stage(value: unknown): PersonImpactStageV1 {
   });
 }
 
-/** Transport bounds apply before parsing; the Authority runs the same checks on what it sends. */
 export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(operation: K, value: unknown): PersonRunsResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(RESULT_KEYS, operation)) fail('Runs response operation is invalid');
   const result = asEnumerableRecord(value, 'Runs response');
-  assertExactKeys(result, RESULT_KEYS[operation], 'Runs response');
+  const stateTime = operation === 'set_state' && Object.hasOwn(result, 'state_set_at');
+  assertExactKeys(result, stateTime ? ['state', 'state_set_at'] : RESULT_KEYS[operation], 'Runs response');
   const checked = (response: PersonRunsResultsV1[keyof PersonRunsResultsV1]): PersonRunsResultsV1[K] => {
     if (utf8ByteLength(JSON.stringify(response)) > PERSON_RUNS_MAX_RESPONSE_BYTES_V1) fail('Runs response exceeds its bound');
     return Object.freeze(response) as PersonRunsResultsV1[K];
@@ -633,7 +565,10 @@ export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(
     case 'send':
       return checked({ sent: count(result.sent, 'Send sent count'), not_relevant: count(result.not_relevant, 'Send not-relevant count') });
     case 'set_state':
-      return checked({ state: oneOf(result.state, SET_STATES, 'Set state result') });
+      return checked({
+        state: oneOf(result.state, SET_STATES, 'Set state result'),
+        ...(stateTime ? { state_set_at: timestampOrNull(result.state_set_at, 'Set state result time') } : {}),
+      });
     case 'send_item':
       return checked({ state: oneOf(result.state, ['open', 'not_relevant'] as const, 'Send item result') });
     case 'edit':

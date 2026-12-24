@@ -260,19 +260,20 @@ absent metadata is omitted. Participants are source observations, not confirmed
 attendance. No email or opaque participant ID substitutes for a missing name.
 An ECHO record approval does not establish who authorized its business decision.
 
-The record list always carries optional source metadata; no request header
-selects it. Each readable record may include
-`source_metadata.record_approved_by.display_name`, resolved from the approval
+The record list never releases the signed envelope or a log position
+([ADR-0020](../decisions/ADR-0020-minimized-person-layer-1-record-projection.md)).
+For each readable record the Authority builds the record as Ask cites it, and
+adds its approval id and which of the reader's own projects it is shared with
+and filed in. `cited.approved_by` is resolved from the approval
 core's recorded approver (the record approver projector): its exact
 organization, principal, and membership tuple. The lookup
 uses the current directory display name, including historical revoked tenures
 when they remain available; it supplies no job title, email, or authorization.
-Participants continue to come from the approved brief. The signed envelope and
-record schema are unchanged, and the client still accepts a record without the
-optional metadata.
+Participants come from the approved brief, by name only. A record whose
+approver has no such name is listed without one.
 
 Current membership and record visibility are checked again before releasing
-the enriched response, whose digest is included in the existing read audit.
+the response, whose digest is included in the existing read audit.
 Missing and inaccessible records both produce an empty result. Source details,
 including meeting titles in the sources, are cleared when the app loses focus or the conversation
 changes and reloaded on return. Runtime processing and telemetry are unchanged.

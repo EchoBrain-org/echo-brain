@@ -55,7 +55,6 @@ test('a project is one feed of notes and documents, More reads older ones in ord
   await expect(rows).toHaveCount(13);
   expect(await top()).toBe(bottom);
 
-  // Opening the project again is a new visit: its first page, from the top.
   await page.getByTestId('sidebar-project').nth(1).click();
   await expect(rows).toHaveCount(10);
   expect(await top()).toBe(0);
@@ -73,7 +72,6 @@ test('a document reads a page of text at a time, and Save original writes the ch
   await expect(page.getByTestId('reader-chunk')).toHaveText(['Open a design role in November.']);
   await page.getByTestId('reader-actions').click();
   await expect(page.getByTestId('reader-next')).toBeDisabled();
-  // Opened by its ref, a page of text at a time.
   const opens = run.calls().filter(call => call.path === '/v1/person/open');
   expect(opens.map(call => call.body)).toEqual([{ schema_version: 1, ref: `document:${DOCUMENT}` }, { schema_version: 1, ref: `document:${DOCUMENT}`, cursor: expect.any(String) }]);
 
@@ -92,11 +90,9 @@ test('a document reads a page of text at a time, and Save original writes the ch
   await expect(page.getByTestId('reader-save-status')).toHaveText('Original saved to your selected file.');
   expect(readFileSync(target, 'utf8')).toBe('%PDF-1.4 Q4 hiring plan\n');
   expect(await app.evaluate(() => (globalThis as { echoTestSaveNames?: string[] }).echoTestSaveNames)).toEqual(['Q4 hiring plan.pdf']);
-  // The page never held the path, and the log names none.
   expect(await page.content()).not.toContain(folder);
   expect(readFileSync(join(run.userData, 'logs', 'desktop.log'), 'utf8')).not.toContain('echo-save-');
 
-  // The client never replaces a file: the same place again asks for a new name, and nothing is read.
   const originals = () => run.calls().filter(call => call.path.endsWith('/original')).length;
   expect(originals()).toBe(1);
   await page.getByTestId('reader-actions').click();
@@ -129,7 +125,6 @@ test('an original can leave the project it is in, or be added to another, and th
   expect(dissociate).toHaveLength(1);
   expect(dissociate[0]!.body).toMatchObject({ project_id: APOLLO, context_id: `ctx_${'a'.repeat(64)}`, kind: 'echo-project-context-dissociate-v1' });
 
-  // A saved note only you can read, opened from Only me, goes to another project, which opens on it.
   await page.getByTestId('sidebar-only-me').click();
   await page.getByTestId('only-me-row').filter({ hasText: 'Pricing decision from Tuesday sync' }).click();
   await expect(page.getByTestId('reader-text')).toContainText('usage-based pricing');
@@ -144,7 +139,6 @@ test('an original can leave the project it is in, or be added to another, and th
   const associate = run.calls().filter(call => call.path === '/v1/person/projects/context/associate');
   expect(associate.map(call => call.body)).toEqual([expect.objectContaining({ project_id: BEACON, context_id: `ctx_${'d'.repeat(64)}` })]);
 
-  // An empty project offers Capture, into it.
   await page.getByTestId('sidebar-project').nth(0).click();
   await page.getByTestId('empty-capture').click();
   await expect(page.getByTestId('capture-place')).toHaveText('Apollo');
@@ -159,7 +153,6 @@ test('a lead adds someone at once, Undo removes only them, and making a lead or 
   await page.getByTestId('members-button').click();
   const members = page.getByTestId('member-row');
   await expect(members).toHaveText(['AAriLead', 'MCMaya Chen']);
-  // You never manage your own row.
   await expect(page.getByTestId('member-more')).toHaveCount(1);
   await expect(page.getByTestId('candidate-row')).toHaveText(['RKRaj KumarAdd', 'AMAna MillsAdd']);
   await page.getByTestId('people-find').fill('raj');
@@ -188,7 +181,6 @@ test('a lead adds someone at once, Undo removes only them, and making a lead or 
   await page.getByTestId('member-more').click();
   await page.getByTestId('member-remove').click();
   await expect(page.getByTestId('people-confirm')).toContainText('Remove Maya Chen?');
-  // Escape steps back from the question, not out of People.
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('people-confirm')).toHaveCount(0);
   await expect(page.getByTestId('people')).toBeVisible();
@@ -198,7 +190,6 @@ test('a lead adds someone at once, Undo removes only them, and making a lead or 
   await expect(members).toHaveText(['AAriLead']);
   expect(changes('remove')).toHaveLength(2);
 
-  // Another app in front: People closes, and the rows a file can land on stay.
   await emit(app, 'echo-test:conceal');
   await expect(page.getByTestId('people')).toHaveCount(0);
   await expect(page.getByTestId('members-button')).toHaveCount(0);
@@ -210,22 +201,18 @@ test('a change whose reply was lost is never called made: Try again resends the 
   const { page } = run;
   const adds = () => run.calls().filter(call => call.path === '/v1/person/projects/members/add').map(call => call.body!);
   await page.getByTestId('sidebar-project').nth(0).click();
-  // People over a note: its line shows once, in People.
   await page.getByTestId('feed-row').click();
   await expect(page.getByTestId('reader-text')).toBeVisible();
   await page.getByTestId('members-button').click();
   await page.getByTestId('candidate-add').first().click();
   await expect(page.getByTestId('change-error')).toHaveText('This may not have been sent.');
   await expect(page.getByTestId('people-added')).toHaveCount(0);
-  // Nothing else changes until it is settled.
   await expect(page.getByTestId('candidate-add').first()).toBeDisabled();
   await expect(page.getByTestId('member-more')).toBeDisabled();
   expect(await quitPrompts(run)).toEqual(['A project change may not have finished.']);
 
-  // Closed and opened again, it shows at the top of the page, then back in People.
   await page.getByTestId('people-close').click();
   await expect(page.getByTestId('change-banner')).toContainText('This may not have been sent.');
-  // A save's toast does not hide it.
   await page.getByTestId('write-button').click();
   await page.getByTestId('compose-body').fill('Kickoff notes');
   await page.getByTestId('compose-send').click();

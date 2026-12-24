@@ -4,8 +4,9 @@ import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import { PERSON_ASK_CHECK_REQUEST_KIND_V1, validatePersonAskCheckRequestV1, validatePersonAskCheckV1, type PersonPageCitationV1 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { ConfluenceConnectionStoreV1 } from '@echo-brain/provider-confluence/confluence-connection-store-v1';
-import { JiraConnectionStoreV1 } from '@echo-brain/provider-jira/jira-connection-store-v1';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '@echo-brain/provider-confluence/confluence-validation-v1';
+import { JIRA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-jira/jira-validation-v1';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { SqliteImpactItemsV1 } from '../src/adapters/persistence/sqlite/impact-items-v1.js';
 import { SqliteOpenItemPeopleV1 } from '../src/adapters/persistence/sqlite/open-item-people-v1.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
@@ -14,7 +15,6 @@ import type { PersonSourceCheckV1 } from '../src/application/ports/person-source
 import { openConfluencePersonLiveRuntimeV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { openJiraPersonLiveRuntimeV1 } from '../src/composition/jira-person-live-runtime-v1.js';
 import { createPersonAskCheckV1, type PersonAskCheckLiveFailureV1 } from '../src/composition/person-ask-check-v1.js';
-import { personLiveConnectorDefinitionsV1 } from '../src/composition/person-live-connector-registry-v1.js';
 import { confluencePersonLiveConnectorsV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { jiraPersonLiveConnectorsV1 } from '../src/composition/jira-person-live-runtime-v1.js';
 import { FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1 } from './fixtures/fake-confluence-v1.js';
@@ -35,7 +35,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
 
 /** The owner connected to a tool: a completed consent in its store, and a Nango that hands back that person's own token. */
-function connected(store: JiraConnectionStoreV1 | ConfluenceConnectionStoreV1, cloud: string, site: string) {
+function connected(store: PersonConnectionStoreV1, cloud: string, site: string) {
   const attempt = store.begin(person).attempt;
   store.complete(person, attempt, 'fixture-reference', cloud, 'fixture-account', site);
   const tags = { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: attempt };
@@ -71,7 +71,7 @@ describe('Ask source check through the Jira connection', () => {
   /** The real Jira runtime over a fake Jira Cloud holding these issues as the owner sees them; `reply` overrides a bulk read. */
   function jira(issues: Map<string, Record<string, unknown>>, reply?: (ids: readonly string[]) => Response | undefined) {
     const database = new Database(':memory:');
-    const store = new JiraConnectionStoreV1(database);
+    const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
     const nango = connected(store, FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1);
     const bulk: { readonly ids: readonly string[]; readonly fields: readonly string[] }[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -150,7 +150,7 @@ describe('Ask source check through the Confluence connection', () => {
   /** The real Confluence runtime over a fake Confluence Cloud holding these pages, all in space 42 and visible to the owner. */
   function confluence(pages: Map<string, Page>, fail: { readonly versions?: number } = {}) {
     const database = new Database(':memory:');
-    const store = new ConfluenceConnectionStoreV1(database);
+    const store = new PersonConnectionStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1);
     const nango = connected(store, FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1);
     const calls: { readonly path: string; readonly query: URLSearchParams }[] = [];
     const metadata = (page: Page, body: boolean) => ({ id: page.id, spaceId: '42', title: `Page ${page.id}`, status: page.status, version: { number: page.version, createdAt: '2026-10-20T09:00:00.000Z' },
@@ -265,14 +265,13 @@ describe('the Ask source checks a tool registers', () => {
   it('are the items connector\'s alone, so each tool is checked once', () => {
     const jiraDatabase = new Database(':memory:');
     const confluenceDatabase = new Database(':memory:');
-    const jiraNango = connected(new JiraConnectionStoreV1(jiraDatabase), FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1);
-    const confluenceNango = connected(new ConfluenceConnectionStoreV1(confluenceDatabase), FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1);
+    const jiraNango = connected(new PersonConnectionStoreV1(jiraDatabase, JIRA_PERSON_PROVIDER_V1), FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1);
+    const confluenceNango = connected(new PersonConnectionStoreV1(confluenceDatabase, CONFLUENCE_PERSON_PROVIDER_V1), FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1);
     const unusedFetch = vi.fn(async () => { throw new Error('unused'); }) as unknown as typeof globalThis.fetch;
-    const definitions = personLiveConnectorDefinitionsV1({ live_connectors: [
+    const definitions = [
       ...jiraPersonLiveConnectorsV1(() => openJiraPersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration: configuration(FIXTURE_JIRA_CLOUD_V1), seams: { database: jiraDatabase, nango: jiraNango, fetch: unusedFetch } })),
       ...confluencePersonLiveConnectorsV1(() => openConfluencePersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration: configuration(FIXTURE_CONFLUENCE_CLOUD_V1), seams: { database: confluenceDatabase, nango: confluenceNango, fetch: unusedFetch } })),
-    ] });
-    // A tool's connectors share its runtime, so they open with the same grants.
+    ];
     const authorize = () => { throw new Error('unused'); };
     const opened = definitions.map(definition => definition.open(sessions, authorize));
     cleanups.push(() => { for (const runtime of opened) runtime.close(); jiraDatabase.close(); confluenceDatabase.close(); });

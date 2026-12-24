@@ -28,7 +28,6 @@ function click(
 ) {
   return {
     schema_version: 4 as const,
-    disposition: "resolution" as const,
     action: "approve" as const,
     approval_id,
     snapshot_sha256,
@@ -42,9 +41,7 @@ function click(
       slack_user_id: TARGET.slack_subject_id,
       channel_id: "D012ABCDEF",
       message_ts: "1712345678.123456",
-      message_user_id: "U098BOTAPP",
       message_app_id: TARGET.api_app_id,
-      message_bot_id: "B012ABCDEF",
     },
     ...patch,
   };

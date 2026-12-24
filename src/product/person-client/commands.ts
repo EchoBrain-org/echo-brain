@@ -8,7 +8,7 @@ import { PersonQueryInputError, personQuestionToSend, validatePersonAnswerPrevio
 import { validatePersonSourceEvidenceReadRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonListRequestV1, validatePersonOpenRequestV1, type PersonListRequestV1, type PersonOpenRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonRunsRequestV1, type PersonRunsRequestV1 } from '@echo-brain/organization-api';
-import { personCitedRecordV1, type PersonCitedRecordV1 } from '@echo-brain/organization-api';
+import type { PersonCitedRecordV1 } from '@echo-brain/organization-api';
 import { validatePersonAskCheckRequestV1, type PersonAskCheckRequestV1 } from '@echo-brain/organization-api';
 import { validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3 } from '@echo-brain/organization-api';
 import type { PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerThreadV1 } from '@echo-brain/organization-api';
@@ -91,6 +91,7 @@ const OPTIONS = {
   "record-sha256": { type: "string" },
   brief: { type: "boolean" },
   "only-me": { type: "boolean" },
+  "include-own-notes": { type: "boolean" },
   ref: { type: "string" },
 } as const;
 
@@ -146,7 +147,7 @@ const RULES: Readonly<
   runs: { accepts: ["request"], requires: ["request"] },
   reviews: { accepts: ["request"], requires: ["request"] },
   changes: {},
-  "project-activity": {},
+  "project-activity": { accepts: ["include-own-notes"] },
   "ask-source": {
     accepts: ["source-id", "revision-id", "source-sha256", "representation-sha256", "anchor-sha256", "document-id", "project"],
     requires: ["source-id", "revision-id", "source-sha256", "representation-sha256", "anchor-sha256"],
@@ -295,9 +296,9 @@ Runs a versioned request against approved-record impact runs and the open items 
   edit                 with item_id and expected (one line), due_on (YYYY-MM-DD, or null to clear it) or both: changes a follow-up from a chat; its creator only, until it is done or dismissed
 A follow-up from a chat (an Ask answer drafted it) has run_id null, no decision, and its own due_on; can.edit and can.send say what you may do to it.
 `,
-  "project-activity": `usage: echo-brain person project-activity
+  "project-activity": `usage: echo-brain person project-activity [--include-own-notes]
 
-Reads when something new last arrived in each of your active projects from someone else, with no content: a meeting approved into it, a note or document filed into it, or a follow-up of its meetings sent, handed on or set to a new state. Each counts only when you can read it, and your own never counts. Prints echo-person-project-activity-v1 as its last line: one item per project, latest_at a UTC time or null when nothing arrived.
+Reads when something new last arrived in each of your active projects from someone else, with no content: a meeting approved into it, a note or document filed into it, or a follow-up of its meetings sent, handed on or set to a new state. Each counts only when you can read it, and your own never counts in latest_at. --include-own-notes also reads your newest note in each project and your newest only-me note, as times. Prints echo-person-project-activity-v1 as its last line: one item per project, latest_at a UTC time or null when nothing arrived.
 `,
   changes: `usage: echo-brain person changes
 
@@ -318,7 +319,8 @@ Lists active people in your organization by name, or narrows the list with a nam
   records: `usage: echo-brain person records [--limit <1-100>] [--query <text>] [--record-sha256 <sha256:64hex> [--brief]]
 
 Search --limit is 1–10; list --limit is 1–100. Queries use the same text bounds as Ask. Lists recent records, searches the current index, or retrieves one exact readable cited record. --limit can refine --query; --record-sha256 cannot be combined with either.
---brief prints that one record as Ask cites it (echo-person-cited-record-v1) in place of its signed envelope: the meeting, when it was approved, its approver, up to 32 participants and its policy, and every decision, action and rationale, each with the atom id Ask citations carry and up to 3 quotes. A record you cannot read fails with not_found.
+Each listed record has its approval id, its digest, which of your projects it is shared with (audience_project_ids) and filed in (association_project_ids), and the record as Ask cites it (cited).
+--brief prints only the cited part of the one record asked for (echo-person-cited-record-v1): the meeting, when it was approved, its approver, its participants and its policy, and every decision, action and rationale, each with the atom id Ask citations carry and its quotes. A record you cannot read fails with not_found.
 `,
   documents: `usage: echo-brain person documents <upload-v2|status-v2|pending|retry|abandon|search-v2|download-v2|associate|dissociate> [options]
 
@@ -784,16 +786,14 @@ function optionalRecordLimit(
   return Number(value);
 }
 
-/** --brief: the one record asked for, as Ask cites it. None readable is not_found; anything else is not a record Ask cites. */
+/** --brief: the one record asked for, as Ask cites it. None readable is not_found. */
 function citedRecord(listed: Awaited<ReturnType<PersonClient["records"]>>, recordSha256: string): PersonCitedRecordV1 {
-  const records = listed.kind === "echo-clean-person-record-list-v1" ? listed.records : [];
+  const records = listed.kind === "echo-clean-person-record-list-v2" ? listed.records : [];
   if (records.length === 0) throw new PersonAuthorityClientError("not_found", null, "No record you can read has that digest");
-  try {
-    if (records.length !== 1 || records[0]!.record_sha256 !== recordSha256) throw new Error("Another record came back");
-    return personCitedRecordV1(records[0]!);
-  } catch {
-    throw new PersonAuthorityClientError("invalid_response", null, "Person Authority returned a record Ask cannot cite");
+  if (records.length !== 1 || records[0]!.record_sha256 !== recordSha256) {
+    throw new PersonAuthorityClientError("invalid_response", null, "Person Authority returned another record");
   }
+  return records[0]!.cited;
 }
 
 interface BrowserOpenerOptions {
@@ -841,9 +841,9 @@ async function completePersonLogin(input: {
   readonly login_grant?: string;
   readonly invitation_expires_at?: string;
   /**
-   * The address the invitation names, when it carries one. It is sent as an
-   * OIDC `login_hint` to the directly opened browser, but is never written to
-   * the terminal's machine-readable output.
+   * The address the invitation names. It is sent as an OIDC `login_hint` to
+   * the directly opened browser, but is never written to the terminal's
+   * machine-readable output.
    */
   readonly expected_email?: string;
   readonly stdout: Output;
@@ -934,9 +934,7 @@ async function completePersonLogin(input: {
         throw new Error(
           input.login_grant === undefined
             ? "No existing ECHO identity was found. Ask the ECHO owner for an invitation."
-            : input.expected_email === undefined
-              ? "The selected Google account has no active ECHO identity. Select the invited Google account, or ask the ECHO owner to reissue the invitation."
-              : "Sign-in could not be completed with the account named in the private invitation. Ask the ECHO owner to reissue the invitation, then run this command again and choose that account in the Google account chooser.",
+            : "Sign-in could not be completed with the account named in the private invitation. Ask the ECHO owner to reissue the invitation, then run this command again and choose that account in the Google account chooser.",
         );
       }
       if (handoffResult.code === "retryable") {
@@ -1364,7 +1362,7 @@ export async function runPersonClientCli(
         break;
       case 'project-activity':
         // The bare project activity is the last line, as the desktop reads it.
-        print(stdout, await client.projectActivity(dependencies.abort_signal));
+        print(stdout, await client.projectActivity(dependencies.abort_signal, values["include-own-notes"] === true));
         break;
       case "ask-source": {
         const project_id = optionalProject(values);

@@ -1,4 +1,3 @@
-import { validateOrganizationPersonTools } from '@echo-brain/provider-slack-client/organization-api/person-tools';
 import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
 import { ORGANIZATION_API_PERSON_SLACK_IDENTITY_LINK_CHALLENGES_PATH, ORGANIZATION_API_PERSON_SLACK_IDENTITY_LINK_COMPLETIONS_PATH } from "@echo-brain/provider-slack-client/organization-api/person-slack-identity-link";
 import { ORGANIZATION_API_PERSON_SLACK_DISCONNECT_PATH } from "@echo-brain/provider-slack-client/organization-api/person-tools";
@@ -235,7 +234,7 @@ export function createSlackPersonExternalIdentityRuntimeBundleV1(input: {
         return Object.freeze({
           application: createSlackExternalIdentityHttpApplicationV1({ service: application, browser, setup }),
           tools: async (token: string): Promise<readonly OrganizationPersonToolV4[]> => {
-            const current = validateOrganizationPersonTools(await application.tools(token));
+            const current = await application.tools(token);
             const organizationSetup = setup.organizationSetupForCaller(token);
             const tools = current.tools.map(tool => Object.freeze({
               tool_id: 'slack', display_name: 'Slack (approval notifications)', availability: tool.availability,

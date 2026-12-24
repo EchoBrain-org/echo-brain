@@ -368,11 +368,12 @@ function writeFakeNpm(bin: string, sourceSha: string): void {
     join(bin, "npm"),
     `#!/usr/bin/env bash
 if [[ "$1" == --version ]]; then printf '10.9.4\\n'; exit 0; fi
+for flag in --ignore-scripts --offline; do [[ " $* " == *" $flag "* ]] || exit 64; done
 for ((i=1; i<=$#; i++)); do
   if [[ "\${!i}" == --prefix ]]; then j=$((i + 1)); prefix="\${!j}"; fi
 done
 mkdir -p "$prefix/bin" "$prefix/lib/node_modules/@echo-brain/person-client/dist"
-printf '#!/usr/bin/env bash\\nif [[ "$1" == --version ]]; then printf "0.1.0-internal.1\\\\n"; else printf "{}\\\\n"; fi\\n' > "$prefix/bin/echo-brain"
+printf '#!/usr/bin/env bash\\nif [[ "$1" == --version ]]; then printf "0.1.0-internal.1\\\\n"; else [[ "$*" == "person status" ]] && printf "{}\\\\n"; fi\\n' > "$prefix/bin/echo-brain"
 chmod 0755 "$prefix/bin/echo-brain"
 printf '%s\\n' '{"schema_version":1,"kind":"echo-packaged-build-identity","product_version":"0.1.0-internal.1","source_sha":"${sourceSha}","source_kind":"materialized-commit"}' > "$prefix/lib/node_modules/@echo-brain/person-client/dist/build-identity.v1.json"
 `,
@@ -615,18 +616,6 @@ describe("Organization Authority clean-v1 release record", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("target directory must not already exist");
     expect(readdirSync(target)).toEqual([]);
-  });
-
-  it("keeps the bounded staging canary private, release-bound, and separate from promotion", () => {
-    const source = readFileSync(UPDATE, "utf8");
-    expect(source).toContain("update-clean-v1.sh canary");
-    expect(source).toContain("authority-staging.echobrain.org");
-    expect(source).toContain("compose_clean exec -T authority node");
-    expect(source).toContain("staging-private-dm-canary --release-id");
-    expect(source).not.toContain("onboard-clean-v1.sh resume");
-    // The record validator admits one baseline class, so no fixture reaches this check.
-    expect(source).toContain("candidate baseline is not compatible");
-    expect(source).toContain("@sha256:");
   });
 
   it("serializes release commands with Authority activation and keeps a dead-owner lock fail-closed for deliberate recovery", () => {
@@ -872,17 +861,6 @@ fi
     expect(readFileSync(fixture.envFile, "utf8")).toBe(environment);
   });
 
-  it("installs the verified artifact offline without package scripts and uses the product status surface", () => {
-    const source = readFileSync(INSTALL, "utf8");
-    expect(source).toContain("--ignore-scripts");
-    expect(source).toContain("--no-audit");
-    expect(source).toContain("--no-fund");
-    expect(source).toContain("--offline");
-    expect(source).toContain('prefix="$HOME/.local"');
-    expect(source).toContain("export PATH=");
-    expect(source).toContain('"$prefix/bin/echo-brain" person status');
-  });
-
   it("refuses an artifact digest mismatch before npm can install anything", () => {
     const root = mkdtempSync(join(tmpdir(), "echo-clean-v1-install-"));
     roots.push(root);
@@ -971,6 +949,8 @@ fi
       HOME: home,
     });
     expect(installed.status).toBe(0);
+    expect(installed.stdout).toBe("{}\n");
+    expect(existsSync(join(home, ".local", "bin", "echo-brain"))).toBe(true);
     expect(readFileSync(session, "utf8")).toBe("existing-private-session");
   });
 

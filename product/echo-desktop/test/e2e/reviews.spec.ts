@@ -13,8 +13,6 @@ test('a staging approval remains reviewable without an advertised meeting source
   await expect(row).toBeVisible();
   expect(reviews()).toContainEqual({ schema_version: 1, operation: 'reviews' });
   await page.getByTestId('sidebar-tools').click();
-  await expect(page.getByTestId('tools')).not.toContainText('Paste a meeting');
-  await expect(page.getByTestId('tools')).not.toContainText('Synthetic staging meetings');
   await expect(page.locator('[data-tool="slack"]')).toContainText('Slack (approval notifications)');
   await expect(page.locator('[data-tool="granola"]')).toContainText('Not turned on');
   await page.getByTestId('sidebar-home').click();

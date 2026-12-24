@@ -1,5 +1,3 @@
-// Only me's rows (One place to look v1, variant I): a grey kind mark, the title, a tile per project it is filed in, and a short
-// age. Rows carry project names only (ADR-0024 N-20), so a tile takes its hue from the one project of yours with that name.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { State } from '../../src/renderer/store.js';
 import type { ListItem } from '../../src/shared/protocol.js';
@@ -127,7 +125,6 @@ describe('the kind mark', () => {
       expect(mark.props.title).toBe(title);
       expect(shape(mark.props.children)).toEqual(shape(render(Icon())));
       expect(tree.props['aria-label']).toMatch(new RegExp(`^${title.split(' · ')[0]}: ${of.title}\\.`));
-      // No boxed icon, and nothing on who can read it: every row here is only yours.
       expect(elements(tree).filter(node => /\b(item-icon|mark)\b/.test(String(node.props.class ?? '')))).toEqual([]);
       expect(elements(tree).filter(node => /Only me|Organization/.test(String(node.props['aria-label'] ?? '') + String(node.props.title ?? '')))).toEqual([]);
     }

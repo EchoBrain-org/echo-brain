@@ -1,5 +1,3 @@
-// Follow-ups with no meeting behind them (ADR-0053): Home's Send rows list your drafts from a chat, each opening its page; a
-// follow-ups list says "From a chat" where a meeting would be; and its page edits it, and sends or dismisses it on its own.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList, ItemPage } from '../../src/renderer/store.js';
 import type { OpenItemView } from '../../src/shared/protocol.js';
@@ -11,7 +9,6 @@ vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
 vi.mock('preact/hooks', original => plainHooks(original));
 
 const me = { membership_id: ACCOUNT.membership_id, name: 'Fixture', active: true };
-/** Your draft from a chat, not sent: nobody owns it yet, due Nov 20. */
 const draft = chatDraft;
 const owned = (n = 1) => draft(n, { owner: { ...MINA, active: true, match: 'picked' } });
 
@@ -20,9 +17,7 @@ let items: Map<string, OpenItemView>;
 let held: Held;
 /** Per item: what another window does to it as a send reaches the Authority, which then loses its reply. */
 let lost: Map<string, (item: OpenItemView) => OpenItemView>;
-/** Reads of one item fail while set, as an outage would. */
 let failItem: boolean;
-/** Reads of a list's rows fail while set. */
 let failItems: boolean;
 /** Items a write makes gone for you: a send_item's reply is then lost; a set_state answers. */
 let vanish: Set<string>;
@@ -94,14 +89,13 @@ describe('Home lists your drafts from a chat (ADR-0053)', () => {
     click(row);
     await flush();
     expect(store.followUpShown()).toMatchObject({ kind: 'item', item_id: 'itm_chat-0001' });
-    // Two: one Send line, naming the newest.
     const two = { ...store.getState(), home: home([draft(2), draft(1)]), followUps: null };
     expect(text(byTestId(render(Home({ state: two })), 'need-category')[0])).toMatch(/^Send2Chat task 2and 1 more/u);
   });
 });
 
 describe('a follow-ups list with a follow-up from a chat', () => {
-  it('says "From a chat" on its row, ticks it only once someone owns it, and sends it on its own beside a meeting\'s', async () => {
+  it('says "From a chat" on its row, selects unowned drafts for dismissal, and sends owned ones on their own beside a meeting\'s', async () => {
     const store = await startStore();
     const { FollowUps } = await import('../../src/renderer/screens/follow-ups.js');
     const meeting = followUp(1, { approver: me, state: 'unsent', sent_at: null, state_set_at: null, state_set_by: null, send_included: null,
@@ -117,18 +111,19 @@ describe('a follow-ups list with a follow-up from a chat', () => {
     expect(byTestId(row('itm_chat-0001'), 'follow-up-from').map(text)).toEqual(['From a chat']);
     expect(byTestId(row(meeting.item_id), 'follow-up-from')).toEqual([]);
     expect(row('itm_chat-0001').props.title).toBe('Follow-up · From a chat · No owner yet · Due Nov 20');
-    // No owner: no tick; owned: a tick, as a meeting's.
     const box = (id: string) => elements(row(id)).filter(node => node.props.class === 'send-box');
-    expect([box('itm_chat-0001').length, box('itm_chat-0002').length, box(meeting.item_id).length]).toEqual([0, 1, 1]);
+    expect([box('itm_chat-0001').length, box('itm_chat-0002').length, box(meeting.item_id).length]).toEqual([1, 1, 1]);
     expect(store.sendable(draft(1))).toBe(false);
     expect(store.dismissable(draft(1))).toBe(true);
 
-    // Ticked and sent: the meeting's in its check's send, the chat's on its own.
-    store.getState().followUps = { route: store.getState().route, views: [{ ...list, ticks: { [meeting.item_id]: true, 'itm_chat-0002': true } }], changed: false };
+    store.getState().followUps = { route: store.getState().route, views: [{ ...list, ticks: { [meeting.item_id]: true, 'itm_chat-0001': true, 'itm_chat-0002': true } }], changed: false };
     await store.sendTicked(true);
     await flush();
     expect(sent('send')).toMatchObject([{ run_id: meeting.run_id, items: [{ item_id: meeting.item_id, include: true }] }]);
     expect(sent('send_item')).toMatchObject([{ item_id: 'itm_chat-0002', include: true }]);
+    expect((store.followUpShown() as FollowUpList).ticks).toEqual({ 'itm_chat-0001': true });
+    await store.sendTicked(false);
+    expect(sent('send_item')).toMatchObject([{ item_id: 'itm_chat-0002', include: true }, { item_id: 'itm_chat-0001', include: false }]);
   });
 });
 
@@ -158,7 +153,6 @@ describe('a follow-up from a chat on its page', () => {
     expect(await store.editFollowUp({ expected: 'Chat task 1, revised', due_on: null })).toBe(true);
     expect(sent('edit')).toEqual([{ schema_version: 1, operation: 'edit', item_id: 'itm_chat-0001', expected: 'Chat task 1, revised', due_on: null }]);
     expect(text(byTestId(shown(), 'follow-up-said'))).toBe('Saved');
-    // No due date any more: none is said.
     expect(text(elements(shown()).find(node => node.props.class === 'card-meta'))).toBe('Follow-up · From a chat');
     await store.sendFollowUp(true);
     await flush();
@@ -207,7 +201,6 @@ describe('review fixes on a list and a page: a lost reply is settled by what hap
       ticks: { 'itm_chat-0001': true, 'itm_chat-0002': true }, sends: {}, expanded: {}, busy: false, said: null, picker: null, stale: false,
     };
     store.getState().followUps = { route: store.getState().route, views: [list], changed: false };
-    // The first goes; the second's reply is lost.
     await store.sendTicked(true);
     await flush();
     expect(sent('send_item').map(request => request.owner_membership_id)).toEqual([MINA.membership_id, MINA.membership_id]);
@@ -270,7 +263,6 @@ describe('second review on a list and a page', () => {
     await flush();
     const shown = () => render(FollowUp({ state: store.getState(), page: store.followUpShown() as ItemPage }));
     const aside = () => elements(shown()).find(node => node.type === 'aside');
-    // Its cached copy shows, but nothing acts on it: no Send, Dismiss or Edit, and the owner is not a picker.
     expect(elements(aside()).filter(node => node.type === 'button').map(text)).toEqual([]);
     expect(byTestId(shown(), 'follow-up-edit')).toEqual([]);
     await store.sendFollowUp(true);
@@ -280,7 +272,6 @@ describe('second review on a list and a page', () => {
     expect((store.followUpShown() as ItemPage).picker).toBeNull();
     expect(sent('send_item')).toEqual([]);
     expect(sent('edit')).toEqual([]);
-    // Read: it acts again.
     release(ok(owned(1)));
     await flush();
     expect(elements(aside()).filter(node => node.type === 'button').map(text)).toEqual(['MPMina', 'Send to Mina', 'Dismiss']);
@@ -304,10 +295,8 @@ describe('second review on a list and a page', () => {
 });
 
 describe('third review: meeting wording, and nothing acts from a copy not read since', () => {
-  /** A meeting's follow-up not sent yet, yours to send, as Sam's (Mina's) when the page read it. */
   const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'name' }, state: 'unsent', sent_at: null, state_set_at: null,
     state_set_by: null, send_included: null, waits_on: 'approver', can: { set_state: false, assign: true, edit: false, send: false } });
-  /** Your chat follow-up, sent to Mina and open. */
   const sentChat = (): OpenItemView => ({ ...owned(1), state: 'open', sent_at: '2026-11-18T11:00:00.000Z', state_set_at: '2026-11-18T11:00:00.000Z', state_set_by: me,
     send_included: true, waits_on: 'owner', can: { set_state: true, assign: true, edit: true, send: false } });
   async function page(item: OpenItemView) {
@@ -468,7 +457,6 @@ describe('final round: gone clears on a good read, a meeting send never names th
   it('a gone chat follow-up read again successfully shows the card and its actions again', async () => {
     const { store, shown, buttons } = await page(owned(1), 'itm_chat-0001', false);
     expect((store.followUpShown() as ItemPage).gone).toBe(true);
-    // Assigned back to you: its notification reads the open page again.
     items.set('itm_chat-0001', owned(1));
     store.retryFollowUp();
     await flush();

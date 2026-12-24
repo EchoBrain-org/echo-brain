@@ -1,8 +1,7 @@
 import Database from 'better-sqlite3';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { JiraConnectionStoreV1 } from '../../jira/src/jira-connection-store-v1.js';
-import { ConfluenceConnectionStoreV1 } from '../../confluence/src/confluence-connection-store-v1.js';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../../confluence/src/confluence-validation-v1.js';
 import { JIRA_PERSON_PROVIDER_V1 } from '../../jira/src/jira-validation-v1.js';
 import { createPersonConnectionLifecycleV1 } from '@echo-brain/provider-runtime/person-connection-lifecycle-v1';
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
@@ -14,30 +13,7 @@ const person = { organization_id: 'org-fixture', principal_id: 'person-fixture',
 const cloud = '00000000-0000-4000-8000-000000000007';
 const site = 'https://fixture.atlassian.net';
 
-describe('person-discovered workspace uses the shared consent lifecycle', () => {
-  it('pins a verified workspace on first consent and refuses workspace drift on reconnect', async () => {
-    const database = new Database(':memory:');
-    try {
-      let workspace = cloud; let tags: Readonly<Record<string, string>> = {};
-      const store = new PersonConnectionStoreV1(database, GRANOLA_PERSON_PROVIDER_V1);
-      const shared = createPersonConnectionLifecycleV1({ provider: GRANOLA_PERSON_PROVIDER_V1, store,
-        fetch: vi.fn(), authenticate: () => ({ ...person, authorization_sha256: canonicalSha256(person) }),
-        nango: { connect: async value => { tags = value; return { link: 'https://connect.nango.dev/fixture' }; },
-          find: async value => { expect(value).toEqual(tags); return 'reference'; },
-          connection: async () => ({ tags, access_token: 'synthetic' }), disconnect: async () => {} },
-        verify: async (_authenticated, input) => { input.require_account('fixture@example.test'); return { account_id: 'fixture@example.test', scope_id: workspace, origin: 'https://mcp.granola.ai' }; },
-      });
-      const first = await shared.application.connect({ access_token: 'person-session' });
-      expect(await shared.application.status({ access_token: 'second-client-same-person', attempt: first.attempt })).toMatchObject({ status: 'complete' });
-      const original = store.current(person)!;
-      expect(original.binding.external_scope_id).toBe(cloud);
-      const reconnect = await shared.application.connect({ access_token: 'person-session' });
-      workspace = '00000000-0000-4000-8000-000000000008';
-      expect(await shared.application.status({ access_token: 'person-session', attempt: reconnect.attempt })).toMatchObject({ status: 'failed', failure_reason: 'account_mismatch' });
-      expect(store.current(person)?.active).toBe(false);
-      expect(() => store.requireCurrent(original.binding)).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
-    } finally { database.close(); }
-  });
+describe('person-discovered workspace custody', () => {
   it('checks a reconnect workspace in the atomic store commit too', () => {
     const database = new Database(':memory:');
     try {
@@ -96,12 +72,12 @@ describe('person-discovered workspace uses the shared consent lifecycle', () => 
 
 describe('shared Atlassian custody with separate product identities', () => {
   it.each([
-    { product: 'jira', Store: JiraConnectionStoreV1 },
-    { product: 'confluence', Store: ConfluenceConnectionStoreV1 },
-  ])('binds a $product connection to its own grant hash format', ({ product, Store }) => {
+    { product: 'jira', provider: JIRA_PERSON_PROVIDER_V1 },
+    { product: 'confluence', provider: CONFLUENCE_PERSON_PROVIDER_V1 },
+  ])('binds a $product connection to its own grant hash format', ({ product, provider }) => {
     const database = new Database(':memory:');
     try {
-      const store = new Store(database);
+      const store = new PersonConnectionStoreV1(database, provider);
       const attempt = store.begin(person);
       const next = store.complete(person, attempt.attempt, 'reference-fixture', cloud, 'account-fixture', site);
       const grant = { kind: `echo-${product}-person-read-grant-v1`, ...person, cloud, account: 'account-fixture', reference: next.reference, version: next.version };
@@ -113,7 +89,7 @@ describe('shared Atlassian custody with separate product identities', () => {
   it('reads an attempt row stored without status as pending, so it never blocks a new consent', () => {
     const database = new Database(':memory:');
     try {
-      const store = new JiraConnectionStoreV1(database);
+      const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
       const stale = store.begin(person);
       // A Jira attempt row written before attempts carried status (2026-10-01).
       database.prepare('UPDATE jira_person_attempt_v1 SET body_json=? WHERE attempt=?').run(JSON.stringify({ person, expires: stale.expires }), stale.attempt);
@@ -127,8 +103,8 @@ describe('shared Atlassian custody with separate product identities', () => {
   it('keeps grants and consent attempts independent even for the same person and reference', () => {
     const database = new Database(':memory:');
     try {
-      const jira = new JiraConnectionStoreV1(database);
-      const confluence = new ConfluenceConnectionStoreV1(database);
+      const jira = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
+      const confluence = new PersonConnectionStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1);
       const jiraAttempt = jira.begin(person);
       const confluenceAttempt = confluence.begin(person);
       const jiraGrant = jira.complete(person, jiraAttempt.attempt, 'same-reference', cloud, 'account-fixture', site);
@@ -150,8 +126,8 @@ describe('people by connected account', () => {
   it('finds only the people whose active binding is this account on this site', () => {
     const database = new Database(':memory:');
     try {
-      const jira = new JiraConnectionStoreV1(database);
-      const confluence = new ConfluenceConnectionStoreV1(database);
+      const jira = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
+      const confluence = new PersonConnectionStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1);
       const otherCloud = '00000000-0000-4000-8000-000000000008';
       const member = (name: string) => ({ organization_id: 'org-fixture', principal_id: `person-${name}`, membership_id: `membership-${name}` });
       const connect = (store: PersonConnectionStoreV1, who: typeof person, account: string, scope = cloud) =>

@@ -35,20 +35,5 @@
       "allowed_external_packages": [],
       "allowed_node_builtins": []
     }
-  ],
-  "component_index_contract": {
-    "canonical_components": [
-      {
-        "name": "Person Confluence tool provider",
-        "path": "providers/confluence/client/src/person/confluence-tool-provider.ts",
-        "export": "createConfluencePersonToolProviderV1"
-      },
-      {
-        "name": "Confluence project mappings",
-        "path": "providers/confluence/client/src/organization-api/confluence-project-mapping-v1.ts",
-        "export": "validateConfluenceProjectMappingV1"
-      }
-    ],
-    "compatibility_entrypoints": []
-  }
+  ]
 }

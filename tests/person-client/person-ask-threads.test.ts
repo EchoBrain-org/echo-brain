@@ -1,31 +1,19 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
-  formatPersonAskProgressEventV3,
   validatePersonAskProgressResultLineV3,
-  type OrganizationPersonSessionV2,
   type PersonAnswerPreviousV1,
   type PersonAnswerThreadV1,
-  type PersonAskProgressEventV3,
 } from '@echo-brain/organization-api';
 import { PersonClient } from '../../src/product/person-client/client.js';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
-import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
+import { replying } from './ask-stream.js';
+import { lines, personCli, signedInHome } from './signed-in-home.js';
 
 // The asker's threads on `person ask` (ADR-0056, Ask threads v1 T5): the other threads and the thread's earlier turns
 // are validated before anything is sent and sent to /v7, and only an answer to an Ask that sent threads may place the
 // question among them or name a merge, by indexes into what was sent.
 
-const ORIGIN = 'https://authority.example.test';
 const NOW = '2026-10-25T17:00:00.000Z';
-const SESSION: OrganizationPersonSessionV2 = {
-  organization_id: 'org_00000000-0000-4000-8000-000000000001', principal_id: 'prn_00000000-0000-4000-8000-000000000001', membership_id: 'mem_00000000-0000-4000-8000-000000000001',
-  display_name: 'Maya Chen', membership_type: 'employee', identity_binding_id: 'oib_00000000-0000-4000-8000-000000000001', session_family_id: 'psf_00000000-0000-4000-8000-000000000001',
-  access_token: 'A'.repeat(43), refresh_token: 'R'.repeat(43), access_expires_at: '2026-10-25T17:10:00.000Z', refresh_expires_at: '2026-11-01T17:00:00.000Z', hard_reauthentication_at: '2026-11-01T17:00:00.000Z',
-};
 const ticket = {
   citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: 'cloud-1', ticket_id: '10482', permalink: 'https://example.atlassian.net/browse/THERM-482', text_sha256: canonicalSha256('THERM-482') },
   kind: 'ticket' as const, label: 'THERM-482: Thermal fixture fails at 45 °C', visibility: 'only_me' as const,
@@ -48,32 +36,11 @@ const elsewhere = (threads: readonly number[], extra: Record<string, unknown> = 
   schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope: { kind: 'global' as const }, outcome: 'clarify' as const, citations: [], parts: [],
   question: QUESTION, thread: { kind: 'other' as const, threads }, ...extra,
 });
-const RECEIPT = { looked_through: 0, elapsed_ms: 1, rows: [] };
-const stream = (events: readonly PersonAskProgressEventV3[]) => new Response(events.map(event => formatPersonAskProgressEventV3(event)).join(''),
-  { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
-const replying = (response: unknown) => vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(stream([{ type: 'answer', response, receipt: RECEIPT } as PersonAskProgressEventV3]));
 const bodyOf = (init: RequestInit | undefined) => JSON.parse(String(init?.body)) as Record<string, unknown>;
 
-const homes: string[] = [];
-afterEach(() => {
-  vi.restoreAllMocks();
-  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
-});
-function sessionHome(): string {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-ask-threads-'))); homes.push(home);
-  new PersonSessionStore(home).install(ORIGIN, 'oau_00000000-0000-4000-8000-000000000001', SESSION);
-  return home;
-}
+const sessionHome = () => signedInHome({ prefix: 'echo-person-ask-threads-', now: NOW });
 const client = (fetch: typeof globalThis.fetch) => new PersonClient({ home_directory: sessionHome(), now: () => NOW, fetch });
-function cli(fetch: typeof globalThis.fetch) {
-  const output = { stdout: '', stderr: '' };
-  const run = (argv: readonly string[]) => runPersonClientCli(argv, {
-    home_directory: sessionHome(), now: () => NOW, fetch,
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } },
-  });
-  return { output, run };
-}
-const lines = (text: string) => text.split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>);
+const cli = (fetch: typeof globalThis.fetch) => personCli({ home_directory: sessionHome(), now: () => NOW, fetch });
 const choices = { ...(({ thread: _thread, ...clarify }) => clarify)(elsewhere([0])), choices: [{ label: 'THERM-482', question: 'What are the details on THERM-482?' }] };
 
 describe('the asker\'s threads on the Person client (ADR-0056)', () => {

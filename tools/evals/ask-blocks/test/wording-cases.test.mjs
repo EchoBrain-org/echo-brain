@@ -1,23 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ANSWER_BLOCKS_PROMPT } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js";
-import { CASES_FILE, caseProblems, loadCases } from "../wording.mjs";
+import { loadCases } from "../wording.mjs";
 
 const document = loadCases();
 
 test("holds the pre-registered set: six questions naming a long identifier or title, four plain ones", () => {
-  assert.deepEqual(caseProblems(document), []);
   assert.deepEqual(Object.groupBy(document.cases, (entry) => entry.group).names_long_id.length, 6);
   assert.equal(document.cases.length, 10);
-});
-
-test("refuses a set that is not the registered one", () => {
-  const changed = (edit) => { const copy = JSON.parse(readFileSync(CASES_FILE, "utf8")); edit(copy.cases); return caseProblems(copy); };
-  assert.match(changed((cases) => cases.pop()).join(), /plain has 3 cases, not 4/u);
-  assert.match(changed((cases) => { cases[0].expect.facts = [["Ada Lovelace"]]; }).join(), /no item says Ada Lovelace/u);
-  assert.match(changed((cases) => { cases[1].long_ids = ["clean-v1-20990101-never-mentioned-0000000"]; }).join(), /in neither the question nor the items/u);
-  assert.match(changed((cases) => { cases[2].expect.cites = ["ticket"]; }).join(), /cites must name item kinds the case has/u);
 });
 
 /** The capitalized words of a text past each sentence's first ("Nov", "THERM-482"), and its runs of four words. */

@@ -2,24 +2,14 @@ import type { PersonMeetingRefV1 } from './person-list-v1.js';
 import type { PersonOpenItemKindV1, PersonOpenItemStateV1 } from './person-runs-v1.js';
 import { asEnumerableRecord, assertDigest, assertExactKeys, assertTimestamp, boundedLine as line, fail, oneOf, openItemId as itemId } from './validation.js';
 
-/**
- * A shared follow-up (an open item, ADR-0033) as Ask evidence (ADR-0040).
- * The citation names the item and nothing else: what the item says is read
- * again, under the viewer's own access, wherever it is shown.
- */
+/** Names the item and nothing else: what it says is read again, under the viewer's own access, wherever it is shown. */
 export interface PersonFollowUpCitationV1 {
   readonly kind: 'follow_up';
-  /** The open item's id, as the runs API names it. */
   readonly item_id: string;
 }
 
-/**
- * Opens the follow-up's item page: the runs API's `item` operation reads it
- * under the viewer's access. Not a person-open (ADR-0024) ref.
- */
+/** Opens the runs API's `item` read, under the viewer's access. */
 export type PersonFollowUpRefV1 = `follow_up:itm_${string}`;
-
-/** A follow-up's fields have no length of their own: the response that carries them bounds them. */
 
 /** The follow-up's decision, only for an asker who reads that decision now. */
 export interface PersonFollowUpDecisionV1 {
@@ -30,34 +20,21 @@ export interface PersonFollowUpDecisionV1 {
 }
 
 /**
- * Everything Ask reads of one follow-up (ADR-0040). Each field is one the
- * open-items policy shows this asker:
- * - `title`: the item's current title in its tool when the asker opened it
- *   there in this request, else ECHO's `expected` phrase, else `Follow-up`;
- * - `owner`, `status` and `expected`: ECHO's own row facts;
- * - `created_at`, `sent_at` and `reassigned_at`: ECHO's own dates, which the
- *   runs API shows whoever sees the row (research tool contract v1);
- * - `due_at`: from the item's tool, only with a title read from it;
- * - `decision`: only for an asker who reads the decision now.
+ * `title` is the item's title in its tool only when the asker opened it there in this request, else ECHO's `expected` phrase;
+ * `due_at` comes only with a title read from the tool. The other fields are ECHO's own row facts.
  */
 export interface PersonFollowUpEvidenceV1 {
   readonly item_id: string;
   readonly kind: PersonOpenItemKindV1;
   readonly title: string;
-  /** The owner's current directory display name. */
   readonly owner: string;
   readonly status: PersonOpenItemStateV1;
-  /**
-   * When ECHO created it: the open item's `created_at`. ECHO's follow-ups source always sets it; evidence built without it
-   * (as before research tool contract v1) still validates, and its desk item then has no created date.
-   */
   readonly created_at?: string;
   readonly sent_at?: string;
-  /** When its owner was last picked or reassigned: the open item's `owner_set_at`; absent while ECHO's own match stands. */
+  /** Absent while ECHO's own owner match stands. */
   readonly reassigned_at?: string;
   readonly due_at?: string;
   readonly decision?: PersonFollowUpDecisionV1;
-  /** What the decision requires of the item; absent when it is the title. */
   readonly expected?: string;
 }
 
@@ -81,7 +58,6 @@ export function validatePersonFollowUpRefV1(value: unknown, label = 'Follow-up r
   return value as PersonFollowUpRefV1;
 }
 
-/** The ref that opens the follow-up a citation names. */
 export function personFollowUpRefV1(citation: Pick<PersonFollowUpCitationV1, 'item_id'>): PersonFollowUpRefV1 {
   return validatePersonFollowUpRefV1(`follow_up:${citation.item_id}`);
 }

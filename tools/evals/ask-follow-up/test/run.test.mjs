@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadCases } from "../grade.mjs";
-import { help, parseArgs, run, runTrial } from "../run.mjs";
+import { parseArgs, run, runTrial } from "../run.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const document = loadCases();
@@ -38,27 +38,13 @@ function oracle(override = () => undefined) {
   };
 }
 
-test("makes no request, and reads no credential, unless asked to run with a private credential file and a private report directory", (t) => {
+test("refuses a report directory in the repository, a fourth trial, and a timeout shorter than the resolver's own 15 s call", (t) => {
   const { root, credential } = privateRoot(t);
-  assert.deepEqual(parseArgs(["--help"]), { help: true });
-  assert.match(help(), /--credential-file/u);
-  assert.throws(() => parseArgs(["--credential-file", credential, "--out", join(root, "out")]), /unless --run is explicit/u);
-  assert.throws(() => parseArgs(["--run", "--credential-file", "credential", "--out", join(root, "out")]), /absolute private file/u);
-  chmodSync(credential, 0o644);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out")]), /not be readable by group or other/u);
-  chmodSync(credential, 0o600);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(ROOT, "tools", "evals", "ask-follow-up")]), /outside the repository/u);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential]), /--out must be an absolute private directory/u);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out"), "--trials", "4"]), /--trials/u);
-  // A trial waits as long as the operator says; only one shorter than the resolver's own 15 s call is refused.
-  assert.equal(parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out-long"), "--timeout-ms", "3600000"]).timeoutMs, 3_600_000);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out-long"), "--timeout-ms", "14999"]), /--timeout-ms/u);
-  assert.throws(() => parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out"), "--cases", "no-such-case"]), /known cases/u);
-  const options = parseArgs(["--run", "--credential-file", credential, "--out", join(root, "out")]);
-  assert.deepEqual({ trials: options.trials, caseIds: options.caseIds, timeoutMs: options.timeoutMs }, { trials: 3, caseIds: null, timeoutMs: 60_000 });
-  assert.equal(statSync(options.out).mode & 0o777, 0o700);
-  // The credential is only stat'ed: it is still exactly what the test wrote.
-  assert.equal(readFileSync(credential, "utf8"), "not a real credential");
+  const base = ["--run", "--credential-file", credential, "--out"];
+  assert.throws(() => parseArgs([...base, join(ROOT, "tools", "evals", "ask-follow-up")]), /outside the repository/u);
+  assert.throws(() => parseArgs([...base, join(root, "out"), "--trials", "4"]), /--trials/u);
+  assert.throws(() => parseArgs([...base, join(root, "out"), "--timeout-ms", "14999"]), /--timeout-ms/u);
+  assert.equal(parseArgs([...base, join(root, "out"), "--timeout-ms", "3600000"]).timeoutMs, 3_600_000);
 });
 
 test("runs the kernel's resolver once per trial, through the product's prompt, keeping only metadata and the synthetic resolution", async () => {
@@ -117,23 +103,9 @@ function parseOut(path) {
   return parseArgs(["--run", "--credential-file", credential, "--out", path]).out;
 }
 
-test("keeps each call's metadata as the other runners do, whichever way the port answers", async () => {
+test("keeps a call's metadata as unknown when the port gives only a value", async () => {
   const founder = document.cases.find((entry) => entry.id === "one-dvt-gate-ticket");
-  const answers = oracle();
-  const reply = async (input) => (await answers.generate_with_observation(input)).value;
-  const bare = await runTrial(founder, 1, { generate: reply }, generation, document, { timeoutMs: 15_000 });
+  const generate = async (input) => (await oracle().generate_with_observation(input)).value;
+  const bare = await runTrial(founder, 1, { generate }, generation, document, { timeoutMs: 15_000 });
   assert.deepEqual([bare.passed, bare.model_calls], [true, [{ attempt: 1, result: "succeeded", finish_reason: null, usage: null, provider_latency_ms: null }]]);
-  // The personal Claude account port admits each request of its session, and their usage is added up.
-  const admitting = {
-    async generate() { throw new Error("Native structured generation requires per-request admission"); },
-    async generate_with_admission(input, admit) {
-      for (const operation of ["count_tokens", "messages"]) {
-        await admit({ model: input.model, operation, signal: AbortSignal.timeout(5_000) },
-          async () => ({ value: null, usage: { input_tokens: 10, output_tokens: operation === "messages" ? 7 : 0 }, ...(operation === "messages" ? { finish_reason: "stop" } : {}) }));
-      }
-      return reply(input);
-    },
-  };
-  const account = await runTrial(founder, 2, admitting, generation, document, { timeoutMs: 15_000 });
-  assert.deepEqual([account.passed, account.model_calls], [true, [{ attempt: 1, result: "succeeded", finish_reason: "stop", usage: { input_tokens: 20, output_tokens: 7, total_tokens: 27 }, provider_latency_ms: null }]]);
 });

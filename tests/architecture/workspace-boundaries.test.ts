@@ -47,17 +47,6 @@ interface BoundaryManifest {
   allowed_workspace_packages: string[];
   allowed_external_packages: string[];
   allowed_node_builtins: string[];
-  component_index_contract?: {
-    canonical_components: Array<{
-      name: string;
-      path: string;
-      export: string;
-    }>;
-    compatibility_entrypoints: Array<{
-      path: string;
-      targets: string[];
-    }>;
-  };
 }
 
 interface PackageManifest {
@@ -142,8 +131,7 @@ describe("workspace source boundaries", () => {
     });
   });
 
-  describe("ownership, layer and component-index refusals", () => {
-    const authorityPath = "services/organization-authority/source-boundary.v1.json";
+  describe("ownership and layer refusals", () => {
     const retiredRoot = readJson<Registry>(REGISTRY).retired_workspace_roots[0]!;
     const unlayered = "services/organization-authority/src/unlayered.ts";
     const orphan = "src/product/organization/orphan.ts";
@@ -151,6 +139,8 @@ describe("workspace source boundaries", () => {
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
     ] as const;
+    const entrypoint = "services/organization-authority/src/clean-live-main.ts";
+    const resetCli = "services/organization-authority/src/composition/organization-authority-reset-cli.ts";
     let result: BoundaryResult;
     beforeAll(() => {
       const fixture = fixtureRepository();
@@ -158,19 +148,8 @@ describe("workspace source boundaries", () => {
         const file = join(fixture, path);
         writeFileSync(file, `import '${dependency}';\n${readFileSync(file, "utf8")}`);
       }
+      writeFileSync(join(fixture, entrypoint), 'import "./composition/organization-authority-reset-cli.js";\n');
       mkdirSync(join(fixture, retiredRoot), { recursive: true });
-      const federationPath = "packages/federation-protocol/source-boundary.v1.json";
-      const federation = readFixtureJson<BoundaryManifest>(fixture, federationPath);
-      delete federation.component_index_contract;
-      writeFixtureJson(fixture, federationPath, federation);
-      const authority = readFixtureJson<BoundaryManifest>(fixture, authorityPath);
-      const contract = authority.component_index_contract!;
-      contract.canonical_components[0]!.path =
-        "services/organization-authority/src/composition/missing-organization-authority-composition-root.ts";
-      contract.compatibility_entrypoints[0]!.targets = [
-        "services/organization-authority/src/composition/organization-authority-service-cli.ts",
-      ];
-      writeFixtureJson(fixture, authorityPath, authority);
       for (const path of [unlayered, orphan]) {
         mkdirSync(dirname(join(fixture, path)), { recursive: true });
         writeFileSync(join(fixture, path), "export {};\n");
@@ -183,10 +162,8 @@ describe("workspace source boundaries", () => {
         `document parser and filesystem work in ${path}`,
         `layer rule '${layer}' rejects ${kind} ${dependency} in ${path}`,
       ]),
+      ["an entry point that imports another command", `layer rule 'authority-legacy-service-entrypoint-calls-composition' rejects edge: ${entrypoint} -> ${resetCli}`],
       ["a reintroduced retired workspace root", `retired workspace root remains: ${retiredRoot}`],
-      ["a workspace without a component index", "@echo-brain/federation-protocol: component_index_contract is required"],
-      ["a missing canonical Authority component path", "canonical component 'Organization Authority composition root' path is missing"],
-      ["a compatibility facade that targets the wrong implementation", "compatibility entrypoint must import only its declared implementation targets"],
       ["an owned source file outside every declared layer", `owned source file has no layer rule: ${unlayered}`],
       ["a module under a retired machine product root", `module remains under removed internal root: ${orphan}`],
     ])("refuses %s", (_label, message) => {
@@ -748,7 +725,6 @@ describe("workspace source boundaries", () => {
       boundary_root: root, source_root: `${root}/src`, package_json: `${root}/package.json`, entry_points: [source],
       owned_source_paths: [`${root}/src/**`], allowed_internal_paths: [`${root}/src/**`],
       allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [], runtime_assets: [],
-      component_index_contract: { canonical_components: [{ name: "Synthetic decoder", path: source, export: "decode" }], compatibility_entrypoints: [] },
       layer_rules: [{ name: "provider-owned", from: `${root}/src/**`, allowed_imports: [`${root}/src/**`], allowed_workspace_packages: [], allowed_external_packages: [], allowed_node_builtins: [] }],
     };
     writeFixtureJson(fixture, `${root}/source-boundary.v1.json`, manifest);

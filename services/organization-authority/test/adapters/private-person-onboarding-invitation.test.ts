@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  closeSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -11,12 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  discardPersonOnboardingInvitation,
-  reservePersonOnboardingInvitationTarget,
-  writePersonOnboardingInvitation,
-} from "../../src/adapters/files/private-person-onboarding-invitation.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { writePersonOnboardingInvitation } from "../../src/adapters/files/private-person-onboarding-invitation.js";
 
 const roots: string[] = [];
 
@@ -33,34 +28,24 @@ function directory(): string {
   return root;
 }
 
+const LOGIN_GRANT = {
+  login_grant: "G".repeat(43),
+  expires_at: "2026-08-21T00:15:00.000Z",
+};
+
 function options(outputPath: string) {
   return {
     output_path: outputPath,
     authority_url: "https://authority.example.com",
-    issued_login_grant: {
-      organization_id: "org_00000000-0000-4000-8000-000000000001",
-      principal_id: "prn_00000000-0000-4000-8000-000000000001",
-      membership_id: "mem_00000000-0000-4000-8000-000000000001",
-      membership_type: "employee" as const,
-      login_grant: "G".repeat(43),
-      expected_issuer: "https://identity.example.test/",
-      expected_email_sha256:
-        "sha256:630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd" as const,
-      issued_at: "2026-08-21T00:00:00.000Z",
-      expires_at: "2026-08-21T00:15:00.000Z",
-    },
+    expected_email: "founder@example.com",
+    issue_login_grant: vi.fn(() => LOGIN_GRANT),
   };
 }
 
 describe("private Person onboarding invitation", () => {
   it("writes only the canonical v2 bootstrap material as a 0600 file", () => {
     const path = join(directory(), "person.json");
-    const input = options(path);
-    const invitation = writePersonOnboardingInvitation(
-      reservePersonOnboardingInvitationTarget(input),
-      input.issued_login_grant,
-      { expected_email: "founder@example.com" },
-    );
+    const invitation = writePersonOnboardingInvitation(options(path));
 
     expect(invitation).toMatchObject({
       schema_version: 2,
@@ -72,41 +57,46 @@ describe("private Person onboarding invitation", () => {
     );
   });
 
-  it("refuses shell-shaped expected-email input before serializing an artifact", () => {
+  it("refuses shell-shaped expected-email input before issuing a grant", () => {
     const path = join(directory(), "person.json");
-    const input = options(path);
-    const reservation = reservePersonOnboardingInvitationTarget(input);
+    const input = { ...options(path), expected_email: "founder;$(id)@example.com" };
 
-    expect(() =>
-      writePersonOnboardingInvitation(reservation, input.issued_login_grant, {
-        expected_email: "founder;$(id)@example.com",
-      }),
-    ).toThrow("expected email is invalid");
-    discardPersonOnboardingInvitation(reservation);
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("expected email is invalid");
+    expect(input.issue_login_grant).not.toHaveBeenCalled();
     expect(existsSync(path)).toBe(false);
   });
 
-  it("never replaces an existing recipient artifact", () => {
+  it("refuses a parent directory others can read before issuing a grant", () => {
+    const parent = directory();
+    chmodSync(parent, 0o755);
+    const input = options(join(parent, "person.json"));
+
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("0700 canonical directory");
+    expect(input.issue_login_grant).not.toHaveBeenCalled();
+    expect(existsSync(input.output_path)).toBe(false);
+  });
+
+  it("never replaces an existing recipient artifact or issues a grant for it", () => {
     const path = join(directory(), "person.json");
     writeFileSync(path, "existing\n", { mode: 0o600 });
+    const input = options(path);
 
-    expect(() =>
-      reservePersonOnboardingInvitationTarget(options(path)),
-    ).toThrow("already exists");
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("Person onboarding output file already exists");
+    expect(input.issue_login_grant).not.toHaveBeenCalled();
     expect(readFileSync(path, "utf8")).toBe("existing\n");
   });
 
-  it("cleans the reserved path when artifact writing fails", () => {
+  it("removes the file when the grant cannot be issued", () => {
     const path = join(directory(), "person.json");
-    const input = options(path);
-    const reservation = reservePersonOnboardingInvitationTarget(input);
-    closeSync(reservation.descriptor!);
+    const input = {
+      ...options(path),
+      issue_login_grant: () => {
+        expect(existsSync(path)).toBe(true);
+        throw new Error("no grant");
+      },
+    };
 
-    expect(() =>
-      writePersonOnboardingInvitation(reservation, input.issued_login_grant, {
-        expected_email: "founder@example.com",
-      }),
-    ).toThrow();
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("no grant");
     expect(existsSync(path)).toBe(false);
   });
 });
