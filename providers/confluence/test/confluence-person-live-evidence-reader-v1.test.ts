@@ -101,6 +101,13 @@ describe('Confluence live reader through the audited evidence source', () => {
     expect(f.calls.filter(call => call.path === '/rest/api/user/current')).toHaveLength(4);
   });
 
+  it('refuses a transport opened for another grant before any request', async () => {
+    const { fetch } = await fixture(); fetch.mockClear();
+    const transport = createConfluenceCloudTransportV1({ binding: { ...binding, read_grant_sha256: canonicalSha256({ replacement: true }) }, fetch });
+    await expect(createConfluencePersonLiveEvidenceReaderV1({ binding, transport, expected_origin: ORIGIN })).rejects.toMatchObject({ code: 'stale_access_state' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('says when a last list page was exactly full, so its end is unverified (ADR-0041)', async () => {
     const f = await fixture({ pages: Array.from({ length: 20 }, (_, index) => page({ id: String(100 + index) })) });
     expect(await f.source.list({ limit: 20 })).toMatchObject({ truncated: false, page_full: true });
