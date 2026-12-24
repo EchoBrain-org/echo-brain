@@ -34,13 +34,10 @@ export interface ProjectContextApplicationV1 {
   createProject(accessToken: string, request: ProjectCreateV1): ProjectCreateReceiptV1;
   listProjectsV2(accessToken: string, request: ProjectPageRequestV2): ProjectListV2;
   readProjectV2(accessToken: string, projectId: ProjectIdV1): ProjectSummaryV2;
-  /** Current project members may see their project's active roster. */
   listMembers(accessToken: string, request: ProjectContextBrowseV1): ProjectMembersV1;
-  /** Lead-only directory for selecting active organization membership targets. */
   searchDirectory(accessToken: string, request: ProjectDirectorySearchV1): ProjectDirectoryV1;
-  /** Open to any active member with no project or lead grant, so people can be picked before a project exists. */
+  /** Open to any active member, so people can be picked before a project exists. */
   searchOrganizationDirectory(accessToken: string, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1;
-  /** Add as a member without changing an already-active project's role. */
   addMember(accessToken: string, request: ProjectMemberAddV1): ProjectMutationReceiptV1;
   setMember(accessToken: string, request: ProjectMemberSetV1): ProjectMutationReceiptV1;
   removeMember(accessToken: string, request: ProjectMemberRemoveV1): ProjectMutationReceiptV1;
@@ -53,7 +50,7 @@ export interface ProjectContextApplicationV1 {
   uploadStatusV3(accessToken: string, requestId: string): PersonUpdateStatusResultV3;
 }
 
-/** `project_list` is captured for its grants (records, the workspace), never released by a route. */
+/** `project_list` only captures grants; no route may release it. */
 export type ProjectReadOperationV1 =
   | 'project_list' | 'project_list_v2' | 'project_read_v2' | 'members' | 'directory' | 'organization_directory'
   | 'upload_status_v3';
@@ -73,16 +70,14 @@ export type ProjectMutationV1 =
 export type ProjectAuthorizationScopeV1 =
   | { readonly operation: 'project_list' | 'project_list_v2' }
   | { readonly operation: 'project_read_v2' | 'members'; readonly project_id: ProjectIdV1 }
-  /** Directory authorization requires the current project's lead grant. */
   | { readonly operation: 'directory'; readonly project_id: ProjectIdV1 }
-  /** Any active member of the caller's own organization; no project grant. */
   | { readonly operation: 'organization_directory' }
   | { readonly operation: 'upload_status_v3'; readonly request_id: string }
   | ProjectMutationV1;
 
 export interface ProjectMembershipGrantV1 {
   readonly project_id: ProjectIdV1;
-  /** Fresh grant ID on project rejoin, even within the same organization tenure. */
+  /** A fresh id on every project rejoin, even within the same organization tenure. */
   readonly project_membership_id: string;
   readonly organization_id: string;
   readonly principal_id: string;
@@ -90,16 +85,7 @@ export interface ProjectMembershipGrantV1 {
   readonly role: ProjectRoleV1;
 }
 
-/**
- * Private release witness. The digest commits the relevant project/grant,
- * audience, association and current organization-membership state, including
- * the authorized set for list/search. It is NEVER a public response field or
- * an opaque public surrogate for hidden/global activity.
- *
- * A selected project and a different audience project require both grants.
- * Generic reads of Only me/Team originals do not require the association's
- * project grant and must not reveal that association.
- */
+/** Private witness: `project_state_sha256` moves with hidden activity, so it must never reach a response. */
 export interface ProjectAuthorizationSnapshotV1 {
   readonly person: Readonly<PersonAccessAuthorization>;
   readonly scope: ProjectAuthorizationScopeV1;
@@ -111,42 +97,28 @@ export type ProjectReadResponseV1 =
   | ProjectListV2 | ProjectSummaryV2 | ProjectMembersV1 | ProjectDirectoryV1 | OrganizationDirectoryV1
   | PersonUpdateStatusResultV3;
 
-/**
- * Reads select permitted candidates BEFORE matching, scoring, pagination or excerpts.
- * Missing and inaccessible identifiers have the same not_found result.
- */
+/** Select permitted candidates before matching or paging. Missing and inaccessible ids give the same not_found. */
 export interface ProjectContextReadTransactionV1 {
   captureAuthorization(actor: PersonAccessAuthorization, scope: ProjectAuthorizationScopeV1): ProjectAuthorizationSnapshotV1;
   listProjectsV2(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectPageRequestV2): ProjectListV2;
   readProjectV2(snapshot: ProjectAuthorizationSnapshotV1, projectId: ProjectIdV1): ProjectSummaryV2;
-  /** Member-readable active project roster; no revoked grants. */
   listMembers(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectContextBrowseV1): ProjectMembersV1;
-  /** Requires a current target-project lead grant before inspecting candidates. */
   searchDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectDirectorySearchV1): ProjectDirectoryV1;
-  /** The snapshot person's own organization only; requires active membership. */
   searchOrganizationDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1;
   uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateStatusResultV3;
   /**
-   * Compare current session/person and project state, validate the response kind
-   * against the admitted operation, and derive the digest/count from this exact
-   * validated response (never from caller-supplied audit fields). Commit the
-   * minimized audit before returning an immutable response copy for release.
-   * The application returns that copy unchanged. No await/provider call may
-   * intervene. Stale state or failed audit throws and releases nothing.
-   * The caller resolves its current session here, not before selection.
+   * Commits the audit, derived from this exact response, before it returns the copy to release. No await or provider
+   * call may intervene, and the caller resolves `currentActor` here, not before selection.
    */
   revalidateAndAuditRelease<Response extends ProjectReadResponseV1>(snapshot: ProjectAuthorizationSnapshotV1, currentActor: PersonAccessAuthorization, response: Response): Response;
 }
 
 export interface ProjectContextWriteTransactionV1 extends ProjectContextReadTransactionV1 {
-  /** Active organization membership only; never look up a target by email/name. */
+  /** Never look up a target by email or name. */
   activeMembership(membershipId: string): AuthorityPersonMembershipBinding | undefined;
   /**
-   * Every mutation rechecks its snapshot and target organization membership in
-   * the write transaction. Request replay is keyed by organization + membership
-   * + request_id, with the complete operation/payload commitment. A changed
-   * command conflicts; identical retry returns its immutable committed receipt.
-   * Replays never restore membership or associations.
+   * Replay is keyed by organization, membership and request_id: an identical retry returns the stored receipt and a
+   * changed command conflicts. A replay never restores membership or associations.
    */
   createProject(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectCreateV1): ProjectCreateReceiptV1;
   addMember(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectMemberAddV1): ProjectMutationReceiptV1;
@@ -157,17 +129,11 @@ export interface ProjectContextWriteTransactionV1 extends ProjectContextReadTran
   renameProject(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectRenameV1): ProjectSettingsReceiptV1;
   archiveProject(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectArchiveV1): ProjectSettingsReceiptV1;
   leaveProject(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectLeaveV1): ProjectSettingsReceiptV1;
-  /** Atomically commits exact original, initial coordinates and receipt. */
   submitUploadV3(snapshot: ProjectAuthorizationSnapshotV1, request: PersonUpdateSubmitV3): PersonUpdateReceiptV3;
 }
 
 export interface ProjectContextRepositoryV1 {
-  /**
-   * The callback is synchronous and must not escape its transaction. The
-   * implementation rejects async/thenable callbacks, nested transactions and
-   * cross-handle calls; no transaction callback may perform network I/O.
-   * Read transactions permit only the required release-audit append.
-   */
+  /** The callback must be synchronous, do no network I/O and never escape its transaction. */
   withReadTransaction<T>(operation: (transaction: ProjectContextReadTransactionV1) => T): T;
   withWriteTransaction<T>(operation: (transaction: ProjectContextWriteTransactionV1) => T): T;
 }
