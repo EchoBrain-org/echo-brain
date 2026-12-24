@@ -181,10 +181,7 @@ export function createJourneyTelemetryEventV1(
     failure_class: failureClass,
     retryable,
     elapsed_ms: elapsed,
-    diagnostic: normalizeCoreRuntimeDetailV1(
-      input.event.diagnostic,
-      createTelemetryVocabularyV1(vocabulary),
-    ),
+    diagnostic: normalizeCoreRuntimeDetailV1(input.event.diagnostic, vocabulary),
   });
 }
 
@@ -208,23 +205,12 @@ export function recanonicalizeJourneyTelemetryEventV1(
   }, vocabulary);
 }
 
-function observeJourneyTelemetryBestEffortV1(
-  observer: JourneyTelemetryObserverV1 | undefined,
-  event: JourneyTelemetryEventV1,
-  vocabulary: TelemetryVocabularyV1 = EMPTY_TELEMETRY_VOCABULARY_V1,
-): void {
-  if (observer === undefined) return;
-  void Promise.resolve()
-    .then(() => observer(recanonicalizeJourneyTelemetryEventV1(event, vocabulary)))
-    .catch(() => undefined);
-}
-
 function createJourneyEmitter(
   journeyId: JourneyIdV1,
   previousSequence: number,
   context: JourneyTelemetryContextV1,
   now: () => string,
-  observer: JourneyTelemetryObserverV1 | undefined,
+  observer: JourneyTelemetryObserverV1,
   vocabulary: TelemetryVocabularyV1,
 ): JourneyTelemetryJourneyV1 {
   let currentSequence = previousSequence;
@@ -241,7 +227,7 @@ function createJourneyEmitter(
           event: input,
         }, vocabulary);
         currentSequence = event.sequence;
-        observeJourneyTelemetryBestEffortV1(observer, event, vocabulary);
+        void Promise.resolve().then(() => observer(event)).catch(() => undefined);
         return event;
       } catch {
         return null;
@@ -252,7 +238,7 @@ function createJourneyEmitter(
 
 /** Creates fail-open, per-operation emitters for the sole live core-runtime log producer. */
 export function createJourneyTelemetryV1(
-  observer: JourneyTelemetryObserverV1 | undefined,
+  observer: JourneyTelemetryObserverV1,
   dependencies: JourneyTelemetryDependenciesV1 = {},
   vocabulary: TelemetryVocabularyV1 = EMPTY_TELEMETRY_VOCABULARY_V1,
 ): JourneyTelemetryV1 {

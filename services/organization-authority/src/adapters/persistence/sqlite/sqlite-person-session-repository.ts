@@ -47,18 +47,6 @@ type MetadataRow = {
   last_observed_at: string;
 };
 
-type MembershipRow = {
-  organization_id: string;
-  principal_id: string;
-  membership_id: string;
-  display_name: string;
-  membership_type: "owner" | "employee";
-  status: "active" | "revoked";
-  provisioned_at: string;
-  revoked_at: string | null;
-  revocation_reason: string | null;
-};
-
 type EmployeeRosterRow = {
   email: string;
   display_name: string;
@@ -179,14 +167,6 @@ function metadata(row: MetadataRow): StoredAuthorityMetadata {
   });
 }
 
-function membership(row: MembershipRow): StoredAuthorityMembership {
-  return Object.freeze({
-    ...row,
-    admin_command_id: null,
-    admin_command_sha256: null,
-  });
-}
-
 function binding(row: OidcBindingRow): StoredOidcIdentityBinding {
   return Object.freeze({
     ...row,
@@ -257,8 +237,8 @@ class Transaction implements PersonSessionWriteTransaction {
       .prepare(
         `SELECT membership.organization_id, membership.principal_id, membership.membership_id, principal.display_name, membership.membership_type, membership.status, membership.provisioned_at, membership.revoked_at, membership.revocation_reason FROM authority_memberships AS membership JOIN authority_principals AS principal ON principal.principal_id = membership.principal_id WHERE membership.membership_id = ?`,
       )
-      .get(membershipId) as MembershipRow | undefined;
-    return row === undefined ? undefined : membership(row);
+      .get(membershipId) as StoredAuthorityMembership | undefined;
+    return row === undefined ? undefined : Object.freeze(row);
   }
 
   employeeMembershipByEmailSha256(
@@ -268,8 +248,8 @@ class Transaction implements PersonSessionWriteTransaction {
       .prepare(
         `SELECT membership.organization_id, membership.principal_id, membership.membership_id, principal.display_name, membership.membership_type, membership.status, membership.provisioned_at, membership.revoked_at, membership.revocation_reason FROM authority_memberships AS membership JOIN authority_principals AS principal ON principal.principal_id = membership.principal_id WHERE membership.employee_email_sha256 = ? AND membership.membership_type = 'employee' ORDER BY CASE membership.status WHEN 'active' THEN 0 ELSE 1 END, membership.provisioned_at DESC LIMIT 1`,
       )
-      .get(emailSha256) as MembershipRow | undefined;
-    return row === undefined ? undefined : membership(row);
+      .get(emailSha256) as StoredAuthorityMembership | undefined;
+    return row === undefined ? undefined : Object.freeze(row);
   }
 
   employeeMembershipHasActiveIdentityBinding(membershipId: string): boolean {

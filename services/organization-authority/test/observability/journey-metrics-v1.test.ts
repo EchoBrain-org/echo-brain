@@ -86,7 +86,7 @@ describe("journey EMF metrics v1", () => {
           provider_latency_ms: 11,
         },
       }),
-    }), VOCABULARY);
+    }));
     expect(records).toEqual(expect.arrayContaining([
       expect.objectContaining({
         workflow: "core_runtime",
@@ -205,6 +205,7 @@ describe("journey EMF metrics v1", () => {
     const staging = formatJourneyTelemetryMetricsV1(journey());
     const production = formatJourneyTelemetryMetricsV1({ ...journey(), environment: "production" });
     expect(staging).toHaveLength(2);
+    expect(staging.map(record => record._aws.Timestamp)).toEqual([Date.parse(OBSERVED_AT), Date.parse(OBSERVED_AT)]);
     expect(production).toHaveLength(staging.length);
     expect(staging.every(record => record._aws.CloudWatchMetrics[0].Namespace === STAGING_JOURNEY_METRICS_NAMESPACE_V1)).toBe(true);
     expect(production.every(record => record._aws.CloudWatchMetrics[0].Namespace === AUTHORITY_JOURNEY_METRICS_NAMESPACE_V1)).toBe(true);

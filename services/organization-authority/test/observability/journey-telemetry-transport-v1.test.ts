@@ -155,6 +155,13 @@ describe("journey telemetry transport v1", () => {
     expect(scheduled()).toBe(false);
   });
 
+  it("writes no liveness for an unreadable clock", () => {
+    const { transport, lines } = openTransport({ now: () => "yesterday" });
+    transport.start();
+    transport.close();
+    expect(lines).toEqual([]);
+  });
+
   it("reconstructs and canonically serializes exact journey events without injected fields", () => {
     const identity = { release_sha: RELEASE_SHA, build_number: 42, injected: "must-not-serialize" };
     const { transport, lines } = openTransport({}, {}, identity);

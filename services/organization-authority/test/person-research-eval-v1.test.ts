@@ -4,8 +4,7 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
 import { AgenticAskStalledErrorV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import type { StructuredGenerationInput } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { describe, expect, it, vi } from 'vitest';
-import { createPersonResearchEvalV1 } from '../src/composition/person-research-eval-v1.js';
-import { RETAINED_RESULT_REREAD_MS_V1, RETAINED_RESULT_TTL_MS_V1 } from '../src/composition/person-retained-result-v1.js';
+import { createPersonResearchEvalV1, RETAINED_RESULT_REREAD_MS_V1, RETAINED_RESULT_TTL_MS_V1 } from '../src/composition/person-research-eval-v1.js';
 import type { CreatePersonResearchEvalOptionsV1 } from '../src/composition/person-research-eval-v1.js';
 import { PersonRecordSearchIndexLagV1 } from '../src/composition/person-record-search-route.js';
 import { JIRA_PROJECTS_LIVE_CONNECTOR_V1 } from '../src/composition/person-live-connector-registry-v1.js';
@@ -75,7 +74,7 @@ function harness(options: { readonly generate?: (input: StructuredGenerationInpu
     await vi.waitFor(async () => { if (value.status === 'running') value = await read(token, run_id); expect(value.status).not.toBe('running'); });
     return value;
   };
-  return { application, generate, audits, revokeToken: (token: string) => { tokens.delete(token); }, read, settled, deskSearch, deskAuthorize, openDeskCitation, recordProjects, revoke: () => { revoked = true; }, advance: (ms: number) => { clock += ms; } };
+  return { application, generate, audits, revokeToken: (token: string) => { tokens.delete(token); }, reassignToken: (token: string, name: string) => { tokens.set(token, member(name)); }, read, settled, deskSearch, deskAuthorize, openDeskCitation, recordProjects, revoke: () => { revoked = true; }, advance: (ms: number) => { clock += ms; } };
 }
 
 describe('staging research evaluation runs', () => {
@@ -274,17 +273,33 @@ describe('staging research evaluation runs', () => {
     expect(seen[0]!.aborted).toBe(true);
   });
 
-  it('preserves a terminal research result when its reader cancels during source revalidation', async () => {
+  it.each([true, false])('preserves a terminal research result when its reader cancels during source revalidation (the check throws: %s)', async throws => {
     const h = harness();
     const run = await h.application.start({ access_token: 'token-a', request: ask('Download again?') });
     await h.settled('token-a', run.run_id);
     const controller = new AbortController();
     h.deskAuthorize.mockImplementationOnce(() => {
       controller.abort();
-      throw controller.signal.reason;
+      if (throws) throw controller.signal.reason;
+      return { checked_at: '2026-10-06T00:00:00.000Z' };
     });
     await expect(h.application.read({ access_token: 'token-a', request: { schema_version: 1, run_id: run.run_id }, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(await h.read('token-a', run.run_id)).toMatchObject({ status: 'completed', research: { trigger: 'ask' } });
+    h.application.close();
+  });
+
+  it.each([
+    [new Error('socket closed'), 'stale_access_state', true],
+    [new AuthorityOperationError('unauthorized', 'grant revoked'), 'unauthorized', true],
+    [new DOMException('provider gave up', 'AbortError'), 'stale_access_state', false],
+  ])('refuses and drops a result when its access check fails with %s as %s (the reader cancelled: %s)', async (thrown, code, cancelled) => {
+    const h = harness();
+    const run = await h.application.start({ access_token: 'token-a', request: ask('Checked?') });
+    await h.settled('token-a', run.run_id);
+    const controller = new AbortController();
+    h.deskAuthorize.mockImplementationOnce(() => { if (cancelled) controller.abort(); throw thrown; });
+    expect(await h.application.read({ access_token: 'token-a', request: { schema_version: 1, run_id: run.run_id }, signal: controller.signal })).toMatchObject({ status: 'failed', error: { code } });
+    await expect(h.read('token-a', run.run_id)).rejects.toMatchObject({ code: 'not_found' });
     h.application.close();
   });
 
@@ -302,12 +317,12 @@ describe('staging research evaluation runs', () => {
     }
   });
 
-  it('rechecks the reading session after the execution source fence before releasing payloads', async () => {
+  it.each(['ended', "another person's"])('rechecks the reading session after the execution source fence before releasing payloads (now %s)', async lapse => {
     const h = harness();
     const run = await h.application.start({ access_token: 'token-a', request: ask('Session race?') });
     await h.settled('token-a', run.run_id);
     h.deskAuthorize.mockImplementationOnce(() => {
-      h.revokeToken('token-renewed');
+      if (lapse === 'ended') h.revokeToken('token-renewed'); else h.reassignToken('token-renewed', 'b');
       return { checked_at: '2026-10-06T00:00:00.000Z' };
     });
     await expect(h.read('token-renewed', run.run_id)).rejects.toMatchObject({ code: 'unauthorized' });
