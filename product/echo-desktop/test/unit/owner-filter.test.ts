@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList } from '../../src/renderer/store.js';
 import type { OpenItemView } from '../../src/shared/protocol.js';
 import { chatDraft, followUp, id, ME, MINA, RAFAEL, sent } from './changes-fixture.js';
-import { EMPTY_SUMMARY, fail, flush, Held, ok, rpcFor, startStore, storeLifecycle } from './harness.js';
+import { EMPTY_SUMMARY, fail, flush, Held, ok, rpcFor, startStore, storeLifecycle, wake } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -255,6 +255,28 @@ describe('selection and bulk dismissal', () => {
     expect(list(store).said).toEqual({ words: 'Dismissed · 2 not dismissed, try again', error: true, undo: true });
     expect(ticked(store)).toEqual([id(2), id(3)]);
     expect(store.getState().followUps?.changed).toBe(true);
+  });
+
+  it('does not carry a draft selection over to the open task after Send and Back', async () => {
+    const store = await meeting();
+    await store.openFollowUp(id(1), rows[0]!);
+    await store.sendFollowUp(true);
+    store.closeFollowUp();
+    await flush();
+    expect(rows[0]!.state).toBe('open');
+    expect(ticked(store)).toEqual([id(2), id(3), id(4)]);
+    await store.sendTicked(false);
+    expect(changedStates).toEqual([]);
+  });
+
+  it('clears a selected open row when a reread changes its owner', async () => {
+    rows = [sent(1, MINA)];
+    const store = await yours();
+    store.selectFollowUps(true);
+    rows[0] = { ...rows[0]!, owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: '2026-10-14T11:00:00.000Z', owner_set_by: ME };
+    await wake();
+    await flush();
+    expect(ticked(store)).toEqual([]);
   });
 
   it('does not dismiss an Open row reassigned since selection, even without an owner filter', async () => {

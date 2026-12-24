@@ -840,6 +840,23 @@ describe('Follow-up lists and item pages', () => {
     expect(requests('send').map(request => (request.items as unknown[]).length)).toEqual([145]);
   });
 
+  it('refreshes Home after a dismissal finishes on another page and stops the remaining batches', async () => {
+    fx.home = { ...emptyHome(), send: [sendRow()] };
+    fx.page = listPage([unsent('1'), unsent('2', other)]);
+    const store = await meetingList();
+    expect(store.needsCount()).toBe(1);
+    fx.hold.send = true;
+    const dismissing = store.sendTicked(false);
+    await flush();
+    await store.openOnlyMe();
+    fx.home = emptyHome();
+    release('send');
+    await dismissing;
+    await flush();
+    expect(requests('send')).toHaveLength(1);
+    expect(store.needsCount()).toBe(0);
+  });
+
   it('refreshes the badge once for a bulk dismissal on Follow-ups without opening Home or reading any tools', async () => {
     fx.home = { ...emptyHome(), send: [sendRow()], items: [item('3')] };
     fx.page = listPage([unsent('1'), unsent('2')]);

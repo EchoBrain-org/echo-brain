@@ -184,6 +184,33 @@ describe('Only me reads and changes', () => {
     expect(store.getState().news.size).toBe(0);
   });
 
+  it('leaves a note quiet when the list showed it before the activity check', async () => {
+    let latest: string | null = null;
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    const store = await startStore();
+    latest = note.added_at;
+    await store.openOnlyMe();
+    expect(store.getState().list?.items).toContainEqual(note);
+    store.goHome();
+    await wake(); await flush();
+    expect(store.getState().news.has('only-me')).toBe(false);
+  });
+
+  it('keeps a private arrival unread if Ask covers the feed', async () => {
+    let latest: string | null = null;
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    override('list.page', () => ok({ items: latest ? [note] : [], next_cursor: null, meetings_held: false }));
+    const store = await startStore();
+    await store.openOnlyMe();
+    override('ask.run', () => fail('unavailable'));
+    await store.ask('What changed?');
+    expect(store.askOnScreen()).toBe(true);
+    latest = note.added_at;
+    await wake(); await flush();
+    store.goHome();
+    expect(store.getState().news.has('only-me')).toBe(true);
+  });
+
   it('retries a failed capture feed read at the next activity check', async () => {
     let latest: string | null = null;
     let failed = false;

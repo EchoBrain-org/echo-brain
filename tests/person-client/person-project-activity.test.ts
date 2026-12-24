@@ -58,6 +58,15 @@ describe('person project activity client (Ask timeline v1, C2)', () => {
     expect(fetch.mock.calls.slice(1).map(([url]) => new URL(String(url)).search)).toEqual(['?include_own_notes=1', '']);
   });
 
+  it('reads both arrival times for all 500 projects', async () => {
+    const items = Array.from({ length: 500 }, (_, i) => ({
+      project_id: `prj_00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, latest_at: NOW, latest_own_note_at: NOW,
+    }));
+    const response = { ...ACTIVITY, items, latest_private_note_at: NOW };
+    const client = new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch: async () => json(response) });
+    await expect(client.projectActivity('bearer', undefined, true)).resolves.toEqual(response);
+  });
+
   it('refuses an answer the contract does not accept', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ ...ACTIVITY, items: [{ ...ACTIVITY.items[0], name: 'Pilot' }] }));
     await expect(new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch }).projectActivity('bearer'))
