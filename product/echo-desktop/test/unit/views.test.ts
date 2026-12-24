@@ -12,7 +12,6 @@ import { blocksAnswer } from '../fixtures/authority.js';
 import { askLine } from './ask-line.js';
 
 const sha = (digit: string) => `sha256:${digit.repeat(64)}`;
-/** Ids and times in the API's own grammar. */
 const MEMBERSHIP = (digit: string) => `mem_${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
 const REQUEST = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
 const AT = '2026-09-21T22:01:00.000Z';
@@ -35,9 +34,7 @@ describe('view models copy only what the renderer may see', () => {
       expect(evidenceView({ ok: true, result: { ...packet, imported_meeting_review } }))
         .toEqual({ label, text: 'Ship the pilot.\n\nKeep its rollout small.', imported_meeting_review });
     }
-    // The same words in an ordinary note are content; its title cannot imply a review badge or strip a line.
     expect(evidenceView({ ok: true, result: packet })).toEqual({ label, text });
-    // The pane shows the passage whole, its lines kept: it scrolls.
     const long = `Line one.\n${'x'.repeat(10_000)}`;
     expect(evidenceView({ ok: true, result: { ...packet, text: long } }).text).toBe(long);
   });
@@ -49,9 +46,7 @@ describe('view models copy only what the renderer may see', () => {
       parts: [{ question: 'When?', status: 'answered', statements: [{ text: 'Tuesday.', citation_indexes: [0], private: true }], blocks: [{ kind: 'text', statements: [0] }] }],
     });
     const answer = answerView(askLine(source(tool_id)), { kind: 'global' });
-    // Only you can read it: an answer's source says so (ADR-0045).
     expect(visible(answer.sources)).toEqual([{ kind: 'page', tool_id, label: 'Launch plan', permalink, private: true }]);
-    // Its coordinates cross only inside what a check and a follow-up send back as they came.
     expect(JSON.stringify({ ...answer, sources: visible(answer.sources) })).not.toContain('private-tenant');
   });
   it('keeps a ticket citation by its tool and direct link alone', () => {
@@ -77,7 +72,6 @@ describe('view models copy only what the renderer may see', () => {
       state_set_at: '2026-10-07T11:00:00.000Z', state_set_by: person, owner_set_at: '2026-10-07T12:00:00.000Z', owner_set_by: person, send_included: true,
       due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'no_access',
     } as const;
-    // A meeting's action is never read live: it crosses as ECHO's own words.
     const action = { ...base, item_id: 'itm_00000002', kind: 'action', relation: 'needs_updating', expected: 'Send the revised quote', decision, reach: 'not_read' } as const;
     expect(openItemView(action as unknown as Parameters<typeof openItemView>[0])).toStrictEqual(action);
     const opened = { ...base, decision, reach: 'opened', current: { citation, says_now: 'Planned for the end of the month.', due_at: '2026-10-30' } };
@@ -90,7 +84,6 @@ describe('view models copy only what the renderer may see', () => {
     const stage = { record_sha256: sha('2'), run_id: 'run_00000001', state: 'done', error_code: null, mine: true } as const;
     const page = openItemsView({ items: [opened], next_cursor: null, stages: [stage], summary: { unsent: 0, open: 1, done: 0, not_relevant: 0,
       decisions: 1, by_decision: [{ record_sha256: sha('2'), unsent: 0, open: 1 }] } } as unknown as Parameters<typeof openItemsView>[0]);
-    // Whether a decision's check is your own crosses with its stage.
     expect(page.stages).toEqual([stage]);
     expect(page.items[0]?.current?.source).toEqual({ kind: 'ticket', tool_id: 'jira', label: 'ECHO-12 · Pilot launch', permalink });
     expect(page.summary.by_decision).toEqual([{ record_sha256: sha('2'), unsent: 0, open: 1 }]);
@@ -207,7 +200,6 @@ describe('view models copy only what the renderer may see', () => {
       direct: { private: false, citation_indexes: [0] }, parts: [{ status: 'records_only', records: [{ text: 'Exact\n  fallback' }] }],
       sources: [{ kind: 'record', label: 'Project review', record: { policy_id: 'project-members-readable-person-v1' } }],
     });
-    // The page no longer shows what research did not cover (ADR-0047): the notice does not reach it.
     expect(answer).not.toHaveProperty('notice');
   });
 
@@ -280,7 +272,6 @@ describe('a list shows rows, and nothing else crosses', () => {
         document: { type: 'pdf', size: 1_245_184, extraction: 'ready' } },
       { ref: { kind: 'note', id: NOTE }, title: 'Pricing review', added_at: '2026-09-20T12:00:00.000Z', visibility: 'team', projects: [] },
     ] });
-    // No project id, and nothing of a header, reaches the renderer.
     const header = listView({ ok: true, result: {
       schema_version: 1, kind: 'echo-person-list-v1', scope: { kind: 'project', project_id: APOLLO },
       project: { project_id: APOLLO, name: 'Apollo', role: 'lead', status: 'active' }, items: [row(`note:${NOTE}`)], next_cursor: null,
@@ -292,7 +283,6 @@ describe('a list shows rows, and nothing else crosses', () => {
   it('is only for the scope asked for', () => {
     expect(() => listView(page({ scope: { kind: 'project', project_id: APOLLO } }), { kind: 'only-me' })).toThrow(ViewError);
     expect(() => listView(page({ scope: { kind: 'global' } }), { kind: 'only-me' })).toThrow(ViewError);
-    // What you added is not what only you can read.
     expect(() => listView(page({ scope: { kind: 'mine' } }), { kind: 'only-me' })).toThrow(ViewError);
     expect(() => listView(page({ scope: { kind: 'project', project_id: HIDDEN } }), { kind: 'project', project_id: APOLLO })).toThrow(ViewError);
     expect(() => listView(page().result, { kind: 'only-me' })).toThrow(ViewError);
@@ -315,7 +305,6 @@ describe('an item opened by its ref', () => {
     expect(openView(reply, { kind: 'note', id: NOTE })).toEqual({ kind: 'note', content: {
       context_id: NOTE, title: 'Pricing review', text: 'Body', received_at: '2026-09-21T20:30:00.000Z', audience: 'only-me', project_ids: [APOLLO],
     }, next_cursor: null });
-    // A long note is paged: the page carries where to read on.
     expect(openView(opened(`note:${NOTE}`, { item: row(`note:${NOTE}`), text: 'Body', next_cursor: 'AQ' }), { kind: 'note', id: NOTE })).toMatchObject({ next_cursor: 'AQ' });
     expect(() => openView(reply, { kind: 'note', id: `ctx_${'b'.repeat(64)}` })).toThrow(ViewError);
     expect(() => openView(reply.result, { kind: 'note', id: NOTE })).toThrow(ViewError);
@@ -357,7 +346,6 @@ describe('text the API accepts', () => {
   it('titles are the first non-empty line, whole, tabs and controls made spaces', () => {
     expect(noteTitle('\n\n  Northwind call  \nsecond')).toBe('Northwind call');
     expect(noteTitle('a\tb\u0007c\r\nnext')).toBe('a b c');
-    // The first line whole, however long.
     expect(noteTitle('é'.repeat(2_000))).toBe('é'.repeat(2_000));
     expect(noteTitle('x' + '😀'.repeat(600) + '\nnext')).toBe('x' + '😀'.repeat(600));
     expect(noteTitle('   \n  ')).toBe('');
@@ -418,7 +406,6 @@ describe('an approved record shows only what the source pane or the reader needs
     expect(view).toEqual({
       title: 'Tuesday sync', approved_at: APPROVED, started_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles', all_day: false, approved_by: 'Maya Chen',
       participants: ['Maya Chen', 'Ari'], participants_more: false, visibility: 'project',
-      // Only a decision still open says so.
       decisions: { items: [
         { text: 'Ship annual plans first.', status: 'proposed', excerpts: [{ quote: 'Annual first.', at: '2026-09-15T17:12:00Z' }, { quote: 'Two' }], atom_id: atom('d1') },
         { text: 'Keep monthly plans.', excerpts: [], atom_id: atom('d2') },
@@ -442,7 +429,6 @@ describe('an approved record shows only what the source pane or the reader needs
 
   it('for the reader, asked by its digest alone, under either policy: every item, each text whole, its approval time, and no quote (ADR-0024)', () => {
     const whole = 'x'.repeat(2_001);
-    // A long meeting: more decisions than the brief once kept a section (32).
     const decisions = [item('decision', 'd0', whole, { status: 'proposed', evidence: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }),
       ...Array.from({ length: 39 }, (_, index) => item('decision', `d${index + 1}`, `Decision ${index + 1}`))];
     const brief = { decisions, actions: [item('action', 'a1', 'Update pricing.', { evidence: [{ quote: 'Maya will.' }] })] };
@@ -455,7 +441,6 @@ describe('an approved record shows only what the source pane or the reader needs
       expect(view.actions.items).toEqual([{ text: 'Update pricing.', excerpts: [], atom_id: atom('a1') }]);
       expect(JSON.stringify(view)).not.toMatch(/Annual first|Maya will/);
     }
-    // Still only the record asked for.
     expect(() => recordView(reply(brief), { record_sha256: sha('6') })).toThrow(ViewError);
   });
 
@@ -469,7 +454,6 @@ describe('an approved record shows only what the source pane or the reader needs
   it('refuses a record other than the one asked for, under another policy, or anything that is not a cited record', () => {
     expect(() => recordView(reply({}), { ...asked, record_sha256: sha('6') })).toThrow(ViewError);
     expect(() => recordView(reply({}), { ...asked, policy_id: 'restricted-reviewer-person-v2' })).toThrow(ViewError);
-    // The signed envelope the command prints without --brief is not one.
     expect(() => recordView({ ok: true, result: { schema_version: 1, kind: 'echo-clean-person-record-list-v1', records: [] } }, asked)).toThrow(ViewError);
     const cited = reply({ decisions: [item('decision', 'd1', 'Ship it.')] });
     expect(() => recordView({ ok: true, result: { ...cited.result, signal_ids: ['d1'] } }, asked)).toThrow(ViewError);
@@ -526,7 +510,6 @@ describe('documents, members and project changes', () => {
   it('a project setting is made only by its matching V1 receipt', () => {
     const receipt = { schema_version: 1, kind: 'echo-project-settings-receipt-v1', request_id: REQUEST('1'), project_id: PROJECT,
       operation: 'archive', received_at: AT, state: 'applied' };
-    // Archive and unarchive are both settled by an archive receipt.
     for (const kind of ['archive', 'unarchive'] as const) expect(changeView(receipt, REQUEST('1'), { kind, project_id: PROJECT })).toBeNull();
     expect(() => changeView(receipt, REQUEST('2'), { kind: 'archive', project_id: PROJECT })).toThrow(ViewError);
     expect(() => changeView({ ...receipt, operation: 'leave' }, REQUEST('1'), { kind: 'archive', project_id: PROJECT })).toThrow(ViewError);
@@ -557,9 +540,7 @@ describe('documents, members and project changes', () => {
   });
 });
 
-// Citations as the Authority sends them, for the Ask tests below.
 const record = { kind: 'approved_record', atom_id: sha('1'), record_sha256: sha('2'), policy_id: 'project-members-readable-person-v1' };
-/** A passage of an original, its anchor told apart by `anchor`: an answer cites each passage once. */
 const passage = (anchor = '6') => ({ kind: 'source_revision', source_id: `source:${'3'.repeat(64)}`, revision_id: 'r1', source_sha256: sha('4'),
   representation_sha256: sha('5'), anchor_sha256: sha(anchor) });
 const coordinates = (anchor = '6') => ({ source_id: `source:${'3'.repeat(64)}`, revision_id: 'r1', source_sha256: sha('4'), representation_sha256: sha('5'),
@@ -568,7 +549,6 @@ const ticket = { kind: 'ticket', label: 'ECHO-7 · Jira launch', visibility: 'on
   ticket_id: '10007', permalink: 'https://example.atlassian.net/browse/ECHO-7', text_sha256: sha('7') } };
 const named = { citation: record, kind: 'decision', label: 'Tuesday sync', visibility: 'team', ref: `meeting:${sha('2')}` };
 const namedSource = { kind: 'record', label: 'Tuesday sync', record: { record_sha256: sha('2'), policy_id: 'project-members-readable-person-v1' }, atom_id: sha('1') };
-/** A V8 answer whose one statement cites its first source, private as that source is. */
 const v8 = (citations: readonly Record<string, unknown>[]) => ({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'answered', citations,
   parts: [{ question: 'What did we ship?', status: 'answered', statements: [{ text: 'Ship it.', citation_indexes: [0],
     private: ['only_me', 'approver_only'].includes(String(citations[0]?.visibility)) }], blocks: [{ kind: 'text', statements: [0] }] }] });
@@ -629,7 +609,6 @@ describe('follow-ups in an answer and its progress (ADR-0040)', () => {
   });
 });
 
-// Your workspace and your tools' containers as an answer and Ask progress cite them (research tool contract v1).
 const PROJECT = 'prj_6b0f8a52-55a4-4f6e-9a39-6d3c8c3c2a10';
 const MEMBER = 'mem_0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e';
 const project = { citation: { kind: 'project', project_id: PROJECT }, kind: 'project', label: 'Thermal recovery', visibility: 'project', ref: `project:${PROJECT}` };
@@ -648,7 +627,6 @@ const workspaceSources = [
 describe('your workspace and your tools\' containers in an answer and its progress (research tool contract v1)', () => {
   it('reads an answer that cites your project, a person, a tool and a Jira project, by what each names, beside a follow-up, a decision and a ticket', () => {
     const answer = answerView(askLine(v8([project, person, tool, container, followUp, named, ticket])), { kind: 'global' });
-    // The tool, the Jira project and the ticket only you can read.
     const [ours, mara, jira, therm] = workspaceSources;
     expect(visible(answer.sources)).toEqual([ours, mara, { ...jira, private: true }, { ...therm, private: true }, followUpSource, namedSource,
       { kind: 'ticket', tool_id: 'jira', label: 'ECHO-7 · Jira launch', permalink: 'https://example.atlassian.net/browse/ECHO-7', private: true }]);
@@ -677,7 +655,6 @@ describe('your workspace and your tools\' containers in an answer and its progre
 
 describe('a streamed answer\'s receipt (ADR-0039, ADR-0040, ADR-0043)', () => {
   it('takes the receipt as how many items the answer looked through, and nothing it searched or read', () => {
-    // A receipt as the Authority sends it: what was searched, and the items read.
     const receipt = { looked_through: 14, elapsed_ms: 48_000, rows: [{ type: 'searched', sources: [{ kind: 'meetings' }], found: 6 }, { type: 'read', items: [named] }] };
     expect(answerView(askLine(v8([named]), receipt), { kind: 'global' }).receipt).toStrictEqual({ looked_through: 14 });
   });
@@ -710,7 +687,6 @@ describe('an answer arranged in blocks (answer layout v2, ADR-0051)', () => {
     expect(arranged.sources.map(source => source.private ?? false)).toEqual([false, false, false, true, true, true]);
     const approver = answerView(askLine(v8([{ ...named, visibility: 'approver_only' }])), scope);
     expect(approver.sources[0]).toMatchObject({ kind: 'record', private: true });
-    // A progress row's items and a receipt's never carry it: only an answer's sources do.
     expect(askStepView({ ok: true, progress: { type: 'read', items: [ticket] } })).toEqual({ type: 'read', items: [
       { kind: 'ticket', tool_id: 'jira', label: 'ECHO-7 · Jira launch', permalink: 'https://example.atlassian.net/browse/ECHO-7' }] });
   });
@@ -721,18 +697,15 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
   const page = { kind: 'page', label: 'DVT plan', visibility: 'team', citation: { kind: 'page', tool_id: 'confluence', external_scope_id: 'cloud-1', page_id: '31010',
     section_id: 'summary', version: '3', permalink: 'https://example.atlassian.net/wiki/pages/viewpage.action?pageId=31010', text_sha256: sha('9') } };
   const note = { citation: passage('a'), kind: 'note', label: 'Launch notes', visibility: 'team' };
-  /** The last line `person ask --progress` printed: a V8 answer, with what an Ask that carried `previous` adds (`fields`). */
   const line = (fields: Record<string, unknown>) => askLine({ ...v8([ticket]), ...fields });
 
   it('keeps every source\'s citation as the answer carried it, and the evidence citation of each that can change or go', () => {
     const cited = [named, ticket, followUp, page, note, project, person, tool, container];
     const answer = answerView(askLine(v8(cited)), scope);
     answer.sources.forEach((source, at) => expect(source.cited).toEqual(cited[at]));
-    // A record's item, a ticket, a follow-up, a page, an original's passage and a project (its membership) can go: what a check asks about, kept once.
     expect(answer.sources.map(checkOf)).toEqual([record, ticket.citation, followUp.citation, page.citation, passage('a'), project.citation,
       undefined, undefined, undefined]);
     for (const source of answer.sources) expect(source).not.toHaveProperty('check');
-    // A progress row's items keep neither: only an answer's sources are checked or carried back.
     expect(JSON.stringify(askStepView({ ok: true, progress: { type: 'read', items: cited } }))).not.toMatch(/"cited"|"check"/u);
   });
 
@@ -740,9 +713,7 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
     const since = { statements: [{ text: 'ECHO-7 moved to In Progress.', citation_indexes: [0], private: true }] };
     const answer = answerView(line({ question: 'Who owns ECHO-7?', since }), scope);
     expect(answer).toMatchObject({ outcome: 'answered', question: 'Who owns ECHO-7?', since: since.statements });
-    // Nothing material changed: an empty list, which the page says as "Nothing changed since".
     expect(answerView(line({ question: 'Who owns ECHO-7?', since: { statements: [] } }), scope).since).toEqual([]);
-    // An answer to an Ask that carried nothing says none of it.
     const plain = answerView(line({}), scope);
     for (const key of ['question', 'since', 'choices']) expect(plain).not.toHaveProperty(key);
   });
@@ -751,7 +722,6 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
     const drafted = answerView(line({ follow_ups: ['itm_chat-0001', 'itm_chat-0002'] }), scope);
     expect(drafted.follow_ups).toEqual(['itm_chat-0001', 'itm_chat-0002']);
     expect(answerView(line({}), scope)).not.toHaveProperty('follow_ups');
-    // The contract's own bounds hold: none listed is no list, and an id that is not an open item's is refused.
     expect(() => answerView(line({ follow_ups: [] }), scope)).toThrow(ViewError);
     expect(() => answerView(line({ follow_ups: ['run_1'] }), scope)).toThrow(ViewError);
   });
@@ -772,7 +742,6 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
     const question = 'Who owns ECHO-7?';
     const elsewhere = (threads: number[], extra: Record<string, unknown> = {}) => line({ outcome: 'clarify', citations: [], parts: [], question: 'did that change?',
       thread: { kind: 'other', threads }, ...extra });
-    // One that belongs to other threads answers nothing: "Which one?", without choices.
     expect(answerView(elsewhere([2], { merge: [0] }), scope, 3)).toEqual({ scope, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 },
       question: 'did that change?', thread: { kind: 'other', threads: [2] }, merge: [0] });
     // [what it says, how many threads the Ask sent (undefined: no list), whether it sent a previous turn, what the page is given]
@@ -809,7 +778,6 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
     const labelled = line({ question, label: 'pilot: start, date' });
     for (const threads of [undefined, 2]) expect(answerView(labelled, scope, threads, true, true)).toMatchObject({ question, label: 'pilot: start, date' });
     expect(answerView(line({ question }), scope, 2, true, true)).not.toHaveProperty('label');
-    // Not read (an older desktop, or an Ask again), or with no previous turn: an answer carrying one is not this Ask's.
     for (const [continued, labels] of [[true, false], [false, true]] as const) expect(() => answerView(labelled, scope, undefined, continued, labels)).toThrow(ViewError);
   });
 

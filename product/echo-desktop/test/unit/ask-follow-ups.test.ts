@@ -1,6 +1,3 @@
-// Follow-ups an Ask answer drafted (ADR-0053), in the store and under the answer: the turn keeps only their ids, each card is
-// read live as its turn shows (loading, loaded, gone, could not load), and its creator picks its owner, edits its line and due
-// date, sends it on its own or dismisses it; Copy answer writes its line.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, OpenItemView } from '../../src/shared/protocol.js';
 import { chatDraft } from './changes-fixture.js';
@@ -15,7 +12,6 @@ const me = { membership_id: ACCOUNT.membership_id, name: 'Fixture', active: true
 const sam = { membership_id: 'mem_00000000-0000-4000-8000-000000000007', display_name: 'Sam Lee' };
 const pat = { membership_id: 'mem_00000000-0000-4000-8000-000000000009', display_name: 'Pat Kim' };
 const ownedBy = (person: typeof sam) => ({ ...person, name: person.display_name, active: true, match: 'picked' as const });
-/** Your draft from this chat: not sent, nobody owns it yet, due Nov 20. */
 const drafted = (): OpenItemView => chatDraft(1, { expected: 'Update the pricing page', created_at: '2026-11-18T10:00:00.000Z' });
 const answer: Answer = {
   scope: { kind: 'global' }, sources: [], outcome: 'answered', receipt: { looked_through: 1 }, follow_ups: [DRAFT],
@@ -25,9 +21,7 @@ const answer: Answer = {
 
 type Runs = { operation: string } & Record<string, unknown>;
 let held: Held;
-/** The card as the Authority keeps it; null once it is gone for you. */
 let card: OpenItemView | null;
-/** What the next write answers instead of doing it. */
 let refuse: ReturnType<typeof fail> | null;
 let itemReads: number;
 let failReads: boolean;
@@ -35,9 +29,7 @@ let failReads: boolean;
 let meanwhile: (() => void) | null;
 /** The Authority delivers to this owner, whatever the send names (to prove the card says what it reports). */
 let deliverTo: typeof sam | null;
-/** Other cards the Authority keeps, by id. */
 let others: Map<string, OpenItemView>;
-/** The cards filed on the recorded meeting `ctx_c…`, as its capture status says (ADR-0059). */
 let meetingItems: string[];
 storeLifecycle(new Date('2026-11-18T12:00:00'));
 beforeEach(() => {
@@ -95,7 +87,6 @@ beforeEach(() => {
 const runs = (operation: string) => rpc.mock.calls.filter(([name, params]) => name === 'runs' && (params as { request: Runs }).request.operation === operation)
   .map(([, params]) => (params as { request: Runs }).request);
 
-/** Ask asked and answered with one draft; the page's thread as it shows now. */
 async function answered() {
   const asked = await askingWith(rpc, held, 'Nobody picked up the pricing page update. Give it to Sam, due Friday.');
   asked.release(ok(answer));
@@ -109,7 +100,6 @@ describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => 
   const meeting = 'ctx_' + 'c'.repeat(64);
   const choices = { ...answer, outcome: 'clarify' as const, parts: [], follow_ups: undefined, question: 'Also ask Maya to send the slides.',
     choices: [{ label: 'The agenda slides', question: 'Ask Maya to send the agenda slides.' }, { label: 'The pricing slides', question: 'Ask Maya to send the pricing slides.' }] };
-  /** The meeting's page open, known as one the person recorded; Ask closed. */
   async function onMeeting() {
     const { startStore } = await import('./harness.js');
     const store = await startStore();
@@ -131,7 +121,6 @@ describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => 
     expect(text(byTestId(bar(), 'page-asking'))).toContain('Asking about Private meeting');
     release(ok(answer));
     await flush();
-    // Its task is on the meeting: Ask closes, the meeting stays, and the answer is kept to open later.
     expect(store.getState().ask).toBeNull();
     expect(store.getState().reader?.ref.id).toBe(meeting);
     expect(store.getState().timeline.turns.at(-1)?.answer.follow_ups).toEqual([DRAFT]);
@@ -200,7 +189,6 @@ describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => 
     click(byTestId(cards(), 'see-answer')[0]);
     await flush();
     expect(store.askOnScreen()).toBe(true);
-    // A task ECHO drafted from the meeting itself says nothing of it.
     others.set('itm_meeting', { ...drafted(), item_id: 'itm_meeting' });
     await store.readAskCards(['itm_meeting']);
     const drafts = render(AskFollowUps({ state: store.getState(), ids: ['itm_meeting'], meeting: true }));
@@ -309,14 +297,12 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     expect(sent().at(-1)).not.toHaveProperty('meeting');
     store.closeAsk();
     await store.openCapturedSummary(meeting, false);
-    // A note's page that is not known as a recorded meeting names nothing.
     let release = held.hold('ask.run');
     void store.ask('Also ask Maya to send the slides.');
     await flush();
     expect(sent().at(-1)).not.toHaveProperty('meeting');
     release(ok(answer)); await flush();
     store.closeAsk();
-    // Once its page shows it is a meeting the person recorded, an Ask from that page names it.
     store.meetingRecorded(meeting);
     release = held.hold('ask.run');
     void store.ask('Also ask Maya to send the slides.');
@@ -333,12 +319,10 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     store.closeAsk();
     await store.openCapturedSummary(meeting, false);
     expect(hint()).toBe('Ask ECHO');
-    // The page finds its capture: the bar is drawn again, naming the meeting.
     const before = store.getState();
     store.meetingRecorded(meeting);
     expect(store.getState()).not.toBe(before);
     expect(hint()).toBe('Ask about Private meeting');
-    // Away from the meeting, the bar is the page's own again.
     store.closeReader();
     expect(hint()).toBe('Ask ECHO');
   });
@@ -347,14 +331,12 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     const { store, thread } = await answered();
     expect(store.getState().timeline.turns.at(-1)!.answer.follow_ups).toEqual([DRAFT]);
     expect(JSON.stringify(store.getState().timeline.turns)).not.toContain('Update the pricing page');
-    // Before its read: loading.
     expect(cardOf(thread()).props['data-status']).toBe('loading');
     await store.readAskCards([DRAFT]);
     const shown = cardOf(thread());
     expect(shown.props['data-status']).toBe('loaded');
     expect(text(byTestId(shown, 'ask-follow-up-title'))).toBe('Update the pricing page');
     expect(text(byTestId(shown, 'ask-follow-up-line'))).toBe('From this chat · No owner yet · Due Nov 20');
-    // Nobody owns it: Pick owner, Edit and Dismiss, and no Send. ECHO asks nothing in words.
     expect(text(shown)).toContain('Pick owner');
     expect(byTestId(shown, 'ask-follow-up-send')).toEqual([]);
     expect(byTestId(shown, 'ask-follow-up-edit')).toHaveLength(1);
@@ -392,7 +374,6 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     expect(text(byTestId(thread(), 'ask-follow-up-said'))).toBe('Owner changed to Sam');
     expect(text(byTestId(thread(), 'ask-follow-up-send'))).toBe('Send to Sam');
 
-    // Only what changed is sent.
     expect(await store.editAskCard(DRAFT, { expected: '  Update the pricing page for the new tiers ', due_on: '2026-11-21' })).toBe(true);
     expect(await store.editAskCard(DRAFT, { expected: 'Update the pricing page for the new tiers', due_on: '2026-11-21' })).toBe(true);
     expect(runs('edit')).toEqual([{ schema_version: 1, operation: 'edit', item_id: DRAFT, expected: 'Update the pricing page for the new tiers', due_on: '2026-11-21' }]);
@@ -405,7 +386,6 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     await flush();
     const [send] = runs('send_item');
     expect(send).toMatchObject({ schema_version: 1, operation: 'send_item', item_id: DRAFT, include: true });
-    // Bound to the owner the button named.
     expect(send).toHaveProperty('owner_membership_id', sam.membership_id);
     const shown = cardOf(thread());
     expect(shown.props['data-state']).toBe('open');
@@ -423,7 +403,6 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     refuse = fail('timeout', { retryable: true, mutation_outcome: 'unknown' });
     await store.sendAskCard(DRAFT, true);
     await flush();
-    // Read again still not sent: it did not go, and says so.
     expect(store.getState().askCards.cards[DRAFT]!.said).toEqual({ words: 'Not sent. Try again.', error: true });
     refuse = null;
     await store.sendAskCard(DRAFT, true);
@@ -465,14 +444,12 @@ describe('review fixes: a send binds what you saw, a stale card waits, and a los
     const { store, thread } = await answered();
     await store.readAskCards([DRAFT]);
     expect(text(byTestId(thread(), 'ask-follow-up-send'))).toBe('Send to Sam');
-    // Another window gives it to Pat; this card has not read it again.
     card = { ...card, owner: ownedBy(pat) };
     click(byTestId(thread(), 'ask-follow-up-send')[0]);
     await flush();
     expect(runs('send_item')).toMatchObject([{ item_id: DRAFT, include: true, owner_membership_id: sam.membership_id }]);
     expect(text(byTestId(thread(), 'ask-follow-up-said'))).toBe('Sent to Sam');
     expect(text(byTestId(thread(), 'ask-follow-up-line'))).toMatch(/^From this chat · Sent to Sam/u);
-    // A dismissal names no owner.
     expect(runs('send_item').every(request => request.include === true)).toBe(true);
   });
 
@@ -501,7 +478,6 @@ describe('review fixes: a send binds what you saw, a stale card waits, and a los
     expect(text(shown)).toContain('Couldn\'t refresh this follow-up');
     for (const id of ['ask-follow-up-send', 'ask-follow-up-edit', 'ask-follow-up-dismiss']) expect(byTestId(shown, id)).toEqual([]);
     expect(elements(shown).filter(node => node.type === 'button').map(text)).toContain('Try again');
-    // Nor does the store act on it.
     await store.sendAskCard(DRAFT, true);
     await store.sendAskCard(DRAFT, false);
     expect(await store.editAskCard(DRAFT, { expected: 'Something else' })).toBe(false);
@@ -509,7 +485,6 @@ describe('review fixes: a send binds what you saw, a stale card waits, and a los
     expect(store.getState().askCards.picker).toBeNull();
     expect(runs('send_item')).toEqual([]);
     expect(runs('edit')).toEqual([]);
-    // A read that succeeds makes it actionable again.
     failReads = false;
     await store.readAskCards([DRAFT]);
     expect(byTestId(cardOf(thread()), 'ask-follow-up-send')).toHaveLength(1);
@@ -666,7 +641,6 @@ describe('a refresh of a card that a change overtook is let go (read generations
     refuse = fail('unavailable', { retryable: false });
     await store.sendAskCard(DRAFT, true);
     await flush();
-    // Settled by the change's own read again: not sent, not loading, saying why, and Send offered again.
     expect(cardState(store).loading).toBe(false);
     expect(cardState(store).item!.state).toBe('unsent');
     expect(cardState(store).said).toMatchObject({ error: true });

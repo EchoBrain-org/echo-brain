@@ -1,14 +1,3 @@
-// An answer the writer arranged in blocks (answer layout v2, ADR-0051), on the
-// page: the answer in the lead's type, a title as its block's label (none over
-// the paragraph right after the answer), points as bullets or numbered steps,
-// a table in its own scroll box with its dates in mono, a timeline with each
-// event's day down the side, a card headed by its kind, and a quote with its
-// source under it. Each item is a sentence
-// with its sources' numbers, lit on its own; a check leaves out what you can
-// no longer read (ADR-0047), and a block left with nothing to show goes with
-// its title. For every answer: the sources start as
-// one closed line, partial-answer explanations remain visible, and Copy
-// answer writes Markdown.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, ArrangedBlock, TimelineTurn } from '../../src/shared/protocol.js';
 import { MAX_COPY_CHARACTERS } from '../../src/shared/protocol.js';
@@ -23,14 +12,11 @@ import { askLine } from './ask-line.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
-// Components are called as plain functions below.
 vi.mock('preact/hooks', original => plainHooks(original));
 
 const GLOBAL = { kind: 'global' } as const;
 const QUESTION = 'Can THERM start PVT?';
-/** The fixture's THERM answer in its blocks, as the host hands it to the page. */
 const therm = (): Answer => answerView(askLine(blocksAnswer(QUESTION, GLOBAL)), GLOBAL);
-/** An answer in blocks citing `count` Confluence pages, past ADR-0041's 40 (ADR-0051): the answer, then a point for each other page. */
 function pagesAnswer(count: number): Answer {
   const citations = Array.from({ length: count }, (_, at) => ({ kind: 'page', label: `Page ${at + 1}`, visibility: 'team', citation: {
     kind: 'page', tool_id: 'confluence', external_scope_id: '22222222-3333-4444-8555-666666666666', page_id: String(41_000 + at), section_id: 'summary', version: '1',
@@ -59,7 +45,6 @@ beforeEach(() => {
   }, () => ({ active: [], archived: [] })));
 });
 
-/** An Ask answered with `answer`: the store, and the thread as it shows now. */
 async function answered(answer: Answer) {
   const { store, release, thread } = await askingWith(rpc, held, QUESTION);
   release(ok(answer));
@@ -67,10 +52,8 @@ async function answered(answer: Answer) {
   return { store, thread };
 }
 
-/** The answer an Ask answered with `answer` shows: the thread's latest. */
 const shownAnswer = async (answer: Answer) => byTestId((await answered(answer)).thread(), 'answer').at(-1)!;
 
-/** A turn kept on the timeline `days` before NOW, `question` answered with `answer`. */
 /** Six turns of 500 pages each, oldest first: more sources than one check request's 1 MiB body holds. */
 function sixTurns(): TimelineTurn[] {
   return Array.from({ length: 6 }, (_, at) => kept(String(at + 1), pagesAnswer(500), 6 - at, at === 5 ? QUESTION : `Which pages applied ${at}?`));
@@ -81,11 +64,9 @@ function kept(id: string, answer: Answer, days = 1, question = QUESTION): Timeli
     question, scope: GLOBAL, answer };
 }
 
-/** A check that finds each source in `states` (by its page or ticket id) as it says, and every other the same. */
 const finding = (states: Readonly<Record<string, string>>): Handler => params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>
   ({ state: states[String(citation.page_id ?? citation.ticket_id)] ?? 'same' })) });
 
-/** Ask opened on `turns`' latest, one thread (ADR-0056), each check request answered by `check`: the store, and the thread as it shows now. */
 async function reopenedWith(check: Handler, ...turns: TimelineTurn[]) {
   timelineFiles.set(fileOf(ACCOUNT), turns.map(turn => ({ ...turn, thread: turns[0]!.id })));
   checked = check;
@@ -96,24 +77,19 @@ async function reopenedWith(check: Handler, ...turns: TimelineTurn[]) {
   return { store, thread: () => render(screens.AskView({ state: store.getState() })) };
 }
 
-/** Ask opened on `turns`' latest, after a check that found each source in `states` as it says and every other the same. */
 const reopened = (states: Readonly<Record<string, string>>, ...turns: TimelineTurn[]) => reopenedWith(finding(states), ...turns);
 
 /** What a part's blocks show, in order: each block's title, then the block, as its element and first class. */
 const drawn = (layout: Node | undefined) => ([layout!.props.children].flat(6) as unknown[])
   .filter((node): node is Node => typeof node === 'object' && node !== null && 'props' in node).map(node => `${String(node.type)}.${classes(node)[0]}`);
-/** An item's words, without its numbers. */
 const words = (node: Node) => text(byTestId(node, 'statement-text'));
-/** An icon's drawing, to tell one from another. */
 const shape = (tree: unknown) => elements(tree).map(node => `${String(node.type)}:${String(node.props.d ?? node.props.r ?? '')}`).join(' ');
-/** The drawing of a card's kind's icon. */
 const iconOf = (card: Node | undefined) => shape(byClass(card, 'answer-card-icon')[0]!.props.children);
 
 describe('an arranged part reads as its blocks', () => {
   it('draws each block in the writer\'s order under its title: the answer, a table, a timeline, a card, numbered steps, text and a quote', async () => {
     const { thread } = await answered(therm());
     const answer = byTestId(thread(), 'answer')[0]!;
-    // The answer's first statement is its own short message (ADR-0057); the rest follows as the next, without it.
     const [lead, rest] = byClass(answer, 'msg');
     expect(words(lead!)).toBe('Yes, PVT can start: the 72-hour soak passed on Oct 23.');
     expect(text(rest)).not.toContain('Yes, PVT can start');
@@ -128,7 +104,6 @@ describe('an arranged part reads as its blocks', () => {
   });
 
   it('shows no title over the paragraph right after the answer, and keeps every other block\'s', async () => {
-    // The titled text ("Open risk") right under the answer; the table, the timeline, the card, the steps and the quote after it.
     const shown = await shownAnswer(changed(blocks => [blocks[0]!, blocks[5]!, ...blocks.slice(1, 5), blocks[6]!]));
     const [layout] = byClass(shown, 'answer-layout');
     expect(drawn(layout).slice(0, 2)).toEqual(['p.answer-paragraph', 'div.answer-table']);
@@ -142,19 +117,16 @@ describe('an arranged part reads as its blocks', () => {
     // Its sources' numbers, as the page numbers them: the soak plan, its report, the review, then THERM-48, -52 and -55.
     expect(items().map(node => text(byTestId(node, 'citation')))).toEqual(['2', '1', '2', '4', '4', '3', '3', '2', '3']);
     expect(byTestId(thread(), 'answer-row').map(row => text(byTestId(row, 'citation')))).toEqual(['5', '6']);
-    // A fact's number lights that fact, and the pane knows it by its sentence's place.
     const facts = () => byClass(thread(), 'answer-fact');
     click(byTestId(facts()[1], 'citation')[0]);
     expect(store.getState().sources).toMatchObject({ open: 3, focus: '0.5' });
     expect(facts().map(node => classes(node).includes('on'))).toEqual([false, true]);
     expect(items().filter(node => classes(node).includes('on'))).toHaveLength(1);
-    // An event's, a step's and the quote's light theirs.
     for (const [at, id] of [[1, '0.2'], [5, '0.6'], [8, '0.9']] as const) {
       click(byTestId(items()[at], 'citation')[0]);
       expect(store.getState().sources?.focus).toBe(id);
       expect(items().map(node => classes(node).includes('on'))).toEqual(items().map((_, place) => place === at));
     }
-    // A row's lights the row alone, by its table's place among the blocks.
     click(byTestId(byTestId(thread(), 'answer-row')[1], 'citation')[0]);
     expect(store.getState().sources).toMatchObject({ open: 5, focus: '0.t1.1' });
     expect(byTestId(thread(), 'answer-row').map(row => classes(row).includes('on'))).toEqual([false, true]);
@@ -181,7 +153,6 @@ describe('an arranged part reads as its blocks', () => {
     expect(events.map(node => byType(node, 'time')[0]!.props.dateTime)).toEqual(['2026-10-20', '2026-10-23']);
     expect(events.map(node => words(node))).toEqual(['Approved the soak plan.', 'The 72-hour soak passed.']);
     expect(events.map(node => text(byClass(node, 'event-who')))).toEqual(['Noor Haddad', 'Noor Haddad']);
-    // A day of another year says its year, and an event the evidence names nobody for has no one under it.
     const earlier = changed(blocks => blocks.map(block => block.kind !== 'timeline' ? block
       : { ...block, events: [{ date: '2025-12-30', text: 'Wrote the soak plan.' }, block.events[1]!] }));
     const [other] = byClass(await shownAnswer(earlier), 'answer-timeline');
@@ -199,9 +170,7 @@ describe('an arranged part reads as its blocks', () => {
     const facts = byClass(card, 'answer-fact');
     expect(facts.map(node => text(byType(node, 'dt')))).toEqual(['Status', 'Owner']);
     expect(facts.map(node => words(node))).toEqual(['In review', 'Tomas Okafor']);
-    // The card's title names it: it is no section heading.
     expect(byType(thread(), 'h3').map(text)).not.toContain('THERM-48');
-    // Each kind its own icon and word: a person, a project's folder, and a decision's diamond, as Home marks one.
     for (const [entity, word, icon] of [['person', 'Person', OnePerson()], ['project', 'Project', Folder()], ['decision', 'Decision', KindMark({ kind: 'approve' })]] as const) {
       const other = changed(blocks => blocks.map(block => block.kind === 'card' ? { ...block, entity } : block));
       const [drawnCard] = byClass(await shownAnswer(other), 'answer-card');
@@ -234,20 +203,17 @@ describe('an arranged part reads as its blocks', () => {
   it('draws a table in its own box with a header cell per column, its title as the heading above it and its region\'s label, its caption only when it opens the answer', async () => {
     const { thread } = await answered(therm());
     const [box] = byClass(thread(), 'answer-table');
-    // After the answer its caption would say the answer again (ADR-0049): it only names the table.
     expect(text(thread())).not.toContain('2 Jira tickets are open');
     expect(box!.props).toMatchObject({ role: 'region', tabIndex: 0, 'aria-label': '2 Jira tickets are open' });
     expect(byType(box, 'th').map(node => [text(node), node.props.scope])).toEqual([['Item', 'col'], ['Status', 'col'], ['Owner', 'col'], ['Due', 'col']]);
     const rows = byTestId(box, 'answer-row').map(row => byType(row, 'td'));
     expect(rows.map(row => text(byType(row[3], 'time')))).toEqual(['Nov 4', 'Oct 30']);
-    // Titled, with no caption: the title is the heading above it and names it.
     const titled = changed(blocks => blocks.map(block => block.kind === 'table' ? { kind: 'table', title: 'Open tickets', statements: block.statements, columns: block.columns,
       rows: block.rows } : block));
     const later = await shownAnswer(titled);
     expect(drawn(byClass(later, 'answer-layout')[0]).slice(0, 2)).toEqual(['h3.answer-heading', 'div.answer-table']);
     expect(byType(later, 'h3')[0]!.props.children).toBe('Open tickets');
     expect(byClass(later, 'answer-table')[0]!.props['aria-label']).toBe('Open tickets');
-    // Opening the answer, its caption says what the rows are, in the lead's type.
     const base = therm();
     const [part] = base.parts;
     const table = part!.blocks![1]!;
@@ -261,12 +227,10 @@ describe('an arranged part reads as its blocks', () => {
     const cells = byTestId(thread(), 'answer-row').map(row => byType(row, 'td'));
     expect(cells.map(row => text(byTestId(row[0], 'citation')))).toEqual(['5', '6']);
     expect(cells.map(row => text(row[0]).replace(/\d+$/u, ''))).toEqual(['THERM-52 · Thermal pad supplier', 'THERM-55 · Line fixture']);
-    // No lock beside a row's number, though the tickets only you can read are cited (ADR-0049): a lock is only ever on a source's own row.
     expect(elements(byTestId(thread(), 'answer')).filter(node => /only you/iu.test(String(node.props['aria-label'] ?? '')))).toEqual([]);
     const due = cells.map(row => row[3]!);
     expect(due.map(cell => text(byType(cell, 'time')))).toEqual(['Nov 4', 'Oct 30']);
     expect(due.map(cell => byType(cell, 'time')[0]!.props.dateTime)).toEqual(['2026-11-04', '2026-10-30']);
-    // A date is only a date: no mark says whose or how late, and the owner reads as written.
     expect(due.map(cell => classes(cell))).toEqual([['day'], ['day']]);
     expect(text(due[1])).toBe('Oct 30');
     expect(cells.map(row => [text(row[2]), classes(row[2])])).toEqual([['Tomas Okafor', ['short']], ['You', ['short']]]);
@@ -275,7 +239,6 @@ describe('an arranged part reads as its blocks', () => {
   it('locks only the source row of what ECHO keeps for you alone: never a row of the answer, never a ticket read live (ADR-0049)', async () => {
     const base = therm();
     const [part] = base.parts;
-    // A team page, a ticket only you can read (read live, with your access) and an approved record only you can read.
     const mine: Answer['sources'][number] = { kind: 'record', label: 'My release review',
       record: { record_sha256: 'a'.repeat(64), policy_id: 'restricted-reviewer-person-v2' }, atom_id: 'b'.repeat(64), private: true };
     const sources = [base.sources[0]!, base.sources[3]!, mine];
@@ -303,9 +266,7 @@ describe('a check of an arranged answer (ADR-0047)', () => {
     expect(byType(timeline, 'li').map(node => [text(byType(node, 'time')), words(node)])).toEqual([['Oct 23', 'The 72-hour soak passed.']]);
     expect(byClass(answer, 'answer-fact').map(node => [words(node), classes(node)])).toEqual([
       ['In review', ['answer-fact']], ['Tomas Okafor', ['answer-fact']]]);
-    // A row is judged by what it cites itself: THERM-52's stays.
     expect(byTestId(answer, 'answer-row').map(row => text(byType(row, 'td')[0]).replace(/\d+$/u, ''))).toEqual(['THERM-52 · Thermal pad supplier']);
-    // The title of a block with something left to show stays.
     expect(byType(answer, 'h3').map(text)).toEqual(['Soak test', 'Before PVT', 'Open risk']);
   });
 
@@ -350,7 +311,6 @@ describe('a check of an arranged answer (ADR-0047)', () => {
     const [markdown] = rpc.mock.calls.filter(([name]) => name === 'clipboard.writeText').map(([, params]) => (params as { text: string }).text);
     expect(markdown).toContain('Page 2 applies.');
     expect(markdown).not.toContain('Page 1 applies.');
-    // The turn keeps page 1 unreadable, and nothing says it is current: no check is kept for it, so the next one asks again.
     expect(store.getState().timeline.turns.at(-1)!.unreadable).toEqual([0]);
     expect(store.getState().timeline.checks[id]).toBeUndefined();
   });
@@ -397,7 +357,6 @@ describe('every answer\'s sources start closed, as the one quiet line under it (
     const { store, thread } = await answered(therm());
     const [toggle] = byTestId(thread(), 'sources-toggle');
     expect(toggle!.props['aria-expanded']).toBe(false);
-    // Answered at once: no time to say.
     expect(text(toggle)).toBe('6 sources');
     expect(byTestId(thread(), 'source-row')).toEqual([]);
     click(toggle);
@@ -425,7 +384,6 @@ describe('every answer\'s sources start closed, as the one quiet line under it (
     await flush();
     again(ok(therm()));
     await flush();
-    // Both answers show in full, each with its own list: the earlier one stays open, the new one starts closed.
     expect(byTestId(thread(), 'sources-toggle').map(toggle => toggle.props['aria-expanded'])).toEqual([true, false]);
     expect(byTestId(thread(), 'source-row')).toHaveLength(6);
     click(byTestId(thread(), 'sources-toggle')[1]);
@@ -445,23 +403,19 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
   const APOLLO = project(1, 30, { name: 'Apollo' }), BEACON = project(2, 29, { name: 'Beacon' });
   const CASSINI = project(3, 28, { name: 'Cassini' }), DORADO = project(4, 27, { name: 'Dorado' });
   const sha = (seed: string) => `sha256:${seed.padStart(64, '0')}`;
-  /** A meeting record filed in `projects`, or one only its approver reads. */
   const meeting = (n: number, projects?: readonly string[], visibility = 'project') => ({ kind: 'decision', label: `Meeting ${n}`, visibility, ref: `meeting:${sha(`${n}`)}`,
     citation: { kind: 'approved_record', atom_id: sha(`a${n}`), record_sha256: sha(`${n}`), policy_id: visibility === 'approver_only' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1' },
     ...(projects === undefined ? {} : { projects }) });
-  /** A note filed in `projects`, or one only you read. */
   const note = (n: number, projects?: readonly string[], visibility = 'project') => ({ kind: 'note', label: `Note ${n}`, visibility, ref: `note:ctx_${String(n).padStart(64, '0')}`,
     citation: { kind: 'source_revision', source_id: `source:${String(n).padStart(64, 'c')}`, revision_id: `r${n}`, source_sha256: sha(`b${n}`), representation_sha256: sha(`d${n}`), anchor_sha256: sha(`e${n}`) },
     ...(projects === undefined ? {} : { projects }) });
   const ticket = { kind: 'ticket', label: 'THERM-48 · Soak sign-off', visibility: 'only_me', citation: { kind: 'ticket', tool_id: 'jira', external_scope_id: '11111111-1111-4111-8111-111111111111',
     ticket_id: '20048', permalink: 'https://example.atlassian.net/browse/THERM-48', text_sha256: sha('f') } };
-  /** An answer whose every sentence cites one of `citations`, as the host hands it to the page. */
   function filed(citations: readonly Record<string, unknown>[]): Answer {
     const statements = citations.map((cited, at) => ({ text: `Source ${at + 1} applies.`, citation_indexes: [at], private: cited.visibility === 'only_me' || cited.visibility === 'approver_only' }));
     return answerView(askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: GLOBAL, outcome: 'answered', citations, parts: [{ question: QUESTION, status: 'answered', statements,
       blocks: [{ kind: 'answer', statements: [0] }, ...(statements.length > 1 ? [{ kind: 'points', ordered: false, statements: statements.slice(1).map((_, at) => at + 1) }] : [])] }] }), GLOBAL);
   }
-  /** Your projects, as the sidebar reads them. */
   const yours = (...active: typeof APOLLO[]) => rpc.mockImplementation(rpcFor(held, {
     'ask.record': () => fail('not_found'),
     'ask.check': params => (checked ? checked(params) : { ok: false, failure: { code: 'not_supported', retryable: false } }),
@@ -562,7 +516,6 @@ describe('only actionable answer explanations are shown', () => {
 describe('Copy answer', () => {
   const copied = () => rpc.mock.calls.filter(([name]) => name === 'clipboard.writeText').map(([, params]) => (params as { text: string }).text);
 
-  // How each block reads as Markdown is answer.test's (answerMarkdown); here, that Copy answer writes it with the page's names.
   it('copies an arranged answer as Markdown, its sources numbered and named as the page shows them', async () => {
     const { store } = await answered(therm());
     expect(await store.copyAnswer(paneTurn(store))).toBe(true);

@@ -1,4 +1,3 @@
-// The decision page as it shows (per-item routing v1): called as a function, its hooks holding nothing.
 import { describe, expect, it, vi } from 'vitest';
 import type { PersonRunV1 } from '@echo-brain/organization-api';
 import type { DecisionState, State } from '../../src/renderer/store.js';
@@ -57,19 +56,16 @@ describe('the decision card', () => {
     expect(byTestId(tree, 'route-lock').map(node => node.props['aria-label'])).toEqual([
       'Only me: Launch the pilot next week.', 'Only me: Keep the freeze.', 'Only me: Send the revised quote']);
     expect(readers(tree)).toEqual(['Project members can read it', 'Project members can read it', 'Project members can read it']);
-    // Both controls say who reads it, from the line beside them.
     const said = byTestId(tree, 'route-readers').map(node => node.props.id);
     expect(said).toEqual(['route-readers-dec-1', 'route-readers-dec-2', 'route-readers-act-1']);
     expect(byTestId(tree, 'route-chip').map(node => node.props['aria-describedby'])).toEqual(said);
     expect(byTestId(tree, 'route-lock').map(node => node.props['aria-describedby'])).toEqual(said);
-    // The place and the lock sit under each item's words, never beside them.
     const rows = byTestId(tree, 'card-signal');
     expect(rows.map(row => byTestId(elements(row).find(node => node.props.class === 'card-row-body')!, 'route-chip').length)).toEqual([1, 1, 1]);
     expect(text(byTestId(tree, 'route-all')[0])).toBe('THERM');
     expect(locks(tree, 'route-all-lock')).toEqual([[false, false]]);
     expect(text(byTestId(tree, 'route-summary')[0])).toBe('3 to THERM');
     expect(byTestId(tree, 'decision-approve')[0]!.props.disabled).toBe(false);
-    // The transcript is never shared from the card, and Seen by is gone; reasons stay, read-only.
     expect(text(tree)).not.toMatch(/transcript|Seen by/i);
     expect(text(tree)).toContain('Why · 1 reason from the meeting');
     expect(text(tree)).toContain('In the meeting · 2');
@@ -77,12 +73,10 @@ describe('the decision card', () => {
 
   it('puts the meeting\'s words behind one See the notes button in the head, not one per item', async () => {
     const tree = await page(decision());
-    // Closed, it controls nothing yet: the panel is not there.
     expect(byTestId(tree, 'card-notes-toggle').map(node => [text(node), node.props['aria-expanded'], node.props['aria-controls']])).toEqual([['See the notes', false, undefined]]);
     expect(text(elements(tree).find(node => node.props.class === 'card-meta'))).toBe('2 decisions · 1 action·See the notes');
     expect(elements(tree).filter(node => String(node.props['aria-label'] ?? '').startsWith('In the meeting:'))).toEqual([]);
     expect(byTestId(tree, 'card-notes')).toEqual([]);
-    // No item carries the meeting's words: no button.
     const quiet = await page(decision({ open: { ...open, items: items.map(item => ({ ...item, quotes: [] })) } }));
     expect(byTestId(quiet, 'card-notes-toggle')).toEqual([]);
     expect(text(elements(quiet).find(node => node.props.class === 'card-meta'))).toBe('2 decisions · 1 action');
@@ -91,16 +85,13 @@ describe('the decision card', () => {
   it('labels a place by its first project and how many more, No project, or Don\'t keep; All items says Mixed when places differ', async () => {
     const tree = await page(decision({ routes: { 'dec-1': to(...[ECHO, THERM].sort()), 'dec-2': ONLY_ME, 'act-1': null } }));
     expect(chips(tree)).toEqual(['THERM +1', 'No project', 'Don\'t keep']);
-    // Not kept has no lock; with no project the lock stays on, and says why.
     expect(locks(tree)).toEqual([[false, false], [true, true]]);
     expect(byTestId(tree, 'route-lock')[1]!.props.title).toBe('No project: only you can read it');
     expect(readers(tree)).toEqual(['Members of these projects can read it', 'Only you can read it']);
     expect(text(byTestId(tree, 'route-all')[0])).toBe('Mixed');
-    // One of the two kept items is yours alone: the All items lock says so, half on.
     const all = byTestId(tree, 'route-all-lock')[0]!;
     expect([all.props['aria-pressed'], text(all), all.props['aria-label']]).toEqual(['mixed', '1 of 2', 'Only me: all items: 1 of 2']);
     expect(text(byTestId(tree, 'route-summary')[0])).toBe('1 to THERM +1 · 1 to No project, only me · 1 not kept');
-    // An action not kept sends no owner, so its owner cannot be changed.
     const owner = elements(tree).find(node => node.props['aria-label'] === 'Owner for: Send the revised quote')!;
     expect(owner.props.disabled).toBe(true);
     const { destinationLabel } = await import('../../src/renderer/screens/decision.js');
@@ -110,7 +101,6 @@ describe('the decision card', () => {
   it('turns the Only me lock beside a place, apart from the same projects shared, and says who reads each', async () => {
     const tree = await page(decision({ routes: { 'dec-1': mine(THERM), 'dec-2': to(THERM), 'act-1': mine(THERM, ECHO) } }));
     expect(chips(tree)).toEqual(['THERM', 'THERM', 'THERM +1']);
-    // The lock is its own button: the place's name says only where.
     expect(byTestId(tree, 'route-chip').map(node => [node.props['aria-label'], byTestId(node, 'route-lock').length])).toEqual([
       ['Where it goes: Launch the pilot next week.: THERM', 0], ['Where it goes: Keep the freeze.: THERM', 0], ['Where it goes: Send the revised quote: THERM +1', 0]]);
     expect(locks(tree)).toEqual([[true, false], [false, false], [true, false]]);
@@ -118,16 +108,13 @@ describe('the decision card', () => {
     expect(text(byTestId(tree, 'route-all')[0])).toBe('Mixed');
     expect(text(byTestId(tree, 'route-all-lock')[0])).toBe('2 of 3');
     expect(text(byTestId(tree, 'route-summary')[0])).toBe('1 to THERM, only me · 1 to THERM · 1 to THERM +1, only me');
-    // One place, the locks apart: All items names the place, and its lock counts who reads what.
     const one = await page(decision({ routes: { 'dec-1': mine(THERM), 'dec-2': to(THERM), 'act-1': to(THERM) } }));
     expect([text(byTestId(one, 'route-all')[0]), ...locks(one, 'route-all-lock')]).toEqual(['THERM', ['mixed', false]]);
     expect(text(byTestId(one, 'route-all-lock')[0])).toBe('1 of 3');
-    // Every item yours alone in THERM: the lock pressed.
     const all = await page(decision({ routes: { 'dec-1': mine(THERM), 'dec-2': mine(THERM), 'act-1': mine(THERM) } }));
     const control = byTestId(all, 'route-all')[0]!;
     expect([text(control), control.props['aria-label'], ...locks(all, 'route-all-lock')]).toEqual(['THERM', 'Where all items go: THERM', [true, false]]);
     expect(text(byTestId(all, 'route-summary')[0])).toBe('3 to THERM, only me');
-    // Every kept item in no project: No project, its lock on for good.
     const none = await page(decision({ routes: { 'dec-1': ONLY_ME, 'dec-2': ONLY_ME, 'act-1': null } }));
     expect([text(byTestId(none, 'route-all')[0]), ...locks(none, 'route-all-lock')]).toEqual(['No project', [true, true]]);
   });
@@ -136,7 +123,6 @@ describe('the decision card', () => {
     const tree = await page(decision({ routes: { 'dec-1': to(THERM, ECHO), 'dec-2': to(THERM, SUPPLIER), 'act-1': to(THERM, ECHO) } }));
     expect(chips(tree)).toEqual(['THERM +1', 'THERM +1', 'THERM +1']);
     expect(text(byTestId(tree, 'route-summary')[0])).toBe('2 to THERM +1 · 1 to THERM +1');
-    // Items are kept: Mixed is not the faint Not kept control.
     const all = byTestId(tree, 'route-all')[0]!;
     expect(text(all)).toBe('Mixed');
     expect(all.props.class).toBe('route-chip');
@@ -181,7 +167,6 @@ describe('the decision card', () => {
       lines: { [first]: { summary: { ...EMPTY_SUMMARY, unsent: 2, decisions: 1 }, stage: { record_sha256: checked, run_id: first, state: 'done', error_code: null, mine: true } } } }));
     const impacts = elements(tree).filter(node => node.props.class === 'impact');
     expect(impacts.map(node => node.props['aria-label'])).toEqual(['Impact · THERM', 'Impact · No project, only me']);
-    // Its follow-ups in one line, the whole line a button that opens the meeting's list.
     const line = byTestId(impacts[0], 'impact-follow-ups')[0]!;
     expect([line.type, text(line)]).toEqual(['button', 'Follow-ups · 2 not sent']);
     (line.props.onClick as () => void)();
@@ -196,16 +181,13 @@ describe('the decision card', () => {
     expect(text(await page(decision({ open: decided, runs: [run('41', records[0]!.approval_id, 'done'), run('42', records[1]!.approval_id, 'done')] }))))
       .toContain('What did it change?');
     expect(byTestId(tree, 'route-final').map(node => text(node))).toEqual(['THERM', 'Not kept', 'No project']);
-    // In no project only you read it: its chip carries the lock, as the place it went says.
     expect(byTestId(tree, 'route-final').map(node => [node.props.title, byTestId(node, 'route-final-lock').length])).toEqual([
       ['THERM', 0], ['Not kept', 0], ['No project, only me', 1]]);
-    // Where each went sits under its words, as where each goes did.
     const bodies = elements(tree).filter(node => node.props.class === 'card-row-body');
     expect(bodies.map(body => byTestId(body, 'route-final').length)).toEqual([1, 1, 1]);
     expect(text(tree)).toContain('R. Moreno');
     expect(text(tree)).toContain('The check did not finish');
     expect([byTestId(tree, 'route-chip'), byTestId(tree, 'route-lock')]).toEqual([[], []]);
-    // An approved meeting's words stay behind the same one button.
     expect(byTestId(tree, 'card-notes-toggle').map(node => text(node))).toEqual(['See the notes']);
   });
 
@@ -228,7 +210,6 @@ describe('the decision card', () => {
       const records = [{ approval_id: 'apr_' + '1'.repeat(64), project_ids: [THERM] }];
       const approved = { ...open, review: { ...review, status: 'approved' as const, decided_on: 'desktop' as const, records }, records, items: dated.map(item => ({ ...item, owner_editable: false })) };
       expect(dues(await page(decision({ open: approved })))).toEqual(stated);
-      // The follow-up made from the action says the same day in the same words.
       expect(dueOnWords('2026-11-20')).toBe('Due Nov 20');
     } finally {
       vi.useRealTimers();
@@ -256,14 +237,11 @@ describe('the project picker', () => {
       render(ProjectPicker({ projects, onTick: () => undefined, onMore: () => undefined, more: false, ...props }));
     const boxes = (tree: unknown) => elements(tree).filter(node => node.type === 'input')
       .map(node => ({ checked: node.props.checked, indeterminate: node.props.indeterminate, disabled: node.props.disabled }));
-    // All items, Mixed: THERM on every kept item, ECHO on some. SUPPLIER stays open: a meeting names any number of projects.
     const all = picker({ ticked: [THERM], partly: [ECHO], named: [THERM, ECHO] });
     expect(boxes(all)).toEqual([{ checked: true, indeterminate: false, disabled: false }, { checked: false, indeterminate: true, disabled: false },
       { checked: false, indeterminate: false, disabled: false }]);
     expect(byTestId(all, 'projects-limit')).toEqual([]);
-    // One item's chip, nothing ticked on it: every project stays open to it.
     expect(boxes(picker({ ticked: [], named: [THERM, ECHO] })).map(box => box.disabled)).toEqual([false, false, false]);
-    // Counting its own ticks alone (Capture), a free place leaves every project open.
     const own = picker({ ticked: [THERM] });
     expect(boxes(own).map(box => box.disabled)).toEqual([false, false, false]);
     expect(byTestId(own, 'projects-limit')).toEqual([]);

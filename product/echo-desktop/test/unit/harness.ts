@@ -1,7 +1,3 @@
-// Shared by the store's unit tests: the Authority's answers as the host hands
-// them to the renderer, with its real ordering and cursors, and a way to hold
-// one reply back while later ones land; and, for tests that call components
-// as plain functions, hooks that do so and the tree those calls show.
 import type { VNode } from 'preact';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { AskStep, Expect, OpenItemsView, ProjectSummary, TimelineTurn } from '../../src/shared/protocol.js';
@@ -16,10 +12,8 @@ export const ACCOUNT = { authority: 'https://fixture.invalid', membership_id: 'm
 
 const PROJECT_PAGE = 10;
 
-/** A follow-ups read's counts, with nothing counted. */
 export const EMPTY_SUMMARY: OpenItemsView['summary'] = { unsent: 0, open: 0, done: 0, not_relevant: 0, decisions: 0, by_decision: [] };
 
-/** A project, newest first by day: `project(1, 30)` was made on the 30th, `project(2, 29)` the day before. */
 export function project(n: number, day: number, extra: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
     project_id: `prj_${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`, name: `Project ${n}`, role: 'lead',
@@ -27,12 +21,10 @@ export function project(n: number, day: number, extra: Partial<ProjectSummary> =
   };
 }
 
-/** `count` projects, Project 1 the newest, one a day. */
 export function numbered(count: number): ProjectSummary[] {
   return Array.from({ length: count }, (_, index) => project(index + 1, 30 - index));
 }
 
-/** The Authority's order: created_at DESC, then project_id ASC. */
 export function ordered(rows: readonly ProjectSummary[]): ProjectSummary[] {
   return [...rows].sort((a, b) => a.created_at === b.created_at ? (a.project_id < b.project_id ? -1 : 1) : (a.created_at < b.created_at ? 1 : -1));
 }
@@ -50,7 +42,6 @@ export function keysetPage(rows: readonly ProjectSummary[], cursor: unknown): { 
   return { items, next_cursor: remaining.length > PROJECT_PAGE ? `${items.at(-1)!.created_at}|${items.at(-1)!.project_id}` : null };
 }
 
-/** Replies held back by method: the next call of that method waits until `release` is called. */
 export class Held {
   private readonly pending = new Map<string, Promise<unknown>[]>();
   hold(method: string): (value: unknown) => void {
@@ -71,14 +62,12 @@ export type Handler = (params: Record<string, unknown>) => unknown;
  */
 export const moved = { projects: 0, follow_ups: 0, reviews: 0 };
 
-/** A fingerprint as the Authority writes one: `sha256:` and 64 hex digits, here made from any text. */
 export function digest(text: string): string {
   let hash = 0;
   for (const character of text) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
   return `sha256:${hash.toString(16).padStart(8, '0').repeat(8)}`;
 }
 
-/** The change check, as `changes.read` answers it, for these lists and the moves made so far, or the fingerprints given (`areas`). */
 export function changesFor(lists: { active: ProjectSummary[]; archived: ProjectSummary[] }, seconds = 60, areas: { follow_ups?: string; reviews?: string } = {}) {
   return ok({
     kind: 'echo-person-changes-v1', check_again_after_seconds: seconds,
@@ -86,7 +75,6 @@ export function changesFor(lists: { active: ProjectSummary[]; archived: ProjectS
   });
 }
 
-/** In-memory timeline files for the renderer tests, one per account. */
 export const timelineFiles = new Map<string, TimelineTurn[]>();
 export const fileOf = (account: Expect) => `${account.authority} ${account.membership_id}`;
 
@@ -133,7 +121,6 @@ export function rpcFor(held: Held, handlers: Record<string, Handler>, lists: () 
   };
 }
 
-/** Fresh store module, signed in, with its first lists loaded. */
 export async function startStore() {
   const store = await import('../../src/renderer/store.js');
   await store.refreshStatus();
@@ -141,14 +128,12 @@ export async function startStore() {
   return store;
 }
 
-/** The latest turn, as the page shows it: with what its Ask looked through, when this Ask asked it. Null with none. */
 export function latestTurn(store: { getState(): State }): (TimelineTurn & Partial<AskTook>) | null {
   const { timeline, ask } = store.getState();
   const turn = timeline.turns.at(-1);
   return turn ? { ...turn, ...ask?.took[turn.id] } : null;
 }
 
-/** The turn whose sources the pane's numbers are: the one a source's number or the sources' line names on the page. */
 export function paneTurn(store: { getState(): State }): string | null {
   return store.getState().sources?.turn ?? null;
 }
@@ -179,10 +164,6 @@ export function stubWindow(): void {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
 }
 
-/**
- * The hooks a store test file starts with: before each test a fresh store module, fake timers (from `now`, when given) and no
- * storage; after it, real timers and globals again. A file's own setup follows in its own beforeEach.
- */
 export function storeLifecycle(now?: Date): void {
   beforeEach(() => {
     vi.resetModules();
@@ -194,13 +175,11 @@ export function storeLifecycle(now?: Date): void {
 
 export const names = (rows: readonly { name: string }[]) => rows.map(row => row.name);
 
-/** The store's window, as main tells it where the window stands. */
 interface Windowed {
   getState(): { concealed: boolean };
   windowState(next: { onScreen: boolean; front: boolean }): Promise<void> | null;
 }
 
-/** Another app comes in front: the page is covered. */
 export function cover(store: Windowed): void { store.windowState({ onScreen: true, front: false }); }
 
 /** ECHO is back in front, from another app: it came back. Answers the return's reads. */
@@ -220,7 +199,6 @@ export function show(store: Windowed): Promise<void> {
   return uncover(store);
 }
 
-/** The machine wakes from sleep. */
 export async function wake(): Promise<void> { (await import('../../src/renderer/freshness.js')).woke(); }
 
 /**
@@ -237,7 +215,6 @@ export async function plainHooks(original: <T>() => Promise<T>) {
 }
 
 export type Node = VNode<Record<string, unknown>>;
-/** A component tree as it would show: function components called, so only elements remain. */
 export function render(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(render);
   if (!value || typeof value !== 'object' || !('props' in value)) return value;
@@ -259,9 +236,6 @@ export function text(value: unknown): string {
 }
 export const byTestId = (tree: unknown, id: string) => elements(tree).filter(node => node.props['data-testid'] === id);
 export const byClass = (tree: unknown, name: string) => elements(tree).filter(node => typeof node.props.class === 'string' && node.props.class.split(' ').includes(name));
-/** The elements of a tree of one type ("li"). */
 export const byType = (tree: unknown, type: string) => elements(tree).filter(node => node.type === type);
-/** An element's classes: none for no element. */
 export const classes = (node: Node | undefined) => String(node?.props.class ?? '').split(' ').filter(Boolean);
-/** A click on an element: its onClick, called. */
 export const click = (node: Node | undefined) => (node!.props.onClick as () => void)();

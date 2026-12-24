@@ -1,7 +1,5 @@
-// Hiding the window, which closing it and the Open ECHO shortcut both do: ECHO stays in the tray. macOS keeps a
-// full-screen window in a Space of its own, and a window hidden there leaves that Space black with nothing in it to
-// close or quit (the founder, 2026-11-25: "i cannot quit the app when i make it full screen then exit. it will just turn
-// black"). So a full-screen window leaves full screen first.
+// macOS keeps a full-screen window in a Space of its own, and a window hidden there leaves that Space black with nothing
+// in it to close or quit.
 import { describe, expect, it } from 'vitest';
 import { hideWindow, type HidableWindow } from '../../src/main/hide.js';
 
@@ -35,7 +33,6 @@ describe('hiding the window', () => {
   it('takes a full-screen window out of full screen first, and hides it only once it has left', () => {
     const { window, asked, leave } = fakeWindow(true);
     hideWindow(window);
-    // Nothing is hidden while the Space is still the window's.
     expect(asked).toEqual(['fullScreen false']);
     leave();
     expect(asked).toEqual(['fullScreen false', 'hide']);

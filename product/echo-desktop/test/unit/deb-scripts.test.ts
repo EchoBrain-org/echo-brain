@@ -1,7 +1,4 @@
-// The deb's maintainer scripts and AppArmor profile (ADR-0035): dpkg runs the
-// scripts as root, and the update feed binds all three to the release commit.
-// electron-builder's own templating must copy them unchanged, and the scripts
-// run here with real bash against stand-in system commands.
+// dpkg runs the scripts as root, so they run here with real bash against stand-in system commands.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -42,7 +39,6 @@ it('builds the deb with the reviewed files, which electron-builder copies byte f
 });
 
 describe('the maintainer scripts', () => {
-  /** Runs a script with only stand-in commands on PATH, each recording its arguments. */
   function run(script: 'postinst' | 'postrm', argument: string): { status: number | null; calls: string[] } {
     const bin = folder();
     const log = join(bin, 'calls.log');

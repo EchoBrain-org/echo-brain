@@ -22,7 +22,6 @@ test('the sidebar lists your projects, and one click switches project from any p
   await expect(rows.nth(1)).not.toHaveAttribute('aria-current', 'page');
   await expect.poll(feeds).toBe(2);
 
-  // An answer on screen: the sidebar still switches, and the page follows.
   await page.getByTestId('ask-field').fill('What did we agree?');
   await page.getByTestId('ask-field').press('Enter');
   await expect(page.getByTestId('answer')).toBeVisible();
@@ -39,7 +38,6 @@ test('the sidebar lists your projects, and one click switches project from any p
     below.style.cssText = 'position: absolute; top: 2000px; width: 1px; height: 1px;';
     document.querySelector('.main')!.append(below);
   });
-  // A person's wheel, a script, and a scroll to bring it into view all leave the app where it is.
   await page.mouse.move(400, 300);
   await page.mouse.wheel(0, 1_000);
   await page.evaluate(() => {
@@ -76,7 +74,6 @@ test('while another app is in front the page is covered, and the project rows st
   await expect(page.getByTestId('title')).toHaveText('ECHO');
   await expect(page.getByTestId('feed-row')).toHaveCount(0);
   await expect(page.getByTestId('sidebar-project')).toHaveText([/Apollo$/, /Beacon$/]);
-  // Nothing says which project was open, or what was typed in its bar.
   await expect(page.getByTestId('sidebar-project').nth(0)).not.toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('ask-field')).toHaveAttribute('placeholder', 'Ask ECHO');
   await expect(page.getByTestId('ask-field')).toHaveValue('');
@@ -94,12 +91,10 @@ test('the bar only asks, starting from the page it is on: Return over a reader a
   const { page } = run;
   const field = page.getByTestId('ask-field');
   await page.getByTestId('sidebar-project').nth(0).click();
-  // No tag: the hint names the page Ask starts from (ADR-0058).
   await expect(page.getByTestId('scope-chip')).toHaveCount(0);
   await expect(field).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('feed-row')).toHaveCount(1);
 
-  // A row read in place stays while you type over it; Return asks from the project's page over it, and the bar empties.
   await page.getByTestId('feed-row').click();
   await expect(page.getByTestId('reader-text')).toHaveText('We agreed to ship.');
   await field.fill('ship');
@@ -109,14 +104,12 @@ test('the bar only asks, starting from the page it is on: Return over a reader a
   const asks = run.calls().filter(call => call.path === '/v7/person/ask');
   expect(asks.map(call => call.body?.question)).toEqual(['ship']);
   expect(asks[0]!.body?.project_id).toBe('prj_11111111-1111-4111-8111-111111111111');
-  // Back returns to the reader, then to the project.
   await expect(page.getByTestId('back')).toHaveText('Back');
   await page.getByTestId('back').click();
   await expect(page.getByTestId('reader-text')).toHaveText('We agreed to ship.');
   await expect(page.getByTestId('back')).toHaveText('Apollo');
   await page.getByTestId('back').click();
 
-  // Escape clears the bar's text first, and the page stays; then it steps back.
   await field.fill('apollo');
   await field.press('Escape');
   await expect(field).toHaveValue('');

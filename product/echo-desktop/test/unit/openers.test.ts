@@ -12,7 +12,6 @@ const ticket = (key: string): AnswerSource => ({ kind: 'ticket', tool_id: 'jira'
 describe('one key for each item Ask cites', () => {
   it('keys a follow-up by its item id (ADR-0040)', () => {
     const followUp: AnswerSource = { kind: 'follow_up', label: 'Ship the launch checklist', item_id: 'itm_launch-1' };
-    // One follow-up is one item and one source, whatever its title says; two follow-ups are two.
     expect(sourceKey(followUp)).toBe(sourceKey({ ...followUp, label: 'Renamed' } as AnswerSource));
     expect(sourceKey(followUp)).not.toBe(sourceKey({ ...followUp, item_id: 'itm_launch-2' } as AnswerSource));
     expect(groupKey(followUp)).not.toBe(groupKey({ ...followUp, item_id: 'itm_launch-2' } as AnswerSource));
@@ -24,13 +23,11 @@ describe('one key for each item Ask cites', () => {
     const person: AnswerSource = { kind: 'person', label: 'Mara Lind', membership_id: 'mem_0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e' };
     const tool: AnswerSource = { kind: 'tool', label: 'Jira', tool_id: 'jira' };
     const container: AnswerSource = { kind: 'container', tool_id: 'jira', label: 'Thermal', permalink: 'https://example.atlassian.net/browse/THERM', container: 'jira_project', key: 'THERM' };
-    // Each is one item and one source by what it names, whatever its label or key says.
     for (const source of [project, person, tool, container]) {
       expect(sourceKey({ ...source, label: 'Renamed' } as AnswerSource)).toBe(sourceKey(source));
       expect(groupKey({ ...source, label: 'Renamed' } as AnswerSource)).toBe(groupKey(source));
     }
     expect(sourceKey({ ...container, key: 'TH' } as AnswerSource)).toBe(sourceKey(container));
-    // A tool, its Jira project and one of its issues are three items; so are two projects.
     expect(new Set([tool, container, ticket('THERM-48')].map(sourceKey)).size).toBe(3);
     expect(new Set([tool, container, ticket('THERM-48')].map(groupKey)).size).toBe(3);
     expect(sourceKey(project)).not.toBe(sourceKey({ ...project, project_id: 'prj_00000000-0000-4000-8000-000000000000' } as AnswerSource));

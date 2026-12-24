@@ -1,6 +1,4 @@
-// The bash the app leaves behind when it quits for an update (ADR-0035), run
-// with real bash against stand-in bundles, a `sleep` as the app, and fake
-// pkexec, open and launcher scripts that record what they were given.
+// Run with real bash against stand-in bundles, a `sleep` as the app, and fake pkexec, open and launcher scripts.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -26,7 +24,6 @@ function folder(): string {
   return path;
 }
 
-/** A process standing in for the app: alive until the test ends it. */
 function app(): ChildProcess {
   const child = spawn('sleep', ['60'], { stdio: 'ignore' });
   apps.push(child);
@@ -42,7 +39,6 @@ function script(path: string, body: string): string {
   writeFileSync(path, `#!/bin/bash\n${body}\n`, { mode: 0o700 });
   return path;
 }
-/** A command that writes its arguments, one per line, to `record`. */
 const recorder = (path: string, record: string) => script(path, `for argument in "$@"; do printf '%s\\n' "$argument"; done > '${record}'`);
 
 async function runScript(text: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<{ code: number | null }> {
@@ -80,7 +76,6 @@ describe('the macOS swap helper', () => {
     const f = bundles();
     const running = app();
     const swap = runScript(SWAP_HELPER, f.args(running.pid!));
-    // Nothing moves while the app runs.
     await new Promise(resolve => setTimeout(resolve, 600));
     expect(f.marker(f.bundle)).toBe('old');
     expect(existsSync(f.outcome)).toBe(false);

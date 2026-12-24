@@ -1,5 +1,4 @@
-// ADR-0035: the sidebar's one row for a new version. Test builds never run the
-// updater: main shows the row a test sets, and records what a click installs.
+// Test builds never run the updater: main shows the row a test sets, and records what a click installs.
 import { expect, test } from '@playwright/test';
 import { emit, launch, setUpdateState, updateInstalls, type Launched } from './launch.js';
 
@@ -17,7 +16,6 @@ test('no row without a new version; New version · Restart installs it and shows
 
   await setUpdateState(run, { state: 'available', release: RELEASE });
   await expect(row).toHaveText('New version · Restart');
-  // Directly above the account row.
   await expect(page.locator('.update-rows + .account-row')).toHaveCount(1);
   await page.reload();
   await expect(row).toHaveText('New version · Restart');
@@ -33,7 +31,6 @@ test('no row without a new version; New version · Restart installs it and shows
   await row.click();
   await expect.poll(() => updateInstalls(run)).toEqual([RELEASE, RELEASE]);
 
-  // Newer files already installed: the same words restart into them.
   await setUpdateState(run, { state: 'restart', release: RELEASE });
   await expect(row).toHaveText('New version · Restart');
   await row.click();
@@ -59,12 +56,10 @@ test('a save whose outcome is unknown holds the restart, in sign out\'s words, u
   await expect(page.getByTestId('sidebar-update-note')).toHaveText('A save may not have arrived. Check it in Capture first.');
   expect(await updateInstalls(run)).toEqual([]);
 
-  // Checked, it did not arrive: nothing is lost by restarting.
   await emit(app, 'echo-test:capture');
   await page.getByTestId('compose-check').click();
   await expect(page.getByTestId('compose-error')).toHaveText('It was not saved. Try again.');
   await page.keyboard.press('Escape');
-  // Nothing is held now, so the line goes rather than say something untrue.
   await expect(page.getByTestId('sidebar-update-note')).toHaveCount(0);
   await row.click();
   await expect.poll(() => updateInstalls(run)).toEqual([RELEASE]);

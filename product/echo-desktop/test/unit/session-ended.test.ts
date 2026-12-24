@@ -1,7 +1,3 @@
-// Once a refresh ended the session (the weekly sign-in passed, or the Authority
-// refused it), the sign-in page says why (never that the account changed) and
-// goes straight back to Google for the same organization. Nothing says so a
-// day ahead.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppStatus } from '../../src/shared/protocol.js';
 import { ACCOUNT, byTestId, fail, flush, Held, ok, rpcFor, startStore, storeLifecycle, text } from './harness.js';
@@ -22,7 +18,6 @@ beforeEach(() => {
   rpc.mockReset();
   rpc.mockImplementation(rpcFor(new Held(), {
     'app.status': () => ok(status),
-    // Google signs the same person back in, with a new week.
     'signin.begin': () => { status = signedIn; return ok(status); },
   }, () => ({ active: [], archived: [] })));
 });

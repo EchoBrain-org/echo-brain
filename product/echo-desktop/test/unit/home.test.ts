@@ -55,7 +55,7 @@ const opened = (id: string, extra: Partial<OpenItemView> = {}): OpenItemView => 
 const notificationScan = (request: { operation?: string; scope?: string; read?: string; states?: readonly string[]; changed_since?: string }) => request.operation === 'items'
   && (request.scope === 'mine' || request.scope === 'involved') && request.read === 'rows' && (request.states?.join() === 'open' || request.changed_since !== undefined);
 const isCheckIn = (method: string, params: { request?: { operation?: string } | null }) => method === 'runs' && params.request?.operation === 'next';
-/** Every request but the change check's and its check-ins, which go on at the server's pace whatever Home does (desktop refresh v1). */
+/** Every request but the change check's and its check-ins, which go on at the server's pace whatever Home does. */
 const polls = () => rpc.mock.calls.filter(([method, params]) => method !== 'changes.read' && method !== 'projects.activity' && !isCheckIn(method, params));
 const homeCalls = () => rpc.mock.calls.filter(([method, params]) => method === 'runs' && !(params.request.operation === 'home' && params.request.read === 'rows') && !notificationScan(params.request)
   && !isCheckIn(method, params));
@@ -83,10 +83,8 @@ const fresh = () => ({
   granola: 'linked' as ToolStatus | null,
   failNextList: false,
   failNextReviews: false,
-  /** The reviews list names the review; one older than the newest it holds it does not. */
   listed: true,
   failOpen: false,
-  /** Home's next read of its rows fails (and so nothing of it is read live). */
   failNextHome: false,
   failNextLive: false,
   failLiveItems: 0,
@@ -163,7 +161,6 @@ async function authority(method: string, params: { project_id?: string; request?
         return held('list', () => listed);
       }
       if (params.request?.operation === 'home') {
-        // Its rows, answered with what `fx.home` holds when the test lets them go; and its live read.
         if (params.request.read === 'rows') {
           if (fx.failNextHome) { fx.failNextHome = false; return unavailable; }
           return held('rows', () => ok(rowsOf(fx.home)));
@@ -171,8 +168,8 @@ async function authority(method: string, params: { project_id?: string; request?
         if (fx.failNextLive) { fx.failNextLive = false; return unavailable; }
         return held('live', () => ok(fx.home));
       }
-      // A check-in (DSK-1), as the Authority answers it: the oldest queued check starts (lists come newest first), unless
-      // another runs; with none queued, idle.
+      // A check-in, as the Authority answers it: the oldest queued check starts (lists come newest first), unless another
+      // runs; with none queued, idle.
       if (params.request?.operation === 'next') {
         const checks = [...(fx.run ? [fx.run] : []), ...fx.more];
         const oldest = [...checks].reverse().find(entry => entry.state === 'pending');
@@ -204,7 +201,6 @@ async function authority(method: string, params: { project_id?: string; request?
         return params.request.read === undefined ? held('live', () => answer) : answer;
       }
       if (params.request?.operation === 'items') {
-        // Notification discovery is independent of the foreground list's injected failures.
         if (notificationScan(params.request)) return itemsAnswer(params.request);
         if (fx.failItems > 0) { fx.failItems -= 1; return unavailable; }
         if (fx.failLiveItems > 0 && params.request.read === undefined) { fx.failLiveItems -= 1; return unavailable; }
@@ -303,7 +299,6 @@ describe('Home rows', () => {
     fx.hold.rows = true;
     const first = store.loadHome();
     await flush();
-    // The window comes forward (resume and shown) while that load waits: both join it.
     const joined = [store.loadHome(), store.loadHome()];
     await flush();
     const loads = () => rpc.mock.calls.filter(([method, params]) => method === 'reviews' && params.request.operation === 'reviews').length;
@@ -464,12 +459,10 @@ describe('Home decisions and impact checks', () => {
     await flush();
     expect(store.getState().decision).toMatchObject({ routes: { 'dec-1': store.ONLY_ME, 'act-1': store.ONLY_ME }, owners: { 'act-1': 'Rafael Moreno' } });
     const to = (...projects: string[]) => ({ projects, private: false });
-    // One item to a project, then another ticked on and off: unticking its last project leaves it Only me.
     store.tickDecisionRoute('dec-1', project.project_id);
     store.tickDecisionRoute('act-1', project.project_id);
     store.tickDecisionRoute('act-1', project.project_id);
     expect(store.getState().decision?.routes).toEqual({ 'dec-1': to(project.project_id), 'act-1': store.ONLY_ME });
-    // All items: every kept item at once; Don't keep keeps none, and then a destination goes to every item.
     store.setDecisionRoutes(null);
     expect(store.keptItems(store.getState().decision!)).toEqual([]);
     store.tickDecisionRoutes(project.project_id);
@@ -501,17 +494,14 @@ describe('Home decisions and impact checks', () => {
     store.setDecisionRoute('act-1', to(therm));
     store.tickDecisionRoutes(supplier);
     expect(routes()).toEqual({ 'dec-1': to(therm, echo, supplier), 'act-1': to(therm, supplier) });
-    // ECHO, on one of them, goes on the other too; on both, it comes off both.
     store.tickDecisionRoutes(echo);
     expect(routes()).toEqual({ 'dec-1': to(therm, echo, supplier), 'act-1': to(therm, echo, supplier) });
     store.tickDecisionRoutes(echo);
     expect(routes()).toEqual({ 'dec-1': to(therm, supplier), 'act-1': to(therm, supplier) });
-    // An item not kept stays so; a kept one left with no project is Only me.
     store.setDecisionRoute('act-1', null);
     store.tickDecisionRoutes(therm);
     store.tickDecisionRoutes(supplier);
     expect(routes()).toEqual({ 'dec-1': store.ONLY_ME, 'act-1': null });
-    // Any number of projects in all: a 21st goes on every kept item like any other.
     const many = Array.from({ length: 21 }, (_, index) => `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
     store.setDecisionRoute('dec-1', to(...many.slice(0, 19)));
     store.setDecisionRoute('act-1', to(...many.slice(19, 20)));
@@ -529,7 +519,6 @@ describe('Home decisions and impact checks', () => {
     const [therm, echo] = ['prj_11111111-1111-4111-8111-111111111111', 'prj_22222222-2222-4222-8222-222222222222'];
     const routes = () => store.getState().decision?.routes;
     const to = (...projects: string[]) => ({ projects, private: false }), mine = (...projects: string[]) => ({ projects, private: true });
-    // A project chosen from Only me starts unlocked, as Capture's does; the lock then stays while projects stay ticked.
     store.tickDecisionRoute('dec-1', therm);
     expect(routes()?.['dec-1']).toEqual(to(therm));
     store.lockDecisionRoute('dec-1');
@@ -537,7 +526,6 @@ describe('Home decisions and impact checks', () => {
     expect(routes()?.['dec-1']).toEqual(mine(therm, echo));
     store.tickDecisionRoute('dec-1', echo);
     expect(routes()?.['dec-1']).toEqual(mine(therm));
-    // The lock turns off again; on an item in no project it is Only me, and unticking the last project leaves Only me.
     store.lockDecisionRoute('dec-1');
     expect(routes()?.['dec-1']).toEqual(to(therm));
     store.lockDecisionRoute('dec-1');
@@ -547,21 +535,16 @@ describe('Home decisions and impact checks', () => {
     expect(routes()).toEqual({ 'dec-1': to(therm), 'act-1': store.ONLY_ME });
     store.lockDecisionRoutes();
     expect(routes()).toEqual({ 'dec-1': mine(therm), 'act-1': store.ONLY_ME });
-    // An item in no project beside one kept for you alone in THERM: a project ticked from All items keeps each item's own
-    // lock, so the item in no project is shared there; the one every item has comes off each.
     store.tickDecisionRoutes(echo);
     expect(routes()).toEqual({ 'dec-1': mine(therm, echo), 'act-1': to(echo) });
     store.tickDecisionRoutes(echo);
     expect(routes()).toEqual({ 'dec-1': mine(therm), 'act-1': store.ONLY_ME });
-    // Every item in no project: a project ticked from All items shares them, as from one item's place menu.
     store.setDecisionRoutes(store.ONLY_ME);
     store.tickDecisionRoutes(therm);
     expect(routes()).toEqual({ 'dec-1': to(therm), 'act-1': to(therm) });
-    // Every item kept for you alone in a project: a project ticked keeps them so.
     store.setDecisionRoutes(mine(therm));
     store.tickDecisionRoutes(echo);
     expect(routes()).toEqual({ 'dec-1': mine(therm, echo), 'act-1': mine(therm, echo) });
-    // The same projects shared and kept for you alone are two destinations, and All items sets one for both.
     store.setDecisionRoute('dec-1', mine(therm));
     store.setDecisionRoute('act-1', to(therm));
     expect(routes()).toEqual({ 'dec-1': mine(therm), 'act-1': to(therm) });
@@ -596,15 +579,13 @@ describe('Home decisions and impact checks', () => {
     const { ReviewLine } = await import('../../src/renderer/screens/home.js');
     const row = store.homeRows()[0] as Parameters<typeof ReviewLine>[0]['row'];
     expect(text(render(ReviewLine({ row })))).toBe('Approved · publishing to ECHO');
-    // Published, its check queued: the reviews move. The next change check checks in, so the Authority starts the check, and
-    // Home reads it going.
+    // Published, its check queued: the reviews move, and the next change check checks in.
     fx.review = { ...fx.review, status: 'approved' };
     fx.run = impactRun('pending');
     fx.moved.reviews = 1;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(checkIns()).toEqual(['member', 'member']);
     expect(store.homeRows()).toMatchObject([{ kind: 'checking', run: { state: 'running' } }]);
-    // It ends, and the reviews move again: the next change check reads what it found.
     fx.run = impactRun('done');
     fx.home = { ...emptyHome(), send: [sendRow()] };
     fx.moved.reviews = 2;
@@ -622,7 +603,6 @@ describe('Home decisions and impact checks', () => {
     uncover(store);
     await flush();
     expect(store.getState().decision?.runs[0]?.state).toBe('done');
-    // Its follow-ups, counted by its check for the record's line; its card is never asked for.
     expect(operations()).not.toContain('view');
     expect(store.getState().decision?.lines[fx.run.run_id]).toMatchObject({ summary: { unsent: 1 } });
     expect(requests('items').at(-1)).toEqual({ schema_version: 1, operation: 'items', scope: 'run', id: fx.run.run_id, read: 'counts' });
@@ -702,7 +682,6 @@ describe('Home decisions and impact checks', () => {
       expect(store.getState().home?.failure).toBeUndefined();
       expect(store.getState().decision?.runs[0]?.state).toBe('running');
     }
-    // The check ends, and the reviews move: the next change check reads Home, and so the decision's checks, again.
     fx.run = impactRun('done');
     fx.home = { ...emptyHome(), send: [sendRow()] };
     fx.moved.reviews = 1;
@@ -726,7 +705,6 @@ describe('Home decisions and impact checks', () => {
     await flush();
     expect(store.getState().route).toEqual({ page: 'home' });
     expect([checks(), checkIns().length]).toEqual([checked + 1, checkedIn + 1]);
-    // A rejection asks for none.
     await vi.advanceTimersByTimeAsync(10_000);
     await store.openDecision(approval);
     await flush();
@@ -746,7 +724,6 @@ describe('Home decisions and impact checks', () => {
     await flush();
     await store.retryImpact(fx.run.run_id);
     await flush();
-    // Started at the check-in: the decision and Home under it say so now, not at the next change check a minute away.
     expect(store.getState().decision?.runs[0]).toMatchObject({ state: 'running' });
     expect(store.homeRows()).toMatchObject([{ kind: 'checking', run: { state: 'running' } }]);
     expect(store.needsCount()).toBe(0);
@@ -754,7 +731,6 @@ describe('Home decisions and impact checks', () => {
 });
 
 describe('Checks keep moving (one place to look v1; DSK-1)', () => {
-  /** Another meeting's check, of a record of its own, queued behind Pilot planning's. */
   const further = (state: PersonRunV1['state']) => impactRun(state, '21', 'apr_' + 'e'.repeat(64));
   const homeReads = () => rpc.mock.calls.filter(([method, params]) => (method === 'reviews' && params.request?.operation === 'reviews') || (method === 'runs' && params.request.operation === 'home')).length;
 
@@ -763,7 +739,6 @@ describe('Checks keep moving (one place to look v1; DSK-1)', () => {
     fx.run = impactRun('pending');
     fx.more = [further('pending')];
     const store = await start();
-    // Sign-in's change check checked in once: the Authority started the oldest.
     expect(checkIns()).toEqual(['member']);
     expect(fx.more).toMatchObject([{ state: 'running' }]);
     const lists = requests('list').length;
@@ -772,7 +747,6 @@ describe('Checks keep moving (one place to look v1; DSK-1)', () => {
     await flush();
     store.goHome();
     await flush();
-    // Three more loads: each read the runs list; only the return's change check checked in.
     expect(requests('list').length).toBeGreaterThanOrEqual(lists + 3);
     expect(checkIns()).toEqual(['member', 'member']);
     expect(requests('start')).toEqual([]);
@@ -788,8 +762,6 @@ describe('Checks keep moving (one place to look v1; DSK-1)', () => {
     await away(store);
     const home = homeReads();
     const checkedIn = checkIns().length;
-    // The check ends with another meeting's queued behind it, and the reviews move: the next change check checks in, and the
-    // Authority starts that one.
     fx.run = impactRun('done');
     fx.more = [further('pending')];
     fx.home = { ...emptyHome(), send: [sendRow()] };
@@ -853,7 +825,6 @@ describe('Follow-up lists and item pages', () => {
     expect((first!.items as unknown[]).length).toBe(145);
     expect(said(store)?.error).toBe(true);
     expect(Object.values(list(store).sends).map(kept => kept.command)).toEqual([first!.command_id]);
-    // Send again replays it with the same command, so a send that did land is not sent twice.
     fx.sendFailure = null;
     fx.page = listPage(ids.map(id => item(id)));
     await store.sendTicked(true);
@@ -889,11 +860,8 @@ describe('Follow-up lists and item pages', () => {
     store.tickFollowUp('itm_00000002');
     fx.sendFailure = { code: 'timeout', retryable: true, mutation_outcome: 'unknown' };
     await store.sendTicked(true);
-    // Its row, read again, is still not sent: it did not go, and Send again replays it.
     expect(said(store)).toEqual({ words: 'Not sent. Try again.', error: true });
-    // Nothing holds quit or sign out: the list was read again, and shows what is so.
     expect(told()).toEqual({ unresolved: false });
-    // Its outcome unknown again, it went: the row, read again in place, is open.
     fx.page = listPage([item('1'), unsent('2')]);
     await store.sendTicked(true);
     const [first, again] = requests('send');
@@ -901,7 +869,6 @@ describe('Follow-up lists and item pages', () => {
     expect(said(store)).toEqual({ words: 'Sent to Fixture' });
     expect(list(store).sends).toEqual({});
     expect(list(store).items.find(entry => entry.item_id === 'itm_00000001')?.state).toBe('open');
-    // Read again in place: the list's rows, rows only, which settle it; no item read on its own, nothing read live.
     expect(requests('item')).toEqual([]);
     expect(requests('items').at(-1)?.read).toBe('rows');
     store.tickFollowUp('itm_00000002');
@@ -918,7 +885,6 @@ describe('Follow-up lists and item pages', () => {
     fx.sendFailure = { code: 'conflict', retryable: false };
     await store.sendTicked(true);
     expect(said(store)).toEqual({ words: 'That changed meanwhile.', error: true });
-    // The list read again rows only, as far as it showed: a change reads nothing live.
     expect(requests('items').slice(reads).map(request => request.read)).toEqual(['rows']);
     expect(requests('item')).toEqual([]);
     await flush();
@@ -956,7 +922,6 @@ describe('Follow-up lists and item pages', () => {
   it('sends one follow-up from its page, opened by its id alone, and offers one dismissed before it was sent back to its owner', async () => {
     fx.readItem = unsent('1');
     const store = await start();
-    // A notification knows the item's id only: its page reads it.
     const opening = store.openFollowUp('itm_00000001');
     expect(store.followUpShown()).toMatchObject({ kind: 'item', item_id: 'itm_00000001', item: null, loading: true });
     await opening;
@@ -1000,10 +965,8 @@ describe('Follow-up lists and item pages', () => {
     expect(requests('item').at(-1)).toEqual({ schema_version: 1, operation: 'item', item_id: 'itm_00000002', read: 'rows' });
     store.closeFollowUp();
     await flush();
-    // Back on the list, it is read again as far as it showed, rows only.
     expect(requests('items').slice(reads).map(request => `${request.scope} ${request.read === 'rows' ? 'rows' : 'live'}`)).toEqual(['record rows']);
     expect(store.followUpShown()).toMatchObject({ kind: 'list', said: null, stale: false });
-    // Back from a page where nothing changed reads nothing again.
     await store.openFollowUp('itm_00000002', item('2'));
     store.closeFollowUp();
     await flush();
@@ -1022,11 +985,9 @@ describe('Follow-up lists and item pages', () => {
     await store.pickFollowUpOwner(RAFAEL);
     expect(requests('assign')).toEqual([{ schema_version: 1, operation: 'assign', item_id: 'itm_00000001', owner_membership_id: RAFAEL.membership_id }]);
     expect(said(store)).toEqual({ words: 'Owner changed to Rafael' });
-    // The row read again on its own, rows only, and the list's counts: it moves in place, and nothing is read live.
     expect(list(store).items[0]?.owner.name).toBe('Rafael Moreno');
     expect(requests('items').slice(opened).map(request => request.read)).toEqual(['counts']);
     expect(requests('item')).toEqual([{ schema_version: 1, operation: 'item', item_id: 'itm_00000001', read: 'rows' }]);
-    // A reply that was lost: the row read again says whether it went.
     fx.assignFailure = { code: 'timeout', retryable: true, mutation_outcome: 'unknown' };
     for (const [owner, words] of [[unsent('1').owner, { words: 'It was not saved. Try again.', error: true }], [{ ...rafael, match: 'picked' as const }, { words: 'Owner changed to Rafael' }]] as const) {
       fx.page = listPage([{ ...unsent('1'), owner }]);
@@ -1036,7 +997,6 @@ describe('Follow-up lists and item pages', () => {
       expect(said(store)).toEqual(words);
     }
     expect(told()).toEqual({ unresolved: false });
-    // One that was refused says why, and its row is read again to show what is so now.
     fx.assignFailure = { code: 'not_found', retryable: false };
     const reads = rpc.mock.calls.filter(([method]) => method === 'runs').length;
     store.toggleOwnerPicker('itm_00000001');
@@ -1055,7 +1015,6 @@ describe('Follow-up lists and item pages', () => {
     expect(names(unsent('1'))).toEqual(['Fixture (me)', 'Rafael Moreno']);
     expect(names(unsent('1'), 'Raf')).toEqual(['Rafael Moreno']);
     expect(names({ ...unsent('1'), owner: { ...rafael, match: 'picked' } })).toEqual(['Fixture (me)']);
-    // Pick owner: it fell back to you, its approver; picking yourself claims it.
     expect(names({ ...unsent('1'), owner: { membership_id: 'member', name: 'Fixture', active: true, match: 'approver' } })).toEqual(['Fixture (me)', 'Rafael Moreno']);
     expect(names({ ...item('1'), owner: { membership_id: 'member', name: 'Fixture', active: true, match: 'name' } })).toEqual(['Rafael Moreno']);
   });
@@ -1116,7 +1075,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     store.toggleClosedGroup('done');
     await flush();
     expect(ids(store)).toEqual(['3', '4', '5', '1', '2']);
-    // A change made on a row's page: Back reads each part again, as far as it showed.
     fx.readItem = item('4');
     await store.openFollowUp('itm_00000004', item('4'));
     await store.setFollowUpState('done');
@@ -1125,7 +1083,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await flush();
     expect(reads().slice(before)).toEqual(['unsent+open', 'unsent+open c2', 'done']);
     expect(ids(store)).toEqual(['3', '4', '5', '1', '2']);
-    // A read again that fails keeps what showed, and Try again reads it again.
     await store.openFollowUp('itm_00000004', item('4'));
     await store.setFollowUpState('done');
     fx.failItems = 1;
@@ -1181,16 +1138,12 @@ describe('Follow-up lists: current work first, results in place', () => {
     const store = await meetingList();
     await store.openListDecision();
     expect(store.followUpShown()).toMatchObject({ kind: 'decision' });
-    // The list is one record's; the page is its proposal's, found through the reviews' records.
     expect(store.getState().decision).toMatchObject({ approval_id: approval, loading: false, runs: [{ state: 'done', event_ref: recordApproval }] });
-    // Its record's follow-ups line counts them by its check, as the decision's own page does.
     expect(store.getState().decision?.lines[impactRun('done').run_id]).toMatchObject({ summary: { unsent: 1 } });
     expect(operations()).not.toContain('view');
-    // Its follow-ups line: Back to the list, not a list of its own.
     await store.openFollowUps('record', record, 'Pilot planning');
     expect(store.getState().followUps?.views.map(view => view.kind)).toEqual(['list']);
     expect(store.getState().decision).toBeNull();
-    // Opened from the decision's own page, its list's "Approved" goes back to that page.
     fx.run = impactRun('done');
     await store.openDecision(approval, fx.run);
     await store.openFollowUps('record', record, 'Pilot planning');
@@ -1204,7 +1157,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     const store = await start();
     await store.openFollowUp('itm_00000001', unsent('1'));
     fx.sendFailure = { code: 'timeout', retryable: true, mutation_outcome: 'unknown' };
-    // Not landed: it may not have been sent, and Send again replays it.
     await store.sendFollowUp(true);
     expect(said(store)).toEqual({ words: 'Not sent. Try again.', error: true });
     const page = () => store.followUpShown() as ItemPage;
@@ -1237,7 +1189,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await store.openFollowUps('record', record, 'Pilot planning');
     store.toggleOwnerPicker('itm_00000002');
     await flush();
-    // Given away, it leaves what you see: read again, it is not found, and its row goes.
     fx.page = listPage([item('3')]);
     fx.itemGone = true;
     await store.pickFollowUpOwner(RAFAEL);
@@ -1257,7 +1208,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await store.setFollowUpState('done');
     store.closeFollowUp();
     await flush();
-    // Back on the project, its line is read again; that read fails, and the line keeps what it said.
     store.closeFollowUp();
     fx.failItems = 1;
     await flush();
@@ -1274,7 +1224,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await store.openFollowUps('record', record, 'Pilot planning');
     await store.openListDecision();
     expect(store.getState().decision?.lines[impactRun('done').run_id]).toBeDefined();
-    // Back to the list, then to the meeting: its line is the meeting's again, by its record, with its check.
     store.closeFollowUp();
     await flush();
     store.closeFollowUp();
@@ -1290,7 +1239,6 @@ describe('Follow-up lists: current work first, results in place', () => {
     await store.openFollowUps('project', project.project_id, project.name);
     store.tickFollowUp('itm_00000001');
     fx.sendFailure = { code: 'timeout', retryable: true, mutation_outcome: 'unknown' };
-    // It went: the row left current work for Dismissed, closed and never read.
     fx.page = listPage([{ ...unsent('1'), state: 'not_relevant', send_included: false, sent_at: '2026-10-08T12:00:00.000Z', state_set_at: '2026-10-08T12:00:00.000Z' },
       unsent('2')]);
     await store.sendTicked(false);
@@ -1341,12 +1289,10 @@ describe('Follow-up lists: current work first, results in place', () => {
     const store = await meetingList();
     rpc.mockClear();
     await store.openListDecision();
-    // The Authority answers the record's proposal: the page holds the proposal's own id, and no reviews list was needed.
     expect(opens()).toEqual([recordApproval]);
     expect(store.followUpShown()).toMatchObject({ kind: 'decision' });
     expect(store.getState().decision).toMatchObject({ approval_id: approval, loading: false, open: { review: { approval_id: approval } } });
     expect(rpc.mock.calls.some(([method, params]) => method === 'reviews' && params.request?.operation === 'reviews')).toBe(false);
-    // Back on the list, opened again while the review cannot be read: the page says why, rather than nothing happening.
     store.closeFollowUp();
     await flush();
     fx.failOpen = true;
@@ -1378,19 +1324,16 @@ describe('Follow-up lists: current work first, results in place', () => {
     expect(store.getState().decision).toMatchObject({ approval_id: approval, runs: [{ run_id: firstRun, state: 'done' }, { run_id: secondRun.run_id, state: 'done' }] });
     expect(Object.keys(store.getState().decision!.lines).sort()).toEqual([firstRun, secondRun.run_id]);
     expect(opens()).toEqual([second]);
-    // ECHO comes back after the first check failed on a rerun: read again, the decision says so.
     fx.run = impactRun('failed');
     await show(store);
     await flush();
     expect(store.getState().decision?.runs[0]).toMatchObject({ run_id: firstRun, state: 'failed' });
-    // Try again: queued again, then a check-in, so the Authority starts it; the decision reads it once more at once.
     const before = runsSent().length;
     await store.retryImpact(firstRun);
     await flush();
     expect(requests('retry')).toEqual([{ schema_version: 1, operation: 'retry', run_id: firstRun }]);
     expect(runsSent().slice(before)).toEqual(['retry', 'next', 'list']);
     expect(store.getState().decision?.runs[0]).toMatchObject({ run_id: firstRun, state: 'running' });
-    // It fails again, finding nothing: only the reviews move, and the decision over the list says so (DSK-1).
     fx.run = impactRun('failed');
     fx.moved.reviews = 1;
     await vi.advanceTimersByTimeAsync(60_000);
@@ -1424,11 +1367,9 @@ describe('A meeting\'s follow-ups line', () => {
     await flush();
     expect(store.getState().impactLine).toMatchObject({ scope: 'record', id: record, stage: { mine: true }, summary: { unsent: 2 } });
     expect(requests('list')).toHaveLength(lists);
-    // The decision page counts the same meeting by its check, and finds its record from it.
     expect(store.lineRecord({ ...store.getState().impactLine!, scope: 'run', id: impactRun('done').run_id })).toBe(record);
   });
 
-  /** Signed in, on a project, reading the meeting whose line says your check is at `state`, as its counts read says. */
   async function meetingLine(state: PersonRunV1['state']) {
     fx.listed = false;
     fx.run = impactRun(state);
@@ -1444,7 +1385,6 @@ describe('A meeting\'s follow-ups line', () => {
 
   it('reads its check\'s stage again when the reviews move, as they do when the check starts, fails or ends (DSK-1)', async () => {
     const { store, stage } = await meetingLine('running');
-    // The check failed, and found no follow-ups: only the reviews move.
     fx.page = { ...fx.page!, stages: [{ ...stage, state: 'failed', error_code: 'research_failed' }] };
     fx.moved.reviews = 1;
     await vi.advanceTimersByTimeAsync(60_000);
@@ -1458,10 +1398,8 @@ describe('A meeting\'s follow-ups line', () => {
     await store.retryLineCheck();
     expect(requests('retry')).toEqual([{ schema_version: 1, operation: 'retry', run_id: stage.run_id }]);
     expect(runsSent().slice(before)).toEqual(['retry', 'next', 'items']);
-    // The check-in started it, and the line says so.
     expect(fx.run).toMatchObject({ state: 'running' });
     expect(store.getState().impactLine).toMatchObject({ busy: false, loading: false, stage: { state: 'running' } });
-    // Once going, it offers Try again no more: a second click sends nothing.
     await store.retryLineCheck();
     expect(runsSent().slice(before)).toEqual(['retry', 'next', 'items']);
   });
@@ -1503,7 +1441,6 @@ describe('Rows first, then what each says now', () => {
     ]);
     expect(homeItems(store)[0]).not.toHaveProperty('current');
     expect(store.awaitingLive(homeItems(store)[0]!)).toBe(true);
-    // A meeting's action is never read live: it has nothing to wait for.
     expect(store.awaitingLive(homeItems(store)[1]!)).toBe(false);
     release('live');
     await flush();
@@ -1517,7 +1454,6 @@ describe('Rows first, then what each says now', () => {
     const store = await start();
     expect(store.getState().home).toMatchObject({ loading: false, reading: false, failure: undefined });
     expect(homeItems(store)[0]).toMatchObject({ item_id: 'itm_00000001', reach: 'unavailable' });
-    // Read again, the live read answers: what it says now fills in.
     await store.loadHome();
     expect(homeItems(store)[0]).toMatchObject({ reach: 'opened', current: { says_now: 'Says 1' } });
   });
@@ -1527,7 +1463,6 @@ describe('Rows first, then what each says now', () => {
     const store = await start();
     const live = () => homeCalls().filter(([, params]) => params.request.read === undefined && ['home', 'item'].includes(params.request.operation)).length;
     const before = live();
-    // A follow-up's page covers Home, and the window comes forward: Home's rows are read again, rows only.
     fx.readItem = opened('1');
     await store.openFollowUp('itm_00000001', homeItems(store)[0]!);
     fx.home = { ...emptyHome(), items: [opened('1'), opened('2')] };
@@ -1536,7 +1471,6 @@ describe('Rows first, then what each says now', () => {
     await flush();
     expect(rowsReads()).toBe(rows + 1);
     expect(live()).toBe(before);
-    // A change on the page, then Back: Home's rows read again, and only the new one read live, on its own.
     await store.setFollowUpState('done');
     fx.page = listPage([opened('2')]);
     store.closeFollowUp();
@@ -1622,8 +1556,6 @@ describe('Rows first, then what each says now', () => {
     expect(store.homeRows().map(row => row.kind)).toEqual(['update']);
     const calls = rpc.mock.calls.length;
     await vi.advanceTimersByTimeAsync(120_000);
-    // Home reads nothing more by itself meanwhile. Whatever it could read, each change check checks in, as the Authority
-    // starts a queued check whether or not the reviews could be read here (DSK-1).
     expect(rpc.mock.calls.slice(calls).filter(([method, params]) => method === 'runs' && params.request.read !== 'rows')
       .map(([, params]) => params.request.operation)).toEqual(['next', 'next']);
     fx.failReviews = false;
@@ -1669,20 +1601,17 @@ describe('Rows first, then what each says now', () => {
     expect(reads()).toEqual(['unsent+open', 'unsent+open live']);
     expect(list(store).expanded).toEqual({});
     expect(shown(store).map(entry => entry.reach)).toEqual(['opened']);
-    // Done opened: its rows read, rows only and then live, Done alone.
     store.toggleClosedGroup('done');
     await flush();
     expect(list(store).expanded).toEqual({ done: true });
     expect(reads().slice(2)).toEqual(['done', 'done live']);
     expect(shown(store).map(entry => entry.reach)).toEqual(['opened', 'opened']);
-    // Closed and opened again, it reads nothing more; Dismissed opened reads its own.
     store.toggleClosedGroup('done');
     store.toggleClosedGroup('done');
     store.toggleClosedGroup('not_relevant');
     await flush();
     expect(reads().slice(2)).toEqual(['done', 'done live', 'not_relevant', 'not_relevant live']);
     expect(list(store).expanded).toEqual({ done: true, not_relevant: true });
-    // A meeting's list shows its closed rows, and reads them with its current work: one read rows only, one live.
     await store.openFollowUps('record', record, 'Pilot planning');
     expect(list(store).expanded).toEqual({ done: true, not_relevant: true });
     expect(reads().slice(6)).toEqual(['unsent+open+done+not_relevant', 'unsent+open+done+not_relevant live']);
@@ -1705,7 +1634,6 @@ describe('Rows first, then what each says now', () => {
     release('live');
     await opening;
     expect(shown(store).map(entry => [entry.state, entry.reach])).toEqual([['open', 'opened'], ['unsent', 'opened']]);
-    // Another change, read again rows only: each keeps what it read live, and nothing is read live again.
     const live = reads().filter(entry => entry.endsWith(' live')).length;
     fx.page = listPage([{ ...opened('1'), approver: unsent('1').approver }, { ...unsentOpened('2'), state: 'not_relevant', send_included: false }]);
     store.tickFollowUp('itm_00000002');
@@ -1802,7 +1730,6 @@ describe('Rows first, then what each says now', () => {
     fx.hold.live = true;
     const store = await start();
     expect(store.getState().home).toMatchObject({ reading: true });
-    // A change on its page, then Back: Home is read again, and nothing in it waits for a live read.
     fx.readItem = action;
     await store.openFollowUp(action.item_id, action);
     fx.readItem = { ...action, state: 'done' };
@@ -1811,7 +1738,6 @@ describe('Rows first, then what each says now', () => {
     store.closeFollowUp();
     await flush();
     expect(store.getState().home).toMatchObject({ loading: false, reading: false });
-    // The first load's live read answers late: it is no longer Home's, and changes nothing.
     release('live');
     await flush();
     expect(store.getState().home).toMatchObject({ reading: false });
@@ -1824,7 +1750,6 @@ describe('Rows first, then what each says now', () => {
     fx.hold.listRows = true;
     const opening = store.openYourFollowUps();
     await flush();
-    // A row's page opens over the list while its rows read is on its way; then another app comes in front.
     await store.openFollowUp('itm_00000001', opened('1'));
     cover(store);
     fx.hold.listRows = false;
@@ -1834,7 +1759,6 @@ describe('Rows first, then what each says now', () => {
     uncover(store);
     await flush();
     expect(reads()).toEqual(['unsent+open']);
-    // Back on the list: ECHO came back meanwhile, so its rows are read again, then what they show is read live.
     store.closeFollowUp();
     await flush();
     expect(reads()).toEqual(['unsent+open', 'unsent+open', 'unsent+open live']);

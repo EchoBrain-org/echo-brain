@@ -1,6 +1,3 @@
-// Ask progress and internal links v1 (ADR-0039), in the store: the steps of
-// the Ask on its way and the one line they make, an answer's sources opening
-// beside a running Ask, and what an answer looked through.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, AnswerSource, AskReceipt, Expect } from '../../src/shared/protocol.js';
 import {
@@ -52,14 +49,12 @@ describe('the steps of the Ask on its way', () => {
     step({ type: 'searched' });
     step({ type: 'stage', stage: 'reading', pending: 2 });
     expect(progress()).toMatchObject({ stage: 'reading', pending: 2, read: [] });
-    // Another Ask's id, another account, another Authority: nothing changes.
     step({ type: 'read', items: [decision] }, { cancel_id: '00000000-0000-4000-8000-000000000000' });
     step({ type: 'read', items: [decision] }, { expect: { ...EXPECT, membership_id: 'someone-else' } });
     step({ type: 'read', items: [decision] }, { expect: { ...EXPECT, authority: 'https://other.invalid' } });
     expect(progress()).toMatchObject({ pending: 2, read: [] });
     step({ type: 'read', items: [decision, note] });
     expect(progress()).toMatchObject({ pending: 0, read: [decision, note] });
-    // Answered: a late step goes nowhere.
     release(ok(answer()));
     await flush();
     step({ type: 'stage', stage: 'writing' });
@@ -79,7 +74,6 @@ describe('the steps of the Ask on its way', () => {
     expect(byClass(line, 'pulse')).toHaveLength(1);
     expect(text(byTestId(line, 'ask-stage'))).toBe('Reading Tuesday sync and 2 more');
     expect(text(byTestId(line, 'ask-timer'))).toBe('4s');
-    // Cancel is its one button: the line opens onto nothing, and no list shows under it.
     expect(byType(line, 'button').map(node => node.props['data-testid'])).toEqual(['ask-cancel']);
     expect(elements(byClass(shown, 'ask-trail')[0]).filter(node => node.type === 'ul' || node.type === 'li')).toEqual([]);
   });
@@ -102,7 +96,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     await flush();
     const { store } = first;
     const earlier = paneTurn(store)!;
-    // A follow-up on its way: the decision the first answer cites, its number chosen meanwhile, opens its meeting beside Ask.
     const second = held.hold('ask.run');
     void store.ask('And then?');
     await flush();
@@ -111,27 +104,23 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     expect(store.paneTarget()).toMatchObject({ sources: [decision], number: 0 });
     expect([...store.litAtoms(store.getState(), store.paneTarget()!)]).toEqual([sha('1')]);
     expect(store.getState().sources?.records[sha('2')]).toMatchObject({ loading: false, value: { title: 'Tuesday sync' } });
-    // Still asking: nothing was cancelled, and there is no Open, since leaving Ask would cancel it.
     expect(store.getState().ask?.asking).not.toBeNull();
     expect(calls('ask.cancel')).toHaveLength(0);
     expect(store.fullPageOffered()).toBe(false);
     store.openFullPage();
     expect(store.getState().ask?.asking).not.toBeNull();
 
-    // The answer comes, and the pane starts over, closed on its sources. Chosen again, the decision offers Open.
     second(ok(answer()));
     await flush();
     expect(store.paneTarget()).toBeNull();
     store.chooseSource(0, null, earlier);
     await flush();
-    // One read of the meeting served every answer that cites it.
     expect(calls('ask.record')).toEqual([{ expect: EXPECT, record: decision.kind === 'record' ? decision.record : null }]);
     expect(store.fullPageOffered()).toBe(true);
     store.openFullPage();
     await flush();
     expect(store.getState().ask).toBeNull();
     expect(store.getState().reader?.ref).toEqual({ kind: 'meeting', id: sha('2') });
-    // The reader reads the meeting as the pane did, by its digest alone.
     expect(calls('ask.record').at(-1)).toEqual({ expect: EXPECT, record: { record_sha256: sha('2') } });
     expect(calls('open.ref')).toHaveLength(0);
     expect(calls('ask.cancel')).toHaveLength(0);
@@ -153,7 +142,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     store.openFullPage();
     await flush();
     expect(store.getState().ask).toBeNull();
-    // One read by its digest alone, lit by the atom ids the pane lit.
     expect(calls('ask.record').at(-1)).toEqual({ expect: EXPECT, record: { record_sha256: sha('2') } });
     expect(calls('open.ref')).toHaveLength(0);
     expect(store.getState().reader).toMatchObject({ ref: { kind: 'meeting', id: sha('2') }, cited: [sha('1')], loading: false });
@@ -162,10 +150,8 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const { Reader } = await import('../../src/renderer/screens/reader.js');
     const shown = (backTo: string) => render(Reader({ state: store.getState(), reader: store.getState().reader!, backTo }));
     expect(lit(shown('Home')).map(text)).toEqual(['Cited: Ship it.']);
-    // The whole record is there: nothing reads on, and there is no More.
     expect(byTestId(shown('Home'), 'reader-more')).toHaveLength(0);
 
-    // The same meeting opened from a list lights nothing.
     store.closeReader();
     await store.openOnlyMe();
     await store.openListItem({ ref: { kind: 'meeting', id: sha('2') } } as Parameters<typeof store.openListItem>[0]);
@@ -183,7 +169,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
       { text: 'Ship it.', citation_indexes: [0], private: false }, { text: 'Hold monthly plans.', citation_indexes: [1], private: false },
     ], blocks: [{ kind: 'text', statements: [0] }, { kind: 'text', statements: [1] }] }] }));
     await flush();
-    // One meeting is one source: its row lights every item the answer cites in it.
     expect(store.answerGroups()).toHaveLength(1);
     store.chooseSource(0, null, paneTurn(store));
     await flush();
@@ -192,7 +177,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     expect([...store.litAtoms(store.getState(), target)]).toEqual([sha('1'), sha('9')]);
     store.chooseSource(0, '0.1', paneTurn(store));
     expect([...store.litAtoms(store.getState(), store.paneTarget()!)]).toEqual([sha('9')]);
-    // One read of their meeting serves both.
     expect(calls('ask.record')).toHaveLength(1);
   });
 
@@ -206,8 +190,8 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
       statements: [{ text: 'Ship it, as ECHO-7 says.', citation_indexes: [0, 1], private: false }], blocks: [{ kind: 'text', statements: [0] }] }] }));
     await flush();
     const earlier = paneTurn(store)!;
-    // A question from Home on its way. Asked on Apollo's page, the earlier answer read everything the person can read
-    // (ADR-0058), so a passage it cites may be filed elsewhere: it is read there too, never only in Apollo.
+    // Asked on Apollo's page, the earlier answer read everything the person can read, so a passage it cites may be filed
+    // elsewhere: it is read there too, never only in Apollo.
     const second = held.hold('ask.run');
     void store.ask('And everywhere?', { kind: 'global' });
     await flush();
@@ -223,7 +207,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     second(ok(answer()));
     await flush();
     store.chooseSource(1, null, earlier);
-    // A ticket has no page in the app: Open in Jira is all it has.
     expect(store.fullPageOffered()).toBe(false);
   });
 
@@ -241,13 +224,11 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
   });
 
   it('starts the pane over when a question gets no answer: a refusal or a cancel closes what was chosen while it ran', async () => {
-    // Asked from a page with nothing before it, refused: no answer, and no pane.
     const { store, release } = await asking();
     release(fail('unavailable', { retryable: true }));
     await flush();
     expect(store.getState().ask?.failed?.failure.code).toBe('unavailable');
     expect(store.getState().sources).toBeNull();
-    // Answered, then a follow-up refused: the pane closes on the source chosen while it ran.
     const answered = held.hold('ask.run');
     void store.ask('Answered?');
     await flush();
@@ -262,7 +243,6 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     refused(fail('unavailable', { retryable: true }));
     await flush();
     expect(store.paneTarget()).toBeNull();
-    // A follow-up that is cancelled: the answer before comes back, its pane closed.
     const cancelled = held.hold('ask.run');
     void store.ask('Cancelled?');
     await flush();
@@ -290,7 +270,6 @@ describe('the receipt above an answer', () => {
     quick.release(ok(answer()));
     await flush();
     expect(latestTurn(quick.store)?.receipt).toBeUndefined();
-    // The answer itself came with it, but only the Ask that brought it reads it: the timeline keeps none.
     expect(latestTurn(quick.store)?.answer).not.toHaveProperty('receipt');
 
     const slow = held.hold('ask.run');

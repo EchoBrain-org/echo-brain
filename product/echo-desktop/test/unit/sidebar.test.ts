@@ -52,7 +52,6 @@ describe('project list failures', () => {
 });
 
 describe('New project', () => {
-  /** Signed in with no projects at all: the list read, nothing in it, nothing failed. */
   async function noProjects(): Promise<State> {
     const { getState } = await import('../../src/renderer/store.js');
     return {
@@ -75,7 +74,6 @@ describe('New project', () => {
     expect(plus?.props.title).toBe('New project');
     (plus?.props.onClick as () => void)();
     expect(openNewProject).toHaveBeenCalledExactlyOnceWith();
-    // The top block is Home, Ask, Capture, Follow-ups and Only me: every place one click away (One place to look v1).
     const rows = tree.filter(node => typeof node.props.class === 'string' && node.props.class.split(' ').includes('side-row'));
     expect(rows.map(node => node.props['data-testid'])).toEqual(['sidebar-home', 'sidebar-ask', 'sidebar-capture', 'sidebar-follow-ups', 'sidebar-only-me', 'sidebar-tools']);
   });
@@ -89,7 +87,6 @@ describe('New project', () => {
 });
 
 describe('your follow-ups (F9) and Only me', () => {
-  /** The store's first state, signed in, with no projects at all, Home read (`waiting` on others), on `route`. */
   async function signedIn(route: State['route'], waiting: number | null = null): Promise<State> {
     const { getState } = await import('../../src/renderer/store.js');
     const open = waiting === null ? null : { send: [], items: [], waiting, drafts: [] };
@@ -113,10 +110,8 @@ describe('your follow-ups (F9) and Only me', () => {
     expect(find(shown, 'sidebar-home')?.props['aria-current']).toBeUndefined();
     const home = rows(await signedIn({ page: 'home' }));
     expect(home.filter(node => node.props['aria-current'] === 'page').map(node => node.props['data-testid'])).toEqual(['sidebar-home']);
-    // Only me is its own place now: its row is current there, and Home is not.
     const onlyMe = rows(await signedIn({ page: 'only-me' }));
     expect(onlyMe.filter(node => node.props['aria-current'] === 'page').map(node => node.props['data-testid'])).toEqual(['sidebar-only-me']);
-    // A decision opened from Home is still Home's.
     expect(find(rows(await signedIn({ page: 'decision' })), 'sidebar-home')?.props['aria-current']).toBe('page');
   });
 
@@ -124,7 +119,6 @@ describe('your follow-ups (F9) and Only me', () => {
     const row = find(rows(await signedIn({ page: 'home' }, 4)), 'sidebar-follow-ups')!;
     const count = byTestId(row, 'sidebar-follow-ups-count')[0]!;
     expect(text(count)).toBe('4');
-    // Grey, never the orange badge: nothing here waits on you.
     expect(count.props.class).toBe('side-count');
     expect(elements(row).some(node => node.props.class === 'badge')).toBe(false);
     expect(count.props.title).toBe('4 waiting on others');
@@ -158,7 +152,6 @@ describe('your follow-ups (F9) and Only me', () => {
 });
 
 describe('Ask', () => {
-  /** Signed in on `route`, with Ask open over it or not. */
   async function on(route: State['route'], open: boolean): Promise<State> {
     const { getState } = await import('../../src/renderer/store.js');
     const ask = { seq: 1, thread: null, latest: null, asked: [], opened: null, openedAt: 0, focus: null, earlier: false, forQuestion: false, asking: null, clarify: null, failed: null,
@@ -181,7 +174,6 @@ describe('Ask', () => {
     expect(current(await on({ page: 'organization' }, true))).toEqual(['sidebar-ask']);
     expect(current(await on({ page: 'tools' }, false))).toEqual(['sidebar-tools']);
     expect(current(await on({ page: 'tools' }, true))).toEqual(['sidebar-ask']);
-    // A project's row, under Ask open over its page, is not current either.
     const apollo = project(1, 30, { name: 'Apollo' });
     const projectRow = async (open: boolean) => {
       const state = { ...await on({ page: 'project', project: apollo }, open), projects: { items: [apollo], next: null, loading: false } };
@@ -189,7 +181,6 @@ describe('Ask', () => {
     };
     expect(await projectRow(false)).toBe(true);
     expect(await projectRow(true)).toBe(false);
-    // Nothing asked yet, or nothing opened: the cursor goes to the bar instead.
     const focus = vi.fn();
     const page = { getElementById: vi.fn((id: string) => (id === 'ask-field' ? { focus } : null)), activeElement: 'the sidebar\'s Ask' as unknown };
     vi.stubGlobal('document', page);
@@ -222,7 +213,6 @@ describe('Ask', () => {
 const RELEASE = 'clean-v1-release-b';
 const HELD = { code: 'update_held', retryable: true };
 
-/** The update row over the store's first state, with this row and anything else set. */
 async function updateRow(update: UpdateState, extra: Partial<State> = {}) {
   const { getState } = await import('../../src/renderer/store.js');
   const { UpdateRow } = await import('../../src/renderer/screens/sidebar.js');
@@ -259,7 +249,6 @@ describe('the update row', () => {
     const { row, note } = await updateRow(update);
     expect(row?.type).toBe('button');
     expect(text(row)).toBe(words);
-    // Home says Update for open items: nothing clickable here does.
     expect(text(row)).not.toMatch(/Update/);
     expect(note).toBeUndefined();
     (row?.props.onClick as () => void)();
@@ -272,12 +261,10 @@ describe('the update row', () => {
     [{ state: 'off' }, 'Updates are off'],
   ] as const)('%o only says "%s"', async (update, words) => {
     const { tree, row } = await updateRow(update);
-    // Still the one button, so a keyboard click keeps focus, but unavailable and inert.
     expect(row?.type).toBe('button');
     expect(row?.props['aria-disabled']).toBe('true');
     expect(text(row)).toBe(words);
     expect(tree.some(node => node.props.onClick !== undefined)).toBe(false);
-    // Installing shows the busy dots.
     expect(elements(row).some(node => node.props.class === 'asking')).toBe(update.state === 'installing');
   });
 

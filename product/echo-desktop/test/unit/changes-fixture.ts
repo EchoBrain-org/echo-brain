@@ -1,6 +1,5 @@
-// Shared by the change check's unit tests (desktop refresh and notifications
-// v1): an Authority whose fingerprints follow what it holds, as the real one's
-// do, so a change made "elsewhere" moves exactly the areas it touches.
+// An Authority whose fingerprints follow what it holds, as the real one's do, so a change made "elsewhere" moves exactly
+// the areas it touches.
 import { vi } from 'vitest';
 import type { OpenItemView, ProjectSummary } from '../../src/shared/protocol.js';
 import { ACCOUNT, changesFor, digest, EMPTY_SUMMARY, fail, flush, Held, keysetPage, ok, rpcFor, type Handler } from './harness.js';
@@ -23,7 +22,6 @@ export const at = (n: number) => new Date(Date.UTC(2026, 9, 14, 10, n)).toISOStr
  */
 export const CLOCK = new Date(Date.UTC(2026, 9, 14, 9, 30));
 
-/** Your follow-up from a chat (ADR-0053), not sent yet: no run, nobody owns it yet, due Nov 20. */
 export function chatDraft(n = 1, extra: Partial<OpenItemView> = {}): OpenItemView {
   return {
     item_id: `itm_chat-000${n}`, run_id: null, kind: 'action', relation: 'needs_updating', expected: `Chat task ${n}`, due_on: '2026-11-20',
@@ -33,7 +31,6 @@ export function chatDraft(n = 1, extra: Partial<OpenItemView> = {}): OpenItemVie
   };
 }
 
-/** A meeting's action Mina approved and sent to you ("member") at `at(n)`. */
 export function followUp(n: number, extra: Partial<OpenItemView> = {}): OpenItemView {
   return {
     item_id: id(n), run_id: 'run_00000000-0000-4000-8000-000000000001', kind: 'action', decision, relation: 'needs_updating', expected: `Action ${n}`,
@@ -43,12 +40,10 @@ export function followUp(n: number, extra: Partial<OpenItemView> = {}): OpenItem
   };
 }
 
-/** One you sent ("member" approved it) to `owner`, at `at(n)`. */
 export function sent(n: number, owner: Person, extra: Partial<OpenItemView> = {}): OpenItemView {
   return followUp(n, { approver: ME, state_set_by: ME, owner: { ...owner, match: 'name' }, ...extra });
 }
 
-/** The same item changed by `by`: its state set, or its owner set, at `at(n)`. */
 export function stated(item: OpenItemView, state: OpenItemView['state'], by: Person, n: number): OpenItemView {
   return { ...item, state, state_set_at: at(n), state_set_by: by };
 }
@@ -66,7 +61,6 @@ export const authority = {
   active: [] as ProjectSummary[],
   archived: [] as ProjectSummary[],
   reviews: [] as string[],
-  /** How `changes.read` answers: as the Authority does, or failing. */
   changes: 'ok' as 'ok' | 'fails',
   seconds: 60,
   reset(): void {
@@ -79,7 +73,6 @@ const involved = (item: OpenItemView, me = ME.membership_id) =>
 
 const lists = () => ({ active: authority.active, archived: authority.archived });
 
-/** The handlers `rpcFor` takes for the change check, your projects, the follow-ups reads it makes, and Home's: a test's own fall back on them. */
 export const fixture: Record<string, Handler> = {
   'changes.read': () => {
     if (authority.changes === 'fails') return fail('unavailable', { retryable: true });
@@ -93,7 +86,6 @@ export const fixture: Record<string, Handler> = {
     if (request.operation === 'items' && request.read === 'rows' && (request.scope === 'involved' || request.scope === 'mine')) {
       if (request.changed_since !== undefined && new Date(request.changed_since).toISOString() !== request.changed_since) return fail('invalid_request');
       const mine = (item: OpenItemView) => item.approver.membership_id === ME.membership_id || item.owner.membership_id === ME.membership_id;
-      // Changed since: sent, handed on or set at or after it, as instants.
       const since = request.changed_since === undefined ? null : Date.parse(request.changed_since);
       const changed = (item: OpenItemView) => since === null || [item.sent_at, item.owner_set_at, item.state_set_at].some(at => at !== null && Date.parse(at) >= since);
       const rows = authority.items.filter(item => (request.scope === 'involved' ? involved(item) : mine(item)) && (!request.states || request.states.includes(item.state))
@@ -111,7 +103,7 @@ export const fixture: Record<string, Handler> = {
     }
     if (request.operation === 'list') return ok({ runs: [] });
     if (request.operation === 'items') return ok({ items: [], next_cursor: null, stages: [], summary: EMPTY_SUMMARY });
-    // The check-in each check sends (DSK-1): no check of yours waits here.
+    // No check of yours waits here.
     if (request.operation === 'next') return ok({ state: 'idle' });
     throw new Error(`Unexpected runs operation: ${request.operation}`);
   },
@@ -122,7 +114,6 @@ export function changesRpc(extra: Record<string, Handler> = {}) {
   return rpcFor(new Held(), { ...fixture, ...extra }, lists);
 }
 
-/** The next check, at the server's pace. */
 export async function nextCheck(seconds = authority.seconds): Promise<void> {
   await vi.advanceTimersByTimeAsync(seconds * 1000);
   await flush();
