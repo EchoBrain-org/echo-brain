@@ -168,7 +168,7 @@ test('a task asked for on the meeting page lands under its Follow-ups without le
     await select.click();
     const list = page.getByTestId('follow-ups');
     await expect(list.getByRole('checkbox')).toHaveCount(2);
-    for (const box of await list.getByRole('checkbox').all()) await box.check();
+    await list.getByRole('button', { name: 'Select all shown' }).click();
     await list.getByRole('button', { name: 'Dismiss 2', exact: true }).click();
     await expect(list.getByTestId('follow-ups-said')).toHaveText('Dismissed 2');
     await page.getByTestId('back').click();

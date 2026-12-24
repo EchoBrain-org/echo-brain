@@ -57,11 +57,11 @@ describe('a meeting\'s list', () => {
     const tree = await meeting();
     const parts = [tree.props.children].flat(Infinity as 1).filter((node): node is Node => Boolean(node) && typeof node === 'object' && 'props' in (node as object));
     // One owner (you): no owner line.
-    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
+    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Select follow-ups', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
     expect(text(byTestId(parts, 'follow-ups-foot')[0]).startsWith('Send 3Dismiss 3')).toBe(true);
-    // Each row you may send keeps its tick, just before its mark.
+    // Every selectable row has a tick just before its mark; the open row starts unchecked.
     const rows = byTestId(tree, 'follow-up-row');
-    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', undefined]);
+    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', 'send-box']);
   });
 });
 
@@ -162,9 +162,9 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     // What it is, a faint mark beside its title, for a document only.
     expect(part(row(tree, 2), 'follow-up-kind')!.props.title).toBe('Page');
     expect(part(row(tree, 3), 'follow-up-kind')).toBeUndefined();
-    // A tick only where you may send: your two not sent, none ticked until you tick it.
+    // All current rows you can dismiss have a tick, unchecked until selected.
     const ticks = byTestId(tree, 'follow-up-row').flatMap(node => elements(node).filter(entry => entry.props.class === 'send-box').map(box => [node.props['data-item'], box.props.checked]));
-    expect(ticks).toEqual([[id(4), false], [id(5), false]]);
+    expect(ticks).toEqual([1, 2, 4, 5, 3].map(n => [id(n), false]));
   });
 
   it('shows only one owner\'s rows under a filter, open and closed, with their face pressed and no count on what it folds', async () => {

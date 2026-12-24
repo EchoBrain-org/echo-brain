@@ -101,7 +101,7 @@ describe('Home lists your drafts from a chat (ADR-0053)', () => {
 });
 
 describe('a follow-ups list with a follow-up from a chat', () => {
-  it('says "From a chat" on its row, ticks it only once someone owns it, and sends it on its own beside a meeting\'s', async () => {
+  it('says "From a chat" on its row, selects unowned drafts for dismissal, and sends owned ones on their own beside a meeting\'s', async () => {
     const store = await startStore();
     const { FollowUps } = await import('../../src/renderer/screens/follow-ups.js');
     const meeting = followUp(1, { approver: me, state: 'unsent', sent_at: null, state_set_at: null, state_set_by: null, send_included: null,
@@ -117,18 +117,21 @@ describe('a follow-ups list with a follow-up from a chat', () => {
     expect(byTestId(row('itm_chat-0001'), 'follow-up-from').map(text)).toEqual(['From a chat']);
     expect(byTestId(row(meeting.item_id), 'follow-up-from')).toEqual([]);
     expect(row('itm_chat-0001').props.title).toBe('Follow-up · From a chat · No owner yet · Due Nov 20');
-    // No owner: no tick; owned: a tick, as a meeting's.
+    // Even without an owner, the draft can be selected for dismissal.
     const box = (id: string) => elements(row(id)).filter(node => node.props.class === 'send-box');
-    expect([box('itm_chat-0001').length, box('itm_chat-0002').length, box(meeting.item_id).length]).toEqual([0, 1, 1]);
+    expect([box('itm_chat-0001').length, box('itm_chat-0002').length, box(meeting.item_id).length]).toEqual([1, 1, 1]);
     expect(store.sendable(draft(1))).toBe(false);
     expect(store.dismissable(draft(1))).toBe(true);
 
     // Ticked and sent: the meeting's in its check's send, the chat's on its own.
-    store.getState().followUps = { route: store.getState().route, views: [{ ...list, ticks: { [meeting.item_id]: true, 'itm_chat-0002': true } }], changed: false };
+    store.getState().followUps = { route: store.getState().route, views: [{ ...list, ticks: { [meeting.item_id]: true, 'itm_chat-0001': true, 'itm_chat-0002': true } }], changed: false };
     await store.sendTicked(true);
     await flush();
     expect(sent('send')).toMatchObject([{ run_id: meeting.run_id, items: [{ item_id: meeting.item_id, include: true }] }]);
     expect(sent('send_item')).toMatchObject([{ item_id: 'itm_chat-0002', include: true }]);
+    expect((store.followUpShown() as FollowUpList).ticks).toEqual({ 'itm_chat-0001': true });
+    await store.sendTicked(false);
+    expect(sent('send_item')).toMatchObject([{ item_id: 'itm_chat-0002', include: true }, { item_id: 'itm_chat-0001', include: false }]);
   });
 });
 

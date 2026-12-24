@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { message } from '../messages.js';
 import { chatCardLine, dueOnWords, itemTitle, sendLabel, STAGES } from '../needs.js';
-import { answerOfTask, dismissable, editAskCard, EMPTY_CARD, openAnswerOfTask, openCardList, openFollowUp, readAskCards, sendable, sendAskCard, type AskCard, type State } from '../store.js';
+import { answerOfTask, canDismissFollowUp, dismissable, editAskCard, EMPTY_CARD, openAnswerOfTask, openCardList, openFollowUp, readAskCards, sendable, sendAskCard, type AskCard, type State } from '../store.js';
 import { EditFollowUp } from './edit-follow-up.js';
 import { Owner, OwnerPicker, StateMark } from './follow-ups.js';
 
@@ -103,7 +103,7 @@ export function AskFollowUps({ state, ids, meeting = false }: { state: State; id
     const item = card && !card.gone && !card.failure && !card.busy ? card.item : null;
     if (item?.state === 'not_relevant' && !card?.said?.error) dismissed.push(id);
     else current.push(id);
-    if (item && (dismissable(item) || (item.state === 'open' && item.can.set_state))) selectable.push(id);
+    if (item && canDismissFollowUp(item)) selectable.push(id);
   }
   const show = (id: string) => <Card key={id} meeting={meeting} state={state} item_id={id} card={state.askCards.cards[id] ?? { ...EMPTY_CARD, loading: true }} />;
   return (

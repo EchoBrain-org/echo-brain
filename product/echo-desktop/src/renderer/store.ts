@@ -29,7 +29,7 @@ import { renamedProject, reread } from './feed.js';
 import { askedWhen } from './format.js';
 import * as freshness from './freshness.js';
 import { message } from './messages.js';
-import { ACTIVE_STATES, CLOSED_STATES, fromChat, ownerRows, ownerShown, ownerUnmatched, reopenSends, sentWords, whoWords } from './needs.js';
+import { ACTIVE_STATES, CLOSED_STATES, fromChat, ownerKey, ownerRows, ownerShown, ownerUnmatched, reopenSends, sentWords, whoWords } from './needs.js';
 
 /** Only me: everything only you can read, filed in a project or not (ADR-0049). Follow-ups: everything you sent, own or last handed on. */
 type Route = { page: 'home' } | { page: 'project'; project: ProjectSummary } | { page: 'organization' } | { page: 'only-me' } | { page: 'tools' } | { page: 'decision' }
@@ -6356,8 +6356,8 @@ type ListSource = { scope: 'involved' | 'record' | 'project'; id?: string; ids?:
  * A follow-ups list, a page at a time. Current work (Not sent and Open) shows
  * first, as one list, so it is never behind More; each closed group (Done,
  * Dismissed) shows its rows once opened: a meeting's and a notification's
- * start open, yours and a project's closed ("Done · 12"). Not sent rows you
- * may send are ticked to Send or Dismiss them. Its owner line shows one
+ * start open, yours and a project's closed ("Done · 12"). Current rows you
+ * may dismiss can be ticked. Its owner line shows one
  * owner's rows at a time, or everyone's.
  */
 export type FollowUpList = ListSource & ListFields;
@@ -6377,8 +6377,10 @@ interface ListFields extends ChangeView {
   summary: OpenItemsView['summary'] | null;
   /** A meeting's own check, from its list's reads: `mine` when you approved it, so its decision page is yours to open. */
   stage: PersonImpactStageV1 | null;
-  /** Not sent rows ticked. A meeting's list ticks every one on its first read; nothing keeps them past the list. */
+  /** Selected current rows. A meeting initially selects its sendable rows. */
   ticks: Readonly<Record<string, boolean>>;
+  /** Confirmed open dismissals that the last result can undo. */
+  undoDismissals?: readonly OpenItemView[];
   sends: Readonly<Record<string, SendCommand>>;
   expanded: Readonly<Partial<Record<ClosedState, true>>>;
   /** The row whose page was opened from this list last: coming back, it takes the focus. */
@@ -6460,8 +6462,10 @@ function changeView(): FollowUpList | ItemPage | null {
 
 function setView(view: FollowUpView): void {
   const stack = followUpsShown();
-  // A list's owner filter with none of its rows left shows everyone's (All), and stays so: a later read bringing one back filters nothing.
-  const next = view.kind === 'list' && view.owner !== undefined && ownerShown(view.items, view.owner) === null ? { ...view, owner: undefined } : view;
+  // Drop an owner filter with no rows left and keep ticks only on selectable rows that show.
+  const next = view.kind === 'list' ? {
+    ...view, owner: ownerShown(view.items, view.owner) ?? undefined, ticks: selectedTicks(tickedRows(view)),
+  } : view;
   if (stack?.views.some(entry => entry.seq === view.seq)) set({ followUps: { ...stack, views: stack.views.map(entry => (entry.seq === view.seq ? next : entry)) } });
 }
 
@@ -6620,7 +6624,7 @@ function mergeRows(shown: readonly OpenItemView[], read: readonly OpenItemView[]
  * it showed (after a change over the list), so rows move between groups in
  * place. Rows read replace what showed of them. A meeting's
  * first read ticks every Not sent row you may send; any other keeps the ticks
- * of rows still not sent. A read that fails keeps what shows, and Try again
+ * of rows still eligible. A read that fails keeps what shows, and Try again
  * repeats it. Then a closed group opened while it was on its way is read, and
  * the rows that show and were never read live are (`fillLive`); a read again
  * does not wait for that.
@@ -6657,11 +6661,11 @@ async function readList(mine: number, how: ListRead): Promise<void> {
   if (!current) return;
   if (failure && part === null) { setView({ ...current, loading: false, failed: { read: how, failure } }); return; }
   const items = mergeRows(part === null ? [] : current.items, rows);
-  const ticked = how === 'first' && current.scope === 'record' ? items.filter(sendable) : items.filter(item => sendable(item) && current.ticks[item.item_id]);
+  const ticks = how === 'first' && current.scope === 'record' ? selectedTicks(items.filter(sendable)) : current.ticks;
   setView({
     ...current, loading: false, items, ...(failure ? { failed: { read: how, failure } } : { reads }),
     ...(last ? { summary: last.summary, stage: stageFor(last, current.scope, current.id) } : {}),
-    ticks: Object.fromEntries(ticked.map(item => [item.item_id, true])), ...(!failure && part === null ? { stale: false } : {}),
+    ticks, ...(!failure && part === null ? { stale: false } : {}),
   });
   if (failure) return;
   // A closed group opened while this read was on its way was not read with it: it is read now, and then what shows, live.
@@ -6765,18 +6769,40 @@ export function filterOwner(owner: string | null): void {
   const list = shownView('list');
   if (!list || list.busy) return;
   const next = owner === null || owner === list.owner ? undefined : owner;
-  const shown = new Set(ownerRows(list.items, next).map(item => item.item_id));
-  setView({ ...list, owner: next, picker: null, ticks: Object.fromEntries(Object.entries(list.ticks).filter(([item_id]) => shown.has(item_id))) });
+  setView({ ...list, owner: next, picker: null });
 }
 
-/** The Not sent rows a list would send: ticked, sendable, and shown under its owner filter. */
-export function tickedRows(list: FollowUpList): OpenItemView[] {
-  return ownerRows(list.items, list.owner).filter(item => list.ticks[item.item_id] && sendable(item));
+/** Current rows a viewer can select, including unowned drafts and open follow-ups they may dismiss. */
+export function canDismissFollowUp(item: OpenItemView): boolean {
+  return dismissable(item) || (item.state === 'open' && item.can.set_state);
+}
+
+export function selectableRows(list: FollowUpList): OpenItemView[] {
+  return ownerRows(list.items, list.owner).filter(canDismissFollowUp);
+}
+
+export function tickedRows(list: FollowUpList, action: 'send' | 'dismiss' = 'dismiss'): OpenItemView[] {
+  return selectableRows(list).filter(item => list.ticks[item.item_id] && (action === 'dismiss' || sendable(item)));
+}
+
+function selectedTicks(items: readonly OpenItemView[]): Record<string, boolean> {
+  return Object.fromEntries(items.map(item => [item.item_id, true]));
+}
+
+export function listActs(list: FollowUpList): boolean {
+  return !list.busy && !list.loading && !list.failed;
 }
 
 export function tickFollowUp(item_id: string): void {
   const list = shownView('list');
-  if (list && !list.busy) setView({ ...list, ticks: { ...list.ticks, [item_id]: !list.ticks[item_id] }, said: null });
+  if (list && listActs(list) && selectableRows(list).some(item => item.item_id === item_id)) {
+    setView({ ...list, ticks: { ...list.ticks, [item_id]: !list.ticks[item_id] }, said: null });
+  }
+}
+
+export function selectFollowUps(all: boolean): void {
+  const list = shownView('list');
+  if (list && listActs(list)) setView({ ...list, ticks: all ? selectedTicks(selectableRows(list)) : {}, said: null });
 }
 
 /** What a change that did not go says. A conflict shows what changed at once, as the view is read again, so it asks for no Refresh. */
@@ -6929,8 +6955,8 @@ function notSent(include: boolean): string {
 }
 
 /**
- * Send N or Dismiss N: the ticked Not sent rows that show, one send per check (run)
- * listing only those items, to their owners (`include`) or dismissed (F1),
+ * Send N sends the selected sendable rows; Dismiss N dismisses all selected rows. One send per check (run) or
+ * chat draft, followed by state changes for the open rows,
  * for the account shown when it was clicked; it stops once the list closes or
  * the account changes. The list stays: it is read again rows only, which
  * moves the rows in place and settles a send whose outcome was unknown (one
@@ -6941,20 +6967,37 @@ function notSent(include: boolean): string {
 export async function sendTicked(include: boolean): Promise<void> {
   const list = shownView('list');
   const account = expect();
-  if (!list || !account || list.busy || list.loading || state.concealed) return;
-  const ticked = tickedRows(list);
+  if (!list || !account || !listActs(list) || state.concealed) return;
+  const ticked = tickedRows(list, include ? 'send' : 'dismiss');
   if (ticked.length === 0) return;
   setView({ ...list, busy: true, said: null, picker: null });
   const sends: Record<string, SendCommand> = { ...list.sends };
-  const tried = new Map<string, Failure | undefined>();
-  for (const batch of new Set(ticked.map(sendBatch))) {
+  const tried = new Map<string, Attempt>();
+  const unsent = ticked.filter(item => item.state === 'unsent');
+  for (const batch of new Set(unsent.map(sendBatch))) {
     // One Send takes all of a run's ticked items; a follow-up from a chat is a batch of its own.
-    const part = ticked.filter(item => sendBatch(item) === batch);
+    const part = unsent.filter(item => sendBatch(item) === batch);
     if (!viewOf('list', list.seq) || !sameAccount(account)) break;
     const sent = await sendRows(part, include, sends[batch]);
     if (sent.unknown) sends[batch] = sent.command; else delete sends[batch];
-    for (const item of part) tried.set(item.item_id, sent.failure);
+    for (const item of part) tried.set(item.item_id, sent);
     if (sent.failure) break;
+  }
+  if (![...tried.values()].some(result => result.failure)) {
+    for (const item of ticked.filter(item => item.state === 'open')) {
+      if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+      // A prior batch may have taken time. Check this is still open and you can dismiss it before writing its state.
+      const read = await readOne(account, item.item_id);
+      if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+      const failure: Failure | undefined = 'failure' in read ? read.failure
+        : read.item.state !== 'open' || !read.item.can.set_state || read.item.state_set_at !== item.state_set_at
+          || ownerKey(read.item) !== ownerKey(item) || read.item.owner_set_at !== item.owner_set_at
+          ? { code: 'conflict', retryable: false } : undefined;
+      if (failure) { tried.set(item.item_id, { failure, unknown: false }); break; }
+      const dismissed = await attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: 'not_relevant' });
+      tried.set(item.item_id, dismissed);
+      if (dismissed.failure) break;
+    }
   }
   if (!viewOf('list', list.seq) || !sameAccount(account)) return;
   await readList(list.seq, 'again');
@@ -6962,28 +7005,31 @@ export async function sendTicked(include: boolean): Promise<void> {
   if (!current || !sameAccount(account)) return;
   const fresh = new Map(current.failed ? [] : current.items.map(item => [item.item_id, item]));
   const triedRows = ticked.filter(item => tried.has(item.item_id));
-  const failedOf = (item: OpenItemView) => tried.get(item.item_id);
-  const unknown = (item: OpenItemView) => {
-    const failed = failedOf(item);
-    return failed !== undefined && outcomeUnknown(failed, false);
-  };
-  // A row of a send whose outcome was unknown that the read again did not bring (it went to a closed group that does not show, or
-  // that read failed) is read on its own, rows only.
-  const unread = triedRows.filter(item => unknown(item) && !fresh.has(item.item_id));
+  const failedOf = (item: OpenItemView) => tried.get(item.item_id)?.failure;
+  const unknown = (item: OpenItemView) => tried.get(item.item_id)?.unknown === true;
+  // A row missing from the list is read on its own when settling a lost reply or checking whether an open dismissal can be undone.
+  const unread = triedRows.filter(item => (unknown(item) || (item.state === 'open' && failedOf(item) === undefined)) && !fresh.has(item.item_id));
   for (const read of await Promise.all(unread.map(item => readOne(account, item.item_id)))) if ('item' in read) fresh.set(read.item.item_id, read.item);
   if (!viewOf('list', list.seq) || !sameAccount(account)) return;
   // What went: every row of a send that was answered, and of one whose outcome was unknown, each row read again as sent (or
   // dismissed) by it. One read again as something else happened meanwhile did not go, and has nothing to replay.
-  const went = triedRows.filter(item => failedOf(item) === undefined || (unknown(item) && fresh.has(item.item_id) && landedAs(include)(fresh.get(item.item_id)!)));
-  const elsewhere = triedRows.filter(item => !went.includes(item) && unknown(item) && fresh.has(item.item_id) && fresh.get(item.item_id)!.state !== 'unsent');
+  const went = triedRows.filter(item => {
+    const read = fresh.get(item.item_id);
+    return failedOf(item) === undefined || (unknown(item) && read !== undefined && (item.state === 'open' ? read.state === 'not_relevant' : landedAs(include)(read)));
+  });
+  const elsewhere = triedRows.filter(item => item.state === 'unsent' && !went.includes(item) && unknown(item) && fresh.has(item.item_id) && fresh.get(item.item_id)!.state !== 'unsent');
   // A kept command belongs to the one part whose outcome was unknown: it is let go once a row of that part is settled, never
   // because an earlier part of the same meeting went.
-  for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => sendBatch(item) === batch && unknown(item))) delete sends[batch];
+  for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => item.state === 'unsent' && sendBatch(item) === batch && unknown(item))) delete sends[batch];
   const changed = triedRows.filter(item => failedOf(item) === undefined || unknown(item));
   if (changed.length > 0) changedFrom(list.seq, changed);
-  const failure = [...tried.values()].find(failed => failed !== undefined);
+  const failure = [...tried.values()].find(result => result.failure)?.failure;
   const sentTo = went.map(item => recipient(item, failedOf(item) === undefined, fresh.get(item.item_id) ?? null));
-  const since = went.flatMap(item => { const read = fromChat(item) ? fresh.get(item.item_id) : undefined; const words = read ? sinceWords(read, include) : null; return words === null ? [] : [words]; });
+  const since = went.flatMap(item => {
+    const read = fresh.get(item.item_id);
+    const words = read && (fromChat(item) || item.state === 'open') ? sinceWords(read, include) : null;
+    return words === null ? [] : [words];
+  });
   // One not read again names no one: who has it now is not known ("Sent", "Sent 2"). A dismissal names no one anyway.
   const named = sentTo.filter((owner): owner is OpenItemView['owner'] => owner !== null);
   const sentLine = !include ? sentWords(went.map(item => item.owner), account.membership_id, false)
@@ -6992,14 +7038,29 @@ export async function sendTicked(include: boolean): Promise<void> {
     : since.length === 1 ? `${sentLine}. ${since[0]}` : `${sentLine} · ${since.length} changed since`;
   const other = elsewhere.length === 0 ? null
     : elsewhere.length === 1 ? meanwhileWords(fresh.get(elsewhere[0]!.item_id)!, include, account.membership_id) : `${elsewhere.length} changed meanwhile`;
-  const left = ticked.length - went.length - elsewhere.length;
-  // A send whose outcome was unknown, its rows read again still Not sent, did not go.
-  const missed = failure !== undefined && outcomeUnknown(failure, false) && triedRows.every(item => went.includes(item) || elsewhere.includes(item) || fresh.get(item.item_id)?.state === 'unsent');
+  const unconfirmed = triedRows.filter(item => {
+    if (item.state !== 'open' || !unknown(item) || went.includes(item)) return false;
+    const read = fresh.get(item.item_id);
+    return !read || read.state !== item.state || read.state_set_at !== item.state_set_at;
+  }).length;
+  const left = ticked.length - went.length - elsewhere.length - unconfirmed;
+  // An unknown send still Not sent (or dismissal still Open) may be tried again.
+  const missed = triedRows.some(unknown) && triedRows.every(item => went.includes(item) || elsewhere.includes(item) || fresh.get(item.item_id)?.state === item.state);
   const rest = left === 0 ? null : `${left} not ${include ? 'sent' : 'dismissed'}, try again`;
-  const said: Said = other === null && left === 0 ? { words: done! }
-    : done !== null || other !== null ? { words: [done, other, rest].filter((part): part is string => part !== null).join(' · '), error: true }
+  const uncertain = unconfirmed === 0 ? null : `${unconfirmed} dismissal${unconfirmed === 1 ? '' : 's'} unconfirmed. Check Dismissed or try reading again.`;
+  const said: Said = other === null && left === 0 && uncertain === null ? { words: done! }
+    : done !== null || other !== null || uncertain !== null ? { words: [done, other, rest, uncertain].filter((part): part is string => part !== null).join(' · '), error: true }
     : missed ? { words: notSent(include), error: true } : changeFailed(failure ?? { code: 'failed', retryable: true });
-  setView({ ...viewOf('list', list.seq)!, busy: false, sends, said });
+  const undoDismissals = went.flatMap(item => {
+    const row = fresh.get(item.item_id);
+    return item.state === 'open' && failedOf(item) === undefined && row?.state === 'not_relevant' && row.can.set_state
+      && row.state_set_at !== null && row.state_set_at !== item.state_set_at && row.state_set_by?.membership_id === account.membership_id ? [row] : [];
+  });
+  if (undoDismissals.length > 0) said.undo = true;
+  if (went.some(item => item.state === 'open') && undoDismissals.length < went.length) said.words += undoDismissals.length === 0 ? ' · See Dismissed.' : ' · See Dismissed for other items.';
+  const latest = viewOf('list', list.seq)!;
+  const finished = new Set([...went, ...elsewhere].map(item => item.item_id));
+  setView({ ...latest, busy: false, sends, said, undoDismissals, ticks: selectedTicks(tickedRows(latest).filter(item => !finished.has(item.item_id))) });
 }
 
 /**
@@ -7208,7 +7269,46 @@ export async function editFollowUp(edit: ItemEdit): Promise<boolean> {
   return went;
 }
 
+async function undoListDismissals(list: FollowUpList): Promise<void> {
+  const account = expect();
+  if (!account || !listActs(list) || state.concealed || !list.said?.undo || !list.undoDismissals?.length) return;
+  setView({ ...list, busy: true, said: null, picker: null, undoDismissals: undefined });
+  const changed: OpenItemView[] = [];
+  let reopened = 0;
+  let uncertain = false;
+  for (const item of list.undoDismissals) {
+    const read = await readOne(account, item.item_id);
+    if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+    if ('failure' in read || read.item.state !== 'not_relevant' || !read.item.can.set_state || read.item.state_set_at !== item.state_set_at
+      || read.item.state_set_by?.membership_id !== account.membership_id || ownerKey(read.item) !== ownerKey(item) || read.item.owner_set_at !== item.owner_set_at) break;
+    const result = await attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: 'open' });
+    if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+    if (!result.failure || result.unknown) changed.push(item);
+    if (result.failure) {
+      if (result.unknown) {
+        const after = await readOne(account, item.item_id);
+        if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+        if ('item' in after && after.item.state === 'open') reopened += 1;
+        else if ('failure' in after) uncertain = true;
+      }
+      break;
+    }
+    reopened += 1;
+  }
+  if (changed.length > 0) changedFrom(list.seq, changed);
+  await readList(list.seq, 'again');
+  const current = viewOf('list', list.seq);
+  if (!current || !sameAccount(account)) return;
+  const left = list.undoDismissals.length - reopened - Number(uncertain);
+  const done = reopened === 0 ? '' : reopened === 1 ? 'Reopened' : `Reopened ${reopened}`;
+  const rest = left === 0 ? '' : `${left} not reopened. See Dismissed.`;
+  const unknown = uncertain ? '1 reopening unconfirmed. Check Dismissed or try reading again.' : '';
+  setView({ ...current, busy: false, said: { words: [done, rest, unknown].filter(Boolean).join(' · '), ...(left || uncertain ? { error: true } : {}) } });
+}
+
 export function undoFollowUp(): Promise<void> {
+  const list = shownView('list');
+  if (list) return undoListDismissals(list);
   return shownView('item')?.said?.undo ? setFollowUpState('open') : Promise.resolve();
 }
 

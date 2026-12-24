@@ -10,7 +10,7 @@ import {
 } from '../needs.js';
 import {
   altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, filterOwner, findOwner, listDecision, moreAfter, moreFollowUps, openFollowUp, openFollowUps,
-  openListDecision, ownerChoices, pickFollowUpOwner, retryFollowUp, retryFollowUps, sendable, sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows,
+  listActs, openListDecision, ownerChoices, pickFollowUpOwner, retryFollowUp, retryFollowUps, canDismissFollowUp, selectableRows, selectFollowUps, sendable, sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows,
   tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
 } from '../store.js';
 import { FaceMark, KIND_ICON, Tile } from './altitude.js';
@@ -125,10 +125,10 @@ export function OwnerPicker({ state, picker, item }: { state: State; picker: Pic
  * it did not go. Always there, so a screen reader announces each change; it
  * takes the focus when the control that had it went.
  */
-function SaidLine({ said, testid, line }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null } }) {
+function SaidLine({ said, testid, line, undoLabel = 'Undo', disabled = false }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null }; undoLabel?: string; disabled?: boolean }) {
   return (
     <div ref={line} class={`result-line${said?.error ? ' error' : ''}${said ? '' : ' sr-only'}`} data-testid={testid} role="status" tabIndex={-1}>
-      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" onClick={() => void undoFollowUp()}>Undo</button></>}</>}
+      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" disabled={disabled} onClick={() => void undoFollowUp()}>{undoLabel}</button></>}</>}
     </div>
   );
 }
@@ -161,7 +161,7 @@ function projectsOf(state: State, ids: readonly string[]): ProjectSummary[] {
 }
 
 /**
- * One row (K): a tick when it is not sent and you may send it, its state mark,
+ * One row (K): a tick when you may dismiss it, its state mark,
  * its title (with a faint mark of what it is when it is not the meeting's own
  * action), its owner, its project's tile and how long it has waited. What it
  * is, its meeting and where it stands with whom are its hover. A click
@@ -179,8 +179,8 @@ function Row({ state, list, item, label, name, now, ticking }: {
     <div class={`follow-up-row${ticking ? ' ticking' : ''}`} data-testid="follow-up-row" data-item={item.item_id} data-state={item.state}
       title={followUpHover(item, me, now, state.tools?.items)}
       onClick={event => { if (!within(event, '.send-box, .follow-up-owner-button')) void openFollowUp(item.item_id, item); }}>
-      {ticking && (sendable(item) ? (
-        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={list.busy}
+      {ticking && (canDismissFollowUp(item) ? (
+        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={!listActs(list)}
           onChange={() => tickFollowUp(item.item_id)} />
       ) : <span aria-hidden="true" />)}
       <StateMark item={item} now={now} />
@@ -267,7 +267,7 @@ function Head({ list }: { list: FollowUpList }) {
  * own More; once that is read to its end, each closed status folds at the
  * end, counted over the whole list ("Done 12"), opening and closing (yours
  * and a project's start closed) with its own More. Send N and Dismiss N act
- * on the ticked Not sent rows that show, right under the current rows (held
+ * on the eligible selected rows that show, right under the current rows (held
  * at the window's foot while the list runs past it); the list stays where it
  * was, and the same foot says what happened. Every row opens its page, and
  * Back returns to that row.
@@ -294,8 +294,11 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   const owner = ownerShown(items, list.owner);
   const rows = followUpOrder(ownerRows(items, list.owner), now);
   const ticked = tickedRows(list).length;
-  // A tick's room in every row once one row has a tick (only current work is ever sent), so the marks stay in one column.
-  const ticking = rows.active.some(sendable);
+  const toSend = tickedRows(list, 'send').length;
+  const eligible = selectableRows(list).length;
+  const frozen = !listActs(list);
+  // Keep the marks in one column whenever any shown row has a tick.
+  const ticking = eligible > 0;
   const mores = moreAfter(list);
   const listed = (entries: readonly OpenItemView[]) => entries.map(item => (
     <Row key={item.item_id} state={state} list={list} item={item} label={names.get(item.item_id)!.label} name={names.get(item.item_id)!.name} now={now} ticking={ticking} />
@@ -332,15 +335,20 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
     <div class="column follow-ups" data-testid="follow-ups" ref={column} aria-busy={list.loading || list.busy}>
       <Head list={list} />
       {faces.length > 1 && <Owners faces={faces} shown={owner} me={me} />}
+      {ticking && <div class="follow-ups-select" role="group" aria-label="Select follow-ups">
+        <button type="button" class="link-button" disabled={frozen || ticked === eligible} onClick={() => selectFollowUps(true)}>Select all shown</button>
+        <button type="button" class="link-button" disabled={frozen || ticked === 0} onClick={() => selectFollowUps(false)}>Clear selection</button>
+        <span class="faint" aria-live="polite">{ticked} selected</span>
+      </div>}
       {rows.active.length > 0 && <section class="follow-ups-rows" aria-label="Follow-ups not done yet">{listed(rows.active)}</section>}
       {/* Under the rows it acts on. No tick and nothing said: it takes no room, and its status line stays where a screen reader hears it. */}
       <div class={foot ? 'follow-ups-foot' : 'sr-only'} data-testid="follow-ups-foot">
         {ticked > 0 && <>
-          <button type="button" class="primary-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(true)}>Send {ticked}</button>
-          <button type="button" class="plain-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
+          {toSend > 0 && <button type="button" class="primary-button small" title="Send selected follow-ups ready to send" disabled={frozen} onClick={() => void sendTicked(true)}>Send {toSend}</button>}
+          <button type="button" class="plain-button small" title="Dismiss all selected follow-ups" disabled={frozen} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
         </>}
         {list.busy && <span class="asking" aria-hidden="true"><i /><i /><i /></span>}
-        <SaidLine said={list.said} testid="follow-ups-said" line={said} />
+        <SaidLine said={list.said} testid="follow-ups-said" line={said} disabled={frozen} undoLabel={`Undo ${list.undoDismissals?.length ?? 0} open`} />
       </div>
       {more('active')}
       {CLOSED_STATES.map(fold)}

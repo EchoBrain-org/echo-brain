@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList } from '../../src/renderer/store.js';
 import type { OpenItemView } from '../../src/shared/protocol.js';
-import { followUp, id, ME, MINA, RAFAEL, sent } from './changes-fixture.js';
+import { chatDraft, followUp, id, ME, MINA, RAFAEL, sent } from './changes-fixture.js';
 import { EMPTY_SUMMARY, fail, flush, Held, ok, rpcFor, startStore, storeLifecycle } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -16,24 +16,34 @@ const unsent = (n: number, owner: typeof MINA, match: 'name' | 'approver' = 'nam
 const RECORD = followUp(1).decision!.record_sha256;
 let rows: OpenItemView[];
 let sends: { items: { item_id: string; include: boolean }[] }[];
+let changedStates: { item_id: string; state: OpenItemView['state'] }[];
+let stateFailure: string | null;
+let readFailure: string | null;
+let pageSize: number;
 
 storeLifecycle();
 beforeEach(() => {
   // Two for Mina, one for Rafael, and one ECHO found no owner for.
   rows = [unsent(1, MINA), unsent(2, MINA), unsent(3, RAFAEL), unsent(4, ME, 'approver')];
   sends = [];
+  changedStates = [];
+  stateFailure = null;
+  readFailure = null;
+  pageSize = Infinity;
   rpc.mockReset();
   rpc.mockImplementation(rpcFor(new Held(), {
     runs: params => {
       const request = params.request as {
-        operation: string; states?: string[]; item_id?: string; items?: { item_id: string; include: boolean }[]; state?: OpenItemView['state']; owner_membership_id?: string;
+        operation: string; states?: string[]; cursor?: string; item_id?: string; items?: { item_id: string; include: boolean }[]; state?: OpenItemView['state']; owner_membership_id?: string;
       };
       if (request.operation === 'items') {
         const items = rows.filter(item => !request.states || request.states.includes(item.state));
         const count = (state: OpenItemView['state']) => rows.filter(item => item.state === state).length;
-        return ok({ items, next_cursor: null, stages: [], summary: { ...EMPTY_SUMMARY, unsent: count('unsent'), open: count('open'), done: count('done'), decisions: 1 } });
+        const start = Number(request.cursor ?? 0);
+        return ok({ items: items.slice(start, start + pageSize), next_cursor: start + pageSize < items.length ? String(start + pageSize) : null, stages: [], summary: { ...EMPTY_SUMMARY, unsent: count('unsent'), open: count('open'), done: count('done'), not_relevant: count('not_relevant'), decisions: 1 } });
       }
       if (request.operation === 'item') {
+        if (readFailure === request.item_id) return fail('timeout', { retryable: true, mutation_outcome: 'unknown' });
         const found = rows.find(item => item.item_id === request.item_id);
         return found ? ok(found) : fail('not_found');
       }
@@ -51,6 +61,8 @@ beforeEach(() => {
         return ok({});
       }
       if (request.operation === 'set_state') {
+        changedStates.push({ item_id: request.item_id!, state: request.state! });
+        if (stateFailure === request.item_id) return fail('timeout', { retryable: true, mutation_outcome: 'unknown' });
         rows = rows.map(item => (item.item_id === request.item_id ? { ...item, state: request.state!, state_set_at: '2026-10-14T11:00:00.000Z', state_set_by: ME } : item));
         return ok({});
       }
@@ -169,5 +181,118 @@ describe('a follow-ups list\'s owner filter', () => {
     store.filterOwner(MINA.membership_id);
     expect(list(store).owner).toBeUndefined();
     await sending;
+  });
+});
+
+
+describe('selection and bulk dismissal', () => {
+  async function yours() {
+    const store = await startStore();
+    await store.openYourFollowUps();
+    await flush();
+    return store;
+  }
+
+  it('selects only visible eligible rows and Clear selection removes their ticks without writing', async () => {
+    rows = [unsent(1, MINA), sent(2, MINA), sent(3, RAFAEL), chatDraft(1),
+      sent(4, MINA, { state: 'done' }), sent(5, MINA, { can: { set_state: false, assign: false, edit: false, send: false } })];
+    const store = await yours();
+    store.filterOwner(MINA.membership_id);
+    store.selectFollowUps(true);
+    expect(ticked(store)).toEqual([id(1), id(2)]);
+    store.tickFollowUp(id(3));
+    store.tickFollowUp(id(5));
+    expect(ticked(store)).toEqual([id(1), id(2)]);
+    store.filterOwner(null);
+    expect(ticked(store)).toEqual([id(1), id(2)]);
+    store.selectFollowUps(true);
+    expect(ticked(store)).toEqual([id(1), id(2), id(3), 'itm_chat-0001']);
+    expect(store.tickedRows(list(store), 'send').map(row => row.item_id)).toEqual([id(1)]);
+    store.selectFollowUps(false);
+    expect(ticked(store)).toEqual([]);
+    expect(sends).toEqual([]);
+    expect(changedStates).toEqual([]);
+  });
+
+  it('selects only the project rows already loaded, leaving a later page unchecked', async () => {
+    rows = [sent(1, MINA), sent(2, MINA), sent(3, RAFAEL)];
+    pageSize = 2;
+    const store = await startStore();
+    await store.openFollowUps('project', 'project', 'Pilot');
+    store.selectFollowUps(true);
+    expect(ticked(store)).toEqual([id(1), id(2)]);
+    await store.moreFollowUps();
+    expect(ticked(store)).toEqual([id(1), id(2)]);
+    store.selectFollowUps(true);
+    expect(ticked(store)).toEqual([id(1), id(2), id(3)]);
+  });
+
+  it('dismisses selected unsent and Open rows, and reopens only the confirmed Open dismissals on Undo', async () => {
+    rows = [unsent(1, MINA), sent(2, MINA), sent(3, RAFAEL), sent(4, RAFAEL, { state: 'done' })];
+    const store = await yours();
+    store.selectFollowUps(true);
+    await store.sendTicked(false);
+    expect(sends).toEqual([{ items: [{ item_id: id(1), include: false }] }]);
+    expect(changedStates).toEqual([2, 3].map(n => ({ item_id: id(n), state: 'not_relevant' })));
+    expect(list(store).summary?.not_relevant).toBe(3);
+    expect(list(store).items).toEqual([]);
+    expect(list(store).said).toEqual({ words: 'Dismissed 3 · See Dismissed for other items.', undo: true });
+    expect(list(store).undoDismissals?.map(item => item.item_id)).toEqual([id(2), id(3)]);
+    expect(ticked(store)).toEqual([]);
+    await store.undoFollowUp();
+    expect(changedStates.slice(2)).toEqual([2, 3].map(n => ({ item_id: id(n), state: 'open' })));
+    expect(list(store).items.map(item => item.item_id)).toEqual([id(2), id(3)]);
+    expect(list(store).said).toEqual({ words: 'Reopened 2' });
+  });
+
+  it('stops on a failed Open dismissal, keeps remaining selections, and says how many went', async () => {
+    rows = [sent(1, MINA), sent(2, MINA), sent(3, RAFAEL)];
+    stateFailure = id(2);
+    const store = await yours();
+    store.selectFollowUps(true);
+    await store.sendTicked(false);
+    expect(changedStates).toEqual([1, 2].map(n => ({ item_id: id(n), state: 'not_relevant' })));
+    expect(list(store).said).toEqual({ words: 'Dismissed · 2 not dismissed, try again', error: true, undo: true });
+    expect(ticked(store)).toEqual([id(2), id(3)]);
+    expect(store.getState().followUps?.changed).toBe(true);
+  });
+
+  it('does not dismiss an Open row reassigned since selection, even without an owner filter', async () => {
+    rows = [sent(1, MINA)];
+    const store = await yours();
+    store.selectFollowUps(true);
+    rows[0] = { ...rows[0]!, owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: '2026-10-14T11:00:00.000Z', owner_set_by: ME };
+    await store.sendTicked(false);
+    expect(changedStates).toEqual([]);
+    expect(list(store).said).toEqual({ words: 'That changed meanwhile.', error: true });
+  });
+
+  it('does not count a failed preflight read as a dismissal whose reply was lost', async () => {
+    rows = [sent(1, MINA)];
+    const store = await yours();
+    store.selectFollowUps(true);
+    rows[0] = { ...rows[0]!, state: 'not_relevant' };
+    readFailure = id(1);
+    await store.sendTicked(false);
+    expect(changedStates).toEqual([]);
+    expect(list(store).said?.error).toBe(true);
+    expect(store.getState().followUps?.changed).toBe(false);
+  });
+
+  it('does not dismiss a row that changed since selection or reopen one that changed since dismissal', async () => {
+    rows = [sent(1, MINA), sent(2, MINA)];
+    const store = await yours();
+    store.tickFollowUp(id(1));
+    rows[0] = { ...rows[0]!, state: 'done' };
+    await store.sendTicked(false);
+    expect(changedStates).toEqual([]);
+    expect(list(store).said).toEqual({ words: 'That changed meanwhile.', error: true });
+    store.tickFollowUp(id(2));
+    await store.sendTicked(false);
+    expect(list(store).said?.undo).toBe(true);
+    rows[1] = { ...rows[1]!, state: 'done', state_set_by: MINA };
+    await store.undoFollowUp();
+    expect(changedStates).toEqual([{ item_id: id(2), state: 'not_relevant' }]);
+    expect(list(store).said).toEqual({ words: '1 not reopened. See Dismissed.', error: true });
   });
 });
