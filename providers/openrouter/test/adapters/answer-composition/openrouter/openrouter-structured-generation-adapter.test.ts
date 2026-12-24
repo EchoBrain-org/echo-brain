@@ -185,6 +185,7 @@ describe("OpenRouter structured generation", () => {
     await expect(adapter.generate({ ...structuredRequest, model: "anthropic/claude-sonnet-5.5", max_output_tokens: 0 })).rejects.toThrow("OpenRouter output limit is invalid");
     await expect(adapter.generate({ ...structuredRequest, model: "anthropic/claude-sonnet-5.5", max_output_tokens: 1.5 })).rejects.toThrow("OpenRouter output limit is invalid");
     await expect(adapter.generate({ ...structuredRequest, model: "anthropic/claude-sonnet-5.5", timeout_ms: 0 })).rejects.toThrow("OpenRouter timeout is invalid");
+    await expect(adapter.generate({ ...structuredRequest, model: "anthropic/claude-sonnet-5.5", timeout_ms: 10.5 })).rejects.toThrow("OpenRouter timeout is invalid");
     expect(bodies).toHaveLength(2);
   });
 
