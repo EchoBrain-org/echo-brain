@@ -385,8 +385,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
         // bodies also keep their exact read and same-version digest check.
         (items.every(item => item.text === undefined && LIST_STATUSES.includes(item.page.status)) ? metadataOnly : exactReads).push(items);
       }
-      // Every request here, incremental or full, is fence traffic (MAX_REQUESTS only), never a content read: a check
-      // must still run after research spent the content cap.
       await revalidateMetadata(metadataOnly, input.signal);
       await parallel(exactReads, async items => {
         const needsBody = items.some(item => item.text !== undefined);

@@ -13,8 +13,8 @@ const SPACE_PAGE = 250;
 
 /**
  * The Confluence spaces the asker can view, as a tool container source (research tool contract v1). Confluence lists and
- * reads only the spaces the asker's own account can view. It has no space search, so a search looks through the spaces
- * the asker can view, a bounded number of pages. Construct once per request from trusted ECHO state.
+ * reads only the spaces the asker's own account can view. It has no space search, so a search looks through every space
+ * the asker can view. Construct once per request from trusted ECHO state.
  */
 export async function createConfluencePersonLiveContainerReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;

@@ -10,7 +10,7 @@ export interface PersonProviderAuthenticatedFetchV1 {
 }
 export const PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 = 1024 * 1024;
 
-/** The product owns endpoint/selector validation; this owns the bounded authenticated JSON exchange. */
+/** The product owns endpoint validation; this owns the bounded authenticated JSON exchange. */
 export function createPersonProviderJsonTransportV1<Input extends { readonly signal?: AbortSignal }>(
   provider: Pick<PersonProviderV1, 'copyBinding' | 'failure'>,
   authenticated: PersonProviderAuthenticatedFetchV1,
