@@ -298,6 +298,38 @@ describe('Home altitudes, reading only what each step needs', () => {
     expect(runsAfter(from)).toEqual([]);
   });
 
+  it('refreshes just the affected project’s counts and rows on completion and undo, even after a lost reply', async () => {
+    const id = THERMAL.project_id;
+    const task = rows[id]![0]!;
+    rows[id] = [task];
+    rpc.mockImplementation(rpcFor(held, {
+      runs: params => {
+        const request = params.request as Request & { state: OpenItemView['state'] };
+        if (request.operation !== 'set_state') return runsHandler(params);
+        rows[id] = [{ ...task, state: request.state }];
+        return request.state === 'done' ? fail('timeout', { mutation_outcome: 'unknown' }) : ok({ state: 'open' });
+      },
+    }, () => lists));
+    const store = await startStore();
+    store.zoomTo('project', { project_id: id });
+    await flush(80);
+    await store.openFollowUp(task.item_id, task);
+    const from = rpc.mock.calls.length;
+    const read = () => store.getState().altitude.reads[id]!;
+    await store.setFollowUpState('done');
+    await flush();
+    expect(read().active).toEqual([]);
+    expect(read().all).toMatchObject([{ state: 'done' }]);
+    expect(read().counts?.open).toBe(0);
+    await store.undoFollowUp();
+    await flush();
+    expect(read().active).toMatchObject([{ state: 'open' }]);
+    expect(read().all).toMatchObject([{ state: 'open' }]);
+    expect(read().counts?.open).toBe(1);
+    const calls = runsAfter(from).map(call => call.request);
+    expect(calls.filter(request => request.scope === 'project' && (request.id !== id || live(request)))).toEqual([]);
+  });
+
   it('a fresh read (Home shown, a return) reads every project again, and the person’s follow-ups live again', async () => {
     const store = await startStore();
     store.zoomTo('person', { membership_id: MINA.membership_id, name: MINA.name });

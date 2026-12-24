@@ -822,6 +822,7 @@ function forgetAccount(): void {
   // A Home load on its way is the last account's: the next one starts afresh.
   homeLoading = null;
   homeToken += 1;
+  owed.delete(hiddenBadge);
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
@@ -4141,13 +4142,13 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // closes; its answer is kept, to open from a card's "See answer". Anything else opens Ask.
   if (current.onPage !== undefined && kept.follow_ups !== undefined && await filedOn(current.onPage, kept.follow_ups) && state.ask?.onPage !== undefined) {
     if (state.ask.seq === mine) set({ ask: null, sources: null });
-    void loadHome(false);
+    refreshHomeAfterFollowUp();
     return;
   }
   if (state.ask?.seq !== mine) return;
   set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
   startSources(turn.id);
-  if (kept.follow_ups) void loadHome(false);
+  if (kept.follow_ups) refreshHomeAfterFollowUp();
 }
 
 function notAsking(mine: number): void {
@@ -5620,7 +5621,7 @@ export function homeCategories(rows: readonly NeedRow[]): HomeCategory[] {
 
 /** A load of Home's altitudes is the last account's, or an earlier one's, once this moves on. */
 let altitudeToken = 0;
-let altitudeLoading: { key: string; done: Promise<void> } | null = null;
+let altitudeLoading: { key: string; done: Promise<void>; changed: ReadonlySet<string>; rowsOnly: boolean } | null = null;
 /** A fresh read was asked for and has not finished: the next load reads everything again, whatever asked for it. */
 let altitudeOwed = false;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -5752,14 +5753,14 @@ function settle(): void {
  * What Home's altitude shows, read. Fresh (Home shown again, a return, a
  * change): every project's counts and waiting follow-ups again, and a
  * person's live; never joined to a load on its way, whose reads may predate
- * the change. Otherwise (a zoom), only what is new: projects not read yet,
- * and the project zoomed into. A project zoomed into reads all its follow-ups,
+ * the change. A local change reads rows and counts for the affected projects.
+ * A zoom reads projects not read yet and the project zoomed into, which reads all its follow-ups,
  * then its waiting ones live; a person's are read live one by one, every
  * one, a few at a time, from projects still on your list. When the sidebar shows
  * only its first pages, Home reads every page. A newer load, or another
  * account, stops an older one at its next project.
  */
-export function loadAltitude(fresh = true): Promise<void> {
+export function loadAltitude(fresh = true, projects?: readonly string[]): Promise<void> {
   const account = expect();
   if (!account) return Promise.resolve();
   followFocus();
@@ -5768,7 +5769,11 @@ export function loadAltitude(fresh = true): Promise<void> {
   const again = altitudeOwed;
   // A load on its way is joined only for the same zoom over the same projects: one that just joined your list is read.
   const key = [level, project_id, membership_id, ...altitudeProjects().map(project => project.project_id)].join(' ');
-  if (!again && altitudeLoading?.key === key) return altitudeLoading.done;
+  if (!again && !projects && altitudeLoading?.key === key) return altitudeLoading.done;
+  // Carry local changes through a zoom that overtakes their read, and finish a zoom that a change overtook.
+  const changed = new Set(altitudeLoading?.changed);
+  for (const id of projects ?? []) changed.add(id);
+  const rowsOnly = projects !== undefined && !again && (!altitudeLoading || altitudeLoading.rowsOnly);
   const token = ++altitudeToken;
   const mine = () => token === altitudeToken && sameAccount(account);
   const run = async () => {
@@ -5780,15 +5785,16 @@ export function loadAltitude(fresh = true): Promise<void> {
     const listed = altitudeProjects().map(project => project.project_id);
     if (listed.length > 0 && !state.altitude.settled && settleTimer === null) settleTimer = setTimeout(settle, SETTLE_MS);
     const zoomed = state.altitude.level === 'project' ? state.altitude.project_id : null;
-    // Due: everything on a fresh read; else the project zoomed into, and any not read, failed, or cut short by a newer load.
     const due = listed.filter(id => {
+      if (rowsOnly) return changed.has(id);
       const read = state.altitude.reads[id];
-      return again || id === zoomed || !read || read.failure !== undefined || read.loading;
+      return again || changed.has(id) || id === zoomed || !read || read.failure !== undefined || read.loading;
     });
     await inTurns(due, PROJECT_READS_AT_ONCE, async id => {
       if (!mine()) return;
       const focus = id === zoomed;
-      setRead(id, { loading: true, ...(focus ? { reading: true } : {}) });
+      const live = focus && !rowsOnly;
+      setRead(id, { loading: true, reading: live });
       const [counts, active, all] = await Promise.all([
         readItems(account, { scope: 'project', id, read: 'counts' }, null, 1),
         readItems(account, { scope: 'project', id, read: 'rows', states: ['unsent', 'open'] }, null, Number.POSITIVE_INFINITY, mine),
@@ -5801,9 +5807,8 @@ export function loadAltitude(fresh = true): Promise<void> {
       // Only the project zoomed into keeps its done follow-ups: another's would go stale here, unread again.
       setRead(id, {
         loading: false, failure: undefined, counts: counts.ok ? counts.last.summary : null, active: rows(active), all: all ? rows(all) : null,
-        ...(focus ? {} : { reading: false }),
       });
-      if (!focus) return;
+      if (!live) return;
       // Then what its waiting follow-ups say now in their tools: the first page, as the project's follow-ups list reads it.
       const now = await readItems(account, { scope: 'project', id, states: ['unsent', 'open'] }, null, 1);
       if (!mine()) return;
@@ -5811,7 +5816,7 @@ export function loadAltitude(fresh = true): Promise<void> {
       setRead(id, { reading: false });
     });
     if (!mine()) return;
-    if (state.altitude.level === 'person' && membership_id !== null) {
+    if (!rowsOnly && state.altitude.level === 'person' && membership_id !== null) {
       const theirs = listed.flatMap(id => state.altitude.reads[id]?.active ?? [])
         .filter(item => item.owner.membership_id === membership_id && !unowned(item) && item.kind !== 'action');
       const unread = [...new Map(theirs.map(item => [item.item_id, item])).values()]
@@ -5830,7 +5835,7 @@ export function loadAltitude(fresh = true): Promise<void> {
   };
   // Started after it is known as the load on its way, so a load asked for meanwhile can join it.
   const done = Promise.resolve().then(run);
-  altitudeLoading = { key, done };
+  altitudeLoading = { key, done, changed, rowsOnly };
   void done.finally(() => { if (altitudeLoading?.done === done) altitudeLoading = null; });
   return done;
 }
@@ -5947,16 +5952,21 @@ async function readHome(mine: number, fresh: boolean): Promise<void> {
   updateDecisionRuns(home.runs);
 }
 
+/** A local change can update the sidebar before an older Home read finishes. */
+let waitingSeq = 0;
+
 /**
  * What waits on you: its rows at once, rows only from ECHO's own fields;
  * then, only while Home itself shows, read live (`readHomeLive`), which goes
  * on by itself once the rows are read. Settles once the rows are read; a
  * failed read keeps the rows Home had, and says nothing.
  */
-function readWaiting(mine: number, fresh: boolean): Promise<void> {
+function readWaiting(mine: number, fresh: boolean, forBadge = false): Promise<void> {
+  const read = ++waitingSeq;
   return runsCommand({ schema_version: 1, operation: 'home', read: 'rows' }).then(value => {
-    const home = homeShown(mine);
-    if (home) set({ home: { ...home, open: value } });
+    const home = forBadge ? state.home : homeShown(mine);
+    if (read !== waitingSeq || home?.seq !== mine) return;
+    set({ home: { ...home, open: value } });
     // Started as soon as the rows are in, before whoever waits on them goes on.
     if (homeInSight()) void readHomeLive(mine, fresh);
   }, () => undefined);
@@ -6774,12 +6784,29 @@ function changeFailed(failure: Failure): Said {
   return { words: failure.code === 'conflict' ? 'That changed meanwhile.' : message(failure), error: true };
 }
 
+/** If a write finished out of sight, returning reads Home itself, or just its badge on other pages. */
+const hiddenBadge: Surface = {
+  areas: [], shows: () => state.home !== null && !homeUnder(),
+  read: () => readWaiting(state.home!.seq, false, true),
+};
+
+/** The Home badge shows on every page. Only a readable decision can also put the changed item in Home's projects. */
+function refreshHomeAfterFollowUp(items: readonly OpenItemView[] = []): void {
+  if (!expect()) return;
+  if (!canSee()) { owed.set(hiddenBadge, false); return; }
+  if (state.home) void readWaiting(state.home.seq, false, true);
+  if (state.route.page !== 'home') return;
+  const projects = items.flatMap(item => item.decision?.project_ids ?? []);
+  if (projects.length > 0) void loadAltitude(false, projects);
+}
+
 /** A change made from a view (sent, or maybe sent): every view under it, and the page under them all, are read again when they show. */
-function changedFrom(mine: number): void {
+function changedFrom(mine: number, items: readonly OpenItemView[]): void {
   const stack = followUpsShown();
   const at = stack?.views.findIndex(view => view.seq === mine) ?? -1;
   if (!stack || at < 0) return;
   set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
+  refreshHomeAfterFollowUp(items);
 }
 
 interface Attempt { failure?: Failure; unknown: boolean }
@@ -6952,7 +6979,8 @@ export async function sendTicked(include: boolean): Promise<void> {
   // A kept command belongs to the one part whose outcome was unknown: it is let go once a row of that part is settled, never
   // because an earlier part of the same meeting went.
   for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => sendBatch(item) === batch && unknown(item))) delete sends[batch];
-  if (went.length > 0 || elsewhere.length > 0 || triedRows.some(item => sends[sendBatch(item)] !== undefined)) changedFrom(list.seq);
+  const changed = triedRows.filter(item => failedOf(item) === undefined || unknown(item));
+  if (changed.length > 0) changedFrom(list.seq, changed);
   const failure = [...tried.values()].find(failed => failed !== undefined);
   const sentTo = went.map(item => recipient(item, failedOf(item) === undefined, fresh.get(item.item_id) ?? null));
   const since = went.flatMap(item => { const read = fromChat(item) ? fresh.get(item.item_id) : undefined; const words = read ? sinceWords(read, include) : null; return words === null ? [] : [words]; });
@@ -7090,7 +7118,7 @@ function itemIn(view: FollowUpList | ItemPage, item_id: string): OpenItemView | 
  * again after it, to show what is so now. Answers whether it went, and
  * whether that is still unknown.
  */
-async function changeItem(view: FollowUpList | ItemPage, item_id: string, write: () => Promise<Attempt>, reread: () => Promise<OneRead | null>,
+async function changeItem(view: FollowUpList | ItemPage, item: OpenItemView, write: () => Promise<Attempt>, reread: () => Promise<OneRead | null>,
   landed: (item: OpenItemView) => boolean, done: Said | ((read: OneRead | null, confirmed: boolean) => Said), patch: (item: OpenItemView) => OpenItemView)
   : Promise<{ went: boolean; unknown: boolean }> {
   const ours = () => viewOf(view.kind, view.seq);
@@ -7098,10 +7126,10 @@ async function changeItem(view: FollowUpList | ItemPage, item_id: string, write:
   const { failure, unknown } = await write();
   const answered = ours();
   if (!answered) return { went: false, unknown };
-  if (!failure || unknown) changedFrom(view.seq);
+  if (!failure || unknown) changedFrom(view.seq, [item]);
   if (!failure) {
     setView(answered.kind === 'item' ? { ...answered, item: answered.item && patch(answered.item) }
-      : { ...answered, items: answered.items.map(item => (item.item_id === item_id ? patch(item) : item)) });
+      : { ...answered, items: answered.items.map(row => (row.item_id === item.item_id ? patch(row) : row)) });
   }
   const read = failure && !unknown ? null : await reread();
   const current = ours();
@@ -7132,7 +7160,7 @@ export async function sendFollowUp(include: boolean): Promise<void> {
   const item = page?.item;
   if (!page || !item || page.busy || !(include ? sendable(item) : dismissable(item)) || !pageActs(page) || state.concealed) return;
   const kept: { send: SendCommand | null } = { send: null };
-  const { went, unknown } = await changeItem(page, item.item_id, async () => {
+  const { went, unknown } = await changeItem(page, item, async () => {
     const sent = await sendRows([item], include, page.send);
     kept.send = sent.unknown ? sent.command : null;
     return sent;
@@ -7153,7 +7181,7 @@ export async function setFollowUpState(to: 'open' | 'done' | 'not_relevant'): Pr
   if (!page || !item || page.busy || !item.can.set_state || item.state === 'unsent' || !pageActs(page) || state.concealed) return;
   const said: Said = to === 'done' ? { words: 'Done', undo: true } : to === 'not_relevant' ? { words: 'Dismissed', undo: true }
     : { words: reopenSends(item, expect()?.membership_id ?? null) ? sentWords([item.owner], null) : 'Reopened' };
-  await changeItem(page, item.item_id, () => attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: to }), () => rereadItem(page.seq),
+  await changeItem(page, item, () => attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: to }), () => rereadItem(page.seq),
     fresh => fresh.state === to, said, shown => ({ ...shown, state: to }));
 }
 
@@ -7176,7 +7204,7 @@ export async function editFollowUp(edit: ItemEdit): Promise<boolean> {
   const changes = editOf(item, edit);
   if (changes === null) return true;
   const edit_ = editChange(item.item_id, changes);
-  const { went } = await changeItem(page, item.item_id, edit_.write, () => rereadItem(page.seq), edit_.landed, edit_.done, edit_.patch);
+  const { went } = await changeItem(page, item, edit_.write, () => rereadItem(page.seq), edit_.landed, edit_.done, edit_.patch);
   return went;
 }
 
@@ -7260,7 +7288,7 @@ export async function pickFollowUpOwner(person: Member): Promise<void> {
   if (!view || !item || view.busy || !item.can.assign || (view.kind === 'item' && !pageActs(view)) || state.concealed) return;
   pickerSeq += 1;
   const assign = assignChange(item.item_id, person);
-  await changeItem(view, item.item_id, assign.write, view.kind === 'item' ? () => rereadItem(view.seq) : () => rereadRow(view.seq, item.item_id),
+  await changeItem(view, item, assign.write, view.kind === 'item' ? () => rereadItem(view.seq) : () => rereadRow(view.seq, item.item_id),
     assign.landed, assign.done, assign.patch);
 }
 
@@ -7474,7 +7502,7 @@ async function changeAskCard(item_id: string, write: () => Promise<Attempt>, lan
   const said: Said = went ? (typeof done === 'function' ? done(read, !failure) : done) : unknown && settled ? { words: message({ code: 'not_saved', retryable: true }), error: true } : changeFailed(failure!);
   // What it says now is the read's: one that failed leaves the card stale, and it says so until a read succeeds.
   setAskCard(item_id, { busy: false, loading: false, said, ...(settled ? { item: read.item, failure: undefined } : gone ? { gone: true } : { failure: read.failure }) });
-  if (!failure || unknown) void loadHome(false);
+  if (!failure || unknown) refreshHomeAfterFollowUp([card.item]);
   return { went, unknown: unknown && !went && !settled };
 }
 
