@@ -1,5 +1,5 @@
-import type { PersonAnswerScopeV3 } from './person-answer-v3.js';
-import type { PersonAnswerCitationV4, PersonAnswerEvidenceCitationV4, PersonAnswerPartV4, PersonAnswerStatementV4, PersonEvidenceKindV1 } from './person-answer-v4.js';
+import type { PersonAnswerCitationV3, PersonAnswerScopeV3 } from './person-answer-v3.js';
+import type { PersonAnswerPartV4, PersonAnswerStatementV4, PersonEvidenceKindV1, PersonEvidenceVisibilityV1 } from './person-answer-v4.js';
 import type { PersonAnswerChoiceV1, PersonAnswerSinceV1, PersonAnswerThreadPlacementV1 } from './person-answer-previous-v1.js';
 import type { PersonFollowUpCitationV1, PersonFollowUpRefV1 } from './person-follow-up-evidence-v1.js';
 import type { PersonItemRefV1 } from './person-list-v1.js';
@@ -10,35 +10,26 @@ import type { PersonProjectCitationV1, PersonToolCitationV1, PersonWorkspaceCita
 import { assertToolId, fail } from './validation.js';
 
 export const PERSON_ANSWER_PATH_V7 = '/v7/person/ask';
-export type PersonEvidenceKindV2 = PersonEvidenceKindV1 | 'ticket';
-export type PersonAnswerEvidenceCitationV5 = PersonAnswerEvidenceCitationV4 | PersonTicketCitationV1;
-export type PersonEvidenceKindV3 = PersonEvidenceKindV2 | 'page';
-export type PersonAnswerEvidenceCitationV6 = PersonAnswerEvidenceCitationV5 | PersonPageCitationV1;
-export interface PersonAnswerCitationV6 extends Omit<PersonAnswerCitationV4, 'citation' | 'kind'> {
-  readonly citation: PersonAnswerEvidenceCitationV6;
-  readonly kind: PersonEvidenceKindV3;
-}
-export type PersonEvidenceKindV4 = PersonEvidenceKindV3 | 'follow_up';
-export type PersonAnswerEvidenceCitationV7 = PersonAnswerEvidenceCitationV6 | PersonFollowUpCitationV1;
-export type PersonAnswerOpenRefV7 = PersonItemRefV1 | PersonFollowUpRefV1;
-export interface PersonAnswerCitationV7 extends Omit<PersonAnswerCitationV4, 'citation' | 'kind' | 'ref'> {
-  readonly citation: PersonAnswerEvidenceCitationV7;
-  readonly kind: PersonEvidenceKindV4;
-  readonly ref?: PersonAnswerOpenRefV7;
-}
-export type PersonEvidenceKindV5 = PersonEvidenceKindV4 | 'project' | 'person' | 'tool' | 'tool_container';
-export type PersonAnswerEvidenceCitationV8 = PersonAnswerEvidenceCitationV7 | PersonWorkspaceCitationV1;
+export type PersonAnswerEvidenceCitationV8 = PersonAnswerCitationV3 | PersonTicketCitationV1 | PersonPageCitationV1 | PersonFollowUpCitationV1 | PersonWorkspaceCitationV1;
 /** Opens a cited project in ECHO, or the tools page at a tool. */
 export type PersonWorkspaceRefV1 = `project:prj_${string}` | `tool:${string}`;
-export type PersonAnswerOpenRefV8 = PersonAnswerOpenRefV7 | PersonWorkspaceRefV1;
-export interface PersonAnswerCitationV8 extends Omit<PersonAnswerCitationV4, 'citation' | 'kind' | 'ref'> {
+export type PersonAnswerOpenRefV8 = PersonItemRefV1 | PersonFollowUpRefV1 | PersonWorkspaceRefV1;
+export interface PersonAnswerCitationV8 {
   readonly citation: PersonAnswerEvidenceCitationV8;
-  readonly kind: PersonEvidenceKindV5;
+  readonly kind: PersonEvidenceKindV1 | Exclude<PersonAnswerEvidenceCitationV8, PersonAnswerCitationV3>['kind'];
+  readonly label: string;
+  readonly visibility: PersonEvidenceVisibilityV1;
   readonly ref?: PersonAnswerOpenRefV8;
   /** Display text of a tool container, such as a Jira project key; never part of what the citation names. */
   readonly key?: string;
   /** The asker's own projects a record or a passage is filed in, sorted; never one the asker does not belong to. */
   readonly projects?: readonly ProjectIdV1[];
+}
+/** What an impact card cites: a record, a passage, a ticket or a page. */
+export interface PersonAnswerCitationV6 extends Pick<PersonAnswerCitationV8, 'label' | 'visibility'> {
+  readonly citation: PersonAnswerCitationV3 | PersonTicketCitationV1 | PersonPageCitationV1;
+  readonly kind: PersonEvidenceKindV1 | 'ticket' | 'page';
+  readonly ref?: PersonItemRefV1;
 }
 export const PERSON_ANSWER_OUTCOMES_V8 = Object.freeze(['answered', 'partial', 'not_found', 'clarify'] as const);
 export interface PersonAnswerResponseV8 {

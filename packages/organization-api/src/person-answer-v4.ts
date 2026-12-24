@@ -2,7 +2,7 @@ import { validatePersonTicketCitationV1 } from './person-ticket-citation-v1.js';
 import { validatePersonPageCitationV1 } from './person-page-citation-v1.js';
 import {
   PERSON_ANSWER_OUTCOMES_V8, validatePersonWorkspaceRefV1, type PersonAnswerCitationV8, type PersonAnswerEvidenceCitationV8, type PersonAnswerOpenRefV8, type PersonAnswerResponseV8,
-  type PersonAnswerCitationV6, type PersonEvidenceKindV5,
+  type PersonAnswerCitationV6,
 } from './person-answer-v8.js';
 import { validatePersonFollowUpCitationV1, validatePersonFollowUpRefV1 } from './person-follow-up-evidence-v1.js';
 import { validatePersonWorkspaceCitationV1 } from './person-workspace-citation-v1.js';
@@ -11,7 +11,7 @@ import { validatePersonQuestionText } from './person-query.js';
 import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
 import { canonicalProjectIdsV1 } from './person-upload-audience-v3.js';
 import { validatePersonAnswerScopeV3, validatePersonSourceRevisionCitationV1, type PersonAnswerCitationV3, type PersonAnswerScopeV3 } from './person-answer-v3.js';
-import { validatePersonItemRefV1, type PersonItemRefV1 } from './person-list-v1.js';
+import { validatePersonItemRefV1 } from './person-list-v1.js';
 import { validatePersonAnswerBlocksV2, type PersonAnswerBlockV2 } from './person-answer-layout-v2.js';
 import {
   isPersonAnswerLabelV1,
@@ -72,8 +72,6 @@ export type PersonEvidenceKindV1 = 'imported_meeting' | 'decision' | 'action' | 
 export type PersonEvidenceVisibilityV1 = 'only_me' | 'team' | 'project' | 'projects' | 'approver_only';
 type ApprovedRecordPolicyV3 = Extract<PersonAnswerCitationV3, { readonly kind: 'approved_record' }>['policy_id'];
 
-export type PersonAnswerEvidenceCitationV4 = PersonAnswerCitationV3;
-
 export interface PersonAnswerRequestV3 {
   readonly schema_version: 3;
   readonly question: string;
@@ -126,14 +124,6 @@ export interface PersonAnswerPartV4 {
   readonly gap_details?: PersonAnswerGapDetailsV1;
   readonly records?: readonly PersonAnswerEvidenceFallbackV4[];
   readonly blocks?: readonly PersonAnswerBlockV2[];
-}
-
-export interface PersonAnswerCitationV4 {
-  readonly citation: PersonAnswerEvidenceCitationV4;
-  readonly kind: PersonEvidenceKindV1;
-  readonly label: string;
-  readonly visibility: PersonEvidenceVisibilityV1;
-  readonly ref?: PersonItemRefV1;
 }
 
 export interface PersonEvidenceOpenRequestV1 {
@@ -220,7 +210,7 @@ export function personAnswerCitationKeyV8(value: PersonAnswerEvidenceCitationV8)
 
 const EVIDENCE_KINDS_V1: readonly string[] = ['imported_meeting', 'decision', 'action', 'rationale', 'note', 'document_passage'];
 
-function evidenceKind(value: unknown, label: string, version: CitationVersion): asserts value is PersonEvidenceKindV5 {
+function evidenceKind(value: unknown, label: string, version: CitationVersion): asserts value is PersonAnswerCitationV8['kind'] {
   const kind = citationKind(value);
   if (kind?.named !== undefined && kind.since <= version) return;
   if (!EVIDENCE_KINDS_V1.includes(value as string)) fail(`${label} is invalid`);

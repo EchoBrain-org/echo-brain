@@ -1,4 +1,4 @@
-import type { PersonAnswerEvidenceCitationV7, PersonAnswerOpenRefV8, PersonWorkspaceCitationV1 } from '@echo-brain/organization-api';
+import type { PersonAnswerEvidenceCitationV8, PersonAnswerOpenRefV8 } from '@echo-brain/organization-api';
 import type { EvidenceDateFieldV1 } from './temporal-query-v1.js';
 import {
   evidenceDeskSourceV1,
@@ -92,7 +92,7 @@ export function evidenceDeskSourceV2(item: { readonly kind: EvidenceDeskKindV2; 
 
 export interface EvidenceDeskItemV2 extends Omit<EvidenceDeskItemV1, 'citation' | 'kind' | 'ref'> {
   /** A workspace item (research tool contract v1) cites with a workspace citation, which only the V8 answer admits. */
-  readonly citation: PersonAnswerEvidenceCitationV7 | PersonWorkspaceCitationV1;
+  readonly citation: PersonAnswerEvidenceCitationV8;
   readonly kind: EvidenceDeskKindV2;
   /** Server-owned ref for person open, a follow-up's item page, or a project or tool (V8). Never shown to a model. */
   readonly ref?: PersonAnswerOpenRefV8;
