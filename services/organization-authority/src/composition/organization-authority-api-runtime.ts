@@ -5,7 +5,6 @@ import { createPersonDocumentApplicationV1 } from '../application/document-v1.js
 import { SqlitePersonDocumentRepositoryV1 } from '../adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonTextSourceInboxV1 } from '../adapters/persistence/sqlite/person-text-source-v1.js';
 import { createPersonDocumentReviewsV1 } from './person-document-reviews-v1.js';
-import { createPersonDocumentUploadStagingV1 } from '../adapters/files/document-upload-staging-v1.js';
 import { startPersonDocumentProcessingV1 } from './person-document-processing-v1.js';
 import { createPersonResearchEvalV1 } from './person-research-eval-v1.js';
 import { createPersonTriggerRunsV1 } from './person-trigger-runs-v1.js';
@@ -458,7 +457,6 @@ export async function startOrganizationAuthorityApiRuntime(
         repository: documents,
         on_original_saved: () => documentWorker?.wake(),
       }),
-      document_upload_staging: createPersonDocumentUploadStagingV1(),
       project_context: projectContext,
       person_employees: createPersonEmployeeHttpApplication(
         new PersonEmployeeLifecycleApplication(sessions, {

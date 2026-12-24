@@ -1,11 +1,11 @@
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, mkdirSync, realpathSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type ClientRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalJson, sha256Digest } from '@echo-brain/federation-protocol';
 import { validatePersonDocumentReceiptV2, validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, MAX_ORGANIZATION_API_BODY_BYTES, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, type PersonDocumentUploadMetadataV2 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -14,9 +14,7 @@ import { PersonSessionStore } from '../../../src/product/person-client/session-s
 import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sqlite/document-v1.js';
 import { SqlitePersonOriginalItemsV1 } from '../src/adapters/persistence/sqlite/person-original-items-v1.js';
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
-import { createPersonDocumentUploadStagingV1 } from '../src/adapters/files/document-upload-staging-v1.js';
 import type { PersonDocumentApplicationV1 } from '../src/application/ports/document-v1.js';
-import type { PersonDocumentUploadStagingV1 } from '../src/application/ports/document-upload-staging-v1.js';
 import { createOrganizationAuthorityHttpServer, type OrganizationAuthorityHttpServerOptions } from '../src/presentation/organization-authority-http-server.js';
 import { addMembership, authorization, PROJECT_CONTEXT_NOW, PROJECT_ALPHA, PROJECT_BETA, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
@@ -28,7 +26,7 @@ const closers:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of closers.splice(0).reverse())await close();});
 function input(bytes:Uint8Array,overrides:Partial<PersonDocumentUploadMetadataV2>={}):PersonDocumentUploadMetadataV2{return {schema_version:2,kind:'echo-person-document-upload-v2',request_id:randomUUID(),filename:'机器人-PRD.md',title:'SCOUT requirements',content_length:bytes.byteLength,sha256:sha256Digest(bytes),audience:{kind:'team'},association_project_ids:[PROJECT_ALPHA],...overrides};}
 function headers(value:PersonDocumentUploadMetadataV2,bearer=token){return {authorization:`Bearer ${bearer}`,'content-type':'application/octet-stream','content-length':String(value.content_length),'x-echo-document-metadata':Buffer.from(canonicalJson(value)).toString('base64url')};}
-async function fixture(extra:{decorate?:(app:PersonDocumentApplicationV1)=>PersonDocumentApplicationV1;closing?:()=>boolean;staging?:PersonDocumentUploadStagingV1;server?:Partial<OrganizationAuthorityHttpServerOptions>}={}){
+async function fixture(extra:{decorate?:(app:PersonDocumentApplicationV1)=>PersonDocumentApplicationV1;closing?:()=>boolean;server?:Partial<OrganizationAuthorityHttpServerOptions>}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'echo-document-http-test-')));const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(readFileSync(new URL('../../../packages/organization-authority-kernel/baselines/authority-baseline-v19.sql',import.meta.url),'utf8'));
  db.prepare(`INSERT INTO authority_metadata(singleton,authority_id,organization_id,organization_display_name,descriptor_json,created_at,last_observed_at) VALUES (1,'oau_00000000-0000-4000-8000-000000000006',?,'Document HTTP fixture','{}',?,?)`).run(PEOPLE.alice.organization_id,PROJECT_CONTEXT_NOW,PROJECT_CONTEXT_NOW);
  db.prepare(`INSERT INTO authority_project_authorization_state_v1(organization_id,revision,updated_at) VALUES (?,0,?)`).run(PEOPLE.alice.organization_id,PROJECT_CONTEXT_NOW);
@@ -36,8 +34,7 @@ async function fixture(extra:{decorate?:(app:PersonDocumentApplicationV1)=>Perso
  seedProject(db,PROJECT_ALPHA,PEOPLE.alice,{name:'SCOUT'});
  for(const actor of [PEOPLE.alice,PEOPLE.bob])seedProjectMember(db,PROJECT_ALPHA,actor,actor===PEOPLE.alice?'lead':'member');
  const repository=new SqlitePersonDocumentRepositoryV1(db,()=>PROJECT_CONTEXT_NOW);const app=createPersonDocumentApplicationV1({repository,authenticate:value=>{if(value!==token&&value!==memberToken)throw new AuthorityOperationError('unauthorized','fixture secret');return authorization(value===token?PEOPLE.alice:PEOPLE.bob);}});
- const staging=extra.staging??createPersonDocumentUploadStagingV1({temporaryDirectory:directory});
- const server=createOrganizationAuthorityHttpServer(authorityHttpServerOptions({person_documents:extra.decorate?.(app)??app,document_upload_staging:staging,...(extra.closing?{is_closing:extra.closing}:{}),...extra.server}));server.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();if(!address||typeof address==='string')throw new Error('address unavailable');
+ const server=createOrganizationAuthorityHttpServer(authorityHttpServerOptions({person_documents:extra.decorate?.(app)??app,...(extra.closing?{is_closing:extra.closing}:{}),...extra.server}));server.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();if(!address||typeof address==='string')throw new Error('address unavailable');
  closers.push(async()=>{const closed=once(server,'close');server.close();server.closeAllConnections();await closed;await new Promise(resolve=>setImmediate(resolve));db.close();rmSync(directory,{recursive:true,force:true});});
  return {directory,db,app,repository,server,origin:`http://127.0.0.1:${address.port}`};
 }
@@ -104,7 +101,6 @@ describe('document binary HTTP boundary and real service integration',()=>{
   expect(opened(h.db,PEOPLE.bob,receipt.document_id).flat().map(chunk=>chunk.text).join('')).toBe(bytes.toString());
   const search=await fetch(`${h.origin}/v2/person/documents/search`,{method:'POST',headers:{authorization:`Bearer ${memberToken}`,'content-type':'application/json'},body:JSON.stringify({schema_version:2,kind:'echo-person-document-search-v2',project_id:PROJECT_ALPHA,query:'end-needle',limit:20,cursor:null})});expect(search.status).toBe(200);expect(await search.json()).toMatchObject({documents:[{document_id:receipt.document_id,request_id:null}]});
   const original=await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}/original?project_id=${PROJECT_ALPHA}`,{headers:{authorization:`Bearer ${memberToken}`}});expect(original.status).toBe(200);expect(original.headers.get('x-echo-document-sha256')).toBe(value.sha256);expect(original.headers.get('content-disposition')).toContain(encodeURIComponent(value.filename));expect(Buffer.from(await original.arrayBuffer()).equals(bytes)).toBe(true);
-  expect(readdirSync(h.directory)).toEqual([]);
  });
  it('admits, searches, reads and downloads a projects-audience V2 document through HTTP',async()=>{
   const h=await fixture(); const bytes=Buffer.from('V2 project-union document proof'); const value:PersonDocumentUploadMetadataV2={schema_version:2,kind:'echo-person-document-upload-v2',request_id:randomUUID(),filename:'union.md',title:'Union proof',content_length:bytes.byteLength,sha256:sha256Digest(bytes),association_project_ids:[PROJECT_ALPHA],audience:{kind:'projects',project_ids:[PROJECT_ALPHA]}};
@@ -125,7 +121,7 @@ describe('document binary HTTP boundary and real service integration',()=>{
   const status=await fetch(`${h.origin}/v2/person/documents/requests/${value.request_id}`,{headers:{authorization:`Bearer ${memberToken}`}});expect(status.status).toBe(200);expect(await status.json()).toEqual(minimal);
   const replay=await fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value,memberToken),body:new Uint8Array(bytes)});expect(replay.status).toBe(201);expect(await replay.json()).toEqual(minimal);
   await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}/original`,{headers:{authorization:`Bearer ${memberToken}`}}),404,'not_found');
-  await failure(await fetch(`${h.origin}/v2/person/documents/requests/${value.request_id}`,{headers:{authorization:`Bearer ${token}`}}),404,'not_found');expect(readdirSync(h.directory)).toEqual([]);
+  await failure(await fetch(`${h.origin}/v2/person/documents/requests/${value.request_id}`,{headers:{authorization:`Bearer ${token}`}}),404,'not_found');
  });
  it.each([
   ['SCOUT-MRD.pdf',()=>pdf('SCOUT-END-SENTINEL'),'page'],
@@ -149,21 +145,21 @@ describe('document binary HTTP boundary and real service integration',()=>{
   }
   expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
  });
- it('authenticates before consuming/staging an upload body',async()=>{
-  let staged=0;const h=await fixture({staging:{async stage(){staged++;throw new Error('must not stage');}}});const value=input(Buffer.from('body not transmitted'));const request=pending(h.origin,value,{authorization:'Bearer expired'});const response=await request.response;expect(response.status).toBe(401);expect(staged).toBe(0);request.request.destroy();expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
+ it('authenticates before reading an upload body',async()=>{
+  const h=await fixture();const value=input(Buffer.from('body not transmitted'));const request=pending(h.origin,value,{authorization:'Bearer expired'});const response=await request.response;expect(response.status).toBe(401);request.request.destroy();expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
  });
- it('rejects duplicate headers, noncanonical or duplicate-key metadata, mismatched identity and declared length before staging',async()=>{
-  let staged=0;const h=await fixture({staging:{async stage(){staged++;throw new Error('must not stage');}}});const bytes=Buffer.from('header');const value=input(bytes);const encoded=headers(value)['x-echo-document-metadata'];
+ it('rejects duplicate headers, noncanonical or duplicate-key metadata, mismatched identity and declared length without admission',async()=>{
+  const h=await fixture();const bytes=Buffer.from('header');const value=input(bytes);const encoded=headers(value)['x-echo-document-metadata'];
   for(const override of [ {'x-echo-document-metadata':[encoded,encoded]}, {authorization:[`Bearer ${token}`,`Bearer ${token}`]}, {'x-echo-document-metadata':Buffer.from(JSON.stringify(value)).toString('base64url')}, {'x-echo-document-metadata':Buffer.from(canonicalJson(value).replace('"schema_version":2','"schema_version":2,"schema_version":2')).toString('base64url')}, {'x-echo-document-metadata':Buffer.from(canonicalJson({...value,request_id:randomUUID()})).toString('base64url')}, {'content-length':String(bytes.length+1)}, {'content-encoding':'gzip'} ] as Record<string,string|string[]>[]){
    const request=pending(h.origin,value,override);request.request.end(bytes);expect((await request.response).status).toBe(400);
-  }expect(staged).toBe(0);
+  }expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
  });
- it('rejects a completed digest mismatch without admission and removes staged files',async()=>{
-  const h=await fixture();const bytes=Buffer.from('actual');const value=input(bytes,{sha256:sha256Digest(Buffer.from('wrong!'))});await failure(await fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value),body:new Uint8Array(bytes)}));expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});expect(readdirSync(h.directory)).toEqual([]);
+ it('rejects a completed digest mismatch without admission',async()=>{
+  const h=await fixture();const bytes=Buffer.from('actual');const value=input(bytes,{sha256:sha256Digest(Buffer.from('wrong!'))});await failure(await fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value),body:new Uint8Array(bytes)}));expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
  });
- it('bounds concurrent transfers and releases their slots and staged files after interruption',async()=>{
+ it('bounds concurrent transfers and releases their slots after interruption',async()=>{
   let preflight=0;const h=await fixture({decorate:app=>({...app,preflightV2(...args){app.preflightV2(...args);preflight++;}})});const bytes=Buffer.alloc(20000,0x61);const first=pending(h.origin,input(bytes));const second=pending(h.origin,input(bytes));first.request.write(bytes.subarray(0,100));second.request.write(bytes.subarray(0,100));await waitFor(()=>preflight===2);
-  const third=pending(h.origin,input(bytes));expect((await third.response).status).toBe(429);third.request.destroy();first.request.destroy();second.request.destroy();await waitFor(()=>readdirSync(h.directory).length===0);await new Promise(resolve=>setTimeout(resolve,10));expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});await upload(h.origin,Buffer.from('after interruption'));
+  const third=pending(h.origin,input(bytes));expect((await third.response).status).toBe(429);third.request.destroy();first.request.destroy();second.request.destroy();await vi.waitFor(()=>upload(h.origin,Buffer.from('after interruption')));expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:1});
  });
  it('bounds originals held for slow readers before allocating another binary response',async()=>{
   let originalReads=0;const h=await fixture({decorate:app=>({...app,originalV2(...args){originalReads++;return app.originalV2(...args);}})});const bytes=Buffer.alloc(8*1024*1024,0x61);const receipt=await upload(h.origin,bytes);const url=`${h.origin}/v2/person/documents/${receipt.document_id}/original`;
@@ -176,8 +172,8 @@ describe('document binary HTTP boundary and real service integration',()=>{
   const next=await fetch(url,{headers:{authorization:`Bearer ${token}`}});expect(next.status).toBe(200);expect(Buffer.from(await next.arrayBuffer()).equals(bytes)).toBe(true);expect(originalReads).toBe(3);second.response.destroy();second.request.destroy();
  });
  it('rechecks shutdown after transfer completion and admits no late original',async()=>{
-  let closing=false;let stagingEntered=false;let finish!:()=>void;const gate=new Promise<void>(resolve=>{finish=resolve;});const bytes=Buffer.from('closing body');const real=createPersonDocumentUploadStagingV1();
-  const h=await fixture({closing:()=>closing,staging:{async stage(stream,metadata){const result=await real.stage(stream,metadata);stagingEntered=true;await gate;return result;}}});const value=input(bytes);const response=fetch(`${h.origin}/v2/person/documents/${value.request_id}`,{method:'PUT',headers:headers(value),body:new Uint8Array(bytes)});await waitFor(()=>stagingEntered);closing=true;finish();await failure(await response,503,'unavailable');expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
+  let closing=false;let preflight=0;const bytes=Buffer.from('closing body');
+  const h=await fixture({closing:()=>closing,decorate:app=>({...app,preflightV2(...args){app.preflightV2(...args);preflight++;}})});const upload=pending(h.origin,input(bytes));upload.request.write(bytes.subarray(0,3));await waitFor(()=>preflight===1);closing=true;upload.request.end(bytes.subarray(3));expect(await upload.response).toMatchObject({status:503,body:expect.stringContaining('unavailable')});expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:0});
  });
  it('requires the current project association and grant on every scoped read and download',async()=>{
   const h=await fixture();const receipt=await upload(h.origin,Buffer.from('team-visible source'));const auth={authorization:`Bearer ${memberToken}`};

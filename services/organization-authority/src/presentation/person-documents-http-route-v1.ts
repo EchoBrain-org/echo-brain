@@ -11,7 +11,6 @@ import {
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
-import type { PersonDocumentUploadStagingV1 } from '../application/ports/document-upload-staging-v1.js';
 
 const MAXIMUM_METADATA_HEADER_BYTES = 8192;
 const MAXIMUM_CONCURRENT_UPLOADS = 2;
@@ -64,6 +63,17 @@ async function smallBody(request: IncomingMessage, maximum: number): Promise<Buf
   }
   return Buffer.concat(chunks, size);
 }
+/** The declared length is bounded, so the original is read into one buffer; the repository checks its digest. */
+async function originalBody(request: IncomingMessage, length: number): Promise<Buffer> {
+  const original = Buffer.alloc(length);
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    if (size + chunk.length > length) invalid();
+    size += chunk.copy(original, size);
+  }
+  if (size !== length) invalid();
+  return original;
+}
 function output(value: unknown, check: (value: unknown) => unknown, binding: boolean): void {
   try { check(value); if (!binding) throw new Error('Document response identity mismatch'); }
   catch { throw new AuthorityOperationError('invalid_output', 'request failed'); }
@@ -104,7 +114,6 @@ export function uniqueMemberJsonV1(bytes: Uint8Array): unknown {
  */
 export function createPersonDocumentsHttpHandlerV1(
   application: PersonDocumentApplicationV1,
-  staging: PersonDocumentUploadStagingV1,
   options: { readonly isClosing?: () => boolean } = {},
 ): (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<boolean> {
   let uploading = 0;
@@ -136,7 +145,7 @@ export function createPersonDocumentsHttpHandlerV1(
         deadline.unref();
         request.setTimeout(PERSON_DOCUMENT_TRANSFER_IDLE_TIMEOUT_MS, () => request.destroy(new Error('Document transfer stalled')));
         let bytes: Uint8Array;
-        try { bytes = await staging.stage(request, metadata); }
+        try { bytes = await originalBody(request, metadata.content_length); }
         finally { clearTimeout(deadline); request.setTimeout(0); }
         if (!request.complete) invalid();
         current();

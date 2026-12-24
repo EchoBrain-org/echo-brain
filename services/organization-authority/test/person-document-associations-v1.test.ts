@@ -7,7 +7,6 @@ import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sq
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
-import { createPersonDocumentUploadStagingV1 } from '../src/adapters/files/document-upload-staging-v1.js';
 import { serveAuthority } from './fixtures/authority-http-server.js';
 import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
@@ -77,7 +76,7 @@ describe('document project associations', () => {
 
   it('exposes bounded HTTP association commands with response identity checks and no audience mutation', async () => {
     const { app, upload } = setup(); const saved = upload();
-    const origin = await serveAuthority({ person_documents: app, document_upload_staging: createPersonDocumentUploadStagingV1() });
+    const origin = await serveAuthority({ person_documents: app });
     const request = associate(saved.document_id);
     const send = (body: unknown, action = 'associate', documentId = saved.document_id, token = 'owner') => fetch(`${origin}/v2/person/documents/${documentId}/${action}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
     const attached = await send(request); expect(attached.status).toBe(200); expect(await attached.json()).toMatchObject({ document_id: saved.document_id, operation: 'associate', request_id: request.request_id, state: 'applied' });

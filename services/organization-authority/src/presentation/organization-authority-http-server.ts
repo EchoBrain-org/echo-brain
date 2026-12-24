@@ -20,7 +20,6 @@ import {
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
-import type { PersonDocumentUploadStagingV1 } from '../application/ports/document-upload-staging-v1.js';
 import { createPersonDocumentsHttpHandlerV1, uniqueMemberJsonV1 } from './person-documents-http-route-v1.js';
 import { PERSON_DOCUMENTS_PATH_V2, MAX_ORGANIZATION_API_BODY_BYTES, PERSON_UPDATE_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import { PERSON_EMPLOYEES_PATH_V1, PERSON_RECORDS_PATH_V1, validatePersonRecordSearchRequestV2 } from "@echo-brain/organization-api";
@@ -177,7 +176,6 @@ export interface OrganizationAuthorityHttpServerOptions {
   readonly project_context: ProjectContextApplicationV1;
   readonly person_document_reviews?: PersonDocumentReviewsHttpApplicationV1;
   readonly person_documents: PersonDocumentApplicationV1;
-  readonly document_upload_staging: PersonDocumentUploadStagingV1;
 }
 
 function providerIngressRoutes(
@@ -775,7 +773,7 @@ export function createOrganizationAuthorityHttpServer(
 ): Server {
   const providerRoutes = providerIngressRoutes(options);
   const documents = createPersonDocumentsHttpHandlerV1(
-    options.person_documents, options.document_upload_staging, options.is_closing === undefined ? {} : { isClosing: options.is_closing },
+    options.person_documents, options.is_closing === undefined ? {} : { isClosing: options.is_closing },
   );
   const personReadPosts: ReadonlyMap<string, PersonPostHandler> = new Map([
     [PERSON_ANSWER_PATH_V7, personAskV7Post(options.person_answer_v7)],

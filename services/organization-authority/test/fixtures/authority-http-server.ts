@@ -15,7 +15,7 @@ export function authorityHttpServerOptions(options: Partial<OrganizationAuthorit
     person_record_read: unused, person_record_search: unused, person_answer_v7: unused,
     person_source_evidence: unused, person_list: unused, person_trigger_runs: unused, person_ask_check: unused,
     person_changes: unused, person_project_activity: unused, project_context: unused, person_documents: unused,
-    document_upload_staging: unused, person_employees: unused, person_tools: { routes: [], accept: unused },
+    person_employees: unused, person_tools: { routes: [], accept: unused },
     ...options,
   };
 }
