@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { expect, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { createPersonAskProgressDecoderV3, type PersonAnswerResponseV8 } from '@echo-brain/organization-api';
@@ -13,20 +12,12 @@ import { SqliteProjectContextRepositoryV1 } from '../../src/adapters/persistence
 import { CLOUD } from './open-items.js';
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../../src/composition/person-live-answer-route-v1.js';
 import { PersonRecordSearchIndexLagV1 } from '../../src/composition/person-record-search-route.js';
-import { createOrganizationAuthorityHttpServer, type OrganizationAuthorityHttpServerOptions } from '../../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './authority-http-server.js';
+import { serveAuthority } from './authority-http-server.js';
 import type { FixturePerson, OpenItemsFixtureV1 } from './open-items.js';
 
 /** The streamed Ask route over HTTP, behind the real server, over the open-items Authority state (ADR-0039, ADR-0040). */
 
-type Server = ReturnType<typeof createOrganizationAuthorityHttpServer>;
-const servers: Server[] = [];
 const empty = Object.freeze({ items: Object.freeze([]), truncated: false, receipt_digests: Object.freeze([]) });
-
-/** Closes every server a test started; each test file runs it after each test. */
-export async function closeAskServers(): Promise<void> {
-  for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; }
-}
 
 /** The live Ask's options as the runtime composes them: Jira opened as the fixture's desk opens it, and the follow-up sources. */
 export function liveAskOptions(f: OpenItemsFixtureV1, model: StructuredGenerationPort): CreatePersonLiveAnswerRouteOptionsV1 {
@@ -90,15 +81,7 @@ export function myOpenTasksPlanner(probes: readonly (readonly unknown[])[] = [],
     reset() { first = steps.length; mine = undefined; } };
 }
 
-/** Serves the given person routes behind the real server; its origin. */
-export async function serveAsk(routes: Partial<OrganizationAuthorityHttpServerOptions>): Promise<string> {
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions(routes));
-  servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable');
-  return `http://127.0.0.1:${address.port}`;
-}
-
-export const v7 = (f: OpenItemsFixtureV1, model: StructuredGenerationPort) => serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
+export const v7 = (f: OpenItemsFixtureV1, model: StructuredGenerationPort) => serveAuthority({ person_answer_v7: createPersonLiveAnswerRouteV1(liveAskOptions(f, model)) });
 
 export const ticket = {
   citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: CLOUD, ticket_id: '10012', permalink: 'https://echo-fixture.atlassian.net/browse/ECHO-12', text_sha256: canonicalSha256('ECHO-12 text') },

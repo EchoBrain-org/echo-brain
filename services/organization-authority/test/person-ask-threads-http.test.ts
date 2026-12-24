@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PERSON_ANSWER_PATH_V7, PERSON_ASK_CHECK_KIND_V1, createPersonAskProgressDecoderV3, validatePersonAnswerRequestV3,
   type PersonAnswerPreviousV1, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
@@ -6,7 +6,8 @@ import {
 import type { StructuredGenerationInput, StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { readablePreviousV1 } from '../src/composition/person-ask-previous-check-v1.js';
 import { PersonRecordSearchSnapshotChangedV1 } from '../src/composition/person-record-search-route.js';
-import { askClient, auditBodies, closeAskServers, decodeAll, fromOpened, leave, liveAskOptions, myOpenTasksPlanner, serveAsk, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, auditBodies, decodeAll, fromOpened, leave, liveAskOptions, myOpenTasksPlanner, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -16,7 +17,6 @@ import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
  * checked for the caller before a model reads it, and nothing of a thread reaches the audit record.
  */
 
-afterEach(closeAskServers);
 
 const BLOCKED = 'ECHO-12 blocks the launch: the checklist is not done.';
 const ROSTER = 'Kestrel roster: Mina Park (lead) and Rafael Ortiz.';
@@ -358,7 +358,7 @@ describe('the asker\'s threads at the HTTP boundary (ADR-0056)', () => {
   it('reach the Ask as sent', async () => {
     const asked: unknown[] = [];
     const application = { askWithProgress: vi.fn(async (input: { readonly request: unknown }) => { asked.push(input.request); throw new Error('this test only reads the boundary'); }) };
-    const base = await serveAsk({ person_answer_v7: application as never });
+    const base = await serveAuthority({ person_answer_v7: application as never });
     const request = body({ previous: following(launchTurn, [launchTurn]), threads: THREADS });
     await fetch(`${base}${PERSON_ANSWER_PATH_V7}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer mina' }, body: JSON.stringify(request) });
     expect(asked).toEqual([request]);

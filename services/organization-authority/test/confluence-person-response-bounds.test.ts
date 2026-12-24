@@ -1,9 +1,7 @@
-import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { createConfluencePersonConnectionHttpApplicationV1 } from '@echo-brain/provider-confluence/confluence-person-connection-http-application-v1';
 import { validateConfluenceSpacesPageV1 } from '@echo-brain/provider-confluence-client/organization-api/confluence-project-mapping-v1';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 it('serves a maximum valid spaces page through authenticated provider HTTP ingress', async () => {
   // 20 spaces whose key and name are 256 lone surrogates (six JSON bytes each) and the longest cursor: over 64 KiB.
@@ -14,16 +12,12 @@ it('serves a maximum valid spaces page through authenticated provider HTTP ingre
   const application = createConfluencePersonConnectionHttpApplicationV1({
     connect: vi.fn(), status: vi.fn(), cancel: vi.fn(), disconnect: vi.fn(), spacesList,
   });
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_tool_connections: [application] }));
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1/person/tools/confluence/spaces/list`;
-  try {
-    const request = { method: 'POST', body: JSON.stringify({ schema_version: 1 }) };
-    expect((await fetch(url, { ...request, headers: { 'content-type': 'application/json' } })).status).toBe(401);
-    expect(spacesList).not.toHaveBeenCalled();
-    const response = await fetch(url, { ...request, headers: { 'content-type': 'application/json', authorization: 'Bearer fixture' } });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual(body);
-  } finally { const closed = once(server, 'close'); server.close(); await closed; }
+  const url = `${await serveAuthority({ person_tool_connections: [application] })}/v1/person/tools/confluence/spaces/list`;
+  const request = { method: 'POST', body: JSON.stringify({ schema_version: 1 }) };
+  expect((await fetch(url, { ...request, headers: { 'content-type': 'application/json' } })).status).toBe(401);
+  expect(spacesList).not.toHaveBeenCalled();
+  const response = await fetch(url, { ...request, headers: { 'content-type': 'application/json', authorization: 'Bearer fixture' } });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual(body);
 });

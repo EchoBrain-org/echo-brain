@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import type Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalJson, sha256Digest } from "@echo-brain/federation-protocol";
@@ -12,9 +11,8 @@ import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sq
 import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { createPersonDocumentApplicationV1 } from "../src/application/document-v1.js";
 import { createProjectContextApplicationV1 } from "../src/application/project-context-application-v1.js";
-import { createOrganizationAuthorityHttpServer } from "../src/presentation/organization-authority-http-server.js";
 import { MEMBER, OWNER, PROJECT_CONTEXT_NOW, authorization, insertStoredDocumentV1, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
-import { authorityHttpServerOptions } from "./fixtures/authority-http-server.js";
+import { serveAuthority } from "./fixtures/authority-http-server.js";
 
 /**
  * ADR-0023: a released upload names only the reader's current projects, and
@@ -27,9 +25,7 @@ const MEMBER_ONLY = "prj_33333333-3333-4333-8333-333333333333" as const;
 const SHARED_TOO = "prj_44444444-4444-4444-8444-444444444444" as const;
 
 const databases: Database.Database[] = [];
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => {
-  for (const server of servers.splice(0)) { const closed = once(server, "close"); server.close(); server.closeAllConnections(); await closed; }
+afterEach(() => {
   for (const database of databases.splice(0)) database.close();
 });
 
@@ -151,11 +147,9 @@ describe("a note's V3 status applies the document receipt-visibility check", () 
 describe("the served V3 note status releases only the uploader's view", () => {
   it("serves a saved-only status to a departed uploader", async () => {
     const f = fixture();
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ project_context: f.updates }));
-    servers.push(server); server.listen(0, "127.0.0.1"); await once(server, "listening");
-    const address = server.address(); if (address === null || typeof address === "string") throw new Error("missing test address");
+    const origin = await serveAuthority({ project_context: f.updates });
     const get = async (path: string, token: string) => {
-      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { headers: { authorization: `Bearer ${token}` } });
+      const response = await fetch(`${origin}${path}`, { headers: { authorization: `Bearer ${token}` } });
       expect(response.status).toBe(200);
       return await response.json() as Record<string, unknown>;
     };

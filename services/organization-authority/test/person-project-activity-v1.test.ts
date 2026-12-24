@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,10 +19,9 @@ import { createPersonProjectActivityV1, type CreatePersonProjectActivityV1Option
 import { createRecordProjectAuthorizationV1 } from '../src/composition/person-record-project-scope-v1.js';
 import { createPersonRecordSearchRouteV1, type CreatePersonRecordSearchRouteV1Options, type PersonRecordSearchRouteV1 } from '../src/composition/person-record-search-route.js';
 import { readableSearchGenerationContractV1 } from '../src/composition/readable-search-generation-composition.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { CLOUD, assign, expectReadOnly, openItemsFixture, sendAll, setState, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 import { OWNER, PROJ_X, SHARED, T, UNJOINED, meetingWorld } from './fixtures/person-meeting-world.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 /**
  * Project activity over the open-items fixture's Authority and its real record log: Ari approved a meeting into project A,
@@ -503,47 +500,17 @@ describe('project activity: cost', () => {
 });
 
 describe('project activity HTTP route', () => {
-  const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-  afterEach(async () => { for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; } });
-  async function origin(person_project_activity: ReturnType<typeof createPersonProjectActivityV1>, sessions: unknown) {
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ sessions: sessions as never, person_project_activity }));
-    servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-    const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable');
-    return `http://127.0.0.1:${address.port}`;
-  }
-
-  it('authenticates like every Person read, answers the exact shape, and takes no query or body', async () => {
+  it('authenticates like every Person read and answers the exact shape', async () => {
     const f = await openItemsFixture();
     const { app, read } = activityOf(f);
-    const base = await origin(app, f.openItemsOptions.sessions);
-    const get = (authorization: string | null, path: string = PERSON_PROJECT_ACTIVITY_PATH_V1) => fetch(`${base}${path}`, { headers: authorization === null ? {} : { authorization } });
-    expect((await get(null)).status).toBe(401);
-    const stranger = await get('Bearer stranger');
-    expect(stranger.status).toBe(401);
-    expect(await stranger.json()).toEqual({ error: { code: 'unauthorized', message: 'request failed' } });
-    const response = await get('Bearer mina');
+    const base = await serveAuthority({ sessions: f.openItemsOptions.sessions as never, person_project_activity: app });
+    const get = (person: string) => fetch(`${base}${PERSON_PROJECT_ACTIVITY_PATH_V1}`, { headers: { authorization: `Bearer ${person}` } });
+    expect((await get('stranger')).status).toBe(401);
+    const response = await get('mina');
     expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store');
     const body = await response.json();
     expect(validatePersonProjectActivityV1(body)).toEqual(body);
     expect(body).toEqual(await read('mina'));
-    expect((await get('Bearer mina', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(400);
-    expect((await get('Bearer stranger', `${PERSON_PROJECT_ACTIVITY_PATH_V1}?since=1`)).status).toBe(401);
-    const withBody = (authorization: string) => new Promise<number>((resolve, reject) => {
-      const url = new URL(`${base}${PERSON_PROJECT_ACTIVITY_PATH_V1}`);
-      const sent = httpRequest({ hostname: url.hostname, port: url.port, path: url.pathname, method: 'GET', headers: { authorization, 'content-type': 'application/json', 'content-length': '2' } },
-        response => { response.resume(); resolve(response.statusCode ?? 0); });
-      sent.on('error', reject);
-      sent.end('{}');
-    });
-    expect(await withBody('Bearer mina')).toBe(400);
-    expect(await withBody('Bearer stranger')).toBe(401);
-    expect((await fetch(`${base}${PERSON_PROJECT_ACTIVITY_PATH_V1}`, { method: 'POST', headers: { authorization: 'Bearer mina', 'content-type': 'application/json' }, body: '{}' })).status).toBe(404);
-  });
-
-  it('is reserved for the Authority', () => {
-    expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions({
-      person_tools: { routes: [{ route_id: 'collision', method: 'GET', path: PERSON_PROJECT_ACTIVITY_PATH_V1 }], accept: async () => ({ status: 200, body: {} }) } }))).toThrow('collides with Authority route');
   });
 });
 

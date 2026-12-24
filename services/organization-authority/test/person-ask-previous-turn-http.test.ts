@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PERSON_ANSWER_PATH_V7, createPersonAskProgressDecoderV3, type PersonAnswerPreviousV1,
 } from '@echo-brain/organization-api';
 import type { StructuredGenerationInput, StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { SqlitePersonImportedMeetingsV1 } from '../src/adapters/persistence/sqlite/person-imported-meetings-v1.js';
 import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
-import { askClient, auditBodies, closeAskServers, decodeAll, fromOpened, myOpenTasksPlanner, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
+import { askClient, auditBodies, decodeAll, fromOpened, myOpenTasksPlanner, streamedAnswer, ticket, v7 } from './fixtures/ask-over-http.js';
 import { sentFixture } from './fixtures/open-items.js';
 
 /**
@@ -14,7 +14,6 @@ import { sentFixture } from './fixtures/open-items.js';
  * follow-up before research or asks which one, audited as `clarify`.
  */
 
-afterEach(closeAskServers);
 
 const PREVIOUS: PersonAnswerPreviousV1 = {
   purpose: 'follow_up', question: 'What is blocking the launch?', asked_at: '2026-10-24T17:05:00.000Z',

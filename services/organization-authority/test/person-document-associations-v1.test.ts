@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
@@ -8,15 +7,12 @@ import { SqlitePersonDocumentRepositoryV1 } from '../src/adapters/persistence/sq
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { createPersonDocumentUploadStagingV1 } from '../src/adapters/files/document-upload-staging-v1.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const databases: Database.Database[] = [];
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => {
-  for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; }
+afterEach(() => {
   databases.splice(0).forEach(db => db.close());
 });
 function setup() {
@@ -81,9 +77,7 @@ describe('document project associations', () => {
 
   it('exposes bounded HTTP association commands with response identity checks and no audience mutation', async () => {
     const { app, upload } = setup(); const saved = upload();
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_documents: app, document_upload_staging: createPersonDocumentUploadStagingV1() }));
-    servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening'); const address = server.address(); if (!address || typeof address === 'string') throw new Error('No test address');
-    const origin = `http://127.0.0.1:${address.port}`;
+    const origin = await serveAuthority({ person_documents: app, document_upload_staging: createPersonDocumentUploadStagingV1() });
     const request = associate(saved.document_id);
     const send = (body: unknown, action = 'associate', documentId = saved.document_id, token = 'owner') => fetch(`${origin}/v2/person/documents/${documentId}/${action}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
     const attached = await send(request); expect(attached.status).toBe(200); expect(await attached.json()).toMatchObject({ document_id: saved.document_id, operation: 'associate', request_id: request.request_id, state: 'applied' });

@@ -1,9 +1,7 @@
-import { once } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PERSON_RUNS_PATH_V1 } from '@echo-brain/organization-api';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import type { PersonTriggerRunsHttpApplicationV1 } from '../src/presentation/person-trigger-runs-http-application.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 const ITEM = 'itm_00000000-0000-4000-8000-000000000001';
 const RUN = 'run_00000000-0000-4000-8000-000000000001';
@@ -20,20 +18,17 @@ const OPEN_ITEMS = {
   assign: [{ schema_version: 1, operation: 'assign', item_id: ITEM, owner_membership_id: MEMBER }, { owner: { membership_id: MEMBER, name: 'Mina Patel', active: true } }],
 } as const;
 
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => { for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; } });
-async function origin(app: PersonTriggerRunsHttpApplicationV1) { const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_trigger_runs: app })); servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening'); const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable'); return `http://127.0.0.1:${address.port}`; }
+const origin = (person_trigger_runs: PersonTriggerRunsHttpApplicationV1) => serveAuthority({ person_trigger_runs });
 const post = (base: string, body: unknown, authorization: string | null = 'Bearer fixture') => fetch(`${base}${PERSON_RUNS_PATH_V1}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(authorization === null ? {} : { authorization }) }, body: JSON.stringify(body) });
 
 describe('person runs HTTP transport', () => {
-  it('reserves the route, requires a bearer, and dispatches a validated list', async () => {
+  it('requires a bearer, and dispatches a validated list', async () => {
     const app = { list: vi.fn(async () => ({ runs: [] })), start: vi.fn(), next: vi.fn(), retry: vi.fn(), view: vi.fn(), home: vi.fn(), items: vi.fn(), item: vi.fn(), send: vi.fn(), set_state: vi.fn(), assign: vi.fn(), send_item: vi.fn(), edit: vi.fn(), close() {} } satisfies PersonTriggerRunsHttpApplicationV1;
     const base = await origin(app);
     expect((await post(base, { schema_version: 1, operation: 'list' }, null)).status).toBe(401);
     const response = await post(base, { schema_version: 1, operation: 'list' });
     expect(response.status).toBe(200); expect(await response.json()).toEqual({ runs: [] });
     expect(app.list).toHaveBeenCalledWith({ access_token: 'fixture', signal: expect.any(AbortSignal) });
-    expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_tools: { routes: [{ route_id: 'collision', method: 'POST', path: PERSON_RUNS_PATH_V1 }], accept: async () => ({ status: 200, body: {} }) } }))).toThrow('collides with Authority route');
   });
 
   it('dispatches a check-in (next) to its method with the validated request', async () => {

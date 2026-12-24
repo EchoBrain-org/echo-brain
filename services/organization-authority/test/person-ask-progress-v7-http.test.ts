@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
   PERSON_ANSWER_PATH_V7, createPersonAskProgressDecoderV3, type OrganizationPersonToolV4,
@@ -11,7 +11,8 @@ import { createProjectContextApplicationV1 } from '../src/application/project-co
 import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-v1.js';
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../src/composition/person-live-answer-route-v1.js';
 import { personWorkspaceGrantsV1 } from '../src/composition/person-workspace-evidence-v1.js';
-import { askClient, auditBodies as audits, closeAskServers, decodeAll, liveAskOptions, serveAsk } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, auditBodies as audits, decodeAll, liveAskOptions } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -23,7 +24,6 @@ import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
  * the project by its workspace citation and the ref that opens it.
  */
 
-afterEach(closeAskServers);
 
 // The V8 Ask runs as it is; the spy only counts the Asks the requests created.
 vi.mock('@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1', async (importOriginal) => {
@@ -76,7 +76,7 @@ function origin(f: OpenItemsFixtureV1, model: StructuredGenerationPort, extra: P
     projects: createProjectContextApplicationV1({ authenticate: access_token => sessions.authenticateAccess({ access_token }), repository: projects }),
     grants: personWorkspaceGrantsV1(projects), people: f.directory, tools,
   }, ...extra };
-  return serveAsk({ person_answer_v7: createPersonLiveAnswerRouteV1(options) });
+  return serveAuthority({ person_answer_v7: createPersonLiveAnswerRouteV1(options) });
 }
 const ask = askClient({ path: PERSON_ANSWER_PATH_V7, question: QUESTION });
 const decode = (text: string) => decodeAll(createPersonAskProgressDecoderV3(), text);

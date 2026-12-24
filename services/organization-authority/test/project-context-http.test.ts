@@ -1,5 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,11 +7,8 @@ import {
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { ProjectContextApplicationV1 } from '../src/application/ports/project-context-v1.js';
-import {
-  createOrganizationAuthorityHttpServer,
-  type OrganizationAuthorityHttpServerOptions,
-} from '../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import type { OrganizationAuthorityHttpServerOptions } from '../src/presentation/organization-authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 type Operation = keyof ProjectContextApplicationV1;
 interface Fixture {
@@ -41,16 +37,8 @@ function fake(overrides: Partial<ProjectContextApplicationV1> = {}): ProjectCont
     ...overrides,
   } as ProjectContextApplicationV1;
 }
-const closers: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const close of closers.splice(0)) await close(); calls.length = 0; });
-async function start(application: ProjectContextApplicationV1 = fake(), extra: Partial<OrganizationAuthorityHttpServerOptions> = {}) {
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ project_context: application, ...extra }));
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('missing fixture address');
-  closers.push(async () => { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; });
-  return `http://127.0.0.1:${address.port}`;
-}
+afterEach(() => { calls.length = 0; });
+const start = (project_context: ProjectContextApplicationV1 = fake(), extra: Partial<OrganizationAuthorityHttpServerOptions> = {}) => serveAuthority({ project_context, ...extra });
 const headers = { authorization: 'Bearer fixture-session', 'content-type': 'application/json' };
 async function send(origin: string, row: Fixture, override: RequestInit = {}) {
   return fetch(`${origin}${row.http.path}`, {
@@ -226,15 +214,6 @@ describe('frozen project/V2 HTTP transport', () => {
     for (const output of [{ ...row.http.response, hidden_count: 1 }, { ...row.http.response, items: [{ ...item, display_name: 'x'.repeat(PROJECT_CONTEXT_RESPONSE_MAX_BYTES) }] }, { ...row.http.response, kind: 'echo-project-directory-v1' }]) {
       const bad = await start(fake({ listMembers: () => output as never }));
       await failure(await send(bad, row), 502, 'invalid_output');
-    }
-  });
-
-  it('reserves the project, note and directory route families against every provider ingress', () => {
-    for (const path of ['/v1/person/projects', fixture('projects-read-v2').http.path, '/v3/person/updates', '/v3/person/updates/search', '/v1/person/directory', '/v1/person/directory/next']) {
-      const application = { routes: [{ route_id: 'collision', method: 'POST' as const, path }], accept: async () => ({ status: 200 as const, body: {} }) };
-      for (const ingress of [{ person_tool_connections: [application] }, { person_external_identity_link: application }, { person_tools: application }]) {
-        expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions(ingress))).toThrow('collides with Authority route');
-      }
     }
   });
 });

@@ -1,5 +1,4 @@
-import { once } from 'node:events';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type {
   PersonSourceEvidenceCitationV1,
   PersonSourceEvidenceReadRequestV1,
@@ -7,9 +6,8 @@ import type {
 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonSourceEvidenceHttpApplicationV1 } from '../src/presentation/person-source-evidence-http-application.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { createPersonSourceEvidenceRouteV1 } from '../src/composition/person-source-evidence-route.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 const project_id = 'prj_00000000-0000-4000-8000-000000000001';
 function sha256(character: string): `sha256:${string}` {
@@ -36,25 +34,7 @@ const evidence: PersonSourceEvidenceV1 = {
   text: 'MRD\n\nExact bounded source packet.',
 };
 
-const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-afterEach(async () => {
-  for (const server of servers.splice(0)) {
-    const closed = once(server, 'close');
-    server.close();
-    server.closeAllConnections();
-    await closed;
-  }
-});
-
-async function start(application: PersonSourceEvidenceHttpApplicationV1): Promise<string> {
-  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_source_evidence: application }));
-  servers.push(server);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('missing address');
-  return `http://127.0.0.1:${address.port}`;
-}
+const start = (person_source_evidence: PersonSourceEvidenceHttpApplicationV1) => serveAuthority({ person_source_evidence });
 
 function request(origin: string, path: string, body: unknown, authorization = 'Bearer fixture-token', headers: Readonly<Record<string, string>> = {}): Promise<Response> {
   return fetch(`${origin}${path}`, {

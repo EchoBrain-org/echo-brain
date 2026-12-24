@@ -1,9 +1,7 @@
-import { once } from 'node:events';
 import { expect, it } from 'vitest';
 import { PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1, PERSON_REVIEW_RESPONSE_MAX_BYTES_V1, PERSON_REVIEWS_PATH_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, validatePersonReviewResultV1 } from '@echo-brain/organization-api';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 import { jsonBytes, largestReviewV1 } from '../../../packages/organization-api/test/fixtures/largest-review.js';
 
 /** The bytes the HTTP server sends when the review route answers `body` to `request`: the route's own typed check first, as the route does. */
@@ -12,14 +10,11 @@ async function answered(request: { readonly operation: 'reviews' } | { readonly 
     routes: [{ route_id: 'personal-reviews', method: 'POST', path: PERSON_REVIEWS_PATH_V1 }],
     async accept() { return { status: 200, body: validatePersonReviewResultV1(request.operation, body) }; },
   };
-  const instance = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_tool_connections: [reviews] }));
-  instance.listen(0, '127.0.0.1'); await once(instance, 'listening');
-  try {
-    const response = await fetch(`http://127.0.0.1:${(instance.address() as { port: number }).port}${PERSON_REVIEWS_PATH_V1}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer fixture' }, body: JSON.stringify({ schema_version: 1, ...request }),
-    });
-    return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
-  } finally { const closed = once(instance, 'close'); instance.close(); await closed; }
+  const origin = await serveAuthority({ person_tool_connections: [reviews] });
+  const response = await fetch(`${origin}${PERSON_REVIEWS_PATH_V1}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer fixture' }, body: JSON.stringify({ schema_version: 1, ...request }),
+  });
+  return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
 }
 
 // An item's day made the largest review longer (ADR-0053). The review route checks its own answer against the typed

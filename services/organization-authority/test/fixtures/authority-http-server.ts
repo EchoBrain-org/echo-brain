@@ -1,4 +1,7 @@
-import type { OrganizationAuthorityHttpServerOptions } from '../../src/presentation/organization-authority-http-server.js';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { onTestFinished } from 'vitest';
+import { createOrganizationAuthorityHttpServer, type OrganizationAuthorityHttpServerOptions } from '../../src/presentation/organization-authority-http-server.js';
 
 const unused = {} as never;
 
@@ -15,4 +18,18 @@ export function authorityHttpServerOptions(options: Partial<OrganizationAuthorit
     document_upload_staging: unused, person_employees: unused, person_tools: { routes: [], accept: unused },
     ...options,
   };
+}
+
+/** Serves the given routes behind the real server until the test ends; its origin. */
+export async function serveAuthority(options: Partial<OrganizationAuthorityHttpServerOptions> = {}): Promise<string> {
+  const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions(options));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onTestFinished(async () => {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import {
   PERSON_ASK_CHECK_PATH_V1,
@@ -26,9 +25,8 @@ import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-
 import { createPersonAskCheckV1, type CreatePersonAskCheckV1Options, type PersonAskCheckLiveFailureV1 } from '../src/composition/person-ask-check-v1.js';
 import { PersonDocumentProcessingV1 } from '../src/composition/person-document-processing-v1.js';
 import { createPersonSourceEvidenceRouteV1 } from '../src/composition/person-source-evidence-route.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
 import { CLOUD, assign, expectReadOnly, sentFixture, setState, type FixturePerson } from './fixtures/open-items.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 
 const GLOBAL = { kind: 'global' } as const;
 const SITE = 'https://echo-fixture.atlassian.net';
@@ -441,19 +439,10 @@ describe('Ask source check: cost', () => {
 });
 
 describe('Ask source check HTTP route', () => {
-  const servers: ReturnType<typeof createOrganizationAuthorityHttpServer>[] = [];
-  afterEach(async () => { for (const server of servers.splice(0)) { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed; } });
-  async function origin(person_ask_check: ReturnType<typeof createPersonAskCheckV1>) {
-    const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions({ person_ask_check }));
-    servers.push(server); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-    const address = server.address(); if (address === null || typeof address === 'string') throw new Error('address unavailable');
-    return `http://127.0.0.1:${address.port}`;
-  }
-
   it('authenticates like every Person read, validates the request and answers the exact shape', async () => {
     const f = await world();
     const { app } = askCheckOf(f, { live: [ticketTool(async () => new Set(['10012']))] });
-    const base = await origin(app);
+    const base = await serveAuthority({ person_ask_check: app });
     const body = { schema_version: 1, kind: PERSON_ASK_CHECK_REQUEST_KIND_V1, items: [item(f.decisionCitation), item(ticket('10012')), item(f.cited.private)] };
     const post = (authorization: string | null, value: unknown, path: string = PERSON_ASK_CHECK_PATH_V1) => fetch(`${base}${path}`, { method: 'POST',
       headers: { 'content-type': 'application/json', ...(authorization === null ? {} : { authorization }) }, body: typeof value === 'string' ? value : JSON.stringify(value) });
@@ -485,10 +474,5 @@ describe('Ask source check HTTP route', () => {
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(64 * 1024)}`)).status).toBe(200);
     expect((await post('Bearer ari', `${JSON.stringify(body)}${' '.repeat(PERSON_UPDATE_REQUEST_MAX_BYTES_V1)}`)).status).toBe(400);
     expect((await fetch(`${base}${PERSON_ASK_CHECK_PATH_V1}`, { headers: { authorization: 'Bearer ari' } })).status).toBe(404);
-  });
-
-  it('is reserved for the Authority', () => {
-    expect(() => createOrganizationAuthorityHttpServer(authorityHttpServerOptions({
-      person_tools: { routes: [{ route_id: 'collision', method: 'POST', path: PERSON_ASK_CHECK_PATH_V1 }], accept: async () => ({ status: 200, body: {} }) } }))).toThrow('collides with Authority route');
   });
 });

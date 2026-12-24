@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,8 +15,7 @@ import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sq
 import { createPersonDocumentApplicationV1 } from '../src/application/document-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
 import { createPersonDocumentReviewsV1 } from '../src/composition/person-document-reviews-v1.js';
-import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
 import { authorization, MEMBER, OWNER, projectContextDatabase, PROJECT_ALPHA, PROJECT_CONTEXT_NOW, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const close: (() => void)[] = [];
@@ -289,13 +287,8 @@ describe('document review across capture, inference and durable revisions', () =
   it('serves the private route only when enabled, and discard never writes the file', async () => {
     const f = setup();
     async function bind(enabled: boolean) {
-      const server = createOrganizationAuthorityHttpServer(authorityHttpServerOptions(enabled ? { person_document_reviews: f.service() } : {}));
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      close.push(() => { server.closeAllConnections(); server.close(); });
-      const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('No local port');
-      return (request: object) => fetch('http://127.0.0.1:' + address.port + PERSON_DOCUMENT_REVIEWS_PATH_V1, {
+      const origin = await serveAuthority(enabled ? { person_document_reviews: f.service() } : {});
+      return (request: object) => fetch(origin + PERSON_DOCUMENT_REVIEWS_PATH_V1, {
         method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + access_token },
         body: JSON.stringify({ context_id: f.context_id, ...request }),
       });

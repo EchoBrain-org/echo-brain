@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
   PERSON_ANSWER_PATH_V7, createPersonAskProgressDecoderV3, type PersonAskProgressEventV3,
@@ -9,7 +9,8 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../src/composition/person-live-answer-route-v1.js';
 import { PersonRecordSearchIndexLagV1, PersonRecordSearchSnapshotChangedV1 } from '../src/composition/person-record-search-route.js';
 import type { CoreRuntimeObservationV1, CoreRuntimeObserverV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
-import { askClient, closeAskServers, decodeAll, expectJsonAskError, serveAsk } from './fixtures/ask-over-http.js';
+import { serveAuthority } from './fixtures/authority-http-server.js';
+import { askClient, decodeAll, expectJsonAskError } from './fixtures/ask-over-http.js';
 
 /**
  * Ask progress over HTTP (ADR-0039): the real `/v7` route (the V8 answer,
@@ -18,7 +19,6 @@ import { askClient, closeAskServers, decodeAll, expectJsonAskError, serveAsk } f
  * uses.
  */
 
-afterEach(closeAskServers);
 
 const BODY = 'The PVT fixture is ready.\nManufacturing approved it.';
 const QUERY = 'pvt fixture';
@@ -78,7 +78,7 @@ function fixture(options: { readonly writer?: (attempt: number, written: () => u
 }
 
 function origin(f: ReturnType<typeof fixture>, observer?: CoreRuntimeObserverV1) {
-  return serveAsk({ person_answer_v7: f.route, ...(observer === undefined ? {} : { core_runtime_observation: { observer } }) });
+  return serveAuthority({ person_answer_v7: f.route, ...(observer === undefined ? {} : { core_runtime_observation: { observer } }) });
 }
 const ask = askClient({ path: PERSON_ANSWER_PATH_V7, question: 'Is the PVT fixture ready?', token: 'owner' });
 const decode = (text: string): readonly PersonAskProgressEventV3[] => decodeAll(createPersonAskProgressDecoderV3(), text);
