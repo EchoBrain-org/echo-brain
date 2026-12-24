@@ -152,6 +152,15 @@ describe("SQLite admitted meeting-processing state", () => {
       }),
     ).rejects.toThrow("meeting content block ids must be unique");
 
+    await expect(
+      state.stageCandidate({
+        admission: current,
+        meeting,
+        decisions: { ...decisions, meeting_id: "another-meeting" },
+        review_policy: REVIEW_POLICY,
+      }),
+    ).rejects.toThrow("a result for a different meeting revision");
+
     expect(rows(value, "authority_live_source_candidates_v2")).toBe(0);
   });
 
