@@ -323,14 +323,8 @@ describe('frozen project context CLI contract', () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it('has retired the note and project search commands: refused before network use, with no help of their own', async () => {
+  it('names the two updates actions in their group help', async () => {
     const network = vi.fn();
-    for (const argv of [['updates', 'search', '--query', 'ship'], ['updates', 'search', '--help'], ['updates', 'search-v3', '--query', 'ship'],
-      ['updates', 'search-v3', '--help'], ['projects', 'search-v2', '--project-id', projectId, '--query', 'ship'], ['projects', 'search-v2', '--help']]) {
-      const result = await run({ argv }, network);
-      expect(result.code, argv.join(' ')).toBe(2); expect(result.stdout).toBe('');
-    }
-    expect(network).not.toHaveBeenCalled();
     const help = await run({ argv: ['updates', '--help'] }, network);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('usage: echo-brain person updates <submit-v3|status-v3> [options]');

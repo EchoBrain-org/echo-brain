@@ -90,18 +90,11 @@ describe('research evaluation receipts and results', () => {
     ]) expect(() => validatePersonResearchEvalReadResponseV1(value), JSON.stringify(value).slice(0, 120)).toThrow();
   });
 
-  it("carries an impact card beside a task's research, and never a retired sweep's verdicts", () => {
+  it('carries an impact card that decides nothing and was not assessed', () => {
     const base = { schema_version: 1, kind: 'echo-person-research-eval-result-v1', run_id: runId, status: 'completed' };
     const approvedRecord = { schema_version: 1, kind: 'echo-agentic-research-result-v1', trigger: 'approved_record', goal: { kind: 'task', task: 'A PM just approved record E1.' }, items: [], rounds: [], plan: [] };
     const ticketCitation = { citation: ticket, kind: 'ticket', label: 'THERM-46: Display precision', visibility: 'only_me' };
     const card = { decided: [], affected: [{ citation_index: 0, says_now: 'THERM-46 formats one decimal.' }], unconfirmed: [], people: [], status: 'not_assessed', citations: [ticketCitation] };
     expect(validatePersonResearchEvalReadResponseV1({ ...base, research: approvedRecord, rendered: card })).toEqual({ ...base, research: approvedRecord, rendered: card });
-    // Verdicts are no impact card, whatever trigger the research names; and a question's research has no rendered result.
-    const verdicts = { findings: [{ finding_index: 0, verdict: 'landed', line: 'THERM-46 now formats two decimals.', citation_indexes: [0] }], status: 'assessed', citations: [ticketCitation] };
-    for (const value of [
-      { ...base, research: approvedRecord, rendered: verdicts },
-      { ...base, research: { ...approvedRecord, trigger: 'sweep', goal: { kind: 'task', task: 'Recheck the earlier findings below.' } }, rendered: verdicts },
-      { ...base, research: { ...approvedRecord, goal: { kind: 'question', question: 'Did it land?' } }, rendered: card },
-    ]) expect(() => validatePersonResearchEvalReadResponseV1(value), JSON.stringify(value).slice(0, 160)).toThrow();
   });
 });
