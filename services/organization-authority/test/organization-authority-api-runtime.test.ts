@@ -525,6 +525,45 @@ describe("Organization Authority API runtime", () => {
     }
   });
 
+  it("names an unbound account when the invitation was withdrawn mid-login or its account already signs in", async () => {
+    const { initialized, pkce, invite } = founder("clean-person-unbound-invitation-test");
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      const provider = founderOidc();
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const begin = (name: string): string => {
+        const begun = sessions.beginOidcLogin({
+          kind: "identity_bootstrap",
+          login_grant: invite(name).body.login_grant,
+        });
+        provider.begun(begun);
+        return begun.state;
+      };
+      const complete = (state: string) =>
+        sessions.completeOidcLogin({ state, authorization_code: "founder-code" });
+
+      const withdrawn = begin("withdrawn.invitation.json");
+      new SqlitePersonSessionRepository(database).writeAtLinearization(
+        () => new Date().toISOString(),
+        (transaction) =>
+          transaction.invalidatePendingPersonLoginGrants(initialized.owner_membership_id),
+      );
+      await expect(complete(withdrawn)).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
+
+      await expect(complete(begin("first.invitation.json"))).resolves.toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      await expect(complete(begin("second.invitation.json"))).rejects.toBeInstanceOf(
+        PersonOidcIdentityNotBoundError,
+      );
+    } finally {
+      database.close();
+    }
+  });
+
   it("releases retryable bootstrap redemption before consuming the invitation", async () => {
     const { initialized, pkce, invite } = founder("clean-person-bootstrap-retry-test");
     const invitation = invite("founder.invitation.json").body;
