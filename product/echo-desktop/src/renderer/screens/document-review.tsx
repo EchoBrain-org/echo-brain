@@ -3,10 +3,12 @@ import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brai
 import type { Expect } from '../../shared/protocol.js';
 import { retainReviewLink, reviewLink, targetLabel } from '../document-reviews.js';
 import { message } from '../messages.js';
-import { openCapture, reviewNote, setReviewCorrection, type ReaderState } from '../store.js';
+import { openCapture, openFolderReview, reviewNote, setReviewCorrection, type ReaderState } from '../store.js';
 import { Page } from './icons.js';
 
 type Draft = Extract<DocumentReviewResultV1, { kind: 'draft' }>;
+
+const SAVE_DESTINATION = 'Approval updates your private uploaded copy in ECHO. The original file on your computer stays unchanged.';
 
 const textOf = (lines: readonly string[]) => lines.join('\n');
 const linesOf = (text: string) => (text === '' ? [] : text.split('\n'));
@@ -43,7 +45,8 @@ function Diff({ draft }: { draft: Draft }) {
 export function DocumentReview({ account, contextId, correction }: { account: Expect; contextId: string; correction: ReaderState['correction'] }) {
   const [link, setLink] = useState(() => reviewLink(account, contextId));
   const [view, setView] = useState<DocumentReviewResultV1 | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [screen, setScreen] = useState<'closed' | 'destination' | 'upload'>('closed');
+  const [folderStatus, setFolderStatus] = useState<'opening' | 'opened' | null>(null);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState<DocumentReviewRequestV1['op'] | null>(null);
   const [error, setError] = useState('');
@@ -62,7 +65,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   async function run(request: DocumentReviewRequestV1) {
     if (working.current) return;
     working.current = true;
-    setVisible(true);
+    setScreen('upload');
     setBusy(request.op);
     setError('');
     if ('request_id' in request) saveLink({ kind: 'pending', request });
@@ -104,14 +107,29 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
     requestAnimationFrame(() => summary.current?.scrollIntoView({ block: 'nearest' }));
   }
 
+  async function openFolder() {
+    if (working.current) return;
+    working.current = true;
+    setFolderStatus('opening');
+    setError('');
+    const result = await openFolderReview(contextId);
+    working.current = false;
+    if (!mounted.current) return;
+    setFolderStatus(result?.ok ? 'opened' : null);
+    if (!result) setError('Reopen this note to start a connected folder review.');
+    else if (!result.ok) setError(result.failure.code === 'unavailable'
+      ? 'Connected folder review is unavailable. Start ADMS on this computer and try again.'
+      : message(result.failure));
+  }
+
   useEffect(() => {
     mounted.current = true;
-    if (link?.kind === 'pending') setVisible(true);
+    if (link?.kind === 'pending') setScreen('upload');
     if (link?.kind === 'draft' || link?.kind === 'receipt') void run(open);
     return () => { mounted.current = false; };
   }, []);
 
-  const close = () => { setVisible(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
+  const close = () => { setScreen('closed'); setFolderStatus(null); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
   const replacements = view?.kind === 'draft' && edit !== null
@@ -123,14 +141,29 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
   const title = isReceipt ? `${view.kind === 'saved' ? 'Saved' : 'Restored'} version ${view.document.version}`
     : view?.kind === 'draft' && !pending ? 'Review document change' : 'Update document';
 
-  if (!visible) return <button type="button" class="plain-button small" onClick={() => pending ? setVisible(true) : void run(open)}>
-    {link ? 'Reopen document review' : 'Update document'}
-  </button>;
+  if (screen === 'closed') return <div class="actions review-actions">
+    {!pending && <button type="button" class="plain-button small" onClick={() => setScreen('destination')}>Update document</button>}
+    {link && <button type="button" class="plain-button small" onClick={() => pending ? setScreen('upload') : void run(open)}>Reopen document review</button>}
+  </div>;
 
-  return <section class="document-review" data-testid="document-review" ref={summary} aria-labelledby="document-review-title" aria-busy={busy !== null}>
+  const waiting = busy !== null || folderStatus === 'opening';
+  return <section class="document-review" data-testid="document-review" ref={summary} aria-labelledby="document-review-title" aria-busy={waiting}>
     <header class="review-heading"><Page /><h2 id="document-review-title">{title}</h2></header>
-    <fieldset class="review-fields" disabled={busy !== null}>
-      {pending ? <>
+    <fieldset class="review-fields" disabled={waiting}>
+      {screen === 'destination' ? <>
+        <p class="notice">Choose a folder in the ADMS browser review. Approval changes the original file there. ECHO does not upload it. Check which model receives your note and file contents before drafting.</p>
+        <div class="actions review-actions">
+          <button type="button" class="primary-button small" onClick={() => void openFolder()}>Connected folder</button>
+        </div>
+        {folderStatus === 'opening' && <p class="notice" role="status">Opening connected folder review…</p>}
+        {folderStatus === 'opened' && <p class="notice" role="status">Connected folder review opened in your browser.</p>}
+        {error && <p class="error" role="alert">{error}</p>}
+        <p class="notice">{link ? 'Your earlier ECHO review stays available when you use a connected folder.' : 'Review a private Markdown copy already uploaded to ECHO.'}</p>
+        <div class="actions review-actions">
+          <button type="button" class="plain-button small" onClick={() => void run(open)}>{link ? 'Reopen document review' : 'ECHO upload'}</button>
+          <button type="button" class="link-button" onClick={close}>Close</button>
+        </div>
+      </> : pending ? <>
         <p class="notice" role="status">{pending.op === 'approve' ? 'Save' : 'Undo'} is awaiting confirmation. Check its outcome before making another change.</p>
         <div class="actions review-actions">
           <button type="button" class="primary-button small" onClick={() => void run(open)}>Check {pending.op === 'approve' ? 'save' : 'undo'}</button>
@@ -138,6 +171,8 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
         </div>
       </> : view?.kind === 'choose' ? <>
         {choices.length > 0 ? <>
+          <p class="notice">To prepare a draft, ECHO sends this note and the full selected file to its hosted model.
+            {' '}{SAVE_DESTINATION}</p>
           <label class="review-target">
             <span class="section-label">Private Markdown file</span>
             <select class="field small" value={selected} onChange={event => setSelected(event.currentTarget.value)}>
@@ -147,8 +182,6 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
           </label>
           {view.next_cursor && <button type="button" class="link-button"
             onClick={() => void run({ ...open, cursor: view.next_cursor })}>Load more files</button>}
-          <p class="notice">To prepare a draft, Echo sends this note and the full selected file to its hosted model.
-            The update is saved to your private copy in Echo.</p>
           <div class="actions review-actions">
             <button type="button" class="primary-button small" disabled={!target}
               onClick={() => target && void run({ op: 'prepare', context_id: contextId, document_id: target.document_id })}>Prepare draft</button>
@@ -172,6 +205,7 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
               : change.before.length > 0 ? 'Leave empty to remove these lines' : 'Leave empty to add nothing here'}
             onInput={event => setReviewCorrection({ token: view.token, replacements: edit.map((text, index) => index === at ? event.currentTarget.value : text) })} />
         </label>)}
+        {edit === null && <p class="notice">{SAVE_DESTINATION}</p>}
         <div class="actions review-actions">
           {edit !== null ? <>
             <button type="button" class="primary-button small" disabled={!validCorrection}
@@ -210,6 +244,6 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
       </>}
     </fieldset>
     {busy && <p class="notice" role="status">{busy === 'prepare' ? 'Preparing draft…' : busy === 'approve' || busy === 'undo' ? 'Verifying this version…' : 'Checking review…'}</p>}
-    {error && <p class="error" role="alert">{error}</p>}
+    {screen === 'upload' && error && <p class="error" role="alert">{error}</p>}
   </section>;
 }

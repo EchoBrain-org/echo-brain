@@ -83,4 +83,3 @@ it('reads only the mapped spaces in a project scope, and nothing for an unmapped
     await expect(source.list({})).rejects.toMatchObject({ code: 'unauthorized' });
   } finally { f.db.close(); }
 });
-

@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { emit, launch, type Launched } from './launch.js';
@@ -8,6 +10,127 @@ test.afterEach(async () => { await run?.close(); });
 
 const NOTE = 'Move the field review to Thursday. Keep Monday training.';
 const REVIEW_PATH = '/v1/person/document-reviews';
+const PROJECT_NOTICE = 'Project members can read this note. To update a document, start with a note in Only me.';
+const SAVE_DESTINATION = 'Approval updates your private uploaded copy in ECHO. The original file on your computer stays unchanged.';
+
+test('a project note explains how to start a private document update without making a review request', async ({}, info) => {
+  run = await launch('document-review', {}, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await page.getByTestId('sidebar-project').filter({ hasText: 'Apollo' }).click();
+  await page.getByTestId('feed-row').filter({ hasText: 'Apollo update' }).click();
+  const reader = page.getByTestId('reader');
+  await expect(reader.getByTestId('reader-text')).toHaveText('We agreed to ship.');
+  await expect(reader.getByText(PROJECT_NOTICE)).toBeVisible();
+  await expect(reader.getByRole('button', { name: /Update document|Reopen document review/ })).toHaveCount(0);
+  await expect(reader.getByTestId('document-review')).toHaveCount(0);
+  expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
+  await page.screenshot({ path: info.outputPath('project-note.png') });
+});
+
+test('the project reader follows the note audience', async () => {
+  run = await launch('only-me', {}, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  const reader = page.getByTestId('reader');
+  const rows = page.getByTestId('feed-row');
+  await page.getByTestId('sidebar-project').filter({ hasText: 'Apollo' }).click();
+  await rows.filter({ hasText: 'Launch checklist' }).click();
+  await expect(reader.getByTestId('reader-meta')).toContainText('Organization');
+  await expect(reader.getByText(PROJECT_NOTICE)).toHaveCount(0);
+  await expect(reader.getByRole('button', { name: 'Update document' })).toHaveCount(0);
+  await reader.getByRole('button', { name: 'Back to Apollo' }).click();
+  await rows.filter({ hasText: 'Supplier call notes' }).click();
+  await expect(reader.getByTestId('reader-meta')).toContainText('Only me');
+  await expect(reader.getByText(PROJECT_NOTICE)).toHaveCount(0);
+  await expect(reader.getByRole('button', { name: 'Update document' })).toBeVisible();
+  expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
+});
+
+test('connected folder review opens the original in the browser and keeps uploaded review explicit', async ({}, info) => {
+  const probes: string[] = [];
+  let responseMode: 'offline' | 'redirect' | 'ready' = 'offline';
+  const server = createServer((request, response) => {
+    probes.push(`${request.method} ${request.url}`);
+    if (responseMode === 'offline') response.writeHead(503);
+    else if (responseMode === 'redirect') response.writeHead(302, { Location: '/other' });
+    else response.writeHead(200, { 'ADMS-Review': '1' });
+    response.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No fixture port');
+    const port = String(address.port);
+    run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: port });
+    const { page, app } = run;
+    const review = page.getByTestId('document-review');
+    const opened = () => app.evaluate(() => (globalThis as { echoTestFolderReview?: string }).echoTestFolderReview ?? null);
+    const calls = () => run.calls().filter(call => call.path === REVIEW_PATH).map(call => call.body);
+    await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
+    await page.getByRole('button', { name: 'Update document' }).click();
+    await expect(review).toContainText('Approval changes the original file there. ECHO does not upload it.');
+    await expect(review).toContainText('private Markdown copy already uploaded to ECHO');
+    const connected = review.getByRole('button', { name: 'Connected folder' });
+    const upload = review.getByRole('button', { name: 'ECHO upload' });
+    await expect(connected).toBeVisible();
+    await expect(upload).toBeVisible();
+    expect(probes).toHaveLength(0);
+    expect(calls()).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath('00-destination.png') });
+
+    await connected.click();
+    await expect(review.getByRole('alert')).toContainText('Connected folder review is unavailable');
+    expect(probes).toEqual(['GET /review']);
+    expect(await opened()).toBeNull();
+    expect(calls()).toHaveLength(0);
+    await expect(upload).toBeEnabled();
+    await page.screenshot({ path: info.outputPath('01-unavailable.png') });
+
+    responseMode = 'redirect';
+    await connected.click();
+    await expect.poll(() => probes.length).toBe(2);
+    await expect(review.getByRole('alert')).toContainText('Connected folder review is unavailable');
+    expect(probes).toEqual(['GET /review', 'GET /review']);
+    expect(await opened()).toBeNull();
+    expect(calls()).toHaveLength(0);
+
+    responseMode = 'ready';
+    await connected.click();
+    await expect(review.getByRole('status')).toContainText('Connected folder review opened in your browser.');
+    const url = new URL((await opened())!);
+    expect(url.origin + url.pathname).toBe(`http://127.0.0.1:${port}/review`);
+    expect(url.search).toBe('');
+    const ref = 'note:ctx_' + createHash('sha256').update(NOTE).digest('hex');
+    const fingerprint = createHash('sha256').update('https://authority.example\nmem_22222222-2222-4222-8222-222222222222').digest('hex');
+    expect([...new URLSearchParams(url.hash.slice(1))]).toEqual([['ref', ref], ['account', fingerprint]]);
+    expect(probes).toEqual(['GET /review', 'GET /review', 'GET /review']);
+    expect(calls()).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath('02-connected-folder.png') });
+
+    await upload.click();
+    await expect(review.getByRole('combobox', { name: 'Private Markdown file' })).toBeVisible();
+    expect(calls().map(call => call?.op)).toEqual(['open']);
+    await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
+    await review.getByRole('button', { name: 'Prepare draft' }).click();
+    await review.getByRole('button', { name: 'Approve & save' }).click();
+    await expect(connected).toHaveCount(0);
+    await review.getByRole('button', { name: 'Check save' }).click();
+    await expect(review.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await review.getByRole('button', { name: 'Done' }).click();
+    const receiptCalls = calls();
+    await page.getByRole('button', { name: 'Update document' }).click();
+    await connected.click();
+    await expect(review.getByRole('status')).toContainText('opened in your browser');
+    expect(probes).toHaveLength(4);
+    expect(calls()).toEqual(receiptCalls);
+    await review.getByRole('button', { name: 'Reopen document review' }).click();
+    await review.getByRole('button', { name: 'Undo' }).click();
+    await review.getByRole('button', { name: 'Restore previous version' }).click();
+    await expect(review.getByRole('heading')).toHaveText('Restored version 3');
+    expect(calls().some(call => call?.op === 'discard')).toBe(false);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
 
 test('reviews an explicit private target, corrects one line and verifies an interrupted save', async ({}, info) => {
   run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1' });
@@ -20,10 +143,16 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   await page.screenshot({ path: info.outputPath('00-private-note-on-home.png') });
   await note.click();
   await expect(page.getByTestId('reader-text')).toHaveText(NOTE);
+  await expect(page.getByText(PROJECT_NOTICE)).toHaveCount(0);
   await page.getByRole('button', { name: 'Update document' }).click();
+  await expect(review.getByRole('button', { name: 'Connected folder' })).toBeVisible();
+  expect(calls()).toHaveLength(0);
+  await page.screenshot({ path: info.outputPath('00-destination.png') });
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const prepare = review.getByRole('button', { name: 'Prepare draft' });
   await expect(prepare).toBeDisabled();
   await expect(review).toContainText('this note and the full selected file to its hosted model');
+  await expect(review.getByText(SAVE_DESTINATION, { exact: false })).toBeVisible();
   const files = review.getByRole('combobox', { name: 'Private Markdown file' });
   const schedules = files.getByRole('option', { name: /field-schedule.md/ });
   await expect(schedules).toHaveText(['Field schedule · field-schedule.md · v1 · 11111111']);
@@ -41,6 +170,7 @@ test('reviews an explicit private target, corrects one line and verifies an inte
   await expect(change).toContainText('Review: Wednesday');
   await expect(change).toContainText('Review: Thursday');
   await expect(review).toContainText('Training: Monday');
+  await expect(review.getByText(SAVE_DESTINATION, { exact: false })).toBeVisible();
   await review.getByRole('button', { name: 'Edit change' }).click();
   await review.getByRole('textbox', { name: 'Replacement at line 3' }).fill('Review: Friday');
   await review.getByRole('button', { name: 'Apply correction' }).click();
@@ -96,6 +226,7 @@ test('a definite refusal keeps the draft editable without retrying the save', as
   const { page } = run;
   await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
@@ -112,6 +243,7 @@ test('a save that never left returns to the editable draft after one check', asy
   const { page } = run;
   await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
@@ -132,6 +264,7 @@ test('a draft that arrives after its note was left waits on Home', async () => {
   const { page } = run;
   await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
@@ -147,6 +280,7 @@ test('reviews several changed places, edits them and saves added and removed lin
   const { page } = run;
   await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
@@ -188,6 +322,7 @@ test('keeps a proposed blank line when reverting another change', async () => {
   const { page } = run;
   await page.getByTestId('private-note-link').filter({ hasText: NOTE }).click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('button', { name: 'Edit changes' }).click();
   const apply = review.getByRole('button', { name: 'Apply correction' });
@@ -208,6 +343,7 @@ test('the privacy cover keeps an unsent correction only for the open note', asyn
   const note = page.getByTestId('private-note-link').filter({ hasText: NOTE });
   await note.click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   const review = page.getByTestId('document-review');
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
@@ -247,6 +383,7 @@ test('Only me opens the current Markdown file after a checked save and undo, and
   await back.click();
   await note.click();
   await page.getByRole('button', { name: 'Update document' }).click();
+  await page.getByRole('button', { name: 'ECHO upload' }).click();
   await review.getByRole('combobox').selectOption('doc_' + '1'.repeat(64));
   await review.getByRole('button', { name: 'Prepare draft' }).click();
   await review.getByRole('button', { name: 'Approve & save' }).click();
@@ -280,5 +417,10 @@ test('keeps document review off by default', async () => {
   await page.getByTestId('only-me-row').filter({ hasText: NOTE }).click();
   await expect(page.getByTestId('reader-text')).toHaveText(NOTE);
   await expect(run.page.getByRole('button', { name: 'Update document' })).toHaveCount(0);
+  await page.getByTestId('sidebar-project').filter({ hasText: 'Apollo' }).click();
+  await page.getByTestId('feed-row').filter({ hasText: 'Apollo update' }).click();
+  await expect(page.getByTestId('reader-text')).toHaveText('We agreed to ship.');
+  await expect(page.getByText(PROJECT_NOTICE)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Update document' })).toHaveCount(0);
   expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
 });

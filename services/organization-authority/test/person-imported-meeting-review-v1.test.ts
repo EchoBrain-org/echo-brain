@@ -30,6 +30,10 @@ async function world() {
   /** The citation a new answer carries: search lists each source's newest revision only. */
   const newest = (revision_id: string) => originals.deskSearch({ access_token: 'ari', scope: GLOBAL, kinds: ['imported_meeting'] }).items
     .find(item => item.citation.revision_id === revision_id)!.citation;
+  /** Retains another of Ari's meetings, with no card. */
+  const admit = (id: string, changes: Partial<MeetingDocument> = {}) => new SqliteSourceAdmissionStoreV1(f.db).admit({
+    source: meetingSourceEnvelopeV1({ ...fixtureMeeting, ...changes, id, provenance: { ...fixtureMeeting.provenance, external_id: id, canonical_revision: canonicalSha256(id) } }),
+    scope: { organization_id, custody_ref: `person:${f.person.membership_id}`, access_policy_ref: `personal-meeting:${f.sourceKey}`, analysis_policy: 'automatic' } });
   let minutes = 0;
   /**
    * A later provider revision, retained and staged as processing stages it: the fixture meeting's, unless `changes` alter
@@ -59,7 +63,7 @@ async function world() {
   const decide = (action: 'approve' | 'reject', approval_id = f.approvalId) =>
     f.core.decide('desktop', f[action]({ approval_id, command_id: `${action}-${++decided}` }), () => f.session);
   const request = (citation: OriginalContextCitationV1) => ({ schema_version: 1, scope: GLOBAL, citation }) as never;
-  return { ...f, people, originals, route, revise, first: newest(f.first.meeting.provenance.canonical_revision), read, review, decide, request };
+  return { ...f, people, originals, route, admit, revise, first: newest(f.first.meeting.provenance.canonical_revision), read, review, decide, request };
 }
 
 describe('the review badge on imported meeting notes', () => {
@@ -134,12 +138,9 @@ describe('an imported meeting title of any length', () => {
   it("keeps its importer's search and source read working, and gives a meeting with no notes no passage", async () => {
     const f = await world();
     const title = `${'kickoff '.repeat(499)}closingword`;
-    const admit = (id: string, changes: Partial<MeetingDocument>) => new SqliteSourceAdmissionStoreV1(f.db).admit({
-      source: meetingSourceEnvelopeV1({ ...fixtureMeeting, ...changes, id, provenance: { ...fixtureMeeting.provenance, external_id: id, canonical_revision: canonicalSha256(id) } }),
-      scope: { organization_id: f.person.organization_id, custody_ref: `person:${f.person.membership_id}`, access_policy_ref: `personal-meeting:${f.sourceKey}`, analysis_policy: 'automatic' } });
     // One meeting with notes under a title of about 4,000 bytes, and one that has only a transcript.
-    admit('long-title-notes', { title });
-    admit('long-title-transcript', { title: `${title} transcriptonly`, content: [{ id: 'block-1', kind: 'transcript', text: 'Spoken words stay out of every read.' }] });
+    f.admit('long-title-notes', { title });
+    f.admit('long-title-transcript', { title: `${title} transcriptonly`, content: [{ id: 'block-1', kind: 'transcript', text: 'Spoken words stay out of every read.' }] });
     const search = (query: string) => f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, query }).items;
     // A word at the title's end is found, under the v1 heading cut to 1,024 bytes, and the source read names the meeting
     // by a label it can carry.
@@ -151,5 +152,13 @@ describe('an imported meeting title of any length', () => {
     expect(f.route.readSource({ access_token: 'ari', request: f.request(found[0]!.citation) }).citation.label).toBe(`${`Imported meeting: ${title}`.slice(0, 197)}…`);
     expect(search('transcriptonly')).toEqual([]);
     expect(search('cohort')).not.toHaveLength(0);
+  });
+});
+
+describe("a person's imported meetings, however many", () => {
+  it('stay readable past 1,000', async () => {
+    const f = await world();
+    f.db.transaction(() => { for (let index = 1; index <= 1_001; index += 1) f.admit(`meeting-${index}`); })();
+    expect(f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, kinds: ['imported_meeting'] }).items).toHaveLength(1_002);
   });
 });

@@ -32,7 +32,12 @@ export interface PersonReadableRecordV1 {
   readonly approval_id: string;
   readonly record_sha256: Sha256Digest;
   readonly envelope: JsonObject;
+  /** Of the record's audience and association facts, only the projects in the input's `project_ids`. */
+  readonly audience_project_ids: readonly RecordProjectIdV1[];
+  readonly association_project_ids: readonly RecordProjectIdV1[];
 }
+
+type RecordProjectIdV1 = `prj_${string}`;
 
 const DEFAULT_LIMIT = 20;
 
@@ -125,7 +130,13 @@ export class PersonRecordReaderV1 {
     const rows = this.database
       .prepare(
         `SELECT record.position, record.approval_id, record.record_sha256,
-                record.canonical_envelope
+                record.canonical_envelope,
+                (SELECT json_group_array(project_id)
+                   FROM organization_record_project_members_readable_person_record_fact
+                  WHERE record_position = record.position) AS audience_project_ids,
+                (SELECT json_group_array(project_id)
+                   FROM organization_record_project_association_v1
+                  WHERE record_position = record.position) AS association_project_ids
            FROM organization_record_log AS record
           WHERE record.event_kind = 'approved'
             ${exactRecordWhere}
@@ -171,8 +182,13 @@ export class PersonRecordReaderV1 {
       readonly approval_id: string;
       readonly record_sha256: Sha256Digest;
       readonly canonical_envelope: string;
+      readonly audience_project_ids: string;
+      readonly association_project_ids: string;
     }>;
 
+    const granted = new Set<string>(projectIds);
+    const grantedOf = (stored: string) =>
+      Object.freeze((JSON.parse(stored) as RecordProjectIdV1[]).filter((id) => granted.has(id)).sort());
     return Object.freeze(
       rows.map((row) => {
         if (!Number.isSafeInteger(row.position) || row.position < 1) {
@@ -190,6 +206,8 @@ export class PersonRecordReaderV1 {
             parseCanonicalJson(row.canonical_envelope),
             "Person readable V4 envelope",
           ),
+          audience_project_ids: grantedOf(row.audience_project_ids),
+          association_project_ids: grantedOf(row.association_project_ids),
         });
       }),
     );

@@ -25,7 +25,7 @@ import {
   type PersonLiveAnswerV3,
   type PersonListV1,
   type PersonOpenV1,
-  type PersonRecordListV1,
+  type PersonRecordListV2,
   type PersonRecordSearchV2,
   type ContextReply,
   type ContextRouteName,
@@ -469,7 +469,7 @@ export class PersonClient {
   submitUpdateV3(value: PersonUpdateSubmitV3) { return this.context('submitUpdateV3', value); }
   updateStatusV3(requestId: string) { return this.context('updateStatusV3', requestId); }
 
-  async records(limit?: number, query?: string, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV1 | PersonRecordSearchV2> {
+  async records(limit?: number, query?: string, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV2 | PersonRecordSearchV2> {
     return this.withSession(async stored => query !== undefined
       ? await this.authority(stored.authority_origin).searchRecords(stored.session.access_token, query, limit)
       : await this.authority(stored.authority_origin).records(stored.session.access_token, limit, recordSha256));
@@ -527,8 +527,8 @@ export class PersonClient {
     return this.withReadSession((authority, token) => authority.changes(token, signal), signal);
   }
 
-  async projectActivity(signal?: AbortSignal): Promise<PersonProjectActivityV1> {
-    return this.withReadSession((authority, token) => authority.projectActivity(token, signal), signal);
+  async projectActivity(signal?: AbortSignal, includeOwnNotes = false): Promise<PersonProjectActivityV1> {
+    return this.withReadSession((authority, token) => authority.projectActivity(token, signal, includeOwnNotes), signal);
   }
 
   async runs<K extends PersonRunsRequestV1['operation']>(value: Extract<PersonRunsRequestV1, { readonly operation: K }>, signal?: AbortSignal): Promise<PersonRunsResultsV1[K]> {

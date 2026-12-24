@@ -117,6 +117,7 @@ const ERROR_CODES: readonly AuthorityErrorCode[] = ['conflict', 'invalid_request
 const ACCESS_REFUSED: readonly AuthorityErrorCode[] = ['unauthorized', 'not_found', 'stale_access_state'];
 
 const notFound = () => new AuthorityOperationError('not_found', 'item is not available');
+const followUpChanged = () => new AuthorityOperationError('conflict', 'The follow-up changed. Open it again.');
 export function errorCodeV1(error: unknown): string {
   return error instanceof AuthorityOperationError && ERROR_CODES.includes(error.code) ? error.code : 'error';
 }
@@ -608,12 +609,16 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
 
     async set_state(input: Parameters<PersonOpenItemsApplicationV1['set_state']>[0]) {
       const viewer = viewerOf(input.access_token, input.signal);
-      const row = actable(viewer, input.request.item_id, 'set_state');
+      const { item_id, state, expected } = input.request;
+      const row = actable(viewer, item_id, 'set_state');
+      if (expected !== undefined && (row.state !== expected.state || row.state_set_at !== expected.state_set_at ||
+        row.owner_membership_id !== expected.owner_membership_id || row.owner_set_at !== expected.owner_set_at)) throw followUpChanged();
+      const result = (item: ImpactItemRowV1) => checked('set_state', { state, ...(expected ? { state_set_at: item.state_set_at } : {}) });
       // A click that changes nothing writes nothing, so an item keeps who closed it and when.
-      if (row.state === input.request.state) return checked('set_state', { state: row.state });
-      const updated = options.items.setState(row.item_id, input.request.state, viewer.membership);
-      if (updated === undefined) throw notFound();
-      return checked('set_state', { state: updated.state });
+      if (row.state === state) return result(row);
+      const updated = options.items.setState(row.item_id, state, viewer.membership, expected);
+      if (updated === undefined) throw expected === undefined ? notFound() : followUpChanged();
+      return result(updated);
     },
 
     async assign(input: Parameters<PersonOpenItemsApplicationV1['assign']>[0]) {
@@ -631,10 +636,9 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
     async send_item(input: Parameters<PersonOpenItemsApplicationV1['send_item']>[0]) {
       const viewer = viewerOf(input.access_token, input.signal);
       const { request } = input;
-      const changed = () => new AuthorityOperationError('conflict', 'The follow-up changed. Open it again.');
       const { row, access } = ownChatFollowUp(viewer, request.item_id);
       const replay = row.send_command_id === request.command_id;
-      if (!replay && !access.send) throw changed();
+      if (!replay && !access.send) throw followUpChanged();
       // The owner must be an active member. An item nobody owns yet is refused below.
       if (!replay && request.include && (request.owner_membership_id !== undefined || row.owner_match !== 'approver')) {
         activeMember(viewer, request.owner_membership_id ?? row.owner_membership_id);
@@ -645,7 +649,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         case 'sent': case 'replayed': return checked('send_item', { state: result.state });
         case 'unowned': throw new AuthorityOperationError('invalid_request', 'Pick an owner before sending it');
         case 'missing': throw notFound();
-        default: throw changed();
+        default: throw followUpChanged();
       }
     },
 

@@ -29,7 +29,7 @@ import { renamedProject, reread } from './feed.js';
 import { askedWhen } from './format.js';
 import * as freshness from './freshness.js';
 import { message } from './messages.js';
-import { ACTIVE_STATES, CLOSED_STATES, fromChat, ownerRows, ownerShown, ownerUnmatched, reopenSends, sentWords, whoWords } from './needs.js';
+import { ACTIVE_STATES, CLOSED_STATES, fromChat, ownerKey, ownerRows, ownerShown, ownerUnmatched, reopenSends, sentWords, whoWords } from './needs.js';
 
 /** Only me: everything only you can read, filed in a project or not (ADR-0049). Follow-ups: everything you sent, own or last handed on. */
 type Route = { page: 'home' } | { page: 'project'; project: ProjectSummary } | { page: 'organization' } | { page: 'only-me' } | { page: 'tools' } | { page: 'decision' }
@@ -555,8 +555,8 @@ export interface State {
   projectLine: ItemsLine | null;
   projectReads: ProjectReads | null;
   /**
-   * Your projects with something new since you last opened them (ADR-0047): the
-   * sidebar's dots, by project id. Empty while the Authority cannot say.
+   * Destinations with something new since you last opened them: the sidebar's
+   * dots, by project id or 'only-me'.
    */
   news: ReadonlySet<string>;
   /** The project on screen's visit: its rows added after your previous visit are New for it. Null on a first visit. */
@@ -703,6 +703,10 @@ function set(patch: Partial<State>): void {
   }
   // A held update click says what to settle only while it is unsettled, here or in main.
   if (state.updateFailure?.code === 'update_held' && !signOutHeld() && !unresolvedWork().unresolved) state = { ...state, updateFailure: null };
+  if (state.list && (before.list?.items !== state.list.items || visibleFeed(before) === null)) {
+    const destination = visibleFeed();
+    if (destination) seeFeedNotes(destination, state.list.items);
+  }
   const enteredAsk = (before.ask === null) !== (state.ask === null) || !sameScope(before.barScope, state.barScope);
   if (enteredAsk || before.timeline !== state.timeline) scheduleSubjectRenewal(enteredAsk);
   listeners.forEach(listener => listener());
@@ -774,6 +778,7 @@ function applyStatus(status: AppStatus): void {
     // change check, nothing checks in for no one either.
     freshness.stop();
     forgetTimeline();
+    privateNotesSeq += 1;
     set({ news: new Set(), visit: null, privateNotes: [] });
     emptyBar();
     // New project with work on its way stays, out of sight behind the sign-in page: its outcome is still owed, and the
@@ -822,6 +827,7 @@ function forgetAccount(): void {
   // A Home load on its way is the last account's: the next one starts afresh.
   homeLoading = null;
   homeToken += 1;
+  owed.delete(deferredBadgeRefresh);
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
@@ -1520,6 +1526,11 @@ const SEEN_PREFIX = 'echo.projectSeen.';
 let seenKey: string | null = null;
 /** The newest arrival in each project from someone else, as the last activity read said. */
 let arrivals: ReadonlyMap<string, string | null> = new Map();
+const ONLY_ME_NEWS = 'only-me';
+const OWN_NOTE_PREFIX = 'own-note:';
+let ownArrivals: ReadonlyMap<string, string | null> = new Map();
+let captureListDirty: number | null = null;
+let privateNotesDirty = false;
 /** When the activity read last went out: a timer's or a page's check reads it again only after `ACTIVITY_EVERY_MS`. */
 let activityReadAt = 0;
 /** Which activity read is the latest: no check waits on one, so a reply that lands after a later one went is dropped. */
@@ -1547,10 +1558,15 @@ function rememberSeen(account: Expect): void {
   seenKey = `${SEEN_PREFIX}${accountHash(account)}`;
   activityReadAt = 0;
   arrivals = new Map();
+  ownArrivals = new Map();
+  captureListDirty = null;
+  privateNotesDirty = false;
+  activitySeq += 1;
   let kept: unknown = null;
   try { kept = JSON.parse(localStorage.getItem(seenKey) ?? 'null'); } catch { kept = null; }
   seen = kept !== null && typeof kept === 'object' && !Array.isArray(kept)
-    ? Object.fromEntries(Object.entries(kept).filter(([id, at]) => typeof at === 'string' && !Number.isNaN(Date.parse(at)) && id.startsWith('prj_'))) as Record<string, string>
+    ? Object.fromEntries(Object.entries(kept).filter(([id, at]) => typeof at === 'string' && !Number.isNaN(Date.parse(at))
+      && (id.startsWith('prj_') || id === ONLY_ME_NEWS || id.startsWith(`${OWN_NOTE_PREFIX}prj_`)))) as Record<string, string>
     : {};
   const own = seenKey;
   try {
@@ -1567,6 +1583,10 @@ function forgetSeen(): void {
   }
   seen = null;
   seenKey = null;
+  ownArrivals = new Map();
+  captureListDirty = null;
+  privateNotesDirty = false;
+  activitySeq += 1;
 }
 
 function storeSeen(): void {
@@ -1577,6 +1597,36 @@ function storeSeen(): void {
 /** The latest of now and some times on the Authority's clock: a project opened is seen past what arrived in it, whatever the two clocks say. */
 function seenNow(...times: readonly (string | null | undefined)[]): string {
   return new Date(Math.max(Date.now(), ...times.flatMap(at => (at == null || Number.isNaN(Date.parse(at)) ? [] : [Date.parse(at)])))).toISOString();
+}
+
+function ownSeenKey(destination: string): string {
+  return destination === ONLY_ME_NEWS ? destination : `${OWN_NOTE_PREFIX}${destination}`;
+}
+
+function ownUnread(destination: string): boolean {
+  const at = ownArrivals.get(destination);
+  const last = seen?.[ownSeenKey(destination)];
+  return at != null && last !== undefined && Date.parse(at) > Date.parse(last);
+}
+
+function ownSeenAt(at: string | null, last?: string): string {
+  if (at === null) return last ?? '1970-01-01T00:00:00.000Z';
+  return last === undefined || Date.parse(at) > Date.parse(last) ? at : last;
+}
+
+function visibleFeed(current: State = state): string | null {
+  if (!windowOnScreen || current.concealed || askOnScreen(current) || followUpShown(current) || current.reader) return null;
+  const route = current.route;
+  return route.page === 'project' ? route.project.project_id : route.page === 'only-me' ? ONLY_ME_NEWS : null;
+}
+
+function seeOwnNote(destination: string, at = ownArrivals.get(destination)): void {
+  if (seen === null || at === undefined) return;
+  const key = ownSeenKey(destination);
+  const latest = ownSeenAt(at, seen[key]);
+  if (latest === seen[key]) return;
+  seen = { ...seen, [key]: latest };
+  storeSeen();
 }
 
 /**
@@ -1590,6 +1640,7 @@ function visitProject(projectId: string): Pick<State, 'visit' | 'news'> {
     seen = { ...seen, [projectId]: seenNow(arrivals.get(projectId), since) };
     storeSeen();
   }
+  seeOwnNote(projectId);
   const news = new Set(state.news);
   news.delete(projectId);
   return { visit: { project_id: projectId, since }, news };
@@ -1597,7 +1648,7 @@ function visitProject(projectId: string): Pick<State, 'visit' | 'news'> {
 
 /**
  * A freshness check's activity read (ADR-0047): per project you are in, the newest arrival
- * from someone else you can read. A project with an arrival since you last
+ * from someone else you can read, and the caller’s own notes. A project with an arrival since you last
  * opened it has a dot. One seen for the first time is seen now, with none;
  * the one on screen is being seen. Times of projects you are no longer in go.
  * Quiet: a read that fails leaves the dots.
@@ -1614,19 +1665,52 @@ async function readActivity(due: boolean): Promise<void> {
     if (ACCOUNT_GONE.includes(result.failure.code)) accountLost(result.failure);
     return;
   }
-  const open = state.route.page === 'project' && !state.concealed ? state.route.project.project_id : null;
+  const route = state.route;
+  const open = route.page === 'project' && !state.concealed ? route.project.project_id : null;
+  const ownOpen = visibleFeed();
   const kept: Record<string, string> = {};
   const news = new Set<string>();
-  for (const { project_id: id, latest_at: at } of result.value.items) {
+  const previousOwn = ownArrivals;
+  const lastSeen = seen;
+  const own = new Map<string, string | null>();
+  const noteAt = (destination: string, latest: string | null | undefined): void => {
+    const at = latest === undefined ? previousOwn.get(destination) : latest;
+    const key = ownSeenKey(destination);
+    const last = lastSeen[key];
+    if (at === undefined) {
+      if (last !== undefined) kept[key] = last;
+      return;
+    }
+    own.set(destination, at);
+    if (last === undefined || destination === ownOpen) kept[key] = ownSeenAt(at, last);
+    else {
+      kept[key] = last;
+      if (at !== null && Date.parse(at) > Date.parse(last)) news.add(destination);
+    }
+  };
+  for (const { project_id: id, latest_at: at, latest_own_note_at } of result.value.items) {
+    noteAt(id, latest_own_note_at);
     const last = seen[id];
-    if (last === undefined || id === open) { kept[id] = seenNow(at, last); continue; }
-    kept[id] = last;
-    if (at !== null && Date.parse(at) > Date.parse(last)) news.add(id);
+    if (last === undefined || id === open) kept[id] = seenNow(at, last);
+    else {
+      kept[id] = last;
+      if (at !== null && Date.parse(at) > Date.parse(last)) news.add(id);
+    }
   }
+  noteAt(ONLY_ME_NEWS, result.value.latest_private_note_at);
+  const changed = (destination: string) => previousOwn.has(destination) && own.get(destination) !== previousOwn.get(destination);
+  const project = route.page === 'project' ? route.project.project_id : null;
+  const listMoved = (project !== null && changed(project)) || (route.page === 'only-me' && changed(ONLY_ME_NEWS));
+  const homeMoved = route.page === 'home' && changed(ONLY_ME_NEWS);
   seen = kept;
   arrivals = new Map(result.value.items.map(item => [item.project_id, item.latest_at]));
+  ownArrivals = own;
   storeSeen();
   set({ news });
+  if (listMoved) captureListDirty = state.list?.opened ?? null;
+  if (captureListDirty !== null && captureListDirty === state.list?.opened) oweCaptureList();
+  if (homeMoved && state.status?.document_reviews) privateNotesDirty = true;
+  if (privateNotesDirty && route.page === 'home') void loadPrivateNotes();
 }
 
 /** Whether a project's row is New for this visit: added after you last opened the project before. */
@@ -1647,8 +1731,11 @@ function newOnlyMeList(): ListState {
 export async function openOnlyMe(): Promise<void> {
   if (!expect()) return;
   readSeq += 1;
+  seeOwnNote(ONLY_ME_NEWS);
+  const news = new Set(state.news);
+  news.delete(ONLY_ME_NEWS);
   set({
-    route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
+    news, route: { page: 'only-me' }, reader: null, ask: null, sources: null, toast: null, organization: null, roster: null, barScope: { kind: 'global' },
     list: newOnlyMeList(),
   });
   freshness.navigated();
@@ -1657,6 +1744,7 @@ export async function openOnlyMe(): Promise<void> {
 
 /** The visit whose refused project list has already had your access read again. */
 let accessCheckedVisit = 0;
+let quietListSeq = 0;
 
 /**
  * The list's first page (opening the page, or Try again with nothing shown),
@@ -1674,10 +1762,13 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
   if (!account || !list || (how === 'more' && (!list.next || list.loading))) return;
   const { scope, opened } = list;
   const cursor = how === 'more' ? list.next! : undefined;
+  const mine = how === 'quiet' ? ++quietListSeq : quietListSeq;
+  const destination = scope.kind === 'only-me' ? ONLY_ME_NEWS : scope.project_id;
+  const ownAt = ownArrivals.get(destination);
   if (how !== 'quiet') set({ list: { ...list, loading: true, failure: undefined } });
   const result = await rpc('list.page', { expect: account, scope, ...(cursor ? { cursor } : {}) });
   const current = state.list;
-  if (current?.opened !== opened) return; // moved on
+  if (current?.opened !== opened || !sameAccount(account) || (how === 'quiet' && mine !== quietListSeq)) return; // moved on
   const refused = !result.ok && result.failure.code === 'unauthorized' && scope.kind === 'project';
   if (how === 'quiet') {
     if (!result.ok) {
@@ -1686,6 +1777,7 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     }
     if (result.value.meetings_held && current.items.some(item => item.ref.kind === 'meeting')) return;
     const rows = reread({ items: current.items, next: current.next }, { items: result.value.items, next: result.value.next_cursor }, refKey);
+    if (captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
     set({ list: { ...current, items: rows.items, next: rows.next } });
     return;
   }
@@ -1700,7 +1792,20 @@ async function loadList(how: 'first' | 'more' | 'quiet'): Promise<void> {
     return;
   }
   const page = result.value;
+  if (how === 'first' && captureListDirty === opened && ownAt === ownArrivals.get(destination)) captureListDirty = null;
   set({ list: { ...current, loading: false, items: appendPage(how === 'first' ? [] : current.items, page.items, refKey), next: page.next_cursor } });
+}
+
+function seeFeedNotes(destination: string, rows: readonly ListItem[]): void {
+  const newest = rows.find(row => row.ref.kind === 'note');
+  if (!newest) return;
+  seeOwnNote(destination, newest.added_at);
+  if (!seen || !state.news.has(destination) || ownUnread(destination)) return;
+  const other = arrivals.get(destination);
+  if (other && Date.parse(other) > Date.parse(seen[destination] ?? '')) return;
+  const news = new Set(state.news);
+  news.delete(destination);
+  state = { ...state, news };
 }
 
 function refKey(item: ListItem): string { return `${item.ref.kind}:${item.ref.id}`; }
@@ -4141,13 +4246,13 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // closes; its answer is kept, to open from a card's "See answer". Anything else opens Ask.
   if (current.onPage !== undefined && kept.follow_ups !== undefined && await filedOn(current.onPage, kept.follow_ups) && state.ask?.onPage !== undefined) {
     if (state.ask.seq === mine) set({ ask: null, sources: null });
-    void loadHome(false);
+    refreshHomeAfterFollowUp();
     return;
   }
   if (state.ask?.seq !== mine) return;
   set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
   startSources(turn.id);
-  if (kept.follow_ups) void loadHome(false);
+  if (kept.follow_ups) refreshHomeAfterFollowUp();
 }
 
 function notAsking(mine: number): void {
@@ -4764,11 +4869,28 @@ export function setReviewCorrection(correction: ReaderState['correction']): void
   if (reader?.ref.kind === 'note') set({ reader: { ...reader, correction } });
 }
 
-export async function reviewNote(request: DocumentReviewRequestV1) {
+function reviewNoteAccount(contextId: string): Expect | null {
   const account = expect();
   const reader = state.reader;
   if (!state.status?.document_reviews || state.concealed || account === null || reader?.ref.kind !== 'note'
-    || reader.ref.id !== request.context_id || reader.content?.audience !== 'only-me' || reader.importedNext) return null;
+    || reader.ref.id !== contextId || reader.content?.audience !== 'only-me' || reader.importedNext || reader.failure) return null;
+  return account;
+}
+
+export async function openFolderReview(contextId: string) {
+  const account = reviewNoteAccount(contextId);
+  if (!account) return null;
+  const lost: Failure = { code: 'unavailable', retryable: true };
+  const result = await rpc('source.reviewFolder', { expect: account, context_id: contextId }).catch(() => ({ ok: false as const, failure: lost }));
+  if (!sameAccount(account)) return null;
+  if (!result.ok) accountLost(result.failure);
+  return result;
+}
+
+export async function reviewNote(request: DocumentReviewRequestV1) {
+  const account = reviewNoteAccount(request.context_id);
+  const reader = state.reader;
+  if (!account || !reader) return null;
   const lost: Failure = { code: 'unavailable', retryable: true };
   const result = await rpc('documents.review', { request, expect: account }).catch(() => ({ ok: false as const, failure: lost }));
   if (!sameAccount(account)) return null;
@@ -5150,12 +5272,30 @@ export function toastOpensOnlyMe(toast: string): boolean {
   return toast === SAVED_FOR_YOU || toast.startsWith(`${SAVED_FOR_YOU} · `);
 }
 
+function acknowledgeSavedNote(compose: ComposeState, receivedAt: string): void {
+  if (seen === null) return;
+  const destinations = [...filedIn(compose), ...(audienceOf(compose).kind === 'only-me' ? [ONLY_ME_NEWS] : [])];
+  const news = new Set(state.news);
+  for (const destination of destinations) {
+    const key = ownSeenKey(destination);
+    const last = seen[key];
+    if (ownUnread(destination) && ownArrivals.get(destination) !== receivedAt) continue;
+    if (last !== undefined && Date.parse(last) >= Date.parse(receivedAt)) continue;
+    seen = { ...seen, [key]: receivedAt };
+    const otherAt = arrivals.get(destination);
+    if (otherAt == null || Date.parse(otherAt) <= Date.parse(seen[destination] ?? receivedAt)) news.delete(destination);
+  }
+  storeSeen();
+  set({ news });
+}
+
 /**
  * The Authority confirmed it: the sheet closes itself, and the toast says
  * where it went. The list on screen that holds it is read again: Only me
  * holds every save only you can read, a project page what is filed in it.
  */
-function saved(compose: ComposeState, extraction: Extraction | undefined): void {
+function saved(compose: ComposeState, extraction: Extraction | undefined, receivedAt?: string): void {
+  if (!compose.file && receivedAt !== undefined) acknowledgeSavedNote(compose, receivedAt);
   setCompose(null);
   set({ toast: savedLabel(compose, extraction) });
   const route = state.route;
@@ -5199,7 +5339,7 @@ export async function sendCompose(): Promise<void> {
     accountLost(result.failure);
     return;
   }
-  saved(current, result.value.extraction);
+  saved(current, result.value.extraction, result.value.received_at);
 }
 
 export async function checkCompose(): Promise<void> {
@@ -5210,7 +5350,7 @@ export async function checkCompose(): Promise<void> {
   const result = await rpc('writes.status', { expect: account, request_id: compose.requestId, kind: compose.file ? 'document' : 'note' });
   const current = state.compose;
   if (current?.seq !== compose.seq) return;
-  if (result.ok && result.value.state === 'saved') { saved(current, result.value.extraction); return; }
+  if (result.ok && result.value.state === 'saved') { saved(current, result.value.extraction, result.value.received_at); return; }
   if (result.ok && result.value.state === 'not_saved') {
     // It never arrived: sending the same request again is safe.
     setCompose({ ...current, status: 'error', failure: { code: 'not_saved', retryable: true } });
@@ -5343,6 +5483,16 @@ const topView = () => { const view = followUpShown(); return view?.kind === 'lis
 const decisionView = () => { const view = followUpShown(); return view?.kind === 'decision' && state.decision?.seq === view.seq ? state.decision : null; };
 const projectShown = () => (state.route.page === 'project' ? state.route.project : null);
 
+const CAPTURE_LIST_SURFACE: Surface = {
+  areas: [], shows: () => state.route.page === 'project' || state.route.page === 'only-me', busy: () => state.list?.loading === true,
+  read: () => loadList('quiet'),
+};
+
+function oweCaptureList(): void {
+  owed.set(CAPTURE_LIST_SURFACE, owed.get(CAPTURE_LIST_SURFACE) === true);
+  settleOwed();
+}
+
 const SURFACES: readonly Surface[] = [
   // Home, and the decision page over it: their rows, and the decision's check (only new rows read live, but on a return).
   // Sign-in can finish behind the browser, before Home has loaded. Returning must also read that uninitialized Home.
@@ -5362,9 +5512,10 @@ const SURFACES: readonly Surface[] = [
   { areas: ['follow_ups', 'reviews'], shows: () => impactLineShown() !== null,
     read: () => loadLine('impactLine', impactLineShown()!.scope, impactLineShown()!.id) },
   // The page itself, on a return: a project's feed and members, Only me, Tools, People & invites, a sidebar whose read failed.
-  { areas: [], shows: () => projectShown() !== null, read: () => Promise.all([loadList('quiet'),
-    state.roster?.projectId === projectShown()?.project_id ? loadRoster(state.roster!.projectId) : null]) },
-  { areas: [], shows: () => state.route.page === 'only-me', read: () => loadList('quiet') },
+  CAPTURE_LIST_SURFACE,
+  { areas: [], shows: () => projectShown() !== null, read: async () => {
+    if (state.roster?.projectId === projectShown()?.project_id) await loadRoster(state.roster!.projectId);
+  } },
   { areas: [], shows: () => state.route.page === 'tools', read: () => loadToolList(true) },
   { areas: [], shows: () => state.route.page === 'organization', read: () => loadEmployees() },
   { areas: [], shows: () => Boolean(state.projects.failure || state.archivedProjects.failure), read: () => refreshSidebar() },
@@ -5620,7 +5771,7 @@ export function homeCategories(rows: readonly NeedRow[]): HomeCategory[] {
 
 /** A load of Home's altitudes is the last account's, or an earlier one's, once this moves on. */
 let altitudeToken = 0;
-let altitudeLoading: { key: string; done: Promise<void> } | null = null;
+let altitudeLoading: { key: string; done: Promise<void>; changed: ReadonlySet<string>; rowsOnly: boolean } | null = null;
 /** A fresh read was asked for and has not finished: the next load reads everything again, whatever asked for it. */
 let altitudeOwed = false;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -5752,14 +5903,14 @@ function settle(): void {
  * What Home's altitude shows, read. Fresh (Home shown again, a return, a
  * change): every project's counts and waiting follow-ups again, and a
  * person's live; never joined to a load on its way, whose reads may predate
- * the change. Otherwise (a zoom), only what is new: projects not read yet,
- * and the project zoomed into. A project zoomed into reads all its follow-ups,
+ * the change. A local change reads rows and counts for the affected projects.
+ * A zoom reads projects not read yet and the project zoomed into, which reads all its follow-ups,
  * then its waiting ones live; a person's are read live one by one, every
  * one, a few at a time, from projects still on your list. When the sidebar shows
  * only its first pages, Home reads every page. A newer load, or another
  * account, stops an older one at its next project.
  */
-export function loadAltitude(fresh = true): Promise<void> {
+export function loadAltitude(fresh = true, projects?: readonly string[]): Promise<void> {
   const account = expect();
   if (!account) return Promise.resolve();
   followFocus();
@@ -5768,7 +5919,10 @@ export function loadAltitude(fresh = true): Promise<void> {
   const again = altitudeOwed;
   // A load on its way is joined only for the same zoom over the same projects: one that just joined your list is read.
   const key = [level, project_id, membership_id, ...altitudeProjects().map(project => project.project_id)].join(' ');
-  if (!again && altitudeLoading?.key === key) return altitudeLoading.done;
+  if (!again && !projects && altitudeLoading?.key === key) return altitudeLoading.done;
+  const changed = new Set(altitudeLoading?.changed);
+  for (const id of projects ?? []) changed.add(id);
+  const rowsOnly = projects !== undefined && !again && (!altitudeLoading || altitudeLoading.rowsOnly);
   const token = ++altitudeToken;
   const mine = () => token === altitudeToken && sameAccount(account);
   const run = async () => {
@@ -5780,15 +5934,16 @@ export function loadAltitude(fresh = true): Promise<void> {
     const listed = altitudeProjects().map(project => project.project_id);
     if (listed.length > 0 && !state.altitude.settled && settleTimer === null) settleTimer = setTimeout(settle, SETTLE_MS);
     const zoomed = state.altitude.level === 'project' ? state.altitude.project_id : null;
-    // Due: everything on a fresh read; else the project zoomed into, and any not read, failed, or cut short by a newer load.
     const due = listed.filter(id => {
+      if (rowsOnly) return changed.has(id);
       const read = state.altitude.reads[id];
-      return again || id === zoomed || !read || read.failure !== undefined || read.loading;
+      return again || changed.has(id) || id === zoomed || !read || read.failure !== undefined || read.loading;
     });
     await inTurns(due, PROJECT_READS_AT_ONCE, async id => {
       if (!mine()) return;
       const focus = id === zoomed;
-      setRead(id, { loading: true, ...(focus ? { reading: true } : {}) });
+      const live = focus && !rowsOnly;
+      setRead(id, { loading: true, reading: live });
       const [counts, active, all] = await Promise.all([
         readItems(account, { scope: 'project', id, read: 'counts' }, null, 1),
         readItems(account, { scope: 'project', id, read: 'rows', states: ['unsent', 'open'] }, null, Number.POSITIVE_INFINITY, mine),
@@ -5801,9 +5956,8 @@ export function loadAltitude(fresh = true): Promise<void> {
       // Only the project zoomed into keeps its done follow-ups: another's would go stale here, unread again.
       setRead(id, {
         loading: false, failure: undefined, counts: counts.ok ? counts.last.summary : null, active: rows(active), all: all ? rows(all) : null,
-        ...(focus ? {} : { reading: false }),
       });
-      if (!focus) return;
+      if (!live) return;
       // Then what its waiting follow-ups say now in their tools: the first page, as the project's follow-ups list reads it.
       const now = await readItems(account, { scope: 'project', id, states: ['unsent', 'open'] }, null, 1);
       if (!mine()) return;
@@ -5811,7 +5965,7 @@ export function loadAltitude(fresh = true): Promise<void> {
       setRead(id, { reading: false });
     });
     if (!mine()) return;
-    if (state.altitude.level === 'person' && membership_id !== null) {
+    if (!rowsOnly && state.altitude.level === 'person' && membership_id !== null) {
       const theirs = listed.flatMap(id => state.altitude.reads[id]?.active ?? [])
         .filter(item => item.owner.membership_id === membership_id && !unowned(item) && item.kind !== 'action');
       const unread = [...new Map(theirs.map(item => [item.item_id, item])).values()]
@@ -5830,7 +5984,7 @@ export function loadAltitude(fresh = true): Promise<void> {
   };
   // Started after it is known as the load on its way, so a load asked for meanwhile can join it.
   const done = Promise.resolve().then(run);
-  altitudeLoading = { key, done };
+  altitudeLoading = { key, done, changed, rowsOnly };
   void done.finally(() => { if (altitudeLoading?.done === done) altitudeLoading = null; });
   return done;
 }
@@ -5913,8 +6067,10 @@ async function loadPrivateNotes(): Promise<void> {
   const account = expect();
   if (!account || !state.status?.document_reviews || state.concealed || state.route.page !== 'home') return;
   const mine = ++privateNotesSeq;
+  const ownAt = ownArrivals.get(ONLY_ME_NEWS);
   const result = await rpc('list.page', { expect: account, scope: { kind: 'only-me' } }).catch(() => null);
-  if (mine !== privateNotesSeq || !sameAccount(account) || !result?.ok) return;
+  if (mine !== privateNotesSeq || !sameAccount(account) || !state.status?.document_reviews || !result?.ok) return;
+  if (ownAt === ownArrivals.get(ONLY_ME_NEWS)) privateNotesDirty = false;
   set({ privateNotes: result.value.items.filter(note => note.ref.kind === 'note' && note.visibility === 'only-me').slice(0, 4) });
 }
 
@@ -5947,16 +6103,20 @@ async function readHome(mine: number, fresh: boolean): Promise<void> {
   updateDecisionRuns(home.runs);
 }
 
+let latestWaitingRead = 0;
+
 /**
  * What waits on you: its rows at once, rows only from ECHO's own fields;
  * then, only while Home itself shows, read live (`readHomeLive`), which goes
  * on by itself once the rows are read. Settles once the rows are read; a
  * failed read keeps the rows Home had, and says nothing.
  */
-function readWaiting(mine: number, fresh: boolean): Promise<void> {
+function readWaiting(mine: number, fresh: boolean, forBadge = false): Promise<void> {
+  const read = ++latestWaitingRead;
   return runsCommand({ schema_version: 1, operation: 'home', read: 'rows' }).then(value => {
-    const home = homeShown(mine);
-    if (home) set({ home: { ...home, open: value } });
+    const home = forBadge ? state.home : homeShown(mine);
+    if (read !== latestWaitingRead || home?.seq !== mine) return;
+    set({ home: { ...home, open: value } });
     // Started as soon as the rows are in, before whoever waits on them goes on.
     if (homeInSight()) void readHomeLive(mine, fresh);
   }, () => undefined);
@@ -6346,8 +6506,8 @@ type ListSource = { scope: 'involved' | 'record' | 'project'; id?: string; ids?:
  * A follow-ups list, a page at a time. Current work (Not sent and Open) shows
  * first, as one list, so it is never behind More; each closed group (Done,
  * Dismissed) shows its rows once opened: a meeting's and a notification's
- * start open, yours and a project's closed ("Done · 12"). Not sent rows you
- * may send are ticked to Send or Dismiss them. Its owner line shows one
+ * start open, yours and a project's closed ("Done · 12"). Current rows you
+ * may dismiss can be ticked. Its owner line shows one
  * owner's rows at a time, or everyone's.
  */
 export type FollowUpList = ListSource & ListFields;
@@ -6367,8 +6527,8 @@ interface ListFields extends ChangeView {
   summary: OpenItemsView['summary'] | null;
   /** A meeting's own check, from its list's reads: `mine` when you approved it, so its decision page is yours to open. */
   stage: PersonImpactStageV1 | null;
-  /** Not sent rows ticked. A meeting's list ticks every one on its first read; nothing keeps them past the list. */
   ticks: Readonly<Record<string, boolean>>;
+  undoDismissals?: readonly OpenItemView[];
   sends: Readonly<Record<string, SendCommand>>;
   expanded: Readonly<Partial<Record<ClosedState, true>>>;
   /** The row whose page was opened from this list last: coming back, it takes the focus. */
@@ -6448,11 +6608,29 @@ function changeView(): FollowUpList | ItemPage | null {
   return view?.kind === 'decision' ? null : view;
 }
 
+function sameOwner(before: OpenItemView, after: OpenItemView): boolean {
+  return before.owner.membership_id === after.owner.membership_id && before.owner_set_at === after.owner_set_at && ownerKey(before) === ownerKey(after);
+}
+
+function sameSelection(before: OpenItemView, after: OpenItemView): boolean {
+  return before.state === after.state && before.state_set_at === after.state_set_at && sameOwner(before, after);
+}
+
+function keepSelection(view: FollowUpList, previous: FollowUpList): FollowUpList {
+  const before = previous.items === view.items ? null : new Map(previous.items.map(row => [row.item_id, row]));
+  const selected = tickedRows(view).filter(item => {
+    const prior = before?.get(item.item_id);
+    return !prior || sameSelection(prior, item);
+  });
+  return { ...view, owner: ownerShown(view.items, view.owner) ?? undefined, ticks: selectedTicks(selected) };
+}
+
 function setView(view: FollowUpView): void {
   const stack = followUpsShown();
-  // A list's owner filter with none of its rows left shows everyone's (All), and stays so: a later read bringing one back filters nothing.
-  const next = view.kind === 'list' && view.owner !== undefined && ownerShown(view.items, view.owner) === null ? { ...view, owner: undefined } : view;
-  if (stack?.views.some(entry => entry.seq === view.seq)) set({ followUps: { ...stack, views: stack.views.map(entry => (entry.seq === view.seq ? next : entry)) } });
+  const previous = stack?.views.find(entry => entry.seq === view.seq);
+  if (!stack || !previous) return;
+  const next = view.kind === 'list' && previous.kind === 'list' ? keepSelection(view, previous) : view;
+  set({ followUps: { ...stack, views: stack.views.map(entry => entry.seq === view.seq ? next : entry) } });
 }
 
 function pushView(view: FollowUpView): void {
@@ -6498,17 +6676,17 @@ export function openYourFollowUps(): Promise<void> {
   return readList(list.seq, 'first');
 }
 
-/**
- * The follow-ups a notification counted, over the page on screen: exactly those, as you may see them now, each read by its
- * id (its row from the check at once, then rows only, then live what each lacks); one you can no longer see is left out.
- * Opened from the notification, while another app may still be in front. Already showing, it is read again.
- */
-function openToldFollowUps(item_ids: readonly string[]): Promise<void> {
+export function openCardList(ids: readonly string[]): Promise<void> {
+  if (state.concealed || !cardsShown()) return Promise.resolve();
+  return openFollowUpsById(ids, 'Follow-ups', []);
+}
+
+function openFollowUpsById(item_ids: readonly string[], title: string, items: readonly OpenItemView[]): Promise<void> {
   if (!expect()) return Promise.resolve();
   const top = followUpShown();
   if (top?.kind === 'list' && top.ids?.join() === item_ids.join()) return readList(top.seq, 'again');
-  const list: FollowUpList = { ...newList({ ids: [...item_ids] }, 'Changed follow-ups'),
-    items: item_ids.flatMap(id => { const row = freshness.toldRow(id); return row ? [row] : []; }), reads: [{ parts: ['active', ...CLOSED_STATES], pages: [], next: null }] };
+  const list: FollowUpList = { ...newList({ ids: [...item_ids] }, title), items,
+    reads: [{ parts: ['active', ...CLOSED_STATES], pages: [], next: null }] };
   pushView(list);
   freshness.navigated();
   return readList(list.seq, 'first');
@@ -6610,7 +6788,7 @@ function mergeRows(shown: readonly OpenItemView[], read: readonly OpenItemView[]
  * it showed (after a change over the list), so rows move between groups in
  * place. Rows read replace what showed of them. A meeting's
  * first read ticks every Not sent row you may send; any other keeps the ticks
- * of rows still not sent. A read that fails keeps what shows, and Try again
+ * of rows still eligible. A read that fails keeps what shows, and Try again
  * repeats it. Then a closed group opened while it was on its way is read, and
  * the rows that show and were never read live are (`fillLive`); a read again
  * does not wait for that.
@@ -6647,11 +6825,11 @@ async function readList(mine: number, how: ListRead): Promise<void> {
   if (!current) return;
   if (failure && part === null) { setView({ ...current, loading: false, failed: { read: how, failure } }); return; }
   const items = mergeRows(part === null ? [] : current.items, rows);
-  const ticked = how === 'first' && current.scope === 'record' ? items.filter(sendable) : items.filter(item => sendable(item) && current.ticks[item.item_id]);
+  const ticks = how === 'first' && current.scope === 'record' ? selectedTicks(items.filter(sendable)) : current.ticks;
   setView({
     ...current, loading: false, items, ...(failure ? { failed: { read: how, failure } } : { reads }),
     ...(last ? { summary: last.summary, stage: stageFor(last, current.scope, current.id) } : {}),
-    ticks: Object.fromEntries(ticked.map(item => [item.item_id, true])), ...(!failure && part === null ? { stale: false } : {}),
+    ticks, ...(!failure && part === null ? { stale: false } : {}),
   });
   if (failure) return;
   // A closed group opened while this read was on its way was not read with it: it is read now, and then what shows, live.
@@ -6755,18 +6933,39 @@ export function filterOwner(owner: string | null): void {
   const list = shownView('list');
   if (!list || list.busy) return;
   const next = owner === null || owner === list.owner ? undefined : owner;
-  const shown = new Set(ownerRows(list.items, next).map(item => item.item_id));
-  setView({ ...list, owner: next, picker: null, ticks: Object.fromEntries(Object.entries(list.ticks).filter(([item_id]) => shown.has(item_id))) });
+  setView({ ...list, owner: next, picker: null });
 }
 
-/** The Not sent rows a list would send: ticked, sendable, and shown under its owner filter. */
-export function tickedRows(list: FollowUpList): OpenItemView[] {
-  return ownerRows(list.items, list.owner).filter(item => list.ticks[item.item_id] && sendable(item));
+export function canDismissFollowUp(item: OpenItemView): boolean {
+  return dismissable(item) || (item.state === 'open' && item.can.set_state);
+}
+
+export function selectableRows(list: FollowUpList): OpenItemView[] {
+  return ownerRows(list.items, list.owner).filter(canDismissFollowUp);
+}
+
+export function tickedRows(list: FollowUpList, action: 'send' | 'dismiss' = 'dismiss'): OpenItemView[] {
+  return selectableRows(list).filter(item => list.ticks[item.item_id] && (action === 'dismiss' || sendable(item)));
+}
+
+function selectedTicks(items: readonly OpenItemView[]): Record<string, boolean> {
+  return Object.fromEntries(items.map(item => [item.item_id, true]));
+}
+
+export function listActs(list: FollowUpList): boolean {
+  return !list.busy && !list.loading && !list.failed;
 }
 
 export function tickFollowUp(item_id: string): void {
   const list = shownView('list');
-  if (list && !list.busy) setView({ ...list, ticks: { ...list.ticks, [item_id]: !list.ticks[item_id] }, said: null });
+  if (list && listActs(list) && selectableRows(list).some(item => item.item_id === item_id)) {
+    setView({ ...list, ticks: { ...list.ticks, [item_id]: !list.ticks[item_id] }, said: null });
+  }
+}
+
+export function selectFollowUps(all: boolean): void {
+  const list = shownView('list');
+  if (list && listActs(list)) setView({ ...list, ticks: all ? selectedTicks(selectableRows(list)) : {}, said: null });
 }
 
 /** What a change that did not go says. A conflict shows what changed at once, as the view is read again, so it asks for no Refresh. */
@@ -6774,18 +6973,38 @@ function changeFailed(failure: Failure): Said {
   return { words: failure.code === 'conflict' ? 'That changed meanwhile.' : message(failure), error: true };
 }
 
-/** A change made from a view (sent, or maybe sent): every view under it, and the page under them all, are read again when they show. */
-function changedFrom(mine: number): void {
-  const stack = followUpsShown();
-  const at = stack?.views.findIndex(view => view.seq === mine) ?? -1;
-  if (!stack || at < 0) return;
-  set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
+const deferredBadgeRefresh: Surface = {
+  areas: [], shows: () => state.home !== null && !homeUnder(),
+  read: () => readWaiting(state.home!.seq, false, true),
+};
+
+function refreshHomeAfterFollowUp(items: readonly OpenItemView[] = []): void {
+  if (!expect()) return;
+  if (!canSee()) { owed.set(deferredBadgeRefresh, false); return; }
+  if (state.home) void readWaiting(state.home.seq, false, true);
+  if (state.route.page !== 'home') return;
+  const projects = items.flatMap(item => item.decision?.project_ids ?? []);
+  if (projects.length > 0) void loadAltitude(false, projects);
 }
 
-interface Attempt { failure?: Failure; unknown: boolean }
+/** A change made from a view (sent, or maybe sent): every view under it, and the page under them all, are read again when they show. */
+function changedFrom(mine: number, items: readonly OpenItemView[]): void {
+  const stack = followUpsShown();
+  const at = stack?.views.findIndex(view => view.seq === mine) ?? -1;
+  if (stack && at >= 0) {
+    set({ followUps: { ...stack, changed: true, views: stack.views.map((view, index) => (index < at ? { ...view, stale: true } : view)) } });
+  }
+  refreshHomeAfterFollowUp(items);
+}
+
+interface Attempt { failure?: Failure; unknown: boolean; stateSetAt?: string | null }
 
 async function attempt(request: Extract<PersonRunsRequestV1, { readonly operation: 'send' | 'set_state' | 'assign' | 'send_item' | 'edit' }>): Promise<Attempt> {
   try {
+    if (request.operation === 'set_state' && request.expected) {
+      const result = await runsCommand(request);
+      return { unknown: false, stateSetAt: result.state_set_at };
+    }
     await runsCommand(request);
     return { unknown: false };
   } catch (error) {
@@ -6892,6 +7111,21 @@ function editChange(item_id: string, changes: ItemEdit) {
   };
 }
 
+async function changeSelectedState(account: Expect, seq: number, item: OpenItemView, state: 'open' | 'not_relevant'): Promise<Attempt | null> {
+  const read = await readOne(account, item.item_id);
+  if (!viewOf('list', seq) || !sameAccount(account)) return null;
+  if ('failure' in read) return { failure: read.failure, unknown: false };
+  const previous = state === 'open' ? 'not_relevant' : 'open';
+  if (item.state !== previous || !read.item.can.set_state || !sameSelection(item, read.item)
+    || (state === 'open' && read.item.state_set_by?.membership_id !== account.membership_id)) {
+    return { failure: { code: 'conflict', retryable: false }, unknown: false };
+  }
+  return attempt({
+    schema_version: 1, operation: 'set_state', item_id: item.item_id, state,
+    expected: { state: previous, state_set_at: item.state_set_at, owner_membership_id: item.owner.membership_id, owner_set_at: item.owner_set_at },
+  });
+}
+
 /** Where a row is sent from: its check (run), all its ticked rows in one send; or, from a chat, on its own. */
 function sendBatch(item: OpenItemView): string {
   return item.run_id ?? `item:${item.item_id}`;
@@ -6902,8 +7136,8 @@ function notSent(include: boolean): string {
 }
 
 /**
- * Send N or Dismiss N: the ticked Not sent rows that show, one send per check (run)
- * listing only those items, to their owners (`include`) or dismissed (F1),
+ * Send N sends the selected sendable rows; Dismiss N dismisses all selected rows. One send per check (run) or
+ * chat draft, followed by state changes for the open rows,
  * for the account shown when it was clicked; it stops once the list closes or
  * the account changes. The list stays: it is read again rows only, which
  * moves the rows in place and settles a send whose outcome was unknown (one
@@ -6914,48 +7148,62 @@ function notSent(include: boolean): string {
 export async function sendTicked(include: boolean): Promise<void> {
   const list = shownView('list');
   const account = expect();
-  if (!list || !account || list.busy || list.loading || state.concealed) return;
-  const ticked = tickedRows(list);
+  if (!list || !account || !listActs(list) || state.concealed) return;
+  const ticked = tickedRows(list, include ? 'send' : 'dismiss');
   if (ticked.length === 0) return;
   setView({ ...list, busy: true, said: null, picker: null });
   const sends: Record<string, SendCommand> = { ...list.sends };
-  const tried = new Map<string, Failure | undefined>();
-  for (const batch of new Set(ticked.map(sendBatch))) {
+  const tried = new Map<string, Attempt>();
+  const unsent = ticked.filter(item => item.state === 'unsent');
+  for (const batch of new Set(unsent.map(sendBatch))) {
     // One Send takes all of a run's ticked items; a follow-up from a chat is a batch of its own.
-    const part = ticked.filter(item => sendBatch(item) === batch);
+    const part = unsent.filter(item => sendBatch(item) === batch);
     if (!viewOf('list', list.seq) || !sameAccount(account)) break;
     const sent = await sendRows(part, include, sends[batch]);
     if (sent.unknown) sends[batch] = sent.command; else delete sends[batch];
-    for (const item of part) tried.set(item.item_id, sent.failure);
+    for (const item of part) tried.set(item.item_id, sent);
     if (sent.failure) break;
   }
-  if (!viewOf('list', list.seq) || !sameAccount(account)) return;
+  if (![...tried.values()].some(result => result.failure)) {
+    for (const item of ticked.filter(item => item.state === 'open')) {
+      if (!viewOf('list', list.seq) || !sameAccount(account)) break;
+      const result = await changeSelectedState(account, list.seq, item, 'not_relevant');
+      if (!result) break;
+      tried.set(item.item_id, result);
+      if (result.failure) break;
+    }
+  }
+  if (!sameAccount(account)) return;
+  const triedRows = ticked.filter(item => tried.has(item.item_id));
+  const failedOf = (item: OpenItemView) => tried.get(item.item_id)?.failure;
+  const unknown = (item: OpenItemView) => tried.get(item.item_id)?.unknown === true;
+  const changed = triedRows.filter(item => failedOf(item) === undefined || unknown(item));
+  if (changed.length > 0) changedFrom(list.seq, changed);
+  if (!viewOf('list', list.seq)) return;
   await readList(list.seq, 'again');
   const current = viewOf('list', list.seq);
   if (!current || !sameAccount(account)) return;
   const fresh = new Map(current.failed ? [] : current.items.map(item => [item.item_id, item]));
-  const triedRows = ticked.filter(item => tried.has(item.item_id));
-  const failedOf = (item: OpenItemView) => tried.get(item.item_id);
-  const unknown = (item: OpenItemView) => {
-    const failed = failedOf(item);
-    return failed !== undefined && outcomeUnknown(failed, false);
-  };
-  // A row of a send whose outcome was unknown that the read again did not bring (it went to a closed group that does not show, or
-  // that read failed) is read on its own, rows only.
-  const unread = triedRows.filter(item => unknown(item) && !fresh.has(item.item_id));
+  const unread = triedRows.filter(item => (unknown(item) || (item.state === 'open' && failedOf(item) === undefined)) && !fresh.has(item.item_id));
   for (const read of await Promise.all(unread.map(item => readOne(account, item.item_id)))) if ('item' in read) fresh.set(read.item.item_id, read.item);
   if (!viewOf('list', list.seq) || !sameAccount(account)) return;
   // What went: every row of a send that was answered, and of one whose outcome was unknown, each row read again as sent (or
   // dismissed) by it. One read again as something else happened meanwhile did not go, and has nothing to replay.
-  const went = triedRows.filter(item => failedOf(item) === undefined || (unknown(item) && fresh.has(item.item_id) && landedAs(include)(fresh.get(item.item_id)!)));
-  const elsewhere = triedRows.filter(item => !went.includes(item) && unknown(item) && fresh.has(item.item_id) && fresh.get(item.item_id)!.state !== 'unsent');
+  const went = triedRows.filter(item => {
+    const read = fresh.get(item.item_id);
+    return failedOf(item) === undefined || (unknown(item) && read !== undefined && (item.state === 'open' ? read.state === 'not_relevant' : landedAs(include)(read)));
+  });
+  const elsewhere = triedRows.filter(item => item.state === 'unsent' && !went.includes(item) && unknown(item) && fresh.has(item.item_id) && fresh.get(item.item_id)!.state !== 'unsent');
   // A kept command belongs to the one part whose outcome was unknown: it is let go once a row of that part is settled, never
   // because an earlier part of the same meeting went.
-  for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => sendBatch(item) === batch && unknown(item))) delete sends[batch];
-  if (went.length > 0 || elsewhere.length > 0 || triedRows.some(item => sends[sendBatch(item)] !== undefined)) changedFrom(list.seq);
-  const failure = [...tried.values()].find(failed => failed !== undefined);
+  for (const batch of Object.keys(sends)) if ([...went, ...elsewhere].some(item => item.state === 'unsent' && sendBatch(item) === batch && unknown(item))) delete sends[batch];
+  const failure = [...tried.values()].find(result => result.failure)?.failure;
   const sentTo = went.map(item => recipient(item, failedOf(item) === undefined, fresh.get(item.item_id) ?? null));
-  const since = went.flatMap(item => { const read = fromChat(item) ? fresh.get(item.item_id) : undefined; const words = read ? sinceWords(read, include) : null; return words === null ? [] : [words]; });
+  const since = went.flatMap(item => {
+    const read = fresh.get(item.item_id);
+    const words = read && (fromChat(item) || item.state === 'open') ? sinceWords(read, include) : null;
+    return words === null ? [] : [words];
+  });
   // One not read again names no one: who has it now is not known ("Sent", "Sent 2"). A dismissal names no one anyway.
   const named = sentTo.filter((owner): owner is OpenItemView['owner'] => owner !== null);
   const sentLine = !include ? sentWords(went.map(item => item.owner), account.membership_id, false)
@@ -6964,14 +7212,28 @@ export async function sendTicked(include: boolean): Promise<void> {
     : since.length === 1 ? `${sentLine}. ${since[0]}` : `${sentLine} · ${since.length} changed since`;
   const other = elsewhere.length === 0 ? null
     : elsewhere.length === 1 ? meanwhileWords(fresh.get(elsewhere[0]!.item_id)!, include, account.membership_id) : `${elsewhere.length} changed meanwhile`;
-  const left = ticked.length - went.length - elsewhere.length;
-  // A send whose outcome was unknown, its rows read again still Not sent, did not go.
-  const missed = failure !== undefined && outcomeUnknown(failure, false) && triedRows.every(item => went.includes(item) || elsewhere.includes(item) || fresh.get(item.item_id)?.state === 'unsent');
+  const unconfirmed = triedRows.filter(item => {
+    if (item.state !== 'open' || !unknown(item) || went.includes(item)) return false;
+    const read = fresh.get(item.item_id);
+    return !read || read.state !== item.state || read.state_set_at !== item.state_set_at;
+  }).length;
+  const left = ticked.length - went.length - elsewhere.length - unconfirmed;
+  const missed = triedRows.some(unknown) && triedRows.every(item => went.includes(item) || elsewhere.includes(item) || fresh.get(item.item_id)?.state === item.state);
   const rest = left === 0 ? null : `${left} not ${include ? 'sent' : 'dismissed'}, try again`;
-  const said: Said = other === null && left === 0 ? { words: done! }
-    : done !== null || other !== null ? { words: [done, other, rest].filter((part): part is string => part !== null).join(' · '), error: true }
+  const uncertain = unconfirmed === 0 ? null : `${unconfirmed} dismissal${unconfirmed === 1 ? '' : 's'} unconfirmed. Check Dismissed or try reading again.`;
+  const said: Said = other === null && left === 0 && uncertain === null ? { words: done! }
+    : done !== null || other !== null || uncertain !== null ? { words: [done, other, rest, uncertain].filter((part): part is string => part !== null).join(' · '), error: true }
     : missed ? { words: notSent(include), error: true } : changeFailed(failure ?? { code: 'failed', retryable: true });
-  setView({ ...viewOf('list', list.seq)!, busy: false, sends, said });
+  const undoDismissals = went.flatMap(item => {
+    const row = fresh.get(item.item_id);
+    return item.state === 'open' && failedOf(item) === undefined && row?.state === 'not_relevant' && row.can.set_state && sameOwner(item, row)
+      && row.state_set_at !== null && row.state_set_at === tried.get(item.item_id)?.stateSetAt && row.state_set_by?.membership_id === account.membership_id ? [row] : [];
+  });
+  if (undoDismissals.length > 0) said.undo = true;
+  if (went.some(item => item.state === 'open') && undoDismissals.length < went.length) said.words += undoDismissals.length === 0 ? ' · See Dismissed.' : ' · See Dismissed for other items.';
+  const latest = viewOf('list', list.seq)!;
+  const finished = new Set([...went, ...elsewhere].map(item => item.item_id));
+  setView({ ...latest, busy: false, sends, said, undoDismissals, ticks: selectedTicks(tickedRows(latest).filter(item => !finished.has(item.item_id))) });
 }
 
 /**
@@ -7090,18 +7352,19 @@ function itemIn(view: FollowUpList | ItemPage, item_id: string): OpenItemView | 
  * again after it, to show what is so now. Answers whether it went, and
  * whether that is still unknown.
  */
-async function changeItem(view: FollowUpList | ItemPage, item_id: string, write: () => Promise<Attempt>, reread: () => Promise<OneRead | null>,
+async function changeItem(view: FollowUpList | ItemPage, item: OpenItemView, write: () => Promise<Attempt>, reread: () => Promise<OneRead | null>,
   landed: (item: OpenItemView) => boolean, done: Said | ((read: OneRead | null, confirmed: boolean) => Said), patch: (item: OpenItemView) => OpenItemView)
   : Promise<{ went: boolean; unknown: boolean }> {
+  const account = expect();
   const ours = () => viewOf(view.kind, view.seq);
   setView({ ...view, busy: true, said: null, picker: null });
   const { failure, unknown } = await write();
+  if (account && sameAccount(account) && (!failure || unknown)) changedFrom(view.seq, [item]);
   const answered = ours();
   if (!answered) return { went: false, unknown };
-  if (!failure || unknown) changedFrom(view.seq);
   if (!failure) {
     setView(answered.kind === 'item' ? { ...answered, item: answered.item && patch(answered.item) }
-      : { ...answered, items: answered.items.map(item => (item.item_id === item_id ? patch(item) : item)) });
+      : { ...answered, items: answered.items.map(row => (row.item_id === item.item_id ? patch(row) : row)) });
   }
   const read = failure && !unknown ? null : await reread();
   const current = ours();
@@ -7132,7 +7395,7 @@ export async function sendFollowUp(include: boolean): Promise<void> {
   const item = page?.item;
   if (!page || !item || page.busy || !(include ? sendable(item) : dismissable(item)) || !pageActs(page) || state.concealed) return;
   const kept: { send: SendCommand | null } = { send: null };
-  const { went, unknown } = await changeItem(page, item.item_id, async () => {
+  const { went, unknown } = await changeItem(page, item, async () => {
     const sent = await sendRows([item], include, page.send);
     kept.send = sent.unknown ? sent.command : null;
     return sent;
@@ -7153,7 +7416,7 @@ export async function setFollowUpState(to: 'open' | 'done' | 'not_relevant'): Pr
   if (!page || !item || page.busy || !item.can.set_state || item.state === 'unsent' || !pageActs(page) || state.concealed) return;
   const said: Said = to === 'done' ? { words: 'Done', undo: true } : to === 'not_relevant' ? { words: 'Dismissed', undo: true }
     : { words: reopenSends(item, expect()?.membership_id ?? null) ? sentWords([item.owner], null) : 'Reopened' };
-  await changeItem(page, item.item_id, () => attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: to }), () => rereadItem(page.seq),
+  await changeItem(page, item, () => attempt({ schema_version: 1, operation: 'set_state', item_id: item.item_id, state: to }), () => rereadItem(page.seq),
     fresh => fresh.state === to, said, shown => ({ ...shown, state: to }));
 }
 
@@ -7176,11 +7439,49 @@ export async function editFollowUp(edit: ItemEdit): Promise<boolean> {
   const changes = editOf(item, edit);
   if (changes === null) return true;
   const edit_ = editChange(item.item_id, changes);
-  const { went } = await changeItem(page, item.item_id, edit_.write, () => rereadItem(page.seq), edit_.landed, edit_.done, edit_.patch);
+  const { went } = await changeItem(page, item, edit_.write, () => rereadItem(page.seq), edit_.landed, edit_.done, edit_.patch);
   return went;
 }
 
+async function undoListDismissals(list: FollowUpList): Promise<void> {
+  const account = expect();
+  if (!account || !listActs(list) || state.concealed || !list.said?.undo || !list.undoDismissals?.length) return;
+  setView({ ...list, busy: true, said: null, picker: null, undoDismissals: undefined });
+  const changed: OpenItemView[] = [];
+  let reopened = 0;
+  let uncertain = false;
+  for (const item of list.undoDismissals) {
+    const result = await changeSelectedState(account, list.seq, item, 'open');
+    if (!result) break;
+    if (!result.failure || result.unknown) changed.push(item);
+    if (!viewOf('list', list.seq) || !sameAccount(account)) break;
+    if (result.failure) {
+      if (result.unknown) {
+        const after = await readOne(account, item.item_id);
+        if (!viewOf('list', list.seq) || !sameAccount(account)) break;
+        if ('item' in after && after.item.state === 'open') reopened += 1;
+        else if ('failure' in after) uncertain = true;
+      }
+      break;
+    }
+    reopened += 1;
+  }
+  if (!sameAccount(account)) return;
+  if (changed.length > 0) changedFrom(list.seq, changed);
+  if (!viewOf('list', list.seq)) return;
+  await readList(list.seq, 'again');
+  const current = viewOf('list', list.seq);
+  if (!current || !sameAccount(account)) return;
+  const left = list.undoDismissals.length - reopened - Number(uncertain);
+  const done = reopened === 0 ? '' : reopened === 1 ? 'Reopened' : `Reopened ${reopened}`;
+  const rest = left === 0 ? '' : `${left} not reopened. See Dismissed.`;
+  const unknown = uncertain ? '1 reopening unconfirmed. Check Dismissed or try reading again.' : '';
+  setView({ ...current, busy: false, said: { words: [done, rest, unknown].filter(Boolean).join(' · '), ...(left || uncertain ? { error: true } : {}) } });
+}
+
 export function undoFollowUp(): Promise<void> {
+  const list = shownView('list');
+  if (list) return undoListDismissals(list);
   return shownView('item')?.said?.undo ? setFollowUpState('open') : Promise.resolve();
 }
 
@@ -7260,7 +7561,7 @@ export async function pickFollowUpOwner(person: Member): Promise<void> {
   if (!view || !item || view.busy || !item.can.assign || (view.kind === 'item' && !pageActs(view)) || state.concealed) return;
   pickerSeq += 1;
   const assign = assignChange(item.item_id, person);
-  await changeItem(view, item.item_id, assign.write, view.kind === 'item' ? () => rereadItem(view.seq) : () => rereadRow(view.seq, item.item_id),
+  await changeItem(view, item, assign.write, view.kind === 'item' ? () => rereadItem(view.seq) : () => rereadRow(view.seq, item.item_id),
     assign.landed, assign.done, assign.patch);
 }
 
@@ -7357,7 +7658,7 @@ export function openNotified(target: NoticeTarget): void {
   if (!freshness.wasTold(target)) return;
   switch (target.kind) {
     case 'items':
-      void openToldFollowUps(target.item_ids);
+      void openFollowUpsById(target.item_ids, 'Changed follow-ups', target.item_ids.flatMap(id => freshness.toldRow(id) ?? []));
       return;
     case 'project': {
       const project = [...state.projects.items, ...state.archivedProjects.items].find(entry => entry.project_id === target.project_id)
@@ -7439,7 +7740,7 @@ export async function readAskCards(item_ids: readonly string[]): Promise<void> {
     const read = await readOne(account, id);
     // A change made meanwhile settled the card from its own read again: this one is older, and goes.
     if (mine !== askCardsSeq || !sameAccount(account) || state.askCards.cards[id]?.generation !== generation) return;
-    if ('item' in read) setAskCard(id, { item: read.item, loading: false, gone: false, failure: undefined });
+    if ('item' in read) setAskCard(id, { item: read.item, loading: false, gone: false, failure: undefined, said: null });
     else if (read.failure.code === 'not_found') setAskCard(id, { loading: false, gone: true, failure: undefined });
     else setAskCard(id, { loading: false, failure: read.failure });
   }));
@@ -7474,7 +7775,7 @@ async function changeAskCard(item_id: string, write: () => Promise<Attempt>, lan
   const said: Said = went ? (typeof done === 'function' ? done(read, !failure) : done) : unknown && settled ? { words: message({ code: 'not_saved', retryable: true }), error: true } : changeFailed(failure!);
   // What it says now is the read's: one that failed leaves the card stale, and it says so until a read succeeds.
   setAskCard(item_id, { busy: false, loading: false, said, ...(settled ? { item: read.item, failure: undefined } : gone ? { gone: true } : { failure: read.failure }) });
-  if (!failure || unknown) void loadHome(false);
+  if (!failure || unknown) refreshHomeAfterFollowUp([card.item]);
   return { went, unknown: unknown && !went && !settled };
 }
 

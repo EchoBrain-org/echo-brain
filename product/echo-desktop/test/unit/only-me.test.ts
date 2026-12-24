@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem } from '../../src/shared/protocol.js';
-import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, show, startStore, storeLifecycle } from './harness.js';
+import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, show, startStore, storeLifecycle, wake } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -155,6 +155,144 @@ describe('Only me reads and changes', () => {
     await show(store); await flush();
     expect(store.getState().privateNotes).toEqual([note]);
     signedIn = false; await store.refreshStatus(); await flush();
+    expect(store.getState().privateNotes).toEqual([]);
+  });
+
+  it('signals arriving private notes, refreshes Home and the open list, and uses the Authority clock', async () => {
+    vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+    let latest = note.added_at;
+    let privateRows = [note];
+    override('app.status', () => ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    override('list.page', () => ok({ items: privateRows, next_cursor: null, meetings_held: false }));
+    const store = await startStore();
+    expect(store.getState().news.size).toBe(0);
+    latest = '2026-10-20T10:00:01.000Z';
+    const phone = row('Phone note', { added_at: latest });
+    privateRows = [phone, note];
+    await wake(); await flush();
+    expect(store.getState().news.has('only-me')).toBe(true);
+    expect(store.getState().privateNotes).toEqual(privateRows);
+    expect(store.needsCount()).toBe(0);
+    expect(calls('notice.show')).toEqual([]);
+    await store.openOnlyMe();
+    expect(store.getState().news.has('only-me')).toBe(false);
+    latest = '2026-10-20T10:00:02.000Z';
+    privateRows = [row('Second phone note', { added_at: latest }), ...privateRows];
+    await wake(); await flush();
+    expect(store.getState().list?.items).toEqual(privateRows);
+    expect(store.getState().news.size).toBe(0);
+  });
+
+  it('leaves a note quiet when the list showed it before the activity check', async () => {
+    let latest: string | null = null;
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    const store = await startStore();
+    latest = note.added_at;
+    await store.openOnlyMe();
+    expect(store.getState().list?.items).toContainEqual(note);
+    store.goHome();
+    await wake(); await flush();
+    expect(store.getState().news.has('only-me')).toBe(false);
+  });
+
+  it.each([true, false])('acknowledges an arrival under Ask only if the feed becomes visible (revealed %s)', async revealed => {
+    let latest: string | null = null;
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    override('list.page', () => ok({ items: latest ? [note] : [], next_cursor: null, meetings_held: false }));
+    const store = await startStore();
+    await store.openOnlyMe();
+    override('ask.run', () => fail('unavailable'));
+    await store.ask('What changed?');
+    expect(store.askOnScreen()).toBe(true);
+    latest = note.added_at;
+    await wake(); await flush();
+    expect(store.getState().news.has('only-me')).toBe(true);
+    if (revealed) {
+      store.closeAsk();
+      expect(store.getState().list?.items).toEqual([note]);
+    }
+    store.goHome();
+    expect(store.getState().news.has('only-me')).toBe(!revealed);
+  });
+
+  it('retries a failed capture feed read at the next activity check', async () => {
+    let latest: string | null = null;
+    let failed = false;
+    const phone = row('Phone note');
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    override('list.page', () => failed ? fail('unavailable') : ok({ items: latest === null ? [] : [phone], next_cursor: null, meetings_held: false }));
+    const store = await startStore();
+    await store.openOnlyMe();
+    latest = phone.added_at;
+    failed = true;
+    await wake(); await flush();
+    expect(store.getState().list?.items).toEqual([]);
+    failed = false;
+    await wake(); await flush();
+    expect(store.getState().list?.items).toEqual([phone]);
+  });
+
+  it('keeps a local capture quiet and detects a later remote capture without Home reviews enabled', async () => {
+    let latest: string | null = null;
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: latest }));
+    override('notes.submit', params => {
+      latest = '2026-10-20T10:00:01.000Z';
+      return ok({ request_id: params.request_id, audience: params.audience, received_at: latest });
+    });
+    const store = await startStore();
+    store.openCapture(); store.setComposeText('Saved here'); await store.sendCompose();
+    await wake(); await flush();
+    expect(store.getState().news.size).toBe(0);
+    expect(calls('list.page')).toEqual([]);
+    latest = '2026-10-20T10:00:02.000Z';
+    await wake(); await flush();
+    expect(store.getState().news.has('only-me')).toBe(true);
+    expect(calls('list.page')).toEqual([]);
+  });
+
+  it('dots a shared capture from another device, refreshes its opened feed, and keeps teammate dots on a local save', async () => {
+    let ownAt: string | null = null;
+    let otherAt: string | null = null;
+    let feed: ListItem[] = [];
+    override('projects.activity', () => ok({ items: [{ project_id: apollo.project_id, latest_at: otherAt, latest_own_note_at: ownAt }], latest_private_note_at: null }));
+    override('list.page', () => ok({ items: feed, next_cursor: null, meetings_held: false }));
+    override('notes.submit', params => {
+      ownAt = new Date(Date.now() + 4000).toISOString();
+      return ok({ request_id: params.request_id, audience: params.audience, received_at: ownAt });
+    });
+    const store = await startStore();
+    ownAt = new Date(Date.now() + 1000).toISOString();
+    feed = [row('Captured elsewhere', { added_at: ownAt, visibility: 'project' })];
+    await wake(); await flush();
+    expect([...store.getState().news]).toEqual([apollo.project_id]);
+    await store.openProject(apollo);
+    expect(store.getState().news.size).toBe(0);
+    ownAt = new Date(Date.now() + 2000).toISOString();
+    feed = [row('Another capture', { added_at: ownAt, visibility: 'project' }), ...feed];
+    await wake(); await flush();
+    expect(store.getState().list?.items).toEqual(feed);
+    store.goHome();
+    otherAt = new Date(Date.now() + 3000).toISOString();
+    await wake(); await flush();
+    expect([...store.getState().news]).toEqual([apollo.project_id]);
+    store.openCapture(); store.setComposeText('Saved here'); store.openProjects(); store.tickProject(apollo); store.closeProjects(); await store.sendCompose();
+    await wake(); await flush();
+    expect([...store.getState().news]).toEqual([apollo.project_id]);
+  });
+
+  it('drops a late private-note activity reply after switching accounts', async () => {
+    let member: string = ACCOUNT.membership_id;
+    override('app.status', () => ok({ signed_in: true, account: { ...ACCOUNT, membership_id: member } }));
+    override('projects.activity', () => ok({ items: [], latest_private_note_at: null }));
+    const store = await startStore();
+    const activity = held.hold('projects.activity');
+    await wake(); await flush();
+    member = 'other-member';
+    await store.refreshStatus(); await flush();
+    activity(ok({ items: [], latest_private_note_at: new Date(Date.now() + 1000).toISOString() }));
+    await flush();
+    expect(store.getState().news.size).toBe(0);
     expect(store.getState().privateNotes).toEqual([]);
   });
 

@@ -10,7 +10,7 @@ component_ids:
 created_at: 2026-09-27
 reviewed_at: 2026-09-27
 reviewed_ref: 83c8eb63aed78ba760678294ecf7fef863743e06
-status: proposed
+status: accepted
 supersedes: []
 superseded_by: []
 updates:
@@ -22,12 +22,10 @@ updates:
 
 ## Disposition
 
-Proposed for the repository owner's decision. Nothing in this record is
-implemented. `reviewed_ref` identifies the source examined. The
-characterization test
-`services/organization-authority/test/person-record-read-disclosure.test.ts`
-states the proposed target as two expected-failure cases against the current
-route.
+Accepted on 2026-12-24, option (b): the founder asked for this fault to be
+fixed. The allowlist below was amended to what was built before this record was
+accepted. Acceptance does not mean the change is deployed or qualified.
+`reviewed_ref` identifies the source examined when this record was proposed.
 
 ## Context and options
 
@@ -97,6 +95,14 @@ organization-api's `person-cited-record-v1.ts`), and the desktop validates
 that. The route still releases the signed envelope; this proposal is
 unchanged.
 
+Update (2026-12-24): two things above no longer exist.
+[ADR-0046](ADR-0046-private-meetings-and-item-routing.md) removed transcript
+sharing, its grant table and `person transcript`, so no transcript is granted
+to anyone. The approval reference it introduced carries no Slack identity link;
+it still names the approver's principal and membership, and participants in the
+brief still carry provider and email identities. The other disclosures in the
+table still stood in the route.
+
 A reader who cannot see every record cannot check the predecessor chain in any
 case. The chain fields therefore add no verification value for a partial
 reader. At most, a reader could verify the signature on each record, and no
@@ -116,7 +122,7 @@ Two options were considered:
 
 ## Decision and consequences
 
-Proposed: adopt (b).
+Adopt (b).
 
 Layer 1 releases a server-built projection, not the signed envelope. The route
 keeps its path, authentication, release recheck and audit. The response
@@ -125,34 +131,55 @@ ADR-0012: one current shape, with no parallel V1 serialization and no owner
 bypass. Each item is an allowlist:
 
 - `approval_id` and `record_sha256`, unchanged. These remain the record's
-  identity for exact reads, citations and transcript reads.
-- `policy_id` and the approved `brief` from
-  `event.approved_snapshot.approved_payload`. Every current V4 record-input
-  codec carries both in the same place.
+  identity for exact reads and citations.
 - `audience_project_ids` and `association_project_ids`, each intersected with
   the reader's current grants. These are the grants captured and rechecked by
   the existing release fence. Both come from the append-atomic project fact
-  and association tables, not from provider-specific envelope parsing. Both
-  lists stay separate, because audience and association are different facts.
-- `transcript`: the exact source coordinates, but only when a matching
-  transcript grant row exists. Otherwise `transcript` is `null`.
-- `source_metadata`, as today: an optional approver display name that the
-  server resolves from the full stored envelope.
+  and association tables, not from envelope parsing. Both lists stay separate,
+  because audience and association are different facts.
+- `cited`: the record as an Ask citation of it reads, `PersonCitedRecordV1`
+  (`packages/organization-api/src/person-cited-record-v1.ts`), which the
+  Authority now builds from the stored envelope and the desktop already read.
+  It holds the record's digest and policy; the meeting's title, start, time
+  zone and participant names; when the record was approved and the approver's
+  current directory name; and every decision, action and rationale with visible
+  text, each with its atom id, text, decision status, confirmed owner and
+  quotes.
+
+`cited` is stricter than the `policy_id` and approved `brief` this record first
+proposed: the brief also carries signal, block and participant ids, participant
+identities and the processor's provenance, and no client reads them. There is
+no transcript field, because no transcript grant exists (ADR-0046).
+
+`cited` also leaves out approved content that the brief can carry and that
+`person records` printed inside the envelope: an action's due date, the items a
+rationale supports, an item's subject and confidence, and the meeting's end
+time. It names participants without their roles, response, attendance,
+organization or external flag, gives one start time where the brief may hold a
+scheduled and an actual one, and dates evidence only by the start of a quoted
+passage. A reader still sees an action's deadline, as a calendar day
+([ADR-0053](ADR-0053-chat-answers-may-carry-cards.md)), in what Ask reads of
+the meeting and on the action's follow-up when they can see one; `person list`
+rows do not carry it.
 
 The projection drops `position`, the envelope, every predecessor field,
 `audit_sequence`, approver principal and membership IDs, provider identity
 links and subject IDs, command, candidate, card and proof digests, source and
 processor provenance, and signatures. Order is newest first, as the array
-order already is. A new field is released only by amending this allowlist.
+order already is. A new field is released only by an ADR that names it.
+
+Every listed record is an approval under one of the two record policies: the
+reader's query selects approved rows admitted by a fact of one of them. The
+projection reads the stored approval through the record codec, which refuses
+anything else, and then the request fails and releases nothing.
 
 Consequences:
 
-- Exact reads, citations and transcript reads keep working. Transcript
-  coordinates become visible only where they are usable.
-- The desktop reads `policy_id` and `brief` from the item. The top-level
-  `record_sha256` check replaces `envelope.record_sha256`.
-- The Person client validates the new exact shape. Order checks rely on
-  response order, not on `position`.
+- Exact reads and citations keep working. `person records --record-sha256
+  <digest> --brief` prints the same cited record as before, so the desktop does
+  not change; without `--brief` the command prints the projection.
+- The Person client validates the new exact shape and builds nothing from an
+  envelope. Order relies on the response, not on `position`.
 - Signed envelopes, receipts and the record log are unchanged. Signed-envelope
   inspection remains server-side operator evidence, as ADR-0012 already
   requires for qualification.
@@ -163,23 +190,20 @@ Consequences:
 ## Migration, rollback, and evidence
 
 There is no database migration. The projection is computed at read time from
-existing immutable rows and facts. The server, Person client and desktop
-change together. An old client fails closed on the new kind until the matching
+existing immutable rows and facts. The server and the Person client change
+together. An old client fails closed on the new kind until the matching
 client is installed, as ADR-0012 requires, and the change goes through a
 coordinated candidate and release review. Rollback is a code revert with no
 data change.
 
-Implementation must:
+Evidence:
 
-- remove `.fails` from both characterization cases;
-- add negative disclosure tests for non-member project IDs, log coordinates,
-  audit sequence, provider subject IDs and ungranted transcript coordinates,
-  each with owner and employee readers;
-- update the route, Authority runtime, Person client and desktop fixtures that
-  currently pin the envelope passthrough; and
-- expand the INV-PERMISSIONS-015 enforcement scope to name the minimized
-  Layer 1 projection.
-
-If the owner chooses (a), a separate accepted ADR records the disclosure as an
-update to ADR-0017, and the expected-failure cases become explicit
-accepted-exposure pins.
+- `services/organization-authority/test/person-record-read-disclosure.test.ts`
+  holds the negative disclosure tests, each for an owner and an employee:
+  projects the reader is not in, log coordinates and counters, the audit entry,
+  provider subject and approver IDs, and coordinates of the meeting's
+  transcript.
+- `services/organization-authority/test/person-record-read-route.test.ts` pins
+  the whole released item, and that a record of any other kind or policy
+  releases nothing.
+- INV-PERMISSIONS-015's enforcement scope names this projection.

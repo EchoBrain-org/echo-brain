@@ -81,7 +81,7 @@ import {
 import type { PersonListHttpApplicationV1 } from "./person-list-http-application-v1.js";
 import { CAPTURE_REQUEST_BYTES, PERSON_CHANGES_ROUTE_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import type { PersonChangesHttpApplicationV1 } from "./person-changes-http-application.js";
-import { PERSON_PROJECT_ACTIVITY_PATH_V1 } from '@echo-brain/organization-api';
+import { PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY } from '@echo-brain/organization-api';
 import type { PersonProjectActivityHttpApplicationV1 } from "./person-project-activity-http-application.js";
 
 /**
@@ -484,7 +484,7 @@ async function personBody<Request>(request: IncomingMessage, validate: (value: u
 
 type PersonPostHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
-/** A Person read GET takes no query and no body, and writes no audit row. */
+/** A Person read GET (the change check, ADR-0036; project activity, ADR-0047): no body or audit row. */
 interface PersonReadGetApplication {
   read(input: { readonly access_token: string; readonly signal?: AbortSignal }): Promise<unknown>;
 }
@@ -1101,15 +1101,16 @@ export function createOrganizationAuthorityHttpServer(
       }
       const personGet = method === "GET" ? personReadGets.get(url.pathname) : undefined;
       if (personGet !== undefined) {
-        // Authenticated first; the read takes no query and no body.
         const access_token = accessToken(request.headers.authorization);
         options.sessions.authenticateAccess({ access_token });
-        if (url.search !== "" || (await rawBody(request)).byteLength !== 0) {
+        const includeOwnNotes = url.pathname === PERSON_PROJECT_ACTIVITY_PATH_V1 && url.search === PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY;
+        if ((url.search !== "" && !includeOwnNotes) || (await rawBody(request)).byteLength !== 0) {
           throw new AuthorityOperationError("invalid_request", "request is invalid");
         }
         const disconnect = disconnectSignal(request, response);
         try {
-          json(response, 200, await personGet.read({ access_token, signal: disconnect.signal }));
+          json(response, 200, await (includeOwnNotes ? options.person_project_activity.read({ access_token, signal: disconnect.signal, include_own_notes: true })
+            : personGet.read({ access_token, signal: disconnect.signal })));
         } finally {
           disconnect.dispose();
         }

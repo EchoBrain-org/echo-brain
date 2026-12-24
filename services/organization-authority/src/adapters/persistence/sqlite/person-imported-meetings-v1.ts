@@ -69,8 +69,7 @@ export class SqlitePersonImportedMeetingsV1 {
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id
       JOIN authority_source_contents_v1 c ON c.organization_id=r.organization_id AND c.source_id=r.source_id AND c.revision_id=r.revision_id
       WHERE a.organization_id=? AND a.membership_id=? AND a.principal_id=?
-      ${revision} ORDER BY r.captured_at DESC,context_id LIMIT 1001`).all(actor.organization_id, actor.membership_id, actor.principal_id, ...(exact ? ('ids' in exact ? exact.ids : [exact.source_id, exact.revision_id]) : [])) as SourceRow[];
-    if (rows.length > 1000) invalid();
+      ${revision} ORDER BY r.captured_at DESC,context_id`).all(actor.organization_id, actor.membership_id, actor.principal_id, ...(exact ? ('ids' in exact ? exact.ids : [exact.source_id, exact.revision_id]) : [])) as SourceRow[];
     return rows.map(row => {
       const content = JSON.parse(row.content_json) as Omit<MeetingDocument, 'provenance'> & { provenance: Omit<MeetingDocument['provenance'], 'observed_at'> };
       const manifest = JSON.parse(row.manifest_json) as Record<string, unknown>;

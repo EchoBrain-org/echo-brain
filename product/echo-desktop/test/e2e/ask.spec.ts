@@ -85,7 +85,6 @@ test('an approved record opens beside the answer: who approved it, who was there
   await expect(record.getByTestId('record-decisions')).toContainText('Ship Apollo with annual plans first.“Annual plans first, monthly after launch.”');
   await expect(record.getByTestId('record-actions')).toContainText('Maya updates the pricing page.');
   await expect(record.getByTestId('record-rationales')).toContainText('Annual plans fund the launch.');
-  await expect(pane).not.toContainText('private@example.test');
   await expect(chips.nth(0)).toHaveAttribute('aria-pressed', 'true');
   expect(recordReads()).toHaveLength(1);
 

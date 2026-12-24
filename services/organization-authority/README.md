@@ -328,7 +328,7 @@ releasing results.
 
 | Path | Client command | Behavior |
 | --- | --- | --- |
-| Record list | `echo-brain person records --limit 20` | Returns released immutable V4 record envelopes. It remains available while the search index catches up. |
+| Record list | `echo-brain person records --limit 20` | Returns each approved record you can read as Ask cites it, with its approval id and which of your projects it is shared with and filed in, never the signed envelope ([ADR-0020](../../docs/decisions/ADR-0020-minimized-person-layer-1-record-projection.md)). It remains available while the search index catches up. |
 | Indexed search | `echo-brain person records --query 'text'` | Searches the current immutable generation and returns its generation/head metadata plus per-item atom, record, and policy identity. It is unavailable until the active generation matches the exact record head. |
 
 The search index is rebuilt at startup and after a coalesced approved-record append; a

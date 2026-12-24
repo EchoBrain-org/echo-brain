@@ -9,8 +9,8 @@ import {
   summaryTotal, taskOrigin, type OwnerFace,
 } from '../needs.js';
 import {
-  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, dismissable, editFollowUp, filterOwner, findOwner, listDecision, moreAfter, moreFollowUps,
-  openCapturedSummary, openFollowUp, openFollowUps, openListDecision, ownerChoices, pageActs, pickFollowUpOwner, retryFollowUp, retryFollowUps, sendable,
+  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, canDismissFollowUp, dismissable, editFollowUp, filterOwner, findOwner, listActs, listDecision, moreAfter, moreFollowUps,
+  openCapturedSummary, openFollowUp, openFollowUps, openListDecision, ownerChoices, pageActs, pickFollowUpOwner, retryFollowUp, retryFollowUps, selectableRows, selectFollowUps, sendable,
   sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows, tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
 } from '../store.js';
 import { FaceMark, KIND_ICON, Tile } from './altitude.js';
@@ -99,10 +99,10 @@ export function OwnerPicker({ state, picker, item }: { state: State; picker: Pic
 }
 
 /** Always mounted, so a screen reader announces each change. */
-function SaidLine({ said, testid, line }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null } }) {
+function SaidLine({ said, testid, line, undoLabel = 'Undo', disabled = false }: { said: Said | null; testid: string; line: { current: HTMLDivElement | null }; undoLabel?: string; disabled?: boolean }) {
   return (
     <div ref={line} class={`result-line${said?.error ? ' error' : ''}${said ? '' : ' sr-only'}`} data-testid={testid} role="status" tabIndex={-1}>
-      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" onClick={() => void undoFollowUp()}>Undo</button></>}</>}
+      {said && <>{said.words}{said.undo && <> · <button type="button" class="link-button" disabled={disabled} onClick={() => void undoFollowUp()}>{undoLabel}</button></>}</>}
     </div>
   );
 }
@@ -138,8 +138,8 @@ function Row({ state, list, item, label, name, now, ticking }: {
     <div class={`follow-up-row${ticking ? ' ticking' : ''}`} data-testid="follow-up-row" data-item={item.item_id} data-state={item.state}
       title={followUpHover(item, me, now, state.tools?.items)}
       onClick={event => { if (!within(event, '.send-box, .follow-up-owner-button')) void openFollowUp(item.item_id, item); }}>
-      {ticking && (sendable(item) ? (
-        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={list.busy}
+      {ticking && (canDismissFollowUp(item) ? (
+        <input type="checkbox" class="send-box" aria-label={name} checked={list.ticks[item.item_id] === true} disabled={!listActs(list)}
           onChange={() => tickFollowUp(item.item_id)} />
       ) : <span aria-hidden="true" />)}
       <StateMark item={item} now={now} />
@@ -223,7 +223,10 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
   const owner = ownerShown(items, list.owner);
   const rows = followUpOrder(ownerRows(items, list.owner), now);
   const ticked = tickedRows(list).length;
-  const ticking = rows.active.some(sendable);
+  const toSend = tickedRows(list, 'send').length;
+  const eligible = selectableRows(list).length;
+  const frozen = !listActs(list);
+  const ticking = eligible > 0;
   const mores = moreAfter(list);
   const listed = (entries: readonly OpenItemView[]) => entries.map(item => (
     <Row key={item.item_id} state={state} list={list} item={item} label={names.get(item.item_id)!.label} name={names.get(item.item_id)!.name} now={now} ticking={ticking} />
@@ -258,15 +261,20 @@ export function FollowUps({ state, list }: { state: State; list: FollowUpList })
     <div class="column follow-ups" data-testid="follow-ups" ref={column} aria-busy={list.loading || list.busy}>
       <Head list={list} />
       {faces.length > 1 && <Owners faces={faces} shown={owner} me={me} />}
+      {ticking && <div class="follow-ups-select" role="group" aria-label="Select follow-ups">
+        <button type="button" class="link-button" disabled={frozen || ticked === eligible} onClick={() => selectFollowUps(true)}>Select all shown</button>
+        <button type="button" class="link-button" disabled={frozen || ticked === 0} onClick={() => selectFollowUps(false)}>Clear selection</button>
+        <span class="faint" aria-live="polite">{ticked} selected</span>
+      </div>}
       {rows.active.length > 0 && <section class="follow-ups-rows" aria-label="Follow-ups not done yet">{listed(rows.active)}</section>}
       {/* Always mounted, so its status line stays where a screen reader hears it. */}
       <div class={foot ? 'follow-ups-foot' : 'sr-only'} data-testid="follow-ups-foot">
         {ticked > 0 && <>
-          <button type="button" class="primary-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(true)}>Send {ticked}</button>
-          <button type="button" class="plain-button small" disabled={list.busy || list.loading} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
+          {toSend > 0 && <button type="button" class="primary-button small" title="Send selected follow-ups ready to send" disabled={frozen} onClick={() => void sendTicked(true)}>Send {toSend}</button>}
+          <button type="button" class="plain-button small" title="Dismiss all selected follow-ups" disabled={frozen} onClick={() => void sendTicked(false)}>Dismiss {ticked}</button>
         </>}
         {list.busy && <span class="asking" aria-hidden="true"><i /><i /><i /></span>}
-        <SaidLine said={list.said} testid="follow-ups-said" line={said} />
+        <SaidLine said={list.said} testid="follow-ups-said" line={said} disabled={frozen} undoLabel={`Reopen ${list.undoDismissals?.length ?? 0}`} />
       </div>
       {more('active')}
       {CLOSED_STATES.map(fold)}

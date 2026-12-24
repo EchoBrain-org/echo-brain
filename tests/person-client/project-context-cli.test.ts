@@ -65,6 +65,29 @@ afterEach(() => {
 });
 
 describe('frozen project context CLI contract', () => {
+  it('opts into own notes and falls back to the legacy answer on an older Authority', async () => {
+    const activity = { schema_version: 1, kind: 'echo-person-project-activity-v1', items: [{ project_id: projectId, latest_at: null }] };
+    const own = { ...activity, latest_private_note_at: now, items: activity.items.map(item => ({ ...item, latest_own_note_at: now })) };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(own))
+      .mockResolvedValueOnce(json({ error: { code: 'invalid_request', message: 'request failed' } }, 400)).mockResolvedValueOnce(json(activity));
+    const result = await run({ argv: ['project-activity', '--include-own-notes'] }, fetch);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout.trim().split('\n').at(-1)!)).toEqual(own);
+    expect(new URL(String(fetch.mock.calls[0]![0])).search).toBe('?include_own_notes=1');
+    const client = new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch });
+    await expect(client.projectActivity('bearer', undefined, true)).resolves.toEqual(activity);
+    expect(fetch.mock.calls.slice(1).map(([url]) => new URL(String(url)).search)).toEqual(['?include_own_notes=1', '']);
+  });
+
+  it('reads both arrival times for all 500 projects', async () => {
+    const items = Array.from({ length: 500 }, (_, i) => ({
+      project_id: `prj_00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, latest_at: now, latest_own_note_at: now,
+    }));
+    const response = { schema_version: 1, kind: 'echo-person-project-activity-v1', items, latest_private_note_at: now };
+    const client = new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch: async () => json(response) });
+    await expect(client.projectActivity('bearer', undefined, true)).resolves.toEqual(response);
+  });
+
   it('sends V2 lifecycle reads and each project settings command on their exact paths', async () => {
     const request_id = '00000000-0000-4000-8000-000000000001';
     const created_at = '2026-09-21T00:00:00.000Z';

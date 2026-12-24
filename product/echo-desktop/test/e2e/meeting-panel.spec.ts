@@ -159,6 +159,18 @@ test('a task asked for on the meeting page lands under its Follow-ups without le
     await expect(added.getByTestId('ask-follow-up-line')).toContainText('Added by ECHO');
     await added.getByTestId('see-answer').click();
     await expect(page.getByTestId('ask-view')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const select = page.getByRole('button', { name: 'Select follow-ups' });
+    await expect(select).toBeVisible();
+    await select.click();
+    const list = page.getByTestId('follow-ups');
+    await expect(list.getByRole('checkbox')).toHaveCount(2);
+    await list.getByRole('button', { name: 'Select all shown' }).click();
+    await list.getByRole('button', { name: 'Dismiss 2', exact: true }).click();
+    await expect(list.getByTestId('follow-ups-said')).toHaveText('Dismissed 2');
+    await page.getByTestId('back').click();
+    await expect(page.getByText('Dismissed · 2', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('ask-follow-up-dismiss')).toHaveCount(0);
   } finally { await run.close(); }
 });
 
