@@ -792,6 +792,36 @@ describe("admitted meeting-processing cycle", () => {
     expect(phases(events)).toEqual(["source_intake:started", "source_intake:succeeded"]);
   });
 
+  it("starts no extraction once shutdown was requested during intake", async () => {
+    const controller = new AbortController();
+    const state = new FakeState(admission());
+    state.readFrozenCandidateForSourceRevision = async () => {
+      controller.abort(new Error("worker shutdown"));
+      return undefined;
+    };
+    let extracts = 0;
+    const cycle = liveCycle({
+      source: source({ meetings: [meeting()] }),
+      processor: processor((value) => { extracts += 1; return decisions(value); }),
+      state,
+    });
+    await expect(cycle.runOnce(controller.signal)).rejects.toThrow("worker shutdown");
+    expect(extracts).toBe(0);
+    expect(state.candidates).toEqual([]);
+  });
+
+  it("holds a revision whose extraction names another meeting and stages nothing", async () => {
+    const state = new FakeState(admission());
+    const cycle = liveCycle({
+      source: source({ meetings: [meeting()] }),
+      processor: processor((value) => ({ ...decisions(value), meeting_id: "wrong-meeting" })),
+      state,
+      extraction_attempts: new RecordingExtractionAttempts(),
+    });
+    await expect(cycle.runOnce()).resolves.toEqual({ kind: "held", stage: "output_contract", cursor_advanced: false });
+    expect(state.candidates).toEqual([]);
+  });
+
   it("does not advance when the downstream approval target is revoked or drifted", async () => {
     for (const result of [
       { kind: "revoked" } as const,
