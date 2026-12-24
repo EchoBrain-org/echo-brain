@@ -38,6 +38,17 @@ Protocol packages define values and verification contracts. They do not own
 private-key lifecycle, provider credentials, persistence, network listeners,
 or authorization policy.
 
+## Documentation requirements
+
+Any protocol or cryptographic change must state:
+
+- issuer, subject, audience, purpose, and authoritative identifiers;
+- exact canonicalization and signed bytes;
+- accepted algorithms, key descriptors, and rejection behavior;
+- expiry, not-before, replay, clock-skew, and revocation rules;
+- key generation, storage, access, rotation, retirement, and destruction; and
+- conformance fixtures and negative tests.
+
 ## Current references
 
 - [One-organization workspace boundaries](../architecture/organization-workspace-boundaries.md)
