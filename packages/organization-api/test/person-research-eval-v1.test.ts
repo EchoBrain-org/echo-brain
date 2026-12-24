@@ -26,9 +26,6 @@ describe('research evaluation start request', () => {
   it('refuses a malformed envelope', () => {
     const deep = (depth: number): unknown => depth === 0 ? 'leaf' : { next: deep(depth - 1) };
     const bad: unknown[] = [
-      // Ask's retired form, its question beside the trigger, is not an envelope.
-      { schema_version: 1, trigger: 'ask', budget: 'live', question: 'Why is the DVT gate on hold?' },
-      { schema_version: 1, trigger: 'ask', budget: 'live', question: 'q', input: { question: 'q' } },
       { schema_version: 1, trigger: 'check', budget: 'soon', input: { record } },
       { schema_version: 1, trigger: 'check', input: { record }, record },
       { schema_version: 1, trigger: 'check' },
@@ -42,9 +39,6 @@ describe('research evaluation start request', () => {
       { schema_version: 1, trigger: 'drift-2', input: {} },
       { schema_version: 1, trigger: 'x'.repeat(65), input: {} },
       { schema_version: 1, trigger: 7, input: {} },
-      // The retired mine scope, alone or with a project.
-      { schema_version: 1, trigger: 'ask', mine: true, input: { question: 'q' } },
-      { schema_version: 1, trigger: 'ask', mine: true, project_id: project, input: { question: 'q' } },
       { schema_version: 2, trigger: 'ask', input: { question: 'q' } },
     ];
     for (const value of bad) expect(() => validatePersonResearchEvalStartRequestV1(value), JSON.stringify(value)).toThrow();

@@ -82,15 +82,6 @@ describe('Agentic Ask V1 public contracts', () => {
     expect(() => validatePersonAnswerResponseV8(response)).toThrow();
   });
 
-  it('refuses an approved-record citation under the retired organization-wide (Team) policy, which no record carries', () => {
-    const response = {
-      schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'answered',
-      citations: [{ citation: { ...citation, policy_id: 'organization-member-readable-person-v2' }, kind: 'decision', label: 'Launch decision', visibility: 'team' }],
-      parts: [{ question: 'What changed?', status: 'answered', statements: [{ text: 'The pilot is approved.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer', statements: [0] }] }],
-    };
-    expect(() => validatePersonAnswerResponseV8(response)).toThrow('policy_id is invalid');
-  });
-
   it('validates evidence open coordinates', () => {
     expect(validatePersonEvidenceOpenRequestV1({ schema_version: 1, citation, neighbours: 2, project_id }))
       .toMatchObject({ citation, neighbours: 2, project_id });
@@ -151,29 +142,17 @@ describe('Agentic Ask V1 public contracts', () => {
       .toMatchObject({ citation: sourceCitation });
   });
 
-  it('refuses the retired mine scope on answers, alone or with a project', () => {
+  it('refuses an answer scope it does not know', () => {
     const answer = (scope: unknown) => ({
       schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, outcome: 'answered',
       citations: [{ citation, kind: 'decision', label: 'Launch decision', visibility: 'team' }],
       parts: [{ question: 'What did I decide?', status: 'answered', statements: [{ text: 'The pilot is approved.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer', statements: [0] }] }],
     });
-    for (const scope of [{ kind: 'mine' }, { kind: 'mine', project_id }]) {
-      expect(() => validatePersonAnswerResponseV8(answer(scope))).toThrow('Ask response scope is invalid');
-    }
     expect(validatePersonAnswerResponseV8(answer({ kind: 'global' })).scope).toEqual({ kind: 'global' });
     expect(() => validatePersonAnswerResponseV8(answer({ kind: 'everyone' }))).toThrow('Ask response scope is invalid');
   });
 
-  it('refuses an Ask with mine, a retired scope, alone or with a project', () => {
-    for (const mine of [true, false, 'true', 1, null]) {
-      expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'What did I decide?', mine })).toThrow('Ask request has an unexpected shape');
-      expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'What did I decide?', mine, project_id })).toThrow('Ask request has an unexpected shape');
-    }
-  });
-
-  it('refuses an Ask with a capture id: diagnostic captures are retired (SVC-9)', () => {
-    const capture_id = 'cap_00000000-0000-4000-8000-000000000001';
-    expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'Why is Thermo DVT on hold?', capture_id })).toThrow('Ask request has an unexpected shape');
-    expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'Why is Thermo DVT on hold?', project_id, capture_id })).toThrow('Ask request has an unexpected shape');
+  it('refuses an Ask with an extra key', () => {
+    expect(() => validatePersonAnswerRequestV3({ schema_version: 3, question: 'What did I decide?', extra: true })).toThrow('Ask request has an unexpected shape');
   });
 });

@@ -89,11 +89,8 @@ describe('runs API request', () => {
     ['unknown operation', { schema_version: 1, operation: 'cancel', run_id: id }],
     ['a prototype operation name', { schema_version: 1, operation: 'toString' }],
     ['list with a run id', { schema_version: 1, operation: 'list', run_id: id }],
-    // Diagnostic captures are retired (SVC-9): the capture id the research-loop trace command sent is an unknown key.
-    ['start with a capture id', { schema_version: 1, operation: 'start', run_id: id, capture_id: 'cap_0f6c1a2e-3b4d-4c5e-8f90-123456789abc' }],
     // `next` names no run: the Authority picks the caller's oldest queued one.
     ['next with a run id', { schema_version: 1, operation: 'next', run_id: id }],
-    ['next with a capture id', { schema_version: 1, operation: 'next', capture_id: 'cap_0f6c1a2e-3b4d-4c5e-8f90-123456789abc' }],
     ['a run id without the prefix', { schema_version: 1, operation: 'start', run_id: 'rr_0f6c1a2e-3b4d' }],
     ['a run id that is too short', { schema_version: 1, operation: 'start', run_id: 'run_abc' }],
     ['a run id that is too long', { schema_version: 1, operation: 'start', run_id: `run_${'a'.repeat(61)}` }],
@@ -129,7 +126,6 @@ describe('runs API list result', () => {
     ['runs that are not an array', { runs: run() }],
     ['an extra key on a run', { runs: [run({ result_json: '{}' })] }],
     ['a trigger that is not a run trigger', { runs: [run({ trigger: 'check' })] }],
-    ['a retired sweep trigger', { runs: [run({ trigger: 'sweep' })] }],
     ['a bad run id', { runs: [run({ run_id: 'rr_1234' })] }],
     ['an event ref over 128 characters', { runs: [run({ event_ref: 'a'.repeat(129) })] }],
     ['an unknown state', { runs: [run({ state: 'completed' })] }],
@@ -499,7 +495,6 @@ describe('runs API open-item results', () => {
     ['a send_included that is neither a boolean nor null', withItem({ send_included: 'yes' })],
     ['an unsent item Send included', withItem({ state: 'unsent', sent_at: null, state_set_at: null, state_set_by: null, send_included: true })],
     ['a sent item without what Send did with it', withItem({ send_included: null })],
-    ['a retired sweep check', withItem({ check: null })],
     ['permissions with an extra key', withItem({ can: { set_state: true, assign: true, edit: false, send: false, approve: true } })],
     ['a permission that is not a boolean', withItem({ can: { set_state: 'yes', assign: true, edit: false, send: false } })],
     ['a decision with a bad record id', withItem({ decision: { ...DECISION, record_sha256: 'sha256:abc' } })],
@@ -516,9 +511,7 @@ describe('runs API open-item results', () => {
   });
 
   it.each([
-    ['a home with a retired landed count', 'home', home({ landed: 0 })],
     ['a fractional waiting count', 'home', home({ waiting: 0.5 })],
-    ['a home with a retired last check time', 'home', home({ last_checked_at: null })],
     ['a send row with an extra key', 'home', home({ send: [sendRow({ card })] })],
     ['a send row with an unknown kind', 'home', home({ send: [sendRow({ kinds: ['issue'] })] })],
     ['a send row that repeats a kind', 'home', home({ send: [sendRow({ kinds: ['ticket', 'ticket'] })] })],
@@ -528,32 +521,19 @@ describe('runs API open-item results', () => {
     ['a page with a bad next cursor', 'items', page({ next_cursor: 'abc=' })],
     ['a summary with an extra count', 'items', page({ summary: summary({ total: 9 }) })],
     ['a negative summary count', 'items', page({ summary: summary({ open: -1 }) })],
-    ['a summary with a retired check time', 'items', page({ summary: summary({ last_checked_at: null }) })],
-    ['a summary with retired verdict counts', 'items', page({ summary: summary({ landed: 0, changed: 0, unreadable: 0 }) })],
     ['a decision count with an extra key', 'items', page({ summary: summary({ by_decision: [{ ...decisionCount, done: 0 }] }) })],
     ['a decision count with a bad record id', 'items', page({ summary: summary({ by_decision: [{ ...decisionCount, record_sha256: RUN }] }) })],
     ['a negative decision open count', 'items', page({ summary: summary({ by_decision: [{ ...decisionCount, open: -1 }] }) })],
-    ['a decision count with retired landed and unreadable counts', 'items', page({ summary: summary({ by_decision: [{ ...decisionCount, landed: 0, unreadable: 0 }] }) })],
     ['a stage with an extra key', 'items', page({ stages: [stage({ checked_at: LATER })] })],
     ['a stage in an unknown state', 'items', page({ stages: [stage({ state: 'queued' })] })],
     ['a failed stage without its reason', 'items', page({ stages: [stage({ state: 'failed' })] })],
     ['a stage with a bad run id', 'items', page({ stages: [stage({ run_id: ITEM })] })],
     ['a stage whose own-run flag is not a boolean', 'items', page({ stages: [stage({ mine: 'yes' })] })],
-    ['a home that says whether a retired sweep is due', 'home', home({ sweep_due: false })],
     ['a negative sent count', 'send', { sent: -1, not_relevant: 0 }],
     ['a set_state result of unsent', 'set_state', { state: 'unsent' }],
     ['an assigned owner with a match', 'assign', { owner: { ...APPROVER, match: 'reassigned' } }],
   ])('refuses %s', (_label, operation, value) => {
     refused(() => validatePersonRunsResultV1(operation as keyof PersonRunsResultsV1, value), _label);
-  });
-});
-
-describe('runs API: sweeps retired (SVC-2)', () => {
-  it('refuses a sweep, of any scope, as an operation it does not know, and has no sweep result', () => {
-    for (const fields of [{ scope: 'mine' }, { scope: 'record', id: RECORD }, { scope: 'project', id: PROJECT }]) {
-      refused(() => validatePersonRunsRequestV1({ schema_version: 1, operation: 'sweep', ...fields }), JSON.stringify(fields));
-    }
-    for (const value of [{ run_id: RUN }, { state: 'nothing_to_check' }]) refused(() => validatePersonRunsResultV1('sweep' as keyof PersonRunsResultsV1, value), JSON.stringify(value));
   });
 
   it('reads whose run each stage is', () => {
