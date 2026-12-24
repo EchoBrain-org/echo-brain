@@ -4,7 +4,6 @@ import type { ListItem, Visibility } from '../../shared/protocol.js';
 import { documentDetail, when } from '../format.js';
 import { Calendar, Globe, Lock, Note, Page } from './icons.js';
 
-/** Who can read a row, when it is not its projects' members. A project row keeps the place, so the times line up. */
 function Mark({ visibility }: { visibility: Visibility }) {
   if (visibility === 'only-me') return <span class="mark" title="Only me" aria-label="Only me"><Lock /></span>;
   if (visibility === 'team') return <span class="mark" title="Organization" aria-label="Organization"><Globe /></span>;
@@ -13,13 +12,6 @@ function Mark({ visibility }: { visibility: Visibility }) {
 
 const ICONS = { imported_meeting: Calendar, note: Note, document: Page, meeting: Calendar };
 
-/**
- * One row of a project's page: what kind it is, its title (a document's kind
- * and size under it), who can read it, and when it was added. A meeting's row
- * says how many of its follow-ups are not closed ("4 follow-ups"), and a row
- * that arrived since your previous visit is marked "New" for this visit
- * (ADR-0047). Only me draws its own row (only-me-row.tsx).
- */
 export function ItemRow({ item, badge, fresh = false, onOpen }: {
   item: ListItem; badge?: string | null | undefined; fresh?: boolean; onOpen: () => void;
 }) {
@@ -41,16 +33,10 @@ export function ItemRow({ item, badge, fresh = false, onOpen }: {
   );
 }
 
-/** Where each list was scrolled when it last left the screen, by its key (a few at most). */
 const keptPlaces = new Map<string, number>();
 const KEPT_PLACES_MAX = 20;
 
-/**
- * Where a list was scrolled on this visit to it (`key`: one per visit). Back
- * from an item or an answer, or ECHO coming back, returns there; opening it
- * again starts at the top. `returned` says, from the first layout on, whether
- * this showing came back to a kept place.
- */
+/** `key`: one per visit. `returned` says, from the first layout on, whether this showing came back to a kept place. */
 export function useKeptPlace(key: string | undefined): { column: RefObject<HTMLDivElement>; returned: RefObject<boolean> } {
   const column = useRef<HTMLDivElement>(null);
   const returned = useRef(false);

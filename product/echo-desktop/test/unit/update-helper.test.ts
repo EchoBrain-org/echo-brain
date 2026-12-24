@@ -1,6 +1,4 @@
-// The Linux root helper (ADR-0035) re-verifies a desktop update before apt
-// installs it. main needs root, so its checks and install run here as plain
-// functions, install with stand-in paths and commands.
+// main needs root, so its checks and install run here as plain functions, with stand-in paths and commands.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -95,7 +93,6 @@ function shellScript(root: string, name: string, body: string): string {
   return path;
 }
 
-// A stand-in for the app, running until quit.
 function startApp(): ChildProcess {
   const app = spawn('sleep', ['60']);
   children.push(app);
@@ -110,7 +107,6 @@ async function quit(app: ChildProcess): Promise<void> {
   await exited;
 }
 
-// Moves path aside and leaves a symlink to it in its place.
 function symlinkInPlace(path: string): void {
   renameSync(path, `${path}.real`);
   symlinkSync(`${path}.real`, path);
@@ -161,7 +157,6 @@ function installPatch(fixture: Fixture, { app, control = ['Package: echo-desktop
   const aptLog = join(fixture.root, 'apt-get.log');
   const liveness = app === undefined ? '' : `if kill -0 ${app} 2>/dev/null; then printf 'app running ' >> '${aptLog}'; else printf 'app exited ' >> '${aptLog}'; fi\n`;
   const checkpoint = join(state, 'update-checkpoint.json');
-  // Whether the checkpoint was raised before apt-get ran.
   const saved = `if [ -f '${checkpoint}' ]; then printf 'checkpoint saved ' >> '${aptLog}'; fi\n`;
   const patch = {
     IDENTITY: fixture.identity, STATE: state, CHECKPOINT: checkpoint, LOCK: join(state, 'update.lock'),
@@ -273,7 +268,6 @@ describe.skipIf(missing !== '')(`Linux update helper${missing ? ` (skipped: ${mi
     expect(await run.done).toEqual({ result: 0 });
     // "verified" is all the helper prints; apt-get's output goes to stderr.
     expect(run.lines().slice(0, -1)).toEqual(['verified']);
-    // apt-get runs once, on the root-only copy, never the path the app passed.
     const logged = readFileSync(aptLog, 'utf8');
     const copy = logged.trim().split(' ').at(-1) ?? '';
     expect(logged).toBe(`app exited checkpoint saved -o DPkg::Lock::Timeout=120 install --reinstall -y ${copy}\n`);

@@ -6,24 +6,13 @@ import { Caret } from './icons.js';
 import { useKeptPlace } from './items.js';
 import { OnlyMeRow, projectsByName } from './only-me-row.js';
 
-/**
- * Every project of yours a tile can name: Home's whole list, with the sidebar's
- * rows laid over it by id, as the sidebar's are read more often. A project made,
- * joined or renamed since Home last read every page keeps its hue.
- */
+/** The sidebar's rows are read more often than Home's list, so they are laid over it. */
 function knownProjects(state: State): readonly ProjectSummary[] {
   const byId = new Map(altitudeProjects(state).map(project => [project.project_id, project]));
   for (const project of state.projects.items) if (project.status === 'active') byId.set(project.project_id, project);
   return [...byId.values()];
 }
 
-/**
- * Only me, from the sidebar (ADR-0049, One place to look v1): everything only
- * you can read (notes, files and approved meetings whose only reader is you),
- * filed in a project or not, newest first, in one flat list. A filed row shows
- * a tile for each of your projects it is in, named on hover; no row carries a
- * lock, as every one is only yours. With nothing in it the page stays blank.
- */
 export function OnlyMe({ state }: { state: State }) {
   const list = state.list?.scope.kind === 'only-me' ? state.list : null;
   const meetings = useCaptureStatuses(list?.items.filter(item => item.ref.kind === 'note').map(item => item.ref.id) ?? [],
@@ -37,7 +26,6 @@ export function OnlyMe({ state }: { state: State }) {
       </div>
     );
   }
-  // Rows name projects only: each tile finds its project among every one of yours the app has read.
   const byName = projectsByName(knownProjects(state));
   const now = Date.now();
   return (

@@ -1,5 +1,3 @@
-// ADR-0035: the store behind the sidebar's one update row. Main owns the
-// updater; the page shows its row and asks main to install what it shows.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateState } from '../../src/shared/protocol.js';
 import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, startStore, stubWindow } from './harness.js';
@@ -11,12 +9,10 @@ const A = 'clean-v1-release-a';
 const B = 'clean-v1-release-b';
 const FRESH = project(99, 30, { name: 'Fresh' });
 let held: Held;
-/** What main's update.status answers. */
 let row: UpdateState;
 let install: () => unknown;
 let membership: string;
 
-/** The params of each call the page made to `name`, oldest first. */
 const calls = (name: string) => rpc.mock.calls.filter(([method]) => method === name).map(([, params]) => params);
 const installs = () => calls('update.install');
 
@@ -125,7 +121,6 @@ describe('installUpdate', () => {
     reply(ok({}));
     await flush();
     expect(store.signOutHeld()).toBe(false);
-    // Nothing is held now, so nothing says to settle it.
     expect(store.getState().updateFailure).toBeNull();
     await store.installUpdate();
     expect(installs()).toEqual([{ release: A }]);
@@ -143,7 +138,6 @@ describe('installUpdate', () => {
     expect(store.getState().updateFailure).toMatchObject({ code: 'update_held' });
     expect(store.settleWords()).toBe('A save may not have arrived. Check it in Capture first.');
 
-    // Checked, it did not arrive: nothing is held, so the line goes rather than turn untrue.
     const checked = held.hold('writes.status');
     const checking = store.checkCompose();
     expect(store.getState().compose?.status).toBe('checking');
@@ -154,7 +148,6 @@ describe('installUpdate', () => {
     expect(store.signOutHeld()).toBe(false);
     expect(store.getState().updateFailure).toBeNull();
 
-    // The next save on its way does not bring back a line for a click that was not made.
     held.hold('notes.submit');
     void store.sendCompose();
     await flush();
@@ -166,7 +159,6 @@ describe('installUpdate', () => {
     const store = await startStore();
     store.updateChanged({ state: 'available', release: A });
     install = () => fail('update_held', { retryable: true });
-    // Settled by the time the refusal came: there is nothing to settle.
     await store.installUpdate();
     expect(store.getState().updateFailure).toBeNull();
 
@@ -187,7 +179,6 @@ describe('installUpdate', () => {
     expect(installs()).toEqual([{ release: A }, { release: A }]);
     expect(store.getState().updateFailure).toMatchObject({ code: 'update_held' });
 
-    // Checked, it never arrived: nothing is held, so the line goes.
     const sheet = store.getState().sheet;
     await store.checkFile(sheet?.kind === 'new-project' ? sheet.files[0]!.id : -1);
     await flush();

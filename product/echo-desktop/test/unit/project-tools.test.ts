@@ -224,7 +224,6 @@ describe('the project Tools sheet', () => {
     expect(store.projectToolsSavable(store.getState().projectSettings!)).toBe(false);
     expect(text(byTestId(await settingsView(store), 'project-confluence-picker-error'))).toContain('ECHO is unavailable right now. Try again.');
     store.clearProjectTool('confluence');
-    // Until Save, the row says what stops, and Stop reading goes.
     const stopping = await settingsView(store);
     expect(text(byTestId(stopping, 'project-confluence-current'))).toBe('Reads 1 space · stops on Save');
     expect(byTestId(stopping, 'project-confluence-remove')).toHaveLength(0);

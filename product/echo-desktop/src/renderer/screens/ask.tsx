@@ -27,11 +27,6 @@ import {
 import { AskFollowUps } from './ask-follow-ups.js';
 import { Chevron, Close, Copy, Doc, Folder, KindMark, Lock, Meeting, OnePerson, Plug, Plus, Refresh, Ticket, Ticks, Up } from './icons.js';
 
-/**
- * "Try asking": the empty bar's suggestions, over the page just above the bar.
- * The caret stays in the bar: the arrow keys light one, and Return or a click
- * asks it, or, for a question you asked, opens its turn (ADR-0047).
- */
 function Suggestions({ suggestions, active, onPick }: { suggestions: readonly Suggestion[]; active: number; onPick: (suggestion: Suggestion) => void }) {
   return (
     <div class="matches suggestions" data-testid="suggestions" id="ask-suggestions" role="listbox" aria-label="Try asking">
@@ -49,20 +44,7 @@ function Suggestions({ suggestions, active, onPick }: { suggestions: readonly Su
 
 const CLOSED = { open: false, active: -1 };
 
-/**
- * The one bar on every page. ⊕ captures and Return asks, both in the bar's
- * scope. On a project page its hint names the project the question is asked
- * on; Ask still reads everything the person can (ADR-0058).
- *
- * Going to the empty bar (a click, or an arrow key) offers what to ask in its
- * scope; the caret only waiting there, as it does whenever the window comes
- * forward, offers nothing. Typing, Escape or leaving the bar closes them.
- * While Ask is open there are no suggestions, and the up arrow in the empty
- * bar opens the door instead (ADR-0057).
- */
 export function Bar({ state }: { state: State }) {
-  // While another app is in front nothing says which project is open, or what
-  // was typed over a covered page: the text is kept, and shows again on return.
   const page = projectPageName(state);
   const covered = pageCovered(state);
   const loading = state.timeline.loading;
@@ -72,7 +54,6 @@ export function Bar({ state }: { state: State }) {
   const [suggesting, setSuggesting] = useState(CLOSED);
   const shown = suggesting.open && suggestionsShown(state) ? barSuggestions(state) : [];
   const active = shown.length === 0 ? -1 : Math.min(suggesting.active, shown.length - 1);
-  // Another page, project or scope: the suggestions were for the one before.
   const where = `${state.route.page === 'project' ? state.route.project.project_id : state.route.page} ${state.barScope.kind}`;
   useEffect(() => { setSuggesting(CLOSED); }, [where, loading]);
   const pick = (suggestion: Suggestion) => { setSuggesting(CLOSED); pickSuggestion(suggestion); };
@@ -82,7 +63,6 @@ export function Bar({ state }: { state: State }) {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       const last = (shown.length > 0 ? shown.length : barSuggestions(state).length) - 1;
-      // The list is above the bar: Up goes into it from the bar, Down past its last row comes back to the bar.
       if (shown.length === 0) setSuggesting({ open: true, active: event.key === 'ArrowUp' ? last : 0 });
       else if (event.key === 'ArrowUp') setSuggesting({ open: true, active: active === -1 ? last : Math.max(0, active - 1) });
       else setSuggesting({ open: true, active: active >= last ? -1 : active + 1 });
@@ -116,11 +96,6 @@ export function Bar({ state }: { state: State }) {
   );
 }
 
-/**
- * One turn's answer as the page shows it (ADR-0047): its sources, numbered as
- * its sentences cite them, what a check found unreadable, and so which
- * sentences and rows it shows.
- */
 interface TurnView {
   readonly id: string;
   readonly answer: TimelineAnswer;
@@ -152,12 +127,6 @@ function Marker({ state, view, group, focus }: { state: State; view: TurnView; g
   );
 }
 
-/**
- * Numbers after a sentence, one per source it cites. They show while the
- * pointer is on the sentence, or one of them has focus (ADR-0049); a lock
- * shows only on a source's row. They stay on the line of the sentence's last
- * word, together (`markers`): a number never starts a line alone.
- */
 function Markers({ state, view, statement, id }: { state: State; view: TurnView; statement: Sentence; id: string }) {
   const groups = statementGroups(statement.citation_indexes, view.groups);
   if (groups.length === 0) return null;
@@ -200,7 +169,6 @@ function Claim({ state, view, statement, id }: { state: State; view: TurnView; s
   return <span {...statementProps(state, view, id, 'claim')}><Said state={state} view={view} statement={statement} id={id} text={statement.text} /></span>;
 }
 
-/** The places of a block's sentences Ask shows there: those a check leaves, but the answer's lead, which is its own message. */
 function shownPlaces(view: TurnView, part: AnswerPart, index: number, places: readonly number[]): number[] {
   return places.filter(place => view.shows(part.statements[place]!.citation_indexes) && view.lead?.id !== `${index}.${place}`);
 }
@@ -243,14 +211,6 @@ function Cell({ cell }: { cell: string }) {
   return <td class={[...cell].length <= 32 ? 'short' : undefined}>{cell}</td>;
 }
 
-/**
- * A table block, on the page with no line around it, in its own box that
- * scrolls when the window is narrow; the page never does. Its caption shows
- * above it only when the table opens the
- * answer (`opens`): after the answer it would say the answer again
- * (ADR-0049), so it only names the table. Each row's numbers are in its first
- * cell, and a row is lit on its own.
- */
 function Table({ state, view, index, block, place, opens, label }: {
   state: State; view: TurnView; index: number; block: AnswerTable; place: number; opens: boolean; label: string;
 }) {
@@ -258,7 +218,6 @@ function Table({ state, view, index, block, place, opens, label }: {
   return <>
     {block.caption && opens && <p class="answer-lead selectable">{block.caption}</p>}
     <div class="answer-table selectable" role="region" tabIndex={0} aria-label={block.caption ?? label}>
-      {/* A writer's table has as many columns as it needs (ADR-0051): past six, each one widens its own scroll box. */}
       <table class={`cols-${block.columns.length}`} style={block.columns.length > 6 ? { minWidth: `${block.columns.length * 100}px` } : undefined}>
         <thead><tr>{block.columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
         <tbody>
@@ -285,11 +244,6 @@ function EntityIcon({ entity }: { entity: CardEntity }) {
   return entity === 'decision' ? <KindMark kind="approve" /> : null;
 }
 
-/**
- * One event of a timeline block, a dot on its rail: its day as a person reads
- * it ("Oct 27", with its year when it is not this year's), what happened with
- * its sentence's numbers, and who, when the evidence says. Lit on its own.
- */
 function EventItem({ state, view, statement, event, id }: { state: State; view: TurnView; statement: AnswerStatement; event: AnswerEvent; id: string }) {
   return (
     <li {...statementProps(state, view, id)}>
@@ -363,22 +317,12 @@ function ArrangedItems({ state, view, part, index, block, place, opens }: {
   }
 }
 
-/**
- * A part the writer arranged in blocks (answer layout v2, ADR-0051), in the
- * desktop's own type, each block under its title, a quiet label (a card's
- * names the card, and the paragraph right after the answer has none:
- * shownTitles). Every item keeps its own numbers and is lit on its
- * own. `opening`: the part opens the answer, so a table first has no answer
- * above it. A block a check leaves with nothing to show goes, and its title
- * with it.
- */
 function Arranged({ state, view, part, index, blocks, opening }: {
   state: State; view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
 }) {
   const drawn = drawnBlocks(blocks);
   const showing = shownArranged(part, drawn, view.shows);
   const titles = shownTitles(drawn, showing);
-  // A block of sentences whose only one left is the answer's lead has nothing to show here: the lead is the short answer above.
   const left = (block: ArrangedBlock) => (block.kind !== 'answer' && block.kind !== 'text') || shownPlaces(view, part, index, block.statements).length > 0;
   return (
     <div class="answer-layout">
@@ -396,14 +340,6 @@ function Arranged({ state, view, part, index, blocks, opening }: {
   );
 }
 
-/**
- * ECHO's reply (ADR-0057): plain text on the left, with no box, name or mark. The statement the answer opens with is
- * its short answer, first and in the lead's type (`lead`); the rest follows under it, each part in the blocks the
- * writer arranged its sentences in (ADR-0051), or, when it could write none, what research found. A part with nothing
- * to show is left out, and so is a
- * sentence citing a source you can no longer read (ADR-0047). Only typed actionable explanations are shown. An answer
- * that says nothing and shows no explanation says `empty` (nothingMatched): no answer is left blank.
- */
 function Reply({ state, view, empty, dimmed = false }: { state: State; view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
@@ -423,7 +359,6 @@ function Reply({ state, view, empty, dimmed = false }: { state: State; view: Tur
           {answer.direct && !opens && <Statement state={state} view={view} statement={answer.direct} id="direct" />}
           {parts.map(({ part, index, opening }) => (
             <section class="answer-part" key={index}>
-              {/* One part answers the question itself: its label would repeat it. */}
               {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
               {part.blocks && <Arranged state={state} view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
               {part.records?.map((statement, place) => <Found key={`record-${place}`} state={state} view={view} statement={statement} id={`${index}.r${place}`} />)}
@@ -437,19 +372,10 @@ function Reply({ state, view, empty, dimmed = false }: { state: State; view: Tur
   );
 }
 
-/**
- * "Changed since 1:19 AM", in the signal colour: over Ask again's list of
- * what is different now. When nothing changed nothing is said (ADR-0049).
- */
 function ChangedSince({ at }: { at: string | null }) {
   return <div class="since-label" data-testid="changed-since">Changed since {at === null ? 'then' : askedWhen(at)}</div>;
 }
 
-/**
- * Ask again's "Changed since Oct 14": what is different now, each cited, from
- * the answer itself. Nothing when nothing material changed. `at` is when the
- * turn it asked again was asked.
- */
 function SinceList({ state, view, since, at }: { state: State; view: TurnView; since: readonly AnswerStatement[]; at: string | null }) {
   const shown = since.map((statement, place) => ({ statement, place })).filter(({ statement }) => view.shows(statement.citation_indexes));
   if (shown.length === 0) return null;
@@ -490,16 +416,8 @@ function containerMeta(source: Extract<AnswerSource, { kind: 'container' }>, pro
   return source.key === undefined ? provider : `${provider} · ${source.key}`;
 }
 
-/** Kinds read live from a tool with your own access: they carry no lock (ADR-0049). */
 const LIVE_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['ticket', 'page', 'container']);
 
-/**
- * A turn's sources, opened from the line under its answer: a row per source,
- * numbered as the sentences cite it, with its kind, its name and one short
- * qualifier; a lock only on what ECHO keeps for you alone. Citation numbers
- * open the source pane without opening this list; once it is open, the row
- * the pane shows is lit.
- */
 function SourceRows({ state, view }: { state: State; view: TurnView }) {
   const open = paneOn(state, view) ? state.sources?.open ?? null : null;
   return (
@@ -540,17 +458,9 @@ function CopyAnswer({ turn }: { turn: TimelineTurn }) {
   );
 }
 
-/** Kinds ECHO keeps, and so files: a meeting record, and a note's, document's or imported meeting's passage. */
 const KEPT_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['record', 'original']);
 const PLACES_NAMED = 3;
 
-/**
- * Where the sources a turn shows are filed (ADR-0058): your projects they are
- * in, by the names your project lists give them (an id they cannot name is
- * left out), in name order, then Only me when ECHO keeps one for you alone.
- * "Apollo and Beacon", "Apollo, Beacon and Cassini"; past three, "Apollo,
- * Beacon and 3 more". Null when none says where it is filed.
- */
 function placesOf(state: State, view: TurnView): string | null {
   const names = new Map([...state.projects.items, ...state.archivedProjects.items].map(project => [project.project_id, project.name]));
   const filed = new Set<string>();
@@ -571,16 +481,6 @@ function placesOf(state: State, view: TurnView): string | null {
   return places.length === 1 ? places[0]! : `${places.slice(0, -1).join(', ')} and ${places.at(-1)!}`;
 }
 
-/**
- * The one quiet line under an answer (ADR-0049): how many sources, where
- * they are filed (ADR-0058), and how long it took when this Ask asked it
- * ("3 sources · Apollo and Beacon · 20s"), which opens onto a row per source;
- * with no sources, what it looked through ("Looked through 68 items · 41s"),
- * in words alone. On the right, Ask again on a turn
- * asked before this Ask (`again`), Copy answer (`copy`), which shows
- * while the pointer is on the turn or focus is in it, and Show less on an
- * earlier turn opened from its first message (`fold`), which folds it again.
- */
 function TurnFoot({ state, turn, view, took, again, copy, fold = false }: {
   state: State; turn: TimelineTurn; view: TurnView; took: AskTook | undefined; again: boolean; copy: boolean; fold?: boolean;
 }) {
@@ -648,13 +548,6 @@ function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) 
   </div>;
 }
 
-/**
- * A turn in full: the latest, or one asked since Ask was opened. The question
- * as the asker typed it, a message on the right; ECHO's reply on the left: Ask
- * again's "Changed since", then the answer (Reply); and the one line under it
- * (TurnFoot), with what it looked through when this Ask asked it (`took`) and
- * Ask again on one asked before this Ask (`current` false).
- */
 function FullTurn({ state, turn, took, current }: { state: State; turn: TimelineTurn; took: AskTook | undefined; current: boolean }) {
   const view = turnView(turn, checksOf(turn, state));
   const omitted = allOmitted(turn, view.checks);
@@ -667,21 +560,11 @@ function FullTurn({ state, turn, took, current }: { state: State; turn: Timeline
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
         : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
-      {/* With every sentence left out, its sources go too; a fixed capability or retry explanation can still be copied. */}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={took} again={!current && askAgainOffered(turn)} copy={!omitted || turn.recalled !== undefined} />
     </div>
   );
 }
 
-/**
- * An earlier turn, short (ADR-0047, ADR-0057): the question as asked, and the
- * reply's first message only, which opens the answer in place as it was
- * (OpenedTurn), with Show less under it to fold it again. The first message is
- * the statement the answer opens with; an answer that opens with anything else
- * shows the first sentence the page shows of it, and one that shows none says
- * so. One behind the earlier questions' line is kept out of Ask's live region
- * (`quiet`), so opening that line does not read them all out.
- */
 function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn; opened: boolean }) {
   const view = turnView(turn, checksOf(turn, state));
   const omitted = allOmitted(turn, view.checks);
@@ -701,11 +584,6 @@ function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn;
   );
 }
 
-/**
- * An earlier turn opened from its first message: Ask again's "Changed
- * since", its answer as it was, dimmed, what you can no longer read left
- * out, then the line under it with Ask again and Show less.
- */
 function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: TimelineTurn; view: TurnView; omitted: boolean }) {
   return (
     <div class="opened" data-testid="opened-turn">
@@ -719,10 +597,6 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
   );
 }
 
-/**
- * An Ask running over a recorded meeting's page (ADR-0059), just above the bar: what it is doing, with Cancel; or the
- * question it asks, a button for each choice, and Open in Ask. Nothing once it is done.
- */
 function PageAsk({ state }: { state: State }) {
   const view = state.ask;
   if (view?.onPage === undefined) return null;
@@ -748,7 +622,6 @@ function PageAsk({ state }: { state: State }) {
   );
 }
 
-/** "Which one do you mean?": a reply with a quick reply for each thing an answer named, or each conversation (ADR-0056), "New question" last. */
 function Clarify({ state, clarify }: { state: State; clarify: AskClarify }) {
   const asking = askBusy(state);
   return (
@@ -776,10 +649,6 @@ function Clarify({ state, clarify }: { state: State; clarify: AskClarify }) {
 
 const DOOR_ID = 'ask-door';
 
-/**
- * Ask's title (ADR-0057): the one hidden door. It reads as the page's title and is a button; nothing else on the
- * page says a list is behind it.
- */
 export function AskTitle({ state }: { state: State }) {
   const open = state.ask?.door === true;
   return (
@@ -788,12 +657,7 @@ export function AskTitle({ state }: { state: State }) {
   );
 }
 
-/**
- * The door's list (ADR-0057): "Find", then "New question", then one row for each conversation, the one asked in most
- * recently first. Picking a row jumps to that conversation; in another project that is the click a change of scope
- * needs (R5). A dialog, not a menu or listbox: it holds a field, and focus really moves between its rows. Escape
- * (the window's), a click or focus anywhere else closes it; the caret then goes back to the bar.
- */
+// A dialog, not a menu or listbox: it holds a field, and focus really moves between its rows.
 export function Door({ state }: { state: State }) {
   const [find, setFind] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -851,7 +715,6 @@ function Stamp({ at }: { at: string }) {
 
 const FOLLOW_PX = 40;
 
-/** A chronological transcript of the composer's scope, with a stable reading position when the viewport changes. */
 export function AskView({ state }: { state: State }) {
   const thread = state.ask!;
   const turns = askThread(state);
@@ -865,9 +728,8 @@ export function AskView({ state }: { state: State }) {
   const scroller = useRef<HTMLElement>(null);
   // Where the timeline last put the view: the scroll event that records a person's scroll can arrive after a new row.
   const placedAt = useRef<number | null>(null);
-  // Reading follows the bottom until the person scrolls away or chooses a specific citation. A held sentence that prefers
-  // the end (a latest citation chosen at the end, or a sentence held with the view back at the end) follows the end only
-  // while the end keeps it wholly in view.
+  // Reading follows the bottom until the person scrolls away or chooses a citation. `preferBottom` follows the end only
+  // while the end keeps the held sentence wholly in view.
   type Anchor = { kind: 'anchor'; element: Element; offset: number; preferBottom: boolean };
   type Position = { kind: 'bottom' } | Anchor;
   const reading = useRef<{ width: number; height: number; position: Position } | null>(null);
@@ -883,8 +745,7 @@ export function AskView({ state }: { state: State }) {
     const view = scroller.current;
     if (!view) return;
     if (view.scrollHeight - view.scrollTop - view.clientHeight < FOLLOW_PX) { savePosition({ kind: 'bottom' }); return; }
-    // Anchors follow document order. Locate the first visible one with logarithmic layout reads, only when the person
-    // actually scrolls; streaming progress neither scans the thread nor replaces a citation they chose to read.
+    // Anchors are in document order, so a binary search needs only logarithmic layout reads.
     const items = anchors.current ??= view.querySelectorAll('[data-reading-anchor], .msg.you, .folded');
     const bounds = view.getBoundingClientRect();
     let low = 0, high = items.length;
@@ -910,7 +771,6 @@ export function AskView({ state }: { state: State }) {
     view.scrollTop = target;
     return { ...position, preferBottom: Math.abs(view.scrollHeight - view.clientHeight - target) < 1 };
   };
-  // The reading where it was, in the view as it is now: a held sentence back at its place in the view, or the end.
   const restoreReading = () => {
     const view = scroller.current, saved = reading.current;
     if (!view || !saved) return;
@@ -925,20 +785,16 @@ export function AskView({ state }: { state: State }) {
     if (view && saved && (view.clientWidth !== saved.width || view.clientHeight !== saved.height)) restoreReading();
   };
   const chooseReading = (event: MouseEvent) => {
-    // Capture the source's turn/focus before chooseSource changes the pane width. Pointer and keyboard activation both
-    // produce this click, and every block gives its sentence or row the same focus id the source pane uses.
+    // Runs in the capture phase, before chooseSource changes the pane width.
     const view = scroller.current;
     const marker = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reading-focus]') : null;
     const turn = marker?.closest('[data-turn]');
     const element = marker && turn?.querySelector(`[data-reading-anchor="${CSS.escape(marker.dataset.readingFocus!)}"]`);
-    // A latest citation chosen with the view at the end prefers the end: where the view is, not the position last recorded,
-    // which can still hold a sentence after the view came back to the end without the person scrolling there.
+    // Measured now: the position last recorded can still hold a sentence after the view came back to the end without a scroll.
     if (view && element) savePosition(anchorPosition(element,
       view.scrollHeight - view.scrollTop - view.clientHeight < FOLLOW_PX && turn?.getAttribute('data-turn') === turns.at(-1)?.id));
   };
-  // Content changes invalidate only the cached node list; they do not measure the existing thread.
   useLayoutEffect(() => { anchors.current = null; }, [thread.seq, turns.length, thread.opened, state.timeline.turns, state.timeline.checks]);
-  // Follow the turn being asked or answered. A resume stays at its original row; a new submission follows the bottom.
   useLayoutEffect(() => {
     const view = scroller.current;
     if (!view) return;
@@ -955,7 +811,7 @@ export function AskView({ state }: { state: State }) {
     placedAt.current = view.scrollTop;
   }, [thread.asked, asking === null, failed, clarify]);
   useLayoutEffect(restoreReading, [entries.map(turn => turn.id).join(' ')]);
-  // Pane and sidebar changes restore before paint. Native window resizing can happen without a render.
+  // Restored here before paint; the observer below covers native window resizing, which can happen without a render.
   const paneOpen = state.sources?.open != null;
   useLayoutEffect(keepReading, [paneOpen, state.sidebarOpen]);
   useLayoutEffect(() => {
@@ -965,7 +821,7 @@ export function AskView({ state }: { state: State }) {
   }, []);
   const onScroll = () => {
     const view = scroller.current, saved = reading.current;
-    // Ignore our own placement and browser scrolls caused by a resize. Only the person's new position changes intent.
+    // Our own placement and a resize fire scroll events too.
     if (view && view.scrollTop !== placedAt.current && view.clientWidth === saved?.width && view.clientHeight === saved.height) {
       placedAt.current = null;
       rememberReading();
@@ -1012,7 +868,6 @@ export function AskView({ state }: { state: State }) {
 
 const TICK_MS = 250;
 
-/** `text`, said to a screen reader at most every few seconds: the latest text once the wait is over. */
 function useAnnouncement(text: string): string {
   const [said, setSaid] = useState<{ text: string; at: number } | null>(null);
   useEffect(() => {
@@ -1024,12 +879,7 @@ function useAnnouncement(text: string): string {
   return said?.text ?? '';
 }
 
-/**
- * The question on its way: one quiet line (a pulse, the step now, how long,
- * Cancel). The section is a live region: the line and its timer are kept out
- * of it, and a screen reader hears the stage at most every few seconds
- * instead.
- */
+// The section is a live region: the line and its timer are kept out of it, and a screen reader hears `heard` instead.
 function Asking({ progress }: { progress: AskProgress }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -1037,9 +887,7 @@ function Asking({ progress }: { progress: AskProgress }) {
     return () => clearInterval(timer);
   }, []);
   const elapsed = Math.max(0, now - progress.started);
-  // A quick Ask shows nothing more than it always did.
   const live = elapsed >= PROGRESS_AFTER_MS;
-  // Heard at once, as the line always was; then the stage, once it shows, at most every few seconds.
   const heard = useAnnouncement(live ? announcement(progress) || 'Thinking…' : 'Thinking…');
   return <>
     <div class="ask-trail" aria-live="off">
@@ -1056,10 +904,6 @@ function Asking({ progress }: { progress: AskProgress }) {
   </>;
 }
 
-/**
- * A decision, action or rationale, and the excerpts that support it. One an
- * answer cites is lit (`on`), and says so to a screen reader, not by colour alone.
- */
 function Item({ item, on }: { item: RecordItem; on: boolean }) {
   return (
     <div class={`record-item${on ? ' on' : ''}`} data-cited={on ? 'true' : undefined}>
@@ -1081,12 +925,6 @@ const SECTIONS = [['decisions', 'Decisions'], ['actions', 'Actions'], ['rational
 
 const VISIBILITY: Record<ApprovedRecord['visibility'], string> = { project: 'Visible to project members', approver: 'Only the approver' };
 
-/**
- * MEETING · APPROVED RECORD: who approved it, who was there, who can read it,
- * and what was approved. In the source pane, and in the reader, whose own
- * head names it and who can read it (`headed` false). The items an answer
- * cites are lit, by their atom ids (`lit`). The first is scrolled into view once it shows.
- */
 export function RecordDetail({ record, headed = true, lit }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string> }) {
   const participants = [...record.participants, ...(record.participants_more ? ['Additional participants not shown'] : [])];
   const detail = useRef<HTMLDivElement>(null);
@@ -1119,11 +957,6 @@ export function RecordDetail({ record, headed = true, lit }: { record: ApprovedR
   );
 }
 
-/**
- * Live evidence beside Ask: its label, and Open in its own app, where the tool
- * checks your access. A Jira project or Confluence space also says its tool
- * and key, in its source row's words ("Jira · THERM").
- */
 function ExternalSource({ source, provider }: { source: ExternalAnswerSource; provider: string }) {
   return <div class="source-detail">
     <h2>{source.label}</h2>
@@ -1132,7 +965,6 @@ function ExternalSource({ source, provider }: { source: ExternalAnswerSource; pr
   </div>;
 }
 
-/** Open in its own app, beside Ask or on a follow-up's page (`item`): the tool checks your access, and one it could not open says so. */
 export function OpenIn({ source, provider, item = false }: { source: ExternalAnswerSource; provider: string; item?: boolean }) {
   const [failed, setFailed] = useState(false);
   return <>
@@ -1142,12 +974,10 @@ export function OpenIn({ source, provider, item = false }: { source: ExternalAns
   </>;
 }
 
-/** A run of a passage: bold and code as the document marks them. */
 function Runs({ runs }: { runs: readonly Inline[] }) {
   return <>{runs.map((run, index) => run.bold ? <strong key={index}>{run.text}</strong> : run.code ? <code key={index}>{run.text}</code> : run.text)}</>;
 }
 
-/** A passage's markdown as its document reads: headings, lists, bold. Never markup from the text itself. */
 export function Passage({ text, label }: { text: string; label: string }) {
   return <>{passageBlocks(text, label).map((block, index) =>
     block.kind === 'heading' ? <h3 key={index}><Runs runs={block.text} /></h3>
@@ -1156,7 +986,6 @@ export function Passage({ text, label }: { text: string; label: string }) {
           : <ul key={index}>{block.items.map((item, at) => <li key={at}><Runs runs={item} /></li>)}</ul>)}</>;
 }
 
-/** Imported notes' review badge. Notes with no decision or action have nothing to review, and no badge. */
 function SourceReviewBadge({ review, shared = false }: { review: 'not_reviewed' | 'reviewed' | 'nothing_to_review'; shared?: boolean }) {
   if (review === 'nothing_to_review') return null;
   return <div class="meta" data-testid={shared ? 'source-review-summary' : undefined}><span class="tag" data-testid="source-review-state">
@@ -1164,11 +993,6 @@ function SourceReviewBadge({ review, shared = false }: { review: 'not_reviewed' 
   </span></div>;
 }
 
-/**
- * An original's cited passages, each its verified evidence at most 2,000
- * characters. A sentence's number lights the passages it cites, when it cites
- * only some of them.
- */
 function OriginalSource({ state, target, source }: { state: State; target: PaneTarget; source: Extract<AnswerSource, { kind: 'original' }> }) {
   const sources = state.sources!;
   const reads = sources.evidence?.group === target.number ? sources.evidence.reads : {};
@@ -1181,8 +1005,7 @@ function OriginalSource({ state, target, source }: { state: State; target: PaneT
   const all = places.map(index => reads[index] ?? { loading: true } as const);
   const failure = all.find(read => !read.loading && 'failure' in read);
   const verified = all.flatMap(read => !read.loading && 'value' in read ? [read.value] : [])[0];
-  // One source group can cite several revisions. Share a badge only once every proof agrees;
-  // while loading, after a refusal, or across different states, each passage keeps its own badge.
+  // One source group can cite several revisions, so they share a badge only once every proof agrees.
   const review = verified?.imported_meeting_review;
   const sharedReview = review !== undefined && all.every(read => !read.loading && 'value' in read && read.value.imported_meeting_review === review) ? review : undefined;
   const label = verified?.label ?? source.label;
@@ -1215,7 +1038,6 @@ function OriginalSource({ state, target, source }: { state: State; target: PaneT
   );
 }
 
-/** A record the pane reads: loading, could not be read (with Try again when that can help), or the record. */
 function ReadRecord<T>({ read, children }: { read: Read<T> | undefined; children: (value: T) => ComponentChildren }) {
   if (!read || read.loading) return <div class="notice">Loading…</div>;
   if ('failure' in read) {
@@ -1229,10 +1051,8 @@ function ReadRecord<T>({ read, children }: { read: Read<T> | undefined; children
   return <>{children(read.value)}</>;
 }
 
-/** A container, as the pane's head names it after its tool: "Jira · Project", "Confluence · Space". */
 const CONTAINER_WORDS: Readonly<Record<ToolContainerKind, string>> = { jira_project: 'Project', confluence_space: 'Space' };
 
-/** What the pane's head calls an item: its kind, or a live tool's name and kind. */
 function paneHeading(source: AnswerSource, state: State): string {
   if (source.kind === 'record') return 'Meeting · Approved record';
   if (source.kind === 'original') return 'Original source';
@@ -1245,12 +1065,6 @@ function paneHeading(source: AnswerSource, state: State): string {
   return `${provider} · ${source.kind === 'ticket' ? 'Ticket' : 'Page'}`;
 }
 
-/**
- * A follow-up beside Ask (ADR-0040): its title as the answer cites it, then,
- * in its source row's own words and with no labels, who owns it and its
- * status ("Mina · Open"), as Home reads its row now. Its item page, with
- * everything else, is Open, once the answer came.
- */
 function FollowUpSource({ state, source, item }: { state: State; source: Extract<AnswerSource, { kind: 'follow_up' }>; item: OpenItemView }) {
   return (
     <div class="source-detail selectable" data-testid="pane-follow-up">
@@ -1260,14 +1074,6 @@ function FollowUpSource({ state, source, item }: { state: State; source: Extract
   );
 }
 
-/**
- * One of your projects, a person in your organization, or one of your tools
- * beside Ask (research tool contract v1): its name, as the answer cites it,
- * and nothing is read for it. A tool's connection is the answer's to say, as
- * the Authority read it for this Ask; a state Tools read earlier may be stale.
- * Once the answer came, Open goes to the project, or to Tools; a person has no
- * page to open.
- */
 function WorkspaceSource({ source }: { source: Extract<AnswerSource, { kind: 'project' | 'person' | 'tool' }> }) {
   return (
     <div class="source-detail selectable" data-testid={`pane-${source.kind}`}>
@@ -1276,12 +1082,6 @@ function WorkspaceSource({ source }: { source: Extract<AnswerSource, { kind: 'pr
   );
 }
 
-/**
- * Beside Ask: one of the answer's sources, opened by its kind (openers.ts): a
- * meeting's approved record with the cited items lit, an original's cited
- * passages, a follow-up, a project, a person or a tool, or Open in its own
- * app. Once the answer came, Open goes to the item's own page.
- */
 export function SourcePane({ state }: { state: State }) {
   const sources = state.sources!;
   const target = paneTarget(state);
@@ -1307,7 +1107,6 @@ export function SourcePane({ state }: { state: State }) {
           <span class="section-label">{paneHeading(source, state)}</span>
         </div>
         <div class="pane-actions">
-          {/* While Ask works there is no Open: leaving Ask would cancel it. */}
           {fullPageOffered(state) && <button type="button" class="link-button" data-testid="source-open" onClick={openFullPage}>Open</button>}
           <button type="button" class="icon-button" aria-label="Close sources" data-testid="source-close" onClick={closeSources}><Close /></button>
         </div>

@@ -16,19 +16,16 @@ import { ProjectPicker } from './project-picker.js';
 type Open = NonNullable<DecisionState['open']>;
 type Item = Open['items'][number];
 
-/** The projects to pick from: yours, plus any the items name that you are not listed in. */
 function choices(projects: readonly ProjectSummary[], suggested: Open['suggested_projects']): readonly ProjectSummary[] {
   const all = new Map(projects.map(project => [project.project_id, project]));
   for (const project of suggested) if (!all.has(project.project_id)) all.set(project.project_id, { ...project, role: 'member', created_at: '', status: 'active' });
   return [...all.values()];
 }
 
-/** Project names by id, as you can read them. */
 function namesOf(projects: readonly ProjectSummary[]): ReadonlyMap<string, string> {
   return new Map(projects.map(project => [project.project_id, project.name]));
 }
 
-/** Where a destination is, in a few words: its first project's name ("THERM +1" with more), No project, or Not kept. */
 function destinationPlace(destination: Destination, names: ReadonlyMap<string, string>): string {
   if (destination === null) return 'Not kept';
   if (destination.projects.length === 0) return 'No project';
@@ -36,25 +33,15 @@ function destinationPlace(destination: Destination, names: ReadonlyMap<string, s
   return destination.projects.length > 1 ? `${first} +${destination.projects.length - 1}` : first;
 }
 
-/**
- * A destination in words: where it is, then ", only me" when only you read it there, as the Only me lock says: always with
- * no project, and on projects with the lock pressed.
- */
 export function destinationLabel(destination: Destination, names: ReadonlyMap<string, string>): string {
   return destination?.private === true ? `${destinationPlace(destination, names)}, only me` : destinationPlace(destination, names);
 }
 
-/** Where an approved item went: the lock when only you read it there (its words stay in the chip's title), then where. */
 function ChipFace({ label, locked }: { label: string; locked: boolean }) {
   return <>{locked && <span class="route-lock" data-testid="route-final-lock" title="Only you can read it there"><Lock /></span>}<span class="name">{label}</span></>;
 }
 
-/**
- * "2 to Thermostat redesign · 1 to Thermostat redesign, only me · 1 to No project, only me · 1 not kept": where Approve
- * sends the items, in the card's order, in the words of each place and its lock. Counted by destination, not by its words:
- * THERM with ECHO and THERM with SUPPLIER both read "THERM +1", and are two records; so are THERM shared and THERM kept for
- * you alone.
- */
+/** Counted by destination, not by its words: two destinations can read alike ("THERM +1") and are two records. */
 function summary(items: readonly Item[], routes: DecisionState['routes'], names: ReadonlyMap<string, string>): string {
   const counts = new Map<string, { destination: Destination; count: number }>();
   for (const item of items) {
@@ -66,12 +53,10 @@ function summary(items: readonly Item[], routes: DecisionState['routes'], names:
     .map(({ destination, count }) => (destination === null ? `${count} not kept` : `${count} to ${destinationLabel(destination, names)}`)).join(' · ');
 }
 
-/** Where an item is, on its place button: its first project ("THERM +1" with more), No project, or Don't keep. */
 function placeLabel(destination: Destination, names: ReadonlyMap<string, string>): string {
   return destination === null ? 'Don\'t keep' : destinationPlace(destination, names);
 }
 
-/** Who reads an item where it goes, beside its controls; nothing when it is not kept. */
 function readersOf(destination: Destination): string | null {
   if (destination === null) return null;
   if (destination.projects.length === 0) return 'Only you can read it';
@@ -80,22 +65,16 @@ function readersOf(destination: Destination): string | null {
     : `${many ? 'Members of these projects' : 'Project members'} can read it`;
 }
 
-/** A place menu's choice as it shows: the projects ticked, those only some items have, No project, or Don't keep. */
 interface Shown { dropped: boolean; noProject: boolean; ticked: readonly string[]; partly: readonly string[] }
 
 function shownOf(destination: Destination): Shown {
   return { dropped: destination === null, noProject: destination?.projects.length === 0, ticked: destination?.projects ?? [], partly: [] };
 }
 
-/** The kept items' destinations, in the card's order. */
 function keptDestinations(decision: DecisionState): NonNullable<Destination>[] {
   return keptItems(decision).map(item => decision.routes[item.signal_id]!);
 }
 
-/**
- * The All items place menu: Don't keep when nothing is kept, No project when no kept item has one, a project every kept
- * item has ticked, and one only some have part-ticked. Who reads them is the lock's, never the menu's.
- */
 function allShown(decision: DecisionState): Shown {
   const kept = keptDestinations(decision);
   if (kept.length === 0) return shownOf(null);
@@ -104,7 +83,6 @@ function allShown(decision: DecisionState): Shown {
   return { dropped: false, noProject: named.length === 0, ticked: named.filter(every), partly: named.filter(id => !every(id)) };
 }
 
-/** Where every kept item is, the lock aside: their one place, Mixed when they differ, or Don't keep when nothing is kept. */
 function allPlace(decision: DecisionState, names: ReadonlyMap<string, string>): string {
   const kept = keptDestinations(decision);
   const [first] = kept;
@@ -113,10 +91,6 @@ function allPlace(decision: DecisionState, names: ReadonlyMap<string, string>): 
   return kept.every(destination => place(destination) === place(first)) ? placeLabel(first, names) : 'Mixed';
 }
 
-/**
- * The Only me lock beside a place (ADR-0049, as on Capture): pressed when only you read it; for All items, "1 of 3" when
- * only some kept items are yours alone. With no project it stays on: there is no one to share it with.
- */
 interface LockShown { pressed: boolean | 'mixed'; fixed: boolean; label: string }
 
 function lockOf(destination: Destination): LockShown | null {
@@ -128,13 +102,11 @@ function allLock(decision: DecisionState): LockShown | null {
   const kept = keptDestinations(decision);
   if (kept.length === 0) return null;
   if (kept.every(destination => destination.projects.length === 0)) return lockOf(ONLY_ME);
-  // No project is always only you: it counts among the items only you read.
   const mine = kept.filter(destination => destination.private).length;
   if (mine === 0 || mine === kept.length) return { pressed: mine > 0, fixed: false, label: 'Only me' };
   return { pressed: 'mixed', fixed: false, label: `${mine} of ${kept.length}` };
 }
 
-/** "2 decisions · 1 action": what the proposal holds. */
 function counts(items: readonly Item[]): string | null {
   const decisions = items.filter(item => item.kind === 'decision').length, actions = items.length - decisions;
   const parts = [
@@ -144,28 +116,20 @@ function counts(items: readonly Item[]): string | null {
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
-/** Where the meeting came from: "Meeting · Oct 13, 9:00 AM", or a whole day's date alone, "Meeting · Oct 13". */
 function meetingWhere(meetingAt: string | null, allDay: boolean): string {
   const at = meetingAt ? dateTime(meetingAt, allDay) : '';
   return at ? `Meeting · ${at}` : 'Meeting';
 }
 
-/** A short line of an item's words, for a control's name. */
 function short(text: string): string {
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
-/**
- * Where an item goes, and who reads it there (ADR-0049, as on Capture): a place button, whose menu holds places only (your
- * projects, as many as you like; No project; Don't keep), then the Only me lock beside it, and
- * who can read it in words. With no project the lock stays on and says why. Escape or a click elsewhere closes the menu.
- */
 function Where({ label, shown, lock, readers, readersId, projects, state, frozen, name, lockName, testid, lockTestid, onTick, onNoProject, onDrop, onLock }: {
   label: string; shown: Shown; lock: LockShown | null; readers: string | null; readersId?: string; projects: readonly ProjectSummary[];
   state: State; frozen: boolean; name: string; lockName: string; testid: string; lockTestid: string;
   onTick(projectId: string): void; onNoProject(): void; onDrop(): void; onLock(): void;
 }) {
-  // Both controls say who reads it, from the line beside them, as on Capture.
   const described = readers !== null && readersId !== undefined ? readersId : undefined;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -193,7 +157,6 @@ function Where({ label, shown, lock, readers, readersId, projects, state, frozen
             <ProjectPicker projects={projects} ticked={shown.ticked} partly={shown.partly} onTick={onTick} disabled={frozen}
               more={state.projects.next !== null && !state.projects.loading} onMore={() => void loadProjects(true)} />
             <div class="menu-rule" />
-            {/* Either, never both, and neither while projects are ticked: Capture's choices for the same places. */}
             <div class="menu-choices" role="radiogroup" aria-label="Not in a project">
               <button type="button" class="menu-item" role="radio" aria-checked={shown.noProject} onClick={choose(onNoProject)}>No project <span class="menu-hint">only you</span></button>
               <button type="button" class="menu-item" role="radio" aria-checked={shown.dropped} onClick={choose(onDrop)}>Don't keep</button>
@@ -213,7 +176,6 @@ function Where({ label, shown, lock, readers, readersId, projects, state, frozen
   );
 }
 
-/** One item's place and lock: where this decision or action goes, and who reads it there. */
 function ItemRoute({ item, decision, state, projects, names, frozen }: {
   item: Item; decision: DecisionState; state: State; projects: readonly ProjectSummary[]; names: ReadonlyMap<string, string>; frozen: boolean;
 }) {
@@ -225,7 +187,6 @@ function ItemRoute({ item, decision, state, projects, names, frozen }: {
     onDrop={() => setDecisionRoute(item.signal_id, null)} onLock={() => lockDecisionRoute(item.signal_id)} />;
 }
 
-/** The meeting's decisions, numbered: `under` each what is chosen for it. */
 function Decided({ items, under }: { items: readonly Item[]; under?(item: Item): ComponentChildren }) {
   const decisions = items.filter(item => item.kind === 'decision');
   if (decisions.length === 0) return null;
@@ -239,11 +200,7 @@ function Decided({ items, under }: { items: readonly Item[]; under?(item: Item):
   );
 }
 
-/**
- * Who does what: each action with its due date beside it, its owner and where it goes under it. The due date is the
- * day in the meeting's own time zone (`due_on`, ADR-0053), in the words its follow-up says it, never `due_at` by this
- * computer's clock.
- */
+/** The due date is `due_on`, the day in the meeting's own time zone, never `due_at` by this computer's clock. */
 function ToDo({ items, under }: { items: readonly Item[]; under?(item: Item): ComponentChildren }) {
   const actions = items.filter(item => item.kind === 'action');
   if (actions.length === 0) return null;
@@ -258,17 +215,10 @@ function ToDo({ items, under }: { items: readonly Item[]; under?(item: Item): Co
   );
 }
 
-/** Every quote the items carry, each once, in the card's order: the meeting's words behind what it holds. */
 function notesOf(items: readonly Item[]): readonly string[] {
   return [...new Set(items.flatMap(item => item.quotes))];
 }
 
-/**
- * Approve this meeting? What was decided and who does what on the left, each
- * with where it goes and who reads it there under its words; the meeting's
- * own words behind one button in the head; on the right one control for every
- * kept item, where they go in a line, and the two buttons.
- */
 function Proposal({ state, decision }: { state: State; decision: DecisionState }) {
   const open = decision.open!;
   const [notes, setNotes] = useState(false);
@@ -330,11 +280,6 @@ function Proposal({ state, decision }: { state: State; decision: DecisionState }
   );
 }
 
-/**
- * What did it change? For an approval, each destination's record with its own
- * check (a failed check's Try again) and follow-ups, then the decisions and
- * actions with where each went and who owns it.
- */
 function Impact({ state, decision }: { state: State; decision: DecisionState }) {
   const open = decision.open!;
   const [notes, setNotes] = useState(false);
@@ -366,7 +311,6 @@ function Impact({ state, decision }: { state: State; decision: DecisionState }) 
           return <ImpactSection key={record.approval_id} label={destinationLabel(destinationFrom(record), names)} run={run} busy={decision.busy}
             followUps={followUps} onRetry={() => { if (run) void retryImpact(run.run_id); }} />;
         })}
-        {/* Where each went sits under its words, as where each goes did: beside them it would narrow them. */}
         <Decided items={open.items} under={where} />
         <ToDo items={open.items} under={item => approved ? (
           <div class="card-controls">
@@ -379,10 +323,9 @@ function Impact({ state, decision }: { state: State; decision: DecisionState }) 
   );
 }
 
-/** The decision page, from a Home row: the proposal to approve, or what an approved one changed. */
 export function Decision({ state, decision }: { state: State; decision: DecisionState }) {
   const box = useRef<HTMLDivElement>(null);
-  // The heading takes the focus, as on a follow-ups list: Enter or Space must not change a choice or open a source.
+  // The heading takes the focus, so Enter or Space cannot change a choice or open a source.
   useEffect(() => { box.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true }); }, [decision.loading]);
   if (decision.loading) return <div class="column center" aria-busy="true" data-testid="decision-loading"><span class="asking"><i /><i /><i /></span></div>;
   if (!decision.open) {

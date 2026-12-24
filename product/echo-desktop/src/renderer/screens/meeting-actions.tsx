@@ -11,7 +11,6 @@ export function taskLabel(status: CaptureTaskStatus): string {
   return [drafts ? drafts + (drafts === 1 ? ' draft' : ' drafts') : '', sent ? sent + ' sent' : ''].filter(Boolean).join(' · ') || 'Drafts dismissed';
 }
 
-/** One owner-scoped lookup per list page. Ordinary notes have no entry. */
 export function useCaptureStatuses(ids: readonly string[], accountKey: string) {
   const [rows, setRows] = useState<{ key: string; values: CaptureTaskStatus[] } | null>(null);
   const key = accountKey + ':' + ids.join(',');
@@ -33,7 +32,7 @@ export function useCaptureStatuses(ids: readonly string[], accountKey: string) {
 
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
 
-/** Keep the saved wording. Older captures can contain an entire meeting recap in a single paragraph. */
+/** Older captures can hold an entire meeting recap in a single paragraph. */
 function summaryParagraphs(text: string): string[] {
   return text.trim().split(/\n\s*\n/u).flatMap(paragraph => {
     if (paragraph.length < 500 || paragraph.includes('\n')) return [paragraph];
@@ -77,7 +76,6 @@ export function MeetingActions({ state, contextId, start, text, omitBody }: { st
       if (!here) return;
       const found = result.meetings[0];
       if (found) {
-        // A meeting the person recorded: an Ask from this page names it (ADR-0059).
         meetingRecorded(contextId);
         setStatus(found);
         if (start && !found.extracted) void draft();
@@ -85,8 +83,6 @@ export function MeetingActions({ state, contextId, start, text, omitBody }: { st
     }).catch(() => { if (here && start) setError('Couldn’t load meeting tasks.'); });
     return () => { active.current = false; here = false; };
   }, [contextId, start, retry]);
-  // An answer kept since: a task Ask added may now be filed on this meeting (ADR-0059). Only its cards are read again;
-  // nothing is drafted by it.
   const answers = state.timeline.turns.length;
   const seenAnswers = useRef(answers);
   useEffect(() => {

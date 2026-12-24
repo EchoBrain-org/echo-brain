@@ -9,7 +9,6 @@ import { answerView } from '../../src/host/views.js';
 import { askLine } from './ask-line.js';
 
 const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
-/** Copy answer's Markdown of an answer no check left anything out of: its sources numbered as the page numbers them. */
 const markdown = (answer: Answer, names: readonly string[]) => answerMarkdown(answer, names, sourceGroups(answer.sources), () => true);
 const original = (source: string, anchor: string, label = 'SCOUT-Hardware-Review-v0.1.md'): AnswerSource => ({
   kind: 'original', label,
@@ -42,7 +41,6 @@ describe('an answer cites sources, not passages', () => {
     const groups = sourceGroups([original('a', '4'), original('b', '5'), original('a', '6')]);
     expect(statementGroups([2, 1, 0], groups)).toEqual([0, 1]);
     expect(statementGroups([1], groups)).toEqual([1]);
-    // An index the answer does not have is not a source.
     expect(statementGroups([9], groups)).toEqual([]);
   });
 });
@@ -55,7 +53,6 @@ describe('an answer\'s first statement is its own short message (ADR-0057)', () 
     expect(answerLead(one([{ kind: 'answer', statements: [0] }, { kind: 'text', statements: [1] }]), () => true)).toMatchObject({ id: '0.0', statement: said('Yes, it starts Monday.'), more: true });
     expect(answerLead(one([{ kind: 'text', statements: [0] }], [said('Only this.')]), () => true)).toMatchObject({ id: '0.0', more: false });
     expect(answerLead({ ...one(paragraphs([0, 1])), direct: said('Yes.') }, () => true)).toMatchObject({ id: 'direct', more: true });
-    // With all a check left hidden there is nothing to lead with.
     expect(answerLead(one([{ kind: 'answer', statements: [0, 1] }]), citations => citations.length === 0)).toBeNull();
   });
   it('has no separate lead for an answer that opens with a table, points or a titled block, or that has several parts and no direct answer', () => {
@@ -66,7 +63,6 @@ describe('an answer\'s first statement is its own short message (ADR-0057)', () 
     const two = one(paragraphs([0, 1]));
     const parts = [two.parts[0]!, { ...two.parts[0]!, question: 'Who?' }];
     expect(answerLead({ ...two, parts }, () => true)).toBeNull();
-    // A direct answer is what the answer opens with, however many parts follow it.
     expect(answerLead({ ...two, parts, direct: said('Yes.') }, () => true)).toMatchObject({ id: 'direct', more: true });
   });
 });
@@ -78,9 +74,7 @@ describe('a file name reads as a name', () => {
     expect(documentName('Pre-launch checklist.pdf')).toEqual({ name: 'Pre-launch checklist' });
     expect(documentName('Apollo update')).toEqual({ name: 'Apollo update' });
     expect(documentName('Transcript: Tuesday sync')).toEqual({ name: 'Transcript: Tuesday sync' });
-    // A title someone wrote keeps its version: only a file name's is set apart.
     expect(documentName('Pricing v2')).toEqual({ name: 'Pricing v2' });
-    // A version needs a name before it; a name that is only an extension is left as it came.
     expect(documentName('v2.md')).toEqual({ name: 'v2' });
     expect(documentName('.md')).toEqual({ name: '.md' });
   });
@@ -125,7 +119,6 @@ describe('a passage reads as its document does', () => {
 
 const GLOBAL = { kind: 'global' } as const;
 const NOW = new Date(2026, 9, 23, 12).getTime();
-/** An answer of `statements`, each its own paragraph, citing the sources given by place. */
 const paragraphed = (statements: readonly [string, number[]][], extra: Partial<Answer> = {}): Answer => ({
   scope: GLOBAL, outcome: 'answered', sources: [page('1'), page('2'), page('3')], receipt: { looked_through: 0 },
   parts: [{ question: 'Q?', status: 'answered', statements: statements.map(([text, citation_indexes]) => ({ text, citation_indexes, private: false })),
@@ -169,7 +162,6 @@ describe('Copy answer writes Markdown', () => {
     expect(answerMarkdown(answer, ['Launch'], [{ indexes: [0] }], shows)).toContain(gap);
     expect(answerMarkdown(answer, ['Launch'], [{ indexes: [0] }], shows)).not.toContain('confidential reviewer');
     expect(answerText(answer, shows)).toBe(`Annual first.\n${gap}\nI couldn't complete the search. Please try again.`);
-    // A sentence citing what a check found unreadable is left out of the plain text too, as from the page.
     expect(answerText(paragraphed([['Shown.', [0]], ['Hidden.', [1]]]), ids => !ids.includes(1))).toBe('Shown.');
   });
 
@@ -191,16 +183,13 @@ describe('Copy answer writes Markdown', () => {
   it('writes that nothing matched, in Markdown and in the long-answer plain text alike, for an answer that says nothing and whose explanation is hidden', () => {
     const answer: Answer = { ...paragraphed([]), sources: [], outcome: 'partial', parts: [{ question: 'Which tickets are blocked?', status: 'not_found', statements: [],
       gap: 'Not found: tickets that have status Blocked. The list of tickets could not be read to its end, so more may exist.' }] };
-    // A partial answer did not read everything: nothing matched in what it read.
     expect(answerMarkdown(answer, [], [], () => true)).toBe('Nothing matched in what I could read.');
     expect(answerText(answer, () => true)).toBe('Nothing matched in what I could read.');
-    // Any other: nothing you can see matched; and the line the page gives its turn, such as its project's, is written as given.
     const completed: Answer = { ...answer, outcome: 'not_found', parts: [{ question: 'Which tickets are blocked?', status: 'not_found', statements: [] }] };
     expect(answerMarkdown(completed, [], [], () => true)).toBe('Nothing you can see matched.');
     expect(answerText(completed, () => true)).toBe('Nothing you can see matched.');
     expect(answerMarkdown(completed, [], [], () => true, undefined, 'Nothing in Apollo matched.')).toBe('Nothing in Apollo matched.');
     expect(answerText(completed, () => true, undefined, 'Nothing in Apollo matched.')).toBe('Nothing in Apollo matched.');
-    // A shown explanation, or anything said, takes its place.
     const typed: Answer = { ...answer, parts: [{ ...answer.parts[0]!, gap_details: { interrupted: true } }] };
     expect(answerText(typed, () => true)).toBe("I couldn't complete the search. Please try again.");
     expect(answerText(paragraphed([['Annual first.', [0]]]), () => true)).toBe('Annual first.');
@@ -246,7 +235,6 @@ describe('Copy answer\'s Markdown keeps the text as it was written', () => {
   });
 });
 
-// Answer layout v2 (ADR-0051): the fixture's THERM answer in its blocks, as the host hands it to the page.
 const BLOCKS_QUESTION = 'Can THERM start PVT?';
 const arranged = (): Answer => answerView(askLine(blocksAnswer(BLOCKS_QUESTION, GLOBAL)), GLOBAL);
 const rearranged = (change: (blocks: ArrangedBlock[]) => ArrangedBlock[]): Answer => {
@@ -271,7 +259,6 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
     // An event, a fact and a quote are the part's own sentences, as the Authority wrote them from their blocks.
     expect(sentences.filter(([id]) => ['0.2', '0.4', '0.9'].includes(id)).map(([, statement]) => statement.text)).toEqual([
       '2026-10-20, Noor Haddad: Approved the soak plan.', 'Ticket: THERM-48; Status: In review.', 'Noor Haddad, Oct 23 review: “Start PVT once the soak passes.”']);
-    // Its plain reading is its sentences, one a line: a row is not read again.
     expect(answerText(arranged(), () => true)).toBe(arranged().parts[0]!.statements.map(statement => statement.text).join('\n'));
   });
 
@@ -347,13 +334,10 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
     const blocks = drawnBlocks(arranged().parts[0]!.blocks!);
     // The fixture: the answer, a table, a titled timeline, a card, titled steps, titled text, a quote.
     expect(shownTitles(blocks, blocks.map(() => true))).toEqual([undefined, undefined, 'Soak test', undefined, 'Before PVT', 'Open risk', undefined]);
-    // Titled text right after the answer has no title; text further down keeps its own.
     const reply: ArrangedBlock[] = [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Source', statements: [1] }, { kind: 'text', title: 'Details', statements: [2] }];
     expect(shownTitles(reply, [true, true, true])).toEqual([undefined, undefined, 'Details']);
-    // Any other block right after the answer keeps its title, and so does text with no answer above it.
     expect(shownTitles([reply[0]!, { kind: 'points', title: 'Blockers', ordered: false, statements: [1, 2] }], [true, true])).toEqual([undefined, 'Blockers']);
     expect(shownTitles(reply.slice(1), [true, true])).toEqual(['Source', 'Details']);
-    // Only what the page shows counts: text after a block left out is right after the answer, and an answer left out is no answer.
     expect(shownTitles([reply[0]!, { kind: 'points', title: 'Blockers', ordered: false, statements: [1] }, { kind: 'text', title: 'Details', statements: [2] }], [true, false, true])[2]).toBeUndefined();
     expect(shownTitles(reply, [false, true, true])).toEqual([undefined, 'Source', 'Details']);
   });
@@ -381,7 +365,6 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
 });
 
 describe('an answer from an Authority newer than this desktop', () => {
-  /** The fixture's THERM answer line with its blocks changed by `change`, as the client printed it. */
   const line = (change: (blocks: Record<string, unknown>[]) => Record<string, unknown>[]) => {
     const result = blocksAnswer(BLOCKS_QUESTION, GLOBAL);
     const [part] = result.parts as Record<string, unknown>[];

@@ -122,13 +122,7 @@ describe('project tool-read replies', () => {
   });
 });
 
-/**
- * The window came forward, and the change check says your projects moved
- * (here, a list changed elsewhere moves them by itself, and `moved` moves them
- * by hand): the sidebar reads again as many pages as it shows, so what it
- * shows is what the Authority has now, in its order (creation time, newest
- * first; then project ID), and More goes on from the last row read.
- */
+/** Here a list changed elsewhere moves the projects fingerprint by itself; `moved` moves it by hand. */
 describe('project lists on foreground refresh', () => {
   it('a role changed elsewhere is a change of access: the refresh empties the bar', async () => {
     const store = await startStore();
@@ -140,9 +134,7 @@ describe('project lists on foreground refresh', () => {
     expect(store.getState().barText).toBe('');
   });
 
-  /** Made after every numbered project. */
   const created = (name: string) => project(900, 30, { name, project_id: `prj_${name.toLowerCase().padEnd(8, '0')}-1111-4111-8111-111111111111`, created_at: '2026-10-01T00:00:00.000Z' });
-  /** Three projects, and the window come forward with them moved: the refresh's list read is held. */
   async function refreshing() {
     active = numbered(3);
     const store = await startStore();

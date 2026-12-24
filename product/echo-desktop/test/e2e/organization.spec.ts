@@ -38,7 +38,6 @@ test('People & invites: typing narrows the list, Invite saves a private folder m
   await expect(page.getByTestId('employee-standing')).toHaveText(['Active · Onboarded', 'Active · Awaiting sign-in', 'Revoked · Invitation expired']);
   await expect(page.getByTestId('employees-count')).toHaveText('3 employees.');
 
-  // Search, then Invite: the name typed narrows the list.
   await page.getByTestId('invite-name').fill('raj');
   await expect(rows).toHaveCount(1);
   await page.getByTestId('invite-name').fill('Kim Lee');
@@ -59,13 +58,11 @@ test('People & invites: typing narrows the list, Invite saves a private folder m
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(3)).toContainText('Kim Lee');
 
-  // Show invitation in Finder: main shows the file; the page never held where it is, and the log names no path.
   await page.getByTestId('invitation-show').click();
   await expect.poll(() => app.evaluate(() => (globalThis as { echoTestShown?: string }).echoTestShown)).toBe(realpathSync(file));
   expect(await page.content()).not.toContain('echo-invite-');
   expect(readFileSync(join(run.userData, 'logs', 'desktop.log'), 'utf8')).not.toContain('echo-invite-');
 
-  // Undo revokes only the employee that invite added, at once.
   await page.getByTestId('invite-undo').click();
   await expect(rows.nth(3).getByTestId('employee-standing')).toHaveText('Revoked · Invitation expired');
   expect(writes('DELETE')).toEqual([{ email: 'kim@example.com' }]);
@@ -94,7 +91,6 @@ test('owners also reach People & invites from the tray, under Organization', asy
   await expect(page.getByTestId('title')).toHaveText('People & invites');
   await expect(page.getByTestId('employee-row')).toHaveCount(3);
 
-  // Chosen with another app in front, as a tray click is: it is there once ECHO is.
   await page.getByTestId('back').click();
   await expect(page.getByTestId('title').getByTestId('alt-stops')).toBeVisible();
   await emit(run.app, 'echo-test:conceal');

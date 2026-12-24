@@ -1,7 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { launch, type Launched } from './launch.js';
 
-// ADR-0049: Mine goes; Only me is a row in the sidebar, the list of everything only you can read, filed or not.
 let run: Launched;
 test.afterEach(async () => {
   await run?.close();
@@ -24,15 +23,12 @@ test('the sidebar\'s Only me lists what only you can read through the client, a 
   await expect(page.getByTestId('back')).toHaveCount(0);
   const rows = page.getByTestId('only-me-row');
   await expect(rows).toHaveCount(10);
-  // Filed in Apollo: its row shows Apollo's tile, in the sidebar's hue.
   await expect(rows.nth(2).getByTestId('only-me-tiles')).toHaveAttribute('title', 'Apollo');
   expect(await hue(rows.nth(2).locator('.alt-tile'))).toBe(await hue(page.getByTestId('sidebar-project').nth(0).locator('.dot')));
   await page.getByTestId('only-me-more').click();
   await expect(rows).toHaveCount(11);
   expect(lists().map(call => call.body)).toEqual([{ schema_version: 1, only_me: true }, { schema_version: 1, only_me: true, cursor: expect.any(String) }]);
 });
-
-// ADR-0049: a locked item filed in a project shows there, with the lock, for its owner alone.
 
 test('a meeting opens in the reader as the source pane reads it: one record read, every item and owner, when it was added, and no quote', async () => {
   run = await launch('only-me');
@@ -41,7 +37,6 @@ test('a meeting opens in the reader as the source pane reads it: one record read
   await page.getByTestId('only-me-row').filter({ hasText: 'Pricing review' }).click();
   const reader = page.getByTestId('reader');
   await expect(reader.locator('h1')).toHaveText('Pricing review');
-  // When it was approved, the morning after it met: never when it started.
   await expect(page.getByTestId('reader-meta')).toHaveText('Only me · Sep 22');
   await expect(reader.getByTestId('record')).toContainText('Sep 21, 2026');
   // Every item of a long meeting, past the 32 a section once kept.
@@ -51,7 +46,7 @@ test('a meeting opens in the reader as the source pane reads it: one record read
   await expect(decisions.last()).toHaveText('Hold price point 34.');
   await expect(reader.getByTestId('record-actions')).toContainText('Send the annual price sheet.');
   await expect(reader.getByTestId('record-owner')).toHaveText('Owner: Maya Chen');
-  // The record holds a transcript line for every item; none reaches the reader (ADR-0024).
+  // The record holds a transcript line for every item; none reaches the reader.
   await expect(reader).not.toContainText('[10:00]');
   const reads = run.calls().filter(call => call.method === 'GET' && call.path === '/v1/person/records');
   expect(reads.map(call => call.query)).toEqual([`?record_sha256=sha256:${'7'.repeat(64)}`]);
@@ -75,7 +70,6 @@ test('the host opens only a well-formed ref, never a meeting, in a scope the app
       noteCursor: await rpc('open.ref', { expect, ref: { kind: 'note', id: note }, cursor: 'AQ' }),
       badCursor: await rpc('open.ref', { expect, ref: { kind: 'document', id: `doc_${'9'.repeat(64)}` }, cursor: '../x' }),
       global: await rpc('list.page', { expect, scope: { kind: 'global' } }),
-      // The desktop lists what only you can read, never Mine any more.
       mine: await rpc('list.page', { expect, scope: { kind: 'mine' } }),
       noScope: await rpc('list.page', { expect }),
       badProject: await rpc('list.page', { expect, scope: { kind: 'project', project_id: 'prj_../x' } }),
@@ -89,7 +83,6 @@ test('the host opens only a well-formed ref, never a meeting, in a scope the app
     replies.badProject, replies.longCursor]) {
     expect(reply).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   }
-  // Only the guessed ref and the note's page reached the Authority.
   expect(opens().map(call => call.body)).toEqual([{ schema_version: 1, ref: `note:ctx_${'0'.repeat(64)}` }, { schema_version: 1, ref: `note:${'ctx_' + 'a'.repeat(64)}`, cursor: 'AQ' }]);
   expect(lists()).toHaveLength(0);
 });

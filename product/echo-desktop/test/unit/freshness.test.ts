@@ -1,7 +1,3 @@
-// One refresh rule (desktop refresh and notifications v1, section 2): when a
-// change check runs (R2), what each moved area reads again (R3), what coming
-// back reads again on each page (R4), the hidden window (R6), the cover (R7)
-// and desktop.log (R9).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FollowUpList } from '../../src/renderer/store.js';
 import type { Account, ProjectSummary } from '../../src/shared/protocol.js';
@@ -26,9 +22,7 @@ const checks = () => calls('changes.read').length;
 const statusReads = () => calls('app.status').length;
 const runs = (operation: string, match: (request: Record<string, unknown>) => boolean = () => true) =>
   calls('runs').filter(([, params]) => params.request.operation === operation && match(params.request)).length;
-/** Home's reads of its rows. */
 const homeReads = () => runs('home', request => request.read === 'rows');
-/** The Follow-ups list's reads of its rows. */
 const listRows = () => runs('items', request => request.scope === 'involved' && request.read === 'rows' && (request.states as string[] | undefined)?.join() !== 'open' && request.changed_since === undefined);
 type Store = Awaited<ReturnType<typeof startStore>>;
 const meetings = (operation: string) => calls('reviews').filter(([, params]) => params.request.operation === operation).length;
@@ -218,7 +212,6 @@ describe('when a check runs (R2)', () => {
 });
 
 describe('checking in after each check (DSK-1)', () => {
-  /** The check-ins sent, by the account each was for. */
   const checkIns = () => calls('runs').filter(([, params]) => params.request.operation === 'next').map(([, params]) => params.expect.membership_id);
 
   it('checks in after each check that reached the Authority: at sign-in, on the timer, coming back, on a wake and opening a page', async () => {
@@ -325,11 +318,9 @@ describe('what a moved area reads again (R3)', () => {
     const before = [lists('active'), lists('archived')];
     authority.active = [{ ...apollo, name: 'Apollo, renamed', role: 'member' }];
     await nextCheck();
-    // Each list once: the full read that tells which projects you were added to also fills the sidebar.
     expect([lists('active') - before[0]!, lists('archived') - before[1]!]).toEqual([1, 1]);
     expect(store.getState().route).toMatchObject({ page: 'project', project: { name: 'Apollo, renamed', role: 'member', status: 'active' } });
     expect(calls('log.changes').map(([, params]) => params)).toEqual([{ moved: ['projects'] }]);
-    // Archived elsewhere: it moves to Archived, and the page says so.
     authority.active = [];
     authority.archived = [{ ...apollo, name: 'Apollo, renamed', role: 'member', status: 'archived' }];
     await nextCheck();
@@ -390,7 +381,6 @@ describe('what a moved area reads again (R3)', () => {
     authority.items = [stated(followUp(1), 'open', MINA, 50)];
     await nextCheck();
     expect(items()).toBe(read + 1);
-    // The list under it is read again when it shows.
     store.closeFollowUp();
     await flush();
     expect(listRows()).toBe(before + 2);
@@ -432,7 +422,6 @@ describe('what a moved area reads again (R3)', () => {
   const run = { run_id: 'run_00000000-0000-4000-8000-000000000020', trigger: 'approved_record' as const, event_ref: approvedRecord.approval_id, state: 'done' as const,
     error_code: null, created_at: '2026-10-14T09:00:00.000Z', updated_at: '2026-10-14T09:05:00.000Z' };
   it.each([
-    // Only the line: the project's feed is not read again.
     ['a project\'s follow-ups line', 'project', (store: Store) => store.openProject(apollo), () => [followUp(1)], 1],
     ['a meeting\'s line on its decision page', 'run', (store: Store) => store.openDecision('apr_2', run), () => [sent(1, MINA)], 0],
   ] as const)('follow-ups: %s', async (_, scope, open, items, feeds) => {
@@ -512,7 +501,6 @@ describe('what coming back reads again, on each page (R4)', () => {
     await show(store);
     await flush();
     expect(names(store.getState().projects.items)).toEqual(['New', 'Apollo']);
-    // No notification: without a check, nothing says what moved.
     expect(noticeTexts()).toEqual([]);
   });
 });
@@ -563,7 +551,6 @@ describe('a hidden window (R6) and the cover (R7)', () => {
     await flush();
     expect(homeReads()).toBe(before + 1);
     expect([checks(), statusReads()]).toEqual([checked + 1, statuses + 1]);
-    // The same again reads nothing.
     await unhide(store);
     await flush();
     expect(homeReads()).toBe(before + 1);
@@ -578,7 +565,6 @@ describe('a hidden window (R6) and the cover (R7)', () => {
     await flush();
     expect(checks()).toBe(2);
     expect(homeReads()).toBe(before);
-    // Off screen and back while covered: the page still waits; uncovered, it is read once.
     hide(store);
     await unhide(store);
     await flush();
@@ -604,7 +590,6 @@ describe('the sidebar, and projects you were added to (P2-3)', () => {
     await flush();
     expect(names(store.getState().projects.items)).toEqual(['Apollo']);
     expect(store.getState().projects.failure).toBeUndefined();
-    // Learned on that check, not told: Apollo was yours before.
     expect(noticeTexts()).toEqual([]);
     const comet = project(2, 25, { name: 'Comet', role: 'member' });
     authority.active = [comet, apollo];

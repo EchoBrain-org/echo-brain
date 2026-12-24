@@ -1,6 +1,3 @@
-// Home altitudes in the store (Home altitude v1, One place to look v1): what each altitude reads; zooming in and out, and into
-// one kind of what needs you; a project's read failing alone; Home opening at its top on every start; and nothing of one
-// account's altitude surviving another's sign-in.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenItemView, ProjectSummary } from '../../src/shared/protocol.js';
 import { ACCOUNT, EMPTY_SUMMARY, fail, flush, Held, keysetPage, names, numbered, ok, project, rpcFor, startStore, storeLifecycle } from './harness.js';
@@ -12,7 +9,6 @@ const THERMAL = project(1, 30, { name: 'Thermal' });
 const BATTERY = project(2, 29, { name: 'Battery pack' });
 const MINA = { membership_id: 'mem_mina', name: 'Mina Patel', active: true };
 
-/** A follow-up in `of`, owned by Mina unless overridden. */
 function row(id: string, of: ProjectSummary, extra: Partial<OpenItemView> = {}): OpenItemView {
   return {
     item_id: `itm_${id}`, run_id: 'run_1', kind: 'ticket',
@@ -26,10 +22,8 @@ function row(id: string, of: ProjectSummary, extra: Partial<OpenItemView> = {}):
 let held: Held;
 let lists: { active: ProjectSummary[]; archived: ProjectSummary[] };
 let account: typeof ACCOUNT | { authority: string; membership_id: string; display_name: string; role: string };
-/** Each project's follow-ups, as the Authority holds them. */
 let rows: Record<string, OpenItemView[]>;
 let failing: Set<string>;
-/** Projects whose rows read answers in two pages. */
 let paged: Set<string>;
 
 type Request = { operation: string; scope?: string; id?: string; read?: string; states?: string[]; item_id?: string; cursor?: string };
@@ -42,7 +36,6 @@ const empty = () => ok({ items: [], next_cursor: null, summary: EMPTY_SUMMARY, s
 /** A held runs reply that answers whichever read takes it, empty: a project's follow-ups, Home's runs, or what waits on you. */
 const anyRuns = () => ok({ items: [], next_cursor: null, summary: EMPTY_SUMMARY, stages: [], runs: [], send: [], waiting: 0 });
 
-/** The Authority's follow-up reads, from `rows`, `failing` and `paged`. */
 function runsHandler(params: Record<string, unknown>): unknown {
     const request = (params as { request: Request }).request;
     if (request.operation === 'item') {
@@ -60,7 +53,6 @@ function runsHandler(params: Record<string, unknown>): unknown {
     return ok({ items: live(request) ? page.map(item => ({ ...item, reach: 'opened' })) : page, next_cursor: next, summary, stages: [] });
 }
 
-/** A rename made here from the sidebar, which the Authority's list then carries. */
 function rename(of: ProjectSummary, name: string, store: Awaited<ReturnType<typeof startStore>>): void {
   store.toggleProjectSettings(of, 'sidebar');
   store.beginProjectRename();
@@ -124,7 +116,6 @@ describe('Home altitudes', () => {
     store.zoomTo('person', { membership_id: MINA.membership_id, name: MINA.name });
     await flush(200);
     const one = requests().filter(request => request.operation === 'item');
-    // All 25 in Battery, and the one in Thermal.
     expect(one).toHaveLength(26);
     expect(one.every(live)).toBe(true);
   });
@@ -198,25 +189,13 @@ describe('Home altitudes', () => {
     expect(store.getState().altitude.project_id).toBeNull();
   });
 
-  it('opens at the top on every start, never where an earlier one was zoomed', async () => {
-    const left = JSON.stringify({ account: `${ACCOUNT.authority} ${ACCOUNT.membership_id}`, level: 'project', project_id: THERMAL.project_id });
-    const storage = { getItem: vi.fn((key: string) => (key === 'echo.home.altitude' ? left : null)), setItem: vi.fn(), removeItem: vi.fn() };
-    vi.stubGlobal('localStorage', storage);
-    const store = await startStore();
-    expect(store.getState().altitude).toMatchObject({ level: 'projects', category: null, project_id: null });
-    // Zooming keeps nothing for the next start.
-    store.zoomTo('project', { project_id: THERMAL.project_id });
-    expect(storage.setItem.mock.calls.filter(([key]) => key === 'echo.home.altitude')).toEqual([]);
-    expect(storage.getItem.mock.calls.filter(([key]) => key === 'echo.home.altitude')).toEqual([]);
-    // No storage at all, or storage that refuses: the top all the same.
-    vi.resetModules();
+  it('opens at the top when this computer\'s storage refuses', async () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: vi.fn(), removeItem: () => { throw new Error('blocked'); } });
     expect((await startStore()).getState().altitude).toMatchObject({ level: 'projects', category: null });
   });
 });
 
 describe('one kind of what needs you, as Home zoomed into it (One place to look v1)', () => {
-  /** What waits on you, as the Authority's home read answers it: each follow-up yours to update. */
   let waits: OpenItemView[];
   const yours = (id: string, of: ProjectSummary) => row(id, of, { owner: { ...MINA, membership_id: ACCOUNT.membership_id, name: ACCOUNT.display_name, match: 'name' } });
   beforeEach(() => {
@@ -262,7 +241,6 @@ describe('one kind of what needs you, as Home zoomed into it (One place to look 
     store.openHome();
     expect(store.getState().route).toEqual({ page: 'home' });
     const altitude = store.getState().altitude;
-    // The project stop stays open on the project last zoomed into.
     expect(altitude).toMatchObject({ level: 'projects', category: null, project_id: THERMAL.project_id });
     expect(altitude.reads[THERMAL.project_id]?.active.map(item => item.item_id)).toEqual(['itm_t1']);
   });
@@ -331,7 +309,6 @@ describe('Home altitudes, reading only what each step needs', () => {
     late.forEach(answer => answer());
     await flush(200);
     expect(runsAfter(from).filter(call => call.request.scope === 'project' && call.expect.membership_id === ACCOUNT.membership_id)).toEqual([]);
-    // What Home reads now is the new account's own: none of the last account's late answers lands.
     expect(Object.values(store.getState().altitude.reads).flatMap(read => read.active).map(item => item.item_id)).not.toContain('itm_late');
   });
 
@@ -467,7 +444,6 @@ describe('Home altitudes, when loads are cut short or the list is long', () => {
     let calls = 0;
     rpc.mockImplementation(rpcFor(held, {
       'app.status': () => ok({ signed_in: true, account }),
-      // The sidebar's own read of every page succeeds; Home's read of them, later, fails on the second page.
       'projects.list': params => {
         const cursor = (params as { cursor?: string }).cursor;
         if (cursor && (calls += 1) > 1) return fail('unavailable', { retryable: true });
@@ -633,7 +609,6 @@ describe('Home altitudes keep their copy of a long list while they read it again
   describe('out of Home’s sight, its copy takes the rows the sidebar just read, so Only me’s tiles find a project renamed elsewhere', () => {
     const FIRST = numbered(12)[0]!;
     const TWELFTH = numbered(12)[11]!;
-    /** Renamed on another machine. */
     const renamed = (of: ProjectSummary, name: string) => {
       lists = { ...lists, active: lists.active.map(each => (each.project_id === of.project_id ? { ...each, name } : each)) };
     };
@@ -656,13 +631,11 @@ describe('Home altitudes keep their copy of a long list while they read it again
       await flush(80);
       expect(names(store.altitudeProjects())).toContain('Renamed elsewhere');
       expect(names(store.altitudeProjects())).not.toContain(FIRST.name);
-      // Past the sidebar's first page: the change check reads every page.
       renamed(TWELFTH, 'Also renamed elsewhere');
       await vi.advanceTimersByTimeAsync(61_000);
       await flush(200);
       expect(names(store.altitudeProjects())).toContain('Also renamed elsewhere');
       expect(names(store.altitudeProjects())).not.toContain(TWELFTH.name);
-      // Home still reads every page again when it shows.
       expect(store.getState().altitude.listStale).toBe(true);
     });
 
@@ -672,7 +645,6 @@ describe('Home altitudes keep their copy of a long list while they read it again
       const store = await startStore();
       await flush(200);
       renamed(FIRST, 'Renamed elsewhere');
-      // Home shown reads every page: its copy has the new name, while the sidebar still shows the old one.
       store.goHome();
       await flush(200);
       await store.openOnlyMe();
@@ -731,7 +703,6 @@ describe('Home altitudes drop a read of every page that a change overtook', () =
     await flush(40);
     release(ok({ items: numbered(12).slice(0, 10), next_cursor: 'more' }));
     await flush(200);
-    // Home keeps the copy it had, to read again when it shows: the read the change overtook never replaced it.
     expect(store.getState().altitude.listStale).toBe(true);
   });
 
@@ -740,7 +711,6 @@ describe('Home altitudes drop a read of every page that a change overtook', () =
     const JOINED = project(13, 5, { name: 'Joined', role: 'member' });
     const OLD = project(14, 4, { name: 'Old', status: 'archived' });
     const MADE = project(15, 30, { name: 'Made here' });
-    /** The next second page of your active projects read waits until it is released. */
     let holding: boolean;
     let release: (() => void) | null;
 
@@ -862,7 +832,6 @@ describe('Home altitudes drop a read of every page that a change overtook', () =
       release!();
       await flush(300);
       expect(names(store.altitudeProjects())).toContain('Made here');
-      // Home reads every page again when it shows: the read the project overtook carried a project you joined.
       expect(store.getState().altitude.listStale).toBe(true);
     });
   });

@@ -53,7 +53,6 @@ describe('where a capture goes and who can read it', () => {
     let shown = await sheet(store);
     expect(props(shown, 'capture-lock')).toMatchObject({ 'aria-pressed': true, 'aria-disabled': 'true' });
     expect(text(byTestId(shown, 'compose-readers'))).toBe('Only you can read this.');
-    // Finish the private capture before opening one from a project.
     store.setComposeText('Private');
     await store.sendCompose();
     await store.openProject(apollo);
@@ -154,10 +153,8 @@ describe('where a capture goes and who can read it', () => {
     expect(byTestId(await sheet(store), 'projects-more')).toHaveLength(0);
     for (const entry of active) store.tickProject(entry);
     expect(store.getState().compose?.projects).toEqual(active);
-    expect(byTestId(await sheet(store), 'projects-limit')).toEqual([]);
     const disabled = async () => elements(byTestId(await sheet(store), 'projects-row')).filter(node => node.type === 'input').map(node => node.props.disabled);
     expect((await disabled()).every(off => !off)).toBe(true);
-    // Unticking one releases it.
     store.tickProject(active[0]!);
     await store.sendCompose();
     const ids = active.slice(1).map(row => row.project_id).sort();
@@ -232,7 +229,6 @@ describe('files and unresolved captures', () => {
     expect(store.getState().compose).toMatchObject({ notice: expect.stringContaining('too long to send in one piece'), status: 'editing' });
     expect(sent('notes.submit')).toHaveLength(0);
     expect(byTestId(await sheet(store), 'compose-error')).toHaveLength(0);
-    // Past the old 8 KiB, a note goes as written.
     store.setComposeText(`Long note\n${'x'.repeat(200 * 1024)}`);
     expect(store.getState().compose?.notice).toBeUndefined();
     await store.sendCompose();

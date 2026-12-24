@@ -10,7 +10,6 @@ const decision = (title: string, approvedDaysAgo: number) => ({
   approval_id: `apr_${title}`, record_sha256: `sha256:${title}`, title, first_line: null, approved_at: ago(approvedDaysAgo), project_ids: ['prj_1'],
 });
 
-/** An open follow-up sent `sentDaysAgo` days ago to Mina, from Pilot planning, unless overridden. */
 function item(overrides: Partial<OpenItemView> & { sentDaysAgo?: number } = {}): OpenItemView {
   const { sentDaysAgo = 0, ...rest } = overrides;
   return {
@@ -109,7 +108,6 @@ describe('roll-up', () => {
     const fresh = item({ sentDaysAgo: 1 });
     expect(rollup([behind, late, fresh], null, NOW).reason).toBe(late);
     expect(rollup([fresh, item({ sentDaysAgo: 20, state: 'done' })], null, NOW).reason).toBeNull();
-    // One nobody can act on needs attention from the start: with nothing older needing it, it is the reason.
     const nobodys = unsentItem(0, { owner: { ...person('Ari'), match: 'approver' } });
     expect(rollup([fresh, nobodys], null, NOW).reason).toBe(nobodys);
   });

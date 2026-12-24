@@ -1,10 +1,6 @@
-/* Signal: one theme, dark and light. The page follows the system's appearance
-   (prefers-color-scheme) and main.ts paints the window behind it to match.
-   One signal colour, only for what needs you; the main action is solid in the
-   text's colour; every kind of row is told apart by its shape as well. */
+/* The page follows the system's appearance, and main.ts paints the window behind it to match: change both together. */
 
-/* Geist and Geist Mono (SIL Open Font License 1.1): scripts/build.mjs copies
-   their Latin subsets into fonts/; every other script falls back to the system's. */
+/* scripts/build.mjs copies these Latin subsets into fonts/; every other script falls back to the system's. */
 @font-face {
   font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: swap;
   src: url("fonts/geist-latin-wght-normal.woff2") format("woff2");
@@ -27,7 +23,6 @@
 }
 
 :root {
-  /* Surfaces: the frame holds the sidebar; the workspace (ink) is one inset panel; panels, raised layers and fields sit on it. */
   --frame: #0B0C0E;
   --ink: #131417;
   --panel: #1A1C20;
@@ -36,7 +31,6 @@
   --hover: rgba(255, 255, 255, 0.04);
   --selected: rgba(255, 255, 255, 0.075);
   --bubble: rgba(255, 255, 255, 0.09);
-  /* A tag's quiet fill: a word that only says something, never a control. */
   --tag: rgba(255, 255, 255, 0.07);
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.12);
@@ -47,19 +41,16 @@
   --faint: #8A8F98;
   --primary: #EDEEF0;
   --on-primary: #0B0C0E;
-  /* The signal: only for what needs you. */
   --signal: #E08E5A;
   --signal-text: #E8AB83;
   --signal-soft: rgba(224, 142, 90, 0.14);
   --on-signal: #0B0C0E;
-  /* What each kind of row asks of you. */
   --approve: #E8AB83;
   --send: #83B0D7;
   --review: #D7919D;
   --done: #97C8A7;
   --danger: #E08E8B;
   --focus: #83B0D7;
-  /* What an answer cites, lit. */
   --cite: rgba(237, 238, 240, 0.08);
   --cite-line: rgba(237, 238, 240, 0.30);
   --scrim: rgba(5, 6, 8, 0.62);
@@ -69,7 +60,7 @@
   --panel-shadow: none;
   --bar-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 14px 36px rgba(0, 0, 0, 0.45);
   --pop-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 48px rgba(0, 0, 0, 0.55);
-  /* A project's or a person's hue (format.ts identity()): letters in the hue, on a wash of it. */
+  /* Chosen by format.ts identity(). */
   --id-1: #8DB8FF; --id-1-bg: rgba(106, 166, 255, 0.16);
   --id-2: #C4B0FF; --id-2-bg: rgba(182, 156, 255, 0.16);
   --id-3: #6FD6C8; --id-3-bg: rgba(79, 209, 197, 0.15);
@@ -132,8 +123,8 @@
 }
 
 * { box-sizing: border-box; }
-/* The window itself never scrolls; each page scrolls in its own box. Should something reach past the window, the body clips it
-   (hidden would still let a script or a screen reader scroll it), and the root hides so the clip stays on the body. */
+/* The window never scrolls: the body clips what reaches past it (hidden would still let a script or a screen reader scroll it),
+   and the root hides so the clip stays on the body. */
 html, body { height: 100%; }
 html { overflow: hidden; }
 body {
@@ -150,13 +141,11 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-/* Heard by a screen reader, never seen. It sits against its nearest positioned box, so a box that scrolls one should be positioned
-   too (Ask, the page you read, an answer's table): otherwise it stays where it was laid out as the box scrolls, and can reach past
-   the window. */
+/* It sits against its nearest positioned box, so a box that scrolls one must be positioned too: otherwise it stays where it was
+   laid out as the box scrolls, and can reach past the window. */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .selectable { user-select: text; }
 
-/* Ticks, drawn in the theme rather than the system's accent. */
 input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; width: 16px; height: 16px; flex-shrink: 0; margin: 0;
   display: inline-grid; place-content: center; border: 1.5px solid var(--control); border-radius: 5px; background: transparent; cursor: pointer;
@@ -178,8 +167,8 @@ input[type="checkbox"]:disabled { cursor: default; }
 .main { position: relative; flex-grow: 1; min-width: 0; display: flex; flex-direction: column; background: var(--ink); }
 .app.with-sidebar .main { margin: 8px 8px 8px 0; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--panel-shadow); }
 
-/* Title bar: drags the window; macOS leaves room for the traffic lights. */
 .titlebar { height: 46px; flex-shrink: 0; display: flex; align-items: center; padding: 0 12px 0 10px; -webkit-app-region: drag; }
+/* macOS: room for the traffic lights. */
 .mac .app:not(.with-sidebar) .titlebar .side:first-child { padding-left: 64px; }
 .titlebar .side { width: 240px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
 .titlebar .side:last-child { justify-content: flex-end; gap: 6px; }
@@ -201,12 +190,10 @@ input[type="checkbox"]:disabled { cursor: default; }
 .side-row:hover, .side-project:hover { color: var(--text); background: var(--hover); }
 .side-row .label, .side-project .label { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-row .hint { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-/* What others still owe you, on Follow-ups: a count in grey, never the badge's orange, and grey on hover and when current too. */
 .side-row .side-count { flex-shrink: 0; min-width: 20px; text-align: center; font-family: var(--mono); font-size: 11px; font-weight: 500;
   font-variant-numeric: tabular-nums; color: var(--faint); }
 .sidebar-list { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; padding: 0 10px 8px; overflow-y: auto; }
 .side-header { padding: 18px 10px 6px; font-size: 12px; font-weight: 500; color: var(--faint); }
-/* A header with its own action at the right end (Projects' "+"), lined up with the rows' "…" and as tall as the plain header. */
 .side-header.with-action { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 4px 0 10px; }
 .side-project { height: 32px; }
 .side-project-row { display: flex; align-items: center; flex-shrink: 0; min-width: 0; border-radius: 8px; padding-right: 4px; }
@@ -247,7 +234,6 @@ button.account-row:hover { background: var(--raise); }
 .error { color: var(--danger); }
 
 .bar-wrap { position: relative; flex-shrink: 0; display: flex; justify-content: center; padding: 4px 0 20px; }
-/* An Ask over a meeting's page (ADR-0059): what it is doing, or its question, just above the bar and as wide as it. */
 .bar-wrap.with-page-ask { flex-direction: column; align-items: center; }
 .page-ask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; width: var(--ask-width); max-width: calc(100% - 48px); padding: 0 4px 10px; font-size: 14px; color: var(--muted); }
 .page-ask-question { color: var(--text); }
@@ -267,29 +253,18 @@ button.account-row:hover { background: var(--raise); }
 .match-row .label { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .match-row.suggestion.active { background: var(--selected); }
 
-/* Ask: one thread as a conversation, newest at the bottom (ADR-0047, ADR-0056, ADR-0057). Your questions are messages on
-   the right; ECHO's replies are plain text on the left, with no box, name or mark. The latest turn and those asked since
-   Ask opened are in full; an earlier one shows its reply's first message, which opens the rest. Nothing on the page names
-   a thread. */
-/* Ask and its bar keep a column short enough to read (ADR-0049). The full page scrolls, with the column inside it, so its
-   scrollbar stays at the page edge. */
 .main:has(.ask) { --ask-width: 864px; --turn-gap: 20px; }
 .ask { position: relative; align-self: stretch; width: 100%; min-width: 0; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--turn-gap); padding: 24px 24px 16px; }
 .ask > * { width: min(100%, var(--ask-width)); min-width: 0; margin-inline: auto; }
-/* A short conversation sits just above the bar, as in a texting app; a long one scrolls as before. */
 .ask > :first-child { margin-top: auto; }
 .turn, .folded-turn { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
 .ask [data-turn] { scroll-margin-top: 16px; }
-/* A message. Yours: a soft grey bubble on the right, as typed. ECHO's: plain text on the left, in a measure short enough to
-   read, with no line or fill around it. */
 .msg { min-width: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
 button.msg.you[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--muted); }
 .msg.you { text-align: start; border: 0; align-self: flex-end; max-width: 72%; margin-bottom: 4px; padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--bubble); white-space: pre-wrap; }
 .msg.echo { align-self: flex-start; max-width: min(100%, 816px); }
 .msg.lead { font-size: 16px; font-weight: 500; }
 .reply { display: flex; flex-direction: column; gap: 10px; }
-/* The rest of an answer is a step quieter than its short answer, and takes the reply's whole measure, so a table in it has
-   a width to fill. */
 .msg.agentic-answer { align-self: stretch; color: var(--soft); }
 .answer-empty { margin: 0; font-size: 13px; color: var(--faint); }
 button.msg.folded { padding: 2px 0; border: 0; text-align: left; color: var(--muted); background: none; }
@@ -299,11 +274,9 @@ button.msg.folded:hover { color: var(--text); }
 .reply.dimmed .msg, .reply.dimmed :is(.answer-lead, .answer-card-title) { color: var(--muted); }
 .note { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 2px 4px; font-size: 12.5px; color: var(--faint); text-align: center; }
 .note.stamp { font-size: 12px; }
-/* The door (ADR-0057): Ask's title is a button that reads as a title, and its list opens under it, over the page. */
 .title-button { padding: 4px 10px; border: 0; border-radius: 7px; font-size: inherit; font-weight: inherit; color: inherit; background: transparent; }
 .title-button:hover, .title-button[aria-expanded="true"] { color: var(--text); background: var(--hover); }
 .door { top: 42px; left: 50%; right: auto; transform: translateX(-50%); z-index: 3; width: min(440px, calc(100% - 32px)); max-height: min(420px, calc(100vh - 220px)); gap: 4px; padding: 8px; }
-/* A click on the list's own edge keeps the keyboard in it, with no ring of its own. */
 .door:focus { outline: none; }
 .door-rows { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .door-rows .menu-item { width: 100%; min-width: 0; height: 34px; justify-content: flex-start; gap: 12px; }
@@ -322,18 +295,12 @@ button.msg.folded:hover { color: var(--text); }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .choice { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 18px; font-size: 14px; color: var(--text); background: transparent; text-align: left; }
 .choice:hover { background: var(--hover); }
-/* A conversation among them (ADR-0056): its label on one line, and its project, quieter, when it lives elsewhere. */
 .thread-choice { max-width: 100%; display: flex; align-items: center; gap: 10px; }
-.thread-choice .where { flex-shrink: 0; font-size: 12px; color: var(--faint); }
-.turn .actions { flex-wrap: wrap; margin-left: -8px; }
-.turn .actions .link-button { white-space: nowrap; }
 .section-label { font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .marker { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px; border: 0; border-radius: 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; line-height: 1; color: var(--muted); background: var(--selected); vertical-align: 1px; }
 button.marker:hover { color: var(--text); background: var(--line-strong); }
 .marker + .marker { margin-left: 3px; }
 .marker.on, .source-row.on .marker { color: var(--on-primary); background: var(--primary); }
-/* In an answer a source's number is a faint footnote digit, with no box (ADR-0049): it brightens with its sentence under the
-   pointer, and the one the pane shows is lit as everywhere. */
 :is(.answer-statement, .claim, .answer-bullets li, .since-items li, .answer-table tr, .passage, .answer-timeline li, .answer-fact, .answer-quote) .marker:not(.on) {
   min-width: 0; height: auto; padding: 0 1px; margin-left: 2px; border-radius: 3px; font-size: 10px; line-height: 1; color: var(--faint);
   background: transparent; vertical-align: super;
@@ -343,8 +310,8 @@ button.marker:hover { color: var(--text); background: var(--line-strong); }
 }
 :is(.answer-statement, .claim, .answer-bullets li, .since-items li, .answer-table tr, .passage, .answer-timeline li, .answer-fact, .answer-quote):hover .marker:not(.on),
 button.marker:not(.on):hover { color: var(--text); background: transparent; }
-/* A sentence's numbers stay on the line of its last word. A number is a box, and a line may break before a box whatever is
-   beside it; so the numbers are one run that never wraps, opened by a word joiner, which no line breaks before. */
+/* A line may break before a box whatever is beside it, so the numbers are one run that never wraps, opened by a word joiner,
+   which no line breaks before. */
 .markers { white-space: nowrap; }
 .markers::before { content: "\2060"; }
 .claim:not(.on):hover > span:first-child, .answer-statement:not(.on):hover > span:first-child,
@@ -411,13 +378,10 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .msg.lead .answer-statement { font-size: inherit; line-height: inherit; }
 .answer-statement > span:first-child { white-space: pre-wrap; }
 .answer-statement.on { margin: -4px -8px; padding: 4px 8px; border-radius: 8px; background: var(--selected); }
-/* An answer the writer arranged in blocks (ADR-0051): the answer as the lead, a title as a quiet label, text as paragraphs and points as
-   bullets. The desktop sets every size, not the writer. */
 .answer-layout { display: flex; flex-direction: column; gap: 10px; }
 .answer-layout .marker { min-width: 16px; height: 16px; padding: 0 4px; margin-left: 6px; border-radius: 4px; font-size: 10px; vertical-align: 2px; }
 .answer-layout .marker + .marker { margin-left: 3px; }
 .answer-lead { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 500; color: var(--text); }
-/* A block's title: a quiet label close over its block. A reply is a message, not a document with headings. */
 .answer-heading { margin: 6px 0 -4px; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: var(--muted); }
 .answer-paragraph { margin: 0; font-size: 15px; line-height: 1.65; }
 .claim > span:first-child { white-space: pre-wrap; }
@@ -426,11 +390,7 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .answer-bullets li { display: flex; gap: 12px; }
 .answer-bullets li::before { content: ""; flex-shrink: 0; width: 5px; height: 5px; margin-top: 10px; border-radius: 3px; background: var(--faint); }
 .answer-bullets li.on { margin: -2px -8px; padding: 2px 8px; border-radius: 8px; background: var(--selected); }
-/* A table sits on the page with no line around it: a hairline between its rows, from the reply's left edge to its right. Its box
-   reaches 8px past those edges, so a lit row has room around its words, as a lit sentence has. It scrolls in
-   its own box when the window is narrow; the page never scrolls sideways. A shadow at an edge says more of the table
-   is past it: covers in the workspace's colour scroll with the table (local) over shadows that stay with the box (scroll). The first
-   column wraps at about 40% of the box, so the next one shows beside it. */
+/* The edge shadows: covers in the workspace's colour scroll with the table (local) over shadows that stay with the box (scroll). */
 .answer-table {
   position: relative; max-width: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; overflow-x: auto; overflow-wrap: normal; container-type: inline-size;
   background:
@@ -455,9 +415,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .answer-table tr.on td:first-child { box-shadow: -8px 0 0 var(--selected); }
 .answer-table tr.on td:last-child { box-shadow: 8px 0 0 var(--selected); }
 .answer-table .marker { vertical-align: 1px; }
-/* Numbered steps, a timeline, a card and a quote, in the same type. A timeline keeps each event's day down the side, beside a dot on
-   one rail; a card is one thing, so it alone keeps a soft panel, with no line: its kind's icon, its kind and its title, then its facts
-   as label and value rows; a quote is set apart by a rule, its source under it. Each item is lit on its own. */
 .answer-bullets.answer-steps { counter-reset: answer-step; }
 .answer-bullets.answer-steps li { counter-increment: answer-step; }
 .answer-bullets.answer-steps li::before {
@@ -488,7 +445,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .recalled blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-quote figcaption { font-size: 13px; line-height: 1.45; color: var(--muted); }
 .answer-quote.on { border-radius: 0 8px 8px 0; background: var(--selected); }
-.asking .link-button { margin-left: 8px; }
 .asking i { width: 6px; height: 6px; border-radius: 3px; background: var(--muted); animation: pulse 1.2s infinite ease-in-out; }
 .asking i:nth-child(2) { animation-delay: 0.15s; } .asking i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
@@ -535,7 +491,6 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .sheet.capture .sheet-head h2 { font-size: 13px; font-weight: 500; color: var(--muted); }
 .circle.small { width: 28px; height: 28px; border-radius: 8px; }
 .well { flex: 0 1 200px; min-height: 96px; display: flex; flex-direction: column; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
-/* Where it goes, one row: the place button, then the Only me lock on a project choice. Only a very long project name is cut off. */
 .place-row { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 8px; }
 .place-button, .lock-toggle { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .place-button { min-width: 0; color: var(--text); background: var(--field); }
@@ -611,11 +566,9 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .row .lines { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .row .lines .name { flex-grow: 0; }
 .row .detail { font-size: 12px; color: var(--faint); }
-/* A project row's empty mark keeps the times in line. */
 .item-row .mark { width: 12px; justify-content: center; }
-/* Wide enough for "Yesterday", the longest English date label, so every date ends at the same edge. */
+/* Wide enough for "Yesterday", the longest English date label. */
 .item-row .meta { min-width: 72px; white-space: nowrap; text-align: right; font-family: var(--mono); font-size: 11.5px; }
-/* Only me (One place to look v1): Home's flat rows. A grey shape for the kind, the title, a tile per project it is filed in, the age. */
 .only-me { padding-top: 8px; }
 .only-me-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 80px 44px; align-items: center; column-gap: 12px; width: 100%; height: 40px;
   flex-shrink: 0; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; font-size: 13.5px; color: var(--text); }
@@ -636,14 +589,12 @@ button.marker:not(.on):hover { color: var(--text); background: transparent; }
 .only-me-row:hover, .only-me-row:focus-visible { background: var(--hover); }
 .only-me-kind { display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
 .only-me-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Three tiles and "+17" fit; a name with no one project of yours behind it gets a quiet tile. */
 .only-me-tiles { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .only-me-tiles .alt-tile { width: 16px; height: 16px; font-size: 9px; border-radius: 4px; }
 .only-me-unplaced { color: var(--faint); background: var(--tag); }
 .only-me-tiles-more { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-/* Right-aligned in the row's 44px column, wide enough for "Sep 30", the longest age, so every age ends at the same edge. */
+/* The column is wide enough for "Sep 30", the longest age. */
 .only-me-age { font-family: var(--mono); font-size: 11.5px; color: var(--faint); text-align: right; white-space: nowrap; }
-/* More sits where the next row would, its caret in the kind's column; the word darkens with it. */
 .only-me-more { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; column-gap: 12px; width: 100%; height: 40px; flex-shrink: 0;
   padding: 0 14px; border: 0; background: transparent; text-align: left; font-size: 13px; color: var(--muted); }
 .only-me-more svg { justify-self: center; }
@@ -662,8 +613,6 @@ button.toast:hover { background: var(--panel); }
 .face { width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 12px; font-size: 9.5px; font-weight: 600; }
 .members-button .face { margin-left: -6px; border: 2px solid var(--ink); box-sizing: content-box; }
 .project-settings { position: relative; }
-.project-settings .menu { top: 30px; }
-/* A heading that opens and closes what is under it: the sidebar's Archived, Ask's earlier questions. */
 .disclosure { align-self: flex-start; display: flex; align-items: center; gap: 4px; border: 0; border-radius: 6px; background: transparent; }
 .disclosure:hover { color: var(--text); background: var(--hover); }
 .disclosure svg { transition: transform 120ms ease; }
@@ -701,12 +650,10 @@ button.toast:hover { background: var(--panel); }
 .pill:disabled { opacity: 0.5; cursor: default; }
 .added { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
 
-/* New project: drops from the title bar, like People. One page: the name, then People, then Files in a dashed well. */
 .sheet.new-project { width: 520px; }
 .sheet.new-project .sheet-head { gap: 12px; }
 .name-field { flex-grow: 1; min-width: 0; height: 44px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
 .sheet.new-project .project-name { min-width: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* In a short window the people and the files share the room, and at least one person shows. */
 .sheet.new-project .people-list { max-height: 200px; min-height: 40px; }
 .sheet.new-project .section-label { flex-shrink: 0; margin-top: 6px; }
 .sheet.new-project .field:disabled { opacity: 0.5; cursor: default; }
@@ -742,7 +689,6 @@ button.toast:hover { background: var(--panel); }
 .organization-rows { flex-shrink: 0; padding-bottom: 8px; }
 .organization-rows:has(+ .tools-rows) { padding-bottom: 2px; }
 .tools-rows, .update-rows { flex-shrink: 0; padding-bottom: 8px; }
-/* A new version: its words wrap rather than cut off, and a row that only says something does not light up. */
 .side-row.update-row { height: auto; min-height: 34px; padding-top: 8px; padding-bottom: 8px; }
 .side-row.update-row[aria-disabled="true"] { cursor: default; background: transparent; }
 .update-row .label { white-space: normal; }
@@ -788,7 +734,6 @@ button.toast:hover { background: var(--panel); }
 .meeting-card { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .meeting-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .meeting-card-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
-.meeting-card-head .meta { flex-shrink: 0; font-size: 12.5px; color: var(--faint); }
 .meeting-card .passage { max-height: 260px; overflow-y: auto; }
 .meeting-card .choices { margin-top: 2px; }
 .watch-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
@@ -814,8 +759,6 @@ button.toast:hover { background: var(--panel); }
 .impact-head h4 { margin: 0; }
 .impact-head .asking { font-size: 12.5px; }
 
-/* Home's top: what needs you, by kind, then your projects. One row per decision or item: the verb and its shape on the left, then its
-   title, and a second line that opens with where and when; two or more of one kind are one line that opens their list. */
 .needs-section { display: flex; flex-direction: column; gap: 2px; }
 .home-label { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 0 14px 6px; font-size: 13px; font-weight: 600; color: var(--text); }
 .home-label .n { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--faint); }
@@ -823,7 +766,6 @@ button.toast:hover { background: var(--panel); }
 .need-row:hover:not(:disabled) { background: var(--hover); }
 .need-row:disabled { cursor: default; }
 .need-kind { flex-shrink: 0; width: 92px; height: 21px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; }
-/* Only what asks you to act now is coloured: Approve, and Retry. Send, Update and Checking keep their mark and word, in grey. */
 .need-row .need-kind { color: var(--muted); }
 .need-row.approve .need-kind { color: var(--approve); }
 .need-row.failed .need-kind { color: var(--review); }
@@ -838,8 +780,6 @@ button.toast:hover { background: var(--panel); }
 .need-where-more { flex-shrink: 0; }
 .need-dot { width: 18px; height: 18px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; margin: -2px 0; border-radius: 5px; font-size: 9.5px; font-weight: 600; }
 .need-detail .asking { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
-/* A kind with two or more rows: its verb and count in the signal, the newest's name, how many more and how long ago, faintly, and a
-   chevron; checks on their way, all faint, open nothing. */
 .need-category { display: flex; align-items: center; gap: 16px; width: 100%; height: 44px; flex-shrink: 0; padding: 0 14px; border: 0; border-radius: 12px;
   text-align: left; color: var(--text); background: transparent; }
 button.need-category:hover { background: var(--hover); }
@@ -853,7 +793,7 @@ button.need-category:hover { background: var(--hover); }
 .need-category.checking, .need-category.checking .need-kind, .need-category.checking .need-category-name { color: var(--faint); font-weight: 400; }
 .need-list-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px 8px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
 .need-list-verb { color: var(--signal-text); }
-/* Nothing needs you: one quiet line, as tall as a kind's, so the projects never move up under the pointer as it fills. */
+/* As tall as a kind's row, so the projects never move under the pointer as it fills. */
 .home-clear { display: flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 14px; color: var(--muted); }
 .side-row .badge { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--on-signal); background: var(--signal); }
 
@@ -864,7 +804,6 @@ button.need-category:hover { background: var(--hover); }
 .pick-button { flex-shrink: 0; height: 26px; padding: 0 10px; border: 1px dashed var(--control); border-radius: 8px; font-size: 12.5px; font-weight: 500; color: var(--signal-text); background: transparent; }
 .pick-button:hover:not(:disabled) { border-color: var(--signal); }
 .pick-button[aria-expanded="true"] { border-style: solid; border-color: transparent; background: var(--signal-soft); }
-.pick-button:disabled { opacity: 0.5; cursor: default; }
 .picker { display: flex; flex-direction: column; gap: 6px; margin-left: 25px; padding: 8px; border-radius: 12px; background: var(--raise); box-shadow: var(--pop-shadow); }
 .picker-list { max-height: 168px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .picker-option { display: flex; align-items: center; gap: 10px; height: 34px; flex-shrink: 0; padding: 0 8px; border: 0; border-radius: 7px; font-size: 13.5px; text-align: left; background: transparent; }
@@ -876,8 +815,7 @@ button.need-category:hover { background: var(--hover); }
 .items-line { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; text-align: left; color: inherit; background: var(--panel); }
 .items-line b { font-weight: 500; }
 .items-line-open { flex-grow: 1; min-width: 0; padding: 2px 0; border: 0; font-size: 13px; text-align: left; color: inherit; background: transparent; }
-button.items-line-open:hover, button.items-line:hover { color: var(--text); }
-button.items-line:hover { background: var(--raise); }
+button.items-line-open:hover { color: var(--text); }
 .items-line .link-button { flex-shrink: 0; padding: 2px 6px; }
 .project-line { flex-wrap: wrap; row-gap: 8px; margin-bottom: 8px; }
 .project-line .progress-bar { flex: 1 0 100%; margin-bottom: 4px; }
@@ -923,7 +861,6 @@ button.items-line:hover { background: var(--raise); }
 .tools-sheet-foot .notice-line { flex-grow: 1; min-width: 0; font-size: 12.5px; }
 .toast-count { flex-shrink: 0; font-family: var(--mono); font-size: 12px; color: var(--faint); }
 
-/* The decision page and a follow-up's page: what is asked on the left, your decision on the right, using the window. */
 .column.card { width: min(1180px, calc(100% - 64px)); max-width: none; }
 .card-page { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px; padding: 10px 0 8px; }
 .card-main { flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
@@ -947,7 +884,6 @@ button.items-line:hover { background: var(--raise); }
 .card-num { width: 22px; height: 22px; flex-shrink: 0; margin-top: 1px; display: flex; align-items: center; justify-content: center; border-radius: 6px; font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--muted); background: var(--selected); }
 .card-row-body { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .card-text { font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
-/* A tag only says something (Proposed, Unresolved): a quiet solid chip. Dashed borders are kept for slots to fill and places to drop. */
 .card-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 500; line-height: 20px; color: var(--muted); background: var(--tag); vertical-align: 2px; }
 .card-subject { display: inline-block; margin-left: 8px; font-family: var(--mono); font-size: 12px; color: var(--faint); }
 .card-toggle { flex-shrink: 0; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 26px; margin-left: -8px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; color: var(--muted); background: transparent; white-space: nowrap; }
@@ -956,7 +892,6 @@ button.items-line:hover { background: var(--raise); }
 .card-toggle svg { width: 10px; height: 10px; transition: transform 120ms ease; }
 .card-toggle.open svg { transform: rotate(90deg); }
 .said { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5; background: var(--field); }
-/* Who spoke and when sit above the words, never beside them: no width leaves the words a sliver. */
 .said-line { display: flex; flex-direction: column; gap: 2px; }
 .said-meta { display: flex; align-items: baseline; gap: 8px; }
 .said-time { font-family: var(--mono); font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
@@ -968,13 +903,8 @@ button.items-line:hover { background: var(--raise); }
 .card-owner:focus-within { border-color: var(--control); }
 .card-owner input { width: 110px; padding: 0; border: 0; outline: none; font-size: 13.5px; background: transparent; user-select: text; }
 .card-owner input:focus-visible { outline: none; }
-/*
- * Where an item goes, under its words (ADR-0049, as on Capture): a place button opening your projects, No project and
- * Don't keep; the Only me lock beside it; who reads it in words. Don't keep is faint.
- */
 .where { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .card-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-/* Beside an owner, the place, its lock and who reads it wrap one by one, as the owner does. */
 .card-controls > .where { display: contents; }
 .route { position: relative; flex-shrink: 0; min-width: 0; }
 .route-chip { max-width: 260px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--text); background: var(--field); white-space: nowrap; }
@@ -994,13 +924,10 @@ button.items-line:hover { background: var(--raise); }
 .route-menu .project-ticks { max-height: 200px; }
 .route-menu .menu-label { padding: 6px 10px 2px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
 .menu-hint { font-size: 12px; font-weight: 400; color: var(--faint); }
-/* The place button sits at the left of its row: its menu opens rightward from it. */
 .where .route-menu { left: 0; right: auto; }
-/* Only some kept items are yours alone: the All items lock reads "1 of 3", half on. */
 .lock-toggle[aria-pressed="mixed"] { border-color: var(--control); color: var(--text); background: var(--hover); }
 .route-readers { font-size: 12.5px; color: var(--faint); }
 .route-all { display: flex; flex-direction: column; gap: 8px; }
-/* In the rail the place gives way, so its lock stays on its line. */
 .route-all .where { flex-wrap: nowrap; }
 .route-all .route { flex: 0 1 auto; }
 .route-all .route-chip { max-width: 100%; }
@@ -1023,9 +950,7 @@ button.items-line:hover { background: var(--raise); }
 .card-delta-label.needs::before { width: 7px; height: 7px; border: 0; border-radius: 1px; background: var(--approve); transform: rotate(45deg); }
 .card-delta-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--muted); }
 
-/* Follow-ups (One place to look v1, K): every follow-ups list the same: an owner line that filters, then one flat row per
-   follow-up, current work first, each closed status folded at the end; Send and Dismiss under the current rows. */
-/* Positioned, so what only a screen reader hears (your list's heading, a foot with nothing to say) scrolls with it. */
+/* Positioned, so its .sr-only boxes scroll with it. */
 .column.follow-ups { position: relative; gap: 12px; padding: 10px 0 4px; }
 .follow-ups-head { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
 .follow-ups-head h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
@@ -1048,8 +973,6 @@ button.items-line:hover { background: var(--raise); }
 .follow-ups-owner .face, .follow-up-owner .face { width: 20px; height: 20px; font-size: 8.5px; }
 .follow-ups-n { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--faint); }
 .follow-up-none { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.3px solid var(--line-strong); }
-/* One row per follow-up: [tick] | state | title (a faint kind mark when it is not an action) | owner | project | age. The title
-   column is fixed, so every owner sits beside its follow-up and all owners line up for scanning down. */
 .follow-ups-rows { flex-shrink: 0; display: flex; flex-direction: column; }
 .follow-up-row { width: 100%; height: 40px; flex-shrink: 0; padding: 0 12px; display: grid; align-items: center; column-gap: 12px;
   grid-template-columns: 20px minmax(0, 240px) minmax(0, 1fr) 16px 40px; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -1057,8 +980,6 @@ button.items-line:hover { background: var(--raise); }
 .follow-ups-rows > .follow-up-row:last-child { border-bottom: 0; }
 .follow-up-row:hover, .follow-up-row:focus-within { background: var(--hover); }
 .follow-ups-rows > .picker { margin: 4px 12px 10px 44px; }
-/* The state mark fills as a follow-up moves: a dashed ring (not sent), a ring (open), a tick (done); a struck ring, dimmed
-   (dismissed). Orange only where it needs attention, by Home's rule: a ring, then solid past a week. */
 .follow-up-state { display: grid; place-items: center; }
 .follow-up-state[data-mark="not_relevant"] { opacity: 0.6; }
 .follow-up-mark { overflow: visible; color: var(--faint); fill: none; stroke: currentColor; stroke-width: 1.5; }
@@ -1073,8 +994,7 @@ button.items-line:hover { background: var(--raise); }
 .follow-up-owner-name { overflow: hidden; text-overflow: ellipsis; }
 .follow-up-owner.later { color: var(--faint); }
 .follow-up-owner.later .face { opacity: 0.6; }
-/* Pulled 4px left to line its face up with the rows above; it may be those 4px wider than its slot, so in a column sized
-   to its content ("You", a meeting's card) the name is never cut, and only a slot too narrow for the name shortens it. */
+/* Pulled 4px left to line up with the rows above, so it may be those 4px wider than its slot. */
 .follow-up-owner-button { min-width: 0; max-width: calc(100% + 4px); display: inline-flex; align-items: center; margin-left: -4px; padding: 2px 8px 2px 4px; border: 0; border-radius: 6px;
   color: inherit; background: transparent; }
 .follow-up-owner-button:hover:not([aria-disabled="true"]), .follow-up-owner-button[aria-expanded="true"] { background: var(--selected); }
@@ -1094,14 +1014,12 @@ button.items-line:hover { background: var(--raise); }
 @media (prefers-reduced-motion: reduce) { .follow-ups-fold-head svg { transition: none; } }
 .follow-ups-fold .follow-up-title { color: var(--muted); }
 .follow-ups-fold .face, .follow-ups-fold .alt-tile { opacity: 0.6; }
-/* Right under the current rows; held at the window's foot only while the list runs past it, the rows fading under it. */
 .follow-ups-foot { position: sticky; bottom: 0; flex-shrink: 0; display: flex; align-items: center; gap: 10px; margin-top: -4px; padding: 8px 0; background: var(--ink); box-shadow: 0 8px 0 var(--ink); }
 .follow-ups-foot::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: linear-gradient(transparent, var(--ink)); pointer-events: none; }
 .follow-ups-foot .primary-button.small { align-self: auto; }
 .follow-ups-foot .result-line { min-width: 0; }
 .owner-button { padding: 0; border: 0; border-radius: 8px; background: transparent; }
 .owner-button:hover:not(:disabled) .owner-chip { background: var(--line-strong); }
-.owner-button:disabled { opacity: 0.5; cursor: default; }
 .card-panel .owner-slot { align-self: flex-start; }
 .stage-pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 7px; border-radius: 6px; font-size: 12px; font-weight: 500; line-height: 22px; color: var(--text); background: var(--selected); }
 .stage-pill::before { content: ""; flex-shrink: 0; width: 9px; height: 9px; border: 1.5px solid var(--faint); border-radius: 50%; }
@@ -1122,12 +1040,8 @@ button.items-line:hover { background: var(--raise); }
 button.impact-follow-ups:hover { color: var(--text); }
 .impact-follow-ups b { font-weight: 500; }
 
-/* Home's altitudes (Home altitude v1, One place to look v1): the stops in the title bar, your projects one row each, then one row for
-   every follow-up in a project or for a person. A ring fills as work finishes; orange only for what needs attention. */
 :root { --ring-muted: var(--control); --ring-done: var(--done); --ring-signal: var(--signal); --ring-faint: var(--line-strong); }
 .home { width: var(--ask-width); max-width: calc(100% - 48px); height: 100%; min-height: 0; display: flex; flex-direction: column; }
-/* On Home the title bar holds the stops in place of a name (One place to look v1): the sides share what is left, so the stops stay
-   centred and whole however narrow the window, and their focus rings are not cut off. */
 .titlebar:has(> .alt-title) .side { width: auto; flex: 1 1 0; min-width: 0; }
 .title.alt-title { flex: none; display: flex; overflow: visible; }
 .alt-stops { display: flex; }
@@ -1150,8 +1064,6 @@ button.impact-follow-ups:hover { color: var(--text); }
 .alt-level-body { display: flex; flex-direction: column; padding: 2px 0 12px; }
 .alt-level-body.alt-empty { flex: 1; min-height: 100%; align-items: center; justify-content: center; }
 .alt-level-body.home-top { gap: 26px; padding-top: 14px; }
-/* Your projects at Home's top: a mark only when not on track, the tile and name with why, faint, then a grey bar of what is done and
-   how long the oldest waited. */
 .alt-projects { display: flex; flex-direction: column; }
 .alt-projects > .empty-capture { align-self: center; margin-top: 8px; }
 .alt-project-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 64px 40px; align-items: center; column-gap: 12px; width: 100%; height: 40px;
@@ -1200,8 +1112,6 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 .alt-group-head .alt-label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alt-level:focus { outline: none; }
 
-/* Follow-ups from a chat (ADR-0053). Under an answer, each draft is a follow-ups row (state, line, owner) with one faint line of
-   where it stands and its due date, then Send, Edit and Dismiss; in a list, a row says faintly that it came from a chat. */
 .ask-follow-ups { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .ask-follow-up { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px; border-top: 1px solid var(--line); font-size: 13px; }
 .ask-follow-up.error { display: block; color: var(--danger); }

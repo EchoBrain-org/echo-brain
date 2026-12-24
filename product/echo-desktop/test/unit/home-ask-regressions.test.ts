@@ -14,7 +14,7 @@ beforeEach(() => {
   rpc.mockReset();
   rpc.mockImplementation(rpcFor(new Held(), {
     'app.status': () => ok(status),
-    // As the host does (ADR-0047): our own sign-out deletes the account's timeline, and reading one account's deletes every other's.
+    // As the host does: our own sign-out deletes the account's timeline, and reading one account's deletes every other's.
     'account.signOut': params => {
       timelineFiles.delete(fileOf(params.expect as Expect));
       status = { signed_in: false, account: null, client_version: 'test' };
@@ -37,7 +37,6 @@ it('keeps identical actions from different meetings distinguishable on Home, in 
   const state = store.getState();
   const home = { ...state.home!, loading: false, reading: false, reviews: [], runs: [], failure: undefined,
     open: { send: [], items: [one, two], waiting: 0, drafts: [] } };
-  // At the top the two are one Update line, which names the newest by its qualified name.
   const top = render(Home({ state: { ...state, home } }));
   expect(text(byTestId(top, 'need-category')[0])).toMatch(/Send the prototype · from (Pilot planning|Supplier review)/);
   const rows = byTestId(render(Home({ state: { ...state, home, altitude: { ...state.altitude, category: 'update' } } })), 'need-row').map(text);
@@ -68,7 +67,6 @@ it('keeps recent questions through an ordinary status refresh, and through an ex
   await store.refreshStatus();
   await flush();
   expect(store.barSuggestions().map(suggestion => suggestion.question)).toContain(question);
-  // A session that merely ended keeps the file: the same person signing in again reads it back.
   status = { signed_in: false, account: null, client_version: 'test' };
   await store.refreshStatus();
   expect(store.getState().timeline.turns).toEqual([]);

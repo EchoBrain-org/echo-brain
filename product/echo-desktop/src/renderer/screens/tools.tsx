@@ -9,7 +9,6 @@ import { trapTab } from './compose.js';
 import { Close } from './icons.js';
 import { Meetings } from './meetings.js';
 
-/** Sections in the order they show; an empty one is left out. */
 const SECTIONS: readonly { label: string; status: ToolStatus }[] = [
   { label: 'Needs attention', status: 'revoked' },
   { label: 'Connected', status: 'linked' },
@@ -17,16 +16,11 @@ const SECTIONS: readonly { label: string; status: ToolStatus }[] = [
   { label: 'Not turned on', status: 'unavailable' },
 ];
 
-/** A tool's mark: its first letter, until tools carry their own icon. */
 function Mark({ tool }: { tool: ConnectedTool }) {
   return <span class={`tool-mark${tool.status === 'unavailable' ? ' off' : ''}`} aria-hidden="true">{tool.name.slice(0, 1).toUpperCase()}</span>;
 }
 
-/**
- * A connection Disconnect can end: a live one, or a stopped one, which only Disconnect frees for a different account.
- * A stopped Slack link is left out: it is tied to no account, and Slack's disconnect only ends a live link, so
- * Disconnect would change nothing.
- */
+/** A stopped Slack link is tied to no account, and Slack's disconnect only ends a live link: Disconnect would change nothing. */
 const disconnectable = (tool: ConnectedTool) => tool.status === 'linked' || (tool.status === 'revoked' && tool.tool_id !== 'slack');
 
 function ToolRow({ tool }: { tool: ConnectedTool }) {
@@ -49,10 +43,6 @@ function ToolRow({ tool }: { tool: ConnectedTool }) {
   );
 }
 
-/**
- * Tools: every tool the organization lists, grouped by your connection to it.
- * The page names no tool itself, so a tool the Authority adds shows here as is.
- */
 export function Tools({ state, page }: { state: State; page: ToolsPage }) {
   const account = state.status?.account;
   const items = page.items;
@@ -83,7 +73,6 @@ export function Tools({ state, page }: { state: State; page: ToolsPage }) {
   );
 }
 
-/** Opening the page, waiting on the browser, or why it did not connect. Closing cancels a waiting attempt. */
 export function ToolConnect({ sheet }: { sheet: ToolConnectSheet }) {
   useMinuteTick();
   const box = useRef<HTMLDivElement>(null);
@@ -114,7 +103,6 @@ export function expiresIn(expiresAt: string): string {
   return `expires in ${minutes} min`;
 }
 
-/** A line that counts minutes down is drawn again every half minute. */
 export function useMinuteTick(): void {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -123,13 +111,7 @@ export function useMinuteTick(): void {
   }, []);
 }
 
-/** Manage one connected work app. */
 export function ToolManage({ sheet }: { sheet: ToolManageSheet }) {
-  return <ConnectionManage sheet={sheet} />;
-}
-
-/** Manage: Disconnect removes only your own connection. Granola's sheet also sets up the folder ECHO watches. */
-function ConnectionManage({ sheet }: { sheet: ToolManageSheet }) {
   const box = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { (done.current ?? box.current)?.focus(); }, []);

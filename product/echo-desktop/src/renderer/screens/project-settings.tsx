@@ -13,7 +13,6 @@ import { trapTab } from './compose.js';
 import { Check, Close, Ellipsis, Plug } from './icons.js';
 import { expiresIn, useMinuteTick } from './tools.js';
 
-/** Both entry points share one target and the same project actions. */
 export function ProjectSettingsButton({ state, project }: { state: State; project?: ProjectSummary }) {
   const opener = useRef<HTMLButtonElement>(null);
   const route = state.route;
@@ -32,7 +31,6 @@ export function ProjectSettingsButton({ state, project }: { state: State; projec
   );
 }
 
-/** Tools, in the project's title bar, once the organization has a tool a project can read. */
 export function ProjectToolsButton({ state }: { state: State }) {
   const route = state.route;
   if (route.page !== 'project' || state.concealed || askOnScreen(state) || state.reader) return null;
@@ -44,14 +42,13 @@ export function ProjectToolsButton({ state }: { state: State }) {
   );
 }
 
-/** Render outside the scrolling sidebar and keep the complete menu inside the window. */
+/** Rendered outside the sidebar, whose scroll box would clip it. */
 function ProjectMenu({ settings, anchor }: { settings: ProjectSettingsState; anchor: HTMLButtonElement }) {
   const menu = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
     const rect = anchor.getBoundingClientRect();
     const box = menu.current!.getBoundingClientRect();
-    // Flip above when there is no room below, so the menu never covers its opener.
     const top = rect.bottom + 4 + box.height <= window.innerHeight - 8
       ? rect.bottom + 4 : rect.top - box.height - 4;
     setPosition({
@@ -102,17 +99,13 @@ function ProjectMenu({ settings, anchor }: { settings: ProjectSettingsState; anc
   );
 }
 
-/** The tool's name as the Authority lists it, until it is read. */
 const NAMES: Record<MappingTool, string> = { jira: 'Jira', confluence: 'Confluence', granola: 'Granola' };
-/** What each tool's setting holds. */
 const SCOPE: Record<MappingTool, string> = { jira: 'One project', confluence: 'Up to 20 spaces', granola: 'Up to 20 folders' };
-/** What the project reads from each tool, as its row says it. */
 const READS: { readonly [Tool in MappingTool]: (reads: NonNullable<ProjectReads[Tool]>) => string } = {
   granola: folders => `Searches ${folders} folder${folders === 1 ? '' : 's'}`,
   jira: key => `Reads ${key}`, confluence: spaces => `Reads ${spaces} space${spaces === 1 ? '' : 's'}`,
 };
 
-/** What the project reads from a tool now, as the Authority last said. */
 function currentWords(settings: ProjectSettingsState, tool: MappingTool): string {
   const setting = settings[tool];
   if (!setting || setting.status === 'loading') return 'Loading…';
@@ -122,7 +115,6 @@ function currentWords(settings: ProjectSettingsState, tool: MappingTool): string
   return reads ? (READS[tool] as (value: string | number) => string)(reads) : 'Not set';
 }
 
-/** Connected, Connect or Reconnect, on the right of a row. */
 function Connection({ settings, tool, name }: { settings: ProjectSettingsState; tool: MappingTool; name: string }) {
   const sheet = settings.tools!;
   const entry = projectToolEntry(settings, tool);
@@ -140,7 +132,6 @@ function Connection({ settings, tool, name }: { settings: ProjectSettingsState; 
   );
 }
 
-/** A connection started in the row: waiting on the browser, or why it did not connect. */
 function Connecting({ settings, tool, name }: { settings: ProjectSettingsState; tool: MappingTool; name: string }) {
   const connect = settings.tools!.connect!;
   useMinuteTick();
@@ -164,7 +155,6 @@ function Connecting({ settings, tool, name }: { settings: ProjectSettingsState; 
   );
 }
 
-/** What a lead picks: the Jira project's key, or Confluence spaces or Granola folders from their own. */
 function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsState; tool: MappingTool; name: string; onSave: () => void }) {
   const sheet = settings.tools!;
   const editing = !sheet.saving;
@@ -205,7 +195,7 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
             <span>{space.name} {tool === 'confluence' && <span class="faint">({space.key})</span>}</span>
           </label>
         ))}
-        {/* Read by the project, picked by another lead or on a page not read yet: it can still be unticked. */}
+        {/* Picked by another lead, or on a page not read yet: it can still be unticked. */}
         {hidden.map(id => (
           <label key={id} class="check" data-testid={`project-${tool}-hidden-${noun}`}>
             <input type="checkbox" checked disabled={!editing || setting.status !== 'ready'} onChange={() => toggleProjectPick(id, tool)} />
@@ -225,7 +215,6 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
   );
 }
 
-/** One tool: your connection, what the project reads, and, for a lead who is connected, the pick. */
 function ToolSection({ state, tool, onSave }: { state: State; tool: MappingTool; onSave: () => void }) {
   const settings = state.projectSettings!;
   const sheet = settings.tools!;
@@ -269,12 +258,6 @@ function ToolSection({ state, tool, onSave }: { state: State; tool: MappingTool;
   );
 }
 
-/**
- * A project's Tools: every tool a project can read, on one sheet. Connect
- * waits in its row; Save writes what changed and closes the sheet. A member
- * who is not a lead sees what the project reads, and can connect their own
- * account.
- */
 function ProjectTools({ state }: { state: State }) {
   const settings = state.projectSettings!;
   const sheet = settings.tools!;
@@ -377,7 +360,6 @@ function Confirm({ state }: { state: State }) {
   );
 }
 
-/** A refusal and an unknown outcome stay visible, and an unknown retry reuses the request id. */
 function Write({ state }: { state: State }) {
   const settings = state.projectSettings!;
   const write = settings.write!;

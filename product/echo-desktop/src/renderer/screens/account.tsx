@@ -3,7 +3,6 @@ import { message } from '../messages.js';
 import { closeSheet, settleWords, signOut, signOutHeld, type SignOutSheet, type State } from '../store.js';
 import { trapTab } from './compose.js';
 
-/** Sign out and Switch account cannot be undone, so they are asked first. Cancel has the focus. */
 export function ConfirmSignOut({ state, sheet }: { state: State; sheet: SignOutSheet }) {
   const box = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);

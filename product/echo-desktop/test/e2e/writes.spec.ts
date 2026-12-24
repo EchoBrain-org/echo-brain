@@ -14,7 +14,6 @@ test.afterEach(async () => {
 
 const posts = () => run.calls().filter(call => call.method === 'POST' && call.path === '/v3/person/updates');
 const uploads = () => run.calls().filter(call => call.method === 'PUT' && call.path.startsWith('/v2/person/documents/'));
-/** Documents the fixture Authority stored. */
 const documents = () => readdirSync(run.home).filter(name => name.startsWith('document-'));
 
 /** The private copies the person client kept to resend a file, by request id. */
@@ -32,7 +31,6 @@ function keptCopies(): string[] {
   return found;
 }
 
-/** The paperclip's dialog picks a new temporary file with this name. */
 async function chooseFile(name: string): Promise<void> {
   const folder = mkdtempSync(join(tmpdir(), 'echo-doc-'));
   folders.push(folder);
@@ -41,7 +39,6 @@ async function chooseFile(name: string): Promise<void> {
   await run.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, file);
 }
 
-/** Sends a new file from Home; under document-reply-lost its reply is lost. */
 async function unconfirmedUpload(): Promise<void> {
   const { page } = run;
   await chooseFile('Pricing.txt');
