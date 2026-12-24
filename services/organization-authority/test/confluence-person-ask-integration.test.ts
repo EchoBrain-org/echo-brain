@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { validateOrganizationPersonToolsV4, validatePersonAnswerResponseV8 } from '@echo-brain/organization-api';
-import type { StructuredGenerationInput } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { openOrganizationAuthorityService } from '../src/composition/organization-authority-composition-root.js';
 import { FIXTURE_CONFLUENCE_CLOUD_V1 as CLOUD, FIXTURE_CONFLUENCE_SITE_V1 as SITE, fakeConfluenceCloudFetchV1, fakeConfluenceNangoV1 } from './fixtures/fake-confluence-v1.js';
 import { ownerGenesis, port, signInHttp, syntheticOidcProvider } from './fixtures/owner-session.js';
-import { askReply } from './fixtures/ask-over-http.js';
+import { askReply, fromOpened } from './fixtures/ask-over-http.js';
 
 const EMAIL = 'founder@example.test';
 const AUTHORITY = 'https://authority.example.test';
@@ -24,16 +23,7 @@ it('catalogs, connects, maps, cites, and disconnects Confluence page evidence th
   const oidc_provider = syntheticOidcProvider(OIDC, () => EMAIL);
   const confluence = fakeConfluenceNangoV1();
   const confluenceFetch = fakeConfluenceCloudFetchV1();
-  const generate = vi.fn(async (input: StructuredGenerationInput) => {
-    const prompt = JSON.parse(input.user_prompt) as { question: string; last_results?: { items?: string[] }[]; opened?: { id: string }[]; evidence?: { id: string }[] };
-    if ((input.schema.properties as Record<string, unknown>).blocks !== undefined) {
-      return { blocks: [{ block: 'answer', sentences: [{ text: 'The MRD says to start EVT after PRD approval.', evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
-    }
-    const id = prompt.opened?.[0]?.id ?? prompt.last_results?.[0]?.items?.[0];
-    if (prompt.opened?.length) return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'found', evidence: [id] }], notes: '' }], actions: [{ tool: 'finish', args: {} }] };
-    if (id !== undefined) return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'open', evidence: [] }], notes: '' }], actions: [{ tool: 'open', args: { id } }] };
-    return { parts: [{ question: prompt.question, needs: [{ need: 'release decision', status: 'open', evidence: [] }], notes: '' }], actions: [{ tool: 'list', args: { source: 'pages' } }] };
-  });
+  const { generate } = fromOpened('The MRD says to start EVT after PRD approval.', { tool: 'list', args: { source: 'pages' } });
   const privateFile = (name: string, value: string) => { const path = join(root, name); writeFileSync(path, value, { mode: 0o600 }); return path; };
   const runtime = await openOrganizationAuthorityService({
     state_directory: initialized.state_directory, host: '127.0.0.1', port: await port(), authority_url: AUTHORITY, oidc: OIDC, client_authentication: { method: 'none' }, pkce_key_file: keys.pkce_sealing_key_reference.slice(5),

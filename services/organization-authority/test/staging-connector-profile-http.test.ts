@@ -4,10 +4,9 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PERSON_ANSWER_PATH_V7, validatePersonAnswerResponseV8 } from '@echo-brain/organization-api';
-import type { StructuredGenerationInput } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 import { STAGING_AUTHORITY_ORIGIN_V1 } from '@echo-brain/organization-authority-kernel/composition/staging-authority-environment-v1';
 import { openOrganizationAuthorityService } from '../src/composition/organization-authority-composition-root.js';
-import { askReply } from './fixtures/ask-over-http.js';
+import { askReply, fromOpened } from './fixtures/ask-over-http.js';
 import { FIXTURE_JIRA_CLOUD_V1, fakeJiraCloudFetchV1, fakeJiraNangoV1 } from './fixtures/fake-jira-v1.js';
 import { ownerGenesis, port, signInHttp, syntheticOidcProvider } from './fixtures/owner-session.js';
 
@@ -23,14 +22,7 @@ it('answers each Person from their own Jira grant after a restart, and stores no
   const oidc_provider = syntheticOidcProvider(OIDC, () => email);
   const jira = fakeJiraNangoV1();
   const openrouter_credential_file = join(root, 'openrouter-credential'); writeFileSync(openrouter_credential_file, 'synthetic-openrouter-key-000000000000', { mode: 0o600 });
-  const generate = async (input: StructuredGenerationInput) => {
-    const prompt = JSON.parse(input.user_prompt) as { question: string; last_results?: { results?: string[] }[]; opened?: { id: string }[]; evidence?: { id: string }[] };
-    if ((input.schema.properties as Record<string, unknown>).blocks !== undefined) return { blocks: [{ block: 'answer', sentences: [{ text: 'The ticket says ship on Friday.', evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
-    const opened = prompt.opened?.[0]?.id;
-    const hit = prompt.last_results?.[0]?.results?.[0];
-    return { parts: [{ question: prompt.question, needs: [{ need: 'ship day', status: opened === undefined ? 'open' : 'found', evidence: opened === undefined ? [] : [opened] }], notes: '' }],
-      actions: [opened !== undefined ? { tool: 'finish', args: {} } : hit === undefined ? { tool: 'search', args: { query: 'ship', source: 'tickets' } } : { tool: 'open', args: { id: hit } }] };
-  };
+  const { generate } = fromOpened('The ticket says ship on Friday.', { tool: 'search', args: { query: 'ship', source: 'tickets' } });
   const listening = await port();
   const open = () => openOrganizationAuthorityService({
     state_directory, authority_url: STAGING_AUTHORITY_ORIGIN_V1, host: '127.0.0.1', port: listening, worker_interval_ms: 60_000,

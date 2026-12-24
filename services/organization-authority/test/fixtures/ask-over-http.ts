@@ -105,21 +105,24 @@ export const ticket = {
   kind: 'ticket' as const, label: 'ECHO-12: Launch checklist', visibility: 'only_me' as const,
 };
 
-/** Research that finishes on what it was given opened; the writer states one sentence from it. */
-export function fromOpened(text = 'ECHO-12 ships on Oct 30.'): StructuredGenerationPort & { readonly steps: Record<string, unknown>[]; readonly writer: StructuredGenerationInput[] } {
+/** Research that makes the `first` call, opens the first item it finds and finishes on it; the writer states `text` from it. An item given opened ends it at once. */
+export function fromOpened(text = 'ECHO-12 ships on Oct 30.', first: { readonly tool: string; readonly args: object } = { tool: 'search', args: { query: 'ECHO-12' } }) {
   const steps: Record<string, unknown>[] = [];
   const writer: StructuredGenerationInput[] = [];
-  return { steps, writer, async generate(input: StructuredGenerationInput) {
-    const prompt = JSON.parse(input.user_prompt) as { readonly question?: string; readonly opened?: readonly { readonly id: string }[]; readonly evidence?: readonly { readonly id: string }[] };
+  return { steps, writer, generate: vi.fn(async (input: StructuredGenerationInput) => {
+    const prompt = JSON.parse(input.user_prompt) as { readonly question: string; readonly last_results?: readonly { readonly items?: readonly string[]; readonly results?: readonly string[] }[];
+      readonly opened?: readonly { readonly id: string }[]; readonly evidence?: readonly { readonly id: string }[] };
     if ((input.schema.properties as Readonly<Record<string, unknown>>).blocks !== undefined) {
       writer.push(input);
       return { blocks: [{ block: 'answer', sentences: [{ text, evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
     }
     steps.push(prompt);
     const [opened] = prompt.opened ?? [];
-    return { parts: [{ question: prompt.question!, notes: '', needs: [{ need: 'the ticket', status: opened === undefined ? 'open' : 'found', evidence: opened === undefined ? [] : [opened.id] }] }],
-      actions: [opened === undefined ? { tool: 'search', args: { query: 'ECHO-12' } } : { tool: 'finish', args: {} }] };
-  } };
+    const found = prompt.last_results?.[0];
+    const hit = found?.items?.[0] ?? found?.results?.[0];
+    return { parts: [{ question: prompt.question, notes: '', needs: [{ need: 'the answer', status: opened === undefined ? 'open' : 'found', evidence: opened === undefined ? [] : [opened.id] }] }],
+      actions: [opened !== undefined ? { tool: 'finish', args: {} } : hit !== undefined ? { tool: 'open', args: { id: hit } } : first] };
+  }) };
 }
 
 /** Mina leaves project A: her membership is revoked as of the fixture's clock. */
