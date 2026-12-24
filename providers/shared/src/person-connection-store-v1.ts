@@ -16,7 +16,7 @@ export interface PersonConnectionAttemptV1 {
 }
 interface AttemptBody extends Omit<PersonConnectionAttemptV1, 'attempt'> { readonly person: ConnectedPersonV1; readonly expected_account?: string; readonly expected_scope?: string }
 
-/** Provider-owned database; immutable Authority SQL baselines are not modified. No credentials or evidence. */
+/** Holds no credentials or evidence. */
 export class PersonConnectionStoreV1 {
   readonly provider: PersonProviderV1;
   private readonly bindingTable: string;
@@ -56,7 +56,6 @@ export class PersonConnectionStoreV1 {
     const value = JSON.parse(row.body_json) as StoredPersonConnectionV1;
     return Object.freeze({ ...value, binding: this.provider.copyBinding(value.binding) });
   }
-  /** The people whose active binding is this external account on this site. */
   peopleForSubject(externalScopeId: string, externalSubjectId: string): readonly ConnectedPersonV1[] {
     const rows = this.db.prepare(`SELECT body_json FROM ${this.bindingTable}
       WHERE json_extract(body_json, '$.binding.external_scope_id')=? AND json_extract(body_json, '$.binding.external_subject_id')=? ORDER BY person_key`)
@@ -101,7 +100,7 @@ export class PersonConnectionStoreV1 {
       const version = randomUUID();
       const binding = this.provider.copyBinding({ ...person, tool_id: this.provider.id, external_scope_id: cloud, external_subject_id: account, read_grant_sha256: canonicalSha256({ kind: `echo-${this.provider.id}-person-read-grant-v1`, ...person, cloud, account, reference, version }) });
       const stored = Object.freeze({ binding, reference: this.provider.string(reference, 512), site, version, active: true, attempt });
-      // A Nango reference cannot be claimed by another Person or membership tenure.
+      // Another Person or membership tenure must not claim this Nango reference.
       const owner = this.db.prepare(`SELECT person_key FROM ${this.bindingTable} WHERE reference=?`).get(reference) as { person_key: string } | undefined;
       if (owner !== undefined && owner.person_key !== this.key(person)) this.provider.failure('unauthorized');
       this.db.prepare(`INSERT OR REPLACE INTO ${this.bindingTable} VALUES(?,?,?)`).run(this.key(person), reference, canonicalJson(stored));
@@ -132,11 +131,7 @@ export class PersonConnectionStoreV1 {
     if (row === undefined) return undefined;
     return this.cancel(person, row.attempt);
   }
-  /**
-   * A person's own Disconnect ends the account pin: with no saved row, `begin` expects no account or site, so the next
-   * consent accepts whichever the provider verifies. Only the switched-off connection of this `version`, the one that
-   * Disconnect read, is forgotten; one completed since stays, switched off or not, with its pin and its reference.
-   */
+  /** Ends the account pin. A connection completed since `version` was read stays, with its pin and reference. */
   forget(person: ConnectedPersonV1, version: string): void {
     this.db.prepare(`DELETE FROM ${this.bindingTable} WHERE person_key=? AND json_extract(body_json, '$.active')=0 AND json_extract(body_json, '$.version')=?`).run(this.key(person), version);
   }
