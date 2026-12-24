@@ -146,7 +146,7 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
 };
 
 /** A model call's input as tests compare it: the gate's per-call progress callback is left out. */
-export function recorded(input: StructuredGenerationInput): StructuredGenerationInput {
+function recorded(input: StructuredGenerationInput): StructuredGenerationInput {
   const { on_progress: _progress, ...rest } = input;
   return rest;
 }

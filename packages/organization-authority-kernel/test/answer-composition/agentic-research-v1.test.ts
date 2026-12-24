@@ -312,6 +312,22 @@ describe("task briefs with a renderer", () => {
     expect(audit[0]!.generations.map(entry => entry.role)).toEqual(["step", "step", "answer"]);
   });
 
+  it("says on the card that an item research tried to open could not be read", async () => {
+    const decision = record("two-decimals", "Approved on Oct 8: show 0.01 °C on the display for MRD-02.");
+    const h = harness([
+      step([part("Part", [need("affected items", "open")])], [{ tool: "search", args: { query: "display" } }]),
+      step([part("Part", [need("affected items", "open")])], [{ tool: "open", args: { id: "E2" } }]),
+      step([part("Part", [need("affected items", "found", ["E1"])])], [{ tool: "finish", args: {} }]),
+      { decided: [{ id: "E1", text: "Show two decimals on the display." }], affected: [] },
+    ], {
+      openCitation: async () => result([decision]), search: async () => result([listed("gate-review")]),
+      open: async () => { throw new AuthorityOperationError("not_found", "Evidence item is not available"); },
+    });
+    const event = definition.parseEvent({ record: decision.citation });
+    const { rendered } = await h.research.renderWithResearch({ trigger: definition.name, brief: definition.brief(event, h.port.scope), renderer: definition.renderer!, trigger_input: event });
+    expect((rendered as PersonImpactCardV1).unconfirmed).toEqual(["1 item could not be read."]);
+  });
+
   // The impact card's call: a cancel still throws, never a not-assessed result. A stalled model call is a model failure:
   // the card falls back to what research released (research loop tests).
   it.each([

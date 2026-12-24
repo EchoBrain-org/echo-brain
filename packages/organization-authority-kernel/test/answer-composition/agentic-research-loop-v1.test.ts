@@ -439,6 +439,8 @@ describe("research loop: search only (a record in no project)", () => {
     expect(prompt).toBe(`${SEARCH_ONLY_STEP_PROMPT}\n\n${live}\n\n${TASK_RULE_PROMPT}`);
     expect(live).toMatch(/^[^\n]+$/u);
     expect(live).not.toMatch(/\blist\b/u);
+    // Beside "list only the facts" and "There is no list tool", the prompt names no list and no inventory.
+    expect(SEARCH_ONLY_STEP_PROMPT.match(/\blists?\b|inventor/gu)).toEqual(["list", "list"]);
     expect(tools(0, h)).toEqual(["search", "open", "finish"]);
     const catalog = h.prompt(0).source_catalog as readonly Record<string, unknown>[];
     expect(catalog.map(entry => entry.source)).toEqual(["meetings", "documents", "tickets"]);
