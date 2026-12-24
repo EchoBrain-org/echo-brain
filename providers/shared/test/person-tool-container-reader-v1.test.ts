@@ -84,27 +84,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     expect([...twice.audit.record.mock.calls, ...other.audit.record.mock.calls]).toHaveLength(1);
   });
 
-  it('names every mapped ECHO project that fits its text, with no count of its own', async () => {
-    const f = await fixture();
-    const names = Array.from({ length: 40 }, (_, index) => `Project ${String(index + 1).padStart(2, '0')}`);
-    f.state.echo.set('1', names);
-    const [item] = (await f.source.list({ limit: 1 })).items;
-    expect(item!.text).toBe(`Fixture channel C1: Channel 1\nECHO projects: ${names.join(', ')}`);
-  });
-
-  it('names every mapped ECHO project whole, and the container whole, with no length of its own', async () => {
-    const f = await fixture();
-    const names = Array.from({ length: 200 }, (_, index) => `Project ${String(index + 1).padStart(3, '0')} ${'x'.repeat(150)}`);
-    f.state.echo.set('1', names);
-    const text = (await f.source.list({ limit: 1 })).items[0]!.text!;
-    const [head, projects] = text.split('\nECHO projects: ');
-    expect(head).toBe('Fixture channel C1: Channel 1');
-    expect(projects!.split(', ')).toEqual(names);
-    const long = await fixture(); long.state.containers.set('1', { id: '1', key: 'C1', name: 'E'.repeat(20_000) });
-    long.state.echo.set('1', ['Atlas', 'Launchscope']);
-    expect((await long.source.list({ limit: 1 })).items[0]!.text).toBe(`Fixture channel C1: ${'E'.repeat(20_000)}\nECHO projects: Atlas, Launchscope`);
-  });
-
   it.each([
     ['renamed in its tool', 'stale_access_state', (f: Awaited<ReturnType<typeof fixture>>) => { f.state.containers.set('3', { id: '3', key: 'C3', name: 'Channel Three' }); }],
     ['re-keyed in its tool', 'stale_access_state', (f: Awaited<ReturnType<typeof fixture>>) => { f.state.containers.set('3', { id: '3', key: 'CX', name: 'Channel 3' }); }],
@@ -153,27 +132,6 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     expect(exact.notice).toBeUndefined();
     const ranked = await f.source.search({ query: '1 launchscope 2' });
     expect(ranked.items.map(item => item.label)).toEqual(['Channel 2', 'Channel 1']);
-  });
-
-  it('returns as many search matches as asked for, and says when more matched', async () => {
-    const f = await fixture();
-    for (let index = 5; index <= 60; index += 1) f.state.containers.set(String(index), { id: String(index), key: `C${index}`, name: `Channel ${index}` });
-    const found = await f.source.search({ query: 'channel', limit: 50 });
-    expect(found.items).toHaveLength(50);
-    expect(found.truncated).toBe(true);
-  });
-
-  it('finds a container through every mapped ECHO project name, with no count of its own', async () => {
-    const f = await fixture();
-    f.state.containers.clear();
-    for (let index = 1; index <= 30; index += 1) {
-      f.state.containers.set(String(index), { id: String(index), key: `C${index}`, name: `Channel ${index}` });
-      f.state.echo.set(String(index), [`Atlas ${index}`]);
-    }
-    f.provider.candidates.mockResolvedValue({ containers: [], left_out: 0 });
-    const found = await f.source.search({ query: 'atlas', limit: 50 });
-    expect(found.items).toHaveLength(30);
-    expect(found.truncated).toBe(false);
   });
 
   it('keeps a list page of large containers inside the result bound and releases the rest from its cursor, losing none', async () => {

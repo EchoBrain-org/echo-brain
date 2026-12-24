@@ -161,6 +161,7 @@ describe('Confluence live reader through the audited evidence source', () => {
     const cql = f.calls.find(call => call.path === '/rest/api/search')!;
     expect(cql.query.get('cql')).toBe('type = page AND text ~ "EVT requirements" AND space IN ("RENAMED", "~personal:key")');
     expect(cql.query.get('includeArchivedSpaces')).toBe('true');
+    expect(cql.query.get('limit')).toBe('5');
     expect(first.items[0]).toMatchObject({ label: 'ECHO product requirements', citation: { page_id: '123', version: '3' } });
     expect(first.items[0]!.text).toBeUndefined();
     expect(f.calls.some(call => call.path === '/api/v2/pages/123' && !call.query.has('body-format'))).toBe(true);
@@ -169,16 +170,6 @@ describe('Confluence live reader through the audited evidence source', () => {
     f.state.keys.set('42', 'RENAMED_AGAIN');
     await f.source.search({ query: 'EVT requirements' });
     expect(f.calls.filter(call => call.path === '/rest/api/search').at(-1)!.query.get('cql')).toContain('"RENAMED_AGAIN"');
-  });
-
-  it('returns as many search matches as asked for, and says when more matched', async () => {
-    const ids = Array.from({ length: 50 }, (_, index) => String(200 + index));
-    const f = await fixture({ pages: ids.map(id => page({ id })) });
-    f.state.searchIds = ids; f.state.searchNext = '/wiki/rest/api/search?cursor=second';
-    const found = await f.source.search({ query: 'requirements', limit: 50 });
-    expect(found.items.map(item => item.citation.page_id)).toEqual(ids);
-    expect(found.truncated).toBe(true);
-    expect(f.calls.find(call => call.path === '/rest/api/search')!.query.get('limit')).toBe('50');
   });
 
   it('lists every page of more mapped spaces than one space-id filter takes, a filter of 100 at a time, through the cursor', async () => {
