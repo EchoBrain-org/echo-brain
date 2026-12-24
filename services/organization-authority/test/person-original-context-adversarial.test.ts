@@ -202,8 +202,11 @@ describe("adversarial original-context retrieval", () => {
     const newest = fixture();
     newest.upload("First", "first body");
     await newest.admitTeamNote("Second", "second body");
-    newest.upload("Third", "third body");
+    newest.uploadChunks("Third", ["third body", "third end"]);
     expect(list(newest).items.map(item => item.label)).toEqual(["Third.md", "Second", "First.md"]);
+    // A document fills one place in a page, however many passages it has.
+    expect(newest.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, kinds: ["document_passage"], limit: 1 }))
+      .toMatchObject({ items: [{ label: "Third.md" }], truncated: true });
 
     const tied = fixture(0);
     for (const title of ["One", "Two", "Three"]) { tied.upload(title, `${title} body`); await tied.admitTeamNote(`Note ${title}`, `${title} text`); }

@@ -333,15 +333,9 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       throw new AuthorityOperationError("invalid_request", "request is invalid");
     }
     const actor = this.reader(input.access_token, input.scope);
-    const terms = input.query === undefined ? [] : queryTerms(input.query);
-    const filteredInventory = input.query === undefined && (input.source !== undefined || input.since !== undefined || input.until !== undefined);
-    const candidates = input.query === undefined && !filteredInventory
-      ? this.deskInventoryRows(actor, input.scope, limit + 1, input.kinds, input.exclude)
-      : [];
-    const expanded: DeskEntry[] = input.query !== undefined
-      ? this.deskBm25Entries(actor, input.scope, terms, limit + 1, input.kinds, input)
-      : filteredInventory ? this.deskFilteredInventory(actor, input.scope, limit + 1, input)
-      : candidates.map((row) => { const atom = this.deskAtom(row); return { atom, item: () => this.deskItem(row, atom, false) }; });
+    const expanded = input.query === undefined
+      ? this.deskInventory(actor, input.scope, limit + 1, input)
+      : this.deskBm25Entries(actor, input.scope, queryTerms(input.query), limit + 1, input.kinds, input);
     const selected = expanded.slice(0, limit);
     const atoms = selected.map(({ atom }) => atom);
     const items = selected.map(({ item }) => item());
@@ -554,7 +548,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     });
   }
 
-  private deskFilteredInventory(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, limit: number, filter: EvidenceDateFilterV1 & { readonly source?: "meeting" | "document"; readonly kinds?: readonly DeskKind[]; readonly exclude?: OriginalContextDeskExclusionV1 }): DeskEntry[] {
+  private deskInventory(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, limit: number, filter: EvidenceDateFilterV1 & { readonly source?: "meeting" | "document"; readonly kinds?: readonly DeskKind[]; readonly exclude?: OriginalContextDeskExclusionV1 }): DeskEntry[] {
     type Candidate = { readonly received_at: string; readonly row: OriginalScanRow | DocumentScanRow };
     const candidates: Candidate[] = [];
     const accepts = (kind: DeskKind) => filter.kinds === undefined || filter.kinds.includes(kind);
@@ -569,6 +563,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       }
     }
     if (filter.source !== 'document') {
+      // A transcript-only import from a meeting tool has no passage to cite.
       if (accepts('imported_meeting')) for (const row of this.imported.rows(actor, scope)) if (row.text.length > 0 && !excludedRow(row, true, filter.exclude) && matchesEvidenceDateV1({ ...row.dates, received: row.received_at }, filter, 'occurred')) candidates.push({ received_at: row.received_at, row });
     }
     candidates.sort((a, b) => b.received_at.localeCompare(a.received_at));
@@ -579,33 +574,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       const atom = this.deskAtom(row);
       return { atom, item: () => this.deskItem(row, atom, false) };
     });
-  }
-
-  private deskInventoryRows(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, limit: number, kinds: readonly DeskKind[] | undefined, exclude?: OriginalContextDeskExclusionV1): readonly (SourceRow | DocumentRow)[] {
-    // Source inventory exposes one stable representative passage per document. The newest `limit` across kinds are
-    // among the newest `limit` of each kind, so each kind is read that far and no further.
-    const candidates = [
-      ...this.textRows(actor, scope, { limit, ...(exclude === undefined ? {} : { exclude }) }),
-      // Transcript-only imports from a meeting tool remain visible in the
-      // original-item list, but have no passage to cite. Exclude them before
-      // applying the limit so they neither
-      // break packet construction nor hide readable notes.
-      ...this.imported.rows(actor, scope).filter(row => row.text.length > 0 && !excludedRow(row, true, exclude)).slice(0, limit),
-      ...this.documentRows(actor, scope, { limit, first_document_passage: true, ...(exclude === undefined ? {} : { exclude }) }),
-    ]
-      .filter((row) => kinds === undefined || kinds.includes("document_id" in row ? "document_passage" : row.api_version === 0 ? "imported_meeting" : "note"))
-      .sort((left, right) => right.received_at.localeCompare(left.received_at) || left.source_id.localeCompare(right.source_id) || ("ordinal" in left ? left.ordinal : 0) - ("ordinal" in right ? right.ordinal : 0));
-    const documents = new Set<string>();
-    const selected: (SourceRow | DocumentRow)[] = [];
-    for (const row of candidates) {
-      if ("document_id" in row) {
-        if (documents.has(row.document_id)) continue;
-        documents.add(row.document_id);
-      }
-      selected.push(row);
-      if (selected.length === limit) break;
-    }
-    return Object.freeze(selected);
   }
 
   private deskAtom(row: SourceRow | DocumentRow): ReleasedSourceContextAtomV1 {
