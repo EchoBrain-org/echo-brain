@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A disk that, while `short` is on, takes at most half of what each write gives it, as a write may. */
@@ -17,7 +18,7 @@ vi.mock('node:fs', async original => {
   };
   return { ...fs, writeSync: vi.fn(writeSync), fsyncSync: vi.fn(fs.fsyncSync), renameSync: vi.fn(fs.renameSync) };
 });
-import type { AskPrevious, Expect, TimelineTurn } from '../../src/shared/protocol.js';
+import type { AppStatus, AskPrevious, Expect, HostMethodName, HostReply, Result, TimelineTurn } from '../../src/shared/protocol.js';
 import { ASK_RUN_SILENCE_MS, HOST_TIMEOUT_MS } from '../../src/shared/protocol.js';
 import { PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 } from '@echo-brain/organization-api';
 import { askArgv, askCheckArgv, askCheckRequest, askContext, askPrevious, askThreads } from '../../src/host/ask.js';
@@ -558,6 +559,43 @@ describe('the timeline file (C5)', () => {
       changed(3, { entity: 7 }), changed(3, { title: undefined }), changed(3, { facts: [card.facts[0], { label: 'Owner' }] }),
       changed(6, { statements: [8, 9] }), changed(6, { text: null }),
     ]) expect(timelineTurn(bad)).toBeNull();
+  });
+});
+
+describe('a put sent to the host', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    delete (process as { parentPort?: unknown }).parentPort;
+  });
+
+  it('replies failed when the turn could not be written, and still writes the next one', async () => {
+    const replies = new Map<number, (result: Result<unknown>) => void>();
+    let deliver!: (event: { data: unknown }) => void;
+    Object.assign(process, { parentPort: {
+      on: (_event: 'message', listener: typeof deliver) => { deliver = listener; },
+      postMessage: ({ id, result }: HostReply) => replies.get(id)!(result),
+    } });
+    vi.stubGlobal('__ECHO_TEST_HOOK__', true);
+    vi.stubEnv('ECHO_PERSON_CLIENT_ENTRY', fileURLToPath(new URL('../../../../src/product/person-client/dist/composition.js', import.meta.url)));
+    vi.stubEnv('ECHO_HOME', realpathSync(person));
+    vi.stubEnv('ECHO_DESKTOP_TEST_FIXTURES', fileURLToPath(new URL('../fixtures', import.meta.url)));
+    await import('../../src/host/host.js');
+    const call = (method: HostMethodName, params: unknown) => new Promise<Result<unknown>>(resolve => {
+      const id = replies.size + 1;
+      replies.set(id, resolve);
+      deliver({ data: { id, method, params } });
+    });
+
+    const status = await call('app.status', {}) as Result<AppStatus>;
+    if (!status.ok) throw new Error(status.failure.code);
+    const { authority, membership_id } = status.value.account!;
+    const account: Expect = { authority, membership_id };
+    const [lost, kept] = [turn(1), turn()];
+    vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error('EIO'); });
+    expect(await call('timeline.put', { expect: account, turn: lost })).toMatchObject({ ok: false, failure: { code: 'failed' } });
+    expect(await call('timeline.put', { expect: account, turn: kept })).toEqual({ ok: true, value: {} });
+    expect(await call('timeline.read', { expect: account })).toEqual({ ok: true, value: { turns: [kept] } });
   });
 });
 
