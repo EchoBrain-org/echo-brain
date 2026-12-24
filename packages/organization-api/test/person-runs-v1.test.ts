@@ -85,6 +85,7 @@ describe('runs API request', () => {
 
   it.each([
     ['wrong schema version', { schema_version: 2, operation: 'list' }],
+    ['string schema version', { schema_version: '1', operation: 'list' }],
     ['unknown operation', { schema_version: 1, operation: 'cancel', run_id: id }],
     ['a prototype operation name', { schema_version: 1, operation: 'toString' }],
     ['list with a run id', { schema_version: 1, operation: 'list', run_id: id }],
@@ -189,6 +190,7 @@ describe('runs API view result', () => {
     ['a bad check time', { ...valid, checked_at: '2026-10-07 10:05' }],
     ['a negative hidden count', { ...valid, hidden: -1 }],
     ['a fractional hidden count', { ...valid, hidden: 1.5 }],
+    ['an unsafe hidden count', { ...valid, hidden: Number.MAX_SAFE_INTEGER + 1 }],
   ])('refuses %s', (_label, value) => {
     refused(() => view(value), _label);
   });
