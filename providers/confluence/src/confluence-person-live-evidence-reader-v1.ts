@@ -297,7 +297,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       validateEvidenceDateFilterV1(input, DATE_SELECTIONS);
       const wanted = limit(input.limit);
       const maximum = Math.min(wanted, CONFLUENCE_PAGE_MAX);
-      // Any length: the request's query string carries the CQL, and the transport refuses one past its capacity.
       const query = confluenceString(input.query, Number.MAX_SAFE_INTEGER).trim();
       if (query === '') confluenceFailure('invalid_request');
       await verify(input.signal);

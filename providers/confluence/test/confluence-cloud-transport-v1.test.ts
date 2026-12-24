@@ -20,7 +20,7 @@ function deferred<T>() {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('bounded read-only Confluence Cloud transport', () => {
-  it('pins each supported endpoint to its tenant and permits only adapter-owned selectors', async () => {
+  it('pins each supported endpoint to its tenant and encodes its query', async () => {
     const fetch = vi.fn(async (url: string, _init: RequestInit) => {
       const response = json({ ok: true });
       Object.defineProperty(response, 'url', { value: url });
@@ -36,8 +36,7 @@ describe('bounded read-only Confluence Cloud transport', () => {
       [{ path: '/api/v2/pages', query: { id: ['123', '124'], limit: '2' } }, `${prefix}/api/v2/pages?id=123%2C124&limit=2`],
       [{ path: '/api/v2/spaces', query: { limit: '100', cursor: 'opaque' } }, `${prefix}/api/v2/spaces?limit=100&cursor=opaque`],
       [{ path: '/api/v2/spaces/42' }, `${prefix}/api/v2/spaces/42`],
-      [{ path: '/api/v2/spaces/42/pages', query: { status: 'current', limit: '1' } }, `${prefix}/api/v2/spaces/42/pages?status=current&limit=1`],
-      [{ path: '/rest/api/search', query: { cql: 'type = page AND text ~ "EVT"', limit: '20', expand: 'content', includeArchivedSpaces: 'true', cursor: 'opaque' } }, `${prefix}/rest/api/search?cql=type+%3D+page+AND+text+%7E+%22EVT%22&limit=20&expand=content&includeArchivedSpaces=true&cursor=opaque`],
+      [{ path: '/rest/api/search', query: { cql: 'type = page AND text ~ "EVT"', limit: '20', includeArchivedSpaces: 'true', cursor: 'opaque' } }, `${prefix}/rest/api/search?cql=type+%3D+page+AND+text+%7E+%22EVT%22&limit=20&includeArchivedSpaces=true&cursor=opaque`],
     ];
     for (const [request, expected] of cases) {
       expect(await transport.request(request)).toEqual({ ok: true });
@@ -61,49 +60,12 @@ describe('bounded read-only Confluence Cloud transport', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('refuses writes, endpoint-inappropriate selectors, malformed values, and malformed status and space arrays', async () => {
+  it('refuses writes', async () => {
     const fetch = vi.fn();
     const transport = createConfluenceCloudTransportV1({ binding, fetch });
-    const invalid: unknown[] = [
-      { path: '/api/v2/pages', method: 'POST', body: { title: 'never written' } },
-      { path: '/api/v2/pages', method: 'DELETE' },
-      { path: '/api/v2/pages', body: {} },
-      { path: '/rest/api/user/current', query: { accountId: 'someone-else' } },
-      { path: '/oauth/token/accessible-resources', query: { limit: '1' } },
-      { path: '/api/v2/pages', query: { unknown: undefined } },
-      { path: '/api/v2/pages', query: { limit: '251' } },
-      { path: '/api/v2/pages', query: { limit: '0' } },
-      { path: '/api/v2/pages', query: { limit: '1&token=private' } },
-      { path: '/api/v2/pages', query: { limit: ['1', '2'] } },
-      { path: '/api/v2/pages', query: { cursor: 'x'.repeat(4097) } },
-      { path: '/api/v2/pages', query: { cursor: 'secret\nheader' } },
-      { path: '/api/v2/pages', query: { status: ['current', 'current'] } },
-      { path: '/api/v2/pages', query: { status: [] } },
-      { path: '/api/v2/pages', query: { status: ['draft'] } },
-      { path: '/api/v2/pages', query: { 'space-id': [] } },
-      { path: '/api/v2/pages', query: { 'space-id': ['42', '42'] } },
-      { path: '/api/v2/pages', query: { 'space-id': ['42', '../43'] } },
-      { path: '/api/v2/pages', query: { 'space-id': Array.from({ length: 101 }, (_, i) => String(i + 1)) } },
-      { path: '/api/v2/pages', query: { id: [] } },
-      { path: '/api/v2/pages', query: { id: ['123', '123'] } },
-      { path: '/api/v2/pages', query: { id: ['123', '../124'] } },
-      { path: '/api/v2/pages', query: { id: '123,124' } },
-      { path: '/api/v2/pages', query: { id: Array.from({ length: 251 }, (_, i) => String(i + 1)) } },
-      { path: '/api/v2/pages/123', query: { id: '124' } },
-      { path: '/api/v2/spaces/42/pages', query: { id: '123' } },
-      { path: '/api/v2/spaces/42/pages', query: { 'space-id': ['43'] } },
-      { path: '/api/v2/pages', query: { status: ['current', 'unknown'] } },
-      { path: '/api/v2/pages', query: { status: 'current,trashed' } },
-      { path: '/api/v2/pages', query: { 'body-format': 'atlas_doc_format' } },
-      { path: '/api/v2/pages/123', query: { 'body-format': 'view' } },
-      { path: '/api/v2/spaces', query: { status: ['current'] } },
-      { path: '/api/v2/spaces/42', query: { cursor: 'opaque' } },
-      { path: '/rest/api/search', query: { expand: 'content.body.storage' } },
-      { path: '/rest/api/search', query: { cql: '' } },
-      { path: '/rest/api/search', query: { includeArchivedSpaces: 'yes' } },
-      { path: '/rest/api/search', query: { cql: 'x'.repeat(4097) } },
-    ];
-    for (const input of invalid) await expect(transport.request(input as ConfluenceCloudRequestV1)).rejects.toMatchObject({ code: 'invalid_request', message });
+    for (const write of [{ method: 'POST', body: { title: 'never written' } }, { method: 'DELETE' }, { body: {} }]) {
+      await expect(transport.request({ path: '/api/v2/pages', ...write } as ConfluenceCloudRequestV1)).rejects.toMatchObject({ code: 'invalid_request', message });
+    }
     expect(fetch).not.toHaveBeenCalled();
   });
 

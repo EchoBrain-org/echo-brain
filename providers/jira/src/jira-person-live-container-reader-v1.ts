@@ -4,13 +4,14 @@ import type { PersonConnectorReadBindingV1, PersonLiveEvidenceReaderV1 } from '@
 import { createAtlassianVerificationBatchV1, verifyAtlassianConnectionV1 } from '@echo-brain/provider-runtime/atlassian-connection-verification-v1';
 import { boundUtf8V1 } from '@echo-brain/provider-runtime/person-provider-v1';
 import { createPersonToolContainerReaderV1, personToolContainerRowsV1, type PersonToolContainerV1 } from '@echo-brain/provider-runtime/person-tool-container-reader-v1';
-import { JIRA_PROJECT_QUERY_MAX_BYTES_V1, type JiraCloudTransportV1 } from './jira-cloud-transport-v1.js';
+import type { JiraCloudTransportV1 } from './jira-cloud-transport-v1.js';
 import { parseJiraProject } from './jira-payload-v1.js';
 import { copyJiraBindingV1, JIRA_ID, JIRA_PERSON_PROVIDER_V1, jiraArray, jiraFailure, jiraRecord, jiraString } from './jira-validation-v1.js';
 
-/** Jira's project search page: 50 projects (its default and the most the transport sends). */
+/** Jira's project search page: 50 projects, its default. */
 const PROJECT_PAGE = 50;
-
+/** The longest keyword, in UTF-8 bytes, the project search is sent. */
+const PROJECT_QUERY_MAX_BYTES = 256;
 
 /**
  * The Jira projects the asker can browse, as a tool container source (research tool contract v1). Jira's project search
@@ -65,12 +66,12 @@ export async function createJiraPersonLiveContainerReaderV1(options: {
         return { containers, left_out, ...(last ? {} : { next: String(startAt + rows) }) };
       },
       async candidates({ probe, signal }) {
-        // A keyword cut to what the transport admits matches every key or name the whole one does; the reader matches the whole query.
+        // A cut keyword matches every key or name the whole one does; the reader matches the whole query.
         // Every page of matching projects, to Jira's last: the reader then matches every word itself.
         const found: PersonToolContainerV1[] = [];
         let omitted = 0;
         for (let startAt = 0; ;) {
-          const page = await search({ ...(probe === undefined ? {} : { query: boundUtf8V1(probe, JIRA_PROJECT_QUERY_MAX_BYTES_V1) }), startAt: String(startAt), maxResults: String(PROJECT_PAGE) }, PROJECT_PAGE, signal);
+          const page = await search({ ...(probe === undefined ? {} : { query: boundUtf8V1(probe, PROJECT_QUERY_MAX_BYTES) }), startAt: String(startAt), maxResults: String(PROJECT_PAGE) }, PROJECT_PAGE, signal);
           found.push(...page.containers);
           omitted += page.left_out;
           if (page.last) break;
