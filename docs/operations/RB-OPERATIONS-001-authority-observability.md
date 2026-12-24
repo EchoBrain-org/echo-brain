@@ -924,7 +924,6 @@ emitter/reason counters, which sum to it:
 | Emitter | Reason | Local boundary |
 | --- | --- | --- |
 | `journey_observer` | `invalid_journey_event` | Journey event validation/formatting threw |
-| `meeting_approval_observer` | `observation_callback_failure` | Historical; this producer no longer reports failures |
 
 These are local rejection counts, separate from `writes_failed`,
 `writes_dropped`, and `writes_pending`; they do not establish downstream

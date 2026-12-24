@@ -25,13 +25,6 @@ export interface JourneyTelemetryIdentityV1 {
   readonly build_number: number;
 }
 
-/** Exhaustive local rejection origins. No caller-controlled keys or error values. */
-interface TelemetryRejectionCountsV1 {
-  readonly journey_observer: { readonly invalid_journey_event: number };
-  /** Historical health shape; this obsolete producer never reports failures. */
-  readonly meeting_approval_observer: { readonly observation_callback_failure: number };
-}
-
 interface JourneyTelemetryLivenessEventV1 {
   readonly schema_version: typeof JOURNEY_TELEMETRY_LIVENESS_SCHEMA_VERSION_V1;
   readonly kind: typeof JOURNEY_TELEMETRY_LIVENESS_KIND_V1;
@@ -42,7 +35,7 @@ interface JourneyTelemetryLivenessEventV1 {
   readonly event: "startup" | "heartbeat";
   readonly delivery?: Readonly<Record<string, number>>;
   /** Process-cumulative local accounting, separate from writes and downstream ingestion. */
-  readonly rejection_counts?: TelemetryRejectionCountsV1;
+  readonly rejection_counts?: { readonly journey_observer: { readonly invalid_journey_event: number } };
 }
 
 type JourneyTelemetryWriterV1 = (line: string) => void | Promise<void>;
@@ -154,24 +147,7 @@ export function createJourneyTelemetryTransportV1(
   let intervalId: unknown | undefined;
   let intervalScheduled = false;
   const delivery = { writes_attempted: 0, writes_failed: 0, writes_pending: 0, writes_dropped: 0, rejected_events: 0, attempted_bytes: 0, observer_overhead_us: 0 };
-  const rejectionCounts = {
-    journey_observer: { invalid_journey_event: 0 },
-    meeting_approval_observer: { observation_callback_failure: 0 },
-  } satisfies TelemetryRejectionCountsV1;
-
-  function reject<E extends keyof TelemetryRejectionCountsV1>(
-    emitter: E,
-    reason: keyof TelemetryRejectionCountsV1[E],
-  ): void {
-    // Only source-owned literal pairs reach this helper. No formatting, callbacks,
-    // or writes here: reporting a rejection cannot recursively reject telemetry.
-    const counters = rejectionCounts[emitter] as Record<typeof reason, number>;
-    counters[reason] += 1;
-    delivery.rejected_events += 1;
-  }
-
   let eventLoop: ReturnType<typeof monitorEventLoopDelay> | undefined;
-
 
   function write(value: unknown): void {
     const began = performance.now();
@@ -204,10 +180,7 @@ export function createJourneyTelemetryTransportV1(
         build_number: immutableIdentity.build_number,
         event,
         delivery: { ...delivery },
-        rejection_counts: {
-          journey_observer: { ...rejectionCounts.journey_observer },
-          meeting_approval_observer: { ...rejectionCounts.meeting_approval_observer },
-        },
+        rejection_counts: { journey_observer: { invalid_journey_event: delivery.rejected_events } },
       } satisfies JourneyTelemetryLivenessEventV1;
       write(liveness);
       write(formatJourneyLivenessMetricV1(observedAt, deploymentEnvironment));
@@ -232,7 +205,7 @@ export function createJourneyTelemetryTransportV1(
         write(metric);
       }
     } catch {
-      reject("journey_observer", "invalid_journey_event");
+      delivery.rejected_events += 1;
       // An invalid observer input is omitted rather than surfacing to callers.
     }
   };
