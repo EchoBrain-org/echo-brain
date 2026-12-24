@@ -81,7 +81,7 @@ describe('Confluence native ADF page text', () => {
     let deep: Record<string, unknown> = { type: 'paragraph', content: [{ type: 'text', text: 'too deep' }] };
     for (let level = 0; level < 200_000; level += 1) deep = { type: 'blockquote', content: [deep] };
     // A JSON body this deep cannot be parsed, so the walk is tested on an already-parsed document.
-    const result = normalizeAtlassianDocumentTextV1({ ...value, content: [...value.content, deep] }, CONFLUENCE_PERSON_PROVIDER_V1, { unsupported: 'omit' });
+    const result = normalizeAtlassianDocumentTextV1({ ...value, content: [...value.content, deep] }, CONFLUENCE_PERSON_PROVIDER_V1);
     expect(result).toMatchObject({ incomplete: true });
     expect(result.text).toBe('Kept');
   });

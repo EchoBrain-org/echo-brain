@@ -1,4 +1,4 @@
-import { createPersonProviderJsonTransportV1, PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1, type PersonProviderAuthenticatedFetchV1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
+import { createPersonProviderJsonTransportV1, type PersonProviderAuthenticatedFetchV1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import { CONFLUENCE_PERSON_PROVIDER_V1, confluenceFailure } from './confluence-validation-v1.js';
 
@@ -8,14 +8,11 @@ export interface ConfluenceCloudRequestV1 {
   readonly signal?: AbortSignal;
 }
 
-/** Authorization is owned by the connection and revalidated for each request. */
-type ConfluenceCloudAuthenticatedFetchV1 = PersonProviderAuthenticatedFetchV1;
 export interface ConfluenceCloudTransportV1 {
   readonly binding: PersonConnectorReadBindingV1;
   request(input: ConfluenceCloudRequestV1): Promise<unknown>;
 }
 
-export const CONFLUENCE_RESPONSE_MAX_BYTES_V1 = PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1;
 const READ_PATH = /^\/(?:oauth\/token\/accessible-resources|rest\/api\/(?:user\/current|search)|api\/v2\/(?:pages|spaces)(?:\/[1-9][0-9]{0,19})?)$/;
 
 /** Endpoint ownership stays inside the adapter, never a provider-supplied URL. */
@@ -33,7 +30,7 @@ function requestUrl(cloud: string, input: ConfluenceCloudRequestV1): URL {
   return url;
 }
 
-export function createConfluenceCloudTransportV1(authenticated: ConfluenceCloudAuthenticatedFetchV1): ConfluenceCloudTransportV1 {
+export function createConfluenceCloudTransportV1(authenticated: PersonProviderAuthenticatedFetchV1): ConfluenceCloudTransportV1 {
   return createPersonProviderJsonTransportV1(CONFLUENCE_PERSON_PROVIDER_V1, authenticated,
     (input: ConfluenceCloudRequestV1, binding) => ({ url: requestUrl(binding.external_scope_id!, input) }));
 }

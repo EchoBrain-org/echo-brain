@@ -15,7 +15,6 @@ import type { ConfluenceNangoV1 } from './confluence-nango-v1.js';
 import { verifyAtlassianConnectionV1 } from '@echo-brain/provider-runtime/atlassian-connection-verification-v1';
 import { CONFLUENCE_ID, CONFLUENCE_PERSON_PROVIDER_V1, confluenceArray, confluenceFailure, confluenceNextCursorV1, confluenceString, confluenceRecord } from './confluence-validation-v1.js';
 
-type ConfluencePersonAuthorizationV1 = PersonConnectionAuthorizationV1;
 export function createConfluencePersonConnectionV1(options: {
   readonly store: ConfluenceConnectionStoreV1;
   readonly nango: ConfluenceNangoV1;
@@ -27,7 +26,7 @@ export function createConfluencePersonConnectionV1(options: {
   /** Current names of the ECHO projects the asker can see; a space's container item names those mapped to it. */
   readonly project_names?: PersonProjectNamesV1;
   /** Existing ECHO session resolver, including current exact membership and session checks. */
-  readonly authenticate: (access_token: string) => ConfluencePersonAuthorizationV1;
+  readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
 }) {
   const cloud = options.cloud_id;
   const shared = createPersonConnectionLifecycleV1({ ...options, scope_id: options.cloud_id, provider: CONFLUENCE_PERSON_PROVIDER_V1,

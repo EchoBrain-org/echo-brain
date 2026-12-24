@@ -1,5 +1,5 @@
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { createPersonProviderJsonTransportV1, PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1, type PersonProviderAuthenticatedFetchV1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
+import { createPersonProviderJsonTransportV1, type PersonProviderAuthenticatedFetchV1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
 import { JIRA_PERSON_PROVIDER_V1, jiraFailure } from './jira-validation-v1.js';
 
 export interface JiraCloudRequestV1 {
@@ -16,12 +16,8 @@ export interface JiraCloudTransportV1 {
   request(input: JiraCloudRequestV1): Promise<unknown>;
 }
 
-type JiraCloudAuthenticatedFetchV1 = PersonProviderAuthenticatedFetchV1;
-
-export const JIRA_RESPONSE_MAX_BYTES_V1 = PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1;
-
 /** Product-owned read endpoint allowlist, over the shared bounded Atlassian transport. */
-export function createJiraCloudTransportV1(authenticated: JiraCloudAuthenticatedFetchV1): JiraCloudTransportV1 {
+export function createJiraCloudTransportV1(authenticated: PersonProviderAuthenticatedFetchV1): JiraCloudTransportV1 {
   return createPersonProviderJsonTransportV1(JIRA_PERSON_PROVIDER_V1, authenticated, (input: JiraCloudRequestV1, binding) => {
     const prefix = `/ex/jira/${binding.external_scope_id}/rest/api/3/`;
     const method = input.method ?? 'GET';

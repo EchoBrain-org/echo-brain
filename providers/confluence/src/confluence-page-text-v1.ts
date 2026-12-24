@@ -7,6 +7,6 @@ export function normalizeConfluencePageDocumentV1(value: string): Readonly<{ sec
   if (typeof value !== 'string') confluenceFailure('invalid_output');
   let document: unknown;
   try { document = JSON.parse(value); } catch { confluenceFailure('invalid_output'); }
-  const normalized = normalizeAtlassianDocumentTextV1(document, CONFLUENCE_PERSON_PROVIDER_V1, { unsupported: 'omit' });
+  const normalized = normalizeAtlassianDocumentTextV1(document, CONFLUENCE_PERSON_PROVIDER_V1);
   return Object.freeze({ sections: splitAtlassianTextV1(normalized.text), incomplete: normalized.incomplete });
 }

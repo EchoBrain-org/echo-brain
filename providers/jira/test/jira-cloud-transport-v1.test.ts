@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { createJiraCloudTransportV1, JIRA_RESPONSE_MAX_BYTES_V1, type JiraCloudRequestV1 } from '../src/jira-cloud-transport-v1.js';
+import { PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
+import { createJiraCloudTransportV1, type JiraCloudRequestV1 } from '../src/jira-cloud-transport-v1.js';
 
 const cloudid = '00000000-0000-4000-8000-000000000007';
 const binding: PersonConnectorReadBindingV1 = { organization_id: 'synthetic-org', principal_id: 'synthetic-person', membership_id: 'synthetic-membership', tool_id: 'jira',
@@ -56,8 +57,8 @@ describe('bounded direct Jira Cloud transport', () => {
   it('refuses malformed JSON, invalid UTF-8, response media types and oversized streamed bodies', async () => {
     const malformed = [new Response('{bad', { headers: { 'content-type': 'application/json' } }), new Response('{}', { headers: { 'content-type': 'text/html' } }),
       new Response(new Uint8Array([0xff]), { headers: { 'content-type': 'application/json' } }),
-      new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': String(JIRA_RESPONSE_MAX_BYTES_V1 + 1) } }),
-      new Response('x'.repeat(JIRA_RESPONSE_MAX_BYTES_V1 + 1), { headers: { 'content-type': 'application/json' } })];
+      new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': String(PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 + 1) } }),
+      new Response('x'.repeat(PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 + 1), { headers: { 'content-type': 'application/json' } })];
     for (const value of malformed) {
       const transport = createJiraCloudTransportV1({ binding, fetch: async () => value });
       await expect(transport.request({ path: '/oauth/token/accessible-resources' })).rejects.toMatchObject({ code: 'invalid_output' });

@@ -72,7 +72,7 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
           if (tokens.has(cursor)) confluenceFailure('invalid_output');
           tokens.add(cursor);
         }
-        return { containers: Object.freeze(found), left_out, more: false };
+        return { containers: Object.freeze(found), left_out };
       },
       async exact(id, signal) {
         const value = space(await transport.request({ path: `/api/v2/spaces/${id}`, signal }));

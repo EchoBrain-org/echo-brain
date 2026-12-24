@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { CONFLUENCE_RESPONSE_MAX_BYTES_V1, createConfluenceCloudTransportV1, type ConfluenceCloudRequestV1 } from '../src/confluence-cloud-transport-v1.js';
+import { PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
+import { createConfluenceCloudTransportV1, type ConfluenceCloudRequestV1 } from '../src/confluence-cloud-transport-v1.js';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
 const binding: PersonConnectorReadBindingV1 = Object.freeze({
@@ -113,7 +114,7 @@ describe('bounded read-only Confluence Cloud transport', () => {
       new Response('{}', { headers: { 'content-type': 'text/html' } }),
       new Response('{}', { headers: { 'content-type': 'application/json-secret' } }),
       new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': '-1' } }),
-      new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': String(CONFLUENCE_RESPONSE_MAX_BYTES_V1 + 1) } }),
+      new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': String(PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 + 1) } }),
       new Response(null, { headers: { 'content-type': 'application/json' } }),
     ];
     for (const response of values) await expect(createConfluenceCloudTransportV1({ binding, fetch: async () => response }).request({ path: '/api/v2/pages' })).rejects.toMatchObject({ code: 'invalid_output', message });

@@ -77,7 +77,7 @@ export async function createJiraPersonLiveContainerReaderV1(options: {
           if (page.last) break;
           startAt += page.rows;
         }
-        return { containers: Object.freeze(found), left_out: omitted, more: false };
+        return { containers: Object.freeze(found), left_out: omitted };
       },
       async exact(id, signal) {
         const value = project(await transport.request({ path: `${pathPrefix}/project/${id}`, signal }));

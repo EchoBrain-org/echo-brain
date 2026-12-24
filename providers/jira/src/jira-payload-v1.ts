@@ -30,7 +30,6 @@ export interface ParsedJiraIssueV1 {
   readonly id: string;
   readonly key: string;
   readonly project_id: string;
-  readonly created_at: string;
   /** Direct provider references only; each is exact-read before its metadata is released. */
   readonly related_issue_ids: readonly string[];
   readonly value: Omit<PersonLiveEvidenceValueV1<PersonTicketCitationV1>, 'handle'>;
@@ -77,7 +76,7 @@ function issueSummary(fields: Record<string, unknown>): string {
 /** An issue's description as text, empty when it has none; content it cannot represent is left out and `incomplete`. */
 function issueDescription(fields: Record<string, unknown>): { readonly text: string; readonly incomplete: boolean } {
   if (fields.description === null) return { text: '', incomplete: false };
-  const normalized = normalizeAtlassianDocumentTextV1(fields.description, JIRA_PERSON_PROVIDER_V1, { unsupported: 'omit' });
+  const normalized = normalizeAtlassianDocumentTextV1(fields.description, JIRA_PERSON_PROVIDER_V1);
   return { text: normalized.text.trim(), incomplete: normalized.incomplete };
 }
 
@@ -115,7 +114,7 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
   const content = sections[0];
   const citation: PersonTicketCitationV1 = Object.freeze({ kind: 'ticket', tool_id: 'jira', external_scope_id: input.cloudid,
     ticket_id: id, permalink: `${input.origin}/browse/${key}`, text_sha256: sha256Digest(content ?? '') });
-  return Object.freeze({ id, key, project_id: project.id, created_at: created.toISOString(), related_issue_ids,
+  return Object.freeze({ id, key, project_id: project.id, related_issue_ids,
     truncated: label.truncated, incomplete: description?.incomplete ?? false, sections,
     value: Object.freeze({ citation, label: label.text, visibility: 'only_me', occurred_at, date_kind: 'created', dates: Object.freeze({ created: created.toISOString(), ...(updated === undefined ? {} : { updated: new Date(updated).toISOString() }), ...(due_at === undefined ? {} : { due: due_at }) }),
       attributes: Object.freeze({ status, ...(owner === undefined ? {} : { owner }), ...(due_at === undefined ? {} : { due_at }) }),

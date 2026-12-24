@@ -33,10 +33,10 @@ export interface PersonToolContainerProviderV1 {
    */
   page(input: { readonly cursor?: string; readonly limit: number; readonly signal?: AbortSignal }): Promise<PersonToolContainerRowsV1 & { readonly next?: string }>;
   /**
-   * Containers that may match `probe` by key or name, or the first containers when there is none, and whether the tool
-   * holds more than it returned. The reader matches every search term itself.
+   * Every container that may match `probe` by key or name, or every container when there is none. The reader matches
+   * every search term itself.
    */
-  candidates(input: { readonly probe?: string; readonly signal?: AbortSignal }): Promise<PersonToolContainerRowsV1 & { readonly more: boolean }>;
+  candidates(input: { readonly probe?: string; readonly signal?: AbortSignal }): Promise<PersonToolContainerRowsV1>;
   /**
    * One container under current permissions. It refuses with not_found when the asker cannot see it (Jira and Confluence
    * answer 404 for a container that is missing or hidden from them), and with unauthorized when the tool refuses the
@@ -205,11 +205,9 @@ export async function createPersonToolContainerReaderV1(options: {
         await verify(input.signal);
         const echo = options.echo_projects();
         let candidates: PersonToolContainerRowsV1;
-        let more = false;
         if (pinned !== undefined) candidates = await visibleAll(pinned, input.signal);
         else {
           const found = distinct(await provider.candidates({ ...(probe === undefined ? {} : { probe }), ...(input.signal === undefined ? {} : { signal: input.signal }) }));
-          more = found.more;
           // The tool searches its own keys and names; a mapped ECHO project's name finds a container only here.
           const seen = new Set(found.containers.map(container => container.id));
           const mapped = probe === undefined ? [] : [...echo].filter(([id, names]) => !seen.has(id) && names.some(name => name.normalize('NFC').toLowerCase().includes(probe))).map(([id]) => id).sort();
@@ -219,7 +217,7 @@ export async function createPersonToolContainerReaderV1(options: {
         const found = matching(candidates.containers, echo, terms);
         const selected = found.containers.slice(0, personLiveEvidencePageFitV1(found.containers.map(container => value(container, echo)), wanted));
         await verify(input.signal);
-        return Object.freeze({ items: release(selected, echo), truncated: more || found.containers.length > selected.length,
+        return Object.freeze({ items: release(selected, echo), truncated: found.containers.length > selected.length,
           ...notice(found.partial ? `No ${provider.noun} matched every word of this search; these match some of them.` : undefined, leftOut(candidates.left_out)) });
       }, input.signal);
     },

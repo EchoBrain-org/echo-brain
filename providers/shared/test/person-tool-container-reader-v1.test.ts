@@ -31,7 +31,7 @@ async function fixture(pinned?: readonly string[]) {
       const start = Number(cursor ?? '0');
       return { ...shown([...state.containers.values()].slice(start, start + limit)), ...(start + limit < state.containers.size ? { next: String(start + limit) } : {}) };
     }),
-    candidates: vi.fn(async () => ({ ...shown([...state.containers.values()]), more: false })),
+    candidates: vi.fn(async () => shown([...state.containers.values()])),
     exact: vi.fn(async (id: string) => {
       if (state.rejected) failure('unauthorized');
       const container = state.containers.get(id);
@@ -75,7 +75,7 @@ describe('the shared tool container reader (research tool contract v1)', () => {
     const twice = await fixture();
     twice.provider.page.mockResolvedValueOnce({ containers: [twice.state.containers.get('1')!, twice.state.containers.get('1')!], left_out: 0 });
     await expect(twice.source.list({})).rejects.toMatchObject({ code: 'invalid_output' });
-    twice.provider.candidates.mockResolvedValueOnce({ containers: [twice.state.containers.get('2')!, twice.state.containers.get('2')!], left_out: 0, more: false });
+    twice.provider.candidates.mockResolvedValueOnce({ containers: [twice.state.containers.get('2')!, twice.state.containers.get('2')!], left_out: 0 });
     await expect(twice.source.search({ query: 'channel' })).rejects.toMatchObject({ code: 'invalid_output' });
     const other = await fixture();
     const [listed] = (await other.source.list({ limit: 1 })).items;
@@ -170,7 +170,7 @@ describe('the shared tool container reader (research tool contract v1)', () => {
       f.state.containers.set(String(index), { id: String(index), key: `C${index}`, name: `Channel ${index}` });
       f.state.echo.set(String(index), [`Atlas ${index}`]);
     }
-    f.provider.candidates.mockResolvedValue({ containers: [], left_out: 0, more: false });
+    f.provider.candidates.mockResolvedValue({ containers: [], left_out: 0 });
     const found = await f.source.search({ query: 'atlas', limit: 50 });
     expect(found.items).toHaveLength(30);
     expect(found.truncated).toBe(false);

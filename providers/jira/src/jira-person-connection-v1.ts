@@ -13,7 +13,6 @@ import { verifyAtlassianConnectionV1 } from '@echo-brain/provider-runtime/atlass
 import { jiraProjectMatches, parseJiraProject, readJiraAssigneeAccountsV1, readJiraReadableTicketsV1 } from './jira-payload-v1.js';
 import { JIRA_ID, JIRA_PERSON_PROVIDER_V1, jiraFailure } from './jira-validation-v1.js';
 
-type JiraPersonAuthorizationV1 = PersonConnectionAuthorizationV1;
 export function createJiraPersonConnectionV1(options: {
   readonly store: JiraConnectionStoreV1;
   readonly nango: JiraNangoV1;
@@ -25,7 +24,7 @@ export function createJiraPersonConnectionV1(options: {
   /** Current names of the ECHO projects the asker can see; a Jira project's container item names those mapped to it. */
   readonly project_names?: PersonProjectNamesV1;
   /** Existing ECHO session resolver, including current exact membership and session checks. */
-  readonly authenticate: (access_token: string) => JiraPersonAuthorizationV1;
+  readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
 }) {
   const cloud = options.cloud_id;
   const shared = createPersonConnectionLifecycleV1({ ...options, scope_id: options.cloud_id, provider: JIRA_PERSON_PROVIDER_V1,
