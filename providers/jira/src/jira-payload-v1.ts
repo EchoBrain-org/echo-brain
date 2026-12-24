@@ -5,7 +5,7 @@ import type { PersonLiveEvidenceValueV1 } from '@echo-brain/organization-authori
 import type { JiraCloudTransportV1 } from './jira-cloud-transport-v1.js';
 import { JIRA_PERSON_PROVIDER_V1, JIRA_ID, JIRA_PROJECT_KEY, JIRA_TICKET_KEY, jiraArray, jiraBoundText, jiraDay, jiraFailure, jiraRecord, jiraString } from './jira-validation-v1.js';
 
-/** Validate Jira's returned self link, but never use it as a fetch target. */
+/** Never use Jira's returned self link as a fetch target. */
 function jiraSelf(value: unknown, origin: string, apiPrefix: string, type: 'issue' | 'project', id: string, key: string): void {
   const self = jiraString(value, 1024);
   const candidates = [origin, apiPrefix].flatMap(base => [id, key].map(coordinate => `${base}/rest/api/3/${type}/${coordinate}`));
@@ -20,7 +20,7 @@ export function parseJiraProject(value: unknown, origin: string, apiPrefix: stri
   return { id, key, keys: Object.freeze(keys) };
 }
 
-/** Historical keys are provider-verified aliases; project IDs still define the read boundary. */
+/** Jira keeps a project's old keys as aliases; the project id still defines the read boundary. */
 export function jiraProjectMatches(project: ReturnType<typeof parseJiraProject>, selection: string): boolean {
   return project.id === selection || project.key === selection || project.keys.includes(selection);
 }
@@ -30,25 +30,17 @@ export interface ParsedJiraIssueV1 {
   readonly id: string;
   readonly key: string;
   readonly project_id: string;
-  /** Direct provider references only; each is exact-read before its metadata is released. */
   readonly related_issue_ids: readonly string[];
   readonly value: Omit<PersonLiveEvidenceValueV1<PersonTicketCitationV1>, 'handle'>;
-  /** The row's label was cut to its bound; the text stays whole (ADR-0041). */
+  /** The label was cut to its bound; the text stays whole. */
   readonly truncated: boolean;
-  /** Content the text cannot represent (a screenshot, a macro) was left out, with a marker where it was. */
   readonly incomplete: boolean;
-  /** The ticket's whole text in sections of at most 3 KiB, the first being `value.text`; empty for an inventory read. */
   readonly sections: readonly string[];
 }
 
-/**
- * Jira includes summary/key/self data in link stubs. Those values are never
- * trusted or released: a link contributes only an opaque issue ID, and the
- * reader exact-reads that ID under the current connection before release.
- */
+/** Never trust or release a link stub's summary or key: only its issue id, which the reader then reads itself. */
 function relatedIssueIds(value: unknown, anchorId: string): readonly string[] {
-  // Every link is inspected: the provider transport's 1 MiB response bound
-  // already bounds the list, while a malformed present array or link is refused.
+  // The provider transport's response bound already bounds this list.
   if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || Object.getOwnPropertySymbols(value).length !== 0) jiraFailure('invalid_output');
   const ids = new Set<string>();
   for (let index = 0; index < value.length; index += 1) {
@@ -63,8 +55,7 @@ function relatedIssueIds(value: unknown, anchorId: string): readonly string[] {
     const id = jiraString(issue.id, 20, JIRA_ID);
     if (id !== anchorId) ids.add(id);
   }
-  // Jira does not promise a useful link order. Numeric IDs are canonical,
-  // non-zero decimal strings, so length then byte order is a stable order.
+  // Jira promises no link order. Ids are canonical decimal strings, so length then byte order is numeric order.
   return Object.freeze([...ids].sort((left, right) => left.length - right.length || (left < right ? -1 : left > right ? 1 : 0)));
 }
 
@@ -73,7 +64,6 @@ function issueSummary(fields: Record<string, unknown>): string {
   return fields.summary;
 }
 
-/** An issue's description as text, empty when it has none; content it cannot represent is left out and `incomplete`. */
 function issueDescription(fields: Record<string, unknown>): { readonly text: string; readonly incomplete: boolean } {
   if (fields.description === null) return { text: '', incomplete: false };
   const normalized = normalizeAtlassianDocumentTextV1(fields.description, JIRA_PERSON_PROVIDER_V1);
@@ -105,9 +95,7 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
   const updated = fields.updated == null ? undefined : jiraString(fields.updated, 64, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/);
   if (updated !== undefined && !Number.isFinite(Date.parse(updated))) jiraFailure('invalid_output');
   const { status, owner, due_at } = issueState(fields);
-  // Jira can omit this optional field when linking is disabled or unavailable.
-  // That means no related context was discoverable, not that no link exists.
-  // A field that is present must still have the expected safe array shape.
+  // Jira omits this field when linking is disabled or unavailable, which does not mean that no link exists.
   const related_issue_ids = input.related && fields.issuelinks !== undefined ? relatedIssueIds(fields.issuelinks, id) : Object.freeze([]);
   const description = input.inventory ? undefined : issueDescription(fields);
   const sections = description === undefined ? Object.freeze([]) : splitAtlassianTextV1(jiraBoundText(`${key}: ${summary}\n\n${description.text}`.trim(), Number.MAX_SAFE_INTEGER).text);
@@ -124,11 +112,7 @@ export function parseJiraIssueV1(value: unknown, input: { readonly cloudid: stri
 /** Jira's bulk fetch reads at most 100 issues per call. */
 const JIRA_BULK_FETCH_MAX_IDS = 100;
 
-/**
- * The issues of these distinct issue ids, read in bulk calls that apply this person's current issue permissions:
- * hidden, deleted and unknown issues do not come back. Each comes once, with its id and the `fields` asked for; a malformed
- * page fails the whole read. With `issue_errors`, an issue Jira could not return just now fails it too.
- */
+/** Jira leaves out hidden, deleted and unknown issues; `issueErrors` names those it could not return just now. */
 async function* jiraBulkIssues(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal },
   options: { readonly fields: readonly string[]; readonly issue_errors: boolean }): AsyncGenerator<{ readonly id: string; readonly fields: unknown }> {
   for (let offset = 0; offset < input.ticket_ids.length; offset += JIRA_BULK_FETCH_MAX_IDS) {
@@ -148,14 +132,10 @@ async function* jiraBulkIssues(transport: JiraCloudTransportV1, input: { readonl
   }
 }
 
-/** Readability only: one small field, never read. */
+/** Never read: the check needs only the issue ids. */
 const TICKET_CHECK_FIELDS = Object.freeze(['status']);
 
-/**
- * The ids of the tickets this person can read now (Ask timeline v1, C1; ADR-0047), for distinct valid issue ids, in bulk reads
- * that apply their current issue permissions. Hidden, deleted and unknown issues do not come back and are left out; an issue
- * Jira could not return just now (issueErrors) or a malformed page fails the whole read, never a partial answer.
- */
+/** An issue Jira could not return just now fails the whole read, so it is never reported as unreadable. */
 export async function readJiraReadableTicketsV1(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
   for await (const issue of jiraBulkIssues(transport, input, { fields: TICKET_CHECK_FIELDS, issue_errors: true })) found.add(issue.id);
@@ -164,11 +144,7 @@ export async function readJiraReadableTicketsV1(transport: JiraCloudTransportV1,
 
 const JIRA_ACCOUNT_ID = /^[A-Za-z0-9:_-]{1,128}$/;
 
-/**
- * Assignee account ids by issue id, for distinct valid issue ids. Issues this
- * person cannot read (issueErrors) and unassigned issues are left out; any
- * malformed page fails the whole read.
- */
+/** Leaves out issues Jira could not return just now, as it does hidden and unassigned ones. */
 export async function readJiraAssigneeAccountsV1(transport: JiraCloudTransportV1, input: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   for await (const issue of jiraBulkIssues(transport, input, { fields: ['assignee'], issue_errors: false })) {

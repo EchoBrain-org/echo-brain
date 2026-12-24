@@ -20,11 +20,9 @@ export function createConfluencePersonConnectionV1(options: {
   readonly cloud_id: string;
   readonly fetch: typeof fetch;
   readonly project_mappings?: PersonProjectMappingStoreV1<ConfluenceProjectMappingV1>;
-  /** Current exact ECHO project grant, supplied only by Authority composition. */
   readonly authorize_project?: PersonProjectAuthorizationV1;
-  /** Current names of the ECHO projects the asker can see; a space's container item names those mapped to it. */
   readonly project_names?: PersonProjectNamesV1;
-  /** Existing ECHO session resolver, including current exact membership and session checks. */
+  /** Must check on every call that the session and membership are still current. */
   readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
 }) {
   const cloud = options.cloud_id;
@@ -32,10 +30,9 @@ export function createConfluencePersonConnectionV1(options: {
     verify: (authenticated, input) => verifyAtlassianConnectionV1(CONFLUENCE_PERSON_PROVIDER_V1, createConfluenceCloudTransportV1(authenticated), input),
   });
   const { actor } = shared;
-  /** Request-local picker cursors, fenced to both person tenure and live grant. */
+  /** Everyone in this process shares this map, so each cursor is checked against its person and read grant. */
   const space_cursors = new Map<string, Readonly<{ person_sha256: Sha256Digest; grant_sha256: Sha256Digest; provider_cursor?: string }>>();
   const access = createPersonProjectMappingAccessV1(CONFLUENCE_PERSON_PROVIDER_V1, options);
-  /** This person's own current connection, for the Ask source check; with none, `unauthorized`. */
   function checkTransport(input: { readonly access_token: string; readonly signal?: AbortSignal }): ConfluenceCloudTransportV1 {
     const { person, requirePerson } = actor(input.access_token);
     return createConfluenceCloudTransportV1(shared.open(person, requirePerson, input.signal).transport);
@@ -63,8 +60,6 @@ export function createConfluencePersonConnectionV1(options: {
       const provider_cursor = confluenceNextCursorV1(links.next, cloud, '/api/v2/spaces');
       let next_cursor: string | null = null;
       if (provider_cursor !== undefined) {
-        // Cursors are short-lived request conveniences. Evict the oldest rather
-        // than turning a long-lived authority process permanently unavailable.
         if (space_cursors.size >= 512) {
           const oldest = space_cursors.keys().next().value;
           if (typeof oldest === 'string') space_cursors.delete(oldest);
@@ -75,7 +70,6 @@ export function createConfluencePersonConnectionV1(options: {
       current();
       return validateConfluenceSpacesPageV1({ schema_version: 1, items: results, next_cursor });
     },
-    /** A lead maps the ECHO project to Confluence spaces their own connection can view, saved by their stable ids. */
     projectSet: (input: { readonly access_token: string; readonly request: unknown; readonly signal?: AbortSignal }): Promise<ConfluenceProjectMappingV1> => access.set({
       lifecycle: shared, validate: validateConfluenceProjectSetV1, selection: request => request.space_ids,
       async resolve(space_ids, connection, signal) {
@@ -88,7 +82,6 @@ export function createConfluencePersonConnectionV1(options: {
         return Object.freeze({ cloud_id: cloud, space_ids: Object.freeze([...space_ids]) });
       },
     }, input),
-    /** This person's Confluence pages as one request's audited live source; a project scope reads only its mapped spaces. */
     source: (input: { readonly project_id?: string; readonly access_token: string; readonly audit: PersonLiveEvidenceAuditV1<PersonPageCitationV1>; readonly signal?: AbortSignal }): Promise<PersonLiveEvidenceSourceV1<PersonPageCitationV1> | undefined> => access.source({
       scope_id: cloud, validate: validateConfluenceProjectReadV1, lifecycle: shared, store: options.store,
       reader: ({ binding, fetch: authenticatedFetch, expected_origin, signal }, mapping) => createConfluencePersonLiveEvidenceReaderV1({
@@ -96,16 +89,11 @@ export function createConfluencePersonConnectionV1(options: {
         ...(mapping === undefined ? {} : { space_ids: mapping.space_ids }),
       }),
     }, input),
-    /**
-     * The Ask source check's pages (Ask timeline v1, C1; ADR-0047): each page's current version by its id, read by id with this
-     * person's own connection, 250 ids per call (Confluence's id-filter maximum). A page they cannot read now, trashed or deleted included, is left out.
-     */
     async pageVersions(input: { readonly access_token: string; readonly page_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
       const page_ids = [...new Set(input.page_ids)].filter(id => CONFLUENCE_ID.test(id));
       if (page_ids.length === 0) return new Map();
       return readConfluencePageVersionsV1(checkTransport(input), { cloud_id: cloud, page_ids, signal: input.signal });
     },
-    /** The Confluence spaces the asker can view, as tool containers (research tool contract v1); a project scope reads only its mapped ones. */
     containerSource: (input: Parameters<typeof access.containerSource>[1]) => access.containerSource({
       scope_id: cloud, validate: validateConfluenceProjectReadV1, lifecycle: shared, store: options.store, containers: mapping => mapping.space_ids,
       reader: ({ fetch: authenticatedFetch, ...read }, mapping) => createConfluencePersonLiveContainerReaderV1({ ...read, transport: createConfluenceCloudTransportV1(authenticatedFetch),
