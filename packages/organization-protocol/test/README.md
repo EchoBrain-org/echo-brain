@@ -9,10 +9,9 @@ The package suite covers the current public protocol responsibilities:
 - Person content-policy reader selectors and frozen consequence digests;
 - the approval-decision record input and the registered input-codec seam;
 - version-4 record envelope provenance, lineage, predecessor, semantic
-  idempotency, digest, and detached-signature joins;
+  idempotency, digest, and detached-signature joins; and
 - version-2 append receipt position, record-head, event, policy-fact, and
-  signature joins; and
-- the package export and dependency boundary.
+  signature joins.
 
 The tests pin representative canonical hashes and signature inputs and reject
 cross-version, key, lineage, policy, action, provenance, digest, hostile-object,
