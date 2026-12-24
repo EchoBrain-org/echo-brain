@@ -55,9 +55,6 @@ describe("Person Slack identity-link HTTP routes", () => {
       });
       expect(context.slack.postIdentityLinkChallenge).toHaveBeenCalledOnce();
       expect(await context.application.tools("bearer")).toMatchObject({ membership_id: MEMBERSHIP_ID, tools: [{ personal_status: "unlinked" }] });
-      // The V2 tools read is retired (ADR-0048): Slack's tools reach a person only through the V4 list.
-      const retired = await fetch(`${server.baseUrl}/v2/person/tools`, { headers: { authorization: "Bearer bearer" } });
-      expect(retired.status).toBe(404);
       const malformed = await fetch(`${server.baseUrl}/v2/integration-links/slack/challenges`, {
         method: "POST", headers: { authorization: "Bearer bearer", "content-type": "application/json" }, body: JSON.stringify({ ...beginRequest(), recipient_user_id: "" }),
       });

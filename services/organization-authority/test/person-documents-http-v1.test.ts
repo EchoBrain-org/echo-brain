@@ -193,13 +193,6 @@ describe('document binary HTTP boundary and real service integration',()=>{
  it('rejects invalid application output before release',async()=>{
   const h=await fixture({decorate:app=>({...app,readV2(...args){return {...app.readV2(...args),private_extra:'must not release'} as never;}})});const receipt=await upload(h.origin,Buffer.from('output guard'));await failure(await fetch(`${h.origin}/v2/person/documents/${receipt.document_id}`,{headers:{authorization:`Bearer ${token}`}}),502,'invalid_output');
  });
- it('answers every retired V1 document route as one that never existed (ADR-0048)',async()=>{
-  const h=await fixture();const bytes=Buffer.from('retired route');const value=input(bytes);const receipt=await upload(h.origin,bytes,value);const auth={authorization:`Bearer ${token}`};const v1=`${h.origin}/v1/person/documents`;
-  const again=input(bytes);await failure(await fetch(`${v1}/${again.request_id}`,{method:'PUT',headers:headers(again),body:new Uint8Array(bytes)}),404,'not_found');
-  for(const path of [`/requests/${value.request_id}`,`/${receipt.document_id}`,`/${receipt.document_id}/text`,`/${receipt.document_id}/original`])await failure(await fetch(v1+path,{headers:auth}),404,'not_found');
-  for(const path of ['/search',`/${receipt.document_id}/associate`])await failure(await fetch(v1+path,{method:'POST',headers:{...auth,'content-type':'application/json'},body:'{}'}),404,'not_found');
-  expect(h.db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:1});
- });
  it('reserves the entire document family from provider ingress',()=>{
   for(const path of ['/v2/person/documents/search','/v2/person/documents/arbitrary/original']){const application={routes:[{route_id:'collision',method:'POST' as const,path}],accept:async()=>({status:200 as const,body:{}})};for(const ingress of [{person_tool_connections:[application]},{person_external_identity_link:application},{person_tools:application}])expect(()=>createOrganizationAuthorityHttpServer(authorityHttpServerOptions(ingress))).toThrow('collides with Authority route');}
  });

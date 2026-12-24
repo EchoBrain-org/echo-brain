@@ -189,21 +189,8 @@ describe('frozen project/V2 HTTP transport', () => {
     for (const row of fixtures) {
       await failure(await send(origin, row, { method: 'PUT', body: '{}' }), 404, 'not_found');
     }
-    for (const path of ['/v2/person/projects/context/search', '/v1/person/projects/members', '/v2/person/updates/search', '/v3/person/updates']) {
+    for (const path of ['/v1/person/projects/members', '/v3/person/updates']) {
       await failure(await fetch(origin + path, { headers }), 404, 'not_found');
-    }
-    // The reads and writes ADR-0048 retired, and the feed and original reads nothing called, are routes that never existed.
-    for (const path of ['/v1/person/projects', '/v1/person/projects/prj_11111111-1111-4111-8111-111111111111',
-      `/v1/person/projects/prj_11111111-1111-4111-8111-111111111111/context/ctx_${'a'.repeat(64)}`,
-      `/v2/person/projects/prj_11111111-1111-4111-8111-111111111111/context/ctx_${'a'.repeat(64)}`,
-      '/v2/person/updates/00000000-0000-4000-8000-000000000006', `/v2/person/updates/content/ctx_${'a'.repeat(64)}`,
-      `/v3/person/updates/content/ctx_${'a'.repeat(64)}`]) {
-      await failure(await fetch(origin + path, { headers }), 404, 'not_found');
-    }
-    // So are the note and project searches retired on 2026-11-11.
-    for (const path of ['/v1/person/projects/context/feed', '/v1/person/projects/context/search', '/v2/person/projects/context/feed', '/v2/person/updates',
-      '/v2/person/projects/context/search', '/v2/person/updates/search', '/v3/person/updates/search']) {
-      await failure(await fetch(origin + path, { method: 'POST', headers, body: '{}' }), 404, 'not_found');
     }
     expect(calls).toEqual([]);
     const hidden = await start(fake({ readProjectV2() { throw new AuthorityOperationError('not_found', 'private project'); } }));

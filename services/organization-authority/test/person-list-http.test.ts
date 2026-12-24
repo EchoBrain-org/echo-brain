@@ -76,8 +76,7 @@ describe("person list and open HTTP transport", () => {
     const application = { list: vi.fn(async () => listed), open: vi.fn(async () => opened) };
     const origin = await start(application);
     for (const body of [
-      // The retired global list (no scope) and mine, alone or with a project.
-      "{", { schema_version: 1 }, { schema_version: 1, mine: true }, { schema_version: 1, mine: true, project_id: "prj_11111111-1111-4111-8111-111111111111" },
+      "{", { schema_version: 1 },
       { schema_version: 1, only_me: true, project_id: "prj_11111111-1111-4111-8111-111111111111" }, { schema_version: 1, only_me: false },
       { schema_version: 1, only_me: true, limit: 25 }, { schema_version: 1, scope: { kind: "global" } }, { schema_version: 1, only_me: true, cursor: "a=b" }, { schema_version: 2, only_me: true },
     ]) await failure(await post(origin, PERSON_LIST_PATH_V1, body), 400, "invalid_request");

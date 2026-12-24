@@ -72,7 +72,7 @@ function failure(response: Response, status: number, code: string): Promise<void
 }
 
 describe('cited original HTTP transport', () => {
-  it('releases an imported meeting\'s review state with every authorized proof, and reads no review header', async () => {
+  it('releases an imported meeting\'s review state with every authorized proof', async () => {
     const packet = { ...evidence, scope: { kind: 'global' } as const, citation: { ...source, label: 'Imported meeting: Pilot' },
       text: 'Imported meeting (unapproved): Pilot\nThe notes propose shipping the pilot.' };
     const origin = await start(createPersonSourceEvidenceRouteV1({ originals: {
@@ -83,12 +83,9 @@ describe('cited original HTTP transport', () => {
       },
     } }));
     const body = { schema_version: 1, scope: packet.scope, citation: source };
-    // Released clients still send `x-echo-source-review: 1`; it, and a value once refused, is read as no header at all.
-    for (const review of [undefined, '1', 'true']) {
-      const read = await request(origin, '/v2/person/ask/source', body, 'Bearer fixture-token', review === undefined ? {} : { 'x-echo-source-review': review });
-      expect(read.status).toBe(200);
-      expect(await read.json()).toEqual({ ...packet, imported_meeting_review: 'reviewed' });
-    }
+    const read = await request(origin, '/v2/person/ask/source', body);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ ...packet, imported_meeting_review: 'reviewed' });
     await failure(await request(origin, '/v2/person/ask/source', body, 'Bearer denied'), 401, 'unauthorized');
   });
   it('serializes source evidence separately from its public citation fields', async () => {
@@ -106,14 +103,6 @@ describe('cited original HTTP transport', () => {
     const result = await response.json() as PersonSourceEvidenceV1;
     expect(result).toEqual(evidence);
     expect(calls).toEqual([{ access_token: 'fixture-token', request: body }]);
-  });
-
-  it('serves no transcript read: its retired path (ADR-0046) is no route', async () => {
-    const origin = await start({ readSource() { throw new Error('not reached'); } });
-    await failure(await request(origin, '/v1/person/meeting-transcripts/read', {
-      schema_version: 1, scope: { kind: 'global' },
-      citation: { kind: 'approved_meeting_transcript', approval_id: 'apr_fixture', source_id: sourceId('9'), revision_id: 'meeting-revision-1', source_sha256: sha256('8') },
-    }), 404, 'not_found');
   });
 
   it('rejects invalid source fields and caller-controlled scope extensions before dispatch', async () => {

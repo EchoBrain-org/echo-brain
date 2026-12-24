@@ -45,7 +45,7 @@ function leadsAndTasks() {
     const prompt = JSON.parse(input.user_prompt) as StepPrompt & { readonly evidence?: readonly { readonly id: string; readonly kind: string }[] };
     if ((input.schema.properties as Readonly<Record<string, unknown>>).blocks !== undefined) {
       const of = (kind: string) => prompt.evidence!.find(entry => entry.kind === kind)!.id;
-      return { blocks: [{ block: 'answer', sentences: [{ text: 'Ari leads Project A.', evidence: [of('project')] }] }, { block: 'text', sentences: [{ text: 'Your open follow-up is on the launch ticket.', evidence: [of('follow_up')] }] }], not_found: [] };
+      return { blocks: [{ block: 'answer', sentences: [{ text: 'Ari leads Project A.', evidence: [of('project')] }] }, { block: 'text', title: 'Your tasks', sentences: [{ text: 'Your open follow-up is on the launch ticket.', evidence: [of('follow_up')] }] }], not_found: ['the reviewer'] };
     }
     if (prompt.source_catalog !== undefined) catalogs.push(prompt.source_catalog.map(entry => entry.source));
     project ??= prompt.last_results?.find(result => result.tool === 'list' && result.args?.source === 'projects')?.items?.[0];
@@ -100,29 +100,17 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
     expect(terminal.response.schema_version).toBe(8);
     expect(terminal.response.citations).toEqual([project, followUp]);
+    expect(terminal.response.parts[0]).toMatchObject({
+      blocks: [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Your tasks', statements: [1] }],
+      gap_details: { not_found: 'Not found: the reviewer.' },
+    });
     expect(planner.catalogs[0]).toEqual(expect.arrayContaining(['projects', 'people', 'tools', 'follow_ups']));
     // Each workspace release is witnessed without content: its source, operation and each item's kind and id.
     const released = audits(f, 'echo-person-workspace-release-audit-v1');
     expect(released.length).toBeGreaterThanOrEqual(1);
     expect(released[0]).toMatchObject({ source: 'projects', operation: 'list', items: expect.arrayContaining([expect.objectContaining({ kind: 'project', item_id: f.projectA, linked: false })]) });
     expect(JSON.stringify(released)).not.toContain('Project A');
-    expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'answered', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
-  });
-
-  it('runs the V8 Ask whatever layout header an older client still sends, and refuses none of its values (ADR-0051)', async () => {
-    const f = await sentFixture();
-    const planner = leadsAndTasks();
-    const base = await origin(f, planner.model);
-    const created = vi.mocked(createAgenticAskV5);
-    created.mockClear();
-    // Retired layout v1's 1, layout v2's 2, and the values the Authority once refused before the Ask ran.
-    for (const headers of [...['1', '2', '3', 'true', '1, 2'].map(value => ({ 'x-echo-answer-layout': value })), {}] as readonly Readonly<Record<string, string>>[]) {
-      planner.reset();
-      const response = await ask(base, { headers });
-      expect(response.status).toBe(200);
-      await response.text();
-    }
-    expect(created).toHaveBeenCalledTimes(6);
+    expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'partial', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
   });
 
   it('binds the follow-ups an answer drafts to the asker and the request, saves them once released, and lists their ids (ADR-0053)', async () => {

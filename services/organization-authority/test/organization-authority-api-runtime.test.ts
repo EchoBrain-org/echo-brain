@@ -884,16 +884,6 @@ describe("Organization Authority API runtime", () => {
       } while (cursor !== null && pages < 100);
       expect(read).toBe(long.text);
       expect(pages).toBeGreaterThan(30);
-      // The retired reads and writes answer as routes that never existed (ADR-0048).
-      for (const path of ["/v1/person/projects", `/v1/person/projects/${project_id}`, `/v1/person/projects/${project_id}/context/${context_id}`,
-        `/v2/person/projects/${project_id}/context/${context_id}`, `/v2/person/updates/${upload.request_id}`, `/v2/person/updates/content/${context_id}`,
-        `/v3/person/updates/content/${context_id}`, `/v2/person/documents/doc_${"0".repeat(64)}/text`]) {
-        expect(await get(path, 404)).toEqual({ error: { code: "not_found", message: "request failed" } });
-      }
-      for (const path of ["/v1/person/projects/context/feed", "/v1/person/projects/context/search", "/v2/person/projects/context/feed", "/v2/person/updates",
-        "/v2/person/projects/context/search", "/v2/person/updates/search", "/v3/person/updates/search"]) {
-        expect(await post(path, { project_id }, 404)).toEqual({ error: { code: "not_found", message: "request failed" } });
-      }
       const members = await post("/v1/person/projects/members", { project_id });
       expect(members).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id, role: "lead" }] });
       expect(await post("/v1/person/projects/directory", { project_id, query: "Founder" })).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id }] });

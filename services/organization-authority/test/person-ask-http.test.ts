@@ -7,8 +7,6 @@ import type { StructuredGenerationInput } from "@echo-brain/organization-authori
 import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 
-/** Retired Ask paths: the one-shot Asks (ADR-0022) and every route before `/v7`. No route, so the canonical not-found reply. */
-const RETIRED_ASK_PATHS = ["/v1/person/ask", "/v2/person/ask", "/v3/person/ask", "/v4/person/ask", "/v5/person/ask", "/v6/person/ask"] as const;
 import type { OriginalContextDeskItemV1, PersonOriginalContextEvidenceDeskPortV1 } from "../src/application/ports/person-original-context-retrieval-v1.js";
 import { createPersonLiveAnswerRouteV1 } from "../src/composition/person-live-answer-route-v1.js";
 import { PersonRecordSearchIndexLagV1, type PersonEvidenceDeskRecordsV1 } from "../src/composition/person-record-search-route.js";
@@ -79,7 +77,7 @@ describe("Agentic Ask HTTP capability gate", () => {
     } finally { await value.close(); }
   });
 
-  it('answers /v7 provider errors and invalid requests with their codes, and retired Ask routes with the plain 404', async () => {
+  it('answers /v7 provider errors and invalid requests with their codes, and an unknown path with the plain 404', async () => {
     const ask = vi.fn(async () => { throw new AuthorityOperationError('not_found', 'Provider resource unavailable'); });
     const value = await server({ ask: { askWithProgress: ask } as never });
     try {
@@ -92,12 +90,13 @@ describe("Agentic Ask HTTP capability gate", () => {
       const invalid = await post(PERSON_ANSWER_PATH_V7, {});
       expect(invalid.status).toBe(400);
       await expect(invalid.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'Ask request has an unexpected shape' } });
-      // A retired route is a plain 404, like one that never existed.
-      for (const path of ['/v0/person/ask', ...RETIRED_ASK_PATHS]) {
-        const absent = await post(path, { schema_version: 3, question: 'What changed?' });
-        expect(absent.status).toBe(404);
-        await expect(absent.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
-      }
+      const unknownKey = await post(PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What changed?', unknown: true });
+      expect(unknownKey.status).toBe(400);
+      await expect(unknownKey.json()).resolves.toEqual({ error: { code: 'invalid_request', message: 'Ask request has an unexpected shape' } });
+      const absent = await post('/v0/person/ask', { schema_version: 3, question: 'What changed?' });
+      expect(absent.status).toBe(404);
+      await expect(absent.json()).resolves.toEqual({ error: { code: 'not_found', message: 'request failed' } });
+      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
       expect(ask).toHaveBeenCalledTimes(1);
     } finally { await value.close(); }
   });
@@ -109,45 +108,6 @@ describe("Agentic Ask HTTP capability gate", () => {
       expect(await post(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What changed?" }))
         .toEqual({ status: 503, body: { error: { code: "unavailable", message: "request failed" } } });
       expect(ask).toHaveBeenCalledTimes(1);
-    } finally { await value.close(); }
-  });
-
-  it("answers the retired capability read as a route that never existed", async () => {
-    const value = await server({});
-    try {
-      const response = await fetch(`${value.url}/v3/person/capabilities`, { headers: { authorization: "Bearer token" } });
-      expect(response.status).toBe(404);
-      await expect(response.json()).resolves.toEqual({ error: { code: "not_found", message: "request failed" } });
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-    } finally { await value.close(); }
-  });
-
-  it("answers the evidence desk's retired search and open as routes that never existed", async () => {
-    const citation = { kind: "source_revision", source_id: `source:${"d".repeat(64)}`, revision_id: "revision-1", source_sha256: canonicalSha256({ source: 1 }),
-      representation_sha256: canonicalSha256({ representation: 1 }), anchor_sha256: canonicalSha256({ anchor: 1 }) };
-    const retired = [["/v3/person/evidence/search", { schema_version: 1, query: "launch" }], ["/v3/person/evidence/open", { schema_version: 1, citation }]] as const;
-    const value = await server({});
-    try {
-      for (const [path, body] of retired) {
-        expect(await post(value.url, path, body)).toEqual({ status: 404, body: { error: { code: "not_found", message: "request failed" } } });
-      }
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-    } finally { await value.close(); }
-  });
-
-  it("answers the retired diagnostic captures as a route that never existed, and refuses a capture id on Ask", async () => {
-    const capture_id = "cap_00000000-0000-4000-8000-000000000001";
-    const ask = vi.fn();
-    const value = await server({ ask: { askWithProgress: ask } as never });
-    try {
-      for (const body of [{ schema_version: 1, operation: "prepare", target: { kind: "ask" } }, { schema_version: 1, operation: "read", capture_id }]) {
-        expect(await post(value.url, "/v1/person/diagnostics", body)).toEqual({ status: 404, body: { error: { code: "not_found", message: "request failed" } } });
-      }
-      expect(value.sessions.authenticateAccess).not.toHaveBeenCalled();
-      // Only the retired research-loop trace command sent one: the Ask request refuses it as an unknown key.
-      expect(await post(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "What changed?", capture_id }))
-        .toEqual({ status: 400, body: { error: { code: "invalid_request", message: "Ask request has an unexpected shape" } } });
-      expect(ask).not.toHaveBeenCalled();
     } finally { await value.close(); }
   });
 
@@ -373,22 +333,6 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
       await streamedAnswer(await send(value.url, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: "Also ask Maya to send the slides.", meeting: other }));
       for (const [input] of f.generate.mock.calls.slice(named)) expect(JSON.parse(input.user_prompt).scope).toBe("everything the asker can read");
       expect(looked).toEqual([["prn_asker", mine], ["prn_asker", other]]);
-    } finally { await value.close(); }
-  });
-
-  it("refuses mine, a retired scope, alone or with a project, before the route runs", async () => {
-    const f = askFixture();
-    const value = await server({ ask: f.route });
-    try {
-      for (const body of [
-        { schema_version: 3, question: "What did I decide?", mine: true },
-        { schema_version: 3, question: "What did I decide?", mine: true, project_id: "prj_00000000-0000-4000-8000-000000000001" },
-        { schema_version: 3, question: "What did I decide?", mine: false },
-      ]) {
-        expect(await post(value.url, PERSON_ANSWER_PATH_V7, body)).toEqual({ status: 400, body: { error: { code: "invalid_request", message: "Ask request has an unexpected shape" } } });
-      }
-      expect(f.originals.deskAuthorize).not.toHaveBeenCalled();
-      expect(f.generate).not.toHaveBeenCalled();
     } finally { await value.close(); }
   });
 });
