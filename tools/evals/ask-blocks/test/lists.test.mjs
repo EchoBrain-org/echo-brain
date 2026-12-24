@@ -140,7 +140,7 @@ test("runs a list case through the kernel and grades it from the writer's reply 
     route.inputs.push(input);
     return { value: wholeReply, finish_reason: "stop", usage: null, provider_latency_ms: 1 };
   } };
-  const options = { run: true, credentialFile: null, out, caseSet: "lists", caseIds: ["which-items"], trials: 1, concurrency: 1, timeoutMs: 20_000 };
+  const options = { run: true, credentialFile: null, out, caseSet: "lists", caseIds: ["which-items"], trials: 1, concurrency: 1 };
   const { report } = await run(options, { loaded: { structured_output: route, generation }, progress: () => undefined });
   assert.deepEqual([report.case_set, report.complete, report.decision.passes, report.summary.passed], ["lists", false, null, 1]);
   const [trial] = report.trials;

@@ -13,14 +13,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { personAnswerCitationKeyV8 } from "@echo-brain/organization-api";
-import { caseAsk, caseItems, deskItem as releasedItem, scriptedModel } from "../shared/ask-cases.mjs";
+import { caseAsk, caseItems, scriptedModel } from "../shared/ask-cases.mjs";
 import { assertExplicitRun, assertWriterRoute, boundedInteger, codeIdentity, generationMetadata, importedModules, json, observedGeneration, outputDirectory, pooled, readFlags, safeError, sha256, writerFlags, writerRoute } from "../shared/runner.mjs";
 import { CASES_FILE, CASE_COUNT, TRIALS, decideGate, evidenceOf, gradeTrial, loadCases, readReleased, summarize } from "./grade.mjs";
 import { CASES_FILE as WORDING_CASES_FILE, GROUPS, gradeTrial as gradeWording, loadCases as loadWordingCases, summarizeRules } from "./wording.mjs";
 import { CASES_FILE as FOLLOW_UPS_CASES_FILE, CASE_IDS as FOLLOW_UP_CASE_IDS, gradeTrial as gradeFollowUps, loadCases as loadFollowUpCases, summarize as summarizeFollowUps } from "./follow-ups.mjs";
 import { CASES_FILE as LISTS_CASES_FILE, CASE_IDS as LIST_CASE_IDS, decide as decideLists, gradeTrial as gradeLists, loadCases as loadListCases, summarize as summarizeLists } from "./lists.mjs";
-
-export { researchStep } from "../shared/ask-cases.mjs";
 
 const TOOL_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(TOOL_DIRECTORY, "../../..");
@@ -132,8 +130,6 @@ export function parseArgs(argv) {
  */
 const codeFiles = () => Object.freeze(["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json",
   "tools/evals/ask-blocks/README.md", ...importedModules(ROOT, ["tools/evals/ask-blocks/run.mjs"])]);
-
-export const deskItem = (caseId, index, item) => releasedItem("blocks", caseId, index, item);
 
 /**
  * The evidence id of each of an answer's citations, as the writer saw it: the case item the citation cites, found by its
