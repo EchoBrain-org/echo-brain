@@ -27,7 +27,7 @@ import { createPersonAskCheckV1, type CreatePersonAskCheckV1Options, type Person
 import { PersonDocumentProcessingV1 } from '../src/composition/person-document-processing-v1.js';
 import { createPersonSourceEvidenceRouteV1 } from '../src/composition/person-source-evidence-route.js';
 import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { CLOUD, assign, sentFixture, setState, type FixturePerson } from './fixtures/open-items.js';
+import { CLOUD, assign, expectReadOnly, sentFixture, setState, type FixturePerson } from './fixtures/open-items.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
 
 const GLOBAL = { kind: 'global' } as const;
@@ -430,38 +430,13 @@ describe('Ask source check: deadline and cancellation', () => {
 describe('Ask source check: cost', () => {
   it('reads the database in one read transaction, writes nothing (no audit row) and takes no write lock', async () => {
     const f = await world({ file: true });
-    const inTransaction: boolean[] = [];
-    const traced = <T extends (...args: never[]) => unknown>(call: T): T => ((...args: Parameters<T>) => { inTransaction.push(f.db.inTransaction); return call(...args); }) as T;
-    const repository = new SqliteProjectContextRepositoryV1(f.db);
-    const live = [ticketTool(async ({ ticket_ids }) => { inTransaction.push(f.db.inTransaction); return new Set(ticket_ids); })];
-    const { check } = askCheckOf(f, {
-      sessions: { authenticateAccess: traced(f.openItemsOptions.sessions.authenticateAccess) },
-      projects: { personChangeView: traced(repository.personChangeView.bind(repository)) },
-      records: { readableDecisionProjects: traced(f.records.readableDecisionProjects) },
-      originals: { checkSourceRevisions: traced(f.originals.checkSourceRevisions.bind(f.originals)) },
-      items: { readMany: traced(f.items.readMany.bind(f.items)) },
-      people: { people: traced(f.directory.people.bind(f.directory)), leadsAny: traced(f.directory.leadsAny.bind(f.directory)) },
-      live,
-    });
+    // The live read runs after the check's own read transaction.
+    const live = ticketTool(async ({ ticket_ids }) => { expect(f.db.inTransaction).toBe(false); return new Set(ticket_ids); });
+    const { check, failures } = askCheckOf(f, { live: [live] });
     const everything = [item(f.decisionCitation), item(f.cited.team), item(f.cited.meeting), item(f.cited.document), item({ kind: 'follow_up', item_id: f.ticket.item_id }), item(ticket('10012'))];
-    const audits = () => Object.fromEntries((f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%audit%' ORDER BY name").pluck().all() as string[])
-      .map(table => [table, f.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()]));
-    const changes = () => f.db.prepare('SELECT total_changes()').pluck().get();
-    const before = { audits: audits(), changes: changes(), opens: f.openCitation.mock.calls.length, binds: f.bindDesk.mock.calls.length };
-    for (const who of ['ari', 'mina', 'rafael', 'okafor'] as const) await check(who, everything);
-    expect({ audits: audits(), changes: changes(), opens: f.openCitation.mock.calls.length, binds: f.bindDesk.mock.calls.length }).toEqual(before);
-    // The database reads run inside the check's own read transaction; the live read runs after it.
-    expect(inTransaction.length).toBeGreaterThan(4 * 5);
-    expect(inTransaction.filter(value => !value)).toHaveLength(4);
-    expect(f.db.inTransaction).toBe(false);
-    // Another connection holds the write lock: the check still answers.
-    const peer = await f.peer();
-    f.db.pragma('busy_timeout = 0');
-    peer.db.exec('BEGIN IMMEDIATE');
-    try {
-      expect(await check('ari', everything)).toHaveLength(everything.length);
-      expect(() => repository.withReadTransaction(() => 0)).toThrow(/locked|busy/i);
-    } finally { peer.db.exec('ROLLBACK'); }
+    await expectReadOnly(f, async () => { for (const who of ['ari', 'mina', 'rafael', 'okafor'] as const) expect(await check(who, everything)).toHaveLength(everything.length); });
+    expect(live.readable).toHaveBeenCalled();
+    expect(failures).toEqual([]);
   });
 });
 

@@ -315,3 +315,36 @@ export const assign = (f: OpenItemsFixtureV1, access_token: FixturePerson, item_
 export const sendAll = <T extends Pick<PersonOpenItemV1, 'item_id'>>(f: OpenItemsFixtureV1, unsent: readonly T[], command_id = 'send-1',
   choose: (item: T) => { readonly include: boolean; readonly owner_membership_id?: string } = () => ({ include: true })) =>
   f.app.send({ access_token: 'ari', request: { schema_version: 1, operation: 'send', run_id: f.runId, command_id, items: unsent.map(entry => ({ item_id: entry.item_id, ...choose(entry) })) } });
+
+/**
+ * Runs `read` twice, the second time while another connection holds the write lock. Every database read, session check
+ * and record check it makes runs inside its own read transaction. It writes no row, so no audit row either, binds no desk
+ * and opens nothing live. Needs a `file` fixture.
+ */
+export async function expectReadOnly(f: OpenItemsFixtureV1, read: () => Promise<unknown>): Promise<void> {
+  const totals = [f.db, f.recordLog].map(db => db.prepare('SELECT total_changes()').pluck());
+  const state = () => ({ changes: totals.map(total => total.get()), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length });
+  const inTransaction: boolean[] = [];
+  const watch = (target: object, method: string) => {
+    const calls = target as Record<string, (...args: unknown[]) => unknown>;
+    const call = calls[method]!.bind(target);
+    calls[method] = (...args) => { inTransaction.push(f.db.inTransaction); return call(...args); };
+  };
+  const { sessions, records } = f.openItemsOptions;
+  for (const [target, method] of [[f.db, 'prepare'], [f.recordLog, 'prepare'], [sessions, 'authenticateAccess'], [records, 'readableDecisionProjects']] as const) watch(target, method);
+  const before = state();
+  await read();
+  expect(state()).toEqual(before);
+  expect(inTransaction).not.toEqual([]);
+  expect(inTransaction.every(Boolean)).toBe(true);
+  expect(f.db.inTransaction).toBe(false);
+
+  const peer = await f.peer();
+  f.db.pragma('busy_timeout = 0');
+  peer.db.exec('BEGIN IMMEDIATE');
+  try {
+    await read();
+    expect(() => f.db.exec('BEGIN IMMEDIATE')).toThrow(/locked|busy/i);
+  } finally { peer.db.exec('ROLLBACK'); }
+  expect(f.db.inTransaction).toBe(false);
+}

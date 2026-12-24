@@ -22,7 +22,7 @@ import { createRecordProjectAuthorizationV1 } from '../src/composition/person-re
 import { createPersonRecordSearchRouteV1, type CreatePersonRecordSearchRouteV1Options, type PersonRecordSearchRouteV1 } from '../src/composition/person-record-search-route.js';
 import { readableSearchGenerationContractV1 } from '../src/composition/readable-search-generation-composition.js';
 import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { CLOUD, assign, openItemsFixture, sendAll, setState, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
+import { CLOUD, assign, expectReadOnly, openItemsFixture, sendAll, setState, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 import { OWNER, PROJ_X, SHARED, T, UNJOINED, meetingWorld } from './fixtures/person-meeting-world.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
 
@@ -444,41 +444,8 @@ describe('project activity: cost', () => {
     await sendAll(f, unsent);
     originalsOf(f).note('mina', { kind: 'team' }, [f.projectA]);
     originalsOf(f).document('mina', { kind: 'team' }, [f.projectA]);
-    const route = recordRoute(f);
-    const repository = new SqliteProjectContextRepositoryV1(f.db);
-    const rows = new SqlitePersonProjectActivityV1(f.db);
-    const inTransactionBy = new Map<string, boolean[]>();
-    const traced = <T extends (...args: never[]) => unknown>(name: string, call: T): T => ((...args: Parameters<T>) => {
-      inTransactionBy.set(name, [...(inTransactionBy.get(name) ?? []), f.db.inTransaction]);
-      return call(...args);
-    }) as T;
-    const { app, read } = activityOf(f, {
-      sessions: { authenticateAccess: traced('sessions', f.openItemsOptions.sessions.authenticateAccess) },
-      projects: { personChangeView: traced('projects', repository.personChangeView.bind(repository)) },
-      originals: { originals: traced('originals', rows.originals.bind(rows)) },
-      approvals: { approvedRecords: traced('approvals', rows.approvedRecords.bind(rows)) },
-      items: { movedByOthers: traced('items', f.items.movedByOthers.bind(f.items)) },
-      people: { people: traced('people', f.directory.people.bind(f.directory)), leadsAny: traced('leads', f.directory.leadsAny.bind(f.directory)) },
-      records: { projectRecordActivity: traced('records', route.projectRecordActivity), readableDecisionProjects: traced('decisions', route.readableDecisionProjects) },
-    });
-    const audits = () => Object.fromEntries((f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%audit%' ORDER BY name").pluck().all() as string[])
-      .map(table => [table, f.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()]));
-    const changes = () => [f.db.prepare('SELECT total_changes()').pluck().get(), f.recordLog.prepare('SELECT total_changes()').pluck().get()];
-    const before = { audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length };
-    for (const who of PEOPLE) await app.read({ access_token: who });
-    expect({ audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length }).toEqual(before);
-    expect([...inTransactionBy.keys()].sort()).toEqual(['approvals', 'decisions', 'items', 'leads', 'originals', 'people', 'projects', 'records', 'sessions']);
-    expect([...inTransactionBy.values()].flat().every(Boolean)).toBe(true);
-    expect(f.db.inTransaction).toBe(false);
-    // Another connection holds the write lock: the read still answers, where a read that takes the write lock cannot.
-    const peer = await f.peer();
-    f.db.pragma('busy_timeout = 0');
-    peer.db.exec('BEGIN IMMEDIATE');
-    try {
-      for (const who of PEOPLE) expect((await read(who)).kind).toBe('echo-person-project-activity-v1');
-      expect(() => repository.withReadTransaction(() => 0)).toThrow(/locked|busy/i);
-    } finally { peer.db.exec('ROLLBACK'); }
-    expect(f.db.inTransaction).toBe(false);
+    const { read } = activityOf(f);
+    await expectReadOnly(f, async () => { for (const who of PEOPLE) await read(who); });
   });
 
   it('finds the newest move by someone else among many follow-ups, reading only a page of the newest moves', async () => {

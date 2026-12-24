@@ -18,7 +18,7 @@ import { createProjectContextApplicationV1 } from '../src/application/project-co
 import { createPersonChangesV1, type CreatePersonChangesV1Options, type PersonChangesReviewsFailureV1 } from '../src/composition/person-changes-v1.js';
 import { openItemViewerV1, visiblePersonalOpenItemsV1 } from '../src/composition/person-open-items-v1.js';
 import { createOrganizationAuthorityHttpServer } from '../src/presentation/organization-authority-http-server.js';
-import { CLOUD, assign, openItemsFixture, sendAll, sentFixture, setState, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
+import { CLOUD, assign, expectReadOnly, openItemsFixture, sendAll, sentFixture, setState, type FixturePerson, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 import { authorityHttpServerOptions } from './fixtures/authority-http-server.js';
 
 const PEOPLE: readonly FixturePerson[] = ['ari', 'mina', 'rafael', 'okafor'];
@@ -437,45 +437,8 @@ describe('change check: privacy (ADR-0012)', () => {
 describe('change check: cost', () => {
   it('reads in one read transaction, writes nothing (no audit row), reads nothing live and takes no write lock', async () => {
     const f = await sentFixture({ file: true });
-    const inTransaction: boolean[] = [];
-    const seen = <T extends (...args: never[]) => unknown>(call: T): T => ((...args: Parameters<T>) => { inTransaction.push(f.db.inTransaction); return call(...args); }) as T;
-    const repository = new SqliteProjectContextRepositoryV1(f.db);
-    const reviewer = (person: Parameters<typeof f.core.proposalStatuses>[0]) => f.core.proposalStatuses(person);
-    const inTransactionBy = new Map<string, boolean[]>();
-    const traced = <T extends (...args: never[]) => unknown>(name: string, call: T): T => seen(((...args: Parameters<T>) => {
-      inTransactionBy.set(name, [...(inTransactionBy.get(name) ?? []), f.db.inTransaction]);
-      return call(...args);
-    }) as T);
-    const { app } = changesOf(f, {
-      sessions: { authenticateAccess: traced('sessions', f.openItemsOptions.sessions.authenticateAccess) },
-      projects: { personChangeView: traced('projects', repository.personChangeView.bind(repository)) },
-      items: { involving: traced('items', f.items.involving.bind(f.items)) },
-      people: { people: traced('people', f.directory.people.bind(f.directory)), leadsAny: traced('leads', f.directory.leadsAny.bind(f.directory)) },
-      records: { readableDecisionProjects: traced('records', f.records.readableDecisionProjects) },
-      reviews: async () => traced('reviews', reviewer),
-      runs: { list: traced('runs', f.runs.list.bind(f.runs)) },
-    });
-    const audits = () => Object.fromEntries((f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%audit%' ORDER BY name").pluck().all() as string[])
-      .map(table => [table, f.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()]));
-    const changes = () => f.db.prepare('SELECT total_changes()').pluck().get();
-    const before = { audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length };
-    for (const who of PEOPLE) await app.read({ access_token: who });
-    expect({ audits: audits(), changes: changes(), binds: f.bindDesk.mock.calls.length, opens: f.openCitation.mock.calls.length }).toEqual(before);
-    expect([...inTransactionBy.keys()].sort()).toEqual(['items', 'leads', 'people', 'projects', 'records', 'reviews', 'runs', 'sessions']);
-    expect(inTransactionBy.get('reviews')).toHaveLength(PEOPLE.length);
-    expect(inTransactionBy.get('runs')).toHaveLength(PEOPLE.length);
-    expect(inTransaction.length).toBeGreaterThan(PEOPLE.length * 4);
-    expect(inTransaction.every(Boolean)).toBe(true);
-    expect(f.db.inTransaction).toBe(false);
-    // Another connection holds the write lock: the check still answers, where a read that takes the write lock cannot.
-    const peer = await f.peer();
-    f.db.pragma('busy_timeout = 0');
-    peer.db.exec('BEGIN IMMEDIATE');
-    try {
-      for (const who of PEOPLE) expect(validatePersonChangesV1(await app.read({ access_token: who })).kind).toBe('echo-person-changes-v1');
-      expect(() => repository.withReadTransaction(() => 0)).toThrow(/locked|busy/i);
-    } finally { peer.db.exec('ROLLBACK'); }
-    expect(f.db.inTransaction).toBe(false);
+    const { read } = changesOf(f);
+    await expectReadOnly(f, async () => { for (const who of PEOPLE) await read(who); });
   });
 });
 
