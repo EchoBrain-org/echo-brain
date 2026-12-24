@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, type Sha256Digest } from '@echo-brain/federation-protocol';
 import type { TriggerRunRowV1 } from './trigger-runs-v1.js';
 
@@ -123,11 +122,7 @@ export class SqliteImpactItemsV1 {
   /** `movedByOthers`' statements, for a first page and for a later one, each prepared once. */
   private readonly movedStatements = new Map<boolean, Database.Statement>();
 
-  constructor(private readonly database: Database.Database, private readonly now: () => Date = () => new Date()) {
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Open items require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} state with foreign keys enabled`);
-    }
-  }
+  constructor(private readonly database: Database.Database, private readonly now: () => Date = () => new Date()) {}
 
   /** Inside the impact run's finishing transaction (`SqliteTriggerRunsV1.finish`'s `then`). `itm_<uuid>` ids. */
   insertForRun(transaction: Database.Database, run: TriggerRunRowV1, drafts: readonly ImpactItemDraftV1[]): void {
@@ -416,9 +411,7 @@ export class SqliteImpactItemsV1 {
   }
 
   private timestamp(): string {
-    const value = this.now();
-    if (!(value instanceof Date) || Number.isNaN(value.getTime())) throw new TypeError('Open item clock returned an invalid date');
-    return value.toISOString();
+    return this.now().toISOString();
   }
   private immediate<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Open item operation needs an idle database');

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -47,14 +46,6 @@ function search(project_id: typeof PROJECT_ALPHA | typeof PROJECT_BETA) {
 }
 
 describe('document project associations', () => {
-  it('refuses a pre-V19 schema header at both current runtime adapters before attempting V19 queries', () => {
-    const db = new Database(':memory:'); databases.push(db); db.pragma('foreign_keys=ON');
-    db.exec(readFileSync(new URL('../../../packages/organization-authority-kernel/baselines/authority-baseline-v19.sql', import.meta.url), 'utf8'));
-    db.pragma('user_version = 18');
-    expect(() => new SqlitePersonDocumentRepositoryV1(db)).toThrow('Documents require Authority V19');
-    expect(() => new SqliteProjectContextRepositoryV1(db)).toThrow('Project context requires Authority V19');
-  });
-
   it('keeps independent modern project links, immutable audience and exact replay while removing only the requested link', () => {
     const { app, db, bytes } = setup();
     const input = { schema_version: 2 as const, kind: 'echo-person-document-upload-v2' as const, request_id: randomUUID(),

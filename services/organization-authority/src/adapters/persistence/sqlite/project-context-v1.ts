@@ -2,7 +2,6 @@ import { assertPersonDocumentCapacityV1 } from './document-quota-v1.js';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
   validatePersonUpdateRequestId,
@@ -105,11 +104,7 @@ interface ProjectChangeViewV1 {
 
 export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositoryV1 {
   private readonly issued = new WeakMap<ProjectAuthorizationSnapshotV1, Issued>();
-  constructor(private readonly database: Database.Database, private readonly now: () => string = () => new Date().toISOString()) {
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Project context requires Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} with foreign keys enabled`);
-    }
-  }
+  constructor(private readonly database: Database.Database, private readonly now: () => string = () => new Date().toISOString()) {}
 
   withReadTransaction<T>(operation: (transaction: ProjectContextReadTransactionV1) => T): T {
     return this.transaction(false, operation as (transaction: ProjectContextReadTransactionV1 | ProjectContextWriteTransactionV1) => T);

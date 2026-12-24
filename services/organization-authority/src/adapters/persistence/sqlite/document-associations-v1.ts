@@ -36,9 +36,7 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
   }
   private transaction<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Document association transaction is not reentrant');
-    this.database.exec('BEGIN IMMEDIATE');
-    try { const result = operation(); this.database.exec('COMMIT'); return result; }
-    catch (error) { try { this.database.exec('ROLLBACK'); } catch {} throw error; }
+    return this.database.transaction(operation).immediate();
   }
   private relationships(documentId: string): readonly string[] {
     return (this.database.prepare('SELECT project_id FROM authority_person_document_associations_v1 WHERE document_id=? ORDER BY project_id').all(documentId) as { project_id: string }[]).map(row => row.project_id);

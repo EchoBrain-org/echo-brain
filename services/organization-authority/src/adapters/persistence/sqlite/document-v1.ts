@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import { canonicalJson, canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import { REVIEW_TARGET_PAGE_SIZE_V1, type ReviewTargetV1, type DocumentReviewResultV1,
   assertPersonDocumentOriginalV1, validatePersonDocumentUploadMetadataV2, validatePersonDocumentIdV1, type PersonDocumentSavedV2, type PersonDocumentUploadResultV2, type PersonDocumentAssociateV1, type PersonDocumentDissociateV1, type PersonDocumentAssociationReceiptV1, type PersonDocumentUploadMetadataV2, type PersonDocumentReceiptV2, type PersonDocumentMetadataV2, type PersonDocumentMediaTypeV1, type PersonDocumentExtractionStateV1, type PersonDocumentSearchV2, type PersonDocumentSearchResultV2, type PersonDocumentStatusV2, type ProjectIdV1 } from '@echo-brain/organization-api';
@@ -55,7 +54,6 @@ function metadataV2(row: Row, association_project_ids: readonly ProjectIdV1[], p
 export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositoryV1 {
   readonly sourceAdmission: SqliteSourceAdmissionStoreV1;
   constructor(private readonly database: Database.Database, private readonly now: () => string = () => new Date().toISOString()) {
-    if (!isCurrentAuthorityState(database)) throw new Error(`Documents require Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} and foreign keys`);
     // SQLite lower() only folds ASCII. Keep title filtering inside the paged,
     // authorized query while applying the same Unicode rules as request input.
     database.function('echo_document_title_contains_v1', { deterministic: true }, (title, query) =>
@@ -65,9 +63,7 @@ export class SqlitePersonDocumentRepositoryV1 implements PersonDocumentRepositor
   }
   private transaction<T>(operation: () => T): T {
     if (this.database.inTransaction) throw new Error('Document transaction is not reentrant');
-    this.database.exec('BEGIN IMMEDIATE');
-    try { const result = operation(); if (result && typeof (result as {then?:unknown}).then === 'function') throw new Error('Document transactions must be synchronous'); this.database.exec('COMMIT'); return result; }
-    catch (error) { try { this.database.exec('ROLLBACK'); } catch {} throw error; }
+    return this.database.transaction(operation).immediate();
   }
   private activeMember(actor: AuthorityPersonMembershipBinding): boolean {
     return this.database.prepare(`SELECT 1 FROM authority_memberships WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'`).get(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type) !== undefined;

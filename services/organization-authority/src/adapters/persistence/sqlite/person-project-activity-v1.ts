@@ -1,5 +1,4 @@
 import type Database from 'better-sqlite3';
-import { AUTHORITY_BASELINE_SCHEMA_VERSION, isCurrentAuthorityState } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import {
   PERSON_ORIGINAL_NOTE_CUSTODY_V1,
@@ -18,11 +17,7 @@ const canonical = (column: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column})
  * own read transaction, which it never opens or ends, and writes no audit row: nothing it reads is released.
  */
 export class SqlitePersonProjectActivityV1 {
-  constructor(private readonly database: Database.Database) {
-    if (!isCurrentAuthorityState(database)) {
-      throw new Error(`Project activity requires Authority V${AUTHORITY_BASELINE_SCHEMA_VERSION} with foreign keys enabled`);
-    }
-  }
+  constructor(private readonly database: Database.Database) {}
 
   /**
    * For each of these projects, when a note or a document was last filed into it by someone other than this person, of the
