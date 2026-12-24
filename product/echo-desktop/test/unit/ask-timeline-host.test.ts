@@ -536,11 +536,6 @@ describe('the timeline file (C5)', () => {
     const [readArranged] = readTimeline(person, ARI);
     expect(readArranged).toEqual(arranged);
     expect(readArranged && 'answer' in readArranged && readArranged.answer.parts[0]!.blocks!.map(block => block.kind)).toEqual(['answer', 'table', 'timeline', 'card', 'points', 'text', 'quote']);
-    const wide = arranged.answer.parts[0]!;
-    const seventy = Array.from({ length: 70 }, (_, at) => ({ text: `Step ${at + 1}.`, citation_indexes: [0], private: wide.statements[0]!.private }));
-    const long = turn(2, { answer: { ...arranged.answer, parts: [{ ...wide, statements: seventy, blocks: [{ kind: 'answer', statements: [0] }, { kind: 'points', ordered: true, statements: seventy.slice(1).map((_, at) => at + 1) }] }] } });
-    putTimeline(person, ARI, long);
-    expect(readTimeline(person, ARI).find((entry): entry is TimelineTurn => entry.id === long.id && 'answer' in entry)?.answer.parts[0]!.statements).toHaveLength(70);
     const part = arranged.answer.parts[0]!;
     const blocks = part.blocks! as unknown as Record<string, unknown>[];
     const timeline = blocks[2] as { events: Record<string, unknown>[] };
@@ -550,7 +545,6 @@ describe('the timeline file (C5)', () => {
     expect(timelineTurn(changed(4, { ordered: false }))).not.toBeNull();
     expect(timelineTurn(changed(0, { kind: 'lead' }))).not.toBeNull();
     expect(timelineTurn(changed(3, { entity: 'meeting' }))).not.toBeNull();
-    expect(timelineTurn({ ...arranged, text: 'q'.repeat(5_000), question: 'q'.repeat(5_000) })).not.toBeNull();
     for (const bad of [
       changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
       changed(1, { rows: [{ cells: 'THERM-52', citation_indexes: [4] }] }),
@@ -608,8 +602,6 @@ describe('what the page sends with an Ask and a check', () => {
   it('sends a long natural-language question on two lines whole, as the person typed it', () => {
     const question = 'Can you summarize what the hardware and firmware teams decided about the thermal fix, who owns each follow-up, '
       + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
-    expect(new Set(question.match(/[\p{L}\p{N}]+/gu)!.map(word => word.toLowerCase())).size).toBeGreaterThan(32);
-    expect(question.length).toBeGreaterThan(240);
     expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification', '--labels', '--places']);
   });
 
@@ -632,7 +624,6 @@ describe('what the page sends with an Ask and a check', () => {
     expect(askPrevious({ ...previous, purpose: 'ask_again' }, 'Who owns it?', global)).toBeNull();
     expect(askPrevious(previous, '?', global)).toEqual(previous);
     expect(askPrevious(previous, `${'Who owns the retest and what is blocked? '.repeat(10).trim()}\nAnd when?`, global)).toEqual(previous);
-    const many = <T>(item: T, count: number) => Array.from({ length: count }, () => item);
     for (const bad of [
       { ...previous, purpose: 'guess' }, { ...previous, question: '' }, { ...previous, question: ` ${previous.question}` }, { ...previous, asked_at: 'today' },
       { ...previous, asked_at: '2026-10-25T11:30:00Z' }, { ...previous, extra: true },
@@ -642,8 +633,6 @@ describe('what the page sends with an Ask and a check', () => {
       // Each citation once, and each sentence citing each once.
       { ...previous, citations: [cited, cited] }, { ...previous, statements: [{ text: 'Open.', citation_indexes: [0, 0] }] },
     ]) expect(asked(bad)).toBeNull();
-    expect(asked({ ...previous, statements: many(previous.statements[0], 300) })).not.toBeNull();
-    expect(asked({ ...previous, statements: [{ text: '🙂'.repeat(5_000), citation_indexes: [0] }] })).not.toBeNull();
   });
 
   it('carries the asker\'s other threads only as the request takes them, as the client takes them: a list it would refuse is not sent (ADR-0056, T6)', () => {

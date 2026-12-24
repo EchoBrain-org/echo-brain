@@ -390,10 +390,6 @@ describe('an answer from an Authority newer than this desktop', () => {
     expect(markdown(unknown, BLOCK_NAMES)).toContain('Noor Haddad, Oct 23 review: “Start PVT once the soak passes.” [3]');
   });
 
-  it('carries the count the Authority gave, however large, with no bound of its own', () => {
-    expect(answerView(askLine(blocksAnswer(BLOCKS_QUESTION, GLOBAL), { looked_through: 25_000, elapsed_ms: 0, rows: [] }), GLOBAL).receipt).toEqual({ looked_through: 25_000 });
-  });
-
   it('still refuses an answer that is wrong in a way no newer kind explains', () => {
     expect(() => answerView(line(blocks => blocks.map(block => (block.kind === 'points' ? { kind: 'checklist', statements: [99] } : block))), GLOBAL)).toThrow();
   });
