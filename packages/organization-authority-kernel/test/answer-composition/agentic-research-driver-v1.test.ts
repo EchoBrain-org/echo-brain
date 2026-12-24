@@ -325,6 +325,20 @@ describe('native research harness shares the real ECHO tool state', () => {
     expect(output.response.parts[0]?.gap_details).toEqual({ not_found: 'Not found: documents that name the Harbor owner.' });
   });
 
+  it('says "at least" of a list whose last page no model request was shown', async () => {
+    const h = harness(async session => {
+      await admit(session);
+      await session.call('list', { source: 'meetings', kind: 'action' });
+      await admit(session, 'first page');
+      await session.call('list', { source: 'meetings', kind: 'action' });
+      expect(await session.call('finish', finish(['L1'], true, 'which_items'))).toMatchObject({ accepted: true, completed: true });
+    }, { list: async input => input.cursor === undefined ? result([listed('dash', { kind: 'action' })], { next_cursor: 'page-2' }) : result([listed('samples', { kind: 'action' })]) });
+    h.generate.mockResolvedValue(writerReply([], { lists: [{ id: 'L1' }] }) as never);
+    const output = await h.ask();
+    expect(output.research.lists).toEqual([expect.objectContaining({ id: 'L1', members: ['E1', 'E2'], shown: 1, ended: true, complete: false })]);
+    expect(output.response).toMatchObject({ outcome: 'partial', parts: [{ statements: [{ text: 'At least 2 actions: Meeting dash; Meeting samples.' }] }] });
+  });
+
   it('does not let a task goal use the Ask-only unsupported-action outcome', () => {
     expect(() => parseAgenticDriverFinishV1({ completed: true, unsupported_action: true, parts: [] }, false)).toThrow();
     expect(() => parseAgenticDriverFinishV1({ completed: true, parts: [] }, true)).toThrow();

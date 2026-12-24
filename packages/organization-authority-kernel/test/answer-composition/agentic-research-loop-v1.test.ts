@@ -252,10 +252,10 @@ describe("research loop: open walks a document", () => {
 });
 
 describe("research loop: open after a limited open", () => {
-  it("still re-reads an item whose open was truncated or carried a notice, so a clean open can resolve it", async () => {
+  it.each([["truncated", {}], ["truncated only beside the item", { anchor_truncated: false }]] as const)("re-reads a task's item whose open was %s, so a clean open can resolve it", async (_name, own) => {
     const approved = record("display", "Approved: the display shows two decimals.");
     const body = ticket("THERM-46", "THERM-46: firmware formats one decimal.");
-    const open = vi.fn(async () => result([body], open.mock.calls.length === 1 ? { truncated: true } : {}));
+    const open = vi.fn(async () => result([body], open.mock.calls.length === 1 ? { truncated: true, ...own } : {}));
     const h = harness([
       reads("open", [{ tool: "search", args: { query: "display decimals" } }]),
       reads("open", [{ tool: "open", args: { id: "E2" } }]),
