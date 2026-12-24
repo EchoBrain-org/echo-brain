@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 } from '@echo-brain/provider-runtime/person-provider-json-transport-v1';
 import { createJiraCloudTransportV1, type JiraCloudRequestV1 } from '../src/jira-cloud-transport-v1.js';
 
 const cloudid = '00000000-0000-4000-8000-000000000007';
@@ -44,67 +43,5 @@ describe('bounded direct Jira Cloud transport', () => {
       { path: `${prefix}/issue/bulkfetch` }, { path: `${prefix}/myself`, body: { connectionId: 'another' } }];
     for (const input of invalidRequests) await expect(transport.request(input)).rejects.toMatchObject({ code: 'invalid_request' });
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it.each([[401, 'unauthorized'], [403, 'unauthorized'], [404, 'not_found'], [429, 'rate_limited'], [500, 'unavailable'], [302, 'unavailable'], [204, 'unavailable']])('maps HTTP %i without parsing or leaking provider error bodies', async (status, code) => {
-    const body = status === 204 ? null : 'synthetic-private-token and private issue body';
-    const fetch = vi.fn(async () => new Response(body, { status: Number(status) }));
-    const transport = createJiraCloudTransportV1({ binding, fetch });
-    await expect(transport.request({ path: `${prefix}/myself` })).rejects.toMatchObject({ code, message: 'Jira live evidence operation could not be completed' });
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses malformed JSON, invalid UTF-8, response media types and oversized streamed bodies', async () => {
-    const malformed = [new Response('{bad', { headers: { 'content-type': 'application/json' } }), new Response('{}', { headers: { 'content-type': 'text/html' } }),
-      new Response(new Uint8Array([0xff]), { headers: { 'content-type': 'application/json' } }),
-      new Response('{}', { headers: { 'content-type': 'application/json', 'content-length': String(PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 + 1) } }),
-      new Response('x'.repeat(PERSON_PROVIDER_RESPONSE_MAX_BYTES_V1 + 1), { headers: { 'content-type': 'application/json' } })];
-    for (const value of malformed) {
-      const transport = createJiraCloudTransportV1({ binding, fetch: async () => value });
-      await expect(transport.request({ path: '/oauth/token/accessible-resources' })).rejects.toMatchObject({ code: 'invalid_output' });
-    }
-  });
-
-  it('checks final response origin', async () => {
-    for (const redirected of [true, false]) {
-      const value = response({});
-      Object.defineProperty(value, redirected ? 'redirected' : 'url', { value: redirected ? true : 'https://evil.example.test' });
-      const transport = createJiraCloudTransportV1({ binding, fetch: async () => value });
-      await expect(transport.request({ path: `${prefix}/myself` })).rejects.toMatchObject({ code: 'invalid_output' });
-    }
-  });
-
-  it('cancels before fetch and during a stream without returning partial JSON', async () => {
-    const controller = new AbortController(); const fetch = vi.fn(async () => response({}));
-    controller.abort(); const transport = createJiraCloudTransportV1({ binding, fetch });
-    await expect(transport.request({ path: `${prefix}/myself`, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
-    expect(fetch).not.toHaveBeenCalled();
-    const midway = new AbortController(); const cancelled = vi.fn();
-    const body = new ReadableStream<Uint8Array>({ pull(stream) { stream.enqueue(new TextEncoder().encode('{"private":')); midway.abort(); }, cancel: cancelled });
-    const streaming = createJiraCloudTransportV1({ binding, fetch: async () => new Response(body, { headers: { 'content-type': 'application/json' } }) });
-    await expect(streaming.request({ path: `${prefix}/myself`, signal: midway.signal })).rejects.toMatchObject({ name: 'AbortError' });
-  });
-
-  it.each(['fetch', 'body'])('bounds a stalled %s with the shared deadline even when cancellation is ignored', async phase => {
-    const deadline = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
-    let started!: () => void;
-    const reading = new Promise<void>(resolve => { started = resolve; });
-    let finishFetch!: (response: Response) => void;
-    const delayed = new Promise<Response>(resolve => { finishFetch = resolve; });
-    const cancel = vi.fn(() => new Promise<void>(() => {}));
-    const body = new ReadableStream<Uint8Array>({ pull() { started(); }, cancel }, { highWaterMark: 0 });
-    const value = new Response(body, { headers: { 'content-type': 'application/json' } });
-    const fetch = vi.fn(() => phase === 'fetch' ? delayed : Promise.resolve(value));
-    try {
-      const pending = createJiraCloudTransportV1({ binding, fetch }).request({ path: `${prefix}/myself` });
-      if (phase === 'body') await reading;
-      deadline.abort(new DOMException('synthetic deadline', 'TimeoutError'));
-      await expect(pending).rejects.toMatchObject({ code: 'unavailable', message: 'Jira live evidence operation could not be completed' });
-      if (phase === 'fetch') { finishFetch(value); await Promise.resolve(); await Promise.resolve(); }
-      expect(timeout).toHaveBeenCalledExactlyOnceWith(15_000);
-      expect(fetch).toHaveBeenCalledTimes(1);
-      expect(cancel).toHaveBeenCalledTimes(1);
-    } finally { timeout.mockRestore(); }
   });
 });

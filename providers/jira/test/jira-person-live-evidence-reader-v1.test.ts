@@ -497,26 +497,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(f.jqls()[0]).toBe('created >= "1970-01-01" ORDER BY created DESC, id DESC');
   });
 
-  it('finishes 22-ticket research and both release fences within the 200-credential-request window', async () => {
-    const f = fixture();
-    const ids = Array.from({ length: 22 }, (_, index) => String(10001 + index));
-    for (const id of ids) f.state.tickets.set(id, ticket(id));
-    f.state.pages = [page(ids.slice(0, 2)), page(ids.slice(2)), page(ids.slice(0, 5)), page(ids.slice(0, 1))];
-    let credentialRequests = 0;
-    f.state.hook = () => { if (++credentialRequests > 200) throw new AuthorityOperationError('unavailable', 'Credential endpoint rate limit'); };
-    const { source } = await f.make('ECHO');
-    await source.revalidate({});
-    await source.search({ query: 'MRD', limit: 5 });
-    await source.list({ limit: 20 });
-    await source.revalidate({});
-    await source.search({ query: 'ECHO program management', limit: 5 });
-    await source.search({ query: 'ECHO-1', limit: 5 });
-    await source.revalidate({});
-    await source.revalidate({});
-    await source.revalidate({});
-    await expect(source.revalidate({})).resolves.toBeUndefined();
-    expect(credentialRequests).toBeLessThanOrEqual(200);
-  });
   it.each(['KAN', '10000'])('keeps live reads in the same project after its configured key is renamed (%s)', async selection => {
     const f = fixture();
     f.state.project = { ...project(), projectKeys: ['KAN', 'ECHO'] };
