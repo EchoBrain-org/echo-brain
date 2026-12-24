@@ -9,13 +9,10 @@ import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1,
 import type { ApprovalActorV1, ApprovalDecisionBodyV1 } from './approval-core-v1.js';
 import { buildApprovalDecisionRecordsV1 } from './approval-decision-projection-v1.js';
 
-/** One published record of a decision: its own approval id, its destination (`private` when kept for the reviewer alone inside
- *  its projects, present only then), and the record log's signed receipt verbatim, whose body names record_sha256
- *  (authority_approval_decision_receipt_v1 enforces it). */
 export interface ApprovalDecisionReceiptRecordV1 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly record_sha256: Sha256Digest; readonly receipt: Readonly<Record<string, unknown>>;
 }
-/** Exact canonical JSON stored in authority_approval_decisions_v1.receipt_json: every record of the decision, in group order. */
+/** Stored as canonical JSON in authority_approval_decisions_v1.receipt_json. */
 export interface ApprovalDecisionReceiptV1 { readonly records: readonly ApprovalDecisionReceiptRecordV1[] }
 
 export function approvalDecisionReceiptJsonV1(records: readonly { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true;
@@ -35,19 +32,11 @@ export interface AfterApprovedRecordEventV1 {
   readonly approval_id: string;
   readonly proposal_approval_id: string;
   readonly record_sha256: Sha256Digest;
-  /** The signed reference's organization_id and final_approver; equal to the decision body's actor (asserted). The run trigger compares these ids. */
   readonly reviewer: ApprovalActorV1;
   readonly decided_at: string;
 }
-/**
- * Runs inside the Authority transaction that writes the receipt, once per record of the decision, only when that
- * transaction's UPDATE wrote it (changes === 1), after the UPDATE and on the same handle. It may write Authority rows through
- * `transaction` only, never another connection. It must be synchronous: an async function is refused at registration, and a
- * call that returns a thenable is refused (its rejection is swallowed, but work it scheduled may still run after the rollback,
- * outside the transaction). Any other return value is ignored. A throw rolls back the receipt and every hook write of every
- * record. The next pass retries: each append returns `duplicate`, the UPDATE changes 1 row, and the hook runs again. It
- * must be total (e.g. INSERT … ON CONFLICT DO NOTHING).
- */
+/** Runs inside the Authority transaction that writes the receipt, so it must be synchronous and write only through `transaction`.
+ *  A throw rolls back the receipt and every hook write, and the next pass runs it again, so it must be total and idempotent. */
 export type AfterApprovedRecordHookV1 = (transaction: Database.Database, event: AfterApprovedRecordEventV1) => void;
 
 const WRITER_CODECS = createRecordInputCodecRegistryV4([APPROVAL_DECISION_RECORD_INPUT_CODEC_V2]);
@@ -55,7 +44,6 @@ interface DecisionRowV1 { readonly sequence: number; readonly approval_id: strin
 const ASYNC_TAGS = new Set(['[object AsyncFunction]', '[object AsyncGeneratorFunction]']);
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null && (typeof value === 'object' || typeof value === 'function') && typeof (value as { then?: unknown }).then === 'function';
-/** What a stored receipt and a rebuilt one must agree on: each record's id, destination and digest, in order. */
 const published = (records: readonly Pick<ApprovalDecisionReceiptRecordV1, 'approval_id' | 'project_ids' | 'private' | 'record_sha256'>[]) =>
   canonicalJson(records.map(({ approval_id, project_ids, private: kept, record_sha256 }) =>
     ({ approval_id, project_ids: [...project_ids], ...(kept === true ? { private: true } : {}), record_sha256 })) as unknown as JsonValue);
@@ -66,18 +54,11 @@ async function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): Pro
     state_lineage_id: context.coordinates.state_lineage_id, sign: (message: Buffer, keyId: Sha256Digest) => context.signer.sign(message, keyId), codecs: WRITER_CODECS });
 }
 
-/**
- * The one publisher: appends every approved, unpublished decision as one echo-approval-decision-ref-v2 record per destination
- * group, then writes its receipt and runs the after-record hook once per record in that receipt's transaction. Each decision
- * is isolated, shows as a failed record_append span, and is retried on every pass. Append rethrows the first decision failure
- * after the pass; recovery does not, so one unpublishable decision cannot stop startup or the rest of a cycle. A failure of the
- * whole pass (signer, page query, abort) throws from both. The core adds reconcileApprovalPresentations when it has a
- * presenter; the lifecycle requests search and presentation after each cycle and publication wake.
- */
+/** Append rethrows the first decision failure after the pass; recovery does not, so one unpublishable decision cannot stop startup. */
 export function createApprovalPublisherV1(database: Database.Database, context: ApprovalWorkflowContextV1,
   hook: AfterApprovedRecordHookV1 | undefined): ApprovalWorkflowProcessingV1 {
   if (hook !== undefined && typeof hook !== 'function') throw new TypeError('the after-record hook must be a function');
-  // An async function cannot run inside the receipt transaction. Refusing it here means its body never starts, so it can never leave an unhandled rejection.
+  // Refused here so an async body never starts: its writes would fall outside the receipt transaction.
   if (hook !== undefined && ASYNC_TAGS.has(Object.prototype.toString.call(hook))) throw new TypeError('the after-record hook must be a synchronous function');
   let factories: Promise<RecordAppendFactoryOptionsV4> | undefined;
   const prepared = (): Promise<RecordAppendFactoryOptionsV4> =>
@@ -91,7 +72,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   const storedReceipt = database.prepare(`SELECT receipt_json FROM authority_approval_decisions_v1 WHERE approval_id = ? AND receipt_json IS NOT NULL`).pluck();
 
   async function publishOne(row: DecisionRowV1, options: RecordAppendFactoryOptionsV4): Promise<void> {
-    // [T1] autocommit reads only (the bound state port refuses an open transaction).
+    // Autocommit reads only: the bound state port refuses an open transaction.
     const body = JSON.parse(row.body_json) as ApprovalDecisionBodyV1;
     if (body.request.approval_id !== row.approval_id || body.request.command_id !== row.command_id || body.surface !== row.surface
       || body.request.action !== 'approve' || body.actor.organization_id !== context.coordinates.organization_id) throw new Error('Approval decision body differs from its row');
@@ -99,13 +80,11 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
     // A source this runtime does not configure keeps its decision until a runtime that does publishes it.
     if (frozen === undefined) return;
     if (frozen.approved_snapshot === null || frozen.approved_snapshot_sha256 !== body.request.snapshot_sha256) throw new Error('Frozen proposal changed after the decision');
-    // Every group is built and checked before the first append, so a decision is never left with only some of its records.
     const built = buildApprovalDecisionRecordsV1({ coordinates: context.coordinates, decision: { sequence: row.sequence, body },
       candidate_sha256: frozen.candidate_semantic_sha256 as Sha256Digest, approved_snapshot: frozen.approved_snapshot });
     const provenance = frozen.meeting.provenance, processor = frozen.decisions.processor;
-    // [T2] record-log.sqlite only, one group at a time in group order: BEGIN IMMEDIATE … COMMIT inside the record appender, then
-    //      the signed receipt in its own autocommit. The Authority handle holds no transaction across these awaits. The build is
-    //      deterministic, so a retry after a partial pass gets `duplicate` for each group already in the log.
+    // The Authority handle must hold no transaction across these awaits. A retry after a partial pass gets `duplicate` for each
+    // group already in the log.
     const appended: { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly record_sha256: Sha256Digest; readonly receipt: unknown;
       readonly event: AfterApprovedRecordEventV1 }[] = [];
     for (const record of built) {
@@ -133,31 +112,27 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
     const receipt_json = approvalDecisionReceiptJsonV1(appended);
     // A nested .immediate() would be a savepoint, so the hook would commit with someone else's outer transaction.
     if (database.inTransaction) throw new Error('Approval receipts need an idle Authority transaction');
-    // [T3] authority.sqlite: one BEGIN IMMEDIATE transaction, with no await inside.
     const committed = database.transaction(() => {
       const changes = writeReceipt.run(receipt_json, row.approval_id).changes;
       if (changes === 1) {
-        // The receipt is visible inside this transaction. The hook runs for each record in group order; the first throw rolls all back.
         if (hook !== undefined) for (const { event } of appended) {
           const returned: unknown = hook(database, event);
           if (isThenable(returned)) {
-            // Adopt and swallow its outcome first, so a late rejection cannot become an unhandled rejection.
             void Promise.resolve(returned).catch(() => undefined);
             throw new Error('An after-record hook must be synchronous; it returned a promise');
           }
         }
         return true;
       }
-      // R30(d) zero-change path: another publisher (handle, process or earlier pass) already wrote this approval's receipt. Verify the whole set and run nothing.
+      // Another publisher already wrote this receipt: verify the whole set and run no hook.
       const stored = storedReceipt.get(row.approval_id) as string | undefined;
       if (stored === undefined || published((JSON.parse(stored) as ApprovalDecisionReceiptV1).records) !== published(appended)) {
         throw new Error('approval receipt conflicts with the stored records');
       }
       return false;
     }).immediate();
-    // Publish correlation only after the receipt and every hook write have committed. The source revision joins the earlier
-    // intake; each record's event (its own approval id, the run's event_ref) joins its later research run. Each record has
-    // its own span, so a decision or a batch cannot overwrite another record's links.
+    // Publish correlation only after the receipt and every hook write have committed, in one span per record so that no record
+    // overwrites another's links.
     const source_revision = coreRuntimeIdentityV1('source_revision', JSON.stringify([provenance.external_id, provenance.canonical_revision]));
     annotateCoreRuntimeV1({ source_revision, result: committed ? 'published' : 'current' });
     for (const record of appended) {
