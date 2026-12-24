@@ -14,7 +14,7 @@ import { CLAUDE_ACCOUNT_DECISION_PROCESSOR_PROVIDER_V1, CLAUDE_ACCOUNT_DECISION_
 interface ClaudeAccountDecisionProcessorOptionsV1 {
   readonly account: ClaudeAccountProfileV1;
   readonly limit?: <T>(signal: AbortSignal | undefined, op: () => Promise<T>) => Promise<T>;
-  /** Offline transport/session seams; production construction always uses native account authentication. */
+  /** Test seams: production always uses native account authentication. */
   readonly forward?: ClaudeModelForwarderV1;
   readonly run?: typeof runClaudeStructuredV1;
 }
@@ -35,16 +35,13 @@ function extractionFailure(error: unknown): AdapterError {
   if (error instanceof ClaudeSingleGenerationLimitErrorV1) return new AdapterError('permanently_rejected', 'Claude account extraction exceeded its single generation allowance', false);
   if (isRecord(error) && isRecord(error['diagnostic'])) {
     const diagnostic = error['diagnostic'];
-    // A prompt past the model's own context window: the one real limit on how long a meeting one call can read.
     if (diagnostic['failure_class'] === 'adapter_http' && diagnostic['context_window'] === true) return new ExtractionInputTooLongError('Claude account');
     if (diagnostic['failure_class'] === 'adapter_http' && typeof diagnostic['http_status'] === 'number') {
-      // A rate-limit (429) or overloaded (503, 529) refusal arrives before any generation, so it is the unbilled kind that
-      // earns one automatic retry. Any other 5xx can arrive after the model ran; it and every other refusal wait for an operator.
       const status = diagnostic['http_status'];
       return providerStatusError('Claude account', status, UNBILLED_REFUSAL_STATUSES_V1.has(status));
     }
     if (diagnostic['failure_class'] === 'adapter_timeout') return new AdapterError('timeout', 'Claude account extraction timed out', true);
-    // A reply that stopped at the model's own output limit was billed and would stop there again: never retried.
+    // Billed, and a retry would stop at the same limit.
     if (diagnostic['failure_class'] === 'adapter_finish' && diagnostic['finish_reason'] === 'length') {
       return new StructuredGenerationAttemptError('permanently_rejected', 'Claude account extraction reached its output-token limit', false, { stopReason: 'length' });
     }
@@ -53,7 +50,6 @@ function extractionFailure(error: unknown): AdapterError {
   return new AdapterError('unknown_outcome', 'Claude account extraction did not complete', false);
 }
 
-/** One native session and one forwarded generation per durable extraction attempt. */
 export function createClaudeAccountLlmProviderClientV1(options: ClaudeAccountDecisionProcessorOptionsV1 & { readonly request_timeout_ms?: number }): LlmProviderClient {
   const account = Object.freeze({ home_directory: options.account.home_directory, executable_path: options.account.executable_path });
   claudeAccountDecisionProcessorCredentialReferenceV1(account);
@@ -81,7 +77,7 @@ export function createClaudeAccountLlmProviderClientV1(options: ClaudeAccountDec
             timeout_ms: options.request_timeout_ms ?? CLAUDE_ACCOUNT_DECISION_PROCESSOR_TIMEOUT_MS_V1,
             ...(request.signal === undefined ? {} : { signal: request.signal }) }, async (admission, forward) => {
             admission.signal?.throwIfAborted();
-            // Extraction has no model gate: the native writer's own silence period is its liveness.
+            // Extraction has no model gate to report progress to.
             const result = await forward(admission.signal ?? new AbortController().signal);
             observation = usageObservation(result.usage, result.finish_reason);
             return result.value;
@@ -90,7 +86,7 @@ export function createClaudeAccountLlmProviderClientV1(options: ClaudeAccountDec
           if (content === undefined) throw new AdapterError('permanently_rejected', 'Claude account extraction returned no structured result', false);
           return { content, ...observation };
         } catch (error) {
-          // The core owns this attempt's span. Retain real response usage even if native result parsing later failed.
+          // The response's usage is real even when reading its result failed.
           annotateCoreRuntimeV1({ counts: { input_tokens: observation.inputTokens ?? null, output_tokens: observation.outputTokens ?? null,
             total_tokens: observation.totalTokens ?? null, cached_input_tokens: observation.cachedInputTokens ?? null, reasoning_tokens: observation.reasoningTokens ?? null } });
           observeCoreModelMetadataV1({ provider: CLAUDE_ACCOUNT_DECISION_PROCESSOR_PROVIDER_V1, model: request.model,
@@ -101,7 +97,7 @@ export function createClaudeAccountLlmProviderClientV1(options: ClaudeAccountDec
           throw failure;
         }
       };
-      // Admission wait precedes native startup and timeout, matching the existing extraction limiter.
+      // Wait for admission before native startup, so that the wait does not count against the timeout.
       return options.limit === undefined ? generate() : options.limit(request.signal, generate);
     },
   };

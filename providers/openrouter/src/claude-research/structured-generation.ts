@@ -8,21 +8,19 @@ export class ClaudeSingleGenerationLimitErrorV1 extends Error {
   constructor() { super('Native extraction permits a single generation'); }
 }
 
-/** The native client owns sign-in. ECHO admits every outbound request and validates the returned answer. */
 export function createClaudeAccountStructuredGenerationV1(options: {
   readonly account: ClaudeAccountProfileV1;
   readonly model: string;
   readonly forward?: ClaudeModelForwarderV1;
   readonly run?: typeof runClaudeStructuredV1;
-  /** An extraction attempt cannot hide SDK retries, repairs or auxiliary model requests. */
+  /** Stops the SDK from hiding a retry, repair or auxiliary request inside one attempt. */
   readonly max_model_requests?: 1;
 }): StructuredGenerationPort {
   return {
     async generate() { throw new Error('Native structured generation requires per-request admission'); },
     async generate_with_admission(input, admit) {
       if (input.model !== options.model) throw new Error('Unexpected native writer model');
-      // `timeout_ms` is a silence period, not a whole-session clock: each piece of model output streamed through the local
-      // transport resets it and is reported to the caller as `on_progress`.
+      // `timeout_ms` is a silence period, not a clock for the whole session.
       const stop = new AbortController();
       const silence = new AbortController();
       const timeout = silence.signal;
@@ -37,7 +35,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
       let terminal: unknown;
       let providerFailure: unknown;
       let messages = 0;
-      // A generation whose billing is unknown is never repeated by the SDK: its retry is refused before admission.
+      // The SDK must not repeat a generation whose billing is unknown.
       let billingUnknown = false;
       const fence = await startClaudeModelTransportV1({ signal, alive: produced, forward: options.forward ?? claudeAccountForwarderV1(options.model),
         admit: async (body, operation, forward) => {
@@ -57,7 +55,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
               else if (value && typeof value === 'object') Object.values(value).forEach(collect);
             };
             collect(payload);
-            // Native framing may surround these strings; it must preserve the exact admitted writer inputs.
+            // The native client may frame these strings but must keep them exact.
             if (![input.system_prompt, input.user_prompt].every(text => strings.some(value => value.includes(text)))) throw new Error('Native writer changed its evidence input');
             return await admit({ model: input.model, body_sha256: `sha256:${createHash('sha256').update(body).digest('hex')}`, operation,
               signal,
@@ -93,8 +91,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
         if (providerFailure !== undefined && !timedOut) throw providerFailure;
         if (timedOut) throw Object.assign(new Error('Native writer unavailable'), { diagnostic: { failure_class: 'adapter_timeout', http_status: null, finish_reason: null } });
         if (error instanceof ClaudeResearchResultErrorV1) {
-          // A reply stopped at its output allowance did not finish: the gate repairs it as it would OpenRouter's. The SDK's
-          // result subtype and stop reason are content-free and travel with the failure.
+          // The SDK's result subtype and stop reason are content-free, so they may travel with the failure.
           const unfinished = error.stop_reason === 'max_tokens';
           throw Object.assign(new Error(`Native writer unavailable (${error.subtype})`), { diagnostic: {
             failure_class: unfinished ? 'adapter_finish' : 'adapter_response', http_status: 200, finish_reason: unfinished ? 'length' : null,

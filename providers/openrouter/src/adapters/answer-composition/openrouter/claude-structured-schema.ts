@@ -8,13 +8,8 @@ const SCHEMA_MAPS = new Set(['properties', '$defs', 'definitions', 'patternPrope
 const SCHEMA_ARRAYS = new Set(['anyOf', 'allOf', 'oneOf', 'prefixItems']);
 const SCHEMA_VALUES = new Set(['items', 'additionalProperties', 'not', 'contains', 'propertyNames', 'if', 'then', 'else']);
 
-/**
- * Claude's grammar supports the closed shapes, but not these size/range
- * bounds. Follow its documented SDK transformation: retain the bounds in
- * descriptions and leave local protocol validation/normalization unchanged.
- * Visit schema positions only, never property names or literal enum/defaults.
- * https://platform.claude.com/docs/en/build-with-claude/structured-outputs
- */
+// Claude's strict grammar rejects these size and range bounds, so they move into descriptions; callers still validate.
+// https://platform.claude.com/docs/en/build-with-claude/structured-outputs
 export function claudeStructuredSchema(schema: StructuredGenerationJsonSchema): StructuredGenerationJsonSchema {
   const visit = (value: unknown): unknown => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -41,16 +36,10 @@ export function claudeStructuredSchema(schema: StructuredGenerationJsonSchema): 
   return visit(schema) as StructuredGenerationJsonSchema;
 }
 
-/**
- * Claude compiles a strict schema into a grammar and refuses one that grows too large (HTTP 400, "The compiled
- * grammar is too large"). Measured on 2026-11-19 through OpenRouter on Sonnet 5.5 and 4.6 over 24 variants of Ask's
- * answer schema: what counts is the number of schema positions (every object, array, scalar and anyOf), not bytes,
- * descriptions, enum values, optional fields or $ref sharing. 69 positions were accepted and 70 refused. Ask's
- * step schema has 43 and its answer schemas 78 to 89, so this limit sits between them with room on both sides.
- */
+// Claude refuses a strict schema whose compiled grammar is too large (HTTP 400). Measured through OpenRouter on Sonnet
+// 5.5 and 4.6: 69 schema positions accepted, 70 refused, whatever their bytes, descriptions or enum values.
 const CLAUDE_GRAMMAR_MAX_SCHEMA_POSITIONS = 60;
 
-/** Whether Claude can hold `schema` as a strict grammar. A schema it cannot hold is sent as a tool instead. */
 export function claudeGrammarHolds(schema: StructuredGenerationJsonSchema): boolean {
   const positions = (value: unknown): number => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return 0;
