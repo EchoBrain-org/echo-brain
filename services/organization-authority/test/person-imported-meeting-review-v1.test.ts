@@ -158,7 +158,7 @@ describe('an imported meeting title of any length', () => {
 describe("a person's imported meetings, however many", () => {
   it('stay readable past 1,000', async () => {
     const f = await world();
-    f.db.transaction(() => { for (let index = 1; index <= 1_000; index += 1) f.admit(`meeting-${index}`); })();
-    expect(f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, kinds: ['imported_meeting'] }).items).toHaveLength(1_001);
+    f.db.transaction(() => { for (let index = 1; index <= 1_001; index += 1) f.admit(`meeting-${index}`); })();
+    expect(f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, kinds: ['imported_meeting'] }).items).toHaveLength(1_002);
   });
 });
