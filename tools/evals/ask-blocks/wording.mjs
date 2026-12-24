@@ -3,8 +3,7 @@
  * measured from the laid-out V8 answer alone, and the three rules are counts over trials.
  */
 import { readFileSync } from "node:fs";
-import { validatePersonQuestionText } from "@echo-brain/organization-api";
-import { ITEM_KINDS, nonEmptyStrings, says, words } from "../shared/grading.mjs";
+import { checkedCases, says, words } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./wording-cases.json", import.meta.url);
 export const GROUPS = Object.freeze({ names_long_id: 6, plain: 4 });
@@ -34,52 +33,7 @@ export function mentions(text, id) {
   return words(text).filter((word) => word === wanted).length;
 }
 
-const itemText = (item) => [item.title, item.label, item.text, item.owner, item.status, item.due_at, item.key, item.decision?.title, item.decision?.first_line].filter((value) => typeof value === "string").join("\n");
-
-export function caseProblems(document) {
-  const problems = [];
-  if (document === null || typeof document !== "object" || document.kind !== "echo-ask-wording-eval-cases-v1" || document.schema_version !== 1) return ["the cases document kind is invalid"];
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(document.today ?? "") || typeof document.time_zone !== "string" || typeof document.asker !== "string") problems.push("today, time_zone and asker are required");
-  const cases = Array.isArray(document.cases) ? document.cases : [];
-  for (const [group, count] of Object.entries(GROUPS)) {
-    const found = cases.filter((entry) => entry.group === group).length;
-    if (found !== count) problems.push(`${group} has ${found} cases, not ${count}`);
-  }
-  const ids = new Set();
-  for (const entry of cases) {
-    const where = `case ${entry?.id}`;
-    if (typeof entry?.id !== "string" || !/^[a-z0-9-]{3,80}$/u.test(entry.id) || ids.has(entry.id)) problems.push(`${where}: id is missing or repeated`);
-    ids.add(entry?.id);
-    if (!Object.hasOwn(GROUPS, entry?.group)) { problems.push(`${where}: group is invalid`); continue; }
-    try { validatePersonQuestionText(entry.question); } catch { problems.push(`${where}: the question is not a valid Ask question`); continue; }
-    const items = Array.isArray(entry.items) ? entry.items : [];
-    if (items.length === 0 || !items.every((item) => ITEM_KINDS.has(item?.kind))) problems.push(`${where}: items must be follow-ups, decisions or tickets`);
-    if (typeof entry.research?.query !== "string" || typeof entry.research?.need !== "string") problems.push(`${where}: research needs a query and a need`);
-    const evidence = items.map(itemText).join("\n");
-    if (!nonEmptyStrings(entry.long_ids)) problems.push(`${where}: long_ids must be a list of identifiers`);
-    else for (const id of entry.long_ids) {
-      if (words(id).length !== 1 || id.length < 20) problems.push(`${where}: ${id} is not one long identifier`);
-      if (mentions(`${entry.question}\n${evidence}`, id) === 0) problems.push(`${where}: ${id} is in neither the question nor the items`);
-    }
-    if (entry.group === "names_long_id" && entry.long_ids?.every((id) => mentions(entry.question, id) === 0) && sharedRun(entry.question, evidence) < 6) problems.push(`${where}: the question names no long identifier or title`);
-    const facts = entry.expect?.facts;
-    if (!Array.isArray(facts) || facts.length === 0 || !facts.every((alternatives) => nonEmptyStrings(alternatives) && alternatives.length > 0)) problems.push(`${where}: facts are required`);
-    else for (const alternatives of facts) {
-      // A fact is the evidence's, or the asker themself, whom the writer may call "you".
-      if (!alternatives.some((fact) => says(evidence, fact))) problems.push(`${where}: no item says ${alternatives[0]}`);
-    }
-    if (!nonEmptyStrings(entry.expect?.cites) || !entry.expect.cites.every((kind) => items.some((item) => item.kind === kind))) problems.push(`${where}: cites must name item kinds the case has`);
-  }
-  return problems;
-}
-
-/** The pre-registered cases, refused when they are not the set the README registered. */
-export function loadCases() {
-  const document = JSON.parse(readFileSync(CASES_FILE, "utf8"));
-  const problems = caseProblems(document);
-  if (problems.length > 0) throw new Error(`wording eval cases are invalid: ${problems.slice(0, 5).join("; ")}`);
-  return document;
-}
+export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
 /**
  * The lead of a laid-out answer: the statements of its first part's answer block (layout v2, ADR-0051), or, without one,

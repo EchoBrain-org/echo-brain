@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { validatePersonAnswerRequestV3, validatePersonQuestionText } from "@echo-brain/organization-api";
+import { checkedCases } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./cases.json", import.meta.url);
 export const GROUPS = Object.freeze({ one_referent: 10, several_referents: 10, unrelated: 5, standalone: 5 });
@@ -122,71 +123,10 @@ export const THREAD_CASES_FILE = new URL("./thread-cases.json", import.meta.url)
 export const THREAD_GROUPS = Object.freeze({ continues_open: 6, one_other: 6, several_others: 6, new_subject: 6, same_subject_twice: 4 });
 /** Rules 2 and 3 pass at or above; rules 1 and 4 allow no miss at all; rule 5 is reported for the founder. */
 export const THREAD_THRESHOLDS = Object.freeze({ route_the_obvious: 0.9, leave_new_subjects_alone: 0.9 });
-/** Trials of each case in the run that decides, as pre-registered. */
-export const THREAD_TRIALS = 3;
 
-/** Distinct thread numbers, from 1 as the resolver is shown them. */
-const threadNumbers = (value, threads) => Array.isArray(value) && value.length > 0 && new Set(value).size === value.length
-  && value.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= threads);
 const sameSet = (left, right) => left.length === right.length && new Set(left).size === left.length && left.every((entry) => right.includes(entry));
 
-export function threadCaseProblems(document) {
-  const problems = [];
-  if (document === null || typeof document !== "object" || document.kind !== "echo-ask-thread-eval-cases-v1" || document.schema_version !== 1) return ["the thread cases document kind is invalid"];
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(document.today ?? "") || typeof document.time_zone !== "string") problems.push("today and time_zone are required");
-  const cases = Array.isArray(document.cases) ? document.cases : [];
-  const ids = new Set();
-  for (const [group, count] of Object.entries(THREAD_GROUPS)) {
-    const found = cases.filter((entry) => entry.group === group).length;
-    if (found !== count) problems.push(`${group} has ${found} cases, not ${count}`);
-  }
-  for (const entry of cases) {
-    const where = `case ${entry?.id}`;
-    if (typeof entry?.id !== "string" || !/^[a-z0-9-]{3,80}$/u.test(entry.id) || ids.has(entry.id)) problems.push(`${where}: id is missing or repeated`);
-    ids.add(entry?.id);
-    if (!Object.hasOwn(THREAD_GROUPS, entry?.group)) { problems.push(`${where}: group is invalid`); continue; }
-    // Every case carries other threads: without them an answer can say nothing of where its question belongs.
-    if (!Array.isArray(entry.threads)) { problems.push(`${where}: threads are required`); continue; }
-    try { validatePersonAnswerRequestV3({ schema_version: 3, question: entry.question, ...(entry.previous === undefined ? {} : { previous: entry.previous }), threads: entry.threads }); }
-    catch (error) { problems.push(`${where}: not a valid Ask with its threads (${error instanceof Error ? error.message : "invalid"})`); continue; }
-    // A near miss is a note for readers: which thread is related to the question's subject without being the same thing.
-    if (entry.near_miss !== undefined && (typeof entry.near_miss !== "string" || entry.near_miss.trim() === "")) problems.push(`${where}: near_miss says which thread is related and not the same`);
-    const expect = entry.expect ?? {};
-    const others = entry.threads.length;
-    const open = entry.previous !== undefined;
-    if (expect.thread === "open" && !open) problems.push(`${where}: only a case with a previous turn has an open thread`);
-    switch (entry.group) {
-      case "continues_open":
-        if (expect.thread !== "open" || expect.merge !== undefined) problems.push(`${where}: expects the open thread and no merge`);
-        break;
-      case "one_other":
-        if (expect.thread !== "other" || !threadNumbers(expect.threads, others) || expect.threads.length !== 1 || expect.merge !== undefined) problems.push(`${where}: expects exactly one of threads 1 to ${others} and no merge`);
-        break;
-      case "several_others":
-        // Never every thread: a case in which naming them all is right would pay a resolver that reads nothing.
-        if (expect.thread !== "other" || !threadNumbers(expect.threads, others) || expect.threads.length < 2 || expect.threads.length >= others || expect.merge !== undefined) problems.push(`${where}: expects two or more of threads 1 to ${others}, never all of them, and no merge`);
-        break;
-      case "new_subject":
-        if (expect.thread !== "new" || expect.merge !== undefined) problems.push(`${where}: expects a new thread and no merge`);
-        break;
-      case "same_subject_twice": {
-        const target = expect.thread === "other" && threadNumbers(expect.threads, others) && expect.threads.length === 1 ? expect.threads : expect.thread === "open" ? [] : null;
-        if (target === null || !threadNumbers(expect.merge, others) || expect.merge.some((n) => target.includes(n))) problems.push(`${where}: expects the open thread or one of threads 1 to ${others}, and the other threads to merge with it`);
-        break;
-      }
-      default: problems.push(`${where}: group is invalid`);
-    }
-  }
-  return problems;
-}
-
-/** The pre-registered thread cases, refused when they are not the set the design registered. */
-export function loadThreadCases(path = THREAD_CASES_FILE) {
-  const document = JSON.parse(readFileSync(path, "utf8"));
-  const problems = threadCaseProblems(document);
-  if (problems.length > 0) throw new Error(`thread eval cases are invalid: ${problems.slice(0, 5).join("; ")}`);
-  return document;
-}
+export const loadThreadCases = () => checkedCases(JSON.parse(readFileSync(THREAD_CASES_FILE, "utf8")));
 
 /**
  * One thread trial's grade (the kernel's placement, indexes from 0; null for a trial that threw). `passed`: the group's
@@ -238,28 +178,12 @@ export function summarizeThreadLabels(trials) {
   return Object.freeze({ reported_only: true, open_trials: open.length, labelled: count(open, (trial) => trial.labelled === true) });
 }
 
-/** Whether graded trials are the whole registered run, which alone decides: every registered case, trials 1 to 3, once. */
-export function threadRunIsComplete(trials, cases) {
-  const registered = new Map(cases.map((entry) => [entry.id, entry.group]));
-  if (registered.size !== cases.length || trials.length !== registered.size * THREAD_TRIALS) return false;
-  const seen = new Set();
-  for (const trial of trials) {
-    if (!registered.has(trial.case_id) || registered.get(trial.case_id) !== trial.group) return false;
-    if (!Number.isSafeInteger(trial.trial) || trial.trial < 1 || trial.trial > THREAD_TRIALS) return false;
-    const key = `${trial.case_id} ${trial.trial}`;
-    // As many trials as the run has, each registered and none twice: so all of them.
-    if (seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
-
 /**
  * The five pre-registered thread rules and their one decision: ECHO picks threads only when rules 1, 2 and 4 pass over
  * the whole registered run. Rule 2 decides too because a resolver naming every thread never guesses or merges, yet routes
  * nothing; rules 3 and 5 are for the founder.
  */
-export function summarizeThreadRules(trials, cases) {
+export function summarizeThreadRules(trials, complete) {
   const of = (...groups) => trials.filter((trial) => groups.includes(trial.group));
   const several = of("several_others");
   const obvious = of("continues_open", "one_other");
@@ -278,10 +202,8 @@ export function summarizeThreadRules(trials, cases) {
     // No threshold: the founder judges how many of the plain duplicates were merged.
     merge_the_obvious: Object.freeze({ rule: 5, passed_trials: count(twice, (trial) => trial.passed), trials: twice.length, rate: rate(twice, (trial) => trial.passed) }),
   });
-  const complete = threadRunIsComplete(trials, cases);
   return Object.freeze({
     rules,
-    complete,
     echo_picks_threads: complete && rules.never_guess.passed && rules.route_the_obvious.passed && rules.never_merge_wrongly.passed,
     // Rule 3 is reported with its threshold and goes to the founder when missed; rule 5 always does.
     founder_review: !rules.leave_new_subjects_alone.passed,

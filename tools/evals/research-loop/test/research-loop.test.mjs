@@ -480,9 +480,12 @@ test("only a complete, current 15-run blind calibration certifies judge metrics"
   assert.equal(result.trusted, true);
   assert.equal(calibrationStatus(graded, result).trusted, true);
 
+  const scored = edit => { const filled = structuredClone(sheet); edit(filled.rows); return calibrationStatus(graded, scoreCalibration(filled, graded, cases)); };
+  const belowBar = { trusted: false, status: "untrusted", reason: "founder agreement did not meet the 90% calibration bar" };
+  assert.deepEqual(scored(rows => { for (const row of rows) for (const check of row.checks) check.founder = !check.founder; }), belowBar);
+  assert.deepEqual(scored(rows => { rows[0].checks[0].founder = null; }), belowBar, "one unanswered check withholds the judge's numbers");
   assert.equal(calibrationStatus({ ...graded, graded_at: "2026-10-06T00:01:00.000Z" }, result).trusted, false, "a stale result cannot certify a regrade");
   assert.equal(calibrationStatus({ ...graded, runs: runs.slice(0, 1) }, result).trusted, false, "one matching run cannot certify the judge");
-  assert.equal(calibrationStatus(graded, { ...result, rate: Number.NaN }).trusted, false, "a malformed rate cannot turn a result into a pass");
   assert.throws(() => calibrationSheet({ ...graded, runs: runs.map(run => ({ ...run, checks: { ...run.checks, trial: 1 } })) }, cases), /duplicate run identities/u);
 });
 

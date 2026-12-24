@@ -1,9 +1,5 @@
-/**
- * What the Ask writer gate's graders (ask-blocks: grade.mjs and wording.mjs) share: the kinds of item a case may hold,
- * and the words they read. Nothing here imports the code a grader grades.
- */
-
-export const ITEM_KINDS = new Set(["follow_up", "decision", "ticket"]);
+/** What the Ask graders share: the words they read, and the check of a committed case set. Nothing here imports the code a grader grades. */
+import { validatePersonQuestionText } from "@echo-brain/organization-api";
 
 /**
  * A text's words, lower case: runs of letters and digits, joined across an inner hyphen, dot, underscore or apostrophe,
@@ -19,4 +15,21 @@ export function wordIndex(text, phrase) {
   return haystack.findIndex((_, at) => needle.every((word, offset) => haystack[at + offset] === word));
 }
 export const says = (text, phrase) => wordIndex(text, phrase) >= 0;
-export const nonEmptyStrings = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "");
+
+const itemText = (item) => [item.title, item.label, item.text, item.owner, item.status, item.due_at, item.key, item.priority, item.decision?.title, item.decision?.first_line]
+  .filter((value) => typeof value === "string").join("\n");
+
+/** Research lists a case's `listed` items first, as E1 to En, and the list grader counts its members so: they must come first in the case. */
+export function checkedCases(document) {
+  const ids = new Set();
+  for (const { id, question, items = [], expect } of document.cases) {
+    if (ids.has(id)) throw new Error(`case ${id}: the id is repeated`);
+    ids.add(id);
+    try { validatePersonQuestionText(question); } catch { throw new Error(`case ${id}: the question is not a valid Ask question`); }
+    if (items.some((item, at) => at > 0 && item.listed === true && items[at - 1].listed !== true)) throw new Error(`case ${id}: the listed items must come first`);
+    for (const alternatives of expect.facts ?? []) {
+      if (!alternatives.some((fact) => items.some((item) => says(itemText(item), fact)))) throw new Error(`case ${id}: no item says ${alternatives[0]}`);
+    }
+  }
+  return document;
+}
