@@ -3,14 +3,13 @@ import type { Expect } from '../../shared/protocol.js';
 import { reviewsForHome, watchReviewLinks } from '../document-reviews.js';
 import { identity, initial, when } from '../format.js';
 import { message } from '../messages.js';
-import { actionCount, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
+import { actionCount, draftLine, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
 import {
   awaitingLive, categoryOf, homeCategories, homeRows, loadHome, needAt, needsCount, openCategory, openDecision, openFollowUp, openFollowUps, openNewProject, openPrivateNoteFromHome,
   type HomeCategory, type NeedCategory, type NeedRow, type State,
 } from '../store.js';
 import { Altitude, MyProjects } from './altitude.js';
 import { Chevron, KindMark, Page, Plus } from './icons.js';
-import { draftLine } from '../needs.js';
 
 const KIND: Record<NeedRow['kind'], string> = { approve: 'Approve', send: 'Send', update: 'Update', failed: 'Retry', checking: 'Checking' };
 const CATEGORY: Record<HomeCategory['category'], NeedRow['kind']> = { approve: 'approve', retry: 'failed', send: 'send', update: 'update', checking: 'checking' };

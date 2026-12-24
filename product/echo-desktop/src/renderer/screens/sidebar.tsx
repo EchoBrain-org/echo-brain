@@ -1,11 +1,14 @@
+import { useState } from 'preact/hooks';
 import type { ProjectSummary } from '../../shared/protocol.js';
 import { identity, initial } from '../format.js';
 import { message } from '../messages.js';
-import { useState } from 'preact/hooks';
 import {
   askOnScreen, installUpdate, loadArchivedProjects, loadProjects, needsCount, openCompose, openHome, openNewProject, openOnlyMe, openOrganization, openProject, openTools,
   openYourFollowUps, returnToAsk, settleWords, sheetUp, showAccountMenu, type State,
 } from '../store.js';
+import { useDropTarget } from './drop.js';
+import { Ask, Capture, Chevron, Home as HomeIcon, Padlock, People, Person, Plug, Plus, Ticks, Up } from './icons.js';
+import { ProjectSettingsButton } from './project-settings.js';
 
 /** The focus moves to the bar only if it is still where the click left it, so a late answer never takes it from elsewhere. */
 function backToAsk(): void {
@@ -14,9 +17,6 @@ function backToAsk(): void {
     if (!shown && !sheetUp() && document.activeElement === left) document.getElementById('ask-field')?.focus();
   });
 }
-import { useDropTarget } from './drop.js';
-import { Ask, Capture, Chevron, Home as HomeIcon, Padlock, People, Person, Plug, Plus, Ticks, Up } from './icons.js';
-import { ProjectSettingsButton } from './project-settings.js';
 
 const CAPTURE_HINT = navigator.userAgent.includes('Mac') ? '⌘⇧E' : 'Ctrl+Shift+E';
 const noDrop = (event: DragEvent) => event.stopPropagation();

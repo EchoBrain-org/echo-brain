@@ -1,29 +1,26 @@
 import { Fragment } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Member, OpenItemView, ProjectSummary } from '../../shared/protocol.js';
 import { externalSourceProvider } from '../answer.js';
 import { message } from '../messages.js';
 import {
-  CLOSED_STATES, followUpAge, followUpHover, followUpMark, followUpOrder, followUpProgress, itemHistory, itemKind, itemNames, itemTitle,
+  CLOSED_STATES, dueOnWords, followUpAge, followUpHover, followUpMark, followUpOrder, followUpProgress, fromChat, itemHistory, itemKind, itemNames, itemTitle,
   liveFacts, markWords, monthDay, ownerLine, ownerRows, ownerShown, ownerUnmatched, ownerWords, progressWords, reopenLabel, saysNow, sendLabel, STAGES,
-  summaryTotal, type OwnerFace,
+  summaryTotal, taskOrigin, type OwnerFace,
 } from '../needs.js';
 import {
-  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, filterOwner, findOwner, listDecision, moreAfter, moreFollowUps, openFollowUp, openFollowUps,
-  openListDecision, ownerChoices, pickFollowUpOwner, retryFollowUp, retryFollowUps, sendable, sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows,
-  tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
+  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, dismissable, editFollowUp, filterOwner, findOwner, listDecision, moreAfter, moreFollowUps,
+  openCapturedSummary, openFollowUp, openFollowUps, openListDecision, ownerChoices, pageActs, pickFollowUpOwner, retryFollowUp, retryFollowUps, sendable,
+  sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows, tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
 } from '../store.js';
 import { FaceMark, KIND_ICON, Tile } from './altitude.js';
 import { OpenIn } from './ask.js';
 import { Face } from './card.js';
 import { within } from './change.js';
+import { EditFollowUp } from './edit-follow-up.js';
 import { Chevron } from './icons.js';
 import { useKeptPlace } from './items.js';
 import { ProgressBar } from './progress-bar.js';
-import { useState } from 'preact/hooks';
-import { dueOnWords, taskOrigin, fromChat } from '../needs.js';
-import { dismissable, editFollowUp, openCapturedSummary, pageActs } from '../store.js';
-import { EditFollowUp } from './edit-follow-up.js';
 
 function Chip({ person, label }: { person: { membership_id: string; name: string }; label: string }) {
   return <span class="owner-chip"><Face name={person.name} keyed={person.membership_id} /><span class="owner-chip-name">{label}</span></span>;

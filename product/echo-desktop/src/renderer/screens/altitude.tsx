@@ -3,8 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { OpenItemView, ProjectSummary } from '../../shared/protocol.js';
 import { byDecision, byOwner, byProject, needsAttention, rollup, unowned, waitedDays, type Face, type Health } from '../altitude.js';
 import { identity, initial, initials } from '../format.js';
-import { itemKind, itemTitle, monthDay } from '../needs.js';
-import { dueOnWords } from '../needs.js';
+import { dueOnWords, itemKind, itemTitle, monthDay } from '../needs.js';
 import {
   altitudeProjects, awaitingLive, loadProjects, openCategory, openFollowUp, openFollowUps, openNewProject, openProject, shownItem, zoomOut, zoomTo, type AltLevel,
   type NeedCategory, type ProjectRead, type State,

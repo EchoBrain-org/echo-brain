@@ -112,10 +112,6 @@ export function useMinuteTick(): void {
 }
 
 export function ToolManage({ sheet }: { sheet: ToolManageSheet }) {
-  return <ConnectionManage sheet={sheet} />;
-}
-
-function ConnectionManage({ sheet }: { sheet: ToolManageSheet }) {
   const box = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { (done.current ?? box.current)?.focus(); }, []);
