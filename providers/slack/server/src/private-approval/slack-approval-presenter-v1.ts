@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1, observeCoreRuntimeV1, type CoreRuntimeDetailV1 } from "@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1";
-import { canonicalJson, canonicalSha256, type JsonValue } from "@echo-brain/federation-protocol";
+import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol";
 import type { SlackBotTokenSourceV1 } from "../organization-control-plane/application/slack-bot-token-source-v1.js";
 import type { StoredSlackConnectionV1 } from "../organization-control-plane/persistence/sqlite-slack-active-connection-v1.js";
 import { PrivateSlackApprovalCardPosterV1 } from "../processing/adapters/approval-delivery/slack/private-slack-approval-card-poster-v1.js";
@@ -292,7 +292,7 @@ export function createSlackApprovalPresenterV1(options: {
         const target = proposal !== undefined && proposal.reviewer_active && proposal.status === "pending" ? options.target(proposal.reviewer) : null;
         if (target === null) continue;
         const timestamp = asIso(now());
-        if (claim.run(approvalId, canonicalJson(target as unknown as JsonValue), timestamp, timestamp).changes === 1) changed = true;
+        if (claim.run(approvalId, canonicalJson(target), timestamp, timestamp).changes === 1) changed = true;
       }
       for (const row of actionableRows.all(asIso(now())) as PresentationRow[]) {
         const target = JSON.parse(row.target_json) as SlackApprovalTargetV1;
@@ -373,7 +373,7 @@ export function createSlackApprovalPresenterV1(options: {
             const publishedCard = shows === "open" ? card(liveProposal!) : closed(liveProposal, shows);
             const published = await deliver(row, "publish_card", () => provider(target, row.approval_id).publish({ approval_id: row.approval_id, dm_channel_id: message.dm_channel_id, provider_message_ts: message.message_ts, card: publishedCard }, signal));
             if (!options.targetCurrent(target) || published.kind !== "done") { backoff(row, false, published.kind === "uncertain" ? published.retry_after_ms : undefined); uncertain = true; continue; }
-            persistCard.run(shows, canonicalSha256(publishedCard as unknown as JsonValue), asIso(now()), row.approval_id); changed = true;
+            persistCard.run(shows, canonicalSha256(publishedCard), asIso(now()), row.approval_id); changed = true;
           } catch (error) {
             if (isAborted(signal)) throw error;
             backoff(row); uncertain = true;
@@ -389,7 +389,7 @@ export function createSlackApprovalPresenterV1(options: {
           const redraw = shows === "open" ? card(proposal) : closed(proposal, shows);
           const published = await deliver(row, "publish_card", () => provider(target, row.approval_id).publish({ approval_id: row.approval_id, dm_channel_id: row.dm_channel_id!, provider_message_ts: row.message_ts!, card: redraw }, signal));
           if (!options.targetCurrent(target) || published.kind !== "done") { backoff(row, false, published.kind === "uncertain" ? published.retry_after_ms : undefined); uncertain = true; continue; }
-          persistCard.run(shows, canonicalSha256(redraw as unknown as JsonValue), asIso(now()), row.approval_id); changed = true;
+          persistCard.run(shows, canonicalSha256(redraw), asIso(now()), row.approval_id); changed = true;
         } catch (error) {
           if (isAborted(signal)) throw error;
           backoff(row); uncertain = true;

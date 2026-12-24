@@ -518,7 +518,7 @@ function stampLineageManifest(
     );
   if (
     sha256Digest(metadata.manifest_json) !== metadata.manifest_sha256 ||
-    canonicalJson(JSON.parse(metadata.manifest_json) as never) !==
+    canonicalJson(JSON.parse(metadata.manifest_json)) !==
       metadata.manifest_json
   )
     throw new Error(`${plane} lineage manifest is not canonical`);
@@ -1575,7 +1575,7 @@ function readCanonicalPrivateJson(path: string, label: string): unknown {
   assertPrivateFile(path, label);
   const source = readFileSync(path, "utf8");
   const parsed = JSON.parse(source) as unknown;
-  if (canonicalJson(parsed as never) !== source)
+  if (canonicalJson(parsed) !== source)
     throw new Error(`${label} must be canonical JSON`);
   return parsed;
 }
@@ -1800,7 +1800,7 @@ function validateReadableSearchPlaneLineage(
   if (
     lineage === undefined ||
     sha256Digest(lineage.manifest_json) !== lineage.manifest_sha256 ||
-    canonicalJson(JSON.parse(lineage.manifest_json) as never) !==
+    canonicalJson(JSON.parse(lineage.manifest_json)) !==
       lineage.manifest_json
   )
     throw new Error(

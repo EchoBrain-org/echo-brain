@@ -95,15 +95,15 @@ function canonicalize(
 }
 
 /** RFC 8785 / JSON Canonicalization Scheme bytes for an I-JSON value. */
-export function canonicalJson(value: JsonValue | unknown): string {
+export function canonicalJson(value: unknown): string {
   return canonicalize(value, "$", new Set<object>(), 0);
 }
 
-export function canonicalJsonBytes(value: JsonValue | unknown): Buffer {
+export function canonicalJsonBytes(value: unknown): Buffer {
   return Buffer.from(canonicalJson(value), "utf8");
 }
 
-export function canonicalSha256(value: JsonValue | unknown): Sha256Digest {
+export function canonicalSha256(value: unknown): Sha256Digest {
   return `sha256:${createHash("sha256").update(canonicalJsonBytes(value)).digest("hex")}`;
 }
 
