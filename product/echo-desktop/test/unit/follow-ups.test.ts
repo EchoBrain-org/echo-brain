@@ -54,10 +54,10 @@ describe('a meeting\'s list', () => {
   it('puts Send and Dismiss right under its current rows, one list of them, above the closed ones folded at the end', async () => {
     const tree = await meeting();
     const parts = [tree.props.children].flat(Infinity as 1).filter((node): node is Node => Boolean(node) && typeof node === 'object' && 'props' in (node as object));
-    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
+    expect(parts.map(node => String(node.props['aria-label'] ?? node.props.class ?? node.type))).toEqual(['follow-ups-head', 'Select follow-ups', 'Follow-ups not done yet', 'follow-ups-foot', 'Dismissed']);
     expect(text(byTestId(parts, 'follow-ups-foot')[0]).startsWith('Send 3Dismiss 3')).toBe(true);
     const rows = byTestId(tree, 'follow-up-row');
-    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', undefined]);
+    expect(rows.map(row => elements(row.props.children)[0]!.props.class)).toEqual(['send-box', 'send-box', 'send-box', 'send-box']);
   });
 });
 
@@ -153,7 +153,7 @@ describe('your Follow-ups page (One place to look v1, K)', () => {
     expect(part(row(tree, 2), 'follow-up-kind')!.props.title).toBe('Page');
     expect(part(row(tree, 3), 'follow-up-kind')).toBeUndefined();
     const ticks = byTestId(tree, 'follow-up-row').flatMap(node => elements(node).filter(entry => entry.props.class === 'send-box').map(box => [node.props['data-item'], box.props.checked]));
-    expect(ticks).toEqual([[id(4), false], [id(5), false]]);
+    expect(ticks).toEqual([1, 2, 4, 5, 3].map(n => [id(n), false]));
   });
 
   it('shows only one owner\'s rows under a filter, open and closed, with their face pressed and no count on what it folds', async () => {

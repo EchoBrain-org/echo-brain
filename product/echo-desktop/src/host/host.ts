@@ -661,7 +661,10 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'projects.activity': {
       const { expect } = params as Params<'projects.activity'>;
-      return forAccount(method, expect, ['project-activity'], stdout => projectActivityView(lastJson(stdout)));
+      const view = (stdout: string) => projectActivityView(lastJson(stdout));
+      const result = await forAccount(method, expect, ['project-activity', '--include-own-notes'], view);
+      // Older local Person clients report an unrecognized flag as a usage failure.
+      return !result.ok && result.failure.code === 'failed' ? forAccount(method, expect, ['project-activity'], view) : result;
     }
     case 'ask.source': {
       const { expect, scope, ref } = params as Params<'ask.source'>;

@@ -369,11 +369,13 @@ export function askCheckView(raw: unknown, asked: number): { items: AskCheckResu
 
 /**
  * What `person project-activity` printed (C2): per project you are in, the
- * newest arrival from someone else that you can read, or null. At most 500,
- * each project once.
+ * newest arrival from someone else that you can read, or null. Own-note
+ * arrivals are included when the opt-in is supported.
  */
-export function projectActivityView(raw: unknown): { items: ProjectActivity[] } {
-  return { items: validated(validatePersonProjectActivityV1, raw).items.map(({ project_id, latest_at }) => ({ project_id, latest_at })) };
+export function projectActivityView(raw: unknown): { items: ProjectActivity[]; latest_private_note_at?: string | null } {
+  const includeOwnNotes = Object.hasOwn(object(raw), 'latest_private_note_at');
+  const { items, latest_private_note_at } = validated(value => validatePersonProjectActivityV1(value, includeOwnNotes), raw);
+  return { items: [...items], ...(includeOwnNotes ? { latest_private_note_at } : {}) };
 }
 
 /**
@@ -568,7 +570,7 @@ function extraction(value: Json): { extraction: Extraction } | Record<string, ne
 export function receiptView(raw: unknown, requestId: string, audience: Audience): Receipt {
   const value = object(raw);
   if (value.request_id !== requestId) throw new ViewError();
-  return { request_id: requestId, audience, ...extraction(value) };
+  return { request_id: requestId, audience, ...extraction(value), ...(value.kind === 'echo-person-update-receipt-v3' ? receivedNoteAt(value) : {}) };
 }
 
 /** The client removed (or never had) its kept copy of this request's document. */
@@ -580,10 +582,14 @@ export function abandonView(raw: unknown, requestId: string): null {
 
 /** NOTE_STATUS holds both a note's full V3 status and the saved-only one sent once you leave a project it names. */
 const NOTE_STATUS: ReadonlySet<unknown> = new Set(['echo-person-update-status-v3', 'echo-person-update-saved-v3']);
+function receivedNoteAt(value: Json): { received_at?: string } {
+  return typeof value.received_at === 'string' && !Number.isNaN(Date.parse(value.received_at)) ? { received_at: value.received_at } : {};
+}
+
 /** A note's V3 status, or a document's V2 status: stored means saved. */
 export function writeStatusView(raw: unknown, kind: 'note' | 'document'): WriteStatus {
   const value = object(kind === 'document' ? unwrap(raw) : raw);
-  if (kind === 'note') return { state: NOTE_STATUS.has(value.kind) && value.status === 'stored' ? 'saved' : 'unknown' };
+  if (kind === 'note') return NOTE_STATUS.has(value.kind) && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
   return value.state === 'saved' ? { state: 'saved', ...extraction(value) } : { state: 'unknown' };
 }
 

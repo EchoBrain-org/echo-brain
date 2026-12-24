@@ -485,6 +485,57 @@ describe('open items: send, update, reassign', () => {
     await expect(sendAll(f, unsent, 'c1', choose)).resolves.toEqual({ sent: 2, not_relevant: 0 });
   });
 
+  const guardedChange = ({ item_id, state, state_set_at, owner, owner_set_at }: PersonOpenItemV1) => {
+    if (state !== 'open' && state !== 'not_relevant') throw new Error('Expected an open or dismissed item');
+    return {
+      schema_version: 1, operation: 'set_state', item_id, state: state === 'open' ? 'not_relevant' : 'open',
+      expected: { state, state_set_at, owner_membership_id: owner.membership_id, owner_set_at },
+    } as const;
+  };
+
+  it('dismisses and reopens a matching item, and checks the snapshot even when the requested state is already set', async () => {
+    const f = await sentFixture();
+    const request = guardedChange(f.ticket);
+    const result = await f.app.set_state({ access_token: 'mina', request });
+    const dismissed = (await item(f, 'ari', f.ticket.item_id)).item;
+    expect(result).toEqual({ state: 'not_relevant', state_set_at: dismissed.state_set_at });
+    f.advance(1_000);
+    await expect(f.app.set_state({ access_token: 'ari', request })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.items.read(f.ticket.item_id)).toMatchObject({ state_set_at: dismissed.state_set_at, state_set_by: f.membership('mina') });
+    await expect(f.app.set_state({ access_token: 'ari', request: guardedChange(dismissed) })).resolves.toEqual({ state: 'open', state_set_at: expect.any(String) });
+  });
+
+  it('refuses a stale dismissal after completion, even if the item is later reopened', async () => {
+    const f = await sentFixture();
+    const { item_id } = f.ticket;
+    const request = guardedChange(f.ticket);
+    await setState(f, 'mina', item_id, 'done');
+    const completed = f.items.read(item_id);
+    await expect(f.app.set_state({ access_token: 'rafael', request })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(f.app.set_state({ access_token: 'ari', request })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.items.read(item_id)).toEqual(completed);
+    f.advance(1_000);
+    await setState(f, 'mina', item_id, 'open');
+    await expect(f.app.set_state({ access_token: 'ari', request })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.items.read(item_id)).toMatchObject({ state: 'open', state_set_by: f.membership('mina') });
+  });
+
+  it('checks the selected owner again when writing, even if reassigned after the permission check', async () => {
+    const f = await sentFixture();
+    const { item_id } = f.ticket;
+    const request = guardedChange(f.ticket);
+    const write = f.items.setState.bind(f.items);
+    vi.spyOn(f.items, 'setState').mockImplementationOnce((...args) => {
+      f.items.assign(item_id, f.membership('rafael'), f.membership('ari'));
+      return write(...args);
+    });
+    await expect(f.app.set_state({ access_token: 'mina', request })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.items.read(item_id)).toMatchObject({ state: 'open', owner_membership_id: f.membership('rafael') });
+    await assign(f, 'ari', item_id, 'mina');
+    await expect(f.app.set_state({ access_token: 'ari', request })).rejects.toMatchObject({ code: 'conflict' });
+    expect(f.items.read(item_id)).toMatchObject({ state: 'open', owner_membership_id: f.ticket.owner.membership_id });
+  });
+
   it('lets only the approver or the owner change state, and a project lead reassign', async () => {
     const f = await sentFixture();
     const ticket = f.ticket.item_id;                                       // sent to Mina, its matched owner

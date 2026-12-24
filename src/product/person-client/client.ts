@@ -527,8 +527,8 @@ export class PersonClient {
     return this.withReadSession((authority, token) => authority.changes(token, signal), signal);
   }
 
-  async projectActivity(signal?: AbortSignal): Promise<PersonProjectActivityV1> {
-    return this.withReadSession((authority, token) => authority.projectActivity(token, signal), signal);
+  async projectActivity(signal?: AbortSignal, includeOwnNotes = false): Promise<PersonProjectActivityV1> {
+    return this.withReadSession((authority, token) => authority.projectActivity(token, signal, includeOwnNotes), signal);
   }
 
   async runs<K extends PersonRunsRequestV1['operation']>(value: Extract<PersonRunsRequestV1, { readonly operation: K }>, signal?: AbortSignal): Promise<PersonRunsResultsV1[K]> {

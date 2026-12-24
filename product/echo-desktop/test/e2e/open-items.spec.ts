@@ -213,3 +213,40 @@ test('an owner change whose reply was lost shows the item as it is now, and hold
   expect(requests('assign')).toHaveLength(1);
   expect(requests('item').map(body => body.item_id).at(-1)).toBe('itm_00000000-0000-4000-8000-000000000031');
 });
+
+
+test('selects and dismisses open follow-ups in bulk, then undoes their dismissal', async () => {
+  app = await launch('granola-review-assign-lost');
+  const { page } = app;
+  await page.getByTestId('sidebar-follow-ups').click();
+  const list = page.getByTestId('follow-ups');
+  await expect(rowOf(ofState(list, 'open'), 'ECHO-12')).toBeVisible();
+  const boxes = list.getByRole('checkbox');
+  const count = await boxes.count();
+  expect(count).toBeGreaterThan(1);
+  await list.getByRole('button', { name: 'Select all shown' }).click();
+  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(count);
+  await expect(list.getByRole('button', { name: `Dismiss ${count}`, exact: true })).toBeVisible();
+  await expect(list.getByRole('button', { name: /^Send \d+$/u })).toHaveCount(0);
+  await list.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  expect(requests('set_state')).toHaveLength(0);
+
+  await list.getByRole('button', { name: 'Select all shown' }).click();
+  await list.getByRole('button', { name: `Dismiss ${count}`, exact: true }).click();
+  const said = list.getByTestId('follow-ups-said');
+  await expect(said).toHaveText(`Dismissed ${count} · Reopen ${count}`);
+  await expect(boxes).toHaveCount(0);
+  await expect(fold(list, 'Dismissed').getByRole('button', { name: `Dismissed · ${count}` })).toBeVisible();
+  const dismissed = requests('set_state');
+  expect(dismissed).toHaveLength(count);
+  expect(dismissed.every(body => body.state === 'not_relevant')).toBe(true);
+  for (const body of dismissed) expect(body.expected).toMatchObject({ state: 'open', owner_membership_id: expect.any(String) });
+  expect(requests('send')).toHaveLength(0);
+  await said.getByRole('button', { name: `Reopen ${count}` }).click();
+  await expect(said).toHaveText(`Reopened ${count}`);
+  await expect(boxes).toHaveCount(count);
+  const reopened = requests('set_state').slice(count);
+  expect(reopened.map(body => body.item_id)).toEqual(dismissed.map(body => body.item_id));
+  for (const body of reopened) expect(body.expected).toMatchObject({ state: 'not_relevant', state_set_at: expect.any(String) });
+});

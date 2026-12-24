@@ -812,6 +812,42 @@ describe('Follow-up lists and item pages', () => {
     expect(requests('send').map(request => (request.items as unknown[]).length)).toEqual([145]);
   });
 
+  it('refreshes Home after a dismissal finishes on another page and stops the remaining batches', async () => {
+    fx.home = { ...emptyHome(), send: [sendRow()] };
+    fx.page = listPage([unsent('1'), unsent('2', other)]);
+    const store = await meetingList();
+    expect(store.needsCount()).toBe(1);
+    fx.hold.send = true;
+    const dismissing = store.sendTicked(false);
+    await flush();
+    await store.openOnlyMe();
+    fx.home = emptyHome();
+    release('send');
+    await dismissing;
+    await flush();
+    expect(requests('send')).toHaveLength(1);
+    expect(store.needsCount()).toBe(0);
+  });
+
+  it('refreshes the badge once for a bulk dismissal on Follow-ups without opening Home or reading any tools', async () => {
+    fx.home = { ...emptyHome(), send: [sendRow()], items: [item('3')] };
+    fx.page = listPage([unsent('1'), unsent('2')]);
+    const store = await start();
+    await store.openYourFollowUps();
+    expect(store.needsCount()).toBe(2);
+    for (const row of list(store).items) store.tickFollowUp(row.item_id);
+    const before = rowsReads();
+    const live = requests('home').length;
+    fx.page = listPage([]);
+    fx.home = { ...fx.home, send: [] };
+    await store.sendTicked(false);
+    await flush();
+    expect(store.getState().route.page).toBe('follow-ups');
+    expect(store.needsCount()).toBe(1);
+    expect(rowsReads()).toBe(before + 1);
+    expect(requests('home')).toHaveLength(live);
+  });
+
   it('keeps the command of a large Send whose outcome is unknown, and replays it whole', async () => {
     const ids = Array.from({ length: 145 }, (_, i) => String(i + 1));
     fx.page = listPage(ids.map(id => unsent(id)));
@@ -917,6 +953,36 @@ describe('Follow-up lists and item pages', () => {
     await flush();
     expect(store.followUpShown()).toBeNull();
     expect(rowsReads()).toBe(before + 1);
+  });
+
+  it('ignores a late badge read from before Undo and waits to refresh a hidden window until it shows', async () => {
+    fx.readItem = item('1');
+    fx.home = { ...emptyHome(), items: [fx.readItem] };
+    const store = await start();
+    await store.openYourFollowUps();
+    await store.openFollowUp(fx.readItem.item_id, fx.readItem);
+    fx.hold.rows = true;
+    fx.readItem = { ...fx.readItem, state: 'done' };
+    await store.setFollowUpState('done');
+    fx.hold.rows = false;
+    fx.readItem = item('1');
+    await store.undoFollowUp();
+    fx.home = emptyHome();
+    release('rows');
+    await flush();
+    expect(store.needsCount()).toBe(1);
+
+    fx.hold.setState = true;
+    const before = rowsReads();
+    const dismissing = store.setFollowUpState('not_relevant');
+    cover(store);
+    fx.readItem = { ...fx.readItem, state: 'not_relevant' };
+    release('setState');
+    await dismissing;
+    expect(rowsReads()).toBe(before);
+    await uncover(store);
+    await flush();
+    expect(store.needsCount()).toBe(0);
   });
 
   it('sends one follow-up from its page, opened by its id alone, and offers one dismissed before it was sent back to its owner', async () => {

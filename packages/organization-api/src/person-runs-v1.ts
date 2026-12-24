@@ -23,6 +23,17 @@ export type PersonRunErrorCodeV1 = 'no_access' | 'unavailable' | 'timed_out' | '
  */
 export type PersonOpenItemsReadV1 = 'rows' | 'counts';
 
+/**
+ * The state and owner when the caller selected a follow-up to dismiss or reopen. A guarded change
+ * answers `conflict` if either value or the time it was set has changed.
+ */
+export interface PersonOpenItemStateGuardV1 {
+  readonly state: 'open' | 'not_relevant';
+  readonly state_set_at: string | null;
+  readonly owner_membership_id: string;
+  readonly owner_set_at: string | null;
+}
+
 // `list` and `home` are separate variants so `Extract<…, { operation: 'list' }>` still names one.
 export type PersonRunsRequestV1 =
   | { readonly schema_version: 1; readonly operation: 'list' }
@@ -44,7 +55,8 @@ export type PersonRunsRequestV1 =
        * `command_id` already sent answers its first counts again for the same items, and `conflict` for any others.
        */
       readonly items: readonly { readonly item_id: string; readonly include: boolean; readonly owner_membership_id?: string }[] }
-  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant' }
+  | { readonly schema_version: 1; readonly operation: 'set_state'; readonly item_id: string; readonly state: 'open' | 'done' | 'not_relevant';
+      readonly expected?: PersonOpenItemStateGuardV1 }
   /** Before Send only its approver may; once sent, its approver, its owner or a lead of one of the decision's active projects. */
   | { readonly schema_version: 1; readonly operation: 'assign'; readonly item_id: string; readonly owner_membership_id: string }
   /** One unsent follow-up from a chat, by its creator only; `include: false` dismisses it. */
@@ -151,7 +163,7 @@ export interface PersonRunsResultsV1 {
            readonly summary: PersonOpenItemsSummaryV1; readonly stages: readonly PersonImpactStageV1[] };
   item: { readonly item: PersonOpenItemV1 };
   send: { readonly sent: number; readonly not_relevant: number };
-  set_state: { readonly state: 'open' | 'done' | 'not_relevant' };
+  set_state: { readonly state: 'open' | 'done' | 'not_relevant'; readonly state_set_at?: string | null };
   assign: { readonly owner: PersonOpenItemPersonV1 };
   send_item: { readonly state: 'open' | 'not_relevant' };
   edit: { readonly expected: string; readonly due_on: string | null };
@@ -255,13 +267,24 @@ function sendItems(value: unknown): Extract<PersonRunsRequestV1, { readonly oper
   return Object.freeze(items);
 }
 
+function stateGuard(value: unknown): PersonOpenItemStateGuardV1 {
+  const expected = asEnumerableRecord(value, 'Runs request expected item');
+  assertExactKeys(expected, ['state', 'state_set_at', 'owner_membership_id', 'owner_set_at'], 'Runs request expected item');
+  return Object.freeze({
+    state: oneOf(expected.state, ['open', 'not_relevant'], 'Runs request expected state'),
+    state_set_at: timestampOrNull(expected.state_set_at, 'Runs request expected state time'),
+    owner_membership_id: membershipId(expected.owner_membership_id, 'Runs request expected owner'),
+    owner_set_at: timestampOrNull(expected.owner_set_at, 'Runs request expected owner time'),
+  });
+}
+
 export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1 {
   const request = asEnumerableRecord(value, 'Runs request');
   const operation = request.operation;
   if (typeof operation !== 'string' || !Object.hasOwn(REQUEST_KEYS, operation)) fail('Runs request operation is invalid');
   const kind = operation as PersonRunsRequestV1['operation'];
   const optional = (kind === 'items' ? ['id', 'cursor', 'read', 'states', 'changed_since'] : kind === 'home' || kind === 'item' ? ['read']
-    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'edit' ? ['expected', 'due_on'] : [])
+    : kind === 'send_item' ? ['owner_membership_id'] : kind === 'set_state' ? ['expected'] : kind === 'edit' ? ['expected', 'due_on'] : [])
     .filter(key => Object.hasOwn(request, key));
   assertExactKeys(request, ['schema_version', 'operation', ...REQUEST_KEYS[kind], ...optional], 'Runs request');
   if (request.schema_version !== 1) fail('Runs request version is invalid');
@@ -305,7 +328,11 @@ export function validatePersonRunsRequestV1(value: unknown): PersonRunsRequestV1
         command_id: matching(request.command_id, COMMAND_ID, 'Runs request command id'), items: sendItems(request.items),
       });
     case 'set_state':
-      return Object.freeze({ schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'), state: oneOf(request.state, SET_STATES, 'Runs request state') });
+      return Object.freeze({
+        schema_version: 1 as const, operation: kind, item_id: itemId(request.item_id, 'Runs request item id'),
+        state: oneOf(request.state, SET_STATES, 'Runs request state'),
+        ...(Object.hasOwn(request, 'expected') ? { expected: stateGuard(request.expected) } : {}),
+      });
     case 'send_item': {
       const picked = Object.hasOwn(request, 'owner_membership_id');
       if (typeof request.include !== 'boolean') fail('Runs request send include is invalid');
@@ -491,7 +518,8 @@ function stage(value: unknown): PersonImpactStageV1 {
 export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(operation: K, value: unknown): PersonRunsResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(RESULT_KEYS, operation)) fail('Runs response operation is invalid');
   const result = asEnumerableRecord(value, 'Runs response');
-  assertExactKeys(result, RESULT_KEYS[operation], 'Runs response');
+  const stateTime = operation === 'set_state' && Object.hasOwn(result, 'state_set_at');
+  assertExactKeys(result, stateTime ? ['state', 'state_set_at'] : RESULT_KEYS[operation], 'Runs response');
   const checked = (response: PersonRunsResultsV1[keyof PersonRunsResultsV1]): PersonRunsResultsV1[K] => {
     if (utf8ByteLength(JSON.stringify(response)) > PERSON_RUNS_MAX_RESPONSE_BYTES_V1) fail('Runs response exceeds its bound');
     return Object.freeze(response) as PersonRunsResultsV1[K];
@@ -537,7 +565,10 @@ export function validatePersonRunsResultV1<K extends keyof PersonRunsResultsV1>(
     case 'send':
       return checked({ sent: count(result.sent, 'Send sent count'), not_relevant: count(result.not_relevant, 'Send not-relevant count') });
     case 'set_state':
-      return checked({ state: oneOf(result.state, SET_STATES, 'Set state result') });
+      return checked({
+        state: oneOf(result.state, SET_STATES, 'Set state result'),
+        ...(stateTime ? { state_set_at: timestampOrNull(result.state_set_at, 'Set state result time') } : {}),
+      });
     case 'send_item':
       return checked({ state: oneOf(result.state, ['open', 'not_relevant'] as const, 'Send item result') });
     case 'edit':

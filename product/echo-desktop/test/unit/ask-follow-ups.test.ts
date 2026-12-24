@@ -110,7 +110,9 @@ describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => 
   }
 
   it('runs with the meeting still on screen, and stays there when every task it drafted was filed on the meeting', async () => {
+    card = null;
     const { store, bar } = await onMeeting();
+    expect(store.needsCount()).toBe(0);
     meetingItems = [DRAFT];
     const release = held.hold('ask.run');
     void store.ask('Also ask Maya to send the slides.');
@@ -119,12 +121,18 @@ describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => 
     expect(store.askOnScreen()).toBe(false);
     expect(store.getState().reader?.ref.id).toBe(meeting);
     expect(text(byTestId(bar(), 'page-asking'))).toContain('Asking about Private meeting');
+    card = drafted();
     release(ok(answer));
     await flush();
     expect(store.getState().ask).toBeNull();
     expect(store.getState().reader?.ref.id).toBe(meeting);
     expect(store.getState().timeline.turns.at(-1)?.answer.follow_ups).toEqual([DRAFT]);
     expect(byTestId(bar(), 'page-asking')).toHaveLength(0);
+    expect(store.needsCount()).toBe(1);
+    await store.readAskCards([DRAFT]);
+    await store.sendAskCard(DRAFT, false);
+    await flush();
+    expect(store.needsCount()).toBe(0);
   });
 
   it.each([
@@ -421,7 +429,12 @@ describe('an answer that drafted a follow-up (ADR-0053)', () => {
     const shown = cardOf(thread());
     expect(shown.props['data-state']).toBe('not_relevant');
     expect(text(byTestId(shown, 'ask-follow-up-line'))).toBe('From this chat · Dismissed');
-    expect(text(byTestId(shown, 'ask-follow-up-said'))).toBe('Dismissed');
+    expect(text(shown).match(/Dismissed/gu)).toHaveLength(1);
+
+    card = { ...card!, state: 'open', owner: ownedBy(sam) };
+    await store.readAskCards([DRAFT]);
+    expect(cardOf(thread()).props['data-state']).toBe('open');
+    expect(text(cardOf(thread()))).not.toContain('Dismissed');
   });
 
   it('writes each draft\'s line into Copy answer, never one dismissed', async () => {

@@ -57,7 +57,7 @@ interface Contract {
   /** The Ask timeline's reads (ADR-0047): the source check's request and answer, and what arrived in your projects. */
   validatePersonAskCheckRequestV1(value: unknown): { items: { citation: Record<string, unknown> }[] };
   validatePersonAskCheckV1(value: unknown): unknown;
-  validatePersonProjectActivityV1(value: unknown): unknown;
+  validatePersonProjectActivityV1(value: unknown, includeOwnNotes?: boolean): unknown;
   validatePersonRunsRequestV1(value: unknown): RunsRequest;
   validatePersonRunsResultV1(operation: string, value: unknown): unknown;
   /** Personal review requests never select a provider. */
@@ -377,8 +377,9 @@ function threadsAnswer(request: {
 }
 
 /** Project activity (C2): every project you are in, with its newest arrival from someone else, or null. */
-function projectActivityOf(projects: readonly { project_id: string }[], arrivals: ReadonlyMap<string, string>): Record<string, unknown> {
-  return { schema_version: 1, kind: 'echo-person-project-activity-v1', items: projects.map(project => ({ project_id: project.project_id, latest_at: arrivals.get(project.project_id) ?? null })) };
+function projectActivityOf(projects: readonly { project_id: string }[], arrivals: ReadonlyMap<string, string>, own?: { projectAt(id: string): string | null; privateAt: string | null }): Record<string, unknown> {
+  return { schema_version: 1, kind: 'echo-person-project-activity-v1', items: projects.map(project => ({ project_id: project.project_id, latest_at: arrivals.get(project.project_id) ?? null,
+    ...(own ? { latest_own_note_at: own.projectAt(project.project_id) } : {}) })), ...(own ? { latest_private_note_at: own.privateAt } : {}) };
 }
 
 export function installTestAuthority(home: string, fixturesDirectory: string, SessionStore: new (home: string) => unknown) {
@@ -1032,8 +1033,16 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   // clock the page keeps when you last opened a project: Apollo's newest arrival, and a row of its list.
   const arrivals = new Map<string, string>();
   const arrive = () => {
+    if (mode === 'capture-activity' && elsewhere('captures-arrived')) {
+      const captures = JSON.parse(readFileSync(join(home, 'captures-arrived'), 'utf8')) as { title: string; at: string; private: boolean }[];
+      for (const capture of captures) {
+        const id = `ctx_${createHash('sha256').update(capture.title).digest('hex')}`;
+        catalog.set(id, { received_at: capture.at, title: capture.title, text: capture.title, audience: capture.private ? { kind: 'only_me' } : { kind: 'project', project_id: apollo } });
+        ownNotes.add(id);
+        if (!capture.private) filed.set(apollo, [...new Set([...(filed.get(apollo) ?? []), id])]);
+      }
+    }
     if (mode !== 'project-activity' || arrivals.size > 0 || !elsewhere('activity-arrived')) return;
-    const apollo = desktop.projects[0]!.project_id;
     const at = new Date().toISOString();
     const id = `ctx_${'d'.repeat(64)}`;
     catalog.set(id, { received_at: at, title: 'Launch checklist v2', text: 'Mina added the launch checklist v2.', audience: { kind: 'projects' } });
@@ -1447,7 +1456,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           if (!item) return failure('not_found', 404);
           if (item.state === 'unsent') return failure('invalid_request', 400);
           if (item.state !== request.state) Object.assign(item, { state: request.state, state_set_at: now(), state_set_by: ARI });
-          return result('set_state', { state: request.state });
+          return result('set_state', { state: request.state, ...(request.expected ? { state_set_at: item.state_set_at } : {}) });
         }
         // An owner picked (F2): before Send by its approver only (`picked`), after it by its approver or owner (`reassigned`).
         // Its owner again writes nothing, unless the item only fell back to its approver: then the pick claims it.
@@ -1901,8 +1910,12 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }
     if (method === 'GET' && path === '/v1/person/project-activity') {
       arrive();
-      const activity = projectActivityOf(listed(), arrivals);
-      api.validatePersonProjectActivityV1(activity);
+      const includeOwn = url.search === '?include_own_notes=1';
+      const newest = (ids: readonly string[]) => ids.filter(id => ownNotes.has(id)).map(id => catalog.get(id)!.received_at).sort().at(-1) ?? null;
+      const activity = projectActivityOf(listed().filter(project => (projectStatus.get(project.project_id) ?? 'active') === 'active'), arrivals, includeOwn ? {
+        projectAt: id => newest(filed.get(id) ?? []), privateAt: newest([...ownNotes].filter(id => catalog.get(id)?.audience.kind === 'only_me')),
+      } : undefined);
+      api.validatePersonProjectActivityV1(activity, includeOwn);
       return json(activity);
     }
     // Ask, `/v7` (research tool contract v1): the V8 answer, which every Ask asks for.

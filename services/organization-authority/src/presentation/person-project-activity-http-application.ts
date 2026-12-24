@@ -9,6 +9,7 @@ import type { PersonProjectActivityV1 } from "@echo-brain/organization-api";
 export interface PersonProjectActivityHttpApplicationV1 {
   read(input: {
     readonly access_token: string;
+    readonly include_own_notes?: boolean;
     readonly signal?: AbortSignal;
   }): Promise<PersonProjectActivityV1>;
 }

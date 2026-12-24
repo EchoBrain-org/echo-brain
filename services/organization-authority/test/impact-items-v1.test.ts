@@ -208,6 +208,21 @@ describe('SQLite open items v1', () => {
     expect(f.items.assign(a!.item_id, f.rafael, f.mina)).toMatchObject({ owner_membership_id: f.rafael, owner_match: 'reassigned' });
   });
 
+  it('requires all four selection fields to match in the state update', async () => {
+    const f = await sentItemFixture();
+    const before = f.items.read(f.itemId)!;
+    const expected = { state: 'open', state_set_at: before.state_set_at, owner_membership_id: f.mina, owner_set_at: before.owner_set_at } as const;
+    f.advance(1_000);
+    for (const stale of [
+      { ...expected, state: 'not_relevant' }, { ...expected, state_set_at: null },
+      { ...expected, owner_membership_id: f.rafael }, { ...expected, owner_set_at: null },
+    ] as const) {
+      expect(f.items.setState(f.itemId, 'not_relevant', ARI, stale)).toBeUndefined();
+      expect(f.items.read(f.itemId)).toEqual(before);
+    }
+    expect(f.items.setState(f.itemId, 'not_relevant', ARI, expected)).toMatchObject({ state: 'not_relevant', state_set_by: ARI });
+  });
+
   it('changes the state only of a sent item, and reassigns a sent item', async () => {
     const f = await doneRunWithItems(['46', '47']);
     const [a, b] = f.items.forRun(f.run.run_id);

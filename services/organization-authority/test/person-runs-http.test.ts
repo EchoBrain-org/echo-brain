@@ -59,6 +59,12 @@ describe('person runs HTTP transport', () => {
     expect((await post(base, { ...quiet, read: 'counts' })).status).toBe(400);
     expect((await post(base, { schema_version: 1, operation: 'set_state', item_id: ITEM, state: 'unsent' })).status).toBe(400);
     expect(methods.set_state).toHaveBeenCalledTimes(1);
+    const expected = { state: 'not_relevant', state_set_at: '2026-10-07T10:00:00.000Z', owner_membership_id: MEMBER, owner_set_at: null };
+    const reopen = { schema_version: 1, operation: 'set_state', item_id: ITEM, state: 'open', expected };
+    expect((await post(base, reopen)).status).toBe(200);
+    expect(methods.set_state).toHaveBeenLastCalledWith({ access_token: 'fixture', request: reopen, signal: expect.any(AbortSignal) });
+    expect((await post(base, { ...reopen, expected: { ...expected, state: 'done' } })).status).toBe(400);
+    expect(methods.set_state).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a sweep of any scope with 400 before any method: sweeps are retired (SVC-2)', async () => {
