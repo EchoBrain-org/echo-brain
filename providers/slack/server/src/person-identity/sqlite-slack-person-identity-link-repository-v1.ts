@@ -152,11 +152,6 @@ export interface CompleteBrowserSlackIdentityLinkInputV1 {
   readonly now: string;
 }
 
-/**
- * SQLite repository adapter. It persists only challenge and identity-link
- * state in the frozen D2 baseline; authentication and token retrieval remain
- * Authority/runtime ports.
- */
 export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIdentityLinkRepositoryPort {
   constructor(
     private readonly options: CreateSqliteSlackPersonIdentityLinkWorkflowV1Input,

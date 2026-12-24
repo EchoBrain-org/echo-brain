@@ -155,10 +155,7 @@ function preservesStoredVerification(
  * hash) on the exact same Nango connection. That connection now holding
  * another workspace or bot refuses it as workspace_mismatch; the owner
  * reconnects to the original one. Any other active connection refuses the
- * install as already_connected. ECHO writes nothing for either: replacing an
- * organization's connection is out of scope for v1 because it leaves decided
- * approval cards unable to restart. A connection stored before in-app setup
- * refuses it too, with the replace-rehearsal message.
+ * install as already_connected.
  */
 export async function activateNangoSlackConnectionV1(
   input: ActivateNangoSlackConnectionInputV1,
