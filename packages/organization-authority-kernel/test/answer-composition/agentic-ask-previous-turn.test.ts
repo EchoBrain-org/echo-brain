@@ -205,7 +205,7 @@ describe("Ask again on the V8 Ask (ADR-0047)", () => {
   });
 
   it("arranges the answer in blocks and keeps since beside it", async () => {
-    const { run, ask } = again({ lists: [], blocks: [{ block: "answer", sentences: [{ text: "Dev Patel owns the THERM-482 fix.", evidence: ["E1"] }] }], since: [{ text: "The owner changed to Dev Patel.", evidence: ["E1"] }], not_found: [] });
+    const { run, ask } = again({ blocks: [{ block: "answer", sentences: [{ text: "Dev Patel owns the THERM-482 fix.", evidence: ["E1"] }] }], since: [{ text: "The owner changed to Dev Patel.", evidence: ["E1"] }], not_found: [] });
     const response = await ask.answer({ question: ASK_AGAIN.question, previous: ASK_AGAIN });
     expect(run.of("writer")[0]!.schema).toBe(answerBlocksSinceSchema);
     expect(run.of("writer")[0]!.max_output_tokens).toBe(16_000);
