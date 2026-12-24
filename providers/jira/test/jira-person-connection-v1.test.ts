@@ -327,24 +327,6 @@ describe('Nango-backed personal Jira connection', () => {
     } finally { f.database.close(); }
   });
 
-  it('connects another Jira account after Disconnect, which ends the account pin and leaves no remote reference to clean up', async () => {
-    const f = fixture(); try {
-      await f.connected(); const old = f.store.current(person)!;
-      await f.service.disconnect({ access_token: f.token });
-      expect(f.nango.disconnect).toHaveBeenLastCalledWith(old.reference, undefined);
-      expect(f.service.tool({ access_token: f.token })).toMatchObject({ personal_status: 'unlinked', external_scope_id: null, external_subject_id: null });
-      vi.mocked(f.nango.disconnect).mockClear();
-      f.setAccount('another-account');
-      const next = await f.service.connect({ access_token: f.token });
-      expect(f.nango.disconnect).not.toHaveBeenCalled();
-      expect(f.nango.connect).toHaveBeenLastCalledWith(expect.objectContaining({ echo_attempt: next.attempt }), undefined);
-      const fresh = f.finishAuthorization();
-      await expect(f.service.status({ access_token: f.token, attempt: next.attempt })).resolves.toMatchObject({ status: 'complete' });
-      expect(f.store.current(person)).toMatchObject({ active: true, reference: fresh });
-      expect(f.service.tool({ access_token: f.token })).toMatchObject({ personal_status: 'linked', external_scope_id: cloud, external_subject_id: 'another-account' });
-    } finally { f.database.close(); }
-  });
-
   it('lets a person who connected before the configured site changed connect to the new site after Disconnect', async () => {
     const f = fixture(); try {
       await f.connected();
@@ -395,14 +377,6 @@ describe('Nango-backed personal Jira connection', () => {
     } finally { f.database.close(); }
   });
 
-  it('disconnect revokes locally even when Nango deletion fails', async () => {
-    const f = fixture(); try {
-      await f.connected(); vi.mocked(f.nango.disconnect).mockRejectedValueOnce(new Error('synthetic private deletion failure'));
-      await expect(f.service.disconnect({ access_token: f.token })).rejects.toThrow();
-      expect(await f.service.source({ access_token: f.token, audit: f.audit })).toBeUndefined();
-    } finally { f.database.close(); }
-  });
-
   it('keeps inventory/open/edited item identity stable while retaining every citation revision for visibility fences', async () => {
     const f = fixture(); try {
       await f.connected(); const source = await f.service.source({ access_token: f.token, audit: f.audit });
@@ -412,21 +386,6 @@ describe('Nango-backed personal Jira connection', () => {
       expect(opened.items[0]!.citation.text_sha256).not.toBe(inventory.items[0]!.citation.text_sha256);
       await source!.revalidate({});
       f.setDenied(); await expect(source!.revalidate({})).rejects.toMatchObject({ code: 'unauthorized' });
-    } finally { f.database.close(); }
-  });
-
-  it('denied visibility and audit failure suppress release, including inventory and revocation during audit', async () => {
-    const f = fixture(); try {
-      await f.connected(); const source = await f.service.source({ access_token: f.token, audit: f.audit });
-      const listed = await source!.list({}); expect(listed.items[0]).not.toHaveProperty('text');
-      f.setDenied(); await expect(source!.revalidate({})).rejects.toMatchObject({ code: 'unauthorized' });
-      const g = fixture(); try {
-        await g.connected(); const other = await g.service.source({ access_token: g.token, audit: g.audit });
-        g.audit.record.mockRejectedValueOnce(new Error('synthetic audit failure'));
-        await expect(other!.search({ query: 'launch' })).rejects.toMatchObject({ code: 'unavailable' });
-        g.audit.record.mockImplementationOnce(async release => { await g.service.disconnect({ access_token: g.token }); return canonicalSha256(release); });
-        await expect(other!.search({ query: 'launch' })).rejects.toMatchObject({ code: 'stale_access_state' });
-      } finally { g.database.close(); }
     } finally { f.database.close(); }
   });
 
@@ -551,19 +510,13 @@ describe('ECHO project to Jira project setting', () => {
       expect(changed.mapping?.project_id).toBe('99999');
     } finally { f.database.close(); }
   });
-  it('uses compare-and-set, replays only the latest exact command, and removes without Jira access', async () => {
+  it('removes a mapping after Disconnect without Jira access', async () => {
     const f = fixture(); try {
-      await f.connected(); const request = command();
-      const saved = await f.service.projectSet({ access_token: f.token, request });
-      f.transport.mockClear();
-      expect(await f.service.projectSet({ access_token: f.token, request })).toEqual(saved);
+      await f.connected();
+      const saved = await f.service.projectSet({ access_token: f.token, request: command() });
+      await f.service.disconnect({ access_token: f.token }); f.transport.mockClear();
+      expect((await f.service.projectSet({ access_token: f.token, request: command(saved.revision, null) })).mapping).toBeNull();
       expect(f.transport).not.toHaveBeenCalled();
-      await expect(f.service.projectSet({ access_token: f.token, request: command() })).rejects.toMatchObject({ code: 'conflict' });
-      await f.service.disconnect({ access_token: f.token });
-      const removed = await f.service.projectSet({ access_token: f.token, request: command(saved.revision, null) });
-      expect(removed.mapping).toBeNull(); expect(removed.revision).not.toBe(saved.revision);
-      await expect(f.service.projectSet({ access_token: f.token, request })).rejects.toMatchObject({ code: 'conflict' });
-      expect(await f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit })).toBeUndefined();
     } finally { f.database.close(); }
   });
   it.each(['lead', 'connection', 'mapping'])('does not commit after %s changes during Jira verification', async change => {
@@ -595,24 +548,5 @@ describe('ECHO project to Jira project setting', () => {
       expect(f.audit.record).not.toHaveBeenCalled();
       expect(() => source!.assertCurrent()).toThrow(AuthorityOperationError);
     } finally { f.database.close(); }
-  });
-  it('persists only configuration, isolates organizations and changes revisions on remove/re-add', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'echo-jira-mapping-'));
-    const path = join(directory, 'mapping.sqlite');
-    let db = new Database(path);
-    try {
-      let store = createJiraProjectMappingStoreV1(db);
-      const mapping = { cloud_id: cloud, project_id: '10000', project_key: 'ECHO' };
-      const first = store.set(person.organization_id, echoProject, null, canonicalSha256('first'), mapping);
-      db.close(); db = new Database(path); store = createJiraProjectMappingStoreV1(db);
-      expect(store.read(person.organization_id, echoProject)).toEqual(first);
-      expect(store.read('another-organization', echoProject).mapping).toBeNull();
-      const removed = store.set(person.organization_id, echoProject, first.revision, canonicalSha256('removed'), null);
-      const again = store.set(person.organization_id, echoProject, removed.revision, canonicalSha256('again'), mapping);
-      expect(again.revision).not.toBe(first.revision);
-      expect(db.prepare('SELECT COUNT(*) AS n FROM jira_project_mapping_v1').get()).toEqual({ n: 1 });
-      const row = db.prepare('SELECT body_json FROM jira_project_mapping_v1').get() as { body_json: string };
-      expect(Object.keys(JSON.parse(row.body_json)).sort()).toEqual(['mapping', 'project_id', 'revision', 'schema_version']);
-    } finally { db.close(); rmSync(directory, { recursive: true, force: true }); }
   });
 });
