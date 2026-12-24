@@ -81,7 +81,7 @@ describe("private Person onboarding invitation", () => {
     writeFileSync(path, "existing\n", { mode: 0o600 });
     const input = options(path);
 
-    expect(() => writePersonOnboardingInvitation(input)).toThrow("already exists");
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("Person onboarding output file already exists");
     expect(input.issue_login_grant).not.toHaveBeenCalled();
     expect(readFileSync(path, "utf8")).toBe("existing\n");
   });

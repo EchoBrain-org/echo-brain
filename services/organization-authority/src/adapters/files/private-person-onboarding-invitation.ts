@@ -93,6 +93,9 @@ export function writePersonOnboardingInvitation(input: {
     throw new Error("Person onboarding expected email is invalid");
   }
   assertPrivateParent(path);
+  if (lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+    throw new Error("Person onboarding output file already exists");
+  }
   const descriptor = openSync(path, "wx", 0o600);
   try {
     fchmodSync(descriptor, 0o600);
