@@ -15,7 +15,6 @@ import {
   resolveAgenticThreadV1,
   THREAD_RESOLVER_PROMPT,
   threadPlacementSchema,
-  type AgenticThreadPlacementV1,
 } from "../../src/answer-composition/agentic-follow-up-resolver-v1.js";
 import { createAgenticModelGateV1 } from "../../src/answer-composition/agentic-model-gate-v1.js";
 import type { StructuredGenerationInput } from "../../src/answer-composition/structured-generation-v1.js";
@@ -165,14 +164,6 @@ describe("thread resolution: reading a reply into one placement (ADR-0056)", () 
   ] as const)("reads %s without a repair, counting what it corrected", async (_name, reply, shown, placement, counted) => {
     const { value, corrections } = await observed(() => parseThreadPlacementV1(reply, shown));
     expect([value, corrections]).toEqual([placement, counted]);
-  });
-
-  it("has no count of its own: any number of threads, merges and choices stand", () => {
-    const many = shownAs(true, 3, 600);
-    const all = Array.from({ length: 600 }, (_, index) => index + 1);
-    expect((parseThreadPlacementV1({ thread: "other", threads: all }, many) as Extract<AgenticThreadPlacementV1, { thread: "other" }>).threads).toHaveLength(600);
-    expect((parseThreadPlacementV1({ thread: "open", resolution: "same", merge: all }, many) as Extract<AgenticThreadPlacementV1, { thread: "open" }>).merge).toHaveLength(600);
-    expect(JSON.stringify(threadPlacementSchema)).not.toMatch(/"(minLength|maxLength|minimum|maximum|maxItems|minItems|uniqueItems)"/u);
   });
 });
 

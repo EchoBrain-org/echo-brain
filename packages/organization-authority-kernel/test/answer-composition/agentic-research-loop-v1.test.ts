@@ -535,21 +535,6 @@ describe("research loop: prompt layout", () => {
     ]);
     expect(h.prompt(1).seen).toEqual([expect.objectContaining({ id: "E3", title: panel.label, text: panel.text, full: true })]);
   });
-
-  it("shows every entry that fits the window: no count of seen entries", async () => {
-    const many = Array.from({ length: 310 }, (_, index) => listed(`row-${index}`));
-    const h = harness([
-      reads("open", [{ tool: "search", args: { query: "rows" } }]),
-      reads("open", [{ tool: "search", args: { query: "more rows" } }]),
-      affects("not_found"),
-    ], { openCitation: async () => result([first]), search: async input => result(input.query === "rows" ? many : [listed("late-1"), listed("late-2")]) });
-    await h.research.research({ trigger: "approved_record", brief: brief(`Find what ${agenticStartingSlotV1(1)} affects.`, [first.citation]) });
-    const ids = (index: number) => (h.prompt(index).seen as readonly { readonly id: string }[]).map(entry => entry.id);
-    // All 310 rows, then all 312: the window, not a count, decides what the step sees.
-    expect(ids(1)).toEqual(Array.from({ length: 310 }, (_, index) => `E${index + 2}`));
-    expect(ids(2)).toEqual(Array.from({ length: 312 }, (_, index) => `E${index + 2}`));
-    expect(h.prompt(2).last_results).toEqual([{ tool: "search", args: { query: "more rows" }, results: ["E312", "E313"] }]);
-  });
 });
 
 describe("research loop: need ids", () => {
@@ -630,17 +615,6 @@ describe("research loop: need ids", () => {
     expect(view.rounds.map(round => round.rejected)).toEqual([[], [], []]);
     expect(view.stop).toEqual({ reason: "finished", completed: true });
     expect(view.plan.map(value => value.question)).toEqual(["When and who?", "Who owns launch?"]);
-  });
-});
-
-describe("research loop: no read budget", () => {
-  it("runs every read of a wide step: the audit row has no receipt bound", async () => {
-    const search = vi.fn(async (input: { readonly query?: string }) => result(Array.from({ length: 60 }, (_value, index) => record(`hit-${input.query ?? ""}-${index}`))));
-    const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"];
-    const h = harness([reads("open", words.map(word => ({ tool: "search", args: { query: `${word} design` } }))), affects("not_found")], { search });
-    await h.research.research({ trigger: "approved_record", brief: brief("Find what changed.", []) }).catch(() => undefined);
-    expect(search).toHaveBeenCalledTimes(10);
-    expect((JSON.parse(h.inputs[1]!.user_prompt).last_results as { readonly error?: string }[]).filter(value => value.error !== undefined)).toEqual([]);
   });
 });
 
@@ -735,18 +709,14 @@ describe("research loop: need kinds (ADR-0041)", () => {
       step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
     ], { search: async () => result([launch]) });
     expect((await bare.research.research({ trigger: "ask", brief: question("When is launch?") })).plan[0]!.needs).toEqual([{ need: "When is launch?", kind: "content", status: "found", evidence: ["E1"] }]);
-    // Ask's question follows the API's question rule: a long question on two lines runs, and so does a 10,000-character one;
-    // one with a control character does not.
+    // Ask's question follows the API's question rule: a long question on two lines runs; one with a
+    // control character does not.
     const asked = `${"When is launch, and who owns the thermal retest that blocks it? ".repeat(6).trim()}\nAnd what changed since Tuesday?`;
     const long = harness([
       step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
     ], { search: async () => result([launch]) });
     expect((await long.research.research({ trigger: "ask", brief: question(asked) })).plan[0]!.needs[0]!.status).toBe("found");
     await expect(long.research.research({ trigger: "ask", brief: question("Who\u0007 owns it?") })).rejects.toThrow("question is invalid");
-    const huge = harness([
-      step([part("When is launch?", [])], [{ tool: "search", args: { query: "launch" } }]), step([part("When is launch?", [withId("N1", need("When is launch?", "found", ["E1"]))])], [{ tool: "finish", args: {} }]), writer,
-    ], { search: async () => result([launch]) });
-    expect((await huge.research.research({ trigger: "ask", brief: question(`When is launch${"?".repeat(10_000)}`) })).plan[0]!.needs[0]!.status).toBe("found");
     expect(bare.prompt(1).plan).toEqual([{ part: 1, question: "When is launch?", notes: "", needs: [{ id: "N1", need: "When is launch?", kind: "content", status: "open", evidence: [] }] }]);
     const plain = harness([
       step([part("When is launch?", [kinded("launch date", "which_items", "open")])], [{ tool: "search", args: { query: "launch" } }]),

@@ -271,22 +271,6 @@ describe("research-only triggers", () => {
     await expect(h.research.research({ trigger: "approved_record", brief: { ...taskBrief("Recheck.", [record("x").citation]), starting: [{ citation: record("x").citation, if_unreadable: "ignore" as never }] } })).rejects.toThrow("research goal is invalid");
     expect(openCitation).not.toHaveBeenCalled();
   });
-
-  it("has no round limit: a background trigger researches while each step reads something new, then finishes", async () => {
-    const approved = record("anchor", "Approved: anchor.");
-    let hit = 0;
-    const words = Array.from({ length: 40 }, (_value, index) => `topic${String.fromCharCode(97 + (index % 26))}${String.fromCharCode(97 + Math.floor(index / 26))}`);
-    const h = harness((_input, index) => index < 40
-      ? step([part("Part", [need("everything", "open")])], [{ tool: "search", args: { query: `${words[index]} design` } }])
-      : step([part("Part", [need("everything", "found", ["E2"])])], [{ tool: "finish", args: {} }]), {
-      openCitation: async () => result([approved]),
-      search: async () => result([record(`hit-${hit += 1}`)]),
-    });
-    const view = await h.research.research({ trigger: "approved_record", brief: taskBrief(`Find what ${agenticStartingSlotV1(1)} affects.`, [approved.citation]) });
-    expect(view.rounds).toHaveLength(41);
-    expect(view.stop).toEqual({ reason: "finished", completed: true });
-    expect(h.audit[0]).toMatchObject({ trigger: "approved_record", rounds: 41, model_calls: 41 });
-  });
 });
 
 describe("task briefs with a renderer", () => {

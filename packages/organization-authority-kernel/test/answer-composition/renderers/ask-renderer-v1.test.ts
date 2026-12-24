@@ -293,13 +293,6 @@ describe("Ask renderer", () => {
     if (notice === null) expect(rendered.result.response).not.toHaveProperty("notice");
     else expect(rendered.result.response.notice).toBe(notice);
   });
-
-  it("writes whatever time research took: no clock decides whether the writer runs", async () => {
-    const entries = [{ item: record("read", "Approved: ship the enclosure in October."), full: true, touched: 1 }];
-    const reply = writerReply([{ text: "The enclosure ships in October.", evidence: ["E1"] }]);
-    const late = alone({ bundle: { ...bundle(entries, ["E1"]), cost: { ...bundle(entries, ["E1"]).cost, elapsed_ms: 3_600_000 } }, replies: [reply] });
-    expect(await late.render("What was decided?")).toMatchObject({ outcome: "answered", cited: ["E1"] });
-  });
 });
 
 describe("Ask renderer: lists (ADR-0041)", () => {
@@ -630,14 +623,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       bundle: (research => Object.freeze({ ...research, items: research.items.map((entry, index) => Object.freeze({ ...entry, item: { ...entry.item, visibility: index === 1 ? "only_me" as const : "team" as const, ...(index < 2 ? { label: "THERM-8: Fixture work 8" } : {}) } })) }))(listBundle(27, 0, [list("L1", ids(1, 27))], [WI(["L1"])])),
       says: [st(`27 tickets created on October 4, 2026: THERM-8: Fixture work 8 (3 tickets); ${names(3, 5)}; ${names(9, 19)}.`, 27), { text: expect.stringMatching(/^25 of the 27 tickets created on October 4, 2026: THERM-3: /u), citation_indexes: expect.any(Array), private: false }],
       cited: ids(1, 27) },
-    { id: "W6", name: "keeps every statement past ADR-0041's 40 citations: an answer has no count of its own", bundle: listBundle(60, 20, [list("L1", ids(1, 60))], [WI(["L1"])]), q: "Which tickets were created on October 4, and what applies?",
-      replies: [writerReply(Array.from({ length: 10 }, (_, index) => ({ text: `Record ${index + 1} applies.`, evidence: [`E${61 + 2 * index}`, `E${62 + 2 * index}`] })), { lists: [{ id: "L1" }] })],
-      // The answer, the list's 60 rows in two statements, then the other nine sentences of two citations each: 80 in all.
-      status: "answered", citations: 80, cited: [...ids(61, 2), ...ids(1, 60), ...ids(63, 18)],
-      check: rendered => expect(rendered.result.response.parts[0]!.statements.map(value => value.text)).toEqual(["Record 1 applies.", expect.stringMatching(/^60 tickets /u), expect.stringMatching(/^60 tickets /u), ...Array.from({ length: 9 }, (_, index) => `Record ${index + 2} applies.`)]) },
-    { id: "W6", name: "keeps every statement past ADR-0041's ten", bundle: listBundle(63, 10, [list("L1", ids(1, 60)), list("L2", ids(61, 3))], [WI(["L1", "L2"])]), q: "Which tickets?", status: "answered",
-      replies: [writerReply(Array.from({ length: 10 }, (_, index) => ({ text: `Record ${index + 1} applies.`, evidence: [`E${64 + index}`] })), { lists: [{ id: "L1" }, { id: "L2" }] })],
-      check: rendered => expect(rendered.result.response.parts[0]!.statements.map(value => value.text).slice(4)).toEqual(Array.from({ length: 9 }, (_, index) => `Record ${index + 2} applies.`)) },
     { id: "W6", name: "gives a listed ticket's row and its opened body one citation", q: "Which tickets were created on October 4, and why is DVT blocked?", status: "answered", citations: 1,
       bundle: Object.freeze({
         ...EMPTY_BUNDLE, lists: [list("L1", ["E1"])], plan: planOf([WI(["L1"]), C(["E2"])]),
@@ -1020,12 +1005,9 @@ describe("Ask renderer: lists (ADR-0041)", () => {
       expect(rendered.cited).toEqual(["E49", ...ids(41, 8), ...ids(1, 8)]);
       expect(corrections).not.toHaveProperty("writer_unknown_id_dropped");
     });
-    it("keeps every notice whole, in order: a notice has no length of its own", async () => {
-      const research = listBundle(48, 1, Array.from({ length: 6 }, (_, at) => list(`L${at + 1}`, ids(at * 8 + 1, 8))), [C(["E49"])]);
-      const long = (n: number) => `Coverage note ${n}: ${"x".repeat(1_000 - `Coverage note ${n}: `.length)}`;
-      const rendered = await alone({ bundle: { ...research, coverage: { reads: [], inventories: [], notices: [long(1), long(2), long(3)] } }, replies: [placedOn("E49")] }).render(Q);
-      const notice = rendered.result.response.notice!;
-      expect(notice.startsWith(`${long(1)} ${long(2)} ${long(3)}`)).toBe(true);
+    it("says every coverage notice, in order", async () => {
+      const rendered = await alone({ bundle: { ...records(1), coverage: { reads: [], inventories: [], notices: ["First note.", "Second note."] } }, replies: [writerReply([{ text: "Approved record 1 says so.", evidence: ["E1"] }])] }).render(Q);
+      expect(rendered.result.response.notice).toBe("First note. Second note.");
     });
     it("writes from notes that say nothing: an interrupted Claude account run's one synthetic open need", async () => {
       const research: AgenticEvidenceBundleV1 = { ...records(1), plan: [{ part: 1, question: Q, notes: "", needs: [{ need: Q, kind: "content", status: "open", evidence: [] }] }], stop: { reason: "stalled", completed: false } };

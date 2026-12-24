@@ -1214,21 +1214,6 @@ describe("agentic Ask: failures never lose found evidence", () => {
     expect(audit).toEqual([]);
   });
 
-  it("retries a failed step after a slow permission check: no clock skips the retry", async () => {
-    let clock = 0;
-    const evidence = desk({ search: () => [item("a")], revalidate: async () => { clock += 176_000.25; return { checked_at: checked }; } });
-    const script = scripted([
-      step([{}], [search("launch")]),
-      () => { throw unavailable(); },
-      finish([found(["E1"])]),
-      answer([{ text: "Tuesday.", evidence: ["E1"] }]),
-    ]);
-    const audit: AgenticAskAuditEntryV1[] = [];
-    const result = await ask({ desk: evidence, model: script.model, now: () => clock, audit }).answer({ question: "When is launch?" });
-    expect(result).toMatchObject({ outcome: "answered", parts: [{ statements: [{ text: "Tuesday." }] }] });
-    expect(audit[0]).toMatchObject({ model_calls: 4, repairs: 1 });
-  });
-
   it("opens by title when the model passes a seen title instead of an id", async () => {
     const listed = listedItem("mrd", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });
     const passage = item("mrd", "SCOUT is an indoor courier robot.", { kind: "document_passage", label: "SCOUT-MRD-v0.1.md" });

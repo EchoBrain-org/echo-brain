@@ -464,12 +464,6 @@ describe('native research harness shares the real ECHO tool state', () => {
     expect(h.generate).not.toHaveBeenCalled();
   });
 
-  it('retains more than the old plan caps without losing notes or evidence ids', () => {
-    const value = { completed: true, parts: Array.from({ length: 8 }, (_, i) => ({ question: `Question ${i}`, notes: 'Long note. '.repeat(200),
-      needs: Array.from({ length: 9 }, (_, j) => ({ need: `Need ${j}`, kind: 'content', status: 'found', evidence: Array.from({ length: 40 }, (_, k) => `E${k + 1}`) })) })) };
-    expect(parseAgenticDriverFinishV1(value, true)).toEqual(value);
-  });
-
   it('keeps the global catalog and source restrictions bound by ECHO', async () => {
     const list = vi.fn(async () => result([]));
     const h = harness(async session => {

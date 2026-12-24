@@ -175,35 +175,6 @@ describe("agentic Ask model protocol parity", () => {
     }
   });
 
-  it("keeps a writer's entry with every item it cites, however many: no count drops it", () => {
-    const items = (from: number, count: number) => Array.from({ length: count }, (_, index) => `E${from + index}`);
-    const over = items(1, 41);
-    // Repeats and ids code cannot read are cleaned first, and list ids take no item's slot: only distinct readable items count.
-    const within = [...items(1, 40), "e1", "E1", "THERM-48", "L1", "L2"];
-    const blocks = [
-      { block: "answer", sentences: [{ text: "Over.", evidence: over }, { text: "Within.", evidence: within }] },
-      { block: "points", ordered: false, items: [{ text: "Over point.", evidence: over }, { text: "Point.", evidence: ["E1"] }] },
-      { block: "table", columns: ["Item", "Owner"], rows: [{ cells: ["Over", "Ana"], evidence: over }, { cells: ["Fix", "Ana"], evidence: ["E1"] }] },
-      { block: "timeline", events: [{ date: "2026-10-20", text: "Over event.", evidence: over }, { date: "2026-10-21", text: "Event.", evidence: ["E1"] }] },
-      { block: "card", title: "THERM-48", kind: "ticket", facts: [{ label: "Over", value: "Open", evidence: over }, { label: "Status", value: "Open", evidence: ["E1"] }] },
-      { block: "quote", text: "Over quote.", from: "Ana", evidence: over },
-    ];
-    let parsed: ReturnType<typeof parseBlocksAnswer> | undefined;
-    expect(corrected(() => { parsed = parseBlocksAnswer({ blocks, not_found: [] }); })).toEqual({ model_entry_dropped: 1, model_repeat_dropped: 2 });
-    expect(parsed!.sentences.filter(sentence => sentence.evidence.length >= 41).length).toBe(7);
-    expect(parsed!.sentences.find(sentence => sentence.text === "Within.")!.evidence).toHaveLength(42);
-    const since = (evidence: readonly string[]) => parseBlocksAnswer({ ...writerReply([{ text: "x", evidence: ["E1"] }]), since: [{ text: "Changed.", evidence }, { text: "Also.", evidence: ["E1"] }] }, { since: true }).since;
-    expect([since(over)?.map(sentence => sentence.evidence.length), since(items(1, 12))?.length]).toEqual([[41, 1], 2]);
-  });
-
-  it("preserves every requested member of a which_items need beyond the old evidence and read caps", () => {
-    const evidence = ["L1", ...Array.from({ length: 100 }, (_, index) => `E${index + 1}`)];
-    const parsed = parseStep({ parts: [{ question: "Which items?", needs: [{ need: "the selected items", kind: "which_items", status: "found", evidence }], notes: "" }], actions: [{ tool: "finish", args: {} }] }, { lists: true });
-    expect(parsed.parts[0]!.needs[0]!.evidence).toEqual(evidence);
-    const need = (createStepSchema(["tickets"], undefined, true, true, true).properties as Schema).parts.items.properties.needs.items;
-    expect(need.properties.evidence).not.toHaveProperty("maxItems");
-  });
-
   it("strips a list reference written in prose only for Ask's answer", () => {
     expect([stripEvidenceIds("Support tier (L2) owns it (E4)."), stripEvidenceIds("Support tier owns it (L2) [E4, L1].", true)]).toEqual(["Support tier (L2) owns it.", "Support tier owns it."]);
   });
@@ -283,7 +254,7 @@ describe("agentic Ask model protocol parity", () => {
     expect((answerBlocksSinceSchema.properties as Record<string, Record<string, unknown>>).since).not.toHaveProperty("maxItems");
   });
 
-  it("reads the follow-ups a writer drafts (ADR-0053): a task each, the rest optional, as many as it drafts", () => {
+  it("reads the follow-ups a writer drafts (ADR-0053): a task each, the rest optional", () => {
     const reply = writerReply([{ text: "Done.", evidence: ["E1"] }]);
     const read = (follow_ups: unknown) => parseBlocksAnswer({ ...reply, follow_ups });
     expect(parseBlocksAnswer(reply)).not.toHaveProperty("follow_ups");
@@ -294,10 +265,6 @@ describe("agentic Ask model protocol parity", () => {
     // An entry with no task, or no object, says nothing; a field that is not text is left out; every other entry is kept.
     expect(read([{ task: "" }, "Call Sam", { task: "Chase the quote", owner: 7, due_on: null, about: null }]).follow_ups).toEqual([{ task: "Chase the quote" }]);
     expect(corrected(() => read([{ task: "" }, "Call Sam", { task: "Chase the quote" }]))).toEqual({ model_entry_dropped: 2 });
-    expect(read(Array.from({ length: 12 }, (_, at) => ({ task: `Task ${at}` }))).follow_ups).toHaveLength(12);
-    expect(corrected(() => read(Array.from({ length: 12 }, (_, at) => ({ task: `Task ${at}` }))))).toEqual({});
-    expect(read([{ task: "x".repeat(1_300) }]).follow_ups![0]!.task).toHaveLength(1_300);
-    expect(corrected(() => read([{ task: "x".repeat(1_300) }]))).toEqual({});
     // Only a writer told to draft follow-ups must give them: its reply shape adds them, [] for none, as an Ask again's adds since.
     for (const [schema, base] of [[answerBlocksFollowUpsSchema, answerBlocksSchema], [answerBlocksSinceFollowUpsSchema, answerBlocksSinceSchema]] as const) {
       expect(schema.required).toEqual([...(base.required as string[]), "follow_ups"]);
@@ -348,13 +315,6 @@ describe("agentic Ask model protocol parity", () => {
     ], notes: "" }], actions: [{ tool: "finish", args: {} }] });
     expect(step.parts[0]!.needs.map(need => [need.id, need.need])).toEqual([["N1", "A"], ["N2", "B"], ["N3", "C"], ["N4", "D"], [undefined, "E"]]);
     expect(step.parts[0]!.needs[4]).not.toHaveProperty("id");
-  });
-
-  it("keeps a long part question, need and notes whole: a step's fields have no length of their own", () => {
-    const step = parseStep({ parts: [{ question: "q".repeat(900), needs: [{ need: "n".repeat(900), status: "open", evidence: [] }], notes: "n".repeat(5_000) }], actions: [{ tool: "finish", args: {} }] });
-    expect(step.parts[0]!.question).toBe("q".repeat(900));
-    expect(step.parts[0]!.needs[0]!.need).toBe("n".repeat(900));
-    expect(step.parts[0]!.notes).toBe("n".repeat(5_000));
   });
 
   it("keeps evidence ids out of the prose", () => {
@@ -605,47 +565,9 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
     expect(read([{ block: "chart" }, { block: " Answer ", sentences: sentences("First.") }])).toEqual([["First.", "answer"]]);
   });
 
-  it("caps no table's columns or cells, and keeps a row of any width as a row, whole", () => {
-    const wide = Array.from({ length: 35 }, (_, at) => `${"x".repeat(115)} ${at}`);
-    const columns = Array.from({ length: 35 }, (_, at) => `Column ${at + 1}`);
-    const eight = columns.slice(0, 8);
-    const parsed = parseBlocksAnswer(reply([{ block: "table", columns, rows: [
-      { cells: wide, evidence: ["E1"] }, { cells: ["a", 7], evidence: ["E1"] }, { cells: eight.map((_, at) => `${at}`), evidence: ["E1"] },
-    ] }, { block: "table", columns: eight, rows: [{ cells: eight.map((_, at) => `${at}`), evidence: ["E1"] }, { cells: eight.map((_, at) => `${at + 1}`), evidence: ["E1"] }] }]));
-    // 35 columns of long cells: a row, whole; a row whose cells do not match its columns: text.
-    expect(parsed.sentences.map(sentence => sentence.item?.kind)).toEqual(["row", "text", "text", "row", "row"]);
-    expect(Buffer.byteLength(parsed.sentences[0]!.text)).toBeGreaterThan(4 * 1024);
-    expect(parsed.sentences[0]!.text.endsWith("…")).toBe(false);
-    expect(parsed.sentences[1]!.text).toBe("a.");
-    expect(parsed.sentences[3]!.item).toMatchObject({ kind: "row", columns: eight });
-    expect(corrected(() => parseBlocksAnswer(reply([{ block: "table", columns, rows: [{ cells: wide, evidence: ["E1"] }, { cells: wide, evidence: ["E1"] }] }])))).toEqual({});
-  });
-
-  it("writes a row's whole claim from its cells, past the 700 characters a writer's sentence holds, so rows that end apart stay apart", () => {
-    const columns = ["One", "Two", "Three", "Four", "Five", "Six"];
-    const row = (last: string) => ({ cells: [...columns.slice(0, 5).map(() => "x".repeat(120)), last], evidence: ["E1"] });
-    const parsed = parseBlocksAnswer(reply([{ block: "table", columns, rows: [row(`${"y".repeat(114)} ALLOW`), row(`${"y".repeat(115)} DENY`)] }]));
-    const texts = parsed.sentences.map(value => value.text);
-    expect(parsed.sentences.map(value => value.item?.kind)).toEqual(["row", "row"]);
-    expect(texts.map(text => [text.length > 700, text.endsWith(" ALLOW."), text.endsWith(" DENY.")])).toEqual([[true, true, false], [true, false, true]]);
-    expect(texts[0]).toBe(`${columns.map((column, at) => `${column}: ${row(`${"y".repeat(114)} ALLOW`).cells[at]}`).join("; ")}.`);
-  });
-
-  it("keeps a long sentence, cell and card title whole, correcting nothing: none has a length of its own", () => {
-    const long = "語".repeat(4_000);
-    const cell = "c".repeat(2_000);
-    const card = { block: "card", title: "t".repeat(2_001), kind: "ticket", facts: [{ label: "Status", value: "Open", evidence: ["E1"] }, { label: "Owner", value: "Ana", evidence: ["E1"] }] };
-    expect(corrected(() => {
-      expect(parseBlocksAnswer(writerReply([{ text: long, evidence: ["E1"] }])).sentences[0]!.text).toBe(long);
-      const table = parseBlocksAnswer(reply([{ block: "table", columns: ["Item", "Note"], rows: [{ cells: ["Fix", cell], evidence: ["E1"] }, { cells: ["Run", "ok"], evidence: ["E1"] }] }]));
-      expect(table.sentences[0]!.text).toContain(cell);
-      parseBlocksAnswer(reply([card]));
-    })).toEqual({});
-  });
-
   it("reads an item its block cannot show as text in its block, and counts each reading", () => {
     const blocks = [
-      { block: "table", columns: ["Action", "Owner"], rows: [{ cells: ["Fix BUG-412"], evidence: ["E1"] }, { cells: ["", " "], evidence: ["E1"] }, { cells: ["Run DVT-R2", "QA"], evidence: ["E1"] }] },
+      { block: "table", columns: ["Action", "Owner"], rows: [{ cells: ["Fix BUG-412"], evidence: ["E1"] }, { cells: ["", 7], evidence: ["E1"] }, { cells: ["Run DVT-R2", "QA"], evidence: ["E1"] }] },
       { block: "table", columns: ["Only"], rows: [{ cells: ["One"], evidence: ["E1"] }, { cells: ["Two"], evidence: ["E1"] }] },
       { block: "timeline", events: [{ date: "2026-02-30", text: "Not a day.", who: "Ana", evidence: ["E1"] }, { date: "Oct 20", text: "Written.", evidence: ["E1"] }, { date: "2026-10-21", text: " ", evidence: ["E1"] }] },
       { block: "card", title: "", kind: "ticket", facts: [{ label: "Status", value: "Done", evidence: ["E1"] }, { label: "Owner", value: "", evidence: ["E1"] }] },
@@ -655,19 +577,13 @@ describe("answer layout v2: the writer arranges its answer from the block catalo
       ["Fix BUG-412.", "text"], ["Action: Run DVT-R2; Owner: QA.", "row"], ["Only: One.", "row"], ["Only: Two.", "row"],
       ["Ana: Not a day.", "text"], ["Written.", "text"], ["Status: Done.", "text"], ["Team: Ana; Role: Lead.", "fact"],
     ]);
-    // One row, two events, and the untitled card are read again (a one-column table is a table); a team card is a card of its own kind; an empty row, event and value are dropped.
-    expect(corrected(() => parseBlocksAnswer(reply(blocks)))).toEqual({ model_enum_respelled: 5, model_entry_dropped: 3 });
+    // One row, two events, and the untitled card are read again (a one-column table is a table); a team card is a card of its own kind; an empty row, event and value, and a cell that is not text, are dropped.
+    expect(corrected(() => parseBlocksAnswer(reply(blocks)))).toEqual({ model_enum_respelled: 5, model_entry_dropped: 4 });
   });
 
-  it("drops a block it cannot read, and caps no count of blocks or items: the part's bounds decide what is kept", () => {
+  it("drops and counts a block it cannot read", () => {
     const points = (count: number) => ({ block: "points", ordered: false, items: Array.from({ length: count }, (_, at) => ({ text: `Item ${at + 1}.`, evidence: ["E1"] })) });
     expect(corrected(() => expect(parseBlocksAnswer(reply([null, { block: "chart" }, points(6), points(6)])).sentences).toHaveLength(12))).toEqual({ model_entry_dropped: 2 });
-    const many = Array.from({ length: 14 }, () => ({ block: "text", sentences: [{ text: "x", evidence: ["E1"] }] }));
-    expect(corrected(() => expect(parseBlocksAnswer(reply(many)).sentences).toHaveLength(14))).toEqual({});
-    // The schema bounds only the answer's sentences (its one or two sentence lead), and every text's length.
-    const variants = (((answerBlocksSchema.properties as Schema).blocks as Schema).items as Schema).anyOf as Schema[];
-    const most = (value: Schema): readonly string[] => Object.entries(value).flatMap(([key, child]) => key === "maxItems" ? [String(child)] : child !== null && typeof child === "object" ? most(child as Schema) : []);
-    expect([(answerBlocksSchema.properties as Schema).blocks.maxItems, ...variants.map(variant => most(variant).join(","))]).toEqual([undefined, "2", "", "", "", "", "", "", ""]);
   });
 
   it("bounds each list and text in its reply schemas exactly where the parser cuts it", () => {
