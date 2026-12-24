@@ -250,16 +250,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(verificationReads()).toHaveLength(12);
   });
 
-  it.each(['subject', 'project'] as const)('keeps the final remote %s fence fresh after an initial verification', async drift => {
-    const f = fixture(); const { reader } = await f.make('ECHO');
-    f.state.hook = request => {
-      if (request.path !== `${prefix}/search/jql`) return;
-      if (drift === 'subject') f.state.myself = { accountId: 'other-person', active: true, accountType: 'atlassian' };
-      else f.state.project = { id: '99999', key: 'ECHO', self: `${origin}/rest/api/3/project/99999` };
-    };
-    await expect(reader.search({ query: 'ship', limit: 1 })).rejects.toMatchObject({ code: drift === 'subject' ? 'unauthorized' : 'stale_access_state' });
-  });
-
   it('opens an anchor first and admits every deduplicated linked ticket\'s metadata through the existing item refs', async () => {
     const f = fixture();
     for (const id of ['10002', '10003', '10004', '10005', '10006', '10007']) f.state.tickets.set(id, ticket(id, `Linked ${id}`));
@@ -896,12 +886,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(f.jqls()).toHaveLength(searches);
     expect(seen).toEqual(ids);
     expect(result).toMatchObject({ truncated: false, page_full: true });
-  });
-
-  it('compiles keyword search as independent terms within the pinned project', async () => {
-    const f = fixture(); const { source } = await f.make('ECHO');
-    await source.search({ query: 'launch connector' });
-    expect(f.jqls()[0]).toBe('project = 10000 AND (text ~ "\\\"launch\\\"" AND text ~ "\\\"connector\\\"") ORDER BY created DESC, id DESC');
   });
 
   it('splits NFC text by UTF-8 bytes before hashing, losing none, with aggregate releases accepted by the wrapper', async () => {

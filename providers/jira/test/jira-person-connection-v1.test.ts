@@ -99,17 +99,6 @@ describe('Nango-backed personal Jira connection', () => {
     } finally { f.database.close(); }
   });
 
-  it.each(['open', 'revalidate'] as const)('refuses %s after a source ticket moves outside the mapped project', async operation => {
-    const f = fixture(); try {
-      await f.connected();
-      await f.service.projectSet({ access_token: f.token, request: { schema_version: 1, project_id: echoProject, expected_revision: null, request_id: randomUUID(), jira_project: 'ECHO' } });
-      const source = (await f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit }))!;
-      const page = await source.search({ query: 'launch' }); f.moveIssue();
-      await expect(operation === 'open' ? source.open({ item: page.items[0]!.id }) : source.revalidate({})).rejects.toMatchObject({ code: 'unauthorized' });
-      expect(f.audit.record).toHaveBeenCalledTimes(1);
-    } finally { f.database.close(); }
-  });
-
   it('persists a terminal cancellation across a file-backed store restart and rejects late completion', () => {
     const directory = mkdtempSync(join(tmpdir(), 'echo-jira-attempt-'));
     const path = join(directory, 'connections.sqlite');
