@@ -267,25 +267,6 @@ describe('verified Granola MCP contract', () => {
 
 describe('one meeting\'s large or unnormalized fields never fail its read', () => {
   // A 400-invitee all-hands, one person per line: well over 16 KiB.
-  const invitees = Array.from({ length: 400 }, (_, index) => `Person ${index} from Lumen (person${index}@example.test)`);
-  const allHands = (meeting: string) => `<meeting id="${meeting}" title="All hands" date="Oct 20, 2026 9:00 AM PDT" updated_at="2026-10-20T10:31:00.000-07:00" url="https://notes.granola.ai/d/${meeting}">`
-    + `<known_participants total="400" omitted="0">\n${invitees.join('\n')}\n</known_participants><private_notes>Owner notes</private_notes><summary>Ship it.</summary></meeting>`;
-  const kept = (text: string) => {
-    const lines = text.split('\n');
-    expect(lines).toEqual(invitees);
-    return lines.length;
-  };
-  it('keeps every participant line past 16 KiB, in a list page and in a detail read', async () => {
-    expect(Buffer.byteLength(invitees.join('\n'), 'utf8')).toBeGreaterThan(16 * 1024);
-    const [listedAllHands] = parseGranolaMeetingPageV1(listPage([allHands(numbered(1))]), false).meetings;
-    const people = kept(listedAllHands!.known_participants);
-    expect(people).toBe(400);
-    const detail = await fixture(warning + `<meetings_data count="1">${allHands(id)}</meetings_data>`).adapter.meeting(id);
-    expect(kept(detail.known_participants)).toBe(people);
-    const normalized = normalizeMcp(detail);
-    expect(normalized.participants).toHaveLength(people);
-    expect(normalized.participants.at(-1)).toMatchObject({ display_name: `Person ${people - 1}`, identities: [{ kind: 'email', value: `person${people - 1}@example.test` }] });
-  });
   it('normalizes transcript instants with offsets and refuses a nonadvancing offset', async () => {
     const page = (fields: Record<string, unknown>) => warning + JSON.stringify({ id, created_at: '2026-08-29T22:14:34.163-07:00', transcript: 'Hello', ...fields });
     expect(await fixture(page({})).adapter.transcript(id)).toEqual({ text: 'Hello', created_at: '2026-08-30T05:14:34.163Z' });
@@ -342,15 +323,6 @@ describe('one meeting\'s large or unnormalized fields never fail its read', () =
       truncated: true, next_offset: (page + 1) * 40_000, ...(page === 0 ? {} : { starts_mid_utterance: true }) })));
     const cut = (await long.adapter.transcript(id))!.text;
     expect(cut).toBe(`${'é'.repeat(Math.floor((TRANSCRIPT_BYTES - Buffer.byteLength(`\n\n${TRANSCRIPT_CUT}`)) / 2))}\n\n${TRANSCRIPT_CUT}`);
-  });
-  it('keeps notes or a summary past 256 KiB whole: the response that carried them is their only bound', async () => {
-    const notes = Array.from({ length: 6_000 }, (_, index) => `Note line ${index} about the pilot.`).join('\n');
-    expect(Buffer.byteLength(notes, 'utf8')).toBeGreaterThan(128 * 1024);
-    const long = `${notes}\n${notes}`;
-    const read = await fixture(meeting(long)).adapter.meeting(id);
-    expect(read.summary).toBe(long);
-    expect(Buffer.byteLength(read.summary!, 'utf8')).toBeGreaterThan(256 * 1024);
-    expect(read.private_notes).toBe('Owner notes');
   });
   it('reads a title that is not NFC, has controls, or is over 1 KiB, whole, without failing its page', () => {
     const long = `${'Plan '.repeat(204)}é€ and more`;

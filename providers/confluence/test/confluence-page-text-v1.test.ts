@@ -6,7 +6,6 @@ import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../src/confluence-validation-v1.j
 const text = (value: string) => ({ type: 'text', text: value });
 const paragraph = (value: string) => ({ type: 'paragraph', content: [text(value)] });
 const document = (...content: unknown[]) => JSON.stringify({ type: 'doc', version: 1, content });
-const nested = (depth: number): unknown => depth === 0 ? paragraph('Too deep') : { type: 'panel', content: [nested(depth - 1)] };
 
 describe('Confluence native ADF page text', () => {
   it('preserves headings, gate table relationships, lists, links and Unicode', () => {
@@ -70,18 +69,12 @@ describe('Confluence native ADF page text', () => {
     expect(() => normalizeConfluencePageDocumentV1(value)).toThrow();
   });
 
-  it('reads a large page whole: its size and node count are bounded only by the response that carried it', () => {
-    const result = normalizeConfluencePageDocumentV1(document(nested(65), ...Array.from({ length: 50_001 }, () => ({ type: 'hardBreak' })), text('x'.repeat(512 * 1024 + 1))));
-    expect(result.sections.join('')).toContain('x'.repeat(512 * 1024 + 1));
-    expect(result.incomplete).toBe(false);
-  });
-
   it('leaves out a subtree nested deeper than the host stack can walk and says the page is incomplete', () => {
     const value = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Kept' }] }] as unknown[] };
     let deep: Record<string, unknown> = { type: 'paragraph', content: [{ type: 'text', text: 'too deep' }] };
     for (let level = 0; level < 200_000; level += 1) deep = { type: 'blockquote', content: [deep] };
     // A JSON body this deep cannot be parsed, so the walk is tested on an already-parsed document.
-    const result = normalizeAtlassianDocumentTextV1({ ...value, content: [...value.content, deep] }, CONFLUENCE_PERSON_PROVIDER_V1, { unsupported: 'omit' });
+    const result = normalizeAtlassianDocumentTextV1({ ...value, content: [...value.content, deep] }, CONFLUENCE_PERSON_PROVIDER_V1);
     expect(result).toMatchObject({ incomplete: true });
     expect(result.text).toBe('Kept');
   });

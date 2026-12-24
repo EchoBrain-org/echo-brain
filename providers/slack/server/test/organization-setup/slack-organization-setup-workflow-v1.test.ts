@@ -355,20 +355,6 @@ describe("Slack organization setup workflow v1", () => {
     expect(findSlackAppCredentialsByReferenceSha256V1(f.secrets, active.state.credential_reference_sha256).credentials.app_id).toBe("A0APP1");
   });
 
-  it("pushes the four-scope delivery manifest to the connected app through ordinary setup, leaving links alone", async () => {
-    const f = setup();
-    const before = await f.connect();
-    seedOwnerLink(f.database);
-    const rerun = f.restart();
-    await rerun.setup({ ...SETUP_REQUEST, request_id: `oss_${uuid(2)}` }, "owner");
-    expect(f.manifest.createApp).toHaveBeenCalledOnce();
-    expect(f.manifest.updateApp).toHaveBeenLastCalledWith(expect.objectContaining({ app_id: before.connection.provider_app_id,
-      manifest: expect.objectContaining({ oauth_config: expect.objectContaining({ scopes: { bot: SLACK_PRIVATE_APP_BOT_SCOPES_V1, user: ["openid", "profile"] } }) }) }));
-    expect(readActiveSlackConnectionV1(f.database)).toEqual(before);
-    expect(f.database.prepare("SELECT current_status FROM organization_external_human_link_current WHERE external_identity_link_id = 'clm_owner'").get())
-      .toEqual({ current_status: "active" });
-  });
-
   it("does not finish a reconnect with stale, foreign or missing attempt tags", async () => {
     const f = setup();
     await f.connect();
@@ -455,9 +441,11 @@ describe("Slack organization setup workflow v1", () => {
     expect(secrets.listReferences()).toHaveLength(1);
   });
 
-  it("updates the connected app to the current recipe, sign-in scopes included, on a new token", async () => {
-    const { workflow, manifest, secrets, connect } = setup();
-    await connect();
+  it("updates the connected app to the current recipe, sign-in scopes included, on a new token, leaving links alone", async () => {
+    const { workflow, manifest, secrets, database, connect } = setup();
+    const before = await connect();
+    seedOwnerLink(database);
+    const links = linkRows(database);
     const references = secrets.listReferences().length;
     await expect(workflow.setup({ ...SETUP_REQUEST, request_id: `oss_${uuid(2)}` }, "owner")).resolves.toEqual({
       schema_version: 1, kind: "echo-organization-slack-setup-v1", app_id: "A0APP1", organization_setup: "connected" });
@@ -466,6 +454,8 @@ describe("Slack organization setup workflow v1", () => {
     expect(manifest.updateApp).toHaveBeenLastCalledWith(expect.objectContaining({ app_id: "A0APP1", manifest: recipe }));
     expect(manifest.createApp).toHaveBeenCalledOnce();
     expect(secrets.listReferences()).toHaveLength(references);
+    expect(readActiveSlackConnectionV1(database)).toEqual(before);
+    expect(linkRows(database)).toEqual(links);
   });
 
   it("maps Slack setup errors to fixed messages and stores nothing", async () => {

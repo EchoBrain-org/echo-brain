@@ -4,14 +4,11 @@ import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import type { PersonConnectionStoreV1, PersonConnectionAttemptFailureV1, PersonConnectionAttemptV1, ConnectedPersonV1 } from './person-connection-store-v1.js';
 import type { NangoPersonConnectionV1 } from './nango-person-connection-v1.js';
+import type { PersonProviderAuthenticatedFetchV1 } from './person-provider-json-transport-v1.js';
 import type { PersonProviderV1 } from './person-provider-v1.js';
 import { abortableProviderOperationV1 } from './bounded-json-response-v1.js';
 
 export interface PersonConnectionAuthorizationV1 extends ConnectedPersonV1 { readonly authorization_sha256: Sha256Digest }
-export interface PersonConnectionAuthenticatedFetchV1 {
-  readonly binding: PersonConnectorReadBindingV1;
-  fetch(url: string, init: RequestInit): Promise<Response>;
-}
 type PersonConnectionAttemptResponseV1 = Readonly<{
   schema_version: 1;
   attempt: string;
@@ -45,7 +42,7 @@ export function createPersonConnectionLifecycleV1(options: {
   readonly scope_id?: string;
   readonly fetch: typeof fetch;
   readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
-  readonly verify: (authenticated: PersonConnectionAuthenticatedFetchV1, input: {
+  readonly verify: (authenticated: PersonProviderAuthenticatedFetchV1, input: {
     readonly signal?: AbortSignal;
     readonly require_account: (account: string) => void;
   }) => Promise<Readonly<{ account_id: string; origin: string; scope_id?: string }>>;
@@ -61,7 +58,7 @@ export function createPersonConnectionLifecycleV1(options: {
     return { person, requirePerson };
   }
   function tags(person: ConnectedPersonV1, attempt: string) { return { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: attempt }; }
-  function authenticated(binding: PersonConnectorReadBindingV1, reference: string, expectedTags: Record<string, string>, current: () => void): PersonConnectionAuthenticatedFetchV1 {
+  function authenticated(binding: PersonConnectorReadBindingV1, reference: string, expectedTags: Record<string, string>, current: () => void): PersonProviderAuthenticatedFetchV1 {
     type Connection = Awaited<ReturnType<NangoPersonConnectionV1['connection']>>;
     type Lookup = { promise: Promise<Connection>; controller: AbortController; waiters: number; settled: boolean;
       cache_until: number; usable_until: number; expires_at: number | undefined };
@@ -125,7 +122,7 @@ export function createPersonConnectionLifecycleV1(options: {
         }
       }
     }
-    return Object.freeze<PersonConnectionAuthenticatedFetchV1>({ binding, async fetch(url, init) {
+    return Object.freeze<PersonProviderAuthenticatedFetchV1>({ binding, async fetch(url, init) {
       current(); init.signal?.throwIfAborted();
       // Defensive allowlist BEFORE obtaining or attaching a credential, even if a future caller bypasses the transport.
       const target = new URL(url);

@@ -1,33 +1,31 @@
 import { createPersonConnectionLifecycleV1, type PersonConnectionAuthorizationV1 } from '@echo-brain/provider-runtime/person-connection-lifecycle-v1';
-import { createPersonProjectMappingAccessV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
-import { validateConfluenceProjectReadV1, validateConfluenceProjectSetV1, validateConfluenceSpacesPageV1, type ConfluenceProjectMappingV1, type ConfluenceSpacesPageV1 } from '@echo-brain/provider-confluence-client/organization-api/confluence-project-mapping-v1';
+import type { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
+import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
+import { createPersonProjectMappingAccessV1, PersonProjectMappingStoreV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
+import { validateConfluenceProjectMappingV1, validateConfluenceProjectReadV1, validateConfluenceProjectSetV1, validateConfluenceSpacesPageV1, type ConfluenceProjectMappingV1, type ConfluenceSpacesPageV1 } from '@echo-brain/provider-confluence-client/organization-api/confluence-project-mapping-v1';
 import { randomUUID } from 'node:crypto';
-import type { ConfluenceProjectMappingStoreV1 } from './confluence-project-mapping-store-v1.js';
 import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import type { PersonPageCitationV1 } from '@echo-brain/organization-api';
 import type { PersonLiveEvidenceAuditV1, PersonLiveEvidenceSourceV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
-import { ConfluenceConnectionStoreV1 } from './confluence-connection-store-v1.js';
 import { createConfluenceCloudTransportV1, type ConfluenceCloudTransportV1 } from './confluence-cloud-transport-v1.js';
 import { readConfluencePageVersionsV1 } from './confluence-page-check-v1.js';
 import { createConfluencePersonLiveContainerReaderV1 } from './confluence-person-live-container-reader-v1.js';
 import { createConfluencePersonLiveEvidenceReaderV1 } from './confluence-person-live-evidence-reader-v1.js';
-import type { ConfluenceNangoV1 } from './confluence-nango-v1.js';
 import { verifyAtlassianConnectionV1 } from '@echo-brain/provider-runtime/atlassian-connection-verification-v1';
 import { CONFLUENCE_ID, CONFLUENCE_PERSON_PROVIDER_V1, confluenceArray, confluenceFailure, confluenceNextCursorV1, confluenceString, confluenceRecord } from './confluence-validation-v1.js';
 
-type ConfluencePersonAuthorizationV1 = PersonConnectionAuthorizationV1;
 export function createConfluencePersonConnectionV1(options: {
-  readonly store: ConfluenceConnectionStoreV1;
-  readonly nango: ConfluenceNangoV1;
+  readonly store: PersonConnectionStoreV1;
+  readonly nango: NangoPersonConnectionV1;
   readonly cloud_id: string;
   readonly fetch: typeof fetch;
-  readonly project_mappings?: ConfluenceProjectMappingStoreV1;
+  readonly project_mappings?: PersonProjectMappingStoreV1<ConfluenceProjectMappingV1>;
   /** Current exact ECHO project grant, supplied only by Authority composition. */
   readonly authorize_project?: PersonProjectAuthorizationV1;
   /** Current names of the ECHO projects the asker can see; a space's container item names those mapped to it. */
   readonly project_names?: PersonProjectNamesV1;
   /** Existing ECHO session resolver, including current exact membership and session checks. */
-  readonly authenticate: (access_token: string) => ConfluencePersonAuthorizationV1;
+  readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
 }) {
   const cloud = options.cloud_id;
   const shared = createPersonConnectionLifecycleV1({ ...options, scope_id: options.cloud_id, provider: CONFLUENCE_PERSON_PROVIDER_V1,
@@ -116,3 +114,7 @@ export function createConfluencePersonConnectionV1(options: {
   });
 }
 export type ConfluencePersonConnectionV1 = ReturnType<typeof createConfluencePersonConnectionV1>;
+
+export function createConfluenceProjectMappingStoreV1(database: ConstructorParameters<typeof PersonProjectMappingStoreV1>[0]) {
+  return new PersonProjectMappingStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1, validateConfluenceProjectMappingV1);
+}

@@ -9,10 +9,8 @@ function deferred<T>() {
 }
 
 describe('shared provider JSON response boundary', () => {
-  it('preserves distinct declared-length policies without relaxing the streamed byte cap', async () => {
-    const response = () => new Response('{}', { headers: { 'content-length': '002' } });
-    expect(await readBoundedJsonResponseV1(response(), options())).toEqual({});
-    await expect(readBoundedJsonResponseV1(response(), { ...options(), contentLength: 'canonical' })).rejects.toMatchObject({ code: 'oversized' });
+  it('lets a caller ignore the declared length without relaxing the streamed byte cap', async () => {
+    expect(await readBoundedJsonResponseV1(new Response('{}', { headers: { 'content-length': '002' } }), options())).toEqual({});
     expect(await readBoundedJsonResponseV1(new Response('{}', { headers: { 'content-length': 'not-a-length' } }), { ...options(), contentLength: 'ignore' })).toEqual({});
     const cancel = vi.fn();
     const stream = new ReadableStream<Uint8Array>({

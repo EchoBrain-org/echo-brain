@@ -2,9 +2,10 @@ import { request as httpRequest } from 'node:http';
 import { expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
-import { JiraConnectionStoreV1 } from '@echo-brain/provider-jira/jira-connection-store-v1';
+import { JIRA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-jira/jira-validation-v1';
+import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { createJiraPersonConnectionV1 } from '@echo-brain/provider-jira/jira-person-connection-v1';
-import { createJiraNangoV1 } from '@echo-brain/provider-jira/jira-nango-v1';
+import { createNangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 import { createJiraPersonConnectionHttpApplicationV1, type JiraPersonConnectionHttpPortV1 } from '@echo-brain/provider-jira/jira-person-connection-http-application-v1';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { fakeJiraCloudFetchV1, FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1 } from './fixtures/fake-jira-v1.js';
@@ -73,7 +74,7 @@ it('aborts an in-flight shared Jira connect when its Person HTTP client disconne
 
 it('disconnects through the Person HTTP routes after a reconnect deleted the Nango connection, then connects afresh', async () => {
   const database = new Database(':memory:');
-  const store = new JiraConnectionStoreV1(database);
+  const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
   const person = { organization_id: 'org_00000000-0000-4000-8000-000000000001', principal_id: 'fixture-person', membership_id: 'mem_00000000-0000-4000-8000-000000000001' };
   const initial = store.begin(person);
   const old = store.complete(person, initial.attempt, 'old-reference', FIXTURE_JIRA_CLOUD_V1, 'fixture-jira-account', FIXTURE_JIRA_SITE_V1);
@@ -98,7 +99,7 @@ it('disconnects through the Person HTTP routes after a reconnect deleted the Nan
     throw new Error('Unexpected fixture Nango request');
   });
   const connection = createJiraPersonConnectionV1({
-    store, nango: createJiraNangoV1({ integration_id: 'jira-fixture', authorization: () => 'synthetic-nango-key', fetch: nangoFetch }),
+    store, nango: createNangoPersonConnectionV1({ provider: JIRA_PERSON_PROVIDER_V1, integration_id: 'jira-fixture', authorization: () => 'synthetic-nango-key', fetch: nangoFetch }),
     cloud_id: FIXTURE_JIRA_CLOUD_V1, fetch: fakeJiraCloudFetchV1(),
     authenticate: token => { expect(token).toBe('fixture'); return { ...person, authorization_sha256: canonicalSha256(person) }; },
   });

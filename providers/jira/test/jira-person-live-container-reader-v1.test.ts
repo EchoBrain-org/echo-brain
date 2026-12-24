@@ -71,6 +71,13 @@ function fixture(options: { readonly pinned?: string; readonly wire?: boolean } 
 }
 
 describe('Jira projects as a tool container source (research tool contract v1)', () => {
+  it('refuses a transport opened for another grant before any request', async () => {
+    const { request } = fixture();
+    const transport: JiraCloudTransportV1 = { binding: { ...binding, read_grant_sha256: canonicalSha256({ replacement: true }) }, request };
+    await expect(createJiraPersonLiveContainerReaderV1({ binding, transport, echo_projects: () => new Map() })).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('lists the projects the asker can browse, a page at a time, each with its key, name, link and mapped ECHO projects', async () => {
     const f = fixture(); const { source } = await f.make();
     const first = await source.list({ limit: 2 });

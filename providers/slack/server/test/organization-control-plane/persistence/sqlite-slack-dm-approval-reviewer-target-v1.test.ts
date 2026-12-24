@@ -109,6 +109,8 @@ describe("Slack approval card targets", () => {
     expect(isCurrentSlackDmApprovalTargetV1(database, COORDINATES, target)).toBe(true);
     expect(isCurrentSlackDmApprovalTargetV1(database, COORDINATES, { ...target, slack_subject_id: "U012DEF" })).toBe(false);
     expect(isCurrentSlackDmApprovalTargetV1(database, COORDINATES, { ...target, api_app_id: "A02" })).toBe(false);
+    expect(isCurrentSlackDmApprovalTargetV1(database, COORDINATES, { ...target, slack_workspace_id: "T02" })).toBe(false);
+    expect(isCurrentSlackDmApprovalTargetV1(database, COORDINATES, { ...target, connection_id: "con_00000000-0000-4000-8000-0000000000ff" })).toBe(false);
 
     const member = { organization_id: COORDINATES.organization_id, ...OWNER };
     expect(matchSlackApprovalClickActorV1(database, COORDINATES, { workspace_id: "T01", subject_id: "U012ABC" }, [member])).toEqual({

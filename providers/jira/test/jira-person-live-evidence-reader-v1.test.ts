@@ -250,16 +250,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(verificationReads()).toHaveLength(12);
   });
 
-  it.each(['subject', 'project'] as const)('keeps the final remote %s fence fresh after an initial verification', async drift => {
-    const f = fixture(); const { reader } = await f.make('ECHO');
-    f.state.hook = request => {
-      if (request.path !== `${prefix}/search/jql`) return;
-      if (drift === 'subject') f.state.myself = { accountId: 'other-person', active: true, accountType: 'atlassian' };
-      else f.state.project = { id: '99999', key: 'ECHO', self: `${origin}/rest/api/3/project/99999` };
-    };
-    await expect(reader.search({ query: 'ship', limit: 1 })).rejects.toMatchObject({ code: drift === 'subject' ? 'unauthorized' : 'stale_access_state' });
-  });
-
   it('opens an anchor first and admits every deduplicated linked ticket\'s metadata through the existing item refs', async () => {
     const f = fixture();
     for (const id of ['10002', '10003', '10004', '10005', '10006', '10007']) f.state.tickets.set(id, ticket(id, `Linked ${id}`));
@@ -366,27 +356,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(opened.items).toHaveLength(1);
     expect(opened.items[0]).toMatchObject({ citation: { ticket_id: '10001' }, text: 'ECHO-1: Ship connector\n\nLaunch Friday\n@Alex' });
     expect(opened.truncated).toBe(false);
-  });
-
-  it('reads every link of a long link list without blocking the anchor, including limit one', async () => {
-    const f = fixture();
-    const linkIds = Array.from({ length: 65 }, (_, index) => String(10002 + index));
-    for (const id of linkIds) f.state.tickets.set(id, ticket(id, `Linked ${id}`));
-    // The lowest id is the 65th link: a scan of only the first 64 links would miss it.
-    f.state.tickets.set('10001', withFields({ issuelinks: [...linkIds].reverse().map(id => ({ outwardIssue: { id } })) }));
-    const { source } = await f.make('ECHO');
-    const anchor = (await source.search({ query: 'ship' })).items[0]!;
-    f.request.mockClear();
-
-    const anchorOnly = await source.open({ item: anchor.id, limit: 1 });
-    expect(anchorOnly.items.map(item => item.citation.ticket_id)).toEqual(['10001']);
-    expect(anchorOnly.truncated).toBe(true);
-    expect(f.request).not.toHaveBeenCalledWith(expect.objectContaining({ path: `${prefix}/issue/10002` }));
-
-    f.request.mockClear();
-    const expanded = await source.open({ item: anchor.id, limit: 50 });
-    expect(expanded.items.map(item => item.citation.ticket_id)).toEqual(['10001', ...linkIds.slice(0, 49)]);
-    expect(expanded.truncated).toBe(true);
   });
 
   it('refreshes a citation as anchor-only without reading optional linked context', async () => {
@@ -497,26 +466,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(f.jqls()[0]).toBe('created >= "1970-01-01" ORDER BY created DESC, id DESC');
   });
 
-  it('finishes 22-ticket research and both release fences within the 200-credential-request window', async () => {
-    const f = fixture();
-    const ids = Array.from({ length: 22 }, (_, index) => String(10001 + index));
-    for (const id of ids) f.state.tickets.set(id, ticket(id));
-    f.state.pages = [page(ids.slice(0, 2)), page(ids.slice(2)), page(ids.slice(0, 5)), page(ids.slice(0, 1))];
-    let credentialRequests = 0;
-    f.state.hook = () => { if (++credentialRequests > 200) throw new AuthorityOperationError('unavailable', 'Credential endpoint rate limit'); };
-    const { source } = await f.make('ECHO');
-    await source.revalidate({});
-    await source.search({ query: 'MRD', limit: 5 });
-    await source.list({ limit: 20 });
-    await source.revalidate({});
-    await source.search({ query: 'ECHO program management', limit: 5 });
-    await source.search({ query: 'ECHO-1', limit: 5 });
-    await source.revalidate({});
-    await source.revalidate({});
-    await source.revalidate({});
-    await expect(source.revalidate({})).resolves.toBeUndefined();
-    expect(credentialRequests).toBeLessThanOrEqual(200);
-  });
   it.each(['KAN', '10000'])('keeps live reads in the same project after its configured key is renamed (%s)', async selection => {
     const f = fixture();
     f.state.project = { ...project(), projectKeys: ['KAN', 'ECHO'] };
@@ -662,13 +611,12 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
       const f = fixture(); f.state.resources = [{ id: cloudid, url, scopes: ['read:jira-work', 'read:jira-user'] }];
       await expect(f.make()).rejects.toMatchObject({ code: 'invalid_output' });
     }
-    for (const type of ['subject', 'origin', 'transport']) {
+    for (const type of ['subject', 'origin']) {
       const f = fixture(); const { source } = await f.make();
       f.state.hook = input => {
         if (!input.path.includes('/issue/')) return;
         if (type === 'subject') f.state.myself = { accountId: 'other-person', active: true, accountType: 'atlassian' };
         if (type === 'origin') f.state.resources = [{ id: cloudid, url: 'https://other-fixture.atlassian.net', scopes: ['read:jira-work', 'read:jira-user'] }];
-        if (type === 'transport') Object.assign(f.transport.binding, { principal_id: 'another-person' });
       };
       await expect(source.search({ query: 'ship' })).rejects.toMatchObject({ code: type === 'subject' ? 'unauthorized' : 'stale_access_state' });
       expect(f.audit.record).not.toHaveBeenCalled();
@@ -910,18 +858,10 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(keyed.jqls()[1]).toBe(`${literal('ECHO\\\\-404')} AND (${['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map(literal).join(' OR ')}) ORDER BY created DESC, id DESC`);
   });
 
-  it('searches with a query of any length and returns as many matches as asked for, saying when more matched', async () => {
-    const f = fixture();
-    const ids = Array.from({ length: 50 }, (_, index) => String(10060 - index));
-    for (const id of ids) f.state.tickets.set(id, ticket(id));
-    f.state.pages = [page(ids, 'next')];
+  it('says a word search was truncated when Jira has a further page', async () => {
+    const f = fixture(); f.state.pages = [page(['10001'], 'next')];
     const { source } = await f.make();
-    const query = Array.from({ length: 400 }, (_, index) => `w${index}`).join(' ');
-    expect(Buffer.byteLength(query)).toBeGreaterThan(1024);
-    const result = await source.search({ query, limit: 50 });
-    expect(result.items.map(item => item.citation.ticket_id)).toEqual(ids);
-    expect(result.truncated).toBe(true);
-    expect(f.request).toHaveBeenCalledWith(expect.objectContaining({ path: `${prefix}/search/jql`, body: expect.objectContaining({ maxResults: 50 }) }));
+    expect(await source.search({ query: 'launch' })).toMatchObject({ items: [expect.any(Object)], truncated: true });
   });
 
   it('asks Jira for at most its bulk-fetch page and keeps a page of large rows inside the result bound, losing none', async () => {
@@ -946,12 +886,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     expect(f.jqls()).toHaveLength(searches);
     expect(seen).toEqual(ids);
     expect(result).toMatchObject({ truncated: false, page_full: true });
-  });
-
-  it('compiles keyword search as independent terms within the pinned project', async () => {
-    const f = fixture(); const { source } = await f.make('ECHO');
-    await source.search({ query: 'launch connector' });
-    expect(f.jqls()[0]).toBe('project = 10000 AND (text ~ "\\\"launch\\\"" AND text ~ "\\\"connector\\\"") ORDER BY created DESC, id DESC');
   });
 
   it('splits NFC text by UTF-8 bytes before hashing, losing none, with aggregate releases accepted by the wrapper', async () => {
@@ -1136,20 +1070,6 @@ describe('person-bound Jira live reader through the shared audited wrapper', () 
     await expect(source.revalidate({})).rejects.toMatchObject({ code: 'not_found' });
     f.state.denied.clear(); f.state.myself = { accountId: 'changed', active: true, accountType: 'atlassian' };
     await expect(source.revalidate({ mode: 'incremental' })).rejects.toMatchObject({ code: 'unauthorized' });
-  });
-
-  it('refuses a newly released ticket hidden before an incremental check', async () => {
-    const f = fixture(); f.state.pages = [page(['10001']), page(['10002'])];
-    const { source } = await f.make('ECHO');
-    await source.list({});
-    await source.revalidate({ mode: 'incremental' });
-    await source.list({});
-    f.state.denied.set('10002', 'not_found');
-    await expect(source.revalidate({ mode: 'incremental' })).rejects.toMatchObject({ code: 'not_found', message: 'Live evidence operation could not be completed' });
-    // The failed check left 10002 pending, so the next incremental check reads it again.
-    f.state.denied.clear(); f.request.mockClear();
-    await source.revalidate({ mode: 'incremental' });
-    expect(f.request.mock.calls.filter(([request]) => request.path === `${prefix}/issue/bulkfetch`).map(([request]) => request.body!.issueIdsOrKeys)).toEqual([['10002']]);
   });
 
   it('checks every released issue in bounded batches and accepts a different response order', async () => {

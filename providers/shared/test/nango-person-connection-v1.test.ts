@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../../confluence/src/confluence-validation-v1.js';
+import { JIRA_PERSON_PROVIDER_V1 } from '../../jira/src/jira-validation-v1.js';
 import { createNangoPersonConnectionV1 } from '../src/nango-person-connection-v1.js';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import { observeCoreRuntimeV1, type CoreRuntimeObservationV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
@@ -144,4 +146,13 @@ function fixture() {
     const pending = f.nango.connection('reference-fixture', abort.signal); await Promise.resolve(); abort.abort();
     await expect(pending).rejects.toThrow(); expect(cancelled).toBe(true);
   });
+});
+
+it.each([
+  { provider: JIRA_PERSON_PROVIDER_V1, scopes: 'offline_access read:jira-work read:jira-user' },
+  { provider: CONFLUENCE_PERSON_PROVIDER_V1, scopes: 'offline_access read:page:confluence read:space:confluence read:content-details:confluence' },
+])('asks $provider.id for exactly its live-read scopes', async ({ provider, scopes }) => {
+  const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => Response.json({ data: { connect_link: 'https://connect.nango.dev/fixture-consent' } }));
+  await createNangoPersonConnectionV1({ provider, integration_id: 'fixture', authorization: () => 'synthetic-nango-key', fetch }).connect({});
+  expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string).integrations_config_defaults).toEqual({ fixture: { connection_config: { oauth_scopes_override: scopes } } });
 });
