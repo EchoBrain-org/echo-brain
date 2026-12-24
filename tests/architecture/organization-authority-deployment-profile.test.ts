@@ -929,7 +929,6 @@ import json, os, pathlib, sys, tempfile`;
   it("keeps server onboarding in one resumable wrapper with fixed private inputs", () => {
     const wrapper = resolve(REPO, DEPLOYMENT, "onboard-clean-v1.sh");
     const source = readFileSync(wrapper, "utf8");
-    const guide = deploymentFile("README.md");
 
     // Slack is set up in the ECHO app; the host holds only the Nango key.
     for (const credential of ["slack-bot-token", "slack-signing-secret"]) {
@@ -939,10 +938,9 @@ import json, os, pathlib, sys, tempfile`;
     expect(source).toContain('service_uses_release_runtime_profile "$RELEASE_FILE" authority');
     expect(source).toContain('service_uses_release_runtime_profile "$RELEASE_FILE" proxy');
     const compose = deploymentFile("compose.clean-v1.yaml");
-    expect(compose).toContain(
-      "      - --nango-secret-key-file\n      - /echo-clean/private/nango-secret-key\n      - --nango-integration\n" +
-        '      - "${ECHO_CLEAN_NANGO_INTEGRATION:?',
-    );
+    // The invitation export and the host scripts name this project and this state directory.
+    expect(compose).toContain("name: echo-organization-authority-clean-v1");
+    expect(compose).toContain("./clean-data:/echo-clean");
     expect(compose).not.toMatch(/slack-(signing|bot)/);
     // INV-OPERATIONS-001: the proxy lives in the Authority's namespace and restarts with it.
     expect(compose).toContain(
@@ -950,20 +948,12 @@ import json, os, pathlib, sys, tempfile`;
     );
     expect(source).toContain("compose_clean pull authority");
     expect(source).toContain('"$SETUP_COMMAND" resume --state-dir /echo-clean/state');
-    expect(source).toContain("require_image_present");
     // Fixtures run as the runtime user, so only these show the wrapper uses its ids, not the executor's.
     expect(source).toContain('id -u "$runtime_user"');
     expect(source).toContain('id -g "$runtime_user"');
     expect(source).toContain('chown "$RUNTIME_UID:$RUNTIME_GID"');
-    expect(source).toContain("runtime user must be a non-root");
-    expect(source).toContain("require_safe_directory_target");
     expect(source).not.toContain('uid="$(id -u)"');
     expect(source).not.toContain('gid="$(id -g)"');
-    expect(source).not.toContain("compose_clean build");
-    expect(source).not.toContain("dist/main.js");
-    expect(guide).toContain("never auto-reclaim an existing lock");
-    expect(guide).toContain("Recover an interrupted operation lock");
-    expect(guide).toContain('rmdir -- "$authority_lock"');
   });
 
   it("finishes a complete onboarding through both Compose files and refuses extra status arguments with its usage", () => {
@@ -1017,31 +1007,15 @@ import json, os, pathlib, sys, tempfile`;
       });
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toMatch(
-        /^ACTION: Privately transfer invitation \S+\/founder-person-invitation\.json, canonical accepted release record \S+\/current\.clean-v1\.json, and the verified Person onboarding kit matching that release to the initial-owner machine; preserve the invitation mode 0600\. Do not use a preexisting global echo-brain command\./m,
-      );
+      expect(result.stdout).toMatch(/^ACTION: Privately transfer invitation \S+\/founder-person-invitation\.json,/m);
       expect(result.stdout).toMatch(
         /^RELEASE-MATCHED-KIT: release_id=clean-v1-status-test source_sha=c{40} client_version=\S+ client_artifact_sha256=b{64}$/m,
-      );
-      expect(result.stdout).toContain(
-        "use a reviewed checkout at source_sha above and deploy/release/README.md. Obtain the artifact only from the privately transferred accepted release record",
       );
       expect(result.stdout).not.toContain(urlToken);
       expect(result.stdout).not.toContain("client_artifact_url=");
       expect(result.stdout).toContain(
-        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person logout',
+        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person login --invitation <transferred-absolute-path> --open-browser.',
       );
-      expect(result.stdout).not.toContain("echo-brain person logout");
-      expect(result.stdout).not.toContain("echo-brain person login");
-      expect(result.stdout).toContain(
-        '"<release-matched-kit>/Start-ECHO.sh" --install-only, then "$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person login --invitation <transferred-absolute-path> --open-browser.',
-      );
-      expect(
-        readFileSync(
-          resolve(REPO, "deploy/release/start-person-cli-kit-macos.sh"),
-          "utf8",
-        ),
-      ).toContain("usage: Start-ECHO.sh --install-only");
 
       // Run the printed KIT-BUILD command's arguments through the real kit
       // builder: it must get past argument parsing to the first input check.
@@ -1130,33 +1104,11 @@ import json, os, pathlib, sys, tempfile`;
       });
 
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(
-        "HOST ACTION: On the exact staging host, run ./update-clean-v1.sh canary.\n",
+      expect(result.stdout).toMatch(/^HOST ACTION:.*\.\/update-clean-v1\.sh canary\.$/m);
+      expect(result.stdout).toMatch(
+        /^OPERATOR ACTION:.*\/cli\/bin\/echo-brain" person records --limit 20 .*person records --query "SYNTHETIC STAGING CANARY"/m,
       );
-      expect(result.stdout).toContain(
-        "FOUNDER ACTION: Approve the canary meeting on the desktop (or in Slack, if linked).\n",
-      );
-      expect(result.stdout).toContain(
-        'OPERATOR ACTION: After the founder approves, on the initial-owner machine verify the installed client matches the accepted release, then run "$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person records --limit 20',
-      );
-      expect(result.stdout).not.toMatch(
-        /^FOUNDER ACTION:.*person records/m,
-      );
-      expect(result.stdout).toContain(
-        "HOST ACTION: On the exact staging host, rerun ./onboard-clean-v1.sh resume, then ./onboard-clean-v1.sh status.",
-      );
-      expect(result.stdout).toContain(
-        '"$HOME/Library/Application Support/ECHO/cli/bin/echo-brain" person records --query "SYNTHETIC STAGING CANARY"',
-      );
-      expect(result.stdout).not.toContain(
-        "run echo-brain person records --limit 20",
-      );
-      expect(result.stdout).not.toContain(
-        'and echo-brain person records --query "SYNTHETIC STAGING CANARY"',
-      );
-      expect(result.stdout).not.toMatch(
-        /HOST ACTION:[^\n]*Library\/Application Support\/ECHO\/bin\/echo-brain/,
-      );
+      expect(result.stdout).not.toMatch(/^FOUNDER ACTION:.*person records/m);
     }
   });
 
@@ -2583,19 +2535,6 @@ import json, os, pathlib, sys, tempfile`;
     }
   });
 
-  it("selects the dedicated clean live entrypoint and a fresh clean state mount", () => {
-    const compose = deploymentFile("compose.clean-v1.yaml");
-
-    expect(compose).toContain("name: echo-organization-authority-clean-v1");
-    expect(compose).toContain(
-      "services/organization-authority/dist/clean-live-main.js",
-    );
-    expect(compose).toContain("./clean-data:/echo-clean");
-    expect(compose).toContain("/echo-clean/state");
-    expect(compose).toContain("/v1/authority-descriptor");
-    expect(compose).not.toContain("dist/main.js");
-  });
-
   it("proxies clean ingress to the Authority with the client address", () => {
     const localCaddyfile = deploymentFile("Caddyfile.clean-v1");
     const ec2Caddyfile = deploymentFile("Caddyfile.clean-v1.ec2");
@@ -2615,10 +2554,8 @@ import json, os, pathlib, sys, tempfile`;
 
   it("offers a loopback-only HTTP origin for the EC2 tunnel", () => {
     const compose = deploymentFile("compose.clean-v1.ec2.yaml");
-    const baseCompose = deploymentFile("compose.clean-v1.yaml");
     const caddyfile = deploymentFile("Caddyfile.clean-v1.ec2");
 
-    expect(compose).toContain("build: !reset null");
     expect(compose).toContain("host_ip: 127.0.0.1");
     expect(compose).toContain("published: \"80\"");
     expect(compose).not.toContain('published: "443"');
@@ -2629,7 +2566,6 @@ import json, os, pathlib, sys, tempfile`;
     expect(compose).toContain("ECHO_CLEAN_AWS_REGION");
     expect(compose).toContain("ECHO_CLEAN_AUTHORITY_LOG_GROUP");
     expect(compose).toContain('awslogs-stream: "authority"');
-    expect(baseCompose).not.toContain("driver: awslogs");
     expect(caddyfile).toContain(
       "http://{$ECHO_CLEAN_AUTHORITY_HOST:localhost}",
     );

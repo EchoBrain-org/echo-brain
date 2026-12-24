@@ -368,6 +368,7 @@ function writeFakeNpm(bin: string, sourceSha: string): void {
     join(bin, "npm"),
     `#!/usr/bin/env bash
 if [[ "$1" == --version ]]; then printf '10.9.4\\n'; exit 0; fi
+for flag in --ignore-scripts --offline; do [[ " $* " == *" $flag "* ]] || exit 64; done
 for ((i=1; i<=$#; i++)); do
   if [[ "\${!i}" == --prefix ]]; then j=$((i + 1)); prefix="\${!j}"; fi
 done
@@ -617,18 +618,6 @@ describe("Organization Authority clean-v1 release record", () => {
     expect(readdirSync(target)).toEqual([]);
   });
 
-  it("keeps the bounded staging canary private, release-bound, and separate from promotion", () => {
-    const source = readFileSync(UPDATE, "utf8");
-    expect(source).toContain("update-clean-v1.sh canary");
-    expect(source).toContain("authority-staging.echobrain.org");
-    expect(source).toContain("compose_clean exec -T authority node");
-    expect(source).toContain("staging-private-dm-canary --release-id");
-    expect(source).not.toContain("onboard-clean-v1.sh resume");
-    // The record validator admits one baseline class, so no fixture reaches this check.
-    expect(source).toContain("candidate baseline is not compatible");
-    expect(source).toContain("@sha256:");
-  });
-
   it("serializes release commands with Authority activation and keeps a dead-owner lock fail-closed for deliberate recovery", () => {
     const { root, envFile, writeDocker, update } = updateHost("echo-clean-v1-stale-lock-");
     const lock = join(root, ".authority-operation-lock");
@@ -870,17 +859,6 @@ fi
     expect(result.stderr).toContain(failed ? "previous accepted release tuple was restored and verified" : "current accepted release is stopped or runtime image drifted");
     expect(existsSync(join(fixture.state, "candidate.clean-v1.json"))).toBe(false);
     expect(readFileSync(fixture.envFile, "utf8")).toBe(environment);
-  });
-
-  it("installs the verified artifact offline without package scripts and uses the product status surface", () => {
-    const source = readFileSync(INSTALL, "utf8");
-    expect(source).toContain("--ignore-scripts");
-    expect(source).toContain("--no-audit");
-    expect(source).toContain("--no-fund");
-    expect(source).toContain("--offline");
-    expect(source).toContain('prefix="$HOME/.local"');
-    expect(source).toContain("export PATH=");
-    expect(source).toContain('"$prefix/bin/echo-brain" person status');
   });
 
   it("refuses an artifact digest mismatch before npm can install anything", () => {

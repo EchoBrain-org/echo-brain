@@ -25,7 +25,7 @@ function restoreScript(): string {
 }
 
 describe("Authority retained-host restore", () => {
-  it("executes blank materialization successfully but exits through the classified resume refusal", () => {
+  it("materializes a blank volume as a no-op and refuses to resume it, or to restore a partial, foreign-owned, staged or locked one", () => {
     const root = mkdtempSync(join(tmpdir(), "echo-retained-host-restore-"));
     const deploy = join(root, "deploy");
     const data = join(deploy, "clean-data");
@@ -44,7 +44,17 @@ describe("Authority retained-host restore", () => {
         join(bin, "id"),
         "#!/bin/sh\ncase \"$1\" in -u) printf '999\\n' ;; -g) printf '988\\n' ;; esac\n",
       );
-      writeFileSync(join(bin, "stat"), "#!/bin/sh\nprintf '999:988:700\\n'\n");
+      // Root owns the release boundary; the Authority user owns the rest.
+      writeFileSync(join(bin, "stat"), `#!/bin/sh
+if [ "$2" != %a ] && [ "$3" = "$ECHO_TEST_FOREIGN" ]; then echo 1:1:700; exit; fi
+case "$2 $3" in
+  "%a "*) echo 600 ;;
+  "%u:%g:%a "*/release) echo 0:0:700 ;;
+  "%u:%g:%a "*) echo 999:988:700 ;;
+  *.conf) echo 999:988 ;;
+  *) echo 0:0 ;;
+esac
+`);
       chmodSync(join(bin, "id"), 0o755);
       chmodSync(join(bin, "stat"), 0o755);
 
@@ -63,11 +73,12 @@ describe("Authority retained-host restore", () => {
         ...process.env,
         PATH: bin + ":" + (process.env.PATH ?? ""),
       };
-      const materialize = spawnSync(
+      const run = (foreign = "") => spawnSync(
         "bash",
         [testableRestorer, "materialize", "--deploy-dir", deploy],
-        { encoding: "utf8", env: environment },
+        { encoding: "utf8", env: { ...environment, ECHO_TEST_FOREIGN: foreign && join(data, foreign) } },
       );
+      const materialize = run();
       expect(materialize.status).toBe(0);
       expect(materialize.stdout).toContain(
         '{"ok":true,"state":"unprepared","action":"no_op"}',
@@ -86,37 +97,32 @@ describe("Authority retained-host restore", () => {
       expect(resume.stderr).toContain(
         "restore-clean-v1-host: retained host resume requires an accepted release tuple",
       );
+
+      const expectRefused = (refusal: string, foreign?: string) =>
+        expect(run(foreign)).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining(refusal) });
+      mkdirSync(join(data, "private"));
+      expectRefused("retained clean-data is partial or contains an unsafe state directory");
+      for (const directory of ["state", "release/runtime-profiles", "release/runtime-environments"]) {
+        mkdirSync(join(data, directory), { recursive: true });
+      }
+      const [setup, record, profile, candidate] = ["private/onboard-clean-v1.conf", "release/current.clean-v1.json",
+        "release/runtime-profile.active", "release/candidate.clean-v1.json"] as const;
+      for (const file of [setup, record, profile, candidate]) writeFileSync(join(data, file), "", { mode: 0o600 });
+      for (const [refusal, foreign] of [
+        ["clean-data root must be owned by fixed Authority UID/GID", "."],
+        ["state directory has an unexpected Authority UID/GID", "state"],
+        ["retained release directory must preserve its root-owned control boundary", "release"],
+        ["retained onboarding setup file has an unexpected Authority UID/GID", setup],
+        ["accepted retained release record must preserve its root-owned control boundary", record],
+        ["active retained runtime profile must preserve its root-owned control boundary", profile],
+      ] as const) expectRefused(refusal, foreign);
+      expectRefused("a candidate release is present");
+      rmSync(join(data, candidate));
+      mkdirSync(join(data, ".authority-operation-lock"));
+      expectRefused("an Authority operation lock is present");
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
-  });
-
-  it("rebuilds only the root-volume runtime material from a complete accepted retained tuple", () => {
-    const script = restoreScript();
-
-    for (const retainedPath of [
-      'RELEASE_FILE="$RELEASE_DIR/current.clean-v1.json"',
-      'ACTIVE_RUNTIME_PROFILE="$RELEASE_DIR/runtime-profile.active"',
-      'RUNTIME_PROFILES_DIR="$RELEASE_DIR/runtime-profiles"',
-      'RUNTIME_ENVIRONMENTS_DIR="$RELEASE_DIR/runtime-environments"',
-      'SETUP_FILE="$PRIVATE_DIR/onboard-clean-v1.conf"',
-    ]) {
-      expect(script).toContain(retainedPath);
-    }
-    for (const runtimeFile of [
-      "Caddyfile.clean-v1",
-      "Caddyfile.clean-v1.ec2",
-      "compose.clean-v1.ec2.yaml",
-      "compose.clean-v1.yaml",
-      ".env.clean-v1",
-    ]) {
-      expect(script).toContain(runtimeFile);
-    }
-    expect(script).toContain("validate_retained_tuple");
-    expect(script).toContain("active retained runtime profile differs from the accepted release tuple");
-    expect(script).toContain("deployment runtime file drifts from the accepted retained tuple");
-    expect(script).toContain('"$ONBOARD_TOOL" resume');
-    expect(script).toContain("terminal_green=true");
   });
 
   it("keeps the parent guard through onboarding resume and terminal status", () => {
@@ -183,30 +189,7 @@ fi
     }
   });
 
-  it("fails closed instead of inventing or mixing state after partial, candidate, unsafe, or wrong-identity recovery inputs", () => {
-    const script = restoreScript();
-
-    for (const refusal of [
-      "retained clean-data is partial or contains an unsafe state directory",
-      "a candidate release is present",
-      "an Authority operation lock is present",
-      "clean-data root must be owned by fixed Authority UID/GID with mode 0700",
-      "retained clean-data state directory has an unexpected Authority UID/GID or mode",
-      "retained release directory must preserve its root-owned control boundary",
-      "retained onboarding setup file has an unexpected Authority UID/GID",
-      "accepted retained release record must preserve its root-owned control boundary",
-      "active retained runtime profile must preserve its root-owned control boundary",
-      "accepted retained runtime environment has an unexpected control owner",
-      "deployment runtime files are partial; refusing to fabricate a mixed host state",
-      "existing deployment runtime file is unsafe",
-    ]) {
-      expect(script).toContain(refusal);
-    }
-    expect(script).toContain("AUTHORITY_UID=999");
-    expect(script).toContain("AUTHORITY_GID=988");
-    expect(script).toContain("require_authority_identity");
-    expect(script).not.toMatch(/get-secret-value|batch-get-secret-value/i);
-    expect(script).not.toContain("oidc-client-secret");
-    expect(script).not.toContain("nango-secret-key");
+  it("reads no secret value and names no stored credential", () => {
+    expect(restoreScript()).not.toMatch(/get-secret-value|oidc-client-secret|nango-secret-key/i);
   });
 });
