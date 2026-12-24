@@ -471,17 +471,15 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
 });
 
 describe('only actionable answer explanations are shown', () => {
-  it('hides legacy partial coverage prose after its blocks without adding a coverage banner or retry button', async () => {
+  it('hides legacy partial coverage prose after its blocks without adding a retry button', async () => {
     const result = blocksAnswer(QUESTION, GLOBAL) as { parts: Record<string, unknown>[] };
     // Research stopped short: the answer says what it did not cover, and its part, as prose with no typed details, what was not found.
     const partial = answerView(askLine({ ...result, outcome: 'partial', notice: 'One of three THERM meetings in range was not read before the time limit.',
       parts: [{ ...result.parts[0], status: 'partial', gap: 'Who signs off PVT was not found in the evidence read.' }] }), GLOBAL);
     const { thread } = await answered(partial);
-    const answer = byTestId(thread(), 'answer')[0]!;
     expect(text(thread())).not.toContain('THERM meetings in range');
     expect(byTestId(thread(), 'answer-gap')).toHaveLength(0);
-    for (const gone of ['coverage-note', 'answer-notice', 'answer-assumption', 'answer-off-scope', 'ask-again']) expect(byTestId(thread(), gone)).toEqual([]);
-    expect(byClass(answer, 'answer-banner')).toEqual([]);
+    expect(byTestId(thread(), 'ask-again')).toEqual([]);
   });
 
   it('keeps typed missing-part explanations and heads the factual parts with their questions', async () => {

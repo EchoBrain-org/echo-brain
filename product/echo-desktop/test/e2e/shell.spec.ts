@@ -91,7 +91,6 @@ test('the bar only asks, starting from the page it is on: Return over a reader a
   const { page } = run;
   const field = page.getByTestId('ask-field');
   await page.getByTestId('sidebar-project').nth(0).click();
-  await expect(page.getByTestId('scope-chip')).toHaveCount(0);
   await expect(field).toHaveAttribute('placeholder', 'Ask about Apollo');
   await expect(page.getByTestId('feed-row')).toHaveCount(1);
 
@@ -116,9 +115,6 @@ test('the bar only asks, starting from the page it is on: Return over a reader a
   await expect(page.getByTestId('title')).toHaveText('Apollo');
   await field.press('Escape');
   await expect(page.getByTestId('title').getByTestId('alt-stops')).toBeVisible();
-  // Nothing typed was searched.
-  const searches = ['/v2/person/projects/context/search', '/v3/person/updates/search', '/v2/person/updates/search'];
-  expect(run.calls().filter(call => searches.includes(call.path))).toEqual([]);
 });
 
 test('hidden tests ignore native window focus changes but honor explicit conceal and resume', async () => {

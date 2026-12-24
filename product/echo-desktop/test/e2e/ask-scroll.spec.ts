@@ -453,7 +453,6 @@ test('a routed answer arrives at the end of the same scrollable history', async 
   await page.getByTestId('sidebar-home').click();
   await ask(page, 'When does the pilot start?');
   await ask(page, 'Long readout on billing invoices');
-  await expect(page.getByTestId('moved-note')).toHaveCount(0);
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?', 'Long readout on billing invoices']);
   const bottom = () => page.getByTestId('ask-view').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight);
   await expect.poll(bottom).toBeLessThan(1);

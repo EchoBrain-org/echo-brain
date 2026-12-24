@@ -240,11 +240,8 @@ describe('the project picker', () => {
     const all = picker({ ticked: [THERM], partly: [ECHO], named: [THERM, ECHO] });
     expect(boxes(all)).toEqual([{ checked: true, indeterminate: false, disabled: false }, { checked: false, indeterminate: true, disabled: false },
       { checked: false, indeterminate: false, disabled: false }]);
-    expect(byTestId(all, 'projects-limit')).toEqual([]);
     expect(boxes(picker({ ticked: [], named: [THERM, ECHO] })).map(box => box.disabled)).toEqual([false, false, false]);
-    const own = picker({ ticked: [THERM] });
-    expect(boxes(own).map(box => box.disabled)).toEqual([false, false, false]);
-    expect(byTestId(own, 'projects-limit')).toEqual([]);
+    expect(boxes(picker({ ticked: [THERM] })).map(box => box.disabled)).toEqual([false, false, false]);
   });
 });
 

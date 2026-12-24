@@ -209,7 +209,7 @@ test('a named callback goes to the older subject without swapping the visible ch
   await ask(page, 'Who approves billing invoices?');
   expect(asks().at(-1)).toMatchObject({ question: 'Who approves billing invoices?', previous: { question: 'Who owns billing?', candidate: true } });
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'When does the pilot start?', 'Who approves billing invoices?']);
-  for (const note of ['clarify', 'moved-note', 'continues-note', 'placed-undo']) await expect(page.getByTestId(note)).toHaveCount(0);
+  await expect(page.getByTestId('clarify')).toHaveCount(0);
   await expect.poll(() => file().map(row => row.text)).toEqual(['Who owns billing?', 'When does the pilot start?', 'Who approves billing invoices?']);
 });
 
@@ -232,7 +232,6 @@ test('a conversation an answer names as the same thing is linked to the one the 
   expect(file().find(turn => turn.text === question)!.continues).toEqual([ledger.id]);
   expect(file().filter(turn => turn.text !== question).every(turn => turn.continues === undefined)).toBe(true);
   await expect(page.locator('.msg.you')).toHaveText(['Who owns billing?', 'Is the ledger closed?', 'When does the pilot start?', question]);
-  await expect(page.getByTestId('continues-note')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveCount(0);
   const door = await openDoor(page);
   await expect(door.getByTestId('door-row')).toHaveCount(2);
@@ -511,7 +510,6 @@ test('from a person\'s only conversation a new subject starts a second one: the 
   await ask(page, 'an unrelated one: what is for lunch?');
   expect(asks()[2]).toMatchObject({ question: 'an unrelated one: what is for lunch?', previous: { purpose: 'follow_up' }, threads: [] });
   await expect(page.locator('.msg.you').last()).toHaveText('an unrelated one: what is for lunch?');
-  await expect(page.getByTestId('placed-undo')).toHaveCount(0);
   await expect(page.locator('.note:not(.stamp)')).toHaveCount(0);
   await expect.poll(filed).toEqual({ 'When does the pilot start?': 'When does the pilot start?', 'who decided that?': 'When does the pilot start?',
     'an unrelated one: what is for lunch?': 'an unrelated one: what is for lunch?' });

@@ -20,7 +20,7 @@ import { askText } from '../shared/query.js';
 import { askArgv, askCheckArgv, askCheckRequest, askContext, askLabels, askProgressLines, askRecordArgv, askSourceArgv, silence } from './ask.js';
 import { jsonLines, lastJson, runCli, type CliRun, type PersonCli } from './cli.js';
 import { lost, pinRefusal, refreshStops } from './session.js';
-import { deleteOtherTimelines, deleteTimeline, putTimeline, readTimeline, TimelineWriteUnsure, timelineEntry } from './timeline.js';
+import { deleteOtherTimelines, deleteTimeline, putTimeline, readTimeline, timelineEntry } from './timeline.js';
 import {
   abandonView, answerView, askCheckView, changeView, createdView, directoryView, employeesView, evidenceView, failureView, homeView, invitationView, listView,
   membersView, noteTitle, openItemsView, openItemView, openView, projectJiraMappingView, projectConfluenceMappingView, confluenceSpacesView, projectGranolaMappingView, granolaFoldersView, projectPageView, projectView,
@@ -278,8 +278,7 @@ let timelineWork: Promise<unknown> = Promise.resolve();
 /**
  * A call on this computer's own files, for the account the renderer is
  * showing and never another: the Ask timeline (ADR-0047). The client is asked
- * only who is signed in. Each waits for the one before it. A failure means
- * nothing changed, but for a write that may have (TimelineWriteUnsure).
+ * only who is signed in. Each waits for the one before it.
  */
 function onDevice<T>(expect: Expect, work: (personDirectory: string) => T): Promise<Result<T>> {
   const done = timelineWork.then(async (): Promise<Result<T>> => {
@@ -290,7 +289,7 @@ function onDevice<T>(expect: Expect, work: (personDirectory: string) => T): Prom
       return ok(work(paths.directory));
     } catch (error) {
       if (__ECHO_TEST_HOOK__) console.error('[timeline] failed:', error);
-      return error instanceof TimelineWriteUnsure ? fail({ code: 'failed', retryable: true, mutation_outcome: 'unknown' }) : code('failed');
+      return code('failed');
     }
   });
   timelineWork = done.catch(() => undefined);

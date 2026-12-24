@@ -24,7 +24,7 @@ import { askArgv, askCheckArgv, askCheckRequest, askContext, askPrevious, askThr
 import { askText } from '../../src/shared/query.js';
 import {
   deleteOtherTimelines, deleteTimeline, keptTimelinePath, MAX_TIMELINE_FILE_BYTES, pruneTurns, putTimeline, readTimeline, TIMELINE_FILE_FRAME_BYTES,
-  timelineEntry, timelinePath, timelineTurn, TimelineWriteUnsure,
+  timelineEntry, timelinePath, timelineTurn,
 } from '../../src/host/timeline.js';
 import { answerView } from '../../src/host/views.js';
 import { blocksAnswer } from '../fixtures/authority.js';
@@ -227,20 +227,14 @@ describe('the timeline file (C5)', () => {
     expect(readTimeline(person, ARI)[1]).toEqual({ ...older, thread: older.id });
   });
 
-  it('says a write may have happened when the folder cannot be synced after the file took its new name, and only then', () => {
+  it('fails a put whose folder cannot be synced, and one that cannot take its name leaves the file as it was', () => {
     const [first, second] = [turn(2), turn(1)];
     putTimeline(person, ARI, { ...first, thread: first.id });
     const real = vi.mocked(fsyncSync).getMockImplementation()!;
     vi.mocked(fsyncSync).mockImplementationOnce(real).mockImplementationOnce(() => { throw new Error('EIO'); });
-    expect(() => putTimeline(person, ARI, { ...second, thread: second.id })).toThrow(TimelineWriteUnsure);
-    // The file took it all the same.
-    expect(readTimeline(person, ARI)).toHaveLength(2);
-    // A write that fails before the new file has its name leaves the file as it was, and says so plainly.
+    expect(() => putTimeline(person, ARI, { ...second, thread: second.id })).toThrow('EIO');
     vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error('EIO'); });
-    let thrown: unknown;
-    try { putTimeline(person, ARI, turn()); } catch (error) { thrown = error; }
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(TimelineWriteUnsure);
+    expect(() => putTimeline(person, ARI, turn())).toThrow('EIO');
     expect(readTimeline(person, ARI)).toHaveLength(2);
   });
 

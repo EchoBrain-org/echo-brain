@@ -323,13 +323,12 @@ describe('where a question goes and where its answer lands (ADR-0056)', () => {
     await flush();
     expect(asked()[0]).toEqual(expect.objectContaining({ question: 'First ever?', threads: [] }));
     expect(asked()[0]).not.toHaveProperty('previous');
-    const quiet = ['door', 'continues-note', 'moved-note', 'placed-undo'];
-    for (const id of quiet) expect(byTestId(await page(store), id)).toEqual([]);
+    expect(byTestId(await page(store), 'door')).toEqual([]);
     release(answered(asked()[0]!));
     await flush();
     expect(store.threadShown()).toMatchObject({ name: 'First ever?' });
     expect(await questions(store)).toEqual(['First ever?']);
-    for (const id of quiet) expect(byTestId(await page(store), id)).toEqual([]);
+    expect(byTestId(await page(store), 'door')).toEqual([]);
   });
 
 
@@ -969,7 +968,7 @@ describe('ECHO joins conversations by linking, never by moving (R16)', () => {
   };
   const apart = (store: Store) => store.chains().map(chain => chain.threads.map(thread => thread.id));
 
-  it('names, in the same save as the turn, the newest thread of each conversation an ordinary answer merges, in the home it was asked in; no other turn changes, and nothing shows', async () => {
+  it('names, in the same save as the turn, the newest thread of each conversation an ordinary answer merges, in the home it was asked in; no other turn changes', async () => {
     const { billing, ledger, tests, pilot } = seeded();
     script = params => (params.threads ? answered(params, { merge: ['Who owns billing?', 'Which tests fail?'].map(name => placeOf(params, name)) }) : null);
     const store = await opened(pilot[0]!.id);
@@ -982,8 +981,6 @@ describe('ECHO joins conversations by linking, never by moving (R16)', () => {
     expect(calls('timeline.put').slice(puts).map(put => (put.turn as TimelineTurn).id)).toEqual([landed.id, landed.id]);
     expect(kept().slice(0, -1)).toEqual(before);
     expect(apart(store)).toEqual([[billing[0]!.id, pilot[0]!.id], [ledger[0]!.id], [tests[0]!.id]]);
-    // Billing's was last asked in before the pilot's thread started: a link still adds no line, and offers no Undo.
-    expect(byTestId(await page(store), 'continues-note')).toHaveLength(0);
   });
 
 });
@@ -1624,7 +1621,7 @@ describe('one Ask transcript per scope', () => {
     expect(store.entriesInScope(inApollo).map(row => row.text)).toEqual([projectOnly.text]);
     expect(new Set(calls('timeline.put').map(call => (call.turn as TimelineTurn).id))).toEqual(new Set([kept().at(-1)!.id]));
     const shown = await page(store);
-    for (const label of ['clarify', 'moved-note', 'continues-note', 'door']) expect(byTestId(shown, label)).toHaveLength(0);
+    for (const label of ['clarify', 'door']) expect(byTestId(shown, label)).toHaveLength(0);
   });
 
   it('offers both plausible conversations in place and completes the pending question only once after a choice', async () => {

@@ -153,7 +153,6 @@ describe('where a capture goes and who can read it', () => {
     expect(byTestId(await sheet(store), 'projects-more')).toHaveLength(0);
     for (const entry of active) store.tickProject(entry);
     expect(store.getState().compose?.projects).toEqual(active);
-    expect(byTestId(await sheet(store), 'projects-limit')).toEqual([]);
     const disabled = async () => elements(byTestId(await sheet(store), 'projects-row')).filter(node => node.type === 'input').map(node => node.props.disabled);
     expect((await disabled()).every(off => !off)).toBe(true);
     store.tickProject(active[0]!);

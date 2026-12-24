@@ -178,7 +178,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(rpc.mock.calls).toHaveLength(before);
     expect(heading(pane())).toBe('Tool');
     expect(text(byTestId(pane(), 'pane-tool'))).toBe('Jira');
-    expect(byTestId(pane(), 'pane-tool-status')).toEqual([]);
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
     await flush();
@@ -194,7 +193,6 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     store.chooseSource(0, null, paneTurn(store));
     expect(text(byTestId(pane(), 'pane-tool'))).toBe('Jira');
-    expect(byTestId(pane(), 'pane-tool-status')).toEqual([]);
   });
 
   it('names a container\'s tool and key on its source row and beside Ask, and opens it in its tool, never on a page of ECHO\'s', async () => {

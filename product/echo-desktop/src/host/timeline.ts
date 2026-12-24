@@ -188,9 +188,6 @@ function keepUnread(path: string, kept: string): void {
   }
 }
 
-/** Named but not synced: the file reads as written, so the write may well have happened. */
-export class TimelineWriteUnsure extends Error {}
-
 /** Replaces the file atomically and syncs its directory before returning. */
 function writeTimeline(directory: string, path: string, turns: StoredTurn[]): void {
   const bytes = Buffer.from(JSON.stringify({ schema_version: 1, kind: KIND, turns }), 'utf8');
@@ -214,12 +211,7 @@ function writeTimeline(directory: string, path: string, turns: StoredTurn[]): vo
     rmSync(temporary, { force: true });
     throw error;
   }
-  // The folder's new entry on disk too.
-  try {
-    syncFolder(directory);
-  } catch (cause) {
-    throw new TimelineWriteUnsure('The Ask timeline folder could not be synced', { cause });
-  }
+  syncFolder(directory);
 }
 
 /** A folder's entries on disk: a file renamed into it stays renamed after a crash. */

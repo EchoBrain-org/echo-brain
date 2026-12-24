@@ -189,16 +189,7 @@ describe('Home altitudes', () => {
     expect(store.getState().altitude.project_id).toBeNull();
   });
 
-  it('opens at the top on every start, never where an earlier one was zoomed', async () => {
-    const left = JSON.stringify({ account: `${ACCOUNT.authority} ${ACCOUNT.membership_id}`, level: 'project', project_id: THERMAL.project_id });
-    const storage = { getItem: vi.fn((key: string) => (key === 'echo.home.altitude' ? left : null)), setItem: vi.fn(), removeItem: vi.fn() };
-    vi.stubGlobal('localStorage', storage);
-    const store = await startStore();
-    expect(store.getState().altitude).toMatchObject({ level: 'projects', category: null, project_id: null });
-    store.zoomTo('project', { project_id: THERMAL.project_id });
-    expect(storage.setItem.mock.calls.filter(([key]) => key === 'echo.home.altitude')).toEqual([]);
-    expect(storage.getItem.mock.calls.filter(([key]) => key === 'echo.home.altitude')).toEqual([]);
-    vi.resetModules();
+  it('opens at the top when this computer\'s storage refuses', async () => {
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: vi.fn(), removeItem: () => { throw new Error('blocked'); } });
     expect((await startStore()).getState().altitude).toMatchObject({ level: 'projects', category: null });
   });

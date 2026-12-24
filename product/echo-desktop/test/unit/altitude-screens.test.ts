@@ -58,11 +58,10 @@ const READS = {
 beforeEach(() => { vi.useFakeTimers({ now: NOW }); });
 
 describe('the stops', () => {
-  it('at the top light My projects, a kind’s list open or not, with no Me; the project and person stops stay off until Home has zoomed on one', async () => {
+  it('at the top light My projects, a kind’s list open or not; the project and person stops stay off until Home has zoomed on one', async () => {
     const { Stops } = await import('../../src/renderer/screens/altitude.js');
     for (const category of [null, 'update'] as const) {
       const tree = render(Stops({ state: await stateWith({ category }) }));
-      expect(byTestId(tree, 'alt-me')).toHaveLength(0);
       const stops = byTestId(tree, 'alt-stop');
       expect(stops.map(stop => [stop.props['data-level'], stop.props['aria-pressed'], stop.props.disabled ?? false]))
         .toEqual([['projects', true, false], ['project', false, true], ['person', false, true]]);
@@ -211,13 +210,12 @@ describe('Home', () => {
     return render(Home({ state: await stateWith({ reads: READS, ...altitude }, projects, {}, homePart) }));
   };
 
-  it('at its top shows what needs you above your projects, with no stops (they are in the title row) and no footer', async () => {
+  it('at its top shows what needs you above your projects, with no stops (they are in the title row)', async () => {
     const tree = await home({}, { open: waiting([item('u1', THERMAL)]) });
     const parts = elements(tree).map(node => node.props['data-testid']).filter(id => id === 'needs' || id === 'alt-projects');
     expect(parts).toEqual(['needs', 'alt-projects']);
     expect(text(byTestId(tree, 'needs-head')[0])).toBe('Needs you1');
     expect(byTestId(tree, 'alt-stops')).toHaveLength(0);
-    for (const gone of ['needs-foot', 'your-follow-ups', 'home-only-me']) expect(byTestId(tree, gone)).toHaveLength(0);
   });
 
   it('shows a kind with one row as that row, and a kind with two or more as one line that opens its list', async () => {

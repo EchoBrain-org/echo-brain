@@ -1437,7 +1437,6 @@ describe('the chronological scope history, and the sidebar\'s Ask', () => {
     await flush();
     const thread = await view();
     expect(lines(thread(store))).toEqual(turns.slice(0, -1).map(turn => turn.text));
-    expect(byTestId(thread(store), 'earlier-toggle')).toHaveLength(0);
     expect(byTestId(thread(store), 'opened-turn')).toHaveLength(1);
     await store.ask('And this one?');
     expect(calls('ask.run').at(-1)).toMatchObject({ previous: { question: 'Turn 2?' } });
