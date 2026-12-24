@@ -1,12 +1,11 @@
 import {
   closeSync,
-  constants as fsConstants,
   fchmodSync,
   fsyncSync,
   lstatSync,
   openSync,
   realpathSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -21,8 +20,6 @@ interface IssuedPersonOnboardingLoginGrant {
   readonly expires_at: string;
 }
 
-const MAX_PERSON_ONBOARDING_ARTIFACT_BYTES = 8 * 1024;
-
 /**
  * Version 2 deliberately changes the artifact version rather than extending
  * v1. Released v1 readers reject unknown keys, so a v1 artifact with an
@@ -36,16 +33,6 @@ export interface PersonOnboardingInvitationV2 {
   expires_at: string;
   /** The exact canonical work address selected for this one-time grant. */
   expected_email: string;
-}
-
-interface PersonOnboardingInvitationTarget {
-  output_path: string;
-  authority_url: string;
-}
-
-interface ReservedPersonOnboardingInvitation extends PersonOnboardingInvitationTarget {
-  descriptor: number | null;
-  released: boolean;
 }
 
 function outputPath(value: string): string {
@@ -81,55 +68,8 @@ function assertPrivateParent(path: string): void {
   }
 }
 
-function assertOutputIsAbsent(path: string): void {
-  try {
-    lstatSync(path);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  throw new Error("Person onboarding output file already exists");
-}
-
-export function reservePersonOnboardingInvitationTarget(input: {
-  output_path: string;
-  authority_url: string;
-}): ReservedPersonOnboardingInvitation {
-  const path = outputPath(input.output_path);
-  validateOrganizationAuthorityOrigin(input.authority_url);
-  assertPrivateParent(path);
-  assertOutputIsAbsent(path);
-  const descriptor = openSync(
-    path,
-    fsConstants.O_CREAT |
-      fsConstants.O_EXCL |
-      fsConstants.O_WRONLY |
-      (fsConstants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  try {
-    fchmodSync(descriptor, 0o600);
-  } catch (error) {
-    try {
-      closeSync(descriptor);
-    } finally {
-      try {
-        unlinkSync(path);
-        fsyncParent(path);
-      } catch {}
-    }
-    throw error;
-  }
-  return {
-    output_path: path,
-    authority_url: input.authority_url,
-    descriptor,
-    released: false,
-  };
-}
-
 function fsyncParent(path: string): void {
-  const descriptor = openSync(dirname(path), fsConstants.O_RDONLY);
+  const descriptor = openSync(dirname(path), "r");
   try {
     fsyncSync(descriptor);
   } finally {
@@ -137,66 +77,42 @@ function fsyncParent(path: string): void {
   }
 }
 
-export function discardPersonOnboardingInvitation(
-  reservation: ReservedPersonOnboardingInvitation,
-): void {
-  if (reservation.released) return;
-  reservation.released = true;
-  try {
-    if (reservation.descriptor !== null) {
-      try {
-        closeSync(reservation.descriptor);
-      } catch {}
-    }
-  } finally {
-    reservation.descriptor = null;
-    try {
-      unlinkSync(reservation.output_path);
-      fsyncParent(reservation.output_path);
-    } catch {}
-  }
-}
-
-function serialize(value: PersonOnboardingInvitationV2): string {
-  const serialized = `${canonicalJson(value)}\n`;
-  if (
-    Buffer.byteLength(serialized, "utf8") > MAX_PERSON_ONBOARDING_ARTIFACT_BYTES
-  ) {
-    throw new Error("Person onboarding artifact exceeds its size limit");
-  }
-  return serialized;
-}
-
-/** Writes the one-time bootstrap secret once, never to stdout or a replacement file. */
-export function writePersonOnboardingInvitation(
-  reservation: ReservedPersonOnboardingInvitation,
-  issuedLoginGrant: IssuedPersonOnboardingLoginGrant,
-  options: { readonly expected_email: string },
-): PersonOnboardingInvitationV2 {
-  if (reservation.released || reservation.descriptor === null) {
-    throw new Error("Person onboarding output reservation is unavailable");
-  }
-  if (!isExpectedPersonEmail(options.expected_email)) {
+/**
+ * Creates the file before issuing the grant, so no grant exists for a path that
+ * cannot be written.
+ */
+export function writePersonOnboardingInvitation(input: {
+  readonly output_path: string;
+  readonly authority_url: string;
+  readonly expected_email: string;
+  readonly issue_login_grant: () => IssuedPersonOnboardingLoginGrant;
+}): PersonOnboardingInvitationV2 {
+  const path = outputPath(input.output_path);
+  validateOrganizationAuthorityOrigin(input.authority_url);
+  if (!isExpectedPersonEmail(input.expected_email)) {
     throw new Error("Person onboarding expected email is invalid");
   }
-  const invitation: PersonOnboardingInvitationV2 = {
-    schema_version: 2,
-    kind: "echo-person-onboarding-invitation",
-    authority_url: reservation.authority_url,
-    login_grant: issuedLoginGrant.login_grant,
-    expires_at: issuedLoginGrant.expires_at,
-    expected_email: options.expected_email,
-  };
+  assertPrivateParent(path);
+  const descriptor = openSync(path, "wx", 0o600);
   try {
-    writeFileSync(reservation.descriptor, serialize(invitation), "utf8");
-    fsyncSync(reservation.descriptor);
-    closeSync(reservation.descriptor);
-    reservation.descriptor = null;
-    fsyncParent(reservation.output_path);
-    reservation.released = true;
+    fchmodSync(descriptor, 0o600);
+    const issued = input.issue_login_grant();
+    const invitation: PersonOnboardingInvitationV2 = {
+      schema_version: 2,
+      kind: "echo-person-onboarding-invitation",
+      authority_url: input.authority_url,
+      login_grant: issued.login_grant,
+      expires_at: issued.expires_at,
+      expected_email: input.expected_email,
+    };
+    writeFileSync(descriptor, `${canonicalJson(invitation)}\n`, "utf8");
+    fsyncSync(descriptor);
+    fsyncParent(path);
     return invitation;
   } catch (error) {
-    discardPersonOnboardingInvitation(reservation);
+    rmSync(path, { force: true });
     throw error;
+  } finally {
+    closeSync(descriptor);
   }
 }
