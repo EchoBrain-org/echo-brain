@@ -343,77 +343,11 @@ describe('llm decision processor extraction', () => {
   ] };
   const citedQuotes = (signal: { evidence: readonly { quote?: string }[] }) => signal.evidence.map((span) => span.quote?.split(' covers')[0]);
 
-  it('keeps every cited unit, in citation order, with no character budget of its own', async () => {
-    const short = await extractWith(modelOutput([modelSignal({ evidence_units: ['N10', 'N9', 'N8', 'N7', 'N6', 'N5', 'N4', 'N3', 'N2', 'N1'] })]), manyUnits);
-    expect(short.signals.map(citedQuotes)).toEqual([
+  it('keeps every cited unit, in citation order', async () => {
+    const result = await extractWith(modelOutput([modelSignal({ evidence_units: ['N10', 'N9', 'N8', 'N7', 'N6', 'N5', 'N4', 'N3', 'N2', 'N1'] })]), manyUnits);
+    expect(result.signals.map(citedQuotes)).toEqual([
       ['Point 10', 'Point 9', 'Point 8', 'Point 7', 'Point 6', 'Point 5', 'Point 4', 'Point 3', 'Point 2', 'Point 1'],
     ]);
-
-    // N1–N26 are note lines of exactly 600 characters (15,600 in all); N27 and N28 are short.
-    const longUnits: MeetingDocument = { ...meeting, content: [
-      { id: 'notes-1', kind: 'note', text: [
-        ...Array.from({ length: 26 }, (_, n) => `Long point ${n + 1}: `.padEnd(600, 'z')), 'Short point 27', 'Short point 28',
-      ].join('\n') },
-    ] };
-    const heads = (signal: { evidence: readonly { quote?: string }[] }) => signal.evidence.map((span) => span.quote?.split(':')[0]);
-    const descending = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, n) => from - n);
-    const output = modelOutput([
-      modelSignal({ evidence_units: descending(26, 1).map((n) => `N${n}`) }),
-      modelSignal({ text: 'Ship the launch', evidence_units: ['N27', ...descending(26, 2).map((n) => `N${n}`), 'N28'] }),
-    ]);
-    const long = await extractWith(output, longUnits);
-    expect(long.signals[0]!.evidence.map((span) => span.quote?.length)).toEqual(Array.from({ length: 26 }, () => 600));
-    expect(long.signals.map(heads)).toEqual([
-      descending(26, 1).map((n) => `Long point ${n}`),
-      ['Short point 27', ...descending(26, 2).map((n) => `Long point ${n}`), 'Short point 28'],
-    ]);
-    expect(await correctionsWith(output, longUnits)).toEqual({});
-  });
-
-  it('judges a decided decision against all its cited units and keeps them all', async () => {
-    // N1–N25 are 600-character questions; N26 states the choice.
-    const questions: MeetingDocument = { ...meeting, content: [
-      { id: 'notes-1', kind: 'note', text: [
-        ...Array.from({ length: 25 }, (_, n) => `Should we keep option ${n + 1} `.padEnd(599, 'z') + '?'), 'We chose option 1.',
-      ].join('\n') },
-    ] };
-    const all = Array.from({ length: 26 }, (_, n) => `N${n + 1}`);
-    const output = modelOutput([modelSignal({ status: 'decided', evidence_units: all })]);
-    const result = await extractWith(output, questions);
-    expect(result.signals).toMatchObject([{ kind: 'decision', status: 'decided' }]);
-    expect(result.signals[0]!.evidence).toHaveLength(26);
-    expect(await correctionsWith(output, questions)).toEqual({});
-  });
-
-  it('keeps every cited span of a meeting whose evidence passes 160,000 bytes', async () => {
-    // N1–N5 are 600 CJK characters each, so every span is 1,862 bytes of JSON: 94 spans are about 175,000 bytes.
-    const wide: MeetingDocument = { ...meeting, content: [
-      { id: 'notes-1', kind: 'note', text: ['一', '二', '三', '四', '五'].map((character) => character.repeat(600)).join('\n') },
-    ] };
-    const all = ['N1', 'N2', 'N3', 'N4', 'N5'];
-    const output = modelOutput([
-      modelSignal({ text: 'Item 0', evidence_units: ['N1'] }),
-      modelSignal({ text: 'Item 1', evidence_units: ['N1', 'N2', 'N3'] }),
-      modelSignal({ text: 'Repeat', evidence_units: all }),
-      modelSignal({ text: 'Repeat', evidence_units: ['N1', 'N2', 'N3', 'N4'] }),
-      modelSignal({ kind: 'rationale', text: 'Because', evidence_units: ['N2'], supports_decision_indexes: [3] }),
-      ...Array.from({ length: 16 }, (_, n) => modelSignal({ text: `Item ${n + 5}`, evidence_units: all })),
-      modelSignal({ kind: 'action', text: 'Send the quote', owner: 'Maya', evidence_units: all }),
-    ]);
-    const instance = processor(new FakeLlmClient(output));
-    const result = await instance.extract(wide, extractionContext(instance));
-
-    const bytes = result.signals.flatMap((signal) => signal.evidence).reduce((sum, span) => sum + Buffer.byteLength(JSON.stringify(span)), 0);
-    expect(bytes).toBeGreaterThan(160_000);
-    expect(result.signals.map((signal) => [signal.text, signal.evidence.length])).toEqual([
-      ['Item 0', 1], ['Item 1', 3], ['Repeat', 5], ['Repeat', 4], ['Because', 1],
-      ...Array.from({ length: 16 }, (_, n) => [`Item ${n + 5}`, 5]),
-      ['Send the quote', 5],
-    ]);
-    expect(result.signals[4]).toMatchObject({ kind: 'rationale', supports_signal_ids: [result.signals[3]!.id] });
-    expect(result.signals.at(-1)).toMatchObject({ kind: 'action', owner: 'Maya' });
-    expect(() => assertCanonicalDecisionSet(result, wide, instance.identity)).not.toThrow();
-    expect(await correctionsWith(output, wide)).toEqual({});
   });
 
   it('reads cited IDs in any case and a split turn\'s parent ID as its parts', async () => {

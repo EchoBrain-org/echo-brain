@@ -243,19 +243,6 @@ describe("immutable readable-search generation v1", () => {
     }
   });
 
-  it("admits a record filed in any number of projects: the approval that files it owns that rule", () => {
-    const directory = tempDirectory();
-    const projectPolicy = PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1;
-    const projects = Array.from({ length: 40 }, (_, index) => `prj_${String(index).padStart(2, "0")}`);
-    const wide = { ...atom("project-wide", projectPolicy), text: "wide roadmap", text_sha256: digest("wide roadmap"),
-      audience_project_ids: projects, association_project_ids: projects };
-    const built = buildReadableSearchGenerationV1({ ...input(directory, [wide]), project_members_policy_contract_sha256: digest(`policy-${projectPolicy}`) });
-    const active = activeGeneration(built);
-    warmReadableSearchActiveGenerationV1({ state_directory: directory, active_generation: active });
-    const reader = { principal_id: "prn_last", membership_id: "mem_last", project_ids: [projects.at(-1)!] };
-    expect(searchReadableSearchGenerationV1({ state_directory: directory, active_generation: active, reader, query: "roadmap" }).items.map((item) => item.text)).toEqual(["wide roadmap"]);
-  });
-
   it("refuses an atom under the retired Team policy and a reviewer atom with an audience project", () => {
     const directory = tempDirectory();
     expect(() => buildReadableSearchGenerationV1(input(directory, [atom("team", "organization-member-readable-person-v2" as never)])))

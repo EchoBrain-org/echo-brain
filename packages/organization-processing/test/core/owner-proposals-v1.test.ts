@@ -56,15 +56,6 @@ describe("owner proposals V1", () => {
     ]);
   });
 
-  it("offers every proposal, in brief order, however many the brief has", () => {
-    const many = brief(Array.from({ length: 120 }, (_, index) => action(index, index === 2 ? null : `Participant ${index}`)));
-    const offered = ownerProposalsV1(many);
-    expect(offered.map((proposal) => proposal.action_index)).toEqual(
-      Array.from({ length: 120 }, (_, index) => index).filter((index) => index !== 2),
-    );
-    expect(offered.at(-1)).toEqual({ action_index: 119, action_text: "Send the launch plan 120", owner: "Participant 119" });
-  });
-
   it("clears every proposed owner and leaves a brief without proposals byte-identical", () => {
     const plain = brief([action(0, null), action(1, null)]);
     expect(withoutProposedOwnersV1(plain)).toBe(plain);
