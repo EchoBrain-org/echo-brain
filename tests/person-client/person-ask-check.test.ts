@@ -1,14 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { validatePersonAskCheckV1 } from '@echo-brain/organization-api';
 import { PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
-import { signedInHome } from './signed-in-home.js';
+import { emptyHome, json, lines, personCli, signedInHome } from './signed-in-home.js';
 
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const MARKER = canonicalSha256({ summary: 'Ship on Friday' });
 const TICKET = { kind: 'ticket', tool_id: 'jira', external_scope_id: '00000000-0000-4000-8000-000000000007', ticket_id: '10012',
   permalink: 'https://echo.atlassian.net/browse/ECHO-12', text_sha256: canonicalSha256('ECHO-12') };
@@ -17,23 +12,11 @@ const REQUEST = { schema_version: 1, kind: 'echo-person-ask-check-request-v1', i
   { asked_at: '2026-10-20T09:00:00.000Z', citation: TICKET }, { asked_at: '2026-10-20T09:00:00.000Z', citation: FOLLOW_UP },
 ] } as const;
 const CHECK = { schema_version: 1, kind: 'echo-person-ask-check-v1', items: [{ state: 'same' }, { state: 'unreadable' }] };
-const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
 const NOW = '2026-10-25T10:00:00.000Z';
-function sessionHome(): string {
-  const home = signedInHome({ prefix: 'echo-person-ask-check-cli-', now: NOW }); homes.push(home);
-  return home;
-}
-function cli(home: string, fetch: typeof globalThis.fetch) {
-  const output = { stdout: '', stderr: '' };
-  const run = (argv: readonly string[]) => runPersonClientCli(argv, {
-    home_directory: home, now: () => NOW, fetch,
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } },
-  });
-  return { output, run };
-}
-const lastLine = (text: string) => JSON.parse(text.trim().split('\n').at(-1)!) as unknown;
+const sessionHome = () => signedInHome({ prefix: 'echo-person-ask-check-cli-', now: NOW });
+const cli = (home: string, fetch: typeof globalThis.fetch) => personCli({ home_directory: home, now: () => NOW, fetch });
+const lastLine = (text: string) => lines(text).at(-1);
 const client = (fetch: typeof globalThis.fetch) => new PersonAuthorityClient({ authority_origin: 'https://authority.example.test', fetch });
 
 describe('person Ask source check client (ADR-0047)', () => {
@@ -110,8 +93,7 @@ describe('person Ask source check client (ADR-0047)', () => {
     expect(await signedIn.run(['ask-check', '--request', '{"schema_version":1'])).toBe(2);
     expect(lastLine(signedIn.output.stderr)).toEqual({ ok: false, error: 'Ask check request JSON is invalid' });
     expect(await signedIn.run(['changes', '--request', JSON.stringify(REQUEST)])).toBe(2);
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-person-ask-check-signed-out-'))); homes.push(home);
-    const signedOut = cli(home, noNetwork);
+    const signedOut = cli(emptyHome(), noNetwork);
     expect(await signedOut.run(['ask-check', '--request', JSON.stringify(REQUEST)])).toBe(1);
     expect(lastLine(signedOut.output.stderr)).toMatchObject({ ok: false, action: 'ask-check' });
     expect(noNetwork).not.toHaveBeenCalled();

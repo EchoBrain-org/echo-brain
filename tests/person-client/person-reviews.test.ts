@@ -1,21 +1,12 @@
-import { rmSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 } from '@echo-brain/organization-api';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
-import { signedInHome } from './signed-in-home.js';
+import { json, personCli, signedInHome } from './signed-in-home.js';
 
-const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 const now = '2026-10-31T10:00:00.000Z';
-function cli(fetch: typeof globalThis.fetch) {
-  const home = signedInHome({ prefix: 'echo-person-reviews-', now }); homes.push(home);
-  const output = { stdout: '', stderr: '' };
-  return { output, run: (argv: readonly string[]) => runPersonClientCli(argv, { home_directory: home, now: () => now, fetch,
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } } }) };
-}
+const cli = (fetch: typeof globalThis.fetch) => personCli({ home_directory: signedInHome({ prefix: 'echo-person-reviews-', now }), now: () => now, fetch });
 describe('person reviews CLI', () => {
   it('lists reviews through the neutral route without choosing a tool', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify({ reviews: [] }), { headers: { 'content-type': 'application/json' } }));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({ reviews: [] }));
     const { run, output } = cli(fetch);
     expect(await run(['reviews', '--request', JSON.stringify({ schema_version: 1, operation: 'reviews' })])).toBe(0);
     expect(JSON.parse(output.stdout)).toEqual({ ok: true, result: { reviews: [] } });
@@ -46,7 +37,7 @@ describe('person reviews CLI', () => {
       meeting_at: '2026-11-17T01:00:00.000Z', all_day: false, records: [] }, snapshot_sha256: `sha256:${'a'.repeat(64)}`, participants: ['Aiko Tanaka'], items: [item],
       reasons: [], suggested_projects: [], records: [] };
     const request = JSON.stringify({ schema_version: 1, operation: 'review_open', approval_id: 'apr_tokyo' });
-    const answer = (body: unknown) => vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+    const answer = (body: unknown) => vi.fn<typeof globalThis.fetch>().mockImplementation(async () => json(body));
     const sent = cli(answer(opened));
     expect(await sent.run(['reviews', '--request', request])).toBe(0);
     expect(JSON.parse(sent.output.stdout)).toEqual({ ok: true, result: opened });
@@ -67,7 +58,7 @@ describe('person reviews CLI', () => {
       reasons: [], suggested_projects: [], records: [] });
     const largest = sized(1 + PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1 - jsonBytes(sized(1)));
     expect(jsonBytes(largest)).toBe(PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1);
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(largest), { headers: { 'content-type': 'application/json' } }));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => json(largest));
     const { run, output } = cli(fetch);
     expect(await run(['reviews', '--request', JSON.stringify({ schema_version: 1, operation: 'review_open', approval_id: largest.review.approval_id })])).toBe(0);
     const printed = JSON.parse(output.stdout) as { ok: boolean; result: { items: { due_on: string | null }[] } };
@@ -83,7 +74,7 @@ describe('person reviews CLI', () => {
       first_line: 'Launch the pilot next week.', action_count: 0, meeting_at: null, all_day: false, records: [] });
     // b was pending on the first page and rejected before the second was read, so it is on both.
     const pages = [{ reviews: [row('a'), row('b')], next_cursor: 'cursor-1' }, { reviews: [row('c'), row('b', 'rejected')], next_cursor: 'cursor-2' }, { reviews: [row('d', 'rejected')] }];
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(pages[fetch.mock.calls.length - 1]), { headers: { 'content-type': 'application/json' } }));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => json(pages[fetch.mock.calls.length - 1]));
     const { run, output } = cli(fetch);
     expect(await run(['reviews', '--request', JSON.stringify({ schema_version: 1, operation: 'reviews' })])).toBe(0);
     expect(output.stderr).toBe('');

@@ -25,9 +25,9 @@ import { organizationPersonSlackIdentityLinkChallengeCodeSha256 } from "@echo-br
 import type { OrganizationAuthorityDescriptorV1 } from "@echo-brain/organization-protocol";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { EmployeeMutationError, PersonClient } from "../../src/product/person-client/client.js";
-import type { PersonClientCliDependencies } from "../../src/product/person-client/commands.js";
 import { PersonSessionStore } from "../../src/product/person-client/session-store.js";
 import { askStream } from "./ask-stream.js";
+import { json, runCli } from "./signed-in-home.js";
 
 function fixtureId(prefix: string, suffix: number): string {
   return `${prefix}_00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`;
@@ -87,13 +87,6 @@ const ROTATED_SESSION = {
 const OWNER_SESSION = { ...ROTATED_SESSION, membership_type: "owner" } as const;
 /** An owner whose access has expired, so any refresh is a remote call. */
 const OWNER_SESSION_EXPIRED = { ...SESSION, membership_type: "owner" } as const;
-
-function json(value: unknown, status = 200): Response {
-  return new Response(canonicalJson(value), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
 
 function fixtureClient(home: string, fetch: typeof globalThis.fetch): PersonClient {
   return new PersonClient({ home_directory: home, now: () => NOW, fetch });
@@ -253,20 +246,6 @@ async function withHome(run: (home: string) => Promise<void>): Promise<void> {
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
-}
-
-async function runCli(
-  argv: readonly string[],
-  dependencies: Omit<PersonClientCliDependencies, "stdout" | "stderr">,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  let stdout = "";
-  let stderr = "";
-  const code = await runPersonClientCli(argv, {
-    ...dependencies,
-    stdout: { write: (value) => ((stdout += String(value)), true) },
-    stderr: { write: (value) => ((stderr += String(value)), true) },
-  });
-  return { code, stdout, stderr };
 }
 
 afterEach(() => vi.restoreAllMocks());

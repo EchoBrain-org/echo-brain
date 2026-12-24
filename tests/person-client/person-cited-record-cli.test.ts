@@ -1,15 +1,12 @@
-import { rmSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { personRecordAtomIdV1, validatePersonCitedRecordV1 } from '@echo-brain/organization-api';
-import { runPersonClientCli } from '../../src/product/person-client/composition.js';
-import { signedInHome } from './signed-in-home.js';
+import { json, runCli, signedInHome } from './signed-in-home.js';
 
 // `person records --record-sha256 <digest> --brief`: the one record an Ask citation names, as Ask cites it, in place of
 // its signed envelope. Without --brief the command prints what it always printed.
 
 const NOW = '2026-10-31T10:00:00.000Z';
 const RECORD = `sha256:${'d'.repeat(64)}`;
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const brief = {
   meeting: { id: 'm1', title: 'Tuesday sync', participants: [{ id: 'p1', display_name: 'Maya Chen', identities: [{ kind: 'email', value: 'private@example.test' }] }] },
   decisions: [{ id: 'd1', kind: 'decision', status: 'decided', text: 'Ship annual plans first.', evidence: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }],
@@ -21,16 +18,8 @@ const record = (envelope: Record<string, unknown> = { record_sha256: RECORD, bod
   kind: 'approved', policy_id: 'project-members-readable-person-v1', approved_snapshot: { approved_payload: { brief } },
 } } }) => ({ position: 3, approval_id: 'apr_1', record_sha256: RECORD, envelope, source_metadata: { record_approved_by: { display_name: 'Maya Chen' } } });
 
-const homes: string[] = [];
-afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
-async function run(argv: readonly string[], fetch: typeof globalThis.fetch) {
-  const home = signedInHome({ prefix: 'echo-person-cited-record-', now: NOW });
-  homes.push(home);
-  const output = { stdout: '', stderr: '' };
-  const code = await runPersonClientCli(argv, { home_directory: home, now: () => NOW, fetch,
-    stdout: { write: value => { output.stdout += value; } }, stderr: { write: value => { output.stderr += value; } } });
-  return { code, ...output };
-}
+const run = (argv: readonly string[], fetch: typeof globalThis.fetch) =>
+  runCli(argv, { home_directory: signedInHome({ prefix: 'echo-person-cited-record-', now: NOW }), now: () => NOW, fetch });
 
 describe('one cited record, as Ask cites it', () => {
   it('reads the record as without --brief, and prints its meeting, when it was approved and every item, each with its atom id, and no identity', async () => {
