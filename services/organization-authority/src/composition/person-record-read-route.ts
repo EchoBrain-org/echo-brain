@@ -13,8 +13,8 @@ import type { PersonAccessAuthorization } from "@echo-brain/organization-authori
 import { samePersonReleaseAuthorizationV1 } from "../application/person-release-authorization-v1.js";
 import { SqlitePersonRecordReadAuditV1 } from "../adapters/persistence/sqlite/person-record-read-audit-v1.js";
 import { captureRecordProjectsV1, type CaptureRecordProjectsV1 } from "./person-record-project-scope-v1.js";
-import { approverDisplayNameV1, type ApproverMembershipsV1 } from "./person-meeting-items-v1.js";
-import type { PersonRecordListV1, PersonRecordSourceMetadataV1 } from "@echo-brain/organization-api";
+import { approverDisplayNameV1, citedRecordV1, type ApproverMembershipsV1 } from "./person-meeting-items-v1.js";
+import type { PersonRecordListV2 } from "@echo-brain/organization-api";
 import type { PersonRecordReadHttpApplicationV1 } from "../presentation/person-record-read-http-application.js";
 
 interface CurrentPersonSessions {
@@ -42,16 +42,6 @@ export interface CreatePersonRecordReadRouteV1Options {
   readonly memberships?: ApproverMembershipsV1;
 }
 
-function sourceMetadata(
-  record: PersonReadableRecordV1,
-  options: CreatePersonRecordReadRouteV1Options,
-): PersonRecordSourceMetadataV1 {
-  const name = approverDisplayNameV1(record.envelope, record.approval_id, options, options.record_approver, options.memberships);
-  return name === undefined
-    ? Object.freeze({})
-    : Object.freeze({ record_approved_by: Object.freeze({ display_name: name }) });
-}
-
 function assertExpectedOrganization(
   authorization: PersonAccessAuthorization,
   organizationId: string,
@@ -61,21 +51,22 @@ function assertExpectedOrganization(
   }
 }
 
+/** The allowlist of ADR-0020: the record's log position and signed envelope stay behind. */
 function asResponse(
   records: readonly PersonReadableRecordV1[],
-  metadata: (record: PersonReadableRecordV1) => PersonRecordSourceMetadataV1,
-): PersonRecordListV1 {
+  options: CreatePersonRecordReadRouteV1Options,
+): PersonRecordListV2 {
   return Object.freeze({
-    schema_version: 1,
-    kind: "echo-clean-person-record-list-v1",
+    schema_version: 2,
+    kind: "echo-clean-person-record-list-v2",
     records: Object.freeze(
       records.map((record) =>
         Object.freeze({
-          position: record.position,
           approval_id: record.approval_id,
           record_sha256: record.record_sha256,
-          envelope: record.envelope as JsonObject,
-          source_metadata: metadata(record),
+          audience_project_ids: record.audience_project_ids,
+          association_project_ids: record.association_project_ids,
+          cited: citedRecordV1(record, approverDisplayNameV1(record.envelope, record.approval_id, options, options.record_approver, options.memberships)),
         }),
       ),
     ),
@@ -95,7 +86,7 @@ export function createPersonRecordReadRouteV1(
       readonly access_token: string;
       readonly limit?: number;
       readonly record_sha256?: Sha256Digest;
-    }): PersonRecordListV1 {
+    }): PersonRecordListV2 {
       const admitted = options.sessions.authenticateAccess({
         access_token: input.access_token,
       });
@@ -115,7 +106,7 @@ export function createPersonRecordReadRouteV1(
           : { record_sha256: input.record_sha256 }),
       });
 
-      const response = asResponse(initialRows, (record) => sourceMetadata(record, options));
+      const response = asResponse(initialRows, options);
       const released = options.sessions.authenticateAccess({
         access_token: input.access_token,
       });

@@ -1,17 +1,25 @@
 import type { JsonObject, Sha256Digest } from "@echo-brain/federation-protocol";
+import {
+  PERSON_CITED_RECORD_KIND_V1, PERSON_CITED_RECORD_TIMEZONE_V1, personCitedRecordTextV1, personRecordAtomIdV1,
+  type PersonCitedRecordQuoteV1, type PersonCitedRecordSectionV1, type PersonCitedRecordV1,
+} from "@echo-brain/organization-api";
 import { isCalendarDay } from "@echo-brain/organization-api/validation";
 import { localDateV1 } from "@echo-brain/organization-processing/core";
-import type { OrganizationRecordDecisionBriefV1, OrganizationRecordMeetingTimeV1 } from "@echo-brain/organization-protocol";
+import {
+  validateApprovalDecisionRecordInputV2,
+  type OrganizationRecordDecisionBriefV1, type OrganizationRecordMeetingTimeV1, type OrganizationRecordSignalV1,
+} from "@echo-brain/organization-protocol";
 import type { RecordApproverProjectorV1 } from "@echo-brain/organization-record/organization-record-api-v1";
 import { READABLE_SEARCH_ADMISSION_BUDGET_V1 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import { boundedTextV1 } from "../application/person-item-text-v1.js";
 
 /**
- * Pure meeting presentation for the person list, the desk (ADR-0024) and a
- * review's items. Every value here is projected from an approved record the
- * caller was already admitted to, or from the proposal its reviewer opened;
- * nothing here reads a database or decides access.
+ * Pure meeting presentation for the person list, the desk (ADR-0024), the
+ * record list (ADR-0020) and a review's items. Every value here is projected
+ * from an approved record the caller was already admitted to, or from the
+ * proposal its reviewer opened; nothing here reads a database or decides
+ * access.
  */
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,6 +182,53 @@ export function approverDisplayNameV1(
   const name = membership.display_name.trim();
   if (name.length === 0 || name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(name)) return undefined;
   return name;
+}
+
+/**
+ * An admitted record as Ask cites it, from its stored envelope: all the record list says of what was approved (ADR-0020).
+ * The record codec reads only an approval under one of the two record policies and throws for anything else, so nothing
+ * else is ever projected.
+ */
+export function citedRecordV1(
+  { envelope, record_sha256 }: { readonly envelope: JsonObject; readonly record_sha256: Sha256Digest },
+  approved_by: string | undefined,
+): PersonCitedRecordV1 {
+  const body = envelope.body as JsonObject;
+  const { approval_decision_ref_v2: reference, event } = validateApprovalDecisionRecordInputV2({
+    approval_decision_ref_v2: body.human_act_resolution_ref, event: body.event,
+  });
+  const { meeting, decisions, actions, rationales } = event.approved_snapshot.approved_payload.brief;
+  const owners = confirmedOwners(reference);
+  const section = (signals: readonly OrganizationRecordSignalV1[]): PersonCitedRecordSectionV1 => Object.freeze({
+    items: Object.freeze(signals.map((signal) => {
+      const quotes = new Map<string, PersonCitedRecordQuoteV1>();
+      for (const { quote: stored = "", started_at } of signal.evidence) {
+        const quote = personCitedRecordTextV1(stored);
+        if (quote !== undefined && !quotes.has(quote)) quotes.set(quote, Object.freeze({ quote, ...(started_at === undefined ? {} : { started_at }) }));
+      }
+      const owner = owners.get(signal.id);
+      return Object.freeze({
+        atom_id: personRecordAtomIdV1(record_sha256, signal.id), text: personCitedRecordTextV1(signal.text) ?? metadataUnavailable(),
+        ...(signal.kind === "decision" ? { status: signal.status } : owner === undefined ? {} : { owner }),
+        quotes: Object.freeze([...quotes.values()]),
+      });
+    })),
+  });
+  const title = personCitedRecordTextV1(meeting.title ?? "");
+  const started_at = meeting.time?.actual_start_at ?? meeting.time?.scheduled_start_at;
+  const timezone = meeting.time?.timezone;
+  return Object.freeze({
+    schema_version: 1, kind: PERSON_CITED_RECORD_KIND_V1, record_sha256, policy_id: event.policy_id,
+    ...(title === undefined ? {} : { title }),
+    approved_at: reference.approved_at,
+    ...(started_at === undefined ? {} : { started_at }),
+    ...(timezone === undefined || !PERSON_CITED_RECORD_TIMEZONE_V1.test(timezone) ? {} : { timezone }),
+    all_day: meeting.time?.all_day === true,
+    ...(approved_by === undefined ? {} : { approved_by }),
+    participants: Object.freeze([...new Set(meeting.participants.flatMap(({ display_name = "" }) => personCitedRecordTextV1(display_name) ?? []))]),
+    participants_more: false,
+    decisions: section(decisions), actions: section(actions), rationales: section(rationales),
+  });
 }
 
 /** Immutable per-record facts read at query time (ADR-0024, D11). */
