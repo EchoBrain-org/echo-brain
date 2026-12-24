@@ -1,15 +1,10 @@
-// Byte-deterministic ustar + gzip writer for small allowlisted file sets: every
-// member is a regular file with uid/gid 0 and mtime 0, and the gzip header has
-// no timestamp, so the same entries always give the same bytes. Callers keep
-// their own member names, modes and refusal. authority-staging-invitation-export.mjs
-// pins this file's bytes in its receipts (sourceHash).
+// Output must stay byte-identical for the same entries: uid, gid and mtime are 0 and the gzip header has no timestamp.
+// authority-staging-invitation-export.mjs pins this file's bytes in its receipts (sourceHash).
 import { gzipSync } from "node:zlib";
 
 /**
  * @param {readonly { name: string, content: Buffer, mode: number }[]} entries
  * @param {{ owner?: string, invalid: (message: string) => never }} options
- *   `owner` sets the user and group names; `invalid` refuses a header field
- *   that does not fit.
  */
 export function deterministicTarGz(entries, { owner, invalid }) {
   function writeString(buffer, offset, length, value) {

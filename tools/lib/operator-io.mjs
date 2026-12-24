@@ -1,7 +1,4 @@
-// Mechanics shared by the AWS operator tools: the local AWS CLI boundary and
-// owner-only receipt files. Callers keep their own limits, error codes and
-// receipt shapes. authority-staging-invitation-export.mjs pins this file's
-// bytes in its receipts (sourceHash).
+// authority-staging-invitation-export.mjs pins this file's bytes in its receipts (sourceHash).
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
@@ -42,12 +39,7 @@ const fail = code => { throw new Error(code); };
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-/**
- * Pin every local AWS CLI call to the approved SSO profile and discard process
- * state that could redirect a call, such as an encrypted archive upload, to
- * another endpoint or proxy. The Cloudflare dynamic reference is resolved
- * separately by asm-exec; it never enters this environment.
- */
+/** Drops process state that could send a call, such as an encrypted archive upload, to another endpoint or proxy. */
 export function sanitizedAwsEnvironment(sourceEnvironment = process.env) {
   const environment = { ...sourceEnvironment };
   for (const key of AMBIENT_AWS_CREDENTIAL_KEYS) delete environment[key];
@@ -58,12 +50,11 @@ export function sanitizedAwsEnvironment(sourceEnvironment = process.env) {
   }
   environment.AWS_PROFILE = 'echo-prod';
   environment.AWS_DEFAULT_PROFILE = 'echo-prod';
-  // Ignore an endpoint_url inherited through the normal AWS config file too.
+  // The AWS config file can set an endpoint_url too.
   environment.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'true';
   return environment;
 }
 
-/** Add non-ambient safety controls to every local AWS CLI process. */
 export function awsCliArguments(args) {
   return ['--no-cli-pager', '--profile', 'echo-prod', ...args];
 }
@@ -79,25 +70,23 @@ export function runAwsCliOnce(args, { timeout, maxBuffer }) {
   });
 }
 
-/** An owner-only (0700) real directory whose resolved path is outside this checkout. */
 export function privateDirectory(path, insideCheckoutCode = 'receipt_inside_checkout') {
   const absolute = resolve(path);
   const state = lstatSync(absolute);
   if (state.isSymbolicLink() || !state.isDirectory() || state.uid !== process.getuid() || (state.mode & 0o777) !== 0o700) fail('private_directory_required');
-  // Resolve ancestors as well; receipts must not live inside a checkout.
+  // Compare the resolved path: a symlinked ancestor could lead into the checkout.
   const real = realpathSync(absolute);
   if (real === REPO || real.startsWith(`${REPO}/`)) fail(insideCheckoutCode);
   return absolute;
 }
 
-/** The bytes of an owner-only (0600), single-link regular file within the size bounds. */
 export function privateFile(path, maximum, minimum = 0) {
   const state = lstatSync(path);
   if (state.isSymbolicLink() || !state.isFile() || state.nlink !== 1 || state.uid !== process.getuid() || (state.mode & 0o777) !== 0o600 || state.size < minimum || state.size > maximum) fail('private_file_required');
   return readFileSync(path);
 }
 
-/** Create (fresh) or atomically replace an owner-only file, then fsync it and its directory. */
+/** Durable: the file is synced before the rename, and its directory after. */
 export function writePrivateFile(path, bytes, fresh) {
   const destination = fresh ? path : `${path}.${randomUUID()}.tmp`;
   const descriptor = openSync(destination, 'wx', 0o600);

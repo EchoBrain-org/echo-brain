@@ -1,19 +1,7 @@
 import ts from 'typescript';
 
-// Recognizable module-loader capabilities are refused outright rather than
-// tracked.
-//
-// A loader (`require`, or a `createRequire` result) is a *value*: it can be
-// renamed, stored in a container, returned from a function, and called far from
-// where it was made. Deciding what such a value loads is a data-flow problem,
-// and the previous name-following approach could always be walked around by
-// storing the loader somewhere it did not look. Repository source does not use
-// a loader — every intended edge is a static import or an explicitly permitted
-// `import()` — so acquiring a known loader capability is the violation.
-//
-// This collector is an architecture guard over reviewed source, not a hostile
-// JavaScript sandbox: generated code and arbitrarily constructed property names
-// are outside its proof boundary.
+// A loader (`require`, a `createRequire` result) is a value that can be renamed, stored and called far away, so what it
+// loads cannot be traced: acquiring one is refused. This guards reviewed source, not hostile or generated code.
 const LOADER_NAMES = new Set([
   'require',
   'module',
@@ -35,12 +23,8 @@ const REFLECTIVE_PROPERTY_READERS = new Set([
   'getOwnPropertyDescriptor',
 ]);
 
-// Positions whose `name` is a member name: it labels a property inside a
-// container's member list and is never evaluated as a value, so a loader word
-// appearing there is not a loader. Callers must guard on `parent.name === node`,
-// which is what keeps computed names out: in `{ [require]: 1 }` the
-// identifier's parent is the ComputedPropertyName, so it never matches and
-// stays flagged — correctly, because there it *is* evaluated.
+// A member name is never evaluated, so a loader word there is not a loader. Callers must check `parent.name === node`,
+// which leaves out a computed name: `{ [require]: 1 }` does evaluate it.
 const MEMBER_NAME_PARENT_KINDS = new Set([
   ts.SyntaxKind.PropertyAssignment,
   ts.SyntaxKind.PropertySignature,
@@ -106,12 +90,8 @@ function namesUnsafeNodeModuleExport(specifiers) {
   );
 }
 
-// `node:module` exposes several loader entry points, not just the export named
-// `createRequire` (`Module`, the default export, `_load`, and `runMain` are
-// examples). Once the namespace or one of those values is acquired, reflection
-// and computed property names can hide how it is used. Refuse that capability
-// at the import edge and permit only the small set of non-loading named exports
-// used by repository infrastructure.
+// `node:module` also loads through `Module`, its default export, `_load` and `runMain`, so only named exports that
+// cannot load are allowed.
 function exposesNodeModuleLoader(node) {
   if (
     ts.isImportDeclaration(node) &&
@@ -217,10 +197,7 @@ function isDestructuringAssignmentProperty(node) {
   return false;
 }
 
-// A member name, or a name that introduces a binding of its own. Applies to
-// `require` only: a package.json exports map is naturally modelled as
-// `{ require: string }`, and reading it back as `entry.require` is ordinary
-// code. `createRequire` gets no such latitude — see isLoaderReference.
+// `require` only: a package.json exports map is modelled as `{ require: string }` and read back as `entry.require`.
 function isRequireNamePosition(node) {
   const parent = node.parent;
   return (
@@ -236,10 +213,6 @@ function isRequireNamePosition(node) {
   );
 }
 
-// Loader API names other than `require` are only ever exempt as declaration-only
-// member names. Every other position is refused. Literal element access is the
-// same operation, so `process['getBuiltinModule'](...)` is refused at the
-// element-access expression.
 function isLoaderReference(node) {
   if (exposesNodeModuleLoader(node) || readsLoaderNameReflectively(node))
     return true;
@@ -260,10 +233,7 @@ function isLoaderReference(node) {
 export function collectModuleReferences(sourceFile) {
   const references = [];
 
-  // CommonJS supplies `require` and `module.require` as ambient capabilities,
-  // so no token necessarily exists for the collector to follow. The protected
-  // source graphs are ESM; refuse unambiguously CommonJS source files instead
-  // of claiming their executed-module closure can be proven statically.
+  // CommonJS has `require` and `module.require` as ambient names, so there may be no token to find.
   if (/\.(?:cjs|cts)$/.test(sourceFile.fileName)) {
     references.push({
       specifier: null,
