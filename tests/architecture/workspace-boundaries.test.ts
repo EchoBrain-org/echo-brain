@@ -208,6 +208,7 @@ describe("workspace source boundaries", () => {
     const dependencies = [
       ["dependencies", neutral, "packages/organization-record", "workspace dependency cycle:"],
       ["dependencies", neutral, provider, `neutral module reaches provider: ${neutral}/package.json -> ${provider}/package.json`],
+      ["dependencies", neutral, person, `neutral library imports a composing application: ${neutral}/package.json -> ${person}/package.json`],
       ["peerDependencies", provider, service, `provider imports the composing service: ${provider}/package.json -> ${service}/package.json`],
       ["optionalDependencies", provider, person, `provider imports the composing application: ${provider}/package.json -> ${person}/package.json`],
     ] as const;
