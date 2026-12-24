@@ -1737,7 +1737,9 @@ describe("Person client", () => {
       expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
       expect(opened).toEqual(openBrowser ? [AUTHORIZATION_URL] : []);
       expect(lines).toHaveLength(2);
-      expect(lines[0]).toMatchObject(openBrowser ? { ok: true, phase: "open-browser", browser_opened: true } : { ok: true, phase: "open-browser", authorization_url: AUTHORIZATION_URL });
+      expect(lines[0]).toMatchObject(openBrowser
+        ? { ok: true, phase: "open-browser", browser_opened: true }
+        : { ok: true, phase: "open-browser", authorization_url: AUTHORIZATION_URL, instruction: "Open authorization_url to complete sign-in in your browser." });
       if (openBrowser) {
         expect(lines[0]).not.toHaveProperty("authorization_url");
         expect(stdout).not.toContain(AUTHORIZATION_URL);
