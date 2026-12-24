@@ -136,13 +136,14 @@ const PRIVATE_EMAIL = "founder+private@example.com";
 const UNAUTHORIZED = () => json({ error: { code: "unauthorized", message: "request failed" } }, 401);
 
 /** This home's private invitation for GRANT, valid until 00:15 unless `fields` say otherwise; returns its path. */
-function invitation(home: string, fields: { expires_at?: string; expected_email?: string } = {}): string {
+function invitation(home: string, fields: { expires_at?: string } = {}): string {
   const path = join(home, "person-onboarding.json");
   writeFileSync(path, `${canonicalJson({
-    schema_version: fields.expected_email === undefined ? 1 : 2,
+    schema_version: 2,
     kind: "echo-person-onboarding-invitation",
     authority_url: "https://authority.example",
     login_grant: GRANT,
+    expected_email: PRIVATE_EMAIL,
     expires_at: "2026-08-18T00:15:00.000Z",
     ...fields,
   })}\n`, { mode: 0o600 });
@@ -1510,9 +1511,8 @@ describe("Person client", () => {
     });
   });
 
-  it("keeps legacy durable employee identities usable without emitting an expected-email artifact", async () => {
+  it("lists and revokes an employee whose stored address a new invite would refuse", async () => {
     await withHome(async (home) => {
-      const out = join(home, "legacy-employee-reissued-onboarding.json");
       const observed: Array<{ path: string; method: string; body?: unknown }> = [];
       const client = await signedInClient(home, async (input, init) => {
         observed.push({ path: new URL(String(input)).pathname, method: init?.method ?? "GET", ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }) });
@@ -1520,21 +1520,17 @@ describe("Person client", () => {
           return json({ schema_version: 1, kind: "echo-clean-person-employee-roster-v1",
             employees: [{ email: "alice@localhost", display_name: "Alice Legacy", membership_status: "active", invitation_state: "pending" }] });
         }
-        return init?.method === "PUT" ? json({ login_grant: GRANT, expires_at: "2026-08-18T00:15:00.000Z" }, 201) : new Response(null, { status: 204 });
+        return new Response(null, { status: 204 });
       }, OWNER_SESSION);
 
       await expect(client.employees()).resolves.toMatchObject({ employees: [expect.objectContaining({ email: "alice@localhost" })] });
-      await client.reissueEmployee({ email: "alice@localhost", output_path: out });
       await expect(client.revokeEmployee("alice@localhost")).resolves.toBeUndefined();
       await expect(client.inviteEmployee({ name: "Alice Legacy", email: "alice@localhost", output_path: join(home, "strict-new-invite.json") }))
         .rejects.toThrow(/canonical lowercase mailbox/);
       expect(observed).toEqual([
         { path: "/v1/person/employees", method: "GET" },
-        { path: "/v1/person/employees", method: "PUT", body: { email: "alice@localhost" } },
         { path: "/v1/person/employees", method: "DELETE", body: { email: "alice@localhost" } },
       ]);
-      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ schema_version: 1, kind: "echo-person-onboarding-invitation",
-        authority_url: "https://authority.example", login_grant: GRANT, expires_at: "2026-08-18T00:15:00.000Z" });
     });
   });
 
@@ -1652,7 +1648,7 @@ describe("Person client", () => {
       });
       expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
       expect(lines).toHaveLength(2);
-      expect(lines[0]).toMatchObject({ phase: "open-browser", authorization_url: AUTHORIZATION_URL, instruction: "Open authorization_url to complete sign-in in your browser." });
+      expect(lines[0]).toMatchObject({ phase: "open-browser", authorization_url: AUTHORIZATION_URL, instruction: "Sign in with the account named in the private invitation. Open authorization_url to complete sign-in in your browser." });
       expect(lines[1]).toMatchObject({ ok: true, phase: "installed", membership_type: "employee", authority_origin: "https://authority.example" });
       expectAbsent([stdout], [GRANT, SESSION.access_token, SESSION.refresh_token]);
     });
@@ -1660,7 +1656,7 @@ describe("Person client", () => {
 
   it("keeps an invitation account private while preserving a manual-browser fallback", async () => {
     await withHome(async (home) => {
-      const { code, stdout, lines, opened } = await login(home, ["--invitation", invitation(home, { expected_email: PRIVATE_EMAIL })], (request) => {
+      const { code, stdout, lines, opened } = await login(home, ["--invitation", invitation(home)], (request) => {
         expect(request.login_hint).toBe(PRIVATE_EMAIL);
         return { session: ROTATED_SESSION };
       }, { authorization_url: `${AUTHORIZATION_URL}&login_hint=${encodeURIComponent(PRIVATE_EMAIL)}&prompt=select_account`, open: false });
@@ -1680,7 +1676,7 @@ describe("Person client", () => {
   it("does not leak a private invitation account after a wrong-account sign-in", async () => {
     await withHome(async (home) => {
       const hinted = `${AUTHORIZATION_URL}&login_hint=${encodeURIComponent(PRIVATE_EMAIL)}`;
-      const { code, stdout, stderr, lines, opened } = await login(home, ["--invitation", invitation(home, { expected_email: PRIVATE_EMAIL }), "--open-browser"], (request) => {
+      const { code, stdout, stderr, lines, opened } = await login(home, ["--invitation", invitation(home), "--open-browser"], (request) => {
         expect(request.login_hint).toBe(PRIVATE_EMAIL);
         return { error: "retryable" };
       }, { authorization_url: hinted, open: true, descriptor: false });
@@ -1788,7 +1784,7 @@ describe("Person client", () => {
       expect(begins.map((request) => request.kind)).toEqual(["identity_bootstrap", "existing_identity_login"]);
       expect(stdout).toContain('"phase":"open-browser"');
       expect(stdout).not.toContain('"phase":"installed"');
-      for (const text of ["no active ECHO identity", "Select the invited Google account", "reissue the invitation"]) expect(stderr).toContain(text);
+      for (const text of ["could not be completed with the account named in the private invitation", "reissue the invitation"]) expect(stderr).toContain(text);
     });
   });
 
