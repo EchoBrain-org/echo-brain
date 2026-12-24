@@ -728,8 +728,6 @@ export function AskView({ state }: { state: State }) {
   const scroller = useRef<HTMLElement>(null);
   // Where the timeline last put the view: the scroll event that records a person's scroll can arrive after a new row.
   const placedAt = useRef<number | null>(null);
-  // Reading follows the bottom until the person scrolls away or chooses a citation. `preferBottom` follows the end only
-  // while the end keeps the held sentence wholly in view.
   type Anchor = { kind: 'anchor'; element: Element; offset: number; preferBottom: boolean };
   type Position = { kind: 'bottom' } | Anchor;
   const reading = useRef<{ width: number; height: number; position: Position } | null>(null);
@@ -745,7 +743,7 @@ export function AskView({ state }: { state: State }) {
     const view = scroller.current;
     if (!view) return;
     if (view.scrollHeight - view.scrollTop - view.clientHeight < FOLLOW_PX) { savePosition({ kind: 'bottom' }); return; }
-    // Anchors are in document order, so a binary search needs only logarithmic layout reads.
+    // Anchors are in document order.
     const items = anchors.current ??= view.querySelectorAll('[data-reading-anchor], .msg.you, .folded');
     const bounds = view.getBoundingClientRect();
     let low = 0, high = items.length;
