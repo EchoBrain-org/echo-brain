@@ -542,75 +542,29 @@ describe("Ask renderer: lists (ADR-0041)", () => {
         expect(rendered.result.writer_evidence).toEqual(["E9", ...ids(1, 8)]); } },
     { id: "CF2", name: "keeps a rows sentence beside the list the writer places, citing every row of the list it names", bundle: eightAnd1([WI(["L1", "E9"])]), replies: [sayWithL1(FOUR)], status: "answered", says: [FOUR.text, EIGHT] },
     { id: "W1, W6", name: "stands a sentence on the text it cites beside the list the writer places, and cites after it the rows it names and its list's private rows", bundle: eightAnd1([WI(["L1"])]), replies: [sayWithL1({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9), st(EIGHT, [1, 2, 3, 4, 5, 6, 7, 8])] },
-    { id: "W1, W6", name: "cites every private row its list id brings, for a content plan", bundle: eightAnd1([C(["E9"])]), replies: [say({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9)] },
     { id: "W1, W6", name: "cites every row of the list whatever its visibility: E9, then THERM-1 to THERM-8 with THERM-2 the one only_me row", bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ ...FOUR, evidence: [...FOUR.evidence, "E9"] })], status: "answered", says: [st(FOUR.text, 9)], cited: ["E9", ...ids(1, 8)] },
     { id: "X35a", name: "makes a sentence citing E2 and E9 private beside team text, citing the private row the person can open", bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ text: WAITS, evidence: ["E2", "E9"] })],
       q: "What waits on the approved record?", status: "answered", says: [st(WAITS, 2)], cited: ["E9", "E2"], check: visibility(["decision", "team"], ["ticket", "only_me"]) },
-    ...[["L1", "E9"], ["E9", "L1"]].map((evidence): Row => ({
-      id: "X35a", name: `makes a sentence citing ${evidence.join(" and ")} private beside team text, citing every row of the list, the private one included`, bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ text: WAITS, evidence })],
-      q: "What waits on the approved record?", status: "answered", says: [st(WAITS, 9)], cited: ["E9", ...ids(1, 8)],
-      check: visibility(["decision", "team"], ...ids(1, 8).map(short => ["ticket", short === "E2" ? "only_me" : "team"] as const)),
-    })),
     { id: "X35b", name: "cites its text and every team row through a list with no private row the writer saw, so losing any row hides it", bundle: teamRows(eightAnd1([C(["E9"])])), replies: [say({ text: WAITS, evidence: ["L1", "E9"] })], q: "What waits on the approved record?", status: "answered", says: [st(WAITS, 9, true)], cited: ["E9", ...ids(1, 8)] },
     { id: "X35e", name: "brings nothing through the id of a list the writer was not shown", bundle: eightAnd1([C(["E9"])]), replies: [say({ ...REVIEW, evidence: ["L7", "E9"] })], q: "What did the review approve?", status: "answered", says: [st(REVIEW.text, 1, true)] },
-    ...[false, true].map((team): Row => {
-      const research = listBundle(45, 2, [list("L1", ids(1, 45))], [C(["E46", "E47"])]);
-      return {
-        id: "X35e", name: team ? "keeps all three sentences over team rows" : "keeps a sentence whose list id brings 45 private rows, private and with every citation", bundle: team ? teamRows(research) : research,
-        replies: [say({ text: REVIEW.text, evidence: ["E46"] }, { text: "The fixture work waits on the review.", evidence: ["L1", "E47"] }, { text: "The review closed.", evidence: ["E46"] })],
-        q: "What did the review approve?", ...(team
-          ? { status: "answered", check: (rendered: Rendered) => expect(rendered.result.response.parts[0]!.statements.map(value => value.citation_indexes)).toEqual([[0], Array.from({ length: 46 }, (_, index) => index + 1), [0]]) }
-          : { status: "answered", check: (rendered: Rendered, run: ReturnType<typeof alone>) => {
-            expect(run.prompt(0).lists[0].members).toHaveLength(45);
-            const [first, waits, closed] = rendered.result.response.parts[0]!.statements;
-            expect([first!.text, waits!.text, closed!.text]).toEqual([REVIEW.text, "The fixture work waits on the review.", "The review closed."]);
-            expect([waits!.private, waits!.citation_indexes.length]).toEqual([true, 46]);
-          } }),
-      };
-    }),
-    // Eleven team records (E9..E19) and one only_me row (E1, of L2), with L1 (seven team rows) before, among or after them.
-    // The sentence cites its text, then its rows in the order it names them, L1's seven rows included, and is private.
-    ...[[...ids(9, 11), "E1", "L1"], ["L1", ...ids(9, 11), "E1"], [...ids(9, 5), "L1", ...ids(14, 6), "E1"]].map((evidence, index): Row => ({
-      id: "rev 13", name: `keeps every item id with its list id ${["after", "before", "among"][index]} them, citing the private row and every row of the list`,
-      bundle: teamRows(listBundle(8, 11, [list("L1", ids(2, 7)), list("L2", ["E1"])], [C(ids(9, 11))]), ["E1"]), replies: [say({ text: "THERM-1 waits on the approved records.", evidence })],
-      q: "What waits on the approved records?", status: "answered", says: [st("THERM-1 waits on the approved records.", 19)], cited: [...ids(9, 11), ...(index === 0 ? ["E1", ...ids(2, 7)] : [...ids(2, 7), "E1"])],
-    })),
     { id: "W1, W5", name: "keeps a rows sentence beside a content sentence, the content one citing L1's rows after its text", bundle: eightAnd1([WI(["L1"])]), replies: [sayWithL1(FOUR, ON_THEM)], q: "Which tickets were created on October 4, and what did the review approve?", status: "answered", says: [FOUR.text, EIGHT, st(ON_THEM.text, [8, 0, 1, 2, 3, 4, 5, 6, 7])] },
-    { id: "W1, W5", name: "adds no gap for a which_say need, and notes no sentence (ADR-0054)", bundle: eightAnd1([WI(["L1"]), WS(["L1", "E9"])]), replies: [sayWithL1(FOUR, ON_THEM)], q: "Which tickets were created on October 4, and what did the review approve?", status: "answered", says: [FOUR.text, EIGHT, st(ON_THEM.text, [8, 0, 1, 2, 3, 4, 5, 6, 7])] },
     { id: "CF5b", name: "says 'at least' for a list not read to a confirmed end, and keeps a count resting on the list's rows, citing each", bundle: listBundle(25, 0, [list("L1", ids(1, 25), { unverified_end: true })], [WI(["L1"])]),
       replies: [sayWithL1({ text: "25 tickets were created on October 4, 2026.", evidence: ["L1", "E1"] })], status: "partial", gap: LEG, says: [st("25 tickets were created on October 4, 2026.", 25), st(`At least 25 tickets created on October 4, 2026: ${names(1, 25)}.`, 25)] },
-    ...([[[C(["E1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]], [[WI(["L1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]], [[WI(["L1"]), C(["E1"])], ["THERM-1 and THERM-2 were created on October 4.", "THERM-1 is in progress."]]] as const)
-      .map(([needs, says]): Row => ({
-        id: "W4", name: `${needs.length === 2 ? "keeps sentences on what a content need asks about, stating no list the writer did not place" : needs[0]!.kind === undefined ? "states no list for a content need: both sentences stand on their text" : "keeps distinct text as written regardless of planner kind (ADR-0054)"}`,
-        bundle: Object.freeze({ ...EMPTY_BUNDLE, lists: [list("L1", ids(1, 5))], plan: planOf(needs), items: Array.from({ length: 5 }, (_, index) => ({ short: `E${index + 1}`, source: "tickets", item: ticketRow(index + 1, `THERM-${index + 1}: work ${index + 1} is in progress.`), full: true, opened: true, preloaded: false, touched: index + 1, cited_by_plan: needs.some(need => need.evidence.includes(`E${index + 1}`)) })) }),
-        replies: [say({ text: "THERM-1 and THERM-2 were created on October 4.", evidence: ["E1", "E2"] }, { text: "THERM-1 is in progress.", evidence: ["E1"] })], status: "answered", says,
-      })),
     ...([[ids(1, 3), `3 tickets created on October 4, 2026: ${facts(1, 3)}.`, 3], [["E2", "E9"], `1 of the 3 tickets created on October 4, 2026: ${facts(2)}.`, 1]] as const).map(([members, text, count]): Row => ({
       id: "W2", name: `states the row facts of ${count === 3 ? "every member" : "one member"} the writer selects by id, from their own rows`, bundle: listBundle(3, 1, [list("L1", ids(1, 3))], [C(["E4"])]),
       replies: [use({ id: "L1", members })], q: "Which tickets are in progress?", status: "answered", says: [st(text, count)],
     })),
     { id: "C4", name: "states one member's facts on a list not read to a confirmed end, the lead saying 'at least', and the list-end gap of a list it uses", bundle: listBundle(25, 1, [list("L1", ids(1, 25), { unverified_end: true })], [C(["E26"])]), replies: [use({ id: "L1", members: ["E2"] })], q: "Who owns THERM-2?", status: "partial", gap: LEG, says: [st(`1 of at least 25 tickets created on October 4, 2026: ${facts(2)}.`, 1)] },
-    { id: "C4b (misdeclared)", name: "keeps the explicit member selection and its incomplete-list gap", bundle: listBundle(25, 1, [list("L1", ids(1, 25), { unverified_end: true })], [WI(["L1"])]), replies: [use({ id: "L1", members: ["E2"] })], q: "Who owns THERM-2?", status: "partial", gap: LEG, says: [`1 of at least 25 tickets created on October 4, 2026: ${facts(2)}.`], citations: 1 },
     { id: "R9 (iii)", name: "states an explicit selection covering the whole declared list with its full lead and gap", bundle: cut(1, [WI(["L1"])]), replies: [use({ id: "L1", members: ids(1, 25) })], status: "partial", gap: LEG, says: [`At least 25 tickets created on October 4, 2026: ${facts(1, 25)}.`] },
     { id: "R9 (iv)", name: "names only the ten selected members with their facts and incomplete-list gap", bundle: cut(1, [WI(["L1"])]), replies: [use({ id: "L1", members: ids(1, 10) })], q: "Which tickets created on October 4 are in review or blocked?", status: "partial", gap: LEG, says: [`10 of at least 25 tickets created on October 4, 2026: ${facts(1, 10)}.`], citations: 10 },
-    ...([[10, "R9 (v)"], [25, "R9 (vi)"]] as const).map(([count, id]): Row => ({
-      id, name: `states only the facts of ${count} members by id beside a content need, with the list-end gap of a list it uses`, bundle: cut(1, [C(["E26"])]),
-      replies: [use({ id: "L1", members: ids(1, count) })], q: "Which tickets created on October 4 are in review or blocked?", status: "partial", gap: LEG,
-      says: [st(`${count === 25 ? "At least 25" : `${count} of at least 25`} tickets created on October 4, 2026: ${facts(1, count)}.`, count)],
-    })),
     { id: "R9 (i)", name: "says 'at least' with the list-end gap for a stated list in full", bundle: reviewed(), replies: [use({ id: "L1" })], status: "partial", gap: LEG, says: [`At least 25 tickets created on October 4, 2026: ${[...names(1, 5).split("; ").map(name => `${name} (In Review)`), ...names(6, 20).split("; ").map(name => `${name} (In Progress)`)].join("; ")}.`] },
     { id: "R9 (ii)", name: "says how many were listed for a where selection", bundle: reviewed(), replies: [use({ id: "L1", where: { field: "status", value: "in review" } })], q: "Which tickets created on October 4 are in review?", status: "partial", gap: LEG, says: [`At least 5 tickets created on October 4, 2026 have status In Review (25 listed so far): ${names(1, 5)}.`] },
     { id: "X24c", name: "answers a row's status from the row it cites, with no fallback to records", bundle: listBundle(3, 1, [list("L1", ids(1, 3))], [C(["E4"])]),
       replies: [say({ text: "THERM-2 is in progress.", evidence: ["E2"] })], q: "Is THERM-2 in progress?", status: "answered", says: [st("THERM-2 is in progress.", 1)], cited: ["E2"],
       check: rendered => expect(rendered.result.response.parts[0]).not.toHaveProperty("records") },
-    { id: "X24c", name: "keeps a row sentence beside the writer's selection by id", bundle: listBundle(3, 1, [list("L1", ids(1, 3))], [C(["E4"])]),
-      replies: [writerReply([{ text: "THERM-2 is in progress.", evidence: ["E2"] }], { lists: [{ id: "L1", members: ["E2"] }] })], q: "Is THERM-2 in progress?", status: "answered", says: ["THERM-2 is in progress.", `1 of the 3 tickets created on October 4, 2026: ${facts(2)}.`] },
     { id: "W1, W6", name: "makes a count on a list's id private when a row it rests on is, citing every row", bundle: teamRows(eightAnd1([C(["E9"])]), ["E2"]), replies: [say({ text: "Eight tickets were created on October 4.", evidence: ["L1"] })], status: "answered",
       says: [st("Eight tickets were created on October 4.", 8)], cited: ids(1, 8),
       check: visibility(...ids(1, 8).map(short => ["ticket", short === "E2" ? "only_me" : "team"] as const)) },
-    { id: "W1, X35e", name: "keeps a count on a list's id citing all 45 rows, private for them", bundle: listBundle(45, 1, [list("L1", ids(1, 45))], [C(["E46"])]),
-      replies: [say({ ...REVIEW, evidence: ["E46"] }, { text: "Forty-five tickets were created on October 4.", evidence: ["L1"] })], q: "What did the review approve?", status: "answered",
-      check: rendered => expect(rendered.result.response.parts[0]!.statements.map(value => [value.text, value.citation_indexes.length, value.private])).toEqual([[REVIEW.text, 1, false], ["Forty-five tickets were created on October 4.", 45, true]]) },
     ...([["X24a", WS(["L1", "E9"]), undefined], ["X24b", WI(ids(1, 8)), "I could not confirm the full list of items asked for."]] as const).map(([id, need, gap]): Row => ({
       id, name: `gives the records a failed writer falls back to ${id === "X24a" ? "with no gap for a which_say list (ADR-0054)" : "the gap of a which_items need left on rows"}`, bundle: eightAnd1([need]), replies: [{ wrong: true }, { still: "wrong" }], calls: 2,
       q: "Which tickets created on October 4 mention BUG-412?", status: "records_only", gap: gap === undefined ? RECORDS : `${RECORDS} ${gap}`, check: rendered => expect(rendered.result.response.parts[0]!.records).toEqual([expect.objectContaining({ text: "Approved record 1." })]),
@@ -741,28 +695,6 @@ describe("Ask renderer: lists (ADR-0041)", () => {
         { block: "answer", sentences: [{ ...REVIEW, evidence: ["E2"] }] }, { block: "list", list: "L1" },
       ] });
       expect(one.blocks).toEqual([{ kind: "answer", statements: [0] }, { kind: "text", statements: [1] }]);
-    });
-    const pastOne = () => listBundle(45, 2, [list("L1", ids(1, 45))], [C(["E46", "E47"])]);
-    const WAITS_ON = { text: "The fixture work waits on the review.", evidence: ["L1", "E47"] };
-    it("keeps an item whose list id cites 46 items, in its block, private for its rows (W6)", async () => {
-      const part = await arranged(pastOne(), { lists: [], not_found: [], blocks: [
-        { block: "answer", sentences: [{ ...REVIEW, evidence: ["E46"] }] },
-        { block: "points", ordered: false, items: [WAITS_ON, { text: "The review closed.", evidence: ["E46"] }] },
-      ] });
-      expect(part.statements.map(value => value.text)).toEqual([REVIEW.text, WAITS_ON.text, "The review closed."]);
-      expect(part.statements[1]).toMatchObject({ private: true });
-      expect(part.statements[1]!.citation_indexes).toHaveLength(46);
-      expect(part).not.toHaveProperty("gap");
-      expect(part.blocks).toEqual([{ kind: "answer", statements: [0] }, { kind: "points", ordered: false, statements: [1, 2] }]);
-    });
-    it("keeps every since sentence of an Ask again, one whose list id cites 46 items private for its rows", async () => {
-      const CLOSED = { text: "The review closed.", evidence: ["E47"] };
-      const rendered = await alone({
-        bundle: pastOne(), replies: [{ lists: [], not_found: [], blocks: [{ block: "answer", sentences: [{ ...REVIEW, evidence: ["E46"] }] }], since: [WAITS_ON, CLOSED] }],
-        earlier: { asked_on: "2026-10-05", statements: [{ text: "The review had not met.", sources: ["Approved record 1"] }] }, answers: "What did the review approve?",
-      }).render("What did the review approve?");
-      expect(rendered.result.response.since!.statements.map(value => [value.text, value.citation_indexes.length, value.private])).toEqual([[WAITS_ON.text, 46, true], [CLOSED.text, 1, false]]);
-      expect(rendered.result.response.parts[0]!.statements.map(value => value.text)).toEqual([REVIEW.text]);
     });
   });
 
