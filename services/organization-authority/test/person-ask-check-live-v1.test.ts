@@ -14,7 +14,6 @@ import type { PersonSourceCheckV1 } from '../src/application/ports/person-source
 import { openConfluencePersonLiveRuntimeV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { openJiraPersonLiveRuntimeV1 } from '../src/composition/jira-person-live-runtime-v1.js';
 import { createPersonAskCheckV1, type PersonAskCheckLiveFailureV1 } from '../src/composition/person-ask-check-v1.js';
-import { personLiveConnectorDefinitionsV1 } from '../src/composition/person-live-connector-registry-v1.js';
 import { confluencePersonLiveConnectorsV1 } from '../src/composition/confluence-person-live-runtime-v1.js';
 import { jiraPersonLiveConnectorsV1 } from '../src/composition/jira-person-live-runtime-v1.js';
 import { FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1 } from './fixtures/fake-confluence-v1.js';
@@ -268,11 +267,10 @@ describe('the Ask source checks a tool registers', () => {
     const jiraNango = connected(new JiraConnectionStoreV1(jiraDatabase), FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1);
     const confluenceNango = connected(new ConfluenceConnectionStoreV1(confluenceDatabase), FIXTURE_CONFLUENCE_CLOUD_V1, FIXTURE_CONFLUENCE_SITE_V1);
     const unusedFetch = vi.fn(async () => { throw new Error('unused'); }) as unknown as typeof globalThis.fetch;
-    const definitions = personLiveConnectorDefinitionsV1({ live_connectors: [
+    const definitions = [
       ...jiraPersonLiveConnectorsV1(() => openJiraPersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration: configuration(FIXTURE_JIRA_CLOUD_V1), seams: { database: jiraDatabase, nango: jiraNango, fetch: unusedFetch } })),
       ...confluencePersonLiveConnectorsV1(() => openConfluencePersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration: configuration(FIXTURE_CONFLUENCE_CLOUD_V1), seams: { database: confluenceDatabase, nango: confluenceNango, fetch: unusedFetch } })),
-    ] });
-    // A tool's connectors share its runtime, so they open with the same grants.
+    ];
     const authorize = () => { throw new Error('unused'); };
     const opened = definitions.map(definition => definition.open(sessions, authorize));
     cleanups.push(() => { for (const runtime of opened) runtime.close(); jiraDatabase.close(); confluenceDatabase.close(); });

@@ -61,7 +61,6 @@ import { personWorkspaceGrantsV1 } from './person-workspace-evidence-v1.js';
 import type {
   OpenedPersonLiveConnectorV1, PersonContextProjectNamesV1, PersonLiveConnectorDefinitionV1, PersonLiveConnectorSourceV1,
 } from '../application/ports/person-context-live-runtime-v1.js';
-import { personLiveConnectorDefinitionsV1 } from './person-live-connector-registry-v1.js';
 import { SqlitePersonAgenticAskAuditV1 } from "../adapters/persistence/sqlite/person-agentic-ask-audit-v1.js";
 import { SqlitePersonOriginalContextRetrievalV1 } from "../adapters/persistence/sqlite/person-original-context-retrieval-v1.js";
 import { SqlitePersonOriginalItemsV1 } from "../adapters/persistence/sqlite/person-original-items-v1.js";
@@ -204,7 +203,6 @@ export async function startOrganizationAuthorityApiRuntime(
       "Person OIDC redirect URI must match the public Authority callback",
     );
   }
-  const connectorDefinitions = personLiveConnectorDefinitionsV1(dependencies);
   const lineage = verifyAuthorityStateLineage(config.state_directory);
   // Do not contact an OIDC provider merely to bind the local API runtime.
   // Discovery is deferred until the initial owner begins an OIDC login.
@@ -288,7 +286,7 @@ export async function startOrganizationAuthorityApiRuntime(
     };
     personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase, meeting_generation: dependencies.answer_composition_generation,
       coordinates: { authority_id: metadata.authority_id, organization_id: metadata.organization_id, state_lineage_id: lineage.root.state_lineage_id } });
-    for (const definition of personLiveConnectorDefinitionsV1({ live_connectors: [...connectorDefinitions, ...personHttp?.live_connectors ?? []] })) {
+    for (const definition of [...dependencies.live_connectors ?? [], ...personHttp?.live_connectors ?? []]) {
       liveConnectors.push({ definition, runtime: definition.open(sessions, authorizeLiveProject, projectNames) });
     }
     const liveSources: readonly PersonLiveConnectorSourceV1[] = liveConnectors.map(({ definition, runtime }) => ({

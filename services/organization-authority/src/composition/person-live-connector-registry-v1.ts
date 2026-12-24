@@ -63,34 +63,6 @@ export const CONFLUENCE_SPACES_LIVE_CONNECTOR_V1 = toolContainerConnectorV1('con
   "Confluence spaces the asker can see with their own Confluence account: each space's key, name and link, and the ECHO projects mapped to it.");
 
 type OpenParametersV1 = Parameters<PersonLiveConnectorDefinitionV1['open']>;
-/**
- * One runtime behind a tool's registrations (research tool contract v1): its items and its containers. The first
- * registration to open it opens it, each registration gets its own close, and the last to close closes it. Every
- * registration must open with the same authentication, project grants and project names.
- */
-function sharePersonLiveRuntimeV1<R extends { close(): void }>(open: (...parameters: OpenParametersV1) => R): (...parameters: OpenParametersV1) => { readonly runtime: R; close(): void } {
-  let shared: { readonly runtime: R; readonly parameters: OpenParametersV1; holders: number } | undefined;
-  return (...parameters) => {
-    if (shared !== undefined) {
-      const opened = shared.parameters;
-      for (let index = 0; index < Math.max(parameters.length, opened.length); index += 1) {
-        if (parameters[index] !== opened[index]) throw new Error('Live connectors sharing a runtime must open with the same authority');
-      }
-    }
-    const current = shared ??= { runtime: open(...parameters), parameters, holders: 0 };
-    current.holders += 1;
-    let closed = false;
-    return Object.freeze({ runtime: current.runtime, close() {
-      if (closed) return;
-      closed = true;
-      current.holders -= 1;
-      if (current.holders > 0) return;
-      if (shared === current) shared = undefined;
-      current.runtime.close();
-    } });
-  };
-}
-
 type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'checks' | 'close'> & Required<Pick<OpenedPersonLiveConnectorV1, 'connection_http' | 'tools'>> & {
   readonly application: OpenedPersonLiveConnectorV1['application'] & { containerSource: PersonContextLiveApplicationV1<PersonToolContainerCitationV1>['source'] };
 };
@@ -103,18 +75,13 @@ type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'che
 export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(connectors: {
   readonly items: Omit<PersonLiveConnectorDefinitionV1, 'open'>; readonly containers: Omit<PersonLiveConnectorDefinitionV1, 'open'>;
 }, open: (...parameters: OpenParametersV1) => R): readonly PersonLiveConnectorDefinitionV1[] {
-  const share = sharePersonLiveRuntimeV1(open);
+  // The Authority opens connectors in this order, and closes them in reverse.
+  let runtime: R;
   return Object.freeze([
-    Object.freeze({ ...connectors.items, open: (...parameters: OpenParametersV1) => {
-      const { runtime, close } = share(...parameters);
-      return Object.freeze({ application: runtime.application, connection_http: runtime.connection_http, ...(runtime.owners === undefined ? {} : { owners: runtime.owners }),
-        ...(runtime.checks === undefined ? {} : { checks: runtime.checks }),
-        tools: (access_token: string) => runtime.tools(access_token), close });
-    } }),
-    Object.freeze({ ...connectors.containers, open: (...parameters: OpenParametersV1) => {
-      const { runtime, close } = share(...parameters);
-      return Object.freeze({ application: Object.freeze({ source: (input: Parameters<R['application']['containerSource']>[0]) => runtime.application.containerSource(input) }), close });
-    } }),
+    Object.freeze({ ...connectors.items, open: (...parameters: OpenParametersV1) => (runtime = open(...parameters)) }),
+    Object.freeze({ ...connectors.containers, open: () => ({
+      application: { source: (input: Parameters<R['application']['containerSource']>[0]) => runtime.application.containerSource(input) }, close() {},
+    }) }),
   ]);
 }
 
@@ -176,24 +143,4 @@ export function openPersonToolLiveRuntimeV1<N, B extends { readonly application:
       close() { opened.close(); },
     });
   } catch (error) { opened.close(); throw error; }
-}
-
-/** One translation at the boundary; all lifecycle and request code consumes the registry. */
-export function personLiveConnectorDefinitionsV1(input: {
-  readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
-}): readonly PersonLiveConnectorDefinitionV1[] {
-  const entries = input.live_connectors ?? [];
-  const routingNames = new Set(['meeting', 'meetings', 'document', 'documents']);
-  return Object.freeze(entries.map(entry => {
-    const { source_id, selector, kind } = entry.descriptor;
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(source_id) || !/^[a-z][a-z0-9_-]{0,63}$/.test(selector) ||
-        routingNames.has(source_id) || routingNames.has(selector) ||
-        !['ticket', 'page', 'tool_container'].includes(kind) ||
-        // A tool container says what it can do (research tool contract v1).
-        (kind === 'tool_container' && entry.descriptor.capabilities === undefined) ||
-        entry.scopes.length === 0 ||
-        entry.scopes.some(scope => scope !== 'global' && scope !== 'project')) throw new Error('Live connector registration is invalid');
-    routingNames.add(source_id); routingNames.add(selector);
-    return Object.freeze({ ...entry, descriptor: Object.freeze({ ...entry.descriptor }), scopes: Object.freeze([...entry.scopes]) });
-  }));
 }
