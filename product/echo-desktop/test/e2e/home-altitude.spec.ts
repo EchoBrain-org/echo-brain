@@ -53,6 +53,21 @@ test('Home paints what needs you above your projects with no Back link, and move
   await expect(page.getByTestId('need-row')).toBeFocused();
 });
 
+test('dismissing a task clears the Home badge on its page and removes it from its owner’s waiting tasks on Back', async () => {
+  const page = await myProjects();
+  const badge = page.getByTestId('sidebar-badge');
+  await expect(badge).toHaveText('1');
+  await page.getByTestId('alt-project').filter({ hasText: 'Beacon' }).click();
+  await page.getByTestId('alt-owner').filter({ hasText: 'Ari' }).click();
+  const ari = page.getByTestId('alt-person-level');
+  await ari.getByTestId('alt-item').filter({ hasText: 'Order samples' }).click();
+  await page.getByTestId('follow-up').getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByTestId('follow-up-state')).toHaveText('Dismissed');
+  await expect.soft(badge).toHaveCount(0);
+  await page.getByTestId('back').click();
+  await expect(ari).toContainText('Nothing of theirs is waiting');
+});
+
 test('back on a row that Home’s read then moves to the top, the focus stays on that row and the arrows go on from there', async () => {
   app = await launch('granola-owner');
   const { page } = app;
