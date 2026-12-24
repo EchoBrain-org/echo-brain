@@ -15,10 +15,6 @@ import {
   type SourceAdmissionBindingV1,
   type SourceAdmissionScopeV1,
 } from "../core/index.js";
-import type {
-  MeetingProcessingWorkerPhaseRunnerV1,
-  MeetingProcessingWorkerPhaseV1,
-} from "./meeting-processing-worker-lifecycle.js";
 import type { AdmittedMeetingSourceCursorPolicyV1 } from "./admitted-meeting-source-cursor-policy-v1.js";
 import type { ExtractionAttemptKeyV1, ExtractionAttemptReservationV1, ExtractionAttemptStoreV1 } from "./extraction-attempt-store-v1.js";
 import { classifyExtractionFailureStageV1, freeRetryExtractionFailureV1, type ExtractionFailureStageV1 } from "./extraction-failure-stage-v1.js";
@@ -267,20 +263,17 @@ export type AdmittedMeetingProcessingCycleResultV1 =
 
 export interface AdmittedMeetingProcessingCycleV1Options {
   readonly source: MeetingSourceAdapter;
-  /** Production binds the common durable source store before decision work. */
-  readonly source_ingestion?: SourceAdmissionBindingV1<MeetingSourceContentV1>;
+  readonly source_ingestion: SourceAdmissionBindingV1<MeetingSourceContentV1>;
   readonly processor: DecisionProcessorAdapter;
   readonly state: AuthorityMeetingProcessingStateV1;
   readonly stager: ApprovalWorkflowStagerV1;
   readonly source_cursor_policy: AdmittedMeetingSourceCursorPolicyV1;
-  /** Live composition supplies the durable, one-attempt automatic spend guard. */
-  readonly extraction_attempts?: ExtractionAttemptStoreV1;
+  readonly extraction_attempts: ExtractionAttemptStoreV1;
 }
 
 function automaticMeetingSourceAdmission(
-  binding: SourceAdmissionBindingV1<MeetingSourceContentV1> | undefined,
-): SourceAdmissionBindingV1<MeetingSourceContentV1> | undefined {
-  if (binding === undefined) return undefined;
+  binding: SourceAdmissionBindingV1<MeetingSourceContentV1>,
+): SourceAdmissionBindingV1<MeetingSourceContentV1> {
   const requireAutomatic = (scope: SourceAdmissionScopeV1): SourceAdmissionScopeV1 => {
     if (scope.analysis_policy !== "automatic") throw new Error("automatic meeting processing requires automatic source analysis policy");
     return scope;
@@ -459,10 +452,9 @@ function rebindDecisionsToRevision(
  * only cursor comes from a previously admitted source, and
  * it advances that cursor only after a verified empty provider page, after
  * the candidate and approval outbox are durably recorded for independent
- * delivery, or after a revision whose extraction failed is durably parked
- * (only with an attempt ledger). An aborted run parks nothing itself; the next
- * poll parks its revision as `cancelled`. A parked
- * revision stays in source custody for an operator-authorized retry
+ * delivery, or after a revision whose extraction failed is durably parked. An
+ * aborted run parks nothing itself; the next poll parks its revision as
+ * `cancelled`. A parked revision stays in source custody for an operator-authorized retry
  * (`retryHeldOnce`). A revision whose pending attempt is still within its lease
  * is left in place (`in_flight`) for a later poll. A first attempt the processor
  * adapter declares refused unbilled and retryable (no output) is not parked: its exact key
@@ -472,40 +464,20 @@ function rebindDecisionsToRevision(
  * whether its revision was staged or parked.
  */
 export class AdmittedMeetingProcessingCycleV1 {
-  private running: Promise<AdmittedMeetingProcessingCycleResultV1> | undefined;
-  private workerLifecycle: MeetingProcessingWorkerPhaseRunnerV1 | undefined;
-
   constructor(private readonly options: AdmittedMeetingProcessingCycleV1Options) {}
 
-  setWorkerLifecycle(lifecycle: MeetingProcessingWorkerPhaseRunnerV1): void {
-    this.workerLifecycle = lifecycle;
-  }
-
   runOnce(signal?: AbortSignal): Promise<AdmittedMeetingProcessingCycleResultV1> {
-    return this.once(() => this.run(() => this.processSource(signal), signal));
+    return this.run(() => this.processSource(signal), signal);
   }
 
   /**
    * Re-runs the oldest parked revision whose exact attempt key an operator
    * authorized, from source custody. It never pulls from the provider and
    * never moves the cursor; the reservation consumes the grant, and without
-   * one it blocks before any model call. Shares runOnce's single flight.
+   * one it blocks before any model call.
    */
   retryHeldOnce(signal?: AbortSignal): Promise<AdmittedMeetingProcessingCycleResultV1> {
-    return this.once(() => this.run(() => this.retryHeld(signal), signal));
-  }
-
-  private once(
-    start: () => Promise<AdmittedMeetingProcessingCycleResultV1>,
-  ): Promise<AdmittedMeetingProcessingCycleResultV1> {
-    if (this.running !== undefined) return this.running;
-    const run = start();
-    this.running = run;
-    const release = (): void => {
-      if (this.running === run) this.running = undefined;
-    };
-    void run.then(release, release);
-    return run;
+    return this.run(() => this.retryHeld(signal), signal);
   }
 
   private async run(
@@ -523,11 +495,7 @@ export class AdmittedMeetingProcessingCycleV1 {
     // Delivery recovery is deliberately after source work. A broken or
     // provider-ambiguous older card can fail visibly, but it cannot prevent
     // this cycle from durably admitting the next unrelated meeting first.
-    await this.phase(
-      "approval_staging",
-      () => this.options.stager.reconcilePendingDeliveries(operationContext(signal)),
-      signal,
-    );
+    await this.options.stager.reconcilePendingDeliveries(operationContext(signal));
     return result;
   }
 
@@ -543,8 +511,7 @@ export class AdmittedMeetingProcessingCycleV1 {
       this.options.source_cursor_policy,
     );
     const attempts = this.options.extraction_attempts;
-    const held = attempts === undefined ? undefined
-      : (await this.options.state.listHeldExtractions()).find((row) => attempts.inspect(row.key)?.retry_authorized === true);
+    const held = (await this.options.state.listHeldExtractions()).find((row) => attempts.inspect(row.key)?.retry_authorized === true);
     if (held === undefined) return { kind: "empty", cursor_advanced: false };
     const meeting = await this.options.state.readHeldMeeting(held);
     assertCanonicalMeetingDocument(meeting, this.options.source.identity);
@@ -574,70 +541,42 @@ export class AdmittedMeetingProcessingCycleV1 {
         ? signal.reason
         : new Error("admitted meeting-processing cycle was cancelled");
     }
-    const intake = await this.phase("source_intake", async () => {
-      const admission = await this.options.state.readAdmission();
-      assertAdmissionMatchesAdapters(
-        admission,
-        this.options.source,
-        this.options.processor,
-        this.options.source_cursor_policy,
-      );
-      annotateCoreRuntimeV1({ cursor: coreRuntimeIdentityV1("source_cursor", admission.source.cursor) });
-      const sourceBatch = await observeCoreRuntimeV1("source_poll", () => pullAndAdmitSourceBatchV1({
-        source: new MeetingSourceBridgeV1(this.options.source),
-        request: { cursor: admission.source.cursor, limit: MAXIMUM_PULL_LIMIT },
-        admission: automaticMeetingSourceAdmission(this.options.source_ingestion),
-        context: operationContext(signal),
-      }));
-      const batch = { meetings: sourceBatch.sources.map(meetingFromSourceEnvelopeV1), next_cursor: sourceBatch.next_cursor };
-      const meeting = batch.meetings[0];
-      if (meeting === undefined) {
-        if (
-          batch.next_cursor === undefined ||
-          batch.next_cursor === admission.source.cursor
-        ) {
-          return {
-            kind: "complete" as const,
-            result: { kind: "empty" as const, cursor_advanced: false as const },
-          };
-        }
-        const advanced = await this.advanceCursor({
-          expected_cursor: admission.source.cursor,
-          next_cursor: batch.next_cursor!,
-        });
-        return advanced === "advanced"
-          ? {
-              kind: "complete" as const,
-              result: {
-                kind: "empty_cursor_advanced" as const,
-                cursor_advanced: true as const,
-              },
-            }
-          : {
-              kind: "complete" as const,
-              result: {
-                kind: "empty_cursor_not_advanced" as const,
-                reason: advanced,
-                cursor_advanced: false as const,
-              },
-            };
+    const admission = await this.options.state.readAdmission();
+    assertAdmissionMatchesAdapters(
+      admission,
+      this.options.source,
+      this.options.processor,
+      this.options.source_cursor_policy,
+    );
+    annotateCoreRuntimeV1({ cursor: coreRuntimeIdentityV1("source_cursor", admission.source.cursor) });
+    const sourceBatch = await observeCoreRuntimeV1("source_poll", () => pullAndAdmitSourceBatchV1({
+      source: new MeetingSourceBridgeV1(this.options.source),
+      request: { cursor: admission.source.cursor, limit: MAXIMUM_PULL_LIMIT },
+      admission: automaticMeetingSourceAdmission(this.options.source_ingestion),
+      context: operationContext(signal),
+    }));
+    const batch = { meetings: sourceBatch.sources.map(meetingFromSourceEnvelopeV1), next_cursor: sourceBatch.next_cursor };
+    const meeting = batch.meetings[0];
+    if (meeting === undefined) {
+      if (
+        batch.next_cursor === undefined ||
+        batch.next_cursor === admission.source.cursor
+      ) {
+        return { kind: "empty", cursor_advanced: false };
       }
-      assertCanonicalMeetingDocument(meeting, this.options.source.identity);
-      const frozen =
-        await this.options.state.readFrozenCandidateForSourceRevision({
-        external_id: meeting.provenance.external_id,
-        canonical_revision: meeting.provenance.canonical_revision,
-        });
-      return {
-        kind: "meeting" as const,
-        admission,
-        batch,
-        meeting,
-        frozen,
-      };
-    }, signal);
-    if (intake.kind === "complete") return intake.result;
-    const { admission, batch, meeting, frozen } = intake;
+      const advanced = await this.advanceCursor({
+        expected_cursor: admission.source.cursor,
+        next_cursor: batch.next_cursor,
+      });
+      return advanced === "advanced"
+        ? { kind: "empty_cursor_advanced", cursor_advanced: true }
+        : { kind: "empty_cursor_not_advanced", reason: advanced, cursor_advanced: false };
+    }
+    assertCanonicalMeetingDocument(meeting, this.options.source.identity);
+    const frozen = await this.options.state.readFrozenCandidateForSourceRevision({
+      external_id: meeting.provenance.external_id,
+      canonical_revision: meeting.provenance.canonical_revision,
+    });
     return this.processMeeting(admission, meeting, frozen, batch.next_cursor, signal);
   }
 
@@ -658,186 +597,173 @@ export class AdmittedMeetingProcessingCycleV1 {
     const reviewPolicy = legacyRestrictedReviewerReviewPolicySnapshotV1;
     annotateCoreRuntimeV1({ meeting_id: coreRuntimeIdentityV1("meeting", meeting.id), source_revision: coreRuntimeIdentityV1("source_revision", JSON.stringify([meeting.provenance.external_id, meeting.provenance.canonical_revision])) });
     if (frozen !== undefined) {
-      return this.phase(
-        "approval_staging",
-        async () => {
-          if (
-            frozen.disposition === "actionable" &&
-            frozen.state === "queued"
-          ) {
-            // Advance from this poll's cursor, the one its next cursor was
-            // computed from; the snapshot's own cursor may be older.
-            return this.stageAndAdvance(
-              frozen,
-              admission,
-              frozen.meeting,
-              frozen.decisions,
-              nextCursor,
-              signal,
-            );
-          }
-          return this.finishWithoutStage(
+      if (frozen.disposition === "actionable" && frozen.state === "queued") {
+        // Advance from this poll's cursor, the one its next cursor was
+        // computed from; the snapshot's own cursor may be older.
+        return this.stageAndAdvance(
+          frozen,
+          admission,
+          frozen.meeting,
+          frozen.decisions,
+          nextCursor,
+          signal,
+        );
+      }
+      return this.finishWithoutStage("already_processed", admission, nextCursor);
+    }
+    const extraction = await this.extractOrHold(admission, meeting, nextCursor, signal, fromCustody);
+    if ("done" in extraction) return extraction.done;
+    const { decisions } = extraction;
+    const candidate: MeetingProcessingCandidateV1 = await observeCoreRuntimeV1("candidate_persist", async () => {
+      const saved = await this.options.state.stageCandidate({
+        // A retry never moves the cursor, so an import queued during its extraction must not discard the paid result.
+        admission: fromCustody ? await this.options.state.readAdmission() : admission,
+        meeting,
+        decisions,
+        review_policy: reviewPolicy,
+        next_cursor: nextCursor,
+      });
+      annotateCoreRuntimeV1({ result: saved.disposition === 'no_signals' ? 'empty' : saved.disposition === 'coalesced' ? 'coalesced' : 'published',
+        ...(saved.disposition === 'actionable' ? { approval_id: coreRuntimeIdentityV1('approval', saved.approval_id) } : {}) });
+      return saved;
+    });
+    if (candidate.disposition !== "actionable") {
+      return candidate.disposition === "no_signals"
+        ? this.finishWithoutStage(
+            "no_signals",
+            admission,
+            nextCursor,
+          )
+        : this.finishWithoutStage(
             "already_processed",
             admission,
             nextCursor,
           );
-        },
-        signal,
-      );
     }
-    const extraction = await this.phase("extraction", async (): Promise<
-      { readonly decisions: DecisionSet } | { readonly done: AdmittedMeetingProcessingCycleResultV1 }
-    > => {
-      const extractionKey = extractionAttemptKeyV1(admission, meeting);
-      const reusable =
-        await this.options.state.readFrozenCandidateForReviewInput({
-          review_lineage_id: extractionKey.review_lineage_id,
-          review_input_sha256: extractionKey.review_input_sha256,
-        });
-      if (reusable !== undefined) {
-        const rebound = rebindDecisionsToRevision(
-          reusable.decisions,
-          reusable.meeting,
-          meeting,
-        );
-        assertCanonicalDecisionSet(
-          rebound,
-          meeting,
-          this.options.processor.identity,
-        );
-        return { decisions: rebound };
-      }
+    return this.stageAndAdvance(
+      candidate,
+      admission,
+      meeting,
+      decisions,
+      nextCursor,
+      signal,
+    );
+  }
 
-      signal?.throwIfAborted();
-      // Provider revisions, observation times and moving cursors cannot grant
-      // another paid attempt for the same actual review input. Reserve only
-      // after source custody and both frozen-result reuse paths have run.
-      const attempts = this.options.extraction_attempts;
-      // A retry from custody parks whatever the cursor did, since it never moves it.
-      const pulled = fromCustody ? {} : { expected_cursor: admission.source.cursor, next_cursor: nextCursor };
-      const claim = attempts?.reserve(extractionKey);
-      if (claim !== undefined) annotateCoreRuntimeV1({ attempt: claim.attempt });
-      if (claim?.status === "blocked") {
-        // A fresh pending attempt may still be running in another process: no
-        // error, no park, no cursor move, so its paid result is never raced.
-        if (claim.outcome === "pending" && Date.now() - Date.parse(claim.reserved_at) < EXTRACTION_IN_FLIGHT_MS) {
-          return { done: { kind: "in_flight", cursor_advanced: false } };
-        }
-        // No model call: a crash or failure after an earlier attempt converges
-        // here and parks the revision again; a poll also moves intake past it.
-        const stage = await this.options.state.holdExtraction({
-          meeting, key: extractionKey, attempt: claim.attempt, failure_stage: blockedExtractionStageV1(claim), ...pulled,
-        });
-        return { done: await this.finishHeld(stage, admission, nextCursor) };
+  /** The revision's decisions, or the result that ends this pass without them. */
+  private async extractOrHold(
+    admission: AdmittedMeetingProcessingAdmissionV1,
+    meeting: MeetingDocument,
+    nextCursor: string | undefined,
+    signal: AbortSignal | undefined,
+    fromCustody: boolean,
+  ): Promise<{ readonly decisions: DecisionSet } | { readonly done: AdmittedMeetingProcessingCycleResultV1 }> {
+    const extractionKey = extractionAttemptKeyV1(admission, meeting);
+    const reusable =
+      await this.options.state.readFrozenCandidateForReviewInput({
+        review_lineage_id: extractionKey.review_lineage_id,
+        review_input_sha256: extractionKey.review_input_sha256,
+      });
+    if (reusable !== undefined) {
+      const rebound = rebindDecisionsToRevision(
+        reusable.decisions,
+        reusable.meeting,
+        meeting,
+      );
+      assertCanonicalDecisionSet(
+        rebound,
+        meeting,
+        this.options.processor.identity,
+      );
+      return { decisions: rebound };
+    }
+
+    signal?.throwIfAborted();
+    // Provider revisions, observation times and moving cursors cannot grant
+    // another paid attempt for the same actual review input. Reserve only
+    // after source custody and both frozen-result reuse paths have run.
+    const attempts = this.options.extraction_attempts;
+    // A retry from custody parks whatever the cursor did, since it never moves it.
+    const pulled = fromCustody ? {} : { expected_cursor: admission.source.cursor, next_cursor: nextCursor };
+    const claim = attempts.reserve(extractionKey);
+    annotateCoreRuntimeV1({ attempt: claim.attempt });
+    if (claim.status === "blocked") {
+      // A fresh pending attempt may still be running in another process: no
+      // error, no park, no cursor move, so its paid result is never raced.
+      if (claim.outcome === "pending" && Date.now() - Date.parse(claim.reserved_at) < EXTRACTION_IN_FLIGHT_MS) {
+        return { done: { kind: "in_flight", cursor_advanced: false } };
       }
-      let receivedOutput = false;
-      let extracted: DecisionSet;
-      try {
-        extracted = await this.options.processor.extract(
-          meeting,
-          {
-            processor_version: this.options.processor.identity.version,
-            input_fingerprint: inputFingerprint(meeting, this.options.processor),
-          },
-          operationContext(signal),
-        );
-        receivedOutput = true;
-        assertCanonicalDecisionSet(
-          extracted,
-          meeting,
-          this.options.processor.identity,
-        );
-      } catch (error) {
-        if (claim === undefined) throw error;
-        const aborted = signal?.aborted === true;
-        const complete = () => attempts!.complete({
-          key: extractionKey,
-          attempt: claim.attempt,
-          claim_id: claim.claim_id,
-          outcome: "failed",
-          failure_code: aborted ? "cancelled"
-            : receivedOutput ? "invalid_output"
-            : error instanceof AdapterError ? error.code : "unknown",
-        });
-        if (aborted) { complete(); throw error; }
-        const failure = { aborted, received_output: receivedOutput };
-        const failureStage = classifyExtractionFailureStageV1(error, failure);
-        // One free retry for an unbilled, retryable first failure of a pulled revision: no
-        // park and no cursor move, so the next poll re-runs it and its
-        // reservation consumes this grant. A crash before the grant leaves a
-        // failed attempt that the next poll parks as not_recorded.
-        if (!fromCustody && claim.attempt === 1 && attempts?.authorizeRetry !== undefined && freeRetryExtractionFailureV1(error, failure)) {
-          complete();
-          attempts.authorizeRetry({ key: extractionKey, expected_attempt: claim.attempt, expected_outcome: "failed" });
-          return { done: { kind: "retry_scheduled", stage: failureStage, cursor_advanced: false } };
-        }
-        // Park before closing the attempt, so every crash window leaves a
-        // blocked reservation that parks again without a model call.
-        let stage: ExtractionFailureStageV1;
-        try {
-          stage = await this.options.state.holdExtraction({
-            meeting, key: extractionKey, attempt: claim.attempt, ...pulled, failure_stage: failureStage,
-          });
-        } catch (holdError) {
-          complete();
-          if (error instanceof Error) error.cause ??= holdError;
-          throw error;
-        }
-        complete();
-        return { done: await this.finishHeld(stage, admission, nextCursor) };
-      }
-      // A failure after this point (including candidate persistence) must not
-      // make the successful provider call eligible for automatic repetition.
-      if (claim !== undefined) attempts!.complete({
+      // No model call: a crash or failure after an earlier attempt converges
+      // here and parks the revision again; a poll also moves intake past it.
+      const stage = await this.options.state.holdExtraction({
+        meeting, key: extractionKey, attempt: claim.attempt, failure_stage: blockedExtractionStageV1(claim), ...pulled,
+      });
+      return { done: await this.finishHeld(stage, admission, nextCursor) };
+    }
+    let receivedOutput = false;
+    let extracted: DecisionSet;
+    try {
+      extracted = await this.options.processor.extract(
+        meeting,
+        {
+          processor_version: this.options.processor.identity.version,
+          input_fingerprint: inputFingerprint(meeting, this.options.processor),
+        },
+        operationContext(signal),
+      );
+      receivedOutput = true;
+      assertCanonicalDecisionSet(
+        extracted,
+        meeting,
+        this.options.processor.identity,
+      );
+    } catch (error) {
+      const aborted = signal?.aborted === true;
+      const complete = () => attempts.complete({
         key: extractionKey,
         attempt: claim.attempt,
         claim_id: claim.claim_id,
-        outcome: "succeeded",
+        outcome: "failed",
+        failure_code: aborted ? "cancelled"
+          : receivedOutput ? "invalid_output"
+          : error instanceof AdapterError ? error.code : "unknown",
       });
-      return { decisions: extracted };
-    }, signal);
-    if ("done" in extraction) return extraction.done;
-    const { decisions } = extraction;
-    return this.phase(
-      "approval_staging",
-      async () => {
-        const candidate: MeetingProcessingCandidateV1 = await observeCoreRuntimeV1("candidate_persist", async () => {
-          const saved = await this.options.state.stageCandidate({
-            // A retry never moves the cursor, so an import queued during its extraction must not discard the paid result.
-            admission: fromCustody ? await this.options.state.readAdmission() : admission,
-            meeting,
-            decisions,
-            review_policy: reviewPolicy,
-            next_cursor: nextCursor,
-          });
-          annotateCoreRuntimeV1({ result: saved.disposition === 'no_signals' ? 'empty' : saved.disposition === 'coalesced' ? 'coalesced' : 'published',
-            ...(saved.disposition === 'actionable' ? { approval_id: coreRuntimeIdentityV1('approval', saved.approval_id) } : {}) });
-          return saved;
+      if (aborted) { complete(); throw error; }
+      const failure = { aborted, received_output: receivedOutput };
+      const failureStage = classifyExtractionFailureStageV1(error, failure);
+      // One free retry for an unbilled, retryable first failure of a pulled revision: no
+      // park and no cursor move, so the next poll re-runs it and its
+      // reservation consumes this grant. A crash before the grant leaves a
+      // failed attempt that the next poll parks as not_recorded.
+      if (!fromCustody && claim.attempt === 1 && freeRetryExtractionFailureV1(error, failure)) {
+        complete();
+        attempts.authorizeRetry({ key: extractionKey, expected_attempt: claim.attempt, expected_outcome: "failed" });
+        return { done: { kind: "retry_scheduled", stage: failureStage, cursor_advanced: false } };
+      }
+      // Park before closing the attempt, so every crash window leaves a
+      // blocked reservation that parks again without a model call.
+      let stage: ExtractionFailureStageV1;
+      try {
+        stage = await this.options.state.holdExtraction({
+          meeting, key: extractionKey, attempt: claim.attempt, ...pulled, failure_stage: failureStage,
         });
-        if (candidate.disposition !== "actionable") {
-          return candidate.disposition === "no_signals"
-            ? this.finishWithoutStage(
-                "no_signals",
-                admission,
-                nextCursor,
-              )
-            : this.finishWithoutStage(
-                "already_processed",
-                admission,
-                nextCursor,
-              );
-        }
-        return this.stageAndAdvance(
-          candidate,
-          admission,
-          meeting,
-          decisions,
-          nextCursor,
-          signal,
-        );
-      },
-      signal,
-    );
+      } catch (holdError) {
+        complete();
+        if (error instanceof Error) error.cause ??= holdError;
+        throw error;
+      }
+      complete();
+      return { done: await this.finishHeld(stage, admission, nextCursor) };
+    }
+    // A failure after this point (including candidate persistence) must not
+    // make the successful provider call eligible for automatic repetition.
+    attempts.complete({
+      key: extractionKey,
+      attempt: claim.attempt,
+      claim_id: claim.claim_id,
+      outcome: "succeeded",
+    });
+    return { decisions: extracted };
   }
 
   private async stageAndAdvance(
@@ -965,13 +891,5 @@ export class AdmittedMeetingProcessingCycleV1 {
       annotateCoreRuntimeV1({ result: advanced === "advanced" ? "advanced" : "retry_pending" });
       return advanced;
     });
-  }
-
-  private phase<T>(
-    phase: MeetingProcessingWorkerPhaseV1,
-    operation: () => Promise<T>,
-    signal?: AbortSignal,
-  ): Promise<T> {
-    return this.workerLifecycle?.runPhase(phase, operation, signal) ?? operation();
   }
 }

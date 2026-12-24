@@ -15,7 +15,7 @@ import type {
   DecisionSet,
   MeetingDocument,
 } from "../../src/core/index.js";
-import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting, NEXT_CUTOFF, nextCursor, REVIEW_POLICY, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
+import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, insertProgress, meeting, NEXT_CUTOFF, nextCursor, REVIEW_POLICY, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
 afterEach(() => { for (const value of databases.splice(0)) value.close(); });
 
 function stateFixture() {
@@ -89,6 +89,7 @@ describe("SQLite admitted meeting-processing state", () => {
     const first = value.prepare('SELECT * FROM authority_live_source_admission_v2').get() as Record<string, unknown>;
     value.prepare(`INSERT INTO authority_live_source_admission_v2 (${columns.join(',')}, source_key) VALUES (${columns.map(() => '?').join(',')}, ?)`)
       .run(...columns.map(column => column === 'semantic_input_sha256' ? `sha256:${'b'.repeat(64)}` : column === 'source_adapter_instance_id' ? 'second-person-source' : column === 'singleton' ? 2 : first[column]), 'second');
+    insertProgress(value, 'second', `sha256:${'b'.repeat(64)}`);
     const second = new SqliteAuthorityMeetingProcessingStateV1(value, fixtureCursorPolicy, 'llm', () => ADVANCED_AT, 'second');
     const admission = await second.readAdmission();
     expect(admission.source.instance_id).toBe('second-person-source');
@@ -320,7 +321,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     expect(state.listPendingApprovalDeliveries()).toEqual([]);
   });
 
-  it("materializes one progress row from the immutable admission and advances it by CAS", async () => {
+  it("reads the admitted cursor and advances it by CAS", async () => {
     const { value, state } = stateFixture();
 
     await expect(state.readAdmission()).resolves.toMatchObject({
@@ -330,20 +331,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         version: FIXTURE_PROCESSOR_VERSION,
       },
     });
-    expect(
-      value
-        .prepare(
-          `SELECT admission_semantic_input_sha256, cursor, cursor_version, updated_at
-             FROM authority_live_source_progress_v2`,
-        )
-        .get(),
-    ).toEqual({
-      admission_semantic_input_sha256: SHA,
-      cursor: sourceCursor,
-      cursor_version: 0,
-      updated_at: ADMITTED_AT,
-    });
-
     await expect(
       state.advanceCursor({
         expected_cursor: sourceCursor,
@@ -392,7 +379,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     ]);
   });
 
-  it("will not initialize or advance a source after its owner is revoked", async () => {
+  it("will not read or advance a source after its owner is revoked", async () => {
     const { value, state } = stateFixture();
     await state.readAdmission();
     value
@@ -785,6 +772,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     const row = value.prepare("SELECT * FROM authority_live_source_admission_v2").get() as Record<string, unknown>;
     value.prepare(`INSERT INTO authority_live_source_admission_v2 (${columns.join(",")}, source_key) VALUES (${columns.map(() => "?").join(",")}, ?)`)
       .run(...columns.map(column => column === "semantic_input_sha256" ? `sha256:${"b".repeat(64)}` : column === "source_adapter_id" ? "other-source" : column === "source_adapter_instance_id" ? "second-person-source" : row[column]), "pms_second");
+    insertProgress(value, "pms_second", `sha256:${"b".repeat(64)}`);
     const otherPolicy = { source_adapter_id: "other-source", assert_live_cursor: fixtureCursorPolicy.assert_live_cursor };
     const second = new SqliteAuthorityMeetingProcessingStateV1(value, otherPolicy, "llm", () => ADVANCED_AT, "pms_second");
     const secondAdmission = await second.readAdmission();

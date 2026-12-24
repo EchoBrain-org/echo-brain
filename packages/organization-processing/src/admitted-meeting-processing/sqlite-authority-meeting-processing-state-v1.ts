@@ -46,7 +46,6 @@ interface AdmissionRow {
   readonly source_adapter_id: string;
   readonly source_instance_id: string;
   readonly source_adapter_version: string;
-  readonly cursor: string;
   readonly cutoff_at: string;
   readonly processor_adapter_id: string;
   readonly processor_instance_id: string;
@@ -54,7 +53,6 @@ interface AdmissionRow {
   readonly processor_configuration_sha256: string;
   readonly semantic_input_sha256: string;
   readonly membership_status: "active" | "revoked";
-  readonly admitted_at: string;
 }
 
 interface ProgressRow {
@@ -141,11 +139,10 @@ function admissionFrom(
 }
 
 /**
- * The concrete Authority cursor store for the the admitted meeting source. Its first read
- * materializes a one-row progress checkpoint from the already immutable
- * admission. Subsequent advances compare the expected persisted cursor inside
- * one SQLite transaction, so no runner can overwrite a newer checkpoint; one
- * whose queue changed only by other imports is rebased through the source's port.
+ * The concrete Authority cursor store for the admitted meeting source. Advances
+ * compare the expected persisted cursor inside one SQLite transaction, so no
+ * runner can overwrite a newer checkpoint; one whose queue changed only by other
+ * imports is rebased through the source's port.
  */
 export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeetingProcessingStateV1, ApprovalWorkflowStateV1 {
   constructor(
@@ -185,36 +182,9 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
   async readAdmission(): Promise<AdmittedMeetingProcessingAdmissionV1> {
     return this.database.transaction(() => {
       const admission = this.activeAdmission();
-      this.database
-        .prepare(
-          `INSERT INTO authority_live_source_progress_v2 (
-             source_key, admission_semantic_input_sha256, cursor,
-             cursor_version, updated_at
-           ) VALUES (?, ?, ?, 0, ?)
-           ON CONFLICT (source_key) DO NOTHING`,
-        )
-        .run(
-          this.sourceKey,
-          admission.semantic_input_sha256,
-          admission.cursor,
-          admission.admitted_at,
-        );
-      const progress = this.database
-        .prepare(
-          `SELECT cursor
-             FROM authority_live_source_progress_v2
-            WHERE source_key = ?
-              AND admission_semantic_input_sha256 = ?`,
-        )
-        .get(this.sourceKey, admission.semantic_input_sha256) as ProgressRow | undefined;
-      if (progress === undefined) {
-        throw new Error(
-          "admitted meeting-processing progress conflicts with its admission",
-        );
-      }
       return admissionFrom(
         admission,
-        progress,
+        this.progress(admission.semantic_input_sha256),
         this.sourceCursorPolicy,
         this.expectedProcessorAdapterId,
       );
@@ -814,11 +784,11 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       .prepare(
         `SELECT admission.organization_id, source_adapter_id,
                 source_adapter_instance_id AS source_instance_id,
-                source_adapter_version, initial_cursor AS cursor, cutoff_at,
+                source_adapter_version, cutoff_at,
                 processor_adapter_id, processor_instance_id,
                 processor_adapter_version,
                 processor_configuration_sha256,
-                semantic_input_sha256, admitted_at,
+                semantic_input_sha256,
                 membership.status AS membership_status
            FROM authority_live_source_admission_v2 AS admission
            JOIN authority_memberships AS membership

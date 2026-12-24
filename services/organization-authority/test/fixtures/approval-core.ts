@@ -67,7 +67,7 @@ export async function approvalContextFixture(options: { readonly path?: string }
   const old = sourceFixture();
   const actor = { organization_id: authority.descriptor.organization_id, principal_id: 'prn_00000000-0000-4000-8000-000000000003', membership_id: 'mem_00000000-0000-4000-8000-000000000004', authorization_sha256: canonicalSha256('session proof') };
   const substitutions: Record<string, string> = { org_test: actor.organization_id, oau_test: authority.descriptor.authority_id, prn_test: actor.principal_id, mem_test: actor.membership_id };
-  for (const table of ['authority_metadata', 'authority_principals', 'authority_memberships', 'authority_live_source_admission_v2']) {
+  for (const table of ['authority_metadata', 'authority_principals', 'authority_memberships', 'authority_live_source_admission_v2', 'authority_live_source_progress_v2']) {
     const row = old.prepare(`SELECT * FROM ${table}`).get() as Record<string, unknown>;
     db.prepare(`INSERT INTO ${table} (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row).map(value => typeof value === 'string' && substitutions[value] !== undefined ? substitutions[value] : value));
   }
@@ -76,7 +76,6 @@ export async function approvalContextFixture(options: { readonly path?: string }
   record.prepare('INSERT INTO organization_record_log_metadata VALUES (1,?,?,?,?)').run(coordinates.authority_id, coordinates.organization_id, coordinates.state_lineage_id, '2026-10-06T00:00:00.000Z');
   const append = new OrganizationRecordAppenderV4(record, coordinates, authorityRecordPolicyProjectorsV1());
   const state = new SqliteAuthorityMeetingProcessingStateV1(db, fixtureCursorPolicy, 'llm', undefined, FIXTURE_SOURCE_KEY);
-  await state.readAdmission();
   let envelopes = 0;
   const context: ApprovalWorkflowContextV1 = { coordinates, signer: { inspect: async () => authority.descriptor, sign: authority.sign },
     record_append: append, next_envelope_id: () => `envelope-approval-${++envelopes}`,
