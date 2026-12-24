@@ -64,6 +64,7 @@ describe("person list and open HTTP transport", () => {
       // A note is paged, so its cursor reaches the application; a malformed one is refused here.
       { schema_version: 1, ref: `record:${"a".repeat(64)}` }, { schema_version: 1, ref: NOTE_REF, cursor: "a=b" },
       { schema_version: 1, ref: ` ${NOTE_REF}` }, { schema_version: 1, ref: NOTE_REF, scope: { kind: "global" } },
+      { schema_version: 1, ref: `meeting:sha256:${"a".repeat(64)}` }, { schema_version: 1, ref: `transcript:sha256:${"a".repeat(64)}` },
     ]) await failure(await post(origin, PERSON_OPEN_PATH_V1, body), 400, "invalid_request");
     await failure(await post(origin, PERSON_LIST_PATH_V1, { schema_version: 1, only_me: true }, null), 401, "unauthorized");
     await failure(await post(origin, PERSON_OPEN_PATH_V1, { schema_version: 1, ref: NOTE_REF }, "Basic token"), 401, "unauthorized");

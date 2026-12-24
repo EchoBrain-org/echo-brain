@@ -289,6 +289,14 @@ describe("person list route", () => {
     expect(left.audits).toEqual([]);
   });
 
+  it("refuses to open a meeting or a transcript before any store runs", async () => {
+    const f = fixture({ meetings: [meeting(1, T(1))] });
+    for (const kind of ["meeting", "transcript"]) {
+      expect(await rejected(f.open(`${kind}:sha256:${hex(1)}` as PersonOpenRefV1))).toMatchObject({ code: "invalid_request" });
+    }
+    expect(f.calls).toEqual([]);
+  });
+
   it("answers every store refusal of an open with one not_found, but passes unavailable and a bug through", async () => {
     const refs: readonly PersonOpenRefV1[] = [`note:ctx_${hex(1)}`, `document:doc_${hex(1)}`];
     const answers: unknown[] = [];
