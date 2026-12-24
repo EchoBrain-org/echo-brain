@@ -145,10 +145,10 @@ function personSlackIdentityLinkRequestSha256(
   });
 }
 
-function samePersonSession(
-  left: PersonAccessAuthorization,
-  right: PersonAccessAuthorization,
-): boolean {
+type PersonSessionFieldsV1 = Pick<PersonAccessAuthorization,
+  "organization_id" | "principal_id" | "membership_id" | "identity_binding_id" | "session_family_id">;
+
+export function samePersonSession(left: PersonSessionFieldsV1, right: PersonSessionFieldsV1): boolean {
   return (
     left.organization_id === right.organization_id &&
     left.principal_id === right.principal_id &&

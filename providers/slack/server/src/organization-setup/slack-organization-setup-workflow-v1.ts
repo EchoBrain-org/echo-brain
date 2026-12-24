@@ -25,6 +25,7 @@ import type { SlackConnectionHealthV1 } from "../organization-control-plane/appl
 import { SLACK_PRIVATE_APP_BOT_SCOPES_V1 } from "../organization-control-plane/application/slack-integration-contracts.js";
 import { readActiveSlackConnectionV1 } from "../organization-control-plane/persistence/sqlite-slack-active-connection-v1.js";
 import { activateNangoSlackConnectionV1, rebindNangoSlackConnectionV1, SlackConnectionConflictError, SlackConnectionRefusedErrorV1, type SlackConnectionVerifierV1 } from "../organization-control-plane/persistence/sqlite-slack-nango-connection-coordinator-v1.js";
+import { samePersonSession } from "../person-identity/slack-person-identity-link-workflow-v1.js";
 
 const ATTEMPT_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 50;
@@ -66,12 +67,6 @@ interface InstallAttempt extends InstallState {
   readonly rebind: { readonly nango_connection_id: string; readonly state_sha256: `sha256:${string}` } | null;
   readonly connect_link: string;
   readonly expires_at: string;
-}
-
-function sameSession(left: PersonAccessAuthorization, right: PersonAccessAuthorization): boolean {
-  return left.organization_id === right.organization_id && left.principal_id === right.principal_id &&
-    left.membership_id === right.membership_id && left.identity_binding_id === right.identity_binding_id &&
-    left.session_family_id === right.session_family_id;
 }
 
 /**
@@ -231,7 +226,7 @@ export class SlackOrganizationSetupWorkflowV1 {
       this.expireAndTrim(now);
       const existing = this.pendingAttempt();
       if (existing !== undefined) {
-        if (!sameSession(existing.session, session)) throw new AuthorityOperationError("conflict", IN_PROGRESS);
+        if (!samePersonSession(existing.session, session)) throw new AuthorityOperationError("conflict", IN_PROGRESS);
         if (existing.request_id === request.request_id) return this.beginResponse(existing);
         this.settle(existing, "cancelled");
       }
@@ -443,7 +438,7 @@ export class SlackOrganizationSetupWorkflowV1 {
     const { attempt_id } = this.request(() => validateOrganizationSlackInstallAttemptRequestV1(input), "Slack install attempt is invalid");
     const attempt = this.attempts.get(attempt_id);
     if (attempt === undefined) return attempt_id;
-    if (!sameSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "person authentication failed");
+    if (!samePersonSession(attempt.session, session)) throw new AuthorityOperationError("unauthorized", "person authentication failed");
     if (attempt.status === "pending" && this.now() >= attempt.expires_at && this.checking !== attempt.attempt_id) this.settle(attempt, "expired");
     return attempt;
   }
