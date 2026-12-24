@@ -238,6 +238,11 @@ describe("approval decision record input v2", () => {
     change(input.approval_decision_ref_v2);
     refuses(input);
   });
+  it("refuses a consequence digest that is not its consequence's, even when reference and event agree", () => {
+    const input = validInput();
+    input.event.policy_consequence_sha256 = input.approval_decision_ref_v2.policy_consequence_sha256 = sha256Digest("other");
+    refuses(input, "policy consequence is invalid");
+  });
   it("refuses an owner exactly when the shared owner rule does", () => {
     const samples = ["Jules", " Jules", "Jules ", "", "x".repeat(120), "x".repeat(121), "a\u0007b", "a​b", "Ana  Lima", "José", "é", "a\tb", "Zoë"];
     for (const owner of samples) {
