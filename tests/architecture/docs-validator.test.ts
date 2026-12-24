@@ -304,6 +304,15 @@ describe("documentation validator", () => {
   });
   it.each([
     [
+      "a workspace missing from the component catalog",
+      (root: string) =>
+        write(
+          join(root, "tools/workspace-source-boundaries.v1.json"),
+          '{"manifests":["packages/unlisted/source-boundary.v1.json"]}\n',
+        ),
+      "component catalog does not mention registered workspace packages/unlisted",
+    ],
+    [
       "a missing qualification backlink",
       (root: string) =>
         edit(root, "docs/components/test.md", (source) =>

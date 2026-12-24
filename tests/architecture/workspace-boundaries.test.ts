@@ -113,8 +113,9 @@ describe("workspace source boundaries", () => {
       (boundary.adapter_architecture.bootstrap_entrypoints as string[]).push("services/organization-authority/src/missing.ts");
       writeFixtureJson(fixture, path, boundary);
       const packagePath = "providers/openrouter/package.json";
-      const pkg = readFixtureJson<{ exports: Record<string, Record<string, string>> }>(fixture, packagePath);
+      const pkg = readFixtureJson<PackageManifest & { exports: Record<string, Record<string, string>> }>(fixture, packagePath);
       pkg.exports["./llm/openrouter-decision-processor"]!.node = "./dist/another-entry.js";
+      pkg.dependencies!["@echo-brain/federation-protocol"] = "9.9.9";
       writeFixtureJson(fixture, packagePath, pkg);
       result = runBoundary(fixture);
     });
@@ -123,6 +124,7 @@ describe("workspace source boundaries", () => {
       ["reactivation through a retired machine field", "retired machine boundary field is unsupported: entry_points"],
       ["retired provider exceptions", "unsupported or retired: provider_coupled_exceptions"],
       ["a stale bootstrap declaration", "bootstrap entrypoint must name a composing source module: services/organization-authority/src/missing.ts"],
+      ["a workspace dependency on another version", "workspace dependency @echo-brain/federation-protocol must exactly match version"],
       ["a divergent export condition", "requires an explicit workspace export: @echo-brain/provider-openrouter ./llm/openrouter-decision-processor"],
     ])("refuses %s", (_label, message) => {
       expect(result.status).not.toBe(0);
@@ -135,6 +137,7 @@ describe("workspace source boundaries", () => {
     const orphans = ["src/product/organization/orphan.ts", "services/organization-record/src/orphan.ts", "providers/orphan/src/orphan.ts"];
     const layerProbes = [
       ["services/organization-authority/src/application/document-v1.ts", "pdfjs-dist", "external import", "authority-application-depends-inward"],
+      ["services/organization-authority/src/application/document-v1.ts", "@echo-brain/organization-record", "workspace import", "authority-application-depends-inward"],
       ["services/organization-authority/src/presentation/person-documents-http-route-v1.ts", "node:fs/promises", "Node builtin", "authority-presentation-calls-application"],
     ] as const;
     const entrypoint = "services/organization-authority/src/clean-live-main.ts";
@@ -156,7 +159,7 @@ describe("workspace source boundaries", () => {
 
     it.each([
       ...layerProbes.map(([path, dependency, kind, layer]) => [
-        `document parser and filesystem work in ${path}`,
+        `the ${kind} ${dependency} in ${path}`,
         `layer rule '${layer}' rejects ${kind} ${dependency} in ${path}`,
       ]),
       ["an entry point that imports another command", `layer rule 'authority-legacy-service-entrypoint-calls-composition' rejects edge: ${entrypoint} -> ${resetCli}`],
@@ -479,6 +482,21 @@ describe("workspace source boundaries", () => {
         "non-literal module loading",
         (path) => `non-literal module loading is forbidden in ${path}:`,
         [`const target = '@forbidden/pkg';`, "void import(target);"],
+      ],
+      [
+        "a relative import into another workspace",
+        (path) => `edge leaves allowed source boundary: ${path} -> packages/organization-protocol/src/index.ts`,
+        [`import '../../organization-protocol/src/index.js';`],
+      ],
+      [
+        "a relative import without a source file",
+        (path) => `unresolved repository edge ./absent.js from ${path}`,
+        [`import './absent.js';`],
+      ],
+      [
+        "an undeclared workspace import",
+        (path) => `workspace import @echo-brain/organization-protocol is not allowed in ${path}`,
+        [`import '@echo-brain/organization-protocol';`],
       ],
       [
         "imported createRequire",
