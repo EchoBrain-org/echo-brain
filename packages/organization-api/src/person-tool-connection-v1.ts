@@ -3,6 +3,7 @@ import {
   assertExactKeys,
   assertTimestamp,
   fail,
+  httpsUrl,
 } from "./validation.js";
 
 export interface PersonToolCommandV1 {
@@ -61,31 +62,7 @@ function connectLink(value: unknown, label: string): asserts value is string {
   ) {
     fail(`${label} is invalid`);
   }
-  const Url = (globalThis as unknown as {
-    URL?: new (input: string) => {
-      protocol: string;
-      hostname: string;
-      username: string;
-      password: string;
-      hash: string;
-    };
-  }).URL;
-  if (Url === undefined) fail(`${label} is invalid`);
-  let url: InstanceType<typeof Url>;
-  try {
-    url = new Url(value);
-  } catch {
-    fail(`${label} is invalid`);
-  }
-  if (
-    url.protocol !== "https:" ||
-    url.hostname === "" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.hash !== ""
-  ) {
-    fail(`${label} is invalid`);
-  }
+  httpsUrl(value, label);
 }
 
 export function validatePersonToolCommandV1(value: unknown, display_name: string): PersonToolCommandV1 {

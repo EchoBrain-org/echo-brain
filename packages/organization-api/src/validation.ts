@@ -38,12 +38,7 @@ export function fail(message: string, cause?: unknown): never {
 }
 
 export function utf8ByteLength(value: string): number {
-  let bytes = 0;
-  for (const character of value) {
-    const point = character.codePointAt(0)!;
-    bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
-  }
-  return bytes;
+  return new TextEncoder().encode(value).byteLength;
 }
 
 export function asEnumerableRecord(
@@ -248,6 +243,25 @@ export function assertToolId(
   assertPatternString(value, label, 64, TOOL_ID_PATTERN);
 }
 
+export function httpsUrl(value: string, label: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    fail(`${label} is invalid`);
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname === '' ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
+  ) {
+    fail(`${label} is invalid`);
+  }
+  return url;
+}
+
 /**
  * A display link, never a fetch target: the provider validates its own tenant host and coordinates. `canonical` also requires
  * the form the URL parser writes, as the desktop opens it.
@@ -258,33 +272,9 @@ export function assertCitationPermalink(
   options: { readonly query?: boolean; readonly canonical?: boolean } = {},
 ): asserts value is string {
   assertPatternString(value, 'permalink', 2048, PERMALINK_PATTERN);
-  const Url = (
-    globalThis as unknown as {
-      URL?: new (input: string) => {
-        href: string;
-        protocol: string;
-        hostname: string;
-        username: string;
-        password: string;
-        search: string;
-        hash: string;
-      };
-    }
-  ).URL;
-  if (Url === undefined) fail(`${citation} URL parser is unavailable`);
-  let url: InstanceType<typeof Url>;
-  try {
-    url = new Url(value);
-  } catch {
-    fail(`${citation} permalink is invalid`);
-  }
+  const url = httpsUrl(value, `${citation} permalink`);
   if (
-    url.protocol !== 'https:' ||
-    url.hostname === '' ||
-    url.username !== '' ||
-    url.password !== '' ||
     (options.query !== true && url.search !== '') ||
-    url.hash !== '' ||
     (options.canonical === true && url.href !== value)
   ) {
     fail(`${citation} permalink is invalid`);
@@ -385,26 +375,9 @@ export function validateOrganizationAuthorityOrigin(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048) {
     fail('invitation authority base URL is invalid');
   }
-  const Url = (
-    globalThis as unknown as {
-      URL?: new (input: string) => {
-        protocol: string;
-        hostname: string;
-        username: string;
-        password: string;
-        pathname: string;
-        search: string;
-        hash: string;
-        origin: string;
-      };
-    }
-  ).URL;
-  if (Url === undefined) {
-    fail('invitation authority base URL is invalid');
-  }
-  let url: InstanceType<typeof Url>;
+  let url: URL;
   try {
-    url = new Url(value);
+    url = new URL(value);
   } catch {
     fail('invitation authority base URL is invalid');
   }

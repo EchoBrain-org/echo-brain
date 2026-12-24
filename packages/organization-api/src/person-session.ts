@@ -12,6 +12,7 @@ import {
   assertString,
   assertTimestamp,
   fail,
+  httpsUrl,
 } from './validation.js';
 
 const OPAQUE_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -78,22 +79,9 @@ function assertLoopbackHandoff(value: unknown, label: string): void {
   assertExactKeys(record, ['token', 'url'], label);
   assertOpaqueSecret(record.token, `${label} token`);
   assertPatternString(record.url, `${label} url`, 512, /^http:\/\/[^\s]+$/);
-  const Url = (globalThis as unknown as {
-    URL?: new (input: string) => {
-      protocol: string;
-      hostname: string;
-      port: string;
-      username: string;
-      password: string;
-      pathname: string;
-      search: string;
-      hash: string;
-    };
-  }).URL;
-  if (Url === undefined) fail(`${label} url is invalid`);
-  let url: InstanceType<typeof Url>;
+  let url: URL;
   try {
-    url = new Url(record.url as string);
+    url = new URL(record.url as string);
   } catch {
     fail(`${label} url is invalid`);
   }
@@ -155,33 +143,7 @@ export function validateOrganizationPersonOidcBeginResponse(
     16 * 1024,
     /^https:\/\/[^\s]+$/,
   );
-  const Url = (
-    globalThis as unknown as {
-      URL?: new (input: string) => {
-        protocol: string;
-        username: string;
-        password: string;
-        hash: string;
-      };
-    }
-  ).URL;
-  if (Url === undefined) {
-    fail(`${label} authorization_url is invalid`);
-  }
-  let url: InstanceType<typeof Url>;
-  try {
-    url = new Url(record.authorization_url as string);
-  } catch {
-    fail(`${label} authorization_url is invalid`);
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.username !== '' ||
-    url.password !== '' ||
-    url.hash !== ''
-  ) {
-    fail(`${label} authorization_url is invalid`);
-  }
+  httpsUrl(record.authorization_url as string, `${label} authorization_url`);
   assertTimestamp(record.expires_at, `${label} expires_at`);
   return record as unknown as OrganizationPersonOidcBeginResponseV2;
 }
