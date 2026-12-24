@@ -10,8 +10,7 @@ import {
 import { beginSlackBrowserLink, beginSlackIdentityLink, beginSlackInstall, cancelSlackBrowserLink, cancelSlackInstall, completeSlackIdentityLink, disconnectSlack, setupSlackApp, slackBrowserLinkStatus, slackInstallStatus } from './slack-person-client.js';
 
 const POLL_MS = 2_000;
-// The Authority expires an install after 10 minutes and a sign-in after 5;
-// these bound a client that is never told.
+// The Authority expires an install after 10 minutes and a sign-in after 5.
 const INSTALL_POLLS = 300;
 const SIGN_IN_POLLS = 150;
 
@@ -48,7 +47,7 @@ const SIGN_IN_FAILURES = {
   tool_unavailable: 'Not set up by your organization. Ask an owner.',
 };
 
-/** A failed cancel changes nothing: the Authority still expires the attempt. */
+/** A failed cancel is safe: the Authority still expires the attempt. */
 async function quietly(step: () => Promise<unknown>): Promise<void> {
   try { await step(); } catch { /* keep the caller's error */ }
 }
@@ -57,10 +56,6 @@ async function opened(context: PersonToolVerbContextV1, url: string): Promise<bo
   try { return await context.open_browser(url); } catch { return false; }
 }
 
-/**
- * Opens the attempt's page (a page that never opened is cancelled), prints the
- * attempt, then, unless --no-wait, reads its status every 2 s until it settles.
- */
 async function openAndWait(context: PersonToolVerbContextV1, begun: Attempt, url: string, closed: string, steps: AttemptSteps): Promise<void> {
   if (!await opened(context, url)) {
     await quietly(steps.cancel);
@@ -152,19 +147,17 @@ async function setup(context: PersonToolVerbContextV1): Promise<void> {
       expired: "Not finished. If your Slack requires admin approval, try again once it's approved.",
     });
   } catch (error) {
-    // The Authority refuses a non-owner on every setup route with only its `unauthorized` code.
+    // The Authority's reply carries only the `unauthorized` code, never its reason.
     if ((error as { code?: unknown } | null)?.code !== 'unauthorized') throw error;
     throw new PersonToolOutcomeErrorV1('unauthorized', 'Only an organization owner can set up Slack.');
   }
 }
 
-/** For machines without a browser: the person replies in a Slack DM with a code, then presses Enter. */
 async function linkByDirectMessageCode(context: PersonToolVerbContextV1): Promise<void> {
   const slackUser = context.values['slack-user'];
   if (typeof slackUser !== 'string') throw new Error('--method dm-code requires --slack-user');
   if (context.values['no-wait'] === true) throw new Error('--no-wait is not valid with --method dm-code');
   const begun = await beginSlackIdentityLink(context.host, slackUser);
-  // The opaque challenge handles stay in memory; only the code is shown.
   context.print({ ok: true, phase: 'reply-in-slack', challenge_code: begun.challenge_code, expires_at: begun.expires_at,
     instruction: 'Reply with challenge_code in the Slack thread, then press Enter here to confirm.' });
   if ((await context.read_interactive_line()).trim().length !== 0) {
@@ -189,7 +182,6 @@ async function connect(context: PersonToolVerbContextV1): Promise<void> {
   });
 }
 
-/** Routes by prefix: `ssi_` is an owner's install, `sbl_` a person's sign-in. */
 async function attempt(context: PersonToolVerbContextV1, verb: 'status' | 'cancel'): Promise<void> {
   const { host } = context;
   const id = String(context.values['attempt-id']);

@@ -14,7 +14,7 @@ import { sameTool, SlackPersonIdentityLinkWorkflowV1, type SlackPersonIdentityLi
 const CHALLENGE_LIFETIME_MS = 15 * 60 * 1000;
 const DELIVERY_ADMISSION_COOLDOWN_MS = 60 * 1000;
 
-/** A link that conflicts with what is stored: the workflows answer it as a conflict. */
+/** The workflows recognise this error by its `name`. */
 class PersonSlackIdentityLinkConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -23,14 +23,11 @@ class PersonSlackIdentityLinkConflictError extends Error {
 }
 
 export interface SlackBotTokenAccessV1 {
-  /** The active connection's bot token, resolved per use (a token source may be async). */
   readActiveSlackBotToken(
     connection: StoredSlackConnectionV1,
     options?: { readonly force_refresh?: boolean },
   ): string | Promise<string>;
-  /** Slack kept rejecting this connection's token after one refresh. */
   onActiveSlackBotTokenRejected(connection: StoredSlackConnectionV1): void;
-  /** True while this connection is marked "needs reinstall": no refresh is tried. */
   isActiveSlackBotTokenRejected(connection: StoredSlackConnectionV1): boolean;
 }
 
@@ -40,19 +37,16 @@ export interface CreateSqliteSlackPersonIdentityLinkWorkflowV1Input {
   readonly organization_id: string;
   readonly state_lineage_id: string;
   readonly authentication: SlackPersonIdentityLinkAuthenticationPort;
-  /** Current membership data remains Authority-owned, not copied into D2. */
   readonly membership_type: (input: {
     readonly principal_id: string;
     readonly membership_id: string;
   }) => "employee" | "owner";
-  /** Whether the Authority still holds this membership active: a link left on one it does not is stale. */
   readonly membership_active: (input: {
     readonly principal_id: string;
     readonly membership_id: string;
   }) => boolean;
   readonly slack: SlackIdentityProviderV1;
   readonly slack_token_access: SlackBotTokenAccessV1;
-  /** Synchronously clears short-lived browser proof after a durable revoke. */
   readonly invalidate_browser_attempts?: (membershipId: string) => void;
   readonly now?: () => string;
 }
@@ -532,7 +526,6 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
     });
   }
 
-  /** Browser OAuth proof is ephemeral; only this established durable link is stored. */
   completeBrowserSlackIdentityLink(input: CompleteBrowserSlackIdentityLinkInputV1): void {
     this.transaction(() => {
       const active = this.requireSameActiveTool(input.organization_tool);
@@ -550,7 +543,6 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
     });
   }
 
-  /** Revokes only this Person's active Slack association and pending DM proofs. */
   disconnectPersonSlackIdentity(input: {
     readonly person_session: PersonSlackIdentityLinkSession;
     readonly now: string;
@@ -587,10 +579,6 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
     });
   }
 
-  /**
-   * The Authority removed this membership: its Slack links and pending DM proofs end, whatever connection is active.
-   * A system action with no Person session; repeating it changes nothing.
-   */
   endMembershipSlackIdentity(input: {
     readonly principal_id: string;
     readonly membership_id: string;
@@ -613,19 +601,16 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
     );
   }
 
-  /** Reports only the connection the tool still names; otherwise nothing. */
   reportSlackTokenRejected(tool: ActiveSlackOrganizationTool): void {
     const active = this.activeConnectionFor(tool);
     if (active !== null) this.options.slack_token_access.onActiveSlackBotTokenRejected(active.stored);
   }
 
-  /** True only while the connection the tool still names is marked. */
   slackTokenRejected(tool: ActiveSlackOrganizationTool): boolean {
     const active = this.activeConnectionFor(tool);
     return active !== null && this.options.slack_token_access.isActiveSlackBotTokenRejected(active.stored);
   }
 
-  /** The active connection, only while the tool still names it. */
   private activeConnectionFor(
     tool: ActiveSlackOrganizationTool,
   ): ActiveSlackConnection | null {
@@ -644,7 +629,7 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
     });
   }
 
-  /** Revokes one membership's active Slack links and expires its pending DM proofs. The caller owns the transaction. */
+  /** The caller owns the transaction. */
   private endMembershipLinks(membership: { readonly principal_id: string; readonly membership_id: string }, now: string): void {
     this.options.database.prepare(`UPDATE organization_external_human_link_current SET current_status = 'revoked', updated_at = ?
       WHERE principal_id = ? AND membership_id = ? AND provider_issuer = 'https://slack.com' AND current_status = 'active'`).run(
@@ -674,9 +659,8 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
       AND current_status = 'active'`).get(
       active.connection.provider_tenant_id, active.connection.provider_enterprise_id, input.provider_subject_id,
     ) as { external_identity_link_id: string; principal_id: string; membership_id: string; provider_subject_id: string } | undefined;
-    // A link whose membership the Authority no longer holds active is stale: its removal never reached the link
-    // write (it stopped between its two writes, or predates removals ending links). It ends here, and the proving
-    // membership makes its own link below, inheriting nothing.
+    // A removal writes the Authority and this database separately and can stop in between, leaving a link on an ended
+    // membership. That link ends here, and the proving membership makes its own below, inheriting nothing.
     if (subject !== undefined && subject.membership_id !== input.person_session.membership_id &&
       !this.options.membership_active({ principal_id: subject.principal_id, membership_id: subject.membership_id })) {
       this.endMembershipLinks(subject, input.now);
@@ -854,7 +838,6 @@ export class SqliteSlackPersonIdentityLinkRepositoryV1 implements SlackPersonIde
   }
 }
 
-/** Creates the SQLite-backed workflow for Slack external-identity routes. */
 export function createSqliteSlackPersonIdentityLinkWorkflowV1(
   input: CreateSqliteSlackPersonIdentityLinkWorkflowV1Input,
 ): SlackPersonIdentityLinkWorkflowV1 {
@@ -870,7 +853,6 @@ export function createSqliteSlackPersonIdentityLinkWorkflowV1(
   });
 }
 
-/** Shared durable-link repository for the DM and browser proof flows. */
 export function createSqliteSlackPersonIdentityLinkRepositoryV1(
   input: CreateSqliteSlackPersonIdentityLinkWorkflowV1Input,
 ): SqliteSlackPersonIdentityLinkRepositoryV1 {

@@ -53,7 +53,6 @@ const SLACK_BROWSER_IDENTITY_ROUTES_V1 = Object.freeze([
   }),
 ]);
 
-/** Owner-only organization setup. */
 const SLACK_ORGANIZATION_SETUP_ROUTES_V1 = Object.freeze([
   Object.freeze({ route_id: "slack-setup", method: "POST" as const, path: ORGANIZATION_API_SLACK_SETUP_PATH_V1 }),
   Object.freeze({ route_id: "slack-install-begin", method: "POST" as const, path: ORGANIZATION_API_SLACK_INSTALL_BEGIN_PATH_V1 }),
@@ -148,17 +147,10 @@ export function createSlackExternalIdentityHttpApplicationV1(input: {
   });
 }
 
-/**
- * Slack-owned composition for the Person-to-Slack identity link and the
- * owner's organization setup. Its control database, provider client, and
- * token lookup never enter the generic Person runtime.
- */
 export function createSlackPersonExternalIdentityRuntimeBundleV1(input: {
   readonly provider: SlackIdentityProviderV1;
   readonly bot_token_source: SlackBotTokenSourceV1;
-  /** Marked when Slack keeps rejecting the bot token after one refresh; the owner's install clears it. */
   readonly connection_health: SlackConnectionHealthV1;
-  /** Nango and the app recipe for the owner's setup routes. */
   readonly organization_setup: SlackOrganizationSetupOptionsV1;
 }): PersonExternalIdentityRuntimeBundleV1 {
   return Object.freeze({
@@ -192,7 +184,6 @@ export function createSlackPersonExternalIdentityRuntimeBundleV1(input: {
         } satisfies CreateSqliteSlackPersonIdentityLinkWorkflowV1Input;
         const repository = createSqliteSlackPersonIdentityLinkRepositoryV1(workflowInput);
         let appBrowser: { readonly reference_sha256: string; readonly provider: SlackBrowserIdentityProvider } | undefined;
-        /** The installed app's own client, redirecting to this Authority. */
         const browserProviderFor = (tool: ActiveSlackOrganizationTool): SlackBrowserIdentityProvider => {
           const active = readActiveSlackConnectionV1(database);
           if (active?.connection.connection_id !== tool.connection_id) {
@@ -203,7 +194,7 @@ export function createSlackPersonExternalIdentityRuntimeBundleV1(input: {
             const { credentials } = findSlackAppCredentialsByReferenceSha256V1(secrets, reference);
             appBrowser = { reference_sha256: reference, provider: createSlackBrowserIdentityProvider({
               client_id: credentials.client_id, client_secret: credentials.client_secret,
-              // The recipe registers exactly this redirect for the app.
+              // Must equal the redirect URL that the app manifest registers.
               redirect_uri: `${new URL(setupOptions.authority_url).origin}${ORGANIZATION_API_PERSON_SLACK_BROWSER_LINK_CALLBACK_PATH}`,
             }) };
           }
