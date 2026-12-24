@@ -149,6 +149,13 @@ describe('Document custody and retrieval V1',()=>{
   let sharedClaim=repository.claimExtraction();if(!sharedClaim)sharedClaim=repository.claimExtraction();expect(sharedClaim?.document_id).toBe(team.document_id);expect(repository.completeExtraction(sharedClaim!,result(sharedClaim!,'retained team'))).toBe(true);
   repository.claimExtraction();expect(app.readV2('owner',team.document_id).extraction_state).toBe('ready');expect(db.prepare('SELECT extraction_state FROM authority_person_document_work_v1 WHERE document_id=?').get(privateDoc.document_id)).toEqual({extraction_state:'unavailable'});expect(()=>app.readV2('owner',privateDoc.document_id)).toThrow(expect.objectContaining({code:'not_found'}));
  });
+ it('discards private text whose uploader left while it was extracted',()=>{
+  const {app,repository,db}=setup();const bytes=Buffer.from('private draft');const doc=app.uploadV2('member',input(bytes,{audience:{kind:'only_me'}}),bytes);const claim=repository.claimExtraction()!;
+  revokeMembership(db,MEMBER);
+  expect(repository.completeExtraction(claim,result(claim,'private draft'))).toBe(false);
+  expect(db.prepare('SELECT state,extraction_state,extracted_text_bytes FROM authority_person_document_work_v1 WHERE document_id=?').get(doc.document_id)).toEqual({state:'complete',extraction_state:'unavailable',extracted_text_bytes:0});
+  expect(db.prepare('SELECT count(*) n FROM authority_person_document_text_v1').get()).toEqual({n:0});
+ });
  it('caps transient retries and never overwrites terminal extracted evidence',()=>{
   const {app,repository,setTime,db}=setup();const bytes=Buffer.from('bounded retries');const doc=app.uploadV2('owner',input(bytes),bytes);let finalClaim;
   for(let attempt=0;attempt<3;attempt++){setTime(`2026-09-21T22:0${attempt+1}:00.000Z`);const claim=repository.claimExtraction()!;expect(claim).toBeDefined();expect(repository.completeExtraction(claim,{...result(claim,''),status:'timed_out',chunks:[],message:'Timeout'})).toBe(true);finalClaim=claim;}
