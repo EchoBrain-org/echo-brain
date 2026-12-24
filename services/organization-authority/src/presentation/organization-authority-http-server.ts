@@ -957,7 +957,6 @@ export function createOrganizationAuthorityHttpServer(
         if (handoff === undefined || Date.parse(handoff.expires_at) <= Date.now()) {
           // A callback can still complete the Authority-side state after a
           // process restart, but credential bytes never fall back to JSON.
-          void completed;
           expiredHandoffHtml(response);
         } else {
           handoffHtml(response, {

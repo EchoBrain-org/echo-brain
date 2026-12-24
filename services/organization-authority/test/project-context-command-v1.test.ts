@@ -18,7 +18,7 @@ const upload = validatePersonUpdateSubmitV3({
 const identity = (request: PersonUpdateSubmitV3, member = actor) =>
   projectCommandIdentityV1(member, { operation: 'upload_submit_v3', request });
 
-describe('PC-00 immutable command identity (no persistence or authorization implementation)', () => {
+describe('project command identity', () => {
   it('replays the same accepted bytes independent of JSON property order', () => {
     const reordered = Object.fromEntries(Object.entries(upload).reverse()) as unknown as PersonUpdateSubmitV3;
     expect(identity(reordered)).toEqual(identity(upload));
