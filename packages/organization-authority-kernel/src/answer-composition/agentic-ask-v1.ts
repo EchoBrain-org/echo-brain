@@ -68,41 +68,33 @@ export type {
 export { createAgenticAskProgressRequestV1 } from "./agentic-ask-progress-recorder-v1.js";
 export { resolveAgenticFollowUpOnceV1, resolveAgenticThreadOnceV1, type AgenticFollowUpCarryV1, type AgenticResolutionKeptV1 } from "./agentic-follow-up-resolver-v1.js";
 
-/** How long an evidence read or an access check may send nothing. No desk read streams, so this is the whole read. */
+/** No desk read streams, so this silence period bounds the whole read. */
 export const AGENTIC_READ_SILENCE_MS_V1 = 120_000;
-/** An estimate, since no tokenizer runs before the call. Low on purpose, so a prompt it admits fits the window. */
+/** An estimate, low on purpose so that an admitted prompt fits the window: no tokenizer runs before the call. */
 const BYTES_PER_TOKEN = 3;
 const ESTIMATE_MARGIN = 0.1;
 
-/** Scratchpad bytes that fit beside a system prompt and the reply in the model's context window. */
 export function agenticAskContextBudgetBytesV1(contextTokens: number, systemPrompt: string, outputTokens: number): number {
   const usable = Math.floor(contextTokens * (1 - ESTIMATE_MARGIN)) - Math.ceil(Buffer.byteLength(systemPrompt, "utf8") / BYTES_PER_TOKEN) - outputTokens;
   return Math.max(0, usable * BYTES_PER_TOKEN);
 }
 
 export interface CreateAgenticAskOptions {
-  /** Operator-injected research harness; absent keeps the existing engine. */
   readonly research_driver?: AgenticResearchDriverV1;
   readonly desk: EvidenceDeskPortV2;
   readonly model: StructuredGenerationPort;
   readonly generation: AnswerCompositionGenerationProfileV1;
   readonly audit: AgenticAskAuditPortV1;
-  /** Monotonic milliseconds, supplied by tests or the route telemetry clock. */
+  /** Monotonic milliseconds. */
   readonly now_ms?: () => number;
   readonly wall_ms?: () => number;
   readonly today?: () => string;
-  /** Captured once by the calling client, used only to interpret temporal questions. */
   readonly time_context?: PersonAskTimeContextV1;
-  /** Resolves "I", "me" and "my" to a person. Only the models see it; audits never do. */
+  /** Privacy: only the models see the name, never the audit. */
   readonly asker?: { readonly display_name: string };
-  /** Named for the models only when the desk reads everything. */
   readonly page?: { readonly project_name: string };
-  /** A task is filed on this meeting only when the writer names it as what the task is about. */
   readonly meeting?: { readonly title: string };
-  /**
-   * The request id is shared by every attempt and fixes each follow-up's id. Only with it is the writer told to draft; drafts
-   * are saved once the answer is released, after its last check.
-   */
+  /** `request_id` is shared by every attempt and fixes each follow-up's id. */
   readonly follow_ups?: { readonly request_id: string; readonly sink: AskFollowUpSinkV1 };
 }
 
@@ -110,7 +102,6 @@ export interface AgenticResearchInputV1 {
   readonly trigger: string;
   readonly brief: AgenticBriefV1;
   readonly signal?: AbortSignal;
-  /** A run without a sink names nothing and audits no names. */
   readonly on_progress?: AgenticAskProgressSinkV3;
   readonly progress_request?: AgenticAskProgressRequestV1;
 }
@@ -133,7 +124,7 @@ function questionText(value: unknown): string | null {
 }
 function runnableBrief(brief: AgenticBriefV1): AgenticBriefV1 | null {
   const { goal, starting } = brief;
-  // Only a question skips a starting item unmentioned: a task's slots name every one of its starting items.
+  // A task's slots name every starting item, so a task cannot skip one.
   if (!Array.isArray(starting) || !starting.every(start => object(start.citation) !== null &&
     (start.if_unreadable === "fail" || start.if_unreadable === "report" || (start.if_unreadable === "skip" && goal.kind === "question")))) return null;
   const { list, starting_only: startingOnly } = object(brief.options) ?? {};
@@ -142,7 +133,6 @@ function runnableBrief(brief: AgenticBriefV1): AgenticBriefV1 | null {
     (goal.kind !== "task" || list !== false || starting.length === 0 || starting.some(item => item.if_unreadable !== "fail"))))) return null;
   if (goal.kind === "question") return questionText(goal.question) === null ? null : brief;
   if (goal.kind !== "task" || typeof goal.task !== "string" || goal.task.trim().length === 0) return null;
-  // A task slot with nothing to fill it is a definition bug, refused before any audited read.
   return agenticTaskSlotsFitV1(goal.task, starting.length) ? brief : null;
 }
 function researchOnlyOutput(bundle: AgenticEvidenceBundleV1, researched: AgenticResearchResultV1): AgenticRenderOutputV1<AgenticResearchResultV1> {
@@ -170,10 +160,9 @@ function earlierAnswer(previous: PersonAnswerPreviousV1, timeZone: string): AskE
     }))),
   });
 }
-/** What the model is told the desk reads. Adding a scope kind is a compile error here. */
 function scopeText(scope: EvidenceDeskPortV2["scope"], reach: EvidenceDeskPortV2["reach"], page: CreateAgenticAskOptions["page"]): string {
   switch (scope.kind) {
-    // Asked on a project page (ADR-0058): the page says what a question is most likely about, never what may be read.
+    // The page says what a question is most likely about, never what may be read.
     case "project": return reach === "everything"
       ? `asked on the page of ${page === undefined ? "one of the asker's projects" : `the asker's project ${JSON.stringify(page.project_name)}`}: a question that names nothing else is most likely about that project. Meetings, documents, follow-ups and the workspace are everything the asker can read; live sources are limited to that project's saved mappings. Only sources in source_catalog are available`
       : "one project: meetings and documents are limited to it; live sources are limited to their saved project mappings. Only sources in source_catalog are available";
@@ -185,7 +174,7 @@ function unknownScope(scope: never): never {
   throw new Error(`Ask scope ${String((scope as { readonly kind?: unknown }).kind)} is invalid`);
 }
 
-/** Loose source names. The Agent SDK's source argument is free text, so a model can still send one. */
+/** The Agent SDK's source argument is free text, so a model can send a loose name. */
 const LIST_SOURCES: Readonly<Record<string, EvidenceDeskSourceV2>> = Object.freeze({
   meeting: "meeting", meetings: "meeting", record: "meeting", records: "meeting", decisions: "meeting",
   document: "document", documents: "document", doc: "document", docs: "document", file: "document", files: "document",
@@ -195,7 +184,6 @@ const LIST_SOURCES: Readonly<Record<string, EvidenceDeskSourceV2>> = Object.free
   followup: FOLLOW_UPS_SOURCE_ID_V1, followups: FOLLOW_UPS_SOURCE_ID_V1, open_items: FOLLOW_UPS_SOURCE_ID_V1, "open-items": FOLLOW_UPS_SOURCE_ID_V1, "open items": FOLLOW_UPS_SOURCE_ID_V1,
 });
 
-/** A question brief is rendered by Ask's writer. A task brief is research only, or its trigger's renderer. */
 export function createAgenticAskV5(options: CreateAgenticAskOptions) {
   const now = options.now_ms ?? (() => performance.now());
   const temporal = options.time_context;
@@ -215,7 +203,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     if (key === undefined) return undefined;
     const exact = researchSources.find(source => source.selector === key || source.source_id === key);
     if (exact !== undefined) return exact.source_id;
-    // Accepted only when its target is uniquely advertised.
     const alias = LIST_SOURCES[key];
     if (alias === undefined) return undefined;
     if (sourcesById.has(alias)) return alias;
@@ -225,7 +212,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
   const catalog: AgenticResearchCatalogV1 = Object.freeze({ entries: sourceCatalog, by_id: sourcesById, resolve: readSource });
   const context = (day: string) => ({ ...(askedBy === undefined ? {} : { asked_by: askedBy }), today: day, ...(temporal === undefined ? { time_zone: "UTC", time_reference: "server" } : { now: temporal.now, time_zone: temporal.time_zone, time_reference: "client" }) });
   const liveGuidance = (list: boolean) => `Live sources report current tool context under the asker's connection. They are not approved meeting records. Use each source's selector and capabilities from source_catalog. Metadata-only ${list ? "search/list" : "search"} discovers items; open their request-owned ids before relying on their bodies. The server already applies scope and permissions. Never choose a tenant, account, connection or project mapping.`;
-  // Follow-ups and the workspace sources are ECHO's own: only connected tools get the live guidance.
   const toolSources = liveCatalog.filter(source => !source.kinds.some(kind => kind === FOLLOW_UP_EVIDENCE_KIND_V1 || kind === 'project' || kind === 'person' || kind === 'tool'));
   const followUps = liveCatalog.some(source => source.kinds.includes(FOLLOW_UP_EVIDENCE_KIND_V1));
   const guided = (base: string, live: string, followUp: string) => [base, ...(toolSources.length === 0 ? [] : [live]), ...(followUps ? [followUp] : [])].join("\n\n");
@@ -263,7 +249,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
       let writerFallbacks = 0; let checkedAt: string | null = null;
       let phase: "research" | "answer" | "final" = "research";
       let deskMs = 0; let stepModelMs = 0;
-      /** Research desk time is wall time: overlapping reads occupy one interval. */
       let activeResearchDeskCalls = 0;
       let researchDeskStartedAt = 0;
       const timed = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -275,7 +260,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         };
         return Promise.resolve().then(() => { assertLive(); return operation(); }).then(value => { settle(); return value; }, (error: unknown) => { settle(); throw error; });
       };
-      /** Silence stops the request with a stall, which every wait on its signal then throws. */
       const watched = <R, T>(stalled: "read" | "check", request: R, operation: (request: R) => Promise<T>): Promise<T> => timed(() => {
         const timer = setTimeout(() => terminalAbort.abort(new AgenticAskStalledErrorV1(stalled, AGENTIC_READ_SILENCE_MS_V1)), AGENTIC_READ_SILENCE_MS_V1);
         timer.unref?.();
@@ -366,7 +350,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         let recalled: readonly number[] | undefined;
         let placed: Pick<PersonAnswerResponseV8, "thread" | "merge" | "label"> = {};
         if (goal.kind === "question" && (previous?.purpose === "follow_up" || (previous === undefined && threads !== undefined))) {
-          // A resolution an earlier attempt already paid for is reused only when made from exactly this (agenticResolutionKeyV1).
           const asking = {
             question: goal.question, today: requestDay, time_zone: temporal?.time_zone ?? "UTC",
             ...(resolveSelected ? { selected_subjects: selectedSubjects.map(subject => subject.label) } : {}),
@@ -390,10 +373,8 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
               const { resolution } = placement;
               switch (resolution.resolution) {
                 case "clarify": {
-                  // A selected research subject can settle the same resolver choice, but cannot settle a different ambiguity.
                   const matching = resolution.choices.filter(choice => selectedSubjects.some(subject => subject.label.toLowerCase() === choice.label.toLowerCase()));
                   if (matching.length !== 1) return await ask(agenticClarifyResponseV1(options.desk.scope, goal.question, resolution.choices));
-                  // Preserve the full intent the resolver found. Its subject is checked in the starting read before reuse.
                   researchBrief = { ...brief, goal: { kind: "question", question: matching[0]!.question } };
                   break;
                 }
@@ -462,7 +443,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           answer_prompt: selectedSubjects.length ? answerPrompt + "\n\n" + SELECTED_SUBJECTS_GUIDANCE : answerPrompt,
           ...(selectedSubjects.length ? { selected_subjects: selectedSubjects.map(subject => subject.label) } : {}),
           source_catalog: sourceCatalog, scope, context: context(requestDay), desk_scope: options.desk.scope,
-          // An Ask again's writer also says what changed, unless no sentence is left to compare with.
           ...(previous === undefined && threads === undefined ? {} : { answers: resolvedQuestion ?? goal.question, placed }),
           ...(recalled === undefined ? {} : { recalled }),
           ...(previous?.purpose === "ask_again" && previous.statements.length > 0 ? { earlier: earlierAnswer(previous, temporal?.time_zone ?? "UTC") } : {}),
@@ -480,7 +460,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         writerFallbacks += rendered.fallbacks;
         annotateCoreRuntimeV1({ counts: { context_atom_count: selectedEvidence.length } });
         phase = "final";
-        // Follow-ups are saved once every check has passed, so a cancelled, refused or failed answer saves none.
         const drafts = rendered.result.follow_ups;
         const sink = options.follow_ups?.sink;
         const save = sink === undefined || drafts.length === 0 ? undefined : () => sink.save(drafts);
