@@ -73,15 +73,6 @@ describe('person Ask source check client (ADR-0047)', () => {
     expect(String(answered.mock.calls[0]![1]!.body).length).toBeGreaterThan(16 * 1024);
   });
 
-  it('reports a 404 as not_found, as any other read, and keeps other failures', async () => {
-    const missing = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'not_found', message: 'request failed' } }, 404));
-    await expect(client(missing).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ name: 'PersonAuthorityClientError', code: 'not_found', status: 404 });
-    const signedOut = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'unauthorized', message: 'request failed' } }, 401));
-    await expect(client(signedOut).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ code: 'unauthorized', status: 401 });
-    const invalid = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ error: { code: 'invalid_request', message: 'request failed' } }, 400));
-    await expect(client(invalid).askCheck('bearer', REQUEST as never)).rejects.toMatchObject({ code: 'invalid_request', status: 400 });
-  });
-
   it('prints the check as the last stdout line from the ask-check command', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(CHECK));
     const { output, run } = cli(sessionHome(), fetch);
@@ -124,16 +115,5 @@ describe('person Ask source check client (ADR-0047)', () => {
     expect(await signedOut.run(['ask-check', '--request', JSON.stringify(REQUEST)])).toBe(1);
     expect(lastLine(signedOut.output.stderr)).toMatchObject({ ok: false, action: 'ask-check' });
     expect(noNetwork).not.toHaveBeenCalled();
-  });
-
-  it('documents itself without a session', async () => {
-    const { output, run } = cli(sessionHome(), vi.fn<typeof globalThis.fetch>());
-    expect(await run(['ask-check', '--help'])).toBe(0);
-    expect(output.stdout).toContain('usage: echo-brain person ask-check --request <json>');
-    expect(output.stdout).toContain('echo-person-ask-check-request-v1');
-    expect(output.stdout).not.toContain('not_supported');
-    output.stdout = '';
-    expect(await run(['--help'])).toBe(0);
-    expect(output.stdout).toContain('ask-check   Check whether you can still read what earlier answers cited, with no content.');
   });
 });

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { canonicalJson } from '@echo-brain/federation-protocol';
+import { canonicalJson, canonicalSha256 } from '@echo-brain/federation-protocol';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import { PersonSessionStore } from '../../src/product/person-client/session-store.js';
@@ -28,6 +28,14 @@ const projectId = 'prj_11111111-1111-4111-8111-111111111111';
 const otherProject = 'prj_44444444-4444-4444-8444-444444444444';
 const cliOperations = fixtures.operations.filter((item): item is Operation => item.argv !== undefined);
 const operation = (id: string) => cliOperations.find(item => item.id === id)!;
+/** Reads that are no project context operation, so the Authority's half of the shared fixture has no row for them. */
+const plainReads: Operation[] = [
+  { id: 'changes', argv: ['changes'], http: { method: 'GET', path: '/v1/person/changes', status: 200, response: { kind: 'echo-person-changes-v1',
+    areas: { projects: canonicalSha256(['projects']), follow_ups: canonicalSha256(['follow_ups']), reviews: canonicalSha256([]) }, check_again_after_seconds: 60 } } },
+  { id: 'project-activity', argv: ['project-activity'], http: { method: 'GET', path: '/v1/person/project-activity', status: 200, response: { schema_version: 1,
+    kind: 'echo-person-project-activity-v1', items: [{ project_id: 'prj_00000000-0000-4000-8000-0000000000a1', latest_at: '2026-10-25T09:30:00.000Z' },
+      { project_id: 'prj_00000000-0000-4000-8000-0000000000b1', latest_at: null }] } } },
+];
 const summaryV2 = (operation('projects-list-v2').http.response.items as Record<string, unknown>[])[0]!;
 const upload = operation('updates-submit-v3');
 const homes: string[] = [];
@@ -117,7 +125,7 @@ describe('frozen project context CLI contract', () => {
     expect(JSON.parse(result.stdout)).toEqual(item.http.response);
   });
 
-  it.each(cliOperations)('$id rejects unknown success fields without releasing content', async item => {
+  it.each([...cliOperations, ...plainReads])('$id rejects unknown success fields without releasing content', async item => {
     const result = await run(item, async () => json({ ...item.http.response, private_extra: 'must not leak' }, item.http.status));
     expect(result.code).toBe(1); expect(result.stdout).toBe('');
     expect(result.stderr).not.toContain('must not leak');
@@ -149,6 +157,19 @@ describe('frozen project context CLI contract', () => {
     const result = await run(item, async () => json({ ...item.http.response, ...change }, item.http.status));
     expect(result.code).toBe(1); expect(result.stdout).toBe('');
     expect(JSON.parse(result.stderr).code).toBe(isMutation(item) ? 'outcome_unknown' : 'invalid_response');
+  });
+
+  it.each(plainReads)('$id keeps the code the Authority sent, takes no options and needs a signed-in session', async item => {
+    const failed = await run(item, async () => json({ error: { code: 'unavailable', message: 'request failed' } }, 503));
+    expect(failed.code).toBe(1); expect(failed.stdout).toBe('');
+    expect(JSON.parse(failed.stderr)).toMatchObject({ ok: false, action: item.id, code: 'unavailable', status: 503 });
+    const noNetwork = vi.fn();
+    const optioned = await run({ argv: [...item.argv, '--limit', '1'] }, noNetwork);
+    expect(optioned.code).toBe(2); expect(JSON.parse(optioned.stderr)).toMatchObject({ ok: false });
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-project-cli-'))); homes.push(home);
+    const signedOut = await run(item, noNetwork, home);
+    expect(signedOut.code).toBe(1); expect(JSON.parse(signedOut.stderr)).toMatchObject({ ok: false, action: item.id });
+    expect(noNetwork).not.toHaveBeenCalled();
   });
 
   it.each(cliOperations.filter(isMutation))('$id classifies closed 4xx and uncertain failures without retrying', async item => {
@@ -310,10 +331,10 @@ describe('frozen project context CLI contract', () => {
     expect(network).toHaveBeenCalledTimes(1);
   });
 
-  it.each(cliOperations)('$id has help without network or a session', async operation => {
+  it.each([...cliOperations, ...plainReads])('$id has help without network or a session', async operation => {
     const network = vi.fn(); let output = '';
-    // `person directory` is one word; the project families are `<family> <action>`.
-    const command = operation.argv.slice(0, operation.argv[0] === 'directory' ? 1 : 2);
+    // The project families are `<family> <action>`; any other command is one word.
+    const command = operation.argv.slice(0, ['projects', 'updates'].includes(operation.argv[0]!) ? 2 : 1);
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-project-cli-'))); homes.push(home);
     expect(await runPersonClientCli([...command, '--help'], { home_directory: home, fetch: network,
       stdout: { write: value => { output += value; } }, stderr: { write: () => {} } })).toBe(0);
@@ -334,7 +355,7 @@ describe('frozen project context CLI contract', () => {
     expect(help.stdout).toContain('usage: echo-brain person updates <submit-v3|status-v3> [options]');
   });
 
-  it.each(cliOperations)('$id maps exact argv to the frozen HTTP and success JSON', async operation => {
+  it.each([...cliOperations, ...plainReads])('$id maps exact argv to the frozen HTTP and success JSON', async operation => {
     const network = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input));
       expect(`${url.pathname}${url.search}`).toBe(operation.http.path);
