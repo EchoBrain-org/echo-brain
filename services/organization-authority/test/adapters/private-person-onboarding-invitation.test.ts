@@ -66,6 +66,16 @@ describe("private Person onboarding invitation", () => {
     expect(existsSync(path)).toBe(false);
   });
 
+  it("refuses a parent directory others can read before issuing a grant", () => {
+    const parent = directory();
+    chmodSync(parent, 0o755);
+    const input = options(join(parent, "person.json"));
+
+    expect(() => writePersonOnboardingInvitation(input)).toThrow("0700 canonical directory");
+    expect(input.issue_login_grant).not.toHaveBeenCalled();
+    expect(existsSync(input.output_path)).toBe(false);
+  });
+
   it("never replaces an existing recipient artifact or issues a grant for it", () => {
     const path = join(directory(), "person.json");
     writeFileSync(path, "existing\n", { mode: 0o600 });
