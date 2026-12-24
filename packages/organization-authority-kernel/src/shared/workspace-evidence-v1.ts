@@ -1,22 +1,9 @@
 import type { EvidenceSourceCapabilitiesV1, PersonLiveSourceDescriptorV2 } from './evidence-desk-v2.js';
 
-/**
- * The asker's workspace as Ask sources (research tool contract v1): the
- * projects they belong to, the people in their organization, and their tools.
- * These are the kernel-facing names and descriptors; the sources themselves,
- * their visibility and their audits are server composition.
- */
-
 export type WorkspaceSourceIdV1 = 'projects' | 'people' | 'tools';
 export const WORKSPACE_SOURCE_IDS_V1: readonly WorkspaceSourceIdV1[] = Object.freeze(['projects', 'people', 'tools']);
-/** The desk item kind of each workspace source. */
 export const WORKSPACE_SOURCE_KINDS_V1 = Object.freeze({ projects: 'project', people: 'person', tools: 'tool' } as const satisfies Record<WorkspaceSourceIdV1, 'project' | 'person' | 'tool'>);
 
-/**
- * A workspace source's descriptor. Request-bound like follow-ups: ECHO's own
- * state, read as the asker, with no tool of its own. Its list is not metadata
- * only: an item carries its fields as text.
- */
 export interface WorkspaceSourceDescriptorV1 extends Omit<PersonLiveSourceDescriptorV2, 'source_id' | 'kind' | 'selector' | 'tool_id' | 'capabilities'> {
   readonly source_id: WorkspaceSourceIdV1;
   readonly kind: (typeof WORKSPACE_SOURCE_KINDS_V1)[WorkspaceSourceIdV1];
@@ -31,7 +18,6 @@ export const PROJECTS_SOURCE_DESCRIPTOR_V1: WorkspaceSourceDescriptorV1 = Object
     filters: Object.freeze({ status: Object.freeze(['active', 'archived']), role: Object.freeze(['lead', 'member']) }),
     dates: Object.freeze({ created: 'when the project was created in ECHO; every project has it' }),
     any_date: true,
-    // A project's Jira project and Confluence spaces are their own sources, which name the projects mapped to them.
     links: Object.freeze(['members']),
   }),
 });
