@@ -108,10 +108,7 @@ export function uniqueMemberJsonV1(bytes: Uint8Array): unknown {
   return input;
 }
 
-/**
- * Every release follows the application's current-authorization audit without an await. Only `/v2/person/documents`
- * is served; the V1 routes are retired (ADR-0048), and V2 reads every stored document whichever version uploaded it.
- */
+/** Every release follows the application's current-authorization audit without an await. */
 export function createPersonDocumentsHttpHandlerV1(
   application: PersonDocumentApplicationV1,
   options: { readonly isClosing?: () => boolean } = {},

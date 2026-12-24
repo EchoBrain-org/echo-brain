@@ -25,7 +25,7 @@ it('uses default API composition and real Person session checks through CLI, inc
     const session = await signInInProcess(owner, oidc, provider);
     const config = { state_directory: initialized.state_directory, host: '127.0.0.1' as const, port: await port(),
       authority_url: 'https://authority.example', oidc, client_authentication: { method: 'none' as const }, pkce_sealing_key: key };
-    // No project_context injection: this must exercise PC-03's real factory.
+    // No project_context is injected: this must exercise the real factory.
     const dependencies = { oidc_provider: provider, answer_composition_generation: UNUSED_ANSWER_MODEL };
     runtime = await startOrganizationAuthorityApiRuntime(config, dependencies);
     const home = join(root, 'person'); mkdirSync(home, { mode: 0o700 });

@@ -30,9 +30,6 @@ import type {
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 
-/**
- * HTTP owns transport and parses each request; the application authenticates each call.
- */
 export interface ProjectContextApplicationV1 {
   createProject(accessToken: string, request: ProjectCreateV1): ProjectCreateReceiptV1;
   listProjectsV2(accessToken: string, request: ProjectPageRequestV2): ProjectListV2;
@@ -41,11 +38,7 @@ export interface ProjectContextApplicationV1 {
   listMembers(accessToken: string, request: ProjectContextBrowseV1): ProjectMembersV1;
   /** Lead-only directory for selecting active organization membership targets. */
   searchDirectory(accessToken: string, request: ProjectDirectorySearchV1): ProjectDirectoryV1;
-  /**
-   * The same active-member rows for any active member of the caller's
-   * organization, with no project or lead grant (ADR-0016). It lets a person
-   * pick people before a project exists.
-   */
+  /** Open to any active member with no project or lead grant, so people can be picked before a project exists. */
   searchOrganizationDirectory(accessToken: string, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1;
   /** Add as a member without changing an already-active project's role. */
   addMember(accessToken: string, request: ProjectMemberAddV1): ProjectMutationReceiptV1;
@@ -101,7 +94,7 @@ export interface ProjectMembershipGrantV1 {
  * Private release witness. The digest commits the relevant project/grant,
  * audience, association and current organization-membership state, including
  * the authorized set for list/search. It is NEVER a public response field or
- * an opaque public surrogate for hidden/global activity (ADR-0012).
+ * an opaque public surrogate for hidden/global activity.
  *
  * A selected project and a different audience project require both grants.
  * Generic reads of Only me/Team originals do not require the association's
@@ -119,10 +112,8 @@ export type ProjectReadResponseV1 =
   | PersonUpdateStatusResultV3;
 
 /**
- * PC-01 implements these operations over a single SQLite snapshot. All reads
- * select permitted candidates BEFORE matching, scoring, pagination or excerpts.
- * Missing/inaccessible identifiers have the same not_found result. PC-02 owns
- * the application policy and final current-session check.
+ * Reads select permitted candidates BEFORE matching, scoring, pagination or excerpts.
+ * Missing and inaccessible identifiers have the same not_found result.
  */
 export interface ProjectContextReadTransactionV1 {
   captureAuthorization(actor: PersonAccessAuthorization, scope: ProjectAuthorizationScopeV1): ProjectAuthorizationSnapshotV1;

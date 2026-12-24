@@ -28,16 +28,6 @@ import type {
 import { verifyStateLineageBeforeOpen } from "@echo-brain/organization-authority-kernel/state-lineage/state-lineage-preopen-guard";
 import type { StateLineageRoleV2 } from "@echo-brain/organization-authority-kernel/state-lineage/state-lineage-manifest-v1";
 
-/**
- * Private, dependency-injected Authority state-lineage initialization.
- *
- * This deliberately owns no baseline SQL and selects no runtime. Callers must
- * supply exact appliers and their frozen schema digests. It writes only
- * an absent target directory through a private staging directory, verifies the
- * published bytes read-only, and returns no writable handles. Existing
- * runtime startup does not initialize missing state.
- */
-
 type TopLevelRoleV2 = Exclude<
   StateLineageRoleV2,
   "retrieval-facts" | "retrieval-lexical" | "retrieval-content"

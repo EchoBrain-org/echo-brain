@@ -41,7 +41,7 @@ export function createProjectContextApplicationV1(dependencies: ProjectContextAp
     readProjectV2: read(project_id => ({ operation: 'project_read_v2', project_id }), (t, s, projectId) => t.readProjectV2(s, projectId)),
     listMembers: read(request => ({ operation: 'members', project_id: request.project_id }), (t, s, request) => t.listMembers(s, request)),
     searchDirectory: read(request => ({ operation: 'directory', project_id: request.project_id }), (t, s, request) => t.searchDirectory(s, request)),
-    /** Any active member may search their own organization; see ADR-0016. */
+    /** Any active member may search their own organization. */
     searchOrganizationDirectory: read(() => ({ operation: 'organization_directory' }), (t, s, request) => t.searchOrganizationDirectory(s, request)),
     addMember: write(request => ({ operation: 'member_set', request }), (t, s, request) => t.addMember(s, request)),
     setMember: write(request => ({ operation: 'member_set', request }), (t, s, request) => t.setMember(s, request)),

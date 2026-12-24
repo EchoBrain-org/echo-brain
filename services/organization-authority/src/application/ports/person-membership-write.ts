@@ -1,7 +1,6 @@
 import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type { StoredAuthorityMembership } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
 
-/** The intentionally small, owner-visible employee lifecycle projection. */
 export interface EmployeeRosterEntry {
   readonly email: string;
   readonly display_name: string;
@@ -9,11 +8,6 @@ export interface EmployeeRosterEntry {
   readonly invitation_state: "pending" | "expired" | "redeemed" | "none";
 }
 
-/**
- * The only online membership mutation capability. It intentionally
- * has no installation, machine, lease, admin-bearer, or generic Authority
- * write surface.
- */
 export interface PersonMembershipWriteTransaction {
   metadata(): { readonly organization_id: string };
   employeeMembershipByEmailSha256(

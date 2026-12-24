@@ -141,11 +141,6 @@ export interface PersonSessionWriteTransaction extends PersonSessionReadTransact
   revokePersonSessionFamily(sessionFamilyId: string, reason: string): boolean;
 }
 
-/**
- * No installation, enrollment, lease, record, or generic-audit capability is
- * exposed here. The session baseline represents a Person login grant by its own
- * durable row, not an additional legacy audit event.
- */
 export interface PersonSessionRepository {
   read<T>(operation: (transaction: PersonSessionReadTransaction) => T): T;
   writeAtLinearization<T>(

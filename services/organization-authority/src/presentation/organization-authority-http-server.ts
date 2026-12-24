@@ -156,22 +156,14 @@ export interface OrganizationAuthorityHttpServerOptions {
   readonly person_record_read: PersonRecordReadHttpApplicationV1;
   readonly person_record_search: PersonRecordSearchHttpApplicationV1;
   readonly person_employees: PersonEmployeeHttpApplication;
-  /**
-   * Ask (`/v7`, the V8 answer, research tool contract v1): it may read and cite live tickets and pages, ECHO's shared
-   * follow-ups (ADR-0040), and the asker's projects, people, tools and their connected tools' containers.
-   */
   readonly person_answer_v7: PersonAnswerV7HttpApplication;
-  /** The Ask source check (ADR-0047); it needs no answer model, and reads the database and the caller's own tool connections. */
   readonly person_ask_check: PersonAskCheckHttpApplicationV1;
   readonly person_research_eval?: PersonResearchEvalHttpApplicationV1;
   readonly person_trigger_runs: PersonTriggerRunsHttpApplicationV1;
   readonly person_tool_connections?: readonly ProviderHttpApplicationV1[];
   readonly person_source_evidence: PersonSourceEvidenceHttpApplicationV1;
-  /** The person list and open by ref (ADR-0024); it needs no answer model. */
   readonly person_list: PersonListHttpApplicationV1;
-  /** The change check (ADR-0036); it needs no answer model and reads only the database. */
   readonly person_changes: PersonChangesHttpApplicationV1;
-  /** Project activity (Ask timeline v1, C2); like the change check, it needs no answer model and reads only the database. */
   readonly person_project_activity: PersonProjectActivityHttpApplicationV1;
   readonly project_context: ProjectContextApplicationV1;
   readonly person_document_reviews?: PersonDocumentReviewsHttpApplicationV1;
@@ -492,7 +484,7 @@ async function personBody<Request>(request: IncomingMessage, validate: (value: u
 
 type PersonPostHandler = (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 
-/** A Person read GET (the change check, ADR-0036; project activity, ADR-0047): no query, no body, no audit row. */
+/** A Person read GET takes no query and no body, and writes no audit row. */
 interface PersonReadGetApplication {
   read(input: { readonly access_token: string; readonly signal?: AbortSignal }): Promise<unknown>;
 }
@@ -530,7 +522,7 @@ function personCancellablePost<Application, Request>(
 }
 
 /**
- * `POST /v1/person/document-reviews`. Once a model is asked for a draft the reply is kept alive (ADR-0060); a failure
+ * `POST /v1/person/document-reviews`. Once a model is asked for a draft the reply is kept alive; a failure
  * before that is the JSON error, and one after it travels in the kept-alive reply with its own status.
  */
 function personDocumentReviewPost(application: PersonDocumentReviewsHttpApplicationV1): PersonPostHandler {
@@ -561,18 +553,13 @@ function personDocumentReviewPost(application: PersonDocumentReviewsHttpApplicat
 /**
  * The status a streamed Ask's terminal error event carried, by its response.
  * Once the stream starts the HTTP status is 200, so the request's span
- * records this one instead, as the JSON route's failure would (ADR-0039).
+ * records this one instead, as the JSON route's failure would.
  */
 const streamedFailureStatus = new WeakMap<ServerResponse, number>();
 
 /**
- * `POST /v7/person/ask`, the V8 answer (research tool contract v1): the only
- * Ask route, since `/v3` to `/v6` were retired. Every Ask streams as
- * server-sent events in Ask progress V3 (ADR-0039) once the request
- * authenticated and validated; before that, a failure is the JSON error. The
- * plain JSON answer and the opt-in header were retired on 2026-11-11. The
- * request may carry the asker's previous turn (ADR-0047). A disconnect still
- * cancels the Ask, and nothing more is written.
+ * An Ask streams server-sent events once the request authenticated and validated; before that, a failure is the JSON
+ * error. A disconnect cancels the Ask, and nothing more is written.
  */
 function personAskV7Post(application: PersonAnswerV7HttpApplication): PersonPostHandler {
   return async (request, response) => {

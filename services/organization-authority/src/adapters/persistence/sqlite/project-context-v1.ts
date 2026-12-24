@@ -92,7 +92,7 @@ function memberProjects(database: Database.Database, person: AuthorityPersonMemb
     ORDER BY project.created_at DESC, project.project_id ASC`).all(person.organization_id, person.membership_id, JSON.stringify(statuses)) as ProjectRow[];
 }
 
-/** The change check's read of one person's projects (desktop refresh and notifications v1, ADR-0036). */
+/** The change check's read of one person's projects. */
 interface ProjectChangeViewV1 {
   readonly grants: readonly ProjectMembershipGrantV1[];
   readonly projects: readonly { readonly project_id: ProjectIdV1; readonly name: string; readonly status: ProjectStatusV2; readonly role: ProjectRoleV1 }[];
@@ -109,7 +109,7 @@ export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositor
     return this.transaction(true, operation as (transaction: ProjectContextReadTransactionV1 | ProjectContextWriteTransactionV1) => T);
   }
   /**
-   * The change check's read of a person's projects (desktop refresh and notifications v1, ADR-0036). It runs only inside the
+   * The change check's read of a person's projects. It runs only inside the
    * check's own read transaction, which it never opens, ends or upgrades, and it writes no audit row: the check returns no
    * content, and the project list read it may trigger is audited as ever. An inactive membership is refused as
    * `captureAuthorization` refuses it.

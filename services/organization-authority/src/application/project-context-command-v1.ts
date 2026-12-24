@@ -10,12 +10,8 @@ interface ProjectCommandIdentityV1 {
 }
 
 /**
- * Frozen PC-00 replay contract shared by PC-01 persistence and PC-02 admission.
- * The key does not include operation: reusing a request ID on another operation
- * must conflict, not create a second write. The digest binds the complete
- * validated operation, including exact original bytes, initial association and
- * audience. It contains no session credential or transient authorization state.
- * This computes an identity only; it does not authorize or execute a mutation.
+ * The key leaves the operation out: a request ID reused on another operation must conflict, not create a second write.
+ * The digest is stored with each receipt, so its shape is frozen. It holds no credential or authorization state.
  */
 export function projectCommandIdentityV1(
   actor: AuthorityPersonMembershipBinding,
