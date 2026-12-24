@@ -5,7 +5,7 @@ import { PersonDocumentProcessingV1, startPersonDocumentProcessingV1 } from '../
 import type { DocumentExtractionClaimV1, DocumentExtractionResultV1 } from '../src/application/ports/document-v1.js';
 import { PERSON_SOURCE_IDENTITY_V1 } from '../src/application/person-document-source-v1.js';
 
-const claim: DocumentExtractionClaimV1 = { document_id: `doc_${'a'.repeat(64)}`, lease_token: 'lease', filename: 'requirements.md', source_sha256: `sha256:${'b'.repeat(64)}`, authorization_sha256: `sha256:${'c'.repeat(64)}`, source_scope:{organization_id:'org_fixture',custody_ref:'organization:org_fixture',access_policy_ref:'document-audience:fixture',analysis_policy:'on_request'}, received_at:'2026-09-23T00:00:00.000Z', contributor:{principal_id:'prn_fixture',membership_id:'mem_fixture'}, media_type:'text/markdown', bytes: new TextEncoder().encode('requirements') };
+const claim: DocumentExtractionClaimV1 = { document_id: `doc_${'a'.repeat(64)}`, lease_token: 'lease', filename: 'requirements.md', source_sha256: `sha256:${'b'.repeat(64)}`, source_scope:{organization_id:'org_fixture',custody_ref:'organization:org_fixture',access_policy_ref:'document-audience:fixture',analysis_policy:'on_request'}, received_at:'2026-09-23T00:00:00.000Z', contributor:{principal_id:'prn_fixture',membership_id:'mem_fixture'}, media_type:'text/markdown', bytes: new TextEncoder().encode('requirements') };
 const result = { status: 'ready' as const, mediaType: 'text/markdown', sourceSha256: claim.source_sha256, extractorVersion: 'fixture-v1', chunks: [{ anchor_kind: 'paragraph' as const, anchor_start: 1, text: 'requirements' }], message: null };
 const ADMITTED = { admitSourceRevision: async () => 'admitted' as const };
 

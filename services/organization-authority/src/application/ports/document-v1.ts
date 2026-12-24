@@ -6,7 +6,7 @@ import type { PersonDocumentAssociationApplicationV1, PersonDocumentAssociationR
 export interface PersonDocumentOriginalV2 { readonly metadata: PersonDocumentMetadataV2; readonly bytes: Uint8Array }
 export interface DocumentExtractionClaimV1 {
   readonly document_id: string; readonly lease_token: string; readonly bytes: Uint8Array;
-  readonly filename: string; readonly source_sha256: string; readonly authorization_sha256: string;
+  readonly filename: string; readonly source_sha256: string;
   readonly source_scope: { readonly organization_id: string; readonly custody_ref: string; readonly access_policy_ref: string; readonly analysis_policy: 'on_request' };
   readonly received_at: string; readonly contributor: { readonly principal_id: string; readonly membership_id: string }; readonly media_type: string;
 }
