@@ -1,4 +1,4 @@
-import { beginSlackIdentityLink, completeSlackIdentityLink, disconnectSlack, slackBrowserLinkStatus } from '@echo-brain/provider-slack-client/person/slack-person-client';
+import { disconnectSlack, slackBrowserLinkStatus } from '@echo-brain/provider-slack-client/person/slack-person-client';
 import { createJiraPersonToolProviderV1 } from '@echo-brain/provider-jira-client/person/jira-tool-provider';
 import { runPersonClientCli } from '../../src/product/person-client/composition.js';
 import * as packageIdentity from "../../src/product/person-client/package-identity.js";
@@ -320,30 +320,57 @@ describe('shared Jira tool commands', () => {
     });
   });
 
-  it('polls server-bound status after browser consent and reports a fixed account mismatch failure', async () => {
+  /** `tools connect --tool jira`, whose status and cancel requests get `replies` in turn. */
+  async function connect(replies: ReturnType<typeof status>[], opens = true) {
+    const paths: string[] = []; const sleeps: number[] = [];
+    let result!: Awaited<ReturnType<typeof runCli>>;
     await withHome(async home => {
       await installFixtureSession(home);
-      const statuses = [status('pending'), status('failed', 'account_mismatch')];
-      const result = await runCli(['tools', 'connect', '--tool', 'jira'], {
+      result = await runCli(['tools', 'connect', '--tool', 'jira'], {
         home_directory: home, now: () => NOW, tool_providers: providers,
-        open_authorization_url: async () => true, sleep: async () => undefined,
+        open_authorization_url: async () => opens, sleep: async ms => { sleeps.push(ms); },
         fetch: async (input, init) => {
-          const path = new URL(String(input)).pathname;
-          if (path === '/v1/person/tools/jira/connect') {
-            expect(JSON.parse(String(init?.body))).toEqual({ schema_version: 1 });
-            return json({ schema_version: 1, attempt, connect_link: 'https://connect.nango.dev/fixture', expires_at: expiresAt });
-          }
-          expect(path).toBe('/v1/person/tools/jira/status');
-          expect(JSON.parse(String(init?.body))).toEqual({ schema_version: 1, attempt });
-          return json(statuses.shift()!);
+          const verb = new URL(String(input)).pathname.replace('/v1/person/tools/jira/', '');
+          paths.push(verb);
+          expect(JSON.parse(String(init?.body))).toEqual(verb === 'connect' ? { schema_version: 1 } : { schema_version: 1, attempt });
+          return json(verb === 'connect' ? { schema_version: 1, attempt, connect_link: 'https://connect.nango.dev/fixture', expires_at: expiresAt } : replies.shift()!);
         },
       });
-      expect(result.code).toBe(1);
-      expect(JSON.parse(result.stderr)).toEqual({
-        ok: false, action: 'tools-connect', reason: 'account_mismatch',
-        error: 'That Jira account does not match your previously connected Jira account. Try again with that account, or disconnect first to connect a different account.',
-      });
     });
+    return { ...result, paths, sleeps };
+  }
+
+  it('polls server-bound status after browser consent until connected, never printing the consent URL', async () => {
+    const result = await connect([status('pending'), status('complete')]);
+    expect({ code: result.code, stderr: result.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(result.stdout.trim().split('\n').map(line => JSON.parse(line))).toEqual([
+      { ok: true, phase: 'waiting', attempt, expires_at: expiresAt }, { ok: true, phase: 'connected', attempt, expires_at: expiresAt },
+    ]);
+    expect(result.paths).toEqual(['connect', 'status', 'status']);
+    expect(result.sleeps).toEqual([2_000, 2_000]);
+  });
+
+  it('reports a fixed account mismatch failure', async () => {
+    const result = await connect([status('pending'), status('failed', 'account_mismatch')]);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr)).toEqual({
+      ok: false, action: 'tools-connect', reason: 'account_mismatch',
+      error: 'That Jira account does not match your previously connected Jira account. Try again with that account, or disconnect first to connect a different account.',
+    });
+  });
+
+  it('cancels the attempt when the browser cannot open', async () => {
+    const result = await connect([status('cancelled')], false);
+    expect({ code: result.code, stdout: result.stdout }).toEqual({ code: 1, stdout: '' });
+    expect(JSON.parse(result.stderr)).toEqual({ ok: false, action: 'tools-connect', reason: 'browser_unavailable', error: 'Jira connection page could not be opened.' });
+    expect(result.paths).toEqual(['connect', 'cancel']);
+  });
+
+  it('refuses a status that answers for another attempt', async () => {
+    const result = await connect([{ ...status('complete'), attempt: '22222222-2222-4222-8222-222222222222' }]);
+    expect(result.code).toBe(1);
+    expect(result.stdout).not.toContain('connected');
+    expect(JSON.parse(result.stderr).error).toContain('did not match');
   });
 
   it('rejects bad shared-tool inputs before a request', async () => {
@@ -1497,72 +1524,6 @@ describe("Person client", () => {
     });
   });
 
-  it("sends Slack identity-link replay input without caller or route assertions", async () => {
-    await withHome(async (home) => {
-      const authority = authorityDescriptor();
-      const challengeCode = "A".repeat(43);
-      const challengeAttemptId = fixtureId("cat", 1);
-      const challengeMessageTs = "1755518400.000001";
-      const observed: Array<{ path: string; body: Record<string, unknown> }> =
-        [];
-      const client = new PersonClient({
-        home_directory: home,
-        now: () => NOW,
-        random_bytes: (size) => new Uint8Array(size),
-        random_uuid: () => "00000000-0000-4000-8000-000000000113",
-        fetch: async (input, init) => {
-          const path = new URL(String(input)).pathname;
-          if (path === "/v1/authority-descriptor") {
-            return json({ authority_descriptor: authority });
-          }
-          expect(new Headers(init?.headers).get("authorization")).toBe(
-            `Bearer ${ROTATED_SESSION.access_token}`,
-          );
-          const body = JSON.parse(String(init?.body)) as Record<
-            string,
-            unknown
-          >;
-          observed.push({ path, body });
-          if (path === "/v2/integration-links/slack/challenges") {
-            return json(slackLinkBegin(challengeAttemptId, challengeMessageTs), 201);
-          }
-          expect(path).toBe("/v2/integration-links/slack/completions");
-          return json(slackLinkResult(1));
-        },
-      });
-
-      await client.installSession("https://authority.example", ROTATED_SESSION);
-      const begun = await beginSlackIdentityLink(client, "U123PERSON");
-      expect(begun.challenge_code).toBe(challengeCode);
-      await completeSlackIdentityLink(client, {
-        challenge_attempt_id: begun.challenge_attempt_id,
-        challenge_message_ts: begun.challenge_message_ts,
-        challenge_code: begun.challenge_code,
-      });
-
-      expect(observed).toEqual([
-        {
-          path: "/v2/integration-links/slack/challenges",
-          body: {
-            challenge_code_sha256:
-              organizationPersonSlackIdentityLinkChallengeCodeSha256(challengeCode),
-            request_id: "psb_00000000-0000-4000-8000-000000000113",
-            recipient_user_id: "U123PERSON",
-          },
-        },
-        {
-          path: "/v2/integration-links/slack/completions",
-          body: {
-            challenge_attempt_id: challengeAttemptId,
-            challenge_code: challengeCode,
-            challenge_message_ts: challengeMessageTs,
-            request_id: "psc_00000000-0000-4000-8000-000000000113",
-          },
-        },
-      ]);
-    });
-  });
-
   it.each(["invite", "reissue"] as const)("writes an owner's employee %s privately, naming the expected account, without printing its grant", async (op) => {
     await withHome(async (home) => {
       await installFixtureSession(home, OWNER_SESSION);
@@ -1880,12 +1841,21 @@ describe("Person client", () => {
         read_input: (secretPrompt) => { expect(secretPrompt).toBeUndefined(); return "\n"; },
         fetch: async (input, init) => {
           const path = new URL(String(input)).pathname;
-          if (path === "/v2/integration-links/slack/challenges") return json(slackLinkBegin(challengeAttemptId, challengeMessageTs), 201);
+          expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${ROTATED_SESSION.access_token}`);
+          if (path === "/v2/integration-links/slack/challenges") {
+            expect(JSON.parse(String(init?.body))).toEqual({
+              challenge_code_sha256: organizationPersonSlackIdentityLinkChallengeCodeSha256(challengeCode),
+              request_id: "psb_00000000-0000-4000-8000-000000000008",
+              recipient_user_id: "U123PERSON",
+            });
+            return json(slackLinkBegin(challengeAttemptId, challengeMessageTs), 201);
+          }
           if (path === "/v2/integration-links/slack/completions") {
-            expect(JSON.parse(String(init?.body))).toMatchObject({
+            expect(JSON.parse(String(init?.body))).toEqual({
               challenge_code: challengeCode,
               challenge_attempt_id: challengeAttemptId,
               challenge_message_ts: challengeMessageTs,
+              request_id: "psc_00000000-0000-4000-8000-000000000008",
             });
             return json(slackLinkResult(7));
           }
