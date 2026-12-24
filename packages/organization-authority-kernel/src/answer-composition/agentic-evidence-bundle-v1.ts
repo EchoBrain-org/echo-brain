@@ -14,27 +14,19 @@ import type {
   AgenticResearchRoundV1,
 } from "./agentic-research-v1.js";
 
-/**
- * The evidence bundle (research trigger contract v1, section 2): everything
- * the research loop gathered, handed to a renderer and the release step. The
- * full bundle stays on the server; its trimmed form is the evaluation's view
- * (`AgenticResearchResultV1`). It never holds an answer or a conclusion.
- */
+/** The full bundle stays on the server; its trimmed form is the evaluation's view. It never holds an answer or a conclusion. */
 
 /** One item research came across, as the server holds it. `short` is the only id a model ever sees. */
 export interface AgenticEvidenceBundleItemV1 {
   readonly short: string;
-  /** The source selector the model saw for this item. */
   readonly source: string;
   /** The released desk item: desk id, receipt, ref, visibility. Server only. */
   readonly item: EvidenceDeskItemV2;
-  /** Research read its complete released text: a planner step was shown it. */
+  /** A planner step was shown its complete released text. */
   readonly full: boolean;
   readonly opened: boolean;
   readonly preloaded: boolean;
-  /** When research last used it; larger is more recent. */
   readonly touched: number;
-  /** The latest search that returned it. */
   readonly query?: string;
   readonly cited_by_plan: boolean;
 }
@@ -42,27 +34,26 @@ export interface AgenticEvidenceBundleItemV1 {
 export interface AgenticEvidenceBundleV1 {
   readonly schema_version: 1;
   readonly kind: "echo-agentic-evidence-bundle-v1";
-  /** The trigger definition's name: a label the runner adds for the audit and the evaluation. The loop never sees it. */
+  /** A label for the audit and the evaluation. The loop never sees it. */
   readonly trigger: string;
-  /** The goal as research worked on it: a task with its starting ids filled in. */
+  /** A task has its starting ids filled in. */
   readonly goal: AgenticResearchGoalV1;
   readonly budget: AgenticResearchBudgetV1;
   /** The checklist: research notes, not proof. */
   readonly plan: readonly AgenticResearchPartV1[];
-  /** Every item research came across, in short-id order. */
   readonly items: readonly AgenticEvidenceBundleItemV1[];
-  /**
-   * Ask only (a question goal, ADR-0041): every list research read, in list-id order. Members are short ids of
-   * `items`. Absent for a task goal, whose renderers read `coverage.inventories` as before.
-   */
+  /** Ask only: a task goal's renderers read `coverage.inventories`. */
   readonly lists?: readonly AgenticListEvidenceV1[];
-  /** Starting citations the brief marked `report` that could not be read, in brief order. Nothing the desk refused is in `items`. */
+  /**
+   * Starting citations the brief marked `report` that could not be read, in brief order. Nothing the desk refused is in
+   * `items`.
+   */
   readonly unreadable_starting: readonly unknown[];
   readonly rounds: readonly AgenticResearchRoundV1[];
   readonly coverage: AgenticResearchResultV1["coverage"];
   readonly stop: AgenticResearchResultV1["stop"];
   readonly cost: AgenticResearchResultV1["cost"];
-  /** Whose access gathered it. The person is bound by the desk, never named here. */
+  /** The person is bound by the desk, never named here. */
   readonly gathered_for: { readonly scope: EvidenceDeskPortV2["scope"]; readonly checked_at: string | null };
   /** Never shown to a model, never saved by the evaluation. */
   readonly server: {
@@ -72,12 +63,7 @@ export interface AgenticEvidenceBundleV1 {
   };
 }
 
-/**
- * What a model or the evaluation sees of an item's attributes. A meeting action
- * with no confirmed owner says so ("none recorded") rather than leaving the
- * owner out, so the model does not fill it in from who the action mentions
- * (ADR-0021).
- */
+/** An action with no confirmed owner says "none recorded", so the model does not fill one in from who the action mentions. */
 export function attributesOf(item: EvidenceDeskItemV2): EvidenceDeskItemV2["attributes"] {
   if (item.kind !== "action" || item.attributes?.owner !== undefined) return item.attributes;
   return Object.freeze({ ...item.attributes, owner: "none recorded" });
@@ -126,19 +112,13 @@ export function describeAgenticEvidenceItemV1(entry: { readonly short: string; r
   };
 }
 
-/** How a renderer's result cites an item: its citation, kind, title, visibility and the ref that opens it. */
 export function citationOfAgenticEvidenceItemV1(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV7 {
   // A workspace item cites only in the V8 answer; a V7 catalog never offers its source (research tool contract v1).
   if (isPersonWorkspaceCitationV1(item.citation)) throw new AuthorityOperationError('invalid_output', 'A workspace item has no V7 citation');
   return Object.freeze({ citation: item.citation, kind: item.kind as PersonAnswerCitationV7['kind'], label: agenticEvidenceLabelV1(item, timeZone), visibility: item.visibility, ...(item.ref === undefined ? {} : { ref: item.ref as PersonAnswerCitationV7['ref'] }) });
 }
 
-/**
- * How the V8 answer cites an item (research tool contract v1): as V7 does, with where a record or a passage is filed in
- * the asker's projects (ADR-0058), and a workspace item or tool container by its workspace citation. A project and a tool
- * open through their workspace ref; a person and a container carry none, and a container shows its key in its tool
- * beside its label.
- */
+/** A project and a tool open through their workspace ref; a person and a container carry none. */
 export function citationOfAgenticEvidenceItemV8(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV8 {
   if (!isPersonWorkspaceCitationV1(item.citation)) {
     const cited = citationOfAgenticEvidenceItemV1(item, timeZone);

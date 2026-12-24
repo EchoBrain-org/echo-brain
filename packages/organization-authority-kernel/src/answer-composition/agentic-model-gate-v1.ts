@@ -17,29 +17,20 @@ import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
 import { AuthorityOperationError } from '../domain/errors.js';
 
 /**
- * The shared model gate (research trigger contract v1, section 3): every model
- * call a request makes, research or writer, passes through here. Before each
- * call it revalidates the person's access, records the call's fingerprint and
- * usage for the audit, and allows one repair of a malformed reply. It counts no
- * calls and keeps no clock: a call fails only when it stays silent past its
- * silence period (the generation profile's `timeout_ms`).
+ * Every model call a request makes, research or writer, passes through here. Before each call the gate checks the person's
+ * access again. It records the call for the audit and allows one repair of a malformed reply. It counts no calls and keeps
+ * no clock: a call fails only when it stays silent past its silence period.
  */
 
 export type AgenticAskModelRoleV1 = "step" | "answer";
 
-/**
- * One model call as its caller names it: the role the audit records (research
- * steps are `step`, every renderer call is `answer`) and the runtime span the
- * call runs in (Ask uses `ask_planner` and `ask_answer`). Every call may write
- * up to the model's own maximum output (the generation profile's).
- */
+/** The audit records the role: research steps are `step` and every renderer call is `answer`. */
 export interface AgenticModelCallV1 {
   readonly role: AgenticAskModelRoleV1;
   readonly span: CoreRuntimePhaseV1;
 }
 
 export interface AgenticAskGenerationObservationV1 {
-  /** External harness calls name their actual route; legacy writer observations remain unchanged. */
   readonly engine?: 'external_research' | 'external_writer';
   readonly model?: string;
   readonly role: AgenticAskModelRoleV1;
@@ -47,10 +38,7 @@ export interface AgenticAskGenerationObservationV1 {
   readonly usage: StructuredGenerationUsageV1 | null;
 }
 
-/**
- * Something the request waits on sent nothing for its silence period: an evidence read or an access check. The run
- * stops with this reason. A run that keeps making progress is never stopped by a clock.
- */
+/** An evidence read or an access check sent nothing for its silence period. */
 export class AgenticAskStalledErrorV1 extends Error {
   constructor(readonly stalled: "read" | "check", readonly silence_ms: number) {
     super(`${stalled === "read" ? "an evidence read" : "an access check"} sent nothing for ${Math.round(silence_ms / 1000)} s`);
@@ -60,33 +48,24 @@ export class AgenticAskStalledErrorV1 extends Error {
 
 type RecoveryCorrection = Extract<CoreRuntimeModelCorrectionV1, "model_retry" | "model_repair_json" | "model_repair_unfinished" | "model_repair_empty">;
 
-/** Recovery stays inside this request: repeat, repair the output, or use released evidence. */
 export class AgenticAskGenerationFailureV1 extends AgenticAskOutputErrorV1 {
   constructor(message: string, readonly recovery: "retry" | "repair" | "fallback", readonly correction?: RecoveryCorrection, readonly silent = false) { super(message); }
 }
 
 /**
- * A model call failed after the provider may have accepted it, so it may have been billed: it is never sent again
- * (a paid attempt is not repeated automatically). Unlike a permanent refusal it does not stop the request's other
- * calls; the writer answers from what was released.
+ * The provider may have accepted the failed call, so it may have been billed and is never sent again. Unlike a permanent
+ * refusal it does not stop the request's other calls.
  */
 export class AgenticModelUnsettledErrorV1 extends AgenticAskGenerationFailureV1 {
   constructor(message: string) { super(message, "fallback"); this.name = "AgenticModelUnsettledErrorV1"; }
 }
 
-/**
- * A model call sent nothing for its silence period and is not sent again: a call the provider accepted may have been
- * billed. The writer answers from what was released.
- */
+/** Never sent again: a call the provider accepted may have been billed. */
 export class AgenticModelStalledErrorV1 extends AgenticModelUnsettledErrorV1 {
-  /** `who` names what went silent: the model by default, or a native research harness between its requests. */
   constructor(silenceMs: number, who = "the model") { super(`${who} sent nothing for ${Math.round(silenceMs / 1000)} s`); this.name = "AgenticModelStalledErrorV1"; }
 }
 
-/**
- * Provider statuses that refuse a request before any generation runs (rate limited, unavailable, overloaded), so they
- * are unbilled and earn the one retry.
- */
+/** Statuses that refuse a request before any generation runs, so they are unbilled and earn the one retry. */
 const UNBILLED_REFUSAL_STATUSES = new Set([429, 503, 529]);
 
 export function object(value: unknown): Record<string, unknown> | null {
@@ -107,15 +86,13 @@ function errorDiagnostic(error: unknown): { readonly failure_class: StructuredGe
 }
 function finishFailure(reason: string | null): AgenticAskGenerationFailureV1 {
   if (reason === "content_filter") return new AgenticAskGenerationFailureV1("the provider declined the reply", "fallback");
-  // The provider ran the generation and reported an error: it may have been billed, so it is not repeated.
+  // It may have been billed, so it is not repeated.
   if (reason === "error") return new AgenticModelUnsettledErrorV1("the model reported an error while generating");
   return new AgenticAskGenerationFailureV1("the reply did not finish; keep notes and sentences shorter", "repair", "model_repair_unfinished");
 }
 /**
- * Exhaustive over the port's failure classes: a new class does not compile until it is handled here. Only a failure
- * known to be unbilled earns the one retry: a refusal before the request was fully sent (the adapter's `unbilled`), or
- * an explicit rate-limit or overloaded status. Every other transport, silence or 5xx failure may have been billed and
- * goes to the fallback with its own reason.
+ * Only a failure known to be unbilled earns the one retry: a refusal before the request was fully sent, or an explicit
+ * rate-limit or overloaded status. Every other transport, silence or 5xx failure may have been billed.
  */
 function generationFailure(error: unknown, silenceMs: number): AgenticAskGenerationFailureV1 | null {
   const diagnostic = errorDiagnostic(error);
@@ -133,8 +110,7 @@ function generationFailure(error: unknown, silenceMs: number): AgenticAskGenerat
         : new AgenticModelUnsettledErrorV1("the connection to the model failed after it may have accepted the request");
     case "adapter_http": case "adapter_provider_error": {
       if (diagnostic.unbilled || (status !== null && UNBILLED_REFUSAL_STATUSES.has(status))) return new AgenticAskGenerationFailureV1("model was unavailable", "retry", "model_retry");
-      // A provider error inside a successful reply, a request timeout, a 5xx or no status: the generation may have run
-      // and been billed. Any other status is a permanent refusal.
+      // The generation may have run and been billed. Any other status is a permanent refusal.
       if (status === null || (status >= 200 && status < 300) || status === 408 || status >= 500) return new AgenticModelUnsettledErrorV1(`the model failed${status === null ? "" : ` with status ${status}`} after it may have accepted the request`);
       return new AgenticAskGenerationFailureV1("model was unavailable", "fallback");
     }
@@ -167,18 +143,15 @@ export type AgenticModelGateSpanEventV1 =
   | { readonly role: AgenticAskModelRoleV1; readonly phase: "exit"; readonly elapsed_ms: number };
 
 export interface CreateAgenticModelGateV1Options {
-  /** The provider binding; every role uses answer_model. */
   readonly generation: AnswerCompositionGenerationProfileV1;
   readonly model: StructuredGenerationPort;
   /**
-   * The request's access check, run before every call. The gate asks for an
-   * incremental check (ADR-0038): everything released since the last check,
-   * plus the session, membership, grant and connection checks.
+   * Runs before every call. Incremental: what was released since the last check, plus session, membership, grant and
+   * connection.
    */
   readonly desk_revalidate: (input: { readonly signal: AbortSignal; readonly mode: "incremental" }) => Promise<{ readonly checked_at: string }>;
   readonly on_checked: (checked_at: string) => void;
   readonly now: () => number;
-  /** The request's active signal (caller cancel, a stall or terminal stop). */
   readonly signal: AbortSignal;
   readonly input_signal?: AbortSignal;
   readonly on_span?: (event: AgenticModelGateSpanEventV1) => void;
@@ -189,7 +162,6 @@ export interface CreateAgenticModelGateV1Options {
 export interface AgenticModelGateStatsV1 {
   readonly calls: number;
   readonly repairs: number;
-  /** One content-free observation per admitted call, in call order. */
   readonly generations: readonly AgenticAskGenerationObservationV1[];
   readonly invocation_digests: readonly Sha256Digest[];
   /** A permanent provider failure: no further call should be attempted. */
@@ -209,11 +181,7 @@ export type AgenticExternalModelRequestV1 = StructuredGenerationRequestV1;
 
 export const AGENTIC_REVALIDATION_RETRY_DELAY_MS_V1 = 400;
 
-/**
- * Runs one model request under its silence period: each `progress` it reports restarts the period, and once the period
- * passes with no progress the request's signal aborts (so the abort reaches the operation itself) and it fails with
- * `silent()`. A stop of `outer` wins, with its own reason. There is no other clock.
- */
+/** Each `progress` restarts the silence period. A stop of `outer` wins, with its own reason. There is no other clock. */
 async function untilSilent<T>(ms: number, outer: AbortSignal, run: (signal: AbortSignal, progress: () => void) => Promise<T>, silent: () => unknown): Promise<T> {
   const watch = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -240,11 +208,8 @@ function abortablePause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Runs one access check, and runs it once more after a short pause when it
- * failed with a transient code (`unavailable`, `rate_limited`). The retry is
- * a fresh check of the same evidence, so it proves what a first success
- * would. Authorization, stale-access and not-found failures, aborts and a
- * stall are never retried.
+ * A transient failure (`unavailable`, `rate_limited`) is checked once more. The retry is a fresh check of the same evidence,
+ * so it proves what a first success would. Every other failure, an abort and a stall are never retried.
  */
 export async function revalidateWithTransientRetryV1<T>(check: () => Promise<T>, options: {
   readonly signal: AbortSignal;
@@ -298,10 +263,7 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
         throw failure ?? error;
       }
     }
-    // Every call is preceded by a desk check of what it may carry: what was
-    // released since the last check, plus the session, membership, grant and
-    // connection (ADR-0038). Release runs the full cumulative check. A
-    // transient failure is retried once; each attempt is its own span.
+    // An incremental check of what the call may carry. Release runs the full cumulative one.
     const validated = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'model', mode: 'incremental', role, next_call_id: calls + 1 },
       () => raceAbort(activeSignal, options.desk_revalidate({ signal: activeSignal, mode: "incremental" })), value => ({ checked_at: value.checked_at })),
     { signal: activeSignal, assert_live: assertLive });
@@ -313,7 +275,6 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
     const callId = calls;
     options.before_call?.(role);
     invocationDigests.push(canonicalSha256({ role, model: modelInput.model, system_prompt: modelInput.system_prompt, user_prompt: modelInput.user_prompt, schema: modelInput.schema, max_output_tokens: modelInput.max_output_tokens, timeout_ms: modelInput.timeout_ms }));
-    // The request boundary fences runtime content; this records only metadata timing.
     const observedModelCall = async <T>(operation: () => Promise<T>): Promise<T> => {
       const started = now();
       try {
@@ -327,11 +288,9 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
       return await observedModelCall(async () => {
         observeCoreRuntimeDiagnosticV1({ kind: 'model_request', call_id: callId, role, recovery,
           input: { model: modelInput.model, system_prompt: modelInput.system_prompt, user_prompt: modelInput.user_prompt, schema: modelInput.schema, max_output_tokens: modelInput.max_output_tokens, timeout_ms: modelInput.timeout_ms } });
-        // Only a provider failure has an error terminal. A returned value has
-        // one response terminal even when its finish reason requires recovery.
+        // Only a provider failure has an error terminal: a returned value has one response terminal, whatever its finish reason.
         const generate = async <T>(operation: (signal: AbortSignal, on_progress: () => void) => Promise<T>): Promise<T> => {
-          // Silence from a call the provider may have accepted is a timeout of unknown billing (no `unbilled`), which
-          // generationFailure names a stall: it is never sent again.
+          // Silence is a timeout of unknown billing (no `unbilled`), so generationFailure never sends it again.
           try {
             return await untilSilent(silenceMs, activeSignal, operation, () => Object.assign(new Error("model sent nothing for its silence period"),
               { diagnostic: { failure_class: "adapter_timeout", http_status: null, finish_reason: null } }));
@@ -366,10 +325,7 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
       throw failure ?? error;
     }
   };
-  /**
-   * At most one extra call: a failure known to be unbilled retries unchanged; invalid output gets repair guidance. Each admitted extra
-   * call is counted by what it corrects; a caller's rejection is model_repair_rejected.
-   */
+  /** At most one extra call, counted by what it corrects. */
   const withRepair = async <T>(model_call: AgenticModelCallV1, system: string, user: unknown, schema: StructuredGenerationJsonSchema, parse: (value: unknown) => T, on_rejection?: (reason: string) => void): Promise<T> => {
     let reason: string | null;
     let rejected: unknown;
@@ -384,10 +340,8 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
       correction = error instanceof AgenticAskGenerationFailureV1 ? error.correction ?? (error.recovery === "retry" ? "model_retry" : "model_repair_rejected") : "model_repair_rejected";
     }
     if (reason !== null) on_rejection?.(reason);
-    // A repair observes the rejected proposal and concrete validation
-    // failure. These are ephemeral model inputs, never audit content. They
-    // go last: the system prompt and the rest of the user prompt stay
-    // byte-identical, so the rejected call's cached prefix is reused.
+    // The rejected reply and the reason are ephemeral model inputs, never audit content. They go last, so the rejected call's
+    // cached prefix is reused.
     const repairUser = reason === null ? user : repairInput(user, rejected, reason);
     const admitted = repairs;
     try { return parse(await call(model_call, system, repairUser, schema, true)); }
@@ -398,8 +352,7 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
     }
     finally { if (repairs > admitted) observeCoreModelCorrectionV1(correction); }
   };
-  // SDK retries and auxiliary requests cannot share an admission. Serialize them so access
-  // failures have one order, even if the harness sends concurrently.
+  // SDK retries and auxiliary requests are serialized, so access failures have one order.
   const admitExternal = <T>(request: StructuredGenerationRequestV1, forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>, { role, span }: AgenticModelCallV1, recovery = false): Promise<T> => {
     const requestSignal = request.signal === undefined ? activeSignal : AbortSignal.any([activeSignal, request.signal]);
     const assertRequestLive = () => { assertLive(); requestSignal.throwIfAborted(); };

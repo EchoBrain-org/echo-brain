@@ -13,24 +13,11 @@ import { AGENTIC_RESEARCH_NEED_KINDS_V1, type AgenticResearchNeedKindV1 } from "
 import type { StructuredGenerationJsonSchema } from "./structured-generation-v1.js";
 
 /**
- * Model protocol for the multi-source Ask loop (RFC-0003).
- *
- * Two JSON shapes only: a research `step` and the final `answer`.
- * Parity rule: schema-permitted values are accepted unless required text is blank.
- * Whitespace and an id's spelling, which the schema leaves free, are
- * normalized, not rejected. An unusable shape or missing required argument
- * names the problem so the repair prompt can correct it before a tool runs.
- * Each normalization is counted by name (observeCoreModelCorrectionV1), never
- * with the text it changed.
+ * The model protocol for Ask's loop: a research `step` and the final `answer`. Values the schema permits are accepted
+ * unless required text is blank. An unusable shape names the problem, so the repair prompt can correct it.
  */
 export const AGENTIC_ASK_LIST_PAGE_ROWS_V1 = 50;
-/** A need's id is a short label the step mints (N1, N2...): its shape, not a cap on what it says. */
 const NEED_ID_CHARS = 8;
-/**
- * Answer layout v2 (ADR-0051): no writer field (sentence, title, column, cell, event, who, label, value, quote, from,
- * not-found phrase, list selection, follow-up owner) has a length of its own, and no count caps how many blocks or items
- * an answer holds: the response's transport bound is what limits it.
- */
 const EVENT_ACTOR = "the person explicitly recorded as performing or reporting this particular event. A current owner, assignee or participant does not establish who created, updated or completed an item. Omit who when the event's actor is not recorded; show current ownership separately as a fact";
 
 export class AgenticAskOutputErrorV1 extends Error {
@@ -44,20 +31,15 @@ export type StepTool = "search" | "open" | "list" | "finish";
 export type StepArgs = Readonly<Partial<Record<"query" | "id" | "source" | "kind" | "status" | "owner" | "role" | "channel" | "since" | "until" | "date_field" | "limit", string>>>;
 export type StepAction = { readonly tool: StepTool; readonly args: StepArgs };
 export type NeedStatus = "open" | "found" | "not_found";
-/** `id` is the need's id from the plan the step was shown ("N3"); a new need has none. `kind` only for Ask (ADR-0041). */
+/** `id` names a need already in the plan ("N3"); a new need has none. */
 export type StepNeed = { readonly id?: string; readonly need: string; readonly kind?: AgenticResearchNeedKindV1; readonly status: NeedStatus; readonly evidence: readonly string[] };
 export type StepPart = { readonly question: string; readonly needs: readonly StepNeed[]; readonly notes: string };
 export type Step = { readonly parts: readonly StepPart[]; readonly actions: readonly StepAction[] };
 export type AnswerSentence = {
   readonly text: string; readonly evidence: readonly string[];
-  /** The item the sentence is in its writer's blocks (answer layout v2, ADR-0051). It never changes what it cites. */
   readonly item: AnswerItem;
 };
-/**
- * One item of the writer's reply (answer layout v2, ADR-0051): the place of the writer's block it is in, and what that
- * block shows of it. Its sentence is its statement: code writes a row's, an event's, a fact's and a quote's from these
- * fields, so the claim is what the block shows.
- */
+/** Code writes a row's, an event's, a fact's and a quote's sentence from these fields, so the claim is what the block shows. */
 export type AnswerItem =
   | { readonly block: number; readonly kind: "answer" }
   | { readonly block: number; readonly kind: "text"; readonly title?: string }
@@ -66,15 +48,11 @@ export type AnswerItem =
   | { readonly block: number; readonly kind: "event"; readonly title?: string; readonly date: string; readonly text: string; readonly who?: string }
   | { readonly block: number; readonly kind: "fact"; readonly title: string; readonly entity: PersonAnswerCardEntityV2; readonly label: string; readonly value: string }
   | { readonly block: number; readonly kind: "quote"; readonly text: string; readonly from?: string };
-/**
- * The writer's reply as code reads it. Only an Ask again's reply (ADR-0047) has `since`, what is different since the
- * earlier answer: absent when the reply gave no list of it.
- */
+/** `since` is absent when the reply gave no list of what changed; the empty list says that nothing did. */
 export type Answer = {
   readonly sentences: readonly AnswerSentence[]; readonly not_found: readonly string[];
   readonly placed: readonly AnswerList[];
   readonly since?: readonly Pick<AnswerSentence, "text" | "evidence">[];
-  /** The follow-ups the writer drafted (ADR-0053), as it gave them: absent when it gave none. The renderer checks each field. */
   readonly follow_ups?: readonly AnswerFollowUp[];
 };
 export type AnswerList = {
@@ -85,14 +63,13 @@ export type AnswerList = {
 };
 export type AnswerFollowUp = { readonly task: string; readonly owner?: string; readonly due_on?: string; readonly about?: string };
 
-/** Each tool's first argument is required; finish has no arguments. A task goal's arguments, byte for byte. */
+/** Each tool's first argument is required. */
 const ACTION_ARGS = {
   search: ["query", "source", "since", "until", "date_field"],
   open: ["id"],
   list: ["source", "kind", "status", "owner", "channel", "since", "until", "date_field"],
   finish: [],
 } as const satisfies Readonly<Record<StepTool, readonly (keyof StepArgs)[]>>;
-/** Ask's arguments (research tool contract v1): a list also takes a project or member's role, and a limit for a short look. */
 const ASK_ACTION_ARGS = {
   ...ACTION_ARGS,
   list: ["source", "kind", "status", "owner", "role", "channel", "since", "until", "date_field", "limit"],
@@ -118,12 +95,7 @@ const ARGUMENT_DESCRIPTIONS = Object.freeze({
   limit: `List only: return at most this many items of the next page (a page holds up to ${AGENTIC_ASK_LIST_PAGE_ROWS_V1}), for a short look at a source.`,
 } as const satisfies Readonly<Record<keyof StepArgs, string>>);
 
-/**
- * A closed set already defines every string the model may emit.  Do not add
- * redundant length bounds here: all request-scoped source and evidence ids
- * are bounded before this protocol is built, and some constrained decoders
- * reject an enum intersected with those otherwise-compatible bounds.
- */
+/** No length bounds beside an enum: some constrained decoders reject the two together. */
 function closedString(values: readonly string[]): StructuredGenerationJsonSchema {
   return { type: "string", enum: [...values] };
 }
@@ -149,9 +121,8 @@ export const AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1 =
 export type StepSource = string;
 
 /**
- * The planner sees exactly the source selectors advertised by its request's desk, and list only when its brief allows it.
- * With `ask` (Ask's step, ADR-0041) every need declares its kind and the arguments have explicit contracts; a task goal
- * retains its existing schema and runtime compatibility with legacy date ages and filter aliases.
+ * The step sees only the source selectors its request's desk advertises. A task goal (`ask` false) keeps its own schema,
+ * with legacy date ages and filter aliases.
  */
 export function createStepSchema(sources: readonly StepSource[], openIds?: readonly string[], finishAvailable = true, listAvailable = true, ask = false, subjects: readonly string[] = [], startingOnly = false): StructuredGenerationJsonSchema { return Object.freeze({
   type: "object", additionalProperties: false, required: ["parts", "actions"], properties: {
@@ -190,10 +161,6 @@ export function createStepSchema(sources: readonly StepSource[], openIds?: reado
   },
 }); }
 
-/**
- * A list block's narrowing (ADR-0041, ADR-0054): the members one row fact selects, an owner or status by value, or a
- * date within since and until.
- */
 const listWhere = { type: "object", additionalProperties: false, required: ["field"], properties: {
   field: closedString(AGENTIC_LIST_SELECTION_FIELDS_V1), value: { type: "string" }, since: { type: "string", maxLength: 10 }, until: { type: "string", maxLength: 10 },
 } } as const;
@@ -202,9 +169,7 @@ const citedSentence = {
   type: "object", additionalProperties: false, required: ["text", "evidence"], properties: { text: { type: "string" }, evidence: ids },
 } as const;
 
-/** What is different since the earlier answer (ADR-0047): cited sentences, as many as changed; the response's bytes bound them. */
 const sinceSentences = { type: "array", items: citedSentence } as const;
-/** `schema` with an Ask again's `since` (ADR-0047), which the reply must give, [] when nothing material changed. */
 function withSince(schema: StructuredGenerationJsonSchema): StructuredGenerationJsonSchema {
   return Object.freeze({ ...schema, required: [...(schema.required as readonly string[]), "since"], properties: { ...(schema.properties as Readonly<Record<string, unknown>>), since: sinceSentences } });
 }
@@ -215,11 +180,6 @@ function blockShape(name: string, required: readonly string[], properties: Reado
   return { type: "object", additionalProperties: false, required: ["block", ...required], properties: { block: closedString([name]), ...properties } };
 }
 
-/**
- * Ask's answer (answer layout v2, ADR-0051): the writer's blocks, each one of ANSWER_BLOCK_CATALOG's with the fields it
- * takes, a list it places among them (ADR-0054), and what it could not find. Every Ask's writer sees it, whether or not
- * its answer is released in blocks.
- */
 export const answerBlocksSchema: StructuredGenerationJsonSchema = Object.freeze({
   type: "object", additionalProperties: false, required: ["blocks", "not_found"], properties: {
     blocks: { type: "array", minItems: 1, items: { anyOf: [
@@ -290,7 +250,6 @@ export function cleanModelLine(value: unknown, maximumChars = Number.POSITIVE_IN
   return truncate(line, maximumChars);
 }
 
-/** `text` within `maximumBytes` of UTF-8, cut whole characters at a time and ending "…" when cut. */
 export function boundedBytes(text: string, maximumBytes: number): string {
   if (Buffer.byteLength(text, "utf8") <= maximumBytes) return text;
   const chars = [...text];
@@ -315,10 +274,7 @@ export function cleanModelId(value: unknown): string | null {
   if (id !== null && id !== value) observeCoreModelCorrectionV1("model_id_respelled");
   return id;
 }
-/**
- * Evidence ids, each once, in their order. With `lists` (Ask's needs and its writer), list ids such as L1 are read beside
- * item ids.
- */
+/** With `lists`, list ids such as L1 are read beside item ids. */
 function cleanIds(value: unknown, lists = false): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   const result: string[] = [];
@@ -344,14 +300,12 @@ function closedValue<T extends string>(value: unknown, known: readonly T[]): T |
 function needStatus(value: unknown): NeedStatus {
   return value === "found" || value === "not_found" ? value : respelled(value, "open");
 }
-/** A need's declared kind (ADR-0041); anything else, or nothing, is content. */
 function needKind(value: unknown): AgenticResearchNeedKindV1 {
   return value === "which_items" || value === "which_say" ? value : respelled(value, "content");
 }
 function tool(value: unknown): StepTool | null {
   return value === "search" || value === "open" || value === "list" || value === "finish" ? value : null;
 }
-/** Args are an object of short strings. An argument with no text, or one the tool does not take, is dropped. */
 function args(name: StepTool, entry: Record<string, unknown>, ask = false): StepArgs {
   const result: Record<string, string> = {};
   const names: readonly (keyof StepArgs)[] = actionArgs(ask)[name];
@@ -404,10 +358,7 @@ function needs(value: unknown, lists: boolean): readonly StepNeed[] {
   return Object.freeze(result);
 }
 
-/**
- * With `lists` (a question goal, ADR-0041), a need's evidence may name lists (L1) as well as items, and every need gets
- * its declared kind, content when it names none or an unknown one.
- */
+/** `lists`: a question goal, whose needs declare a kind and may cite lists. */
 export function parseStep(value: unknown, options: { readonly lists?: boolean } = {}): Step {
   const body = object(value);
   if (body === null) throw new AgenticAskOutputErrorV1("the reply was not a JSON object");
@@ -443,10 +394,7 @@ const evidenceReference = (id: string) => new RegExp(String.raw`\s*[([]\s*(?:(?:
 const EVIDENCE_REFERENCE = evidenceReference(String.raw`e\d{1,4}`);
 const LIST_EVIDENCE_REFERENCE = evidenceReference(String.raw`[el]\d{1,4}`);
 
-/**
- * Evidence ids belong in "evidence", not in prose; drop "(E4)", "[E4, E7]", "(evidence: E5)" and similar from sentence text.
- * Every caller strips model text, so each text a reference was dropped from is counted.
- */
+/** Evidence ids belong in "evidence", not in prose. */
 export function stripEvidenceIds(text: string, lists = false): string {
   const stripped = text.replace(lists ? LIST_EVIDENCE_REFERENCE : EVIDENCE_REFERENCE, "");
   if (stripped !== text) observeCoreModelCorrectionV1("model_inline_ids_stripped");
@@ -460,11 +408,7 @@ export function calendarDay(value: string): string | undefined {
   try { return calendarDateV1(value); } catch { return undefined; }
 }
 
-/**
- * A writer's selection: an owner or status with a non-empty value, or a date field with at least one of since and
- * until, each a real day, since not after until. Null for anything else, which makes its list block unreadable: it
- * shows nothing, never the list in full (ADR-0054).
- */
+/** Null for a selection code cannot read, which makes its list block unreadable: it shows nothing, never the whole list. */
 function selectionOf(where: Record<string, unknown> | null): AgenticListSelectionV1 | null {
   const field = typeof where?.field === "string" ? where.field.trim().toLowerCase() : "";
   if (where === null || !(AGENTIC_LIST_SELECTION_FIELDS_V1 as readonly string[]).includes(field)) return null;
@@ -489,13 +433,8 @@ function selectionOf(where: Record<string, unknown> | null): AgenticListSelectio
 const LIST_BLOCK_KEYS: ReadonlySet<string> = new Set(["block", "list", "where", "members", "title"]);
 
 /**
- * A list block (ADR-0054) at its place among the writer's blocks: {"block": "list", "list": "L1"} for the whole list,
- * with "where" for the members one row fact selects, or with "members" for the members it names by E id, each once.
- * A narrowing code cannot read (members that are not an array or name no readable id, a where that is not a readable
- * selection, or a key a list block does not have, such as a mistyped "member") is `unreadable`: the block shows nothing
- * and the reader is told, so one mistyped selector never publishes every item. Empty members are the writer saying no
- * member answers: a selection that matched nothing. Null for a block that names no list. A title is ignored: a list
- * block has none.
+ * A narrowing code cannot read makes the block `unreadable`: it shows nothing and the reader is told, so one mistyped
+ * selector never publishes every item. Empty members are the writer saying that no member answers.
  */
 function placedListOf(entry: Record<string, unknown>, block: number): AnswerList | null {
   const id = parseAgenticListIdV1(entry.list);
@@ -559,16 +498,8 @@ function writtenLine(value: unknown): string {
 const WRITER_BLOCK_KINDS = Object.freeze([...PERSON_ANSWER_BLOCK_KINDS_V2, "list"] as const);
 
 /**
- * Ask's answer (answer layout v2, ADR-0051): its blocks read in order into the writer's sentences, each with the item it
- * is and the list ids such as L1 in its evidence kept, and the list blocks it placed among them (ADR-0054); what it did
- * not find; and, with `since` (Ask again, ADR-0047), what is different since the earlier answer, which a reply that gives
- * no list of it has none of, and is not sent back for. A top-level "lists" and a row's or point's "member", the reply's
- * shape before ADR-0054, are never read.
- * Code writes a row's, an event's, a fact's and a quote's sentence from what the block shows. The first answer block, wherever the
- * writer put it, is the answer, with its first two sentences; any other answer sentence is text. An item the block cannot show reads as
- * text in its block: a row whose cells do not match its columns, an event with no real day, a fact of a card with no
- * name or kind. A block code cannot read, and an item that says nothing, is dropped. What needs the evidence, a quote
- * word for word and an event's day, the renderer checks.
+ * The first answer block, wherever the writer put it, is the answer. An item its block cannot show reads as text, and one
+ * that says nothing is dropped. What needs the evidence, a quote word for word and an event's day, the renderer checks.
  */
 export function parseBlocksAnswer(value: unknown, options: { readonly since?: boolean } = {}): Answer {
   const body = object(value);
@@ -576,8 +507,6 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
   if (!Array.isArray(body.blocks)) throw new AgenticAskOutputErrorV1(`"blocks" must be an array (got ${keysOf(body)})`);
   const sentences: AnswerSentence[] = [];
   const placed: AnswerList[] = [];
-  // No count is capped here: the part's bounds decide what is kept (W6), and say so when something does not fit. An entry
-  // that says nothing, or cites more items than it may, is dropped whole.
   const add = (text: string, evidence: unknown, item: AnswerItem) => {
     const ids = text.length === 0 ? null : cleanIds(evidence, true);
     if (ids === null) observeCoreModelCorrectionV1("model_entry_dropped");
@@ -622,7 +551,6 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
         else columns.push(text);
       }
       for (const row of entries(entry.rows)) {
-        // A row says its cells under their columns. One whose cells do not match its columns is text.
         const given: readonly unknown[] = Array.isArray(row.cells) ? row.cells : [];
         const cells = rowCells(given);
         const matches = columns.length >= 1 && given.length === columns.length && cells.some(cell => cell.length > 0);
@@ -649,7 +577,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
       const named = oneLine(entry.title);
       const entity = cardEntity(entry.kind);
       if (named.length === 0 || entity === undefined) observeCoreModelCorrectionV1("model_enum_respelled");
-      // Every fact names its card, so each is a whole claim, however the others fare (W1, a repeat, a note).
+      // Every fact names its card, so each stays a whole claim when the others are dropped.
       for (const fact of entries(entry.facts)) {
         const label = writtenLine(fact.label);
         const said = writtenLine(fact.value);
@@ -669,10 +597,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
     ...(followUps.length === 0 ? {} : { follow_ups: followUps }) });
 }
 
-/**
- * A reply's "follow_ups" (ADR-0053): every entry with a task, each field one line within its schema bound, a
- * field that is not text left out. Only their shape is read here: the renderer checks each task, owner, day and id.
- */
+/** Only the shape is read here: the renderer checks each task, owner, day and id. */
 function followUpsOf(body: Record<string, unknown>): readonly AnswerFollowUp[] {
   const given: readonly unknown[] = Array.isArray(body.follow_ups) ? body.follow_ups : [];
   const drafts: AnswerFollowUp[] = [];
@@ -687,11 +612,7 @@ function followUpsOf(body: Record<string, unknown>): readonly AnswerFollowUp[] {
   return Object.freeze(drafts);
 }
 
-/**
- * An Ask again's `since` (ADR-0047): its sentences, each read as a writer's sentence is; one that is not a sentence with
- * text, or cites more items than a sentence may, is left out alone. A list all of whose entries were left out reads as
- * none, never as the empty list that says nothing changed. Its list ids are kept beside its item ids.
- */
+/** Undefined when every entry was left out, never the empty list that says nothing changed. */
 function sinceOf(given: readonly unknown[]): readonly Pick<AnswerSentence, "text" | "evidence">[] | undefined {
   const since: Pick<AnswerSentence, "text" | "evidence">[] = [];
   for (const raw of given) {
@@ -716,7 +637,6 @@ function rowClaim(cells: readonly string[], columns?: readonly string[]): string
   return sentenceOf((columns === undefined ? cells.filter(cell => cell.length > 0) : columns.flatMap((column, at) => cells[at]!.length === 0 ? [] : [`${column}: ${cells[at]!}`])).join("; "));
 }
 
-/** Text as one sentence, ending with its punctuation: "" stays "". Never cut: a row too wide for a statement is cut where it reads as text. */
 function sentenceOf(text: string): string {
   return text.length === 0 ? "" : /[.!?]$/u.test(text) ? text : `${text}.`;
 }
@@ -753,10 +673,7 @@ const NOTES_RULES = ["- Notes work best as facts with their ids, owner, date and
 const ASK_REUSE_RULE = "- Reuse completed search results. One retry is available after an availability notice; otherwise change the query, source or filters only when it can help an open need.";
 const NEED_FIELDS = "A need's \"id\" is its id from plan; leave it out in step 1 and for a new need. A need's \"status\" is \"open\", \"found\" or \"not_found\".";
 
-/**
- * A task goal's research step prompt (impact cards): the text before ADR-0041. Without list (a search-only brief)
- * it names no list tool, no inventory rule and no way to browse a source. Ask has its own (askStepPrompt).
- */
+/** A task goal's research step prompt. Ask has its own (askStepPrompt). */
 function stepPrompt(list: boolean): string { return [
   `You are Echo's research agent. A person asked a question about their organization's work. The supplied source_catalog describes the sources they can read and which connected tools provide them. You work in steps: each step you update your plan and notes and choose the actions it needs; the system runs them and shows you the results at the next step. Each step shows opened (items you opened, in full) and seen (every other item found so far, with its details and any text or preview), then your plan, ${list ? "inventories, " : ""}last_results (what your last actions returned, by item id) and searches_done.`,
   "",
@@ -825,14 +742,8 @@ function stepPrompt(list: boolean): string { return [
 const ASK_KIND_RULE = "5. Give each need a kind. \"which_items\": which or how many items exist in a source, or in a set of its items picked by a date, owner, status, kind or channel (\"tickets updated since Monday\", \"my open follow-ups\", \"my open tasks due this week\"); a list answers it, and the answer names each requested member with its title, dates, status and owner. \"which_say\": which members of such a picked set say something (\"which of the tickets updated since Monday mention the recall\"); open its members, and the answer says how many of them you read. \"content\": anything else: what items say; which items say something when the question picks no set by a date, owner, status, kind or channel (\"which pages mention the recall\": search finds them); or a fact about one particular item, its title, dates, status, owner or lead included (\"is the beta on hold\", \"who owns OPS-17\", \"when was the onboarding guide created\"), even when you list items to find that one item. Mark a which_items need \"found\" with its inventory L id and every requested member E id. The E ids preserve the requested set; an L id alone identifies an inventory, not which subset answers the question. Put supporting facts unrelated to that membership in a separate content need. Give a which_say need the id of the list whose members it checks, whatever its status, and mark it \"found\" with that id and ids whose full text you have seen. Mark a content need \"found\" only with ids whose full text you have seen: items under \"opened\", or items under \"seen\" marked \"full\": true. Mark a need \"not_found\" once a completed search or a completed list fails to provide it; before that, a second search in different words is usually worth trying. Do not keep searching the same exhausted source with minor wording changes. An error, availability notice, or an unfinished page is incomplete research, not absence.";
 const STOP_RULE = "Stop as soon as every requested fact is supported: for a which_items need, once each list it cites has more false; for a which_say need, once you have seen the full text of every member its list has shown, or no other member can be opened.";
 
-/** A task goal's step prompt (impact cards): the text before ADR-0041, byte for byte. */
 export const STEP_PROMPT = stepPrompt(true);
 export const SEARCH_ONLY_STEP_PROMPT = stepPrompt(false);
-/**
- * Ask's step prompt (a question goal) with the list tool, research tool contract v1: source_catalog is the map, each
- * source's capabilities are data, research looks at several sources at once and follows links, and a refused read is
- * never sent again. ADR-0041's need kinds, list evidence and stop rule are unchanged.
- */
 export const ASK_STEP_PROMPT = askStepPrompt();
 
 function askStepPrompt(): string { return [
@@ -942,13 +853,7 @@ const NO_RESTATING_RULE = "- The app shows the answer right under the question, 
 const LONG_IDS_ONCE_RULE = "- A long identifier, such as a release or build name, reads best once; after that, a short reference is usually clearer.";
 
 const BLOCK_TITLE = "optional: a heading of a few words";
-/**
- * The blocks Ask's writer arranges its answer from (answer layout v2, ADR-0051), in the shape of the research tool
- * contract's source entries (ADR-0042): the name it passes, a description that says only what the block shows, and
- * each field it takes with its meaning and limits. It reaches the writer as data beside source_catalog, and
- * answerBlocksSchema is built from the same entries. The entries are the block evaluation's, but that no block caps
- * how many items it holds (the founder, 2026-11-02); the answer keeps its one or two sentences (tools/evals/ask-blocks).
- */
+/** Reaches the writer as data beside source_catalog. answerBlocksSchema names the same blocks and fields. */
 export const ANSWER_BLOCK_CATALOG = Object.freeze([
   { block: "answer", description: "The direct answer to the question, in one or two sentences.", params: { sentences: "1 to 2 sentences, each with its text and evidence" } },
   { block: "text", description: "A short paragraph that explains, qualifies or connects facts.", params: { title: BLOCK_TITLE, sentences: "1 or more sentences, each with its text and evidence" } },
@@ -998,18 +903,11 @@ export const ANSWER_FOLLOW_UPS_PROMPT = [
   "Add \"follow_ups\" to the JSON object you reply with: {\"follow_ups\":[{\"task\":\"<what needs doing>\",\"owner\":\"<who does it>\",\"due_on\":\"YYYY-MM-DD\"}]}",
 ].join("\n");
 
-/**
- * A repair names the concrete problem and asks for the required shape again. It goes last in the repair's user content,
- * never into the system prompt, so the repair repeats the rejected call's prompt as its prefix (prompt caching).
- */
+/** Goes last in the repair's user content, never in the system prompt, so the repair keeps the rejected call's cached prefix. */
 export function repairInstruction(reason: string): string {
   return `Your previous reply could not be used: ${reason}. Reply again with only the JSON object, in exactly the shape your instructions show.`;
 }
 
-/**
- * A repair's user content: the rejected call's, then the rejected reply, when there was one, as one line, and the repair
- * instruction. Both go last, so the repair repeats the rejected call's prompt as its prefix.
- */
 export function repairInput(user: unknown, rejected: unknown, reason: string): Record<string, unknown> {
   return {
     ...object(user),
@@ -1019,17 +917,11 @@ export function repairInput(user: unknown, rejected: unknown, reason: string): R
 }
 
 /**
- * The one shared task rule (research trigger contract v1): every task-form
- * goal appends it to the step prompt. What a trigger asks lives in its task
- * text, which is data in the user prompt, so adding a trigger never changes
- * this prompt. Ask asks a question and never sees it.
+ * Every task goal appends this to the step prompt. What a trigger asks is data in its task text, so a new trigger never
+ * changes a prompt.
  */
 export const TASK_RULE_PROMPT = "There is no question from a person; the task below replaces it.";
 
-/**
- * What the research step is told about ECHO's follow-ups (ADR-0040), only when
- * its source catalog lists them, so a prompt without them is unchanged.
- */
 export const FOLLOW_UPS_STEP_GUIDANCE = [
   "Follow-ups (source \"follow_ups\") are ECHO's shared follow-ups of approved decisions: each is what one decision asked of one ticket, page, record or meeting action. A follow-up's attributes give its owner, its status (open, done, not sent yet, or not relevant) and any due date; its text says what it is on, what the decision expects and the decision.",
   "- For what a person has to do, owns or is waiting on (\"my open tasks\", \"what is Mara working on\"), list follow_ups with \"owner\" set to their name (asked_by for \"I\" and \"my\"), and \"status\": \"open\" when the question is about open work.",

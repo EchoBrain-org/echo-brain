@@ -16,47 +16,26 @@ import { FOLLOW_UP_EVIDENCE_KIND_V1 } from "../shared/follow-up-evidence-v1.js";
 import { WORKSPACE_SOURCE_IDS_V1, type WorkspaceSourceIdV1 } from "../shared/workspace-evidence-v1.js";
 import { citationOfAgenticEvidenceItemV8 } from "./agentic-evidence-bundle-v1.js";
 
-/**
- * Ask progress (ADR-0039): one streamed run's record of what it searched and
- * read, the events it sends while it works, and the receipt and audit
- * commitments built from that record. Every event comes from what the run
- * ran; nothing here reads a prompt, a plan, a note or a query.
- *
- * A run streams Ask progress V3, the V8 answer's on `/v7`, whose names may be
- * follow-ups (ADR-0040), workspace items or tool containers. Each event is
- * validated before it is sent. The receipt counts every item research looked
- * through, rows included (ADR-0043). Progress V1 and V2 were retired with
- * `/v5` and `/v6`.
- */
+/** Every event comes from what the run ran; nothing here reads a prompt, a plan, a note or a query. */
 
 export interface AgenticResearchProgressReporterV1 {
   reads(searching: boolean): void;
-  /**
-   * The rows one search or list gives research: a search's hits or a list's page (never the rows fetched behind it).
-   * `source_id` is the catalog source it chose; undefined means it read every catalog source.
-   */
+  /** A search's hits or a list's page, never the rows fetched behind it. No `source_id`: it read every catalog source. */
   returned(tool: "search" | "list", source_id: string | undefined, items: readonly EvidenceDeskItemV2[]): void;
   reads_done(): void;
   /** A research call is about to be given these items' complete text, perhaps none. Its access check has not run yet. */
   before_check(items: readonly EvidenceDeskItemV2[]): void;
-  /**
-   * The gate's `before_call`: the access check before that call passed. The model is given `items` in full and shown
-   * `shown`, every item the call shows as a row or in full, `items` among them.
-   */
+  /** The access check before this call has passed. `shown` is every item the call shows, `items` among them. */
   given(items: readonly EvidenceDeskItemV2[], shown?: readonly EvidenceDeskItemV2[]): void;
 }
 
 export interface AgenticAskProgressRecorderV1 {
   readonly research: AgenticResearchProgressReporterV1;
   stage(stage: "writing" | "checking_access"): void;
-  /** `canonicalSha256` of each item this run named, in naming order: its audit record's commitments. */
+  /** The audit record's commitments, in naming order. */
   named_citation_digests(): readonly Sha256Digest[];
-  /**
-   * Built only after the release step passed, from this run's record. Its `looked_through` counts every item research
-   * was shown, as a row or in full.
-   */
+  /** Built only after the release step passed. */
   receipt(elapsed_ms: number): PersonAskReceiptV3;
-  /** The run settled: nothing is sent after this. */
   settle(): void;
 }
 
@@ -85,7 +64,6 @@ function progressSource(source: AgenticAskProgressCatalogSourceV1): PersonAskPro
   return toolId === undefined ? undefined : Object.freeze({ kind: kind === "ticket" ? "tickets" : "pages", tool_id: toolId });
 }
 
-/** A streamed request, started now: each attempt of it is given the same one. */
 export function createAgenticAskProgressRequestV1(now: () => number = () => performance.now()): AgenticAskProgressRequestV1 {
   const startedAt = now();
   return Object.freeze({ named: new Set<string>(), elapsed: () => now() - startedAt });
@@ -94,7 +72,6 @@ export function createAgenticAskProgressRequestV1(now: () => number = () => perf
 /** Identity of one released item across reads: its citation's canonical bytes, as the receipt's validator compares them. */
 function itemKey(item: EvidenceDeskItemV2): string { return canonicalJson(item.citation); }
 
-/** Merges neighbouring rows of one type: sources united, found summed, items concatenated. */
 function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[] {
   const out: PersonAskReceiptRowV3[] = [];
   for (const row of rows) {
@@ -112,20 +89,11 @@ function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[]
 interface AgenticAskProgressRecorderOptionsV1 {
   readonly sources: readonly AgenticAskProgressCatalogSourceV1[];
   readonly signal: AbortSignal;
-  /**
-   * What earlier attempts of this request named (`AgenticAskProgressRequestV1.named`):
-   * none of it is named again. Shared, so each item
-   * this run names is added to it.
-   */
+  /** What earlier attempts of this request named: none of it is named again. Shared, so this run adds to it. */
   readonly named?: Set<string>;
 }
 
-/**
- * The recorder of one streamed run. `signal` is the run's active signal: once
- * the caller cancels or the request stalls, nothing more is sent, and after
- * `settle` nothing at all. A sink's exception is ignored, and it receives only
- * events valid in progress V3.
- */
+/** Once the caller cancels or the request stalls, nothing more is sent. A sink's exception is ignored. */
 export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRecorderOptionsV1 & { readonly sink: AgenticAskProgressSinkV3 }): AgenticAskProgressRecorderV1 {
   const { signal, sink } = options;
   const sourcesById = new Map(options.sources.map(source => [source.source_id, progressSource(source)]));
@@ -134,10 +102,8 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
   let lastStage: string | undefined;
   const returnedKeys = new Set<string>();
   const readKeys = new Set<string>();
-  /** Items research was shown after an access check, as a row or in full: what the receipt counts as looked through. */
   const shownKeys = new Set<string>();
   const named: PersonAskProgressItemV3[] = [];
-  /** Every item the request named, an earlier attempt's included: each is named once. */
   const namedKeys = options.named ?? new Set<string>();
   const rows: PersonAskReceiptRowV3[] = [];
   let batch: { readonly sources: Map<string, PersonAskProgressSourceV3>; found: number } | undefined;
@@ -205,7 +171,6 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
         // The answer citation's projection: kind, label, visibility and the open ref. One that fails it is read, never named.
         try { fresh.push({ key, item: validatePersonAnswerCitationV8(citationOfAgenticEvidenceItemV8(item)) }); } catch { continue; }
       }
-      // Every item one call reads is named in one event; the stream's transport bound is what limits an event.
       if (fresh.length === 0) return;
       const sent = send({ type: "read", items: fresh.map(value => value.item) });
       if (sent === undefined || sent.type !== "read") return;
