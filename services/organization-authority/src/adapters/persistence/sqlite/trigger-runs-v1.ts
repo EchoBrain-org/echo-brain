@@ -3,9 +3,9 @@ import type Database from 'better-sqlite3';
 import type { Sha256Digest } from '@echo-brain/federation-protocol';
 import { publishedApprovalOfRecordV1 } from './published-approval-records-v1.js';
 
-/** Kept structural so this persistence adapter does not depend on approval composition. */
+/** Structural, because persistence must not import approval composition. */
 export interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
-/** `approval_id` is the record's own (the run's event_ref); `proposal_approval_id` the decided proposal its sibling records share. */
+/** `approval_id` is the record's own; `proposal_approval_id` is the decided proposal its sibling records share. */
 export interface AfterApprovedRecordEventV1 {
   readonly approval_id: string; readonly proposal_approval_id: string; readonly record_sha256: Sha256Digest; readonly reviewer: ApprovalActorV1; readonly decided_at: string;
 }
@@ -13,7 +13,6 @@ export type AfterApprovedRecordHookV1 = (transaction: Database.Database, event: 
 
 type TriggerRunStateV1 = 'pending' | 'running' | 'done' | 'failed';
 type TriggerRunErrorV1 = 'no_access' | 'unavailable' | 'timed_out' | 'research_failed';
-/** An approved record's impact check: the run of one record its reviewer published. */
 export interface TriggerRunRowV1 {
   readonly run_id: string; readonly trigger: 'approved_record'; readonly event_ref: string;
   readonly actor: ApprovalActorV1; readonly record_sha256: Sha256Digest;
@@ -27,10 +26,7 @@ interface StoredRowV1 {
   readonly lease_token: string | null; readonly lease_expires_at: string | null; readonly result_json: string | null;
   readonly error_code: TriggerRunErrorV1 | null; readonly created_at: string; readonly updated_at: string;
 }
-/**
- * Every read is of approved-record runs, each of which has its record: a sweep row an Authority left before sweeps were retired
- * (SVC-2) is never read, listed, claimed or started. Each read adds its own terms after it with `AND`.
- */
+/** The table may still hold retired sweep rows, so every read must keep this trigger filter. */
 const selectRows = `SELECT run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256,
   state, attempts, lease_token, lease_expires_at, result_json, error_code, created_at, updated_at FROM authority_trigger_runs_v1 WHERE trigger='approved_record'`;
 function publicRow(value: StoredRowV1): TriggerRunRowV1 {
@@ -41,28 +37,16 @@ function publicRow(value: StoredRowV1): TriggerRunRowV1 {
     created_at: value.created_at, updated_at: value.updated_at });
 }
 
-/**
- * A run's state as a reader is told it at `at`: a running run whose lease has
- * lapsed (its attempt stopped without finishing, as when the Authority
- * restarted mid-run) reads `pending`, because `claim` takes it again. The
- * stored state is unchanged.
- */
+/** A lapsed lease means the attempt stopped unfinished, and `claim` takes it again, so the run reads as pending. */
 export function triggerRunStateAtV1(row: Pick<TriggerRunRowV1, 'state' | 'lease_expires_at'>, at: string): TriggerRunStateV1 {
   return row.state === 'running' && row.lease_expires_at !== null && row.lease_expires_at <= at ? 'pending' : row.state;
 }
 
-/** The counted attempts (a timeout or an outage each) after which a run fails rather than queue again. */
 export const TRIGGER_RUN_ATTEMPTS_MAX_V1 = 3;
 
-/**
- * Durable runs: an approved record's impact check. Actor-fenced, except the
- * reads named unfenced, whose callers apply the open-items access policy before
- * returning anything from them.
- */
 export class SqliteTriggerRunsV1 {
   constructor(private readonly database: Database.Database, private readonly now: () => Date = () => new Date()) {}
 
-  /** The after-record hook supplies its active receipt transaction. */
   enqueueApprovedRecord(transaction: Database.Database, event: AfterApprovedRecordEventV1): void {
     if (transaction !== this.database || !transaction.inTransaction) throw new Error('Approved-record enqueue needs the caller transaction');
     const timestamp = this.timestamp();
@@ -73,7 +57,6 @@ export class SqliteTriggerRunsV1 {
       event.reviewer.organization_id, event.reviewer.principal_id, event.reviewer.membership_id, event.record_sha256, timestamp, timestamp);
   }
 
-  /** The actor's runs, newest first: every one, or the newest `limit` when a caller names a count. */
   list(actor: ApprovalActorV1, limit?: number): readonly TriggerRunRowV1[] {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new TypeError('Trigger run limit must be a whole number');
     // SQLite reads LIMIT -1 as no limit.
@@ -82,10 +65,6 @@ export class SqliteTriggerRunsV1 {
       .all(actor.organization_id, actor.principal_id, actor.membership_id, limit ?? -1) as StoredRowV1[]).map(publicRow);
   }
 
-  /**
-   * The actor's oldest queued impact check, by `created_at, run_id`: pending, or running with a lapsed lease (its attempt
-   * stopped without finishing, which `claim` takes again).
-   */
   nextQueued(actor: ApprovalActorV1): TriggerRunRowV1 | undefined {
     const found = this.database.prepare(`${selectRows} AND organization_id=? AND principal_id=? AND membership_id=?
       AND (state='pending' OR (state='running' AND lease_expires_at<=?)) ORDER BY created_at, run_id LIMIT 1`).get(
@@ -105,35 +84,23 @@ export class SqliteTriggerRunsV1 {
     return found === undefined ? undefined : publicRow(found);
   }
 
-  /**
-   * The other records published with one of the approver's records: the receipt records of the decision whose receipt names
-   * it (its siblings: the same meeting sent to other destinations), never that record itself. [] for any other digest.
-   */
   siblingRecords(approver: ApprovalActorV1, recordSha256: Sha256Digest): readonly Sha256Digest[] {
     const published = publishedApprovalOfRecordV1(this.database, approver, { record_sha256: recordSha256 });
     return (published?.records ?? []).map(record => record.record_sha256 as Sha256Digest).filter(record => record !== recordSha256);
   }
 
-  /**
-   * The source the meeting of one of the approver's records was read from: the custody that holds the meeting's unapproved
-   * notes and any transcript of it. undefined for any other digest.
-   */
   meetingSource(approver: ApprovalActorV1, recordSha256: Sha256Digest): string | undefined {
     return publishedApprovalOfRecordV1(this.database, approver, { record_sha256: recordSha256 })?.meeting_source ?? undefined;
   }
 
-  /** The runs of these records. Not fenced, as above. */
+  /** Not fenced: callers must apply the open-items access policy before returning anything from it. */
   impactRunsFor(recordSha256s: readonly Sha256Digest[]): readonly TriggerRunRowV1[] {
     if (recordSha256s.length === 0) return [];
     return (this.database.prepare(`${selectRows} AND record_sha256 IN (SELECT value FROM json_each(?))
       ORDER BY created_at, run_id`).all(JSON.stringify([...new Set(recordSha256s)])) as StoredRowV1[]).map(publicRow);
   }
 
-  /**
-   * One live run per person: `busy` while another of the actor's runs is
-   * running, and while `admit` says the process already runs as many as it
-   * allows.
-   */
+  /** One live run per person; `admit` caps live runs across the process. */
   claim(actor: ApprovalActorV1, runId: string, leaseMs: number, admit?: () => boolean): { readonly kind: 'claimed'; readonly lease_token: string } | { readonly kind: 'running' | 'busy' | 'done' | 'failed' | 'not_found' } {
     if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0) throw new TypeError('Trigger run lease must be a positive integer');
     return this.immediate(() => {
@@ -157,10 +124,6 @@ export class SqliteTriggerRunsV1 {
     });
   }
 
-  /**
-   * Liveness: extends a live lease the caller still owns to `leaseMs` from now, so a run that keeps making progress is
-   * never stopped by a clock, while a silent one still lapses. False when the lease was lost or had already lapsed.
-   */
   renew(runId: string, leaseToken: string, leaseMs: number): boolean {
     if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0) throw new TypeError('Trigger run lease must be a positive integer');
     return this.immediate(() => {
@@ -190,7 +153,7 @@ export class SqliteTriggerRunsV1 {
     });
   }
 
-  /** `then` runs inside the same immediate transaction, only when this call moved the run to done. */
+  /** `then` runs inside this transaction, so its writes commit with the finished run. */
   finish(runId: string, leaseToken: string, result: { readonly json: string; readonly sha256: Sha256Digest }, then?: (transaction: Database.Database) => void): boolean {
     return this.immediate(() => {
       const timestamp = this.timestamp();
