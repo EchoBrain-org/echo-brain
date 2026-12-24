@@ -174,9 +174,20 @@ describe("private Slack approval interaction V4", () => {
     ["a container for another message", (click) => { click.container.message_ts = "1712345678.999999"; }],
     ["a user from another workspace", (click) => { click.user.team_id = "T999ABCDEF"; }],
     ["a message whose app is not an app ID", (click) => { click.message.app_id = "B012ABCDEF"; }],
+    ["a user whose ID is not a user ID", (click) => { click.user.id = "x"; }],
+    ["a workspace whose ID is not a workspace ID", (click) => { click.team.id = click.user.team_id = "x"; }],
+    ["a channel whose ID is not a channel ID", (click) => { click.channel.id = click.container.channel_id = "x"; }],
+    ["a malformed trigger", (click) => { click.trigger_id = "x"; }],
+    ["a malformed action time", (click) => { click.actions[0]!.action_ts = "x"; }],
+    ["no state", (click) => { Object.assign(click, { state: undefined }); }],
+    ["state values that are not an object", (click) => { Object.assign(click.state, { values: [] }); }],
   ])("refuses a signed click with %s", (_case, alter) => {
     const click = payload(); alter(click);
     rejected(click);
+  });
+  it("reads a click whose user names no workspace", () => {
+    const click = payload();
+    expect(parse({ ...click, user: { id: click.user.id } })).toEqual(parse(click));
   });
   it("needs no state but the owner inputs, and maps a reject to no owners", () => {
     expect(parse(payload())).toMatchObject({ action: "approve", owners: [] });
