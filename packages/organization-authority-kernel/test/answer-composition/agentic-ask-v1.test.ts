@@ -269,7 +269,6 @@ describe("agentic Ask: research loop", () => {
     const result = await ask({ desk: evidence, model: script.model, audit }).answer({ question: "When is launch?" });
 
     expect(validatePersonAnswerResponseV8(result)).toEqual(result);
-    expect(result.direct).toBeUndefined();
     expect(result).toMatchObject({ outcome: "answered" });
     expect(result.parts).toEqual([{ question: "When is launch?", status: "answered", statements: [{ text: "Launch is Tuesday.", citation_indexes: [0], private: false }], blocks: [{ kind: "answer", statements: [0] }] }]);
     expect(result.citations).toEqual([{ citation: launch.citation, kind: "decision", label: "Meeting launch", visibility: "team" }]);

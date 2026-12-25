@@ -353,7 +353,7 @@ describe("Ask response: the follow-ups it lists (ADR-0053)", () => {
   it("binds the follow-up ids in an answer's fingerprint, and hashes an answer that lists none as before", async () => {
     const { response } = (await alone({ bundle: bundle([decided]), replies: [answered()] }).render()).result;
     const ids = [askFollowUpItemIdV1(REQUEST, 0)];
-    expect(agenticAskAnswerSha256V1(response)).toBe(canonicalSha256({ direct: null, parts: response.parts }));
-    expect(agenticAskAnswerSha256V1({ ...response, follow_ups: ids })).toBe(canonicalSha256({ direct: null, parts: response.parts, follow_ups: ids }));
+    expect(agenticAskAnswerSha256V1(response)).toBe(canonicalSha256({ parts: response.parts }));
+    expect(agenticAskAnswerSha256V1({ ...response, follow_ups: ids })).toBe(canonicalSha256({ parts: response.parts, follow_ups: ids }));
   });
 });

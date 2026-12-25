@@ -436,7 +436,7 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   const drafted = Object.hasOwn(input, 'follow_ups');
   const placed = ['thread', 'merge'].filter(key => Object.hasOwn(input, key));
   const labelled = Object.hasOwn(input, 'label');
-  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'direct') ? ['direct'] : []), ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
+  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
   const clarify = input.outcome === 'clarify';
   if (input.schema_version !== 8 || input.kind !== 'echo-clean-person-answer-v8' || !(PERSON_ANSWER_OUTCOMES_V8 as readonly unknown[]).includes(input.outcome) || !Array.isArray(input.citations) || !Array.isArray(input.parts) || (clarify ? input.parts.length !== 0 : input.parts.length === 0 && !previous.includes('recalled'))) fail('Ask response is invalid');
   if (Object.hasOwn(input, 'notice')) text(input.notice, 'Ask response notice', Number.MAX_SAFE_INTEGER, true);
@@ -445,7 +445,6 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   for (const item of citations) { const key = personAnswerCitationKeyV8(item.citation); if (citationKeys.has(key)) fail('Ask response contains duplicate citations'); citationKeys.add(key); }
   const result = {
     schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope: scope(input.scope), outcome: input.outcome as PersonAnswerResponseV8['outcome'], citations: Object.freeze(citations),
-    ...(Object.hasOwn(input, 'direct') ? { direct: statement(input.direct, citations, 'Ask response direct') } : {}),
     parts: Object.freeze(input.parts.map((item) => part(item, citations))),
     ...(Object.hasOwn(input, 'notice') ? { notice: input.notice as string } : {}),
     ...(previous.includes('question') ? { question: fullQuestion(input.question, 'Ask response question') } : {}),
@@ -460,7 +459,7 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   if (result.recalled !== undefined) {
     if (clarify || result.since !== undefined || result.thread !== undefined) fail('Ask response recall is inconsistent');
     if (result.parts.length === 0 && (result.outcome !== (result.recalled.length > 0 ? 'answered' : 'not_found')
-      || result.citations.length !== 0 || result.direct !== undefined || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
+      || result.citations.length !== 0 || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
   }
   if (clarify && drafted) fail('Clarify outcome is inconsistent');
   if (labelled && (clarify || result.thread !== undefined || !previous.includes('question') || previous.includes('since'))) fail('Ask response label is inconsistent');
@@ -476,9 +475,9 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   }
   if (result.outcome === 'answered' && result.parts.some((item) => item.status === 'partial' || item.status === 'not_found')) fail('Answered outcome is inconsistent');
   if (result.outcome === 'partial' && !result.parts.some((item) => item.status === 'partial' || item.status === 'not_found' || item.status === 'records_only')) fail('Partial outcome is inconsistent');
-  if (result.outcome === 'not_found' && (result.direct !== undefined || result.citations.length !== 0 || result.parts.some((item) => item.status !== 'not_found' || item.statements.length !== 0 || item.records !== undefined))) fail('No-evidence outcome is inconsistent');
+  if (result.outcome === 'not_found' && (result.citations.length !== 0 || result.parts.some((item) => item.status !== 'not_found' || item.statements.length !== 0 || item.records !== undefined))) fail('No-evidence outcome is inconsistent');
   if (result.outcome === 'not_found' && result.parts.some(item => item.gap_details?.unsupported_action || item.gap_details?.interrupted)) fail('No-match outcome cannot be an unsupported action or interrupted research');
-  if ((!clarify && previous.includes('choices')) || (clarify && (result.citations.length !== 0 || result.direct !== undefined || result.notice !== undefined || !previous.includes('question') || previous.includes('since')))) fail('Clarify outcome is inconsistent');
+  if ((!clarify && previous.includes('choices')) || (clarify && (result.citations.length !== 0 || result.notice !== undefined || !previous.includes('question') || previous.includes('since')))) fail('Clarify outcome is inconsistent');
   if (previous.includes('since') && (!previous.includes('question') || result.citations.length === 0)) fail('Ask response since is inconsistent');
   if (canonicalJsonBytes(result).byteLength > PERSON_ANSWER_RESPONSE_MAX_BYTES_V4) fail('Ask response exceeds JSON byte bound');
   return Object.freeze(result) as PersonAnswerResponseV8;

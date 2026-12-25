@@ -306,9 +306,7 @@ function ArrangedItems({ view, part, index, block, place, opens }: {
   }
 }
 
-function Arranged({ view, part, index, blocks, opening }: {
-  view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
-}) {
+function Arranged({ view, part, index, blocks }: { view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[] }) {
   const showing = shownArranged(part, blocks, view.shows);
   const titles = shownTitles(blocks, showing);
   const left = (block: ArrangedBlock) => (block.kind !== 'answer' && block.kind !== 'text') || shownPlaces(view, part, index, block.statements).length > 0;
@@ -320,7 +318,7 @@ function Arranged({ view, part, index, blocks, opening }: {
         return (
           <Fragment key={place}>
             {title !== undefined && <h3 class="answer-heading">{title}</h3>}
-            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={opening && place === 0} />
+            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={place === 0} />
           </Fragment>
         );
       })}
@@ -331,7 +329,7 @@ function Arranged({ view, part, index, blocks, opening }: {
 function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
-  const parts = answer.parts.map((part, index) => ({ part, index, opening: index === 0 && !answer.direct })).filter(({ part }) => partShows(part, view.shows));
+  const parts = answer.parts.map((part, index) => ({ part, index })).filter(({ part }) => partShows(part, view.shows));
   const said = answerSays(answer, view.shows);
   const opens = view.lead;
   const rest = opens ? opens.more : said || gaps.length > 0 || empty !== null;
@@ -344,11 +342,9 @@ function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string;
       )}
       {rest && (
         <div class="msg echo agentic-answer">
-          {answer.direct && !opens && <Statement view={view} statement={answer.direct} id="direct" />}
-          {parts.map(({ part, index, opening }) => (
+          {parts.map(({ part, index }) => (
             <section class="answer-part" key={index}>
-              {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
-              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
+              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} />}
               {part.records?.map((statement, place) => <Found key={`record-${place}`} view={view} statement={statement} id={`${index}.r${place}`} />)}
             </section>
           ))}

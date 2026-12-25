@@ -188,8 +188,8 @@ function readableStatements(turn: TimelineTurn, known: TurnChecks | null): Answe
   // The Authority checks a carried sentence's citations again, so they must also vouch for every selected subject.
   const dependencies = turn.subject_citations?.map(citation => JSON.stringify(citation));
   const keys = dependencies && turn.answer.sources.map(source => source.cited && JSON.stringify(subjectCitation(source.cited.citation)));
-  return [turn.answer.direct, ...turn.answer.parts.flatMap(part => [...part.statements, ...(part.records ?? [])])]
-    .filter((statement): statement is AnswerStatement => statement !== undefined && statement.text.trim() !== ''
+  return turn.answer.parts.flatMap(part => [...part.statements, ...(part.records ?? [])])
+    .filter(statement => statement.text.trim() !== ''
       && statement.citation_indexes.every(at => sourceReadable(turn, known, at))
       && (!dependencies || dependencies.every(key => statement.citation_indexes.some(at => keys?.[at] === key))));
 }
@@ -383,7 +383,7 @@ export function recalledMessages(turn: TimelineTurn, entries: readonly TimelineE
 }
 
 export function recallOnly(turn: TimelineTurn): boolean {
-  return turn.recalled !== undefined && turn.answer.parts.length === 0 && turn.answer.direct === undefined;
+  return turn.recalled !== undefined && turn.answer.parts.length === 0;
 }
 
 const MAX_RECALL_MESSAGES = 16;

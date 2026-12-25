@@ -236,12 +236,12 @@ export function recordRead(value: unknown): RecordRead | null {
 
 export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious['purpose'], researchClarification = false, messages?: readonly string[]): Answer {
   const { result, receipt } = validated(validatePersonAskProgressResultLineV3, raw);
-  const { direct, parts, outcome } = result;
+  const { parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
   if (personAnswerThreadsProblemV1(result, threads, previous, researchClarification) !== null
       || !personAnswerRecallFitsV1(result.recalled, messages)) throw new ViewError();
-  return { scope, sources, ...(direct === undefined ? {} : { direct }), parts, outcome, receipt: { looked_through: receipt.looked_through },
+  return { scope, sources, parts, outcome, receipt: { looked_through: receipt.looked_through },
     ...(result.question === undefined ? {} : { question: result.question }),
     ...(result.since === undefined ? {} : { since: result.since.statements }),
     ...(result.choices === undefined ? {} : { choices: result.choices }), ...(result.recalled === undefined ? {} : { recalled: result.recalled }),

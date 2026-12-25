@@ -732,10 +732,10 @@ describe('Ask on the timeline', () => {
     expect(store.checksOf(one)).toEqual({ 2: 'unreadable' });
   });
 
-  it('leaves out a direct answer and a passage research found when they cite a source you can no longer read, on the page and in Copy', async () => {
+  it('leaves out a sentence and a passage research found when they cite a source you can no longer read, on the page and in Copy', async () => {
     const sources = [ticket('THERM-482', '20482'), followUp('itm_timeline-1')];
-    const base = answerOf('What is open on THERM?', sources, [['THERM-482, Sensor drift, is open.', [0]]]);
-    const answer: Answer = { ...base, direct: said('Yes, the trace is still open.', [1], sources),
+    const base = answerOf('What is open on THERM?', sources, [['THERM-482, Sensor drift, is open.', [0]], ['Yes, the trace is still open.', [1]]]);
+    const answer: Answer = { ...base,
       parts: [{ ...base.parts[0]!, records: [said('Confirm the trace is still open.', [1], sources)] }] };
     const one = turn('What is open on THERM?', 2 * DAY, answer);
     checks = items => ok({ items: items.map(item => ({ state: item.citation.kind === 'follow_up' ? 'unreadable' : 'same' })) });

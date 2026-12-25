@@ -253,7 +253,7 @@ describe("an Ask without threads or older turns is today's (ADR-0056)", () => {
     expect(Object.keys(JSON.parse(run.of("resolver")[0]!.user_prompt))).toEqual(["today", "previous", "question"]);
     for (const key of ["thread", "merge"]) expect(response).not.toHaveProperty(key);
     // An answer that says nothing of threads hashes exactly as it did before threads existed.
-    expect(audits[0]!.answer_sha256).toBe(canonicalSha256({ direct: response.direct ?? null, parts: response.parts, question: response.question }));
+    expect(audits[0]!.answer_sha256).toBe(canonicalSha256({ parts: response.parts, question: response.question }));
   });
 
   it("can confirm a single implicit subject before any research starts", async () => {

@@ -49,21 +49,16 @@ describe('an answer\'s first statement is its own short message (ADR-0057)', () 
   const said = (text: string) => ({ text, citation_indexes: [0], private: false });
   const one = (blocks: ArrangedBlock[], statements = [said('Yes, it starts Monday.'), said('The plan moved it.')]): Answer => ({ scope: { kind: 'global' }, sources: [page('1')],
     outcome: 'answered', receipt: { looked_through: 0 }, parts: [{ question: 'When?', status: 'answered', statements, blocks }] });
-  it('leads with a direct answer, or the first sentence shown of a one-part answer that opens with the answer or untitled text, and says whether more follows', () => {
+  it('leads with the first sentence shown of an answer that opens with the answer or untitled text, and says whether more follows', () => {
     expect(answerLead(one([{ kind: 'answer', statements: [0] }, { kind: 'text', statements: [1] }]), () => true)).toMatchObject({ id: '0.0', statement: said('Yes, it starts Monday.'), more: true });
     expect(answerLead(one([{ kind: 'text', statements: [0] }], [said('Only this.')]), () => true)).toMatchObject({ id: '0.0', more: false });
-    expect(answerLead({ ...one(paragraphs([0, 1])), direct: said('Yes.') }, () => true)).toMatchObject({ id: 'direct', more: true });
     expect(answerLead(one([{ kind: 'answer', statements: [0, 1] }]), citations => citations.length === 0)).toBeNull();
   });
-  it('has no separate lead for an answer that opens with a table, points or a titled block, or that has several parts and no direct answer', () => {
+  it('has no separate lead for an answer that opens with a table, points or a titled block', () => {
     const table: ArrangedBlock = { kind: 'table', statements: [0], columns: ['Item'], rows: [{ cells: ['A'], citation_indexes: [0] }] } as ArrangedBlock;
     for (const first of [table, { kind: 'points', ordered: false, statements: [0] }, { kind: 'text', title: 'Dates', statements: [0] }] as ArrangedBlock[]) {
       expect(answerLead(one([first, { kind: 'text', statements: [1] }]), () => true)).toBeNull();
     }
-    const two = one(paragraphs([0, 1]));
-    const parts = [two.parts[0]!, { ...two.parts[0]!, question: 'Who?' }];
-    expect(answerLead({ ...two, parts }, () => true)).toBeNull();
-    expect(answerLead({ ...two, parts, direct: said('Yes.') }, () => true)).toMatchObject({ id: 'direct', more: true });
   });
 });
 
@@ -134,12 +129,10 @@ describe('a table\'s dates read as dates', () => {
 });
 
 describe('Copy answer writes Markdown', () => {
-  it('writes the direct answer, then each text block as a paragraph, with a numbered source appendix', () => {
-    const answer = paragraphed([['We ship annual plans first.', [0, 2]], ['Monthly plans follow.', [1]]], {
-      direct: { text: 'Yes.', citation_indexes: [2], private: false },
-    });
+  it('writes each text block as a paragraph, with a numbered source appendix', () => {
+    const answer = paragraphed([['We ship annual plans first.', [0, 2]], ['Monthly plans follow.', [1]]]);
     expect(markdown(answer, ['Launch plan', 'Pricing', 'Board'])).toBe(
-      'Yes.\n\nWe ship annual plans first.\n\nMonthly plans follow.\n\nSources\n\n1. Launch plan\n2. Pricing\n3. Board');
+      'We ship annual plans first.\n\nMonthly plans follow.\n\nSources\n\n1. Launch plan\n2. Pricing\n3. Board');
   });
 
   it('preserves private scope in copied claims, with no label for links governed by live provider access', () => {
@@ -151,15 +144,6 @@ describe('Copy answer writes Markdown', () => {
     expect(markdown(answer, ['Call notes', 'Private meeting', 'Provider'])).toBe(
       'Call next week. (Only me)\n\nReview approved. (Approver only)\n\nThe provider link is current.\n\nCombined. (Only me, Approver only)\n\nSources\n\n1. Call notes\n2. Private meeting\n3. Provider');
     expect(answerText(answer, () => true)).toContain('Review approved. (Approver only)');
-  });
-
-  it('heads factual parts with their questions and includes partial explanations', () => {
-    const answer: Answer = { ...paragraphed([['Annual first.', [0]]]), sources: [page('1')], outcome: 'partial', parts: [
-      { question: 'What did we agree?', status: 'answered', statements: [{ text: 'Annual first.', citation_indexes: [0], private: false }], blocks: [{ kind: 'text', statements: [0] }] },
-      { question: 'Who approved it?', status: 'not_found', statements: [], gap: 'This was not found. An unchecked row did not fit.', gap_details: { not_found: 'This was not found.' } },
-    ] };
-    expect(markdown(answer, ['Launch plan'])).toBe(
-      '## What did we agree?\n\nAnnual first.\n\nThis was not found.\n\nSources\n\n1. Launch plan');
   });
 
   it('keeps fixed messages but hides source-derived absence when any cited source becomes unreadable', () => {

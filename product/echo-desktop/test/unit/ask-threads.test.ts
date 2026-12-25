@@ -1416,8 +1416,9 @@ describe('one Ask transcript per scope', () => {
 
   it('reserves space for an older topical message when ordinary context drops it', async () => {
     const old = turn('Uranium budget? ' + 'extended '.repeat(1800).trimEnd(), 30 * DAY);
-    const ordinary = Array.from({ length: 24 }, (_, i) => turn('Other update ' + i + '?', (24 - i) * DAY,
-      { thread: old.id, follows: old.id, answer: answerOf('Other update?', GLOBAL, { direct: said('z'.repeat(55_000), [0]) }) }));
+    const statements = [said('z'.repeat(55_000), [0])];
+    const answer = answerOf('Other update?', GLOBAL, { parts: [{ question: 'Other update?', status: 'answered', statements, blocks: paragraphs(statements) }] });
+    const ordinary = Array.from({ length: 24 }, (_, i) => turn('Other update ' + i + '?', (24 - i) * DAY, { thread: old.id, follows: old.id, answer }));
     seed(old, ...ordinary);
     const store = await opened(old.id);
     await store.ask('What was my wording about the uranium budget?');

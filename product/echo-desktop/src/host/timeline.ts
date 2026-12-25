@@ -239,7 +239,6 @@ const followUps = (value: unknown): boolean => Array.isArray(value) && value.len
 function answer(value: unknown): value is TimelineAnswer {
   if (!record(value) || !scope(value.scope) || !OUTCOMES.has(value.outcome)) return false;
   if (!Array.isArray(value.sources) || !value.sources.every(source)) return false;
-  if (value.direct !== undefined && !statement(value.direct)) return false;
   if (value.follow_ups !== undefined && !followUps(value.follow_ups)) return false;
   return Array.isArray(value.parts) && value.parts.every(part => record(part) && string(part.question) && STATUSES.has(part.status)
     && statements(part.statements) && (part.gap === undefined || string(part.gap)) && (part.gap_details === undefined || gapDetails(part.gap_details)) && (part.records === undefined || statements(part.records))

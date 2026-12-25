@@ -251,7 +251,6 @@ export type AskResearchSubject = PersonAnswerResearchSubjectV1;
 export interface Answer {
   readonly scope: AskScope;
   readonly sources: readonly AnswerSource[];
-  readonly direct?: AnswerStatement;
   /** Empty when Ask asks which one (`clarify`), or when the reply only recalls earlier messages. */
   readonly parts: readonly AnswerPart[];
   readonly outcome: 'answered' | 'partial' | 'not_found' | 'clarify';

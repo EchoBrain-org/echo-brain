@@ -6,7 +6,7 @@ export function agenticAskResponseFitsV1(response: unknown): boolean {
   return canonicalJsonBytes(response).byteLength <= PERSON_ANSWER_RESPONSE_MAX_BYTES_V4;
 }
 
-/** The answer as its audit binds it. Fields a request does not use are left out, so an older answer keeps its hash. */
+/** The answer as its audit binds it. Fields a request does not use are left out. */
 export function agenticAskAnswerSha256V1(response: PersonAnswerResponseV8, drafts?: readonly AskFollowUpDraftV1[]): Sha256Digest {
   const previous = {
     ...(response.question === undefined ? {} : { question: response.question }), ...(response.since === undefined ? {} : { since: response.since }),
@@ -15,5 +15,5 @@ export function agenticAskAnswerSha256V1(response: PersonAnswerResponseV8, draft
   };
   const followUps = response.follow_ups === undefined ? {} : { follow_ups: drafts ?? response.follow_ups };
   const placed = { ...(response.thread === undefined ? {} : { thread: response.thread }), ...(response.merge === undefined ? {} : { merge: response.merge }), ...(response.label === undefined ? {} : { label: response.label }) };
-  return canonicalSha256({ direct: response.direct ?? null, parts: response.parts, ...previous, ...followUps, ...placed });
+  return canonicalSha256({ parts: response.parts, ...previous, ...followUps, ...placed });
 }

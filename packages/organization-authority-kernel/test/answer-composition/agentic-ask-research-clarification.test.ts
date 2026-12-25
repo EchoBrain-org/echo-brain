@@ -258,7 +258,7 @@ describe('clarification discovered during Ask research', () => {
       ...(mode === 'Ask again' ? { previous: { purpose: 'ask_again', question: comparison, asked_at: '2026-11-27T12:00:00.000Z', statements: [], citations: [] } as const } : {}) });
     expect(res.outcome).toBe('answered');
     expect(res.citations.map(item => item.citation)).toEqual(pilots.map(pilot => pilot.citation));
-    const statements = [res.direct, ...res.parts.flatMap(part => part.statements)].filter(value => value !== undefined);
+    const statements = res.parts.flatMap(part => part.statements);
     for (const [index, pilot] of pilots.entries()) {
       expect(statements).toContainEqual(expect.objectContaining({ text: pilot.text, citation_indexes: [index] }));
     }

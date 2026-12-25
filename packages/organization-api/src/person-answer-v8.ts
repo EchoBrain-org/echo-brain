@@ -1,5 +1,5 @@
 import type { PersonAnswerCitationV3, PersonAnswerScopeV3 } from './person-answer-v3.js';
-import type { PersonAnswerPartV4, PersonAnswerStatementV4, PersonEvidenceKindV1, PersonEvidenceVisibilityV1 } from './person-answer-v4.js';
+import type { PersonAnswerPartV4, PersonEvidenceKindV1, PersonEvidenceVisibilityV1 } from './person-answer-v4.js';
 import type { PersonAnswerChoiceV1, PersonAnswerSinceV1, PersonAnswerThreadPlacementV1 } from './person-answer-previous-v1.js';
 import type { PersonFollowUpCitationV1, PersonFollowUpRefV1 } from './person-follow-up-evidence-v1.js';
 import type { PersonItemRefV1 } from './person-list-v1.js';
@@ -36,7 +36,6 @@ export interface PersonAnswerResponseV8 {
   readonly scope: PersonAnswerScopeV3;
   readonly outcome: (typeof PERSON_ANSWER_OUTCOMES_V8)[number];
   readonly citations: readonly PersonAnswerCitationV8[];
-  readonly direct?: PersonAnswerStatementV4;
   readonly parts: readonly PersonAnswerPartV4[];
   readonly notice?: string;
   readonly question?: string;

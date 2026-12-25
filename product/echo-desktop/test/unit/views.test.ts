@@ -191,13 +191,12 @@ describe('view models copy only what the renderer may see', () => {
     const answer = answerView(askLine({
       schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'partial',
       citations: [{ citation, kind: 'decision', label: 'Project review', visibility: 'project' }],
-      direct: { text: 'A summary.', citation_indexes: [0], private: false },
       parts: [{ question: 'What changed?', status: 'records_only', statements: [], gap: 'No prose was available.',
         records: [{ text: 'Exact\n  fallback', citation_indexes: [0], private: false }] }],
       notice: 'Meeting records were unavailable.',
     }), { kind: 'global' });
     expect(answer).toMatchObject({ outcome: 'partial',
-      direct: { private: false, citation_indexes: [0] }, parts: [{ status: 'records_only', records: [{ text: 'Exact\n  fallback' }] }],
+      parts: [{ status: 'records_only', records: [{ text: 'Exact\n  fallback' }] }],
       sources: [{ kind: 'record', label: 'Project review', record: { policy_id: 'project-members-readable-person-v1' } }],
     });
     expect(answer).not.toHaveProperty('notice');
