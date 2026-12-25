@@ -65,7 +65,7 @@ after the membership ended writes nothing.
 ### Reading
 
 A provider link MUST NOT grant a read. Every Person read resolves the reader
-again:
+again. A record read goes this way:
 
 ```text
 bearer credential + session family + OIDC binding
