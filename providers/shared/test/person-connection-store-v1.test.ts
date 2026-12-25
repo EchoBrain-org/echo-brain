@@ -91,6 +91,8 @@ describe('shared Atlassian custody with separate product identities', () => {
     ['an unknown status', { status: 'paused' }],
     ['no status', { status: undefined }],
     ['an unknown failure reason', { failure_reason: 'tired' }],
+    ['no failure reason', { failure_reason: undefined }],
+    ['an unreadable expiry', { expires: 'soon' }],
   ])('refuses an attempt row that names %s', (_name, change) => {
     const database = new Database(':memory:');
     try {
