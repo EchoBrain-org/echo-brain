@@ -1716,6 +1716,7 @@ describe('refreshing the current facts beside an earlier quote', () => {
     checks = items => ok({ items: items.map(() => ({ state: 'unreadable' })) });
     store.askAgain(prior.id); await flush();
     expect(calls('ask.run')).toHaveLength(0);
+    expect(store.getState().toast).toBe('The live question could not be verified.');
     expect(store.askAgainOffered(prior)).toBe(false);
     expect(kept()).toHaveLength(2);
   });

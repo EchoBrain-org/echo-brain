@@ -650,6 +650,23 @@ describe('every turn of a thread was asked in its home (R9)', () => {
     expect(store.threadShown()).toMatchObject({ id: again.id, home: GLOBAL });
     expect(strays(store)).toEqual([['What did the board decide?'], ['What did the board decide?']]);
   });
+
+  it('starts a conversation of its own for words typed after such a turn, and does not open it in the thread that keeps it', async () => {
+    const tests = threadIn(inApollo, ['Which tests fail?', 4 * DAY]);
+    const stray = turn('What did the board decide?', DAY, { thread: tests[0]!.id });
+    seed(...tests, stray);
+    const store = await startStore();
+    await store.ask('since when?');
+    await flush();
+    expect(asked()[0]).toMatchObject({ scope: GLOBAL, threads: [] });
+    expect(asked()[0]).not.toHaveProperty('previous');
+    const own = kept().at(-1)!;
+    expect(own).toMatchObject({ text: 'since when?', follows: null, thread: own.id, carried: [] });
+    for (const [at, opened] of [[stray, null], [tests[0]!, tests[0]!.id]] as const) {
+      await store.openThread(tests[0]!.id, at.id);
+      expect(store.getState().ask).toMatchObject({ thread: { id: tests[0]!.id }, opened, focus: opened });
+    }
+  });
 });
 
 describe('the way out of every wait', () => {
@@ -760,6 +777,19 @@ describe('the way out of every wait', () => {
     expect(store.getState().ask?.failed).toBeNull();
   });
 
+  it('keeps a first question that could not be saved on the page, with its retry, when the timeline is read again without it', async () => {
+    const store = await startStore();
+    held.hold('timeline.put')(fail('invalid_output'));
+    await store.ask('First ever?');
+    await readAgain(store);
+    expect(store.getState().timeline.entries).toEqual([]);
+    expect(await questions(store)).toEqual(['First ever?']);
+    click(byTestId(await page(store), 'ask-retry')[0]);
+    await flush();
+    expect(asked()).toMatchObject([{ question: 'First ever?' }]);
+    expect(await questions(store)).toEqual(['First ever?']);
+  });
+
   it('keeps Ask closed until the current account’s own read returns after a switch', async () => {
     seeded();
     const firstRead = held.hold('timeline.read');
@@ -843,6 +873,20 @@ describe('labels on the desktop (R2)', () => {
     expect(asked().at(-1)!.previous).toMatchObject({ purpose: 'follow_up', label: 'pilot: start, owns' });
   });
 
+  it('sends the label with the words a person typed, never with the choice they picked, which a model wrote', async () => {
+    const pilot = turn('When does the pilot start?', DAY, { label: 'pilot: start' });
+    seed(pilot);
+    const choices = [{ label: 'THERM-482', question: 'Who owns THERM-482?' }, { label: 'THERM-490', question: 'Who owns THERM-490?' }];
+    script = params => (params.question === 'who owns it?'
+      ? ok({ scope: GLOBAL, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 }, question: 'who owns it?', choices }) : null);
+    const store = await opened(pilot.id);
+    await store.ask('who owns it?');
+    store.chooseClarified(choices[0]!);
+    await flush();
+    const previous = { purpose: 'follow_up', question: pilot.question };
+    expect(asked()).toMatchObject([{ question: 'who owns it?', previous: { ...previous, label: 'pilot: start' } }, { question: choices[0]!.question, previous }]);
+    expect(asked()[1]!.previous).not.toHaveProperty('label');
+  });
 });
 
 describe('ECHO joins conversations by linking, never by moving (R16)', () => {
@@ -1321,6 +1365,18 @@ describe('one Ask transcript per scope', () => {
     expect(previous.statements).toEqual([]);
   });
 
+  it.each([['same', [0]], ['unreadable', undefined], ['unknown', undefined]])('points a follow-up at what an answer on a selected subject quoted only while that subject reads (%s)', async (state, quoted) => {
+    const promise = turn('I will send Maya the July sheet.', 2 * DAY);
+    const recall = turn('What did I promise?', DAY, { thread: promise.id, follows: promise.id, recalled: [{ turn: promise.id }], subject_citations: [pilot.citation] });
+    seed(promise, recall);
+    checks = items => ok({ items: items.map(item => ({ state: item.citation.ticket_id === '10001' ? state : 'same' })) });
+    const store = await opened(promise.id);
+    await store.ask('Did I send it?');
+    const previous = asked()[0]!.previous as AskPrevious;
+    expect(previous.messages).toEqual([promise.text, recall.text]);
+    expect(previous.recalled).toEqual(quoted);
+  });
+
   it('quotes separately submitted clarifications individually after restart, preserving line breaks within a single submission', async () => {
     const store = await startStore();
     script = () => offer([pilot, partner]);
@@ -1340,6 +1396,11 @@ describe('one Ask transcript per scope', () => {
     expect(recall.recalled).toEqual([{ turn: answeredTurn.id, clarification: 2 }, { turn: answeredTurn.id, clarification: 1 }]);
     const entries = store.getState().timeline.entries;
     expect(recalledMessages(recall, entries).map(row => row.text)).toEqual([second, first]);
+    const tree = await page(store);
+    const getElementById = vi.fn();
+    vi.stubGlobal('document', { getElementById });
+    for (const link of elements(tree).filter(node => node.type === 'button' && text(node) === 'Earlier message')) click(link);
+    expect(getElementById.mock.calls.map(([id]) => elements(tree).filter(node => node.props.id === id).map(text))).toEqual([[second], [first]]);
   });
 
   it('reserves space for an older topical message when ordinary context drops it', async () => {
@@ -1547,7 +1608,8 @@ describe('one Ask transcript per scope', () => {
     const one = threadIn(GLOBAL, ['March release?', 3 * DAY])[0]!;
     const two = threadIn(GLOBAL, ['June release?', 2 * DAY])[0]!;
     const latest = threadIn(GLOBAL, ['Pricing?', DAY])[0]!;
-    seed(one, two, latest);
+    const inProject = threadIn(inApollo, ['Apollo release?', 4 * DAY])[0]!;
+    seed(inProject, one, two, latest);
     const store = await startStore();
     script = params => params.threads ? elsewhere(params, [placeOf(params, one.text), placeOf(params, two.text)]) : answered(params);
     await store.ask('Did the release ship?');
@@ -1555,11 +1617,14 @@ describe('one Ask transcript per scope', () => {
     expect(pending).toMatchObject({ needs_clarification: true });
     expect(pending).not.toHaveProperty('answer');
     expect(store.clarifyThreads().map(t => t.id)).toEqual([one.id, two.id]);
+    const shown = store.getState();
+    const clarify = shown.ask!.clarify as Extract<NonNullable<typeof shown.ask>['clarify'], { kind: 'threads' }>;
+    expect(store.clarifyThreads({ ...shown, ask: { ...shown.ask!, clarify: { ...clarify, threads: [inProject.id, ...clarify.threads] } } }).map(t => t.id)).toEqual([one.id, two.id]);
     await store.chooseThread(one.id);
     expect(asked()[1]).toMatchObject({ previous: { question: one.question } });
     expect(asked()[1]).not.toHaveProperty('threads');
     expect(kept().at(-1)).toMatchObject({ id: pending.id, thread: one.id, answer: { outcome: 'answered' } });
-    expect(kept()).toHaveLength(4);
+    expect(kept()).toHaveLength(5);
   });
 
   it('places a standalone quick reply in the topic it names and keeps only the user’s words as typed history', async () => {
@@ -1631,8 +1696,9 @@ describe('one Ask transcript per scope', () => {
   it.each([['manual', 'readable'], ['automatic', 'readable'], ['manual', 'revoked']])(
     'adds typed detail to the live %s Billing question while the ticket is %s', async (selection, access) => {
       const billing = turn('Who owns billing?', 3 * DAY), payments = turn('Who owns payments?', 2 * DAY);
+      const statements = [said('ORION-7 is open.', [0])];
       const pricing = turn('Who owns pricing?', DAY, { answer: answerOf('Who owns pricing?', GLOBAL,
-        { sources: [ticket('ORION-7', '30007')], parts: [{ question: 'Who owns pricing?', status: 'answered', statements: [said('ORION-7 is open.', [0])] }] }) });
+        { sources: [ticket('ORION-7', '30007')], parts: [{ question: 'Who owns pricing?', status: 'answered', statements, blocks: paragraphs(statements) }] }) });
       seed(billing, payments, pricing);
       const store = await startStore();
       const typed = 'Who owns it?', detail = 'The team, please.';

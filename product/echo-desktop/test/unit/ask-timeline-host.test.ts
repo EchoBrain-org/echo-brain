@@ -136,7 +136,8 @@ describe('the timeline file (C5)', () => {
     const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null, authored: true };
     putTimeline(person, ARI, pending);
     putTimeline(person, ARI, last);
-    for (const bad of [{ authored: undefined }, { clarification: 'One.' }, { action: 'again' }, { action: 'other', follows: last.id }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
+    for (const bad of [{ authored: undefined }, { clarification: 'One.' }, { action: 'again' }, { action: 'other', follows: last.id }, { follows: 'turn-0' }, { follows: undefined },
+      { fixed: false }, { candidate: false }, { needs_clarification: false }, { thread: first.thread }, { question: first.question }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
     putTimeline(person, ARI, { ...pending, needs_clarification: true });
     expect(readTimeline(person, ARI)).toEqual([{ ...pending, needs_clarification: true }, last]);
     expect(readTimeline(person, MINA)).toEqual([]);
