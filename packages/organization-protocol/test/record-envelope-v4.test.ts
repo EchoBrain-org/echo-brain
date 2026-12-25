@@ -431,6 +431,50 @@ describe("private D3-2 record envelope v4", () => {
     );
   });
 
+  it("creates no envelope from a malformed input or a signature by another key", async () => {
+    const authority = testAuthority();
+    const create = (
+      patch: Record<string, unknown> = {},
+      lineage = STATE_LINEAGE_ID,
+      sign = authority.sign,
+    ) =>
+      createOrganizationRecordEnvelopeV4(
+        { ...envelopeInput(), ...patch },
+        authority.pinned,
+        lineage,
+        sign,
+        codecs,
+      );
+    await expect(create()).resolves.toBeDefined();
+    for (const [patch, message] of [
+      [{ delivery_binding_id: "forbidden" }, "unexpected shape"],
+      [{ envelope_id: "" }, "envelope_id"],
+      [{ issued_at: "yesterday" }, "issued_at"],
+      [{ predecessor_position: 1 }, "both be null or both be present"],
+      [{ human_act_record_input: {} }, "codec is unknown"],
+      [{ source_provenance: processorProvenance() }, "source provenance"],
+      [{ processor_provenance: sourceProvenance() }, "processor provenance"],
+      [
+        { source_provenance: sourceProvenance({ organization_id: "org_other" }) },
+        "Source provenance does not match the record coordinates",
+      ],
+      [
+        { processor_provenance: processorProvenance({ authority_id: "oau_other" }) },
+        "Processor provenance does not match the record coordinates",
+      ],
+    ] as const) {
+      await expect(create(patch)).rejects.toThrow(new RegExp(message, "i"));
+    }
+    await expect(create({}, "")).rejects.toThrow("state");
+
+    const another = testAuthority();
+    await expect(
+      create({}, STATE_LINEAGE_ID, async (bytes) =>
+        another.sign(bytes, another.descriptor.signing_key.key_id),
+      ),
+    ).rejects.toThrow("signature is invalid");
+  });
+
   it("rejects record, signature, key, pin, lineage, and cross-version substitution", async () => {
     const authority = testAuthority();
     const envelope = await createOrganizationRecordEnvelopeV4(
