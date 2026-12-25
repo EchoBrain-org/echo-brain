@@ -417,7 +417,7 @@ coordinates on retry; no local queue or automatic upload exists. The V2
 2026-09-30.
 
 Ask reads authorized uploads wherever it is asked. `person ask-source
---project <project-id>` still limits one read to material filed in that
+--project <project-id>` limits one read to material filed in that
 project.
 
 `person list --only-me` lists the uploads only the person can read from

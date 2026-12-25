@@ -58,6 +58,10 @@ change what a rule means, and do not give its number to another rule.
 | `INV-11B` | Permission-aware derived retrieval begins with text-free, rebuildable facts. Layer 2 creates a request-local scope over provenance-bound facts; protected content/search/embeddings/statistics/cross-record projections require that scope and one versioned generation contract. |
 | `INV-12` | Content-visibility approval binds consequence. Human-visible consequence, exact actor principal/membership, complete presented release draft, and provider evidence are cryptographically bound over Authority semantic bytes and verified before append. |
 
+The full statements of `INV-01` to `INV-10` are in git at `39db068`, as
+normative invariants 1 to 10 of
+`docs/product/2026-08-09-organization-permission-architecture.md`.
+
 The `AD-*` ids in ADR-0001, ADR-0017 and ADR-0018 name design rules of August
 2026. Their text is in git at `39db068`.
 
