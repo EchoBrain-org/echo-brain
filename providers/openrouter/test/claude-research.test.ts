@@ -124,6 +124,20 @@ it.each([false, true])('offers the native clarify tool when the client opts in: 
     model_request: async (_request, send) => (await send(new AbortController().signal)).value });
 });
 
+it.each([false, true])('guides native ownership research only when follow-ups are available: %s', async available => {
+  const source_catalog = available ? [{ source: 'meetings' }, { source: 'follow_ups' }] : [{ source: 'meetings' }];
+  const driver = createClaudeResearchDriverV1({ model, forward: async ({ res }) => { res.end('{}'); return {}; },
+    run: async input => {
+      for (const term of ['{"source":"follow_ups"}', '{"source":"follow_ups","owner":"No owner yet"}', 'not sent yet', 'due_at']) {
+        expect(input.system.includes(term), term).toBe(available);
+      }
+      await fetch(`${input.base_url}/v1/messages`, { method: 'POST', body: JSON.stringify({ model, messages: [] }) });
+    } });
+  await driver.run({ initial: { source_catalog }, question: true, list_available: true,
+    signal: new AbortController().signal, silence_ms: 60_000, call: async () => ({}),
+    model_request: async (_request, send) => (await send(new AbortController().signal)).value });
+});
+
 it('delivers provider errors to the SDK and freshly admits its retry without latching an access failure', async () => {
   let checks = 0, forwards = 0;
   const errors: unknown[] = [];
