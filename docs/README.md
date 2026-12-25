@@ -66,7 +66,7 @@ linked by stable ID, and not copied between component pages.
 - [Decisions](decisions/README.md): rationale and supersession history.
 - [Failure patterns](failure-patterns/README.md): reusable boundary failures and controls.
 - [Operations](operations/README.md): investigative playbooks and outcome runbooks.
-- [Qualification](qualification/README.md): matrices, exact-run reports, and evidence indexes.
+- [Qualification](qualification/README.md): what a qualification record is, and the evidence index.
 - [RFCs](rfcs/README.md): proposed cross-component changes.
 
 Read [contributing](contributing.md) before changing a durable record.

@@ -273,10 +273,10 @@ side-effect boundary.
   Processing identity also includes processor adapter, instance, and version.
 - Adapter identity names a capability implementation, not a provider account,
   ECHO human, membership, or permission. Consequential provider actions must
-  resolve the separate connection, persisted adapter binding, tenant-scoped
-  provider actor, external identity link, exact principal/membership tenure,
-  and explicit action capability required by
-  [INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md).
+  resolve the verified connection, the tenant-scoped external identity link, and
+  the exact principal and membership tenure, as
+  [INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md)
+  requires.
 - Repeating the same source, processing, or approval operation is idempotent.
 - A cursor returns only to the exact source instance and version that issued
   it.
