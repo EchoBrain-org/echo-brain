@@ -12,8 +12,7 @@ import {
   type DocumentTextChunk, type ExtractionBudgets, type ExtractionStatus,
 } from './document-extraction-types.js';
 
-// Parser imports happen after disabling network APIs. Only in-memory documents
-// enter the parsers; neither a URL nor a filesystem path is passed to them.
+// Disable the network APIs before the parsers load: each parser is a dynamic import below.
 const noNetwork = () => { throw new Error('Document extraction cannot access the network'); };
 http.request = noNetwork; http.get = noNetwork;
 https.request = noNetwork; https.get = noNetwork;
@@ -47,14 +46,12 @@ class TextCollector {
   partialMessage: string | null = null;
   markPartial(message: string): void { this.partial = true; this.partialMessage ??= message; }
   append(text: string, anchor_kind: DocumentTextChunk['anchor_kind'], anchor_start: number): void {
-    // NUL cannot be represented safely by downstream search; retain a visible
-    // replacement. All other whitespace and Unicode survive extraction.
+    // Downstream search cannot represent NUL.
     const encoded = Buffer.from(text.replaceAll('\0', '\uFFFD'));
     let cursor = 0;
     while (cursor < encoded.length) {
       const last = this.chunks.at(-1);
-      // Text and Word paragraph anchors identify the first source paragraph in
-      // a packed chunk. PDF pages remain independent source spans.
+      // A packed chunk keeps the anchor of its first paragraph; a chunk never spans two PDF pages.
       const previous = last?.anchor_kind === anchor_kind && (anchor_kind === 'paragraph' || last.anchor_start === anchor_start) ? last : undefined;
       const room = previous ? limits.chunkBytes - Buffer.byteLength(previous.text) : 0;
       let merge = room >= Math.min(4, encoded.length - cursor);
@@ -70,8 +67,7 @@ class TextCollector {
         return end;
       };
       let end = boundedEnd(merge ? room : limits.chunkBytes);
-      // Keep ordinary search tokens whole across chunks. A token longer than a
-      // complete chunk necessarily spans chunks; source bytes remain preserved.
+      // Cut at whitespace so a search token stays whole; a token longer than a chunk is still split.
       if (end < encoded.length) {
         let prefix = encoded.subarray(cursor, end).toString('utf8');
         let whitespace = /\s+(?=\S*$)/u.exec(prefix);
@@ -105,9 +101,8 @@ class TextCollector {
 }
 
 async function preflightDocx(): Promise<void> {
-  // JSZip (used by Mammoth) reads central records beyond the declared count.
-  // Require one exact, non-ZIP64 central directory so both parsers see the same
-  // bounded entries; small .docx files never require ZIP64 or multi-disk ZIP.
+  // JSZip (used by Mammoth) reads central records beyond the declared count, so require one exact, non-ZIP64
+  // central directory that both parsers read the same way.
   const endOffset = bytes.lastIndexOf(Buffer.from('504b0506', 'hex'));
   if (endOffset < 0 || endOffset + 22 > bytes.length) malformed();
   const centralOffset = bytes.readUInt32LE(endOffset + 16);
@@ -149,8 +144,7 @@ async function preflightDocx(): Promise<void> {
       const header = await zip.readLocalFileHeaderPromise(entry);
       if (!header.fileName.equals(entry.fileNameRaw) || header.compressionMethod !== entry.compressionMethod
         || header.generalPurposeBitFlag !== entry.generalPurposeBitFlag) malformed();
-      // Bit 3 means a trailing data descriptor owns these values. For ordinary
-      // local headers, require the central and local records to agree exactly.
+      // Flag bit 3: the CRC and sizes are in a trailing data descriptor, not in the local header.
       const localOffset = entry.relativeOffsetOfLocalHeader;
       if ((entry.generalPurposeBitFlag & 0x08) === 0 && (bytes.readUInt32LE(localOffset + 14) !== entry.crc32
         || bytes.readUInt32LE(localOffset + 18) !== entry.compressedSize
@@ -196,8 +190,6 @@ async function preflightDocx(): Promise<void> {
       if (entryBytes !== entry.uncompressedSize || checksum !== entry.crc32) malformed();
     }
     if (!contentTypes.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')) malformed();
-    // Raw text extraction does not evaluate macros, and macro-bearing input is
-    // not silently accepted as ordinary .docx.
     if ([...names].some((name) => /(?:vbaproject\.bin|activex\/)/i.test(name))) malformed();
   } finally { zip.close(); }
 }
@@ -211,7 +203,6 @@ async function extract(): Promise<DocumentExtractionResult> {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (text.includes('\0') || /^(?:%PDF-|PK\u0003\u0004)/.test(text)) malformed();
     let paragraph = 1;
-    // Preserve separators and whitespace. Anchors identify extracted paragraphs.
     for (const match of text.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
       if (!match[0]) continue;
       collector.append(match[0], 'paragraph', paragraph++);
@@ -225,8 +216,7 @@ async function extract(): Promise<DocumentExtractionResult> {
     if (bytes.readUInt32LE(0) !== 0x04034b50) malformed();
     await preflightDocx();
     const mammoth = (await import('mammoth')).default;
-    // extractRawText uses the default-denied externalFileAccess option and does
-    // not render HTML/images, execute fields, or evaluate scripts.
+    // Mammoth denies external file access by default.
     const extracted = await mammoth.extractRawText({ buffer: bytes });
     let paragraph = 1;
     for (const part of extracted.value.split(/(?<=\n\n)/)) {
@@ -245,7 +235,7 @@ async function extract(): Promise<DocumentExtractionResult> {
     if (!bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) malformed();
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const loading = pdfjs.getDocument({
-      // PDF.js 6 removed eval/JIT generation; no isEvalSupported opt-in exists.
+      // PDF.js 6 has no isEvalSupported option: it never generates code with eval.
       data: Uint8Array.from(bytes), useSystemFonts: false,
       useWorkerFetch: false, disableFontFace: true, disableAutoFetch: true,
       disableStream: true, stopAtErrors: true, verbosity: 0,

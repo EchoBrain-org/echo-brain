@@ -15,7 +15,6 @@ import {
 } from "../core/index.js";
 import type { ExtractionFailureStageV1 } from "./extraction-failure-stage-v1.js";
 
-/** The exact retained revision of a meeting, which every approval decision freezes. */
 export function retainedMeetingSourceCoordinateV1(database: Database.Database, organizationId: string, meeting: MeetingDocument) {
   const source = meetingSourceEnvelopeV1(meeting);
   const row = database.prepare('SELECT revision_sha256 FROM authority_source_revisions_v1 WHERE organization_id=? AND source_id=? AND revision_id=?')
@@ -138,37 +137,21 @@ function admissionFrom(
   });
 }
 
-/**
- * The concrete Authority cursor store for the admitted meeting source. Advances
- * compare the expected persisted cursor inside one SQLite transaction, so no
- * runner can overwrite a newer checkpoint; one whose queue changed only by other
- * imports is rebased through the source's port.
- */
 export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeetingProcessingStateV1, ApprovalWorkflowStateV1 {
   constructor(
     private readonly database: Database.Database,
     private readonly sourceCursorPolicy: AdmittedMeetingSourceCursorPolicyV1,
-    /**
-     * The caller must name the processor adapter selected by its runtime
-     * bundle. An admitted source cannot be reopened through a different
-     * decision processor implementation by accident.
-     */
+    /** An admitted source must never be reopened through a different decision processor. */
     private readonly expectedProcessorAdapterId: string,
     private readonly now: () => string = () => new Date().toISOString(),
-    /** The personal source this state reads and writes; every source names its own key. */
     private readonly sourceKey: string,
     private readonly requireSourceCurrent: () => void = () => {},
-    /**
-     * Runs inside the cursor-advance transaction, after the compare-and-set succeeds, so a source can
-     * settle what the advance consumed atomically with it. A throw rolls the advance back.
-     */
+    /** Runs inside the cursor-advance transaction; a throw rolls the advance back. */
     private readonly afterCursorAdvance: (transition: { readonly expected_cursor: string; readonly next_cursor: string }) => void = () => {},
     /**
-     * The source's opaque cursor rebase: where a pull from `expected_cursor` that produced `next_cursor` advances from
-     * `current_cursor` when other imports were queued or cancelled since, or undefined when what the pull consumed is
-     * no longer queued or anything else changed. Stage, park and advance all pass the pull's real next cursor: a
-     * transition that consumes nothing (`next_cursor` equal to `expected_cursor`) accepts any queue change.
-     * Without it, any change since the pull refuses.
+     * Where a pull advances from `current_cursor` when only other imports were queued or cancelled since. Must be
+     * undefined when what the pull consumed is no longer queued or anything else changed. A transition that consumes
+     * nothing (`next_cursor` equal to `expected_cursor`) accepts any queue change.
      */
     private readonly rebaseCursor: (transition: { readonly expected_cursor: string; readonly next_cursor: string; readonly current_cursor: string }) => string | undefined = () => undefined,
   ) {
@@ -191,11 +174,7 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     })();
   }
 
-  /**
-   * Recheck custody after an awaited provider pull, inside the transaction that
-   * will retain the source. This closes revocation between readAdmission and
-   * source admission without coupling the generic store to meeting policy.
-   */
+  /** Must run inside the custody transaction: access can be revoked between readAdmission and source admission. */
   assertCurrentSourceAdmission(expectedSource: AdapterIdentity): void {
     if (!this.database.inTransaction) throw new Error("source admission guard requires the custody transaction");
     this.requireSourceCurrent();
@@ -258,12 +237,8 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       });
       const meetingJson = canonicalJson(input.meeting);
       const decisionsJson = canonicalJson(input.decisions);
-      // A source page can be retried after its cursor has advanced, and the
-      // processor can produce a different observation of the same revision.
-      // Neither event may create another approval. The admission's persisted
-      // semantic identity fixes the admitted source/processor configuration;
-      // the meeting's provider identity fixes the admitted source revision.
-      // The first writer below remains the immutable audit snapshot.
+      // The identity leaves out the model's output: a retried page or a second extraction of the same revision must not
+      // create another approval, and the first write stays the audit snapshot.
       const candidateSemanticSha256 = candidateSemanticDigest({
         admission_semantic_input_sha256: admission.semantic_input_sha256,
         external_id: input.meeting.provenance.external_id,
@@ -300,8 +275,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       const semanticChanged =
         previous === undefined ||
         previous.review_semantic_sha256 !== reviewSemanticSha256;
-      // No card without a commitment: an extraction with no decision and no action (rationales alone included)
-      // queues no proposal, and the meeting stays in its importer's custody.
       const disposition =
         !semanticChanged
           ? "coalesced"
@@ -366,7 +339,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
           )
           .run(candidateId, approvalId, stageCommandId, now);
       }
-      // A candidate for the lineage supersedes any revision of it that was parked.
       this.database
         .prepare("DELETE FROM authority_live_source_held_extractions_v1 WHERE source_key = ? AND review_lineage_id = ?")
         .run(this.sourceKey, reviewLineageId);
@@ -456,12 +428,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       });
   }
 
-  /**
-   * Freezes one proposal: queued -> staged in one guarded UPDATE that writes the
-   * snapshot, its digest and the suggested projects together. A staged proposal
-   * returns as is when the snapshot bytes match (its suggestions stay as first
-   * frozen) and throws otherwise; a superseded proposal returns as is.
-   */
   freezeProposal(input: FreezeApprovalProposalInputV1): ApprovalWorkflowOutboxV1 {
     return this.database.transaction(() => {
       const current = this.outbox(input.candidate_id);
@@ -504,9 +470,7 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     readonly expected_cursor: string;
     readonly next_cursor: string;
   }): Promise<"advanced" | "state_drift" | "revoked"> {
-    // `advanceCursor` is public and can be called by a resumed worker before
-    // it has re-read the admission. Revalidate the persisted adapter identities
-    // before it mutates the checkpoint.
+    // A resumed worker can call this before it has re-read the admission.
     const admission = this.admission();
     assertAdmissionAdapterIdentity(
       admission,
@@ -523,7 +487,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     const updatedAt = this.canonicalNow();
     return this.database.transaction(() => {
       this.requireSourceCurrent();
-      // Other imports queued or cancelled since the pull are kept: the advance moves from the current cursor to the rebased one.
       const at = (this.database.prepare("SELECT cursor FROM authority_live_source_progress_v2 WHERE source_key = ?").pluck().get(this.sourceKey) as string | undefined) ?? input.expected_cursor;
       const rebased = at === input.expected_cursor ? undefined : this.rebaseCursor({ ...input, current_cursor: at });
       if (rebased !== undefined) this.sourceCursorPolicy.assert_live_cursor(rebased);
@@ -560,10 +523,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     }).immediate();
   }
 
-  /**
-   * Never moves the cursor. Given the cursor its revision was pulled at, it parks nothing when that pull no longer
-   * applies, so an import cancelled during its extraction leaves no parked revision.
-   */
   async holdExtraction(input: HoldExtractionInputV1): Promise<ExtractionFailureStageV1> {
     return this.database.transaction(() => {
       this.requireSourceCurrent();
@@ -610,7 +569,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       Object.freeze({ ...held, key: { admission_sha256: extraction_admission_sha256, review_lineage_id, review_input_sha256 } }));
   }
 
-  /** Verifies custody as the imported-meeting reader does: content, manifest and source identity digests. */
   async readHeldMeeting(held: HeldExtractionV1): Promise<MeetingDocument> {
     return this.database.transaction(() => {
       const admission = this.activeAdmission();
@@ -745,7 +703,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     return { ...candidate, admission, meeting, decisions } as FrozenMeetingProcessingCandidateSnapshotV1;
   }
 
-  /** Revalidates the exact Authority snapshot which a D2 approval resolved. */
   readFrozenCandidateForApproval(
     approvalId: string,
   ): FrozenMeetingProcessingCandidateForApprovalV1 | undefined {
@@ -805,7 +762,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
     return admission;
   }
 
-  /** Whether a pull's transition still applies: the cursor is unchanged, or the source rebases it onto the current one. */
   private pullStillApplies(expected: string, next: string | undefined, current: string): boolean {
     return expected === current || (next !== undefined && this.rebaseCursor({ expected_cursor: expected, next_cursor: next, current_cursor: current }) !== undefined);
   }
@@ -937,12 +893,6 @@ function suggestedProjectIdsFrom(json: string | null): readonly string[] | null 
   return Object.freeze(value as string[]);
 }
 
-/**
- * Queued, actionable lineage heads whose reviewer membership is active, oldest
- * first. `source_key` scopes to one source; `source_adapter_ids` (when given)
- * keeps only sources of the configured adapters.
- */
-// Queued, never-frozen proposals that are their lineage's head and whose reviewer is still an active member.
 const PENDING_APPROVALS_FROM_V1 = `FROM authority_live_approval_outbox_v2 AS outbox
          JOIN authority_live_source_candidates_v2 AS candidate ON candidate.candidate_id = outbox.candidate_id
          JOIN authority_live_source_review_lineage_heads_v2 AS head ON head.candidate_id = candidate.candidate_id
@@ -973,13 +923,8 @@ function pendingApprovalIdsV1(database: Database.Database, options: {
 }
 
 /**
- * Runtime-wide approval reads and freeze. Each call resolves the approval's (or
- * candidate's) admission source_key and source adapter, picks the configured
- * cursor policy for that adapter, and delegates to a per-source
- * SqliteAuthorityMeetingProcessingStateV1, so every frozen-row check stays in
- * force. Delegates never advance a cursor, so they carry no source-current or
- * after-advance hook. A source whose adapter has no configured policy is
- * invisible: reads return undefined, lists skip it, and a freeze throws.
+ * A source whose adapter has no configured policy is invisible: reads return undefined, lists skip it, a freeze throws.
+ * Delegates must never advance a cursor: they carry no source-current or after-advance hook.
  */
 export class SqliteApprovalWorkflowStateV1 implements ApprovalWorkflowStateV1 {
   private readonly policies: ReadonlyMap<string, AdmittedMeetingSourceCursorPolicyV1>;
@@ -1020,11 +965,6 @@ export class SqliteApprovalWorkflowStateV1 implements ApprovalWorkflowStateV1 {
     });
   }
 
-  /**
-   * Sources of configured adapters that hold a pending proposal (the same rows
-   * listPendingApprovalDeliveries returns), sorted. One cheap read, so a runtime
-   * can retry a failed freeze for a source that has no other work.
-   */
   listPendingApprovalSourceKeys(): readonly string[] {
     const adapters = JSON.stringify([...this.policies.keys()]);
     return this.database

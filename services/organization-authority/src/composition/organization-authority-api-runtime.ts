@@ -76,7 +76,6 @@ export interface OrganizationAuthorityApiRuntimeConfig {
   readonly state_directory: string;
   readonly host: "127.0.0.1" | "::1";
   readonly port: number;
-  /** Public Authority origin used to bind the registered OIDC callback. */
   readonly authority_url: string;
   readonly oidc: PersonSessionOidcConfiguration;
   readonly client_authentication:
@@ -97,49 +96,31 @@ export interface PersonHttpRuntimeResourcesV1 {
 }
 interface PersonHttpRuntimeV1 {
   meetingOrigin?(itemId: string): string | undefined;
-  /** Files the cards an Ask drafted about the asker's own captured meetings on those meetings (ADR-0059). */
   fileMeetingTasks?(actor: PersonAccessAuthorization, drafts: readonly AskFollowUpDraftV1[]): void;
-  /** The title of a meeting the actor recorded, for an Ask asked on its page (ADR-0059). */
   meetingTitle?(actor: PersonAccessAuthorization, contextId: string): string | undefined;
-  /** Sources sharing the personal intake connection; discovery remains independent of processing. */
   readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
   readonly applications: readonly ProviderHttpApplicationV1[];
   readonly processing?: import('./organization-authority-service-lifecycle.js').OrganizationAuthorityProcessingCycleV1;
   tools?(token: string): Promise<readonly import('@echo-brain/organization-api').OrganizationPersonToolV4[]>;
-  /** The meetings waiting for each person's review, for the change check (ADR-0036); absent with no personal meeting runtime. */
   reviewStatuses?(): Promise<PersonReviewStatusesV1>;
   close(): void;
 }
 export interface OrganizationAuthorityApiRuntimeDependencies {
   readonly document_reviews_v1?: true;
-  /** Selected HTTP capabilities independent of ticket retrieval or Ask. The selecting root owns their lifecycle. */
   readonly person_http_runtime_factory?: (authentication: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>, resources: PersonHttpRuntimeResourcesV1) => PersonHttpRuntimeV1;
-  /** Selected capabilities; adding a provider does not add a runtime or Ask slot. */
   readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
-  /**
-   * Staging-only research evaluation endpoint (research loop evaluation v1).
-   * Composed only for the staging Authority origin and only with the answer model.
-   */
   readonly research_eval_v1?: true;
-  /** Staging only: the SDK research driver for trigger research (Ask routes get theirs from the generation binding). */
   readonly research_background_driver?: import('@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1').AgenticResearchDriverV1;
-  /** Historical record protocol projection, independent of live ingress. */
   readonly record_approver?: RecordApproverProjectorV1;
-  /**
-   * The record codecs the Authority appends with. Ask's evidence desk reads
-   * approved records through them; without them the Authority's own list is used.
-   */
   readonly record_input_codecs?: import("@echo-brain/organization-protocol").RecordInputCodecRegistryV4;
   readonly core_runtime_observation?: CoreRuntimeObservationScopeV1;
   readonly oidc_provider?: PersonSessionOidcAuthorizationProvider;
   readonly external_identity_runtime_bundle?: PersonExternalIdentityRuntimeBundleV1;
-  /** Always bound by `openOrganizationAuthorityRuntime`. */
   readonly answer_composition_generation: AnswerCompositionGenerationBindingV1;
-  /** Background-priority model port for trigger research; it uses the Ask port when absent. */
   readonly answer_composition_background?: AnswerCompositionGenerationBindingV1["structured_output"];
 }
 
-/** Recover personal writes before search startup, then attach the API's authenticated sessions. */
+/** Personal writes must recover before search starts; the API's authenticated sessions attach later. */
 export function preparePersonHttpRuntimeV1(factory: OrganizationAuthorityApiRuntimeDependencies['person_http_runtime_factory'], resources: PersonHttpRuntimeResourcesV1) {
   if (factory === undefined) return undefined;
   let sessions: Pick<PersonIdentitySessionApplication, 'authenticateAccess'> | undefined;
@@ -157,10 +138,6 @@ export function preparePersonHttpRuntimeV1(factory: OrganizationAuthorityApiRunt
   };
 }
 
-/**
- * Where an Ask's drafted follow-ups are saved: each as the asker's own unsent card (ADR-0053), then, with meeting capture,
- * the ones about a meeting of the asker's filed on it (ADR-0059).
- */
 function draftSinks(save: (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1,
   file: PersonHttpRuntimeV1['fileMeetingTasks']): (authorization: PersonAccessAuthorization) => AskFollowUpSinkV1 {
   if (file === undefined) return save;
@@ -172,16 +149,12 @@ function draftSinks(save: (authorization: PersonAccessAuthorization) => AskFollo
 
 export interface RunningOrganizationAuthorityApiRuntime {
   readonly address: AddressInfo;
-  /** Stops ingress immediately while lifecycle-owned work retains its handles. */
+  /** Lifecycle-owned work keeps its handles until `close`. */
   stopAcceptingRequests?(): void;
   close(): Promise<void>;
 }
 
-/**
- * Opens the Organization Authority HTTP API and its request-serving database
- * handles. It verifies lineage before opening Authority writeable and never
- * imports installation, migration, or background-worker lifecycle behavior.
- */
+/** Verifies lineage before it opens the Authority writable. */
 export async function startOrganizationAuthorityApiRuntime(
   config: OrganizationAuthorityApiRuntimeConfig,
   dependencies: OrganizationAuthorityApiRuntimeDependencies,
@@ -203,8 +176,7 @@ export async function startOrganizationAuthorityApiRuntime(
     );
   }
   const lineage = verifyAuthorityStateLineage(config.state_directory);
-  // Do not contact an OIDC provider merely to bind the local API runtime.
-  // Discovery is deferred until the initial owner begins an OIDC login.
+  // Binding the API must not contact the OIDC provider; discovery waits for the first login.
   const provider =
     dependencies.oidc_provider ??
     new LazyPersonSessionOidcProvider(() =>
@@ -265,10 +237,6 @@ export async function startOrganizationAuthorityApiRuntime(
         return Object.freeze({ role: grant.role, authorization_sha256: canonicalSha256(grant) });
       });
     };
-    /**
-     * The current names of those projects the asker can see, read locally in one read transaction with no release (research
-     * tool contract v1): a tool container names the ECHO projects mapped to it, and is refused once one of them changes.
-     */
     const projectNames: PersonContextProjectNamesV1 = (access_token, project_ids) => {
       const wanted = new Set(project_ids);
       const person = sessions.authenticateAccess({ access_token });
@@ -361,20 +329,15 @@ export async function startOrganizationAuthorityApiRuntime(
     const items = new SqliteImpactItemsV1(database);
     const people = new SqliteOpenItemPeopleV1(database);
     const runs = new SqliteTriggerRunsV1(database);
-    // The change check (ADR-0036) needs no answer model: it reads only the database, in one read transaction, including the
-    // caller's own impact checks (their states fold into reviews and set the pace).
     const reviewStatuses = personHttp?.reviewStatuses?.bind(personHttp);
     const personChanges = createPersonChangesV1({
       database, sessions, projects: projectRepository, items, people, records: recordSearch, runs,
       ...(reviewStatuses === undefined ? {} : { reviews: reviewStatuses }),
     });
-    // Project activity (Ask timeline v1, C2) reads the same way: only the database, in one read transaction.
     const activityRows = new SqlitePersonProjectActivityV1(database);
     const projectActivity = createPersonProjectActivityV1({
       database, sessions, projects: projectRepository, originals: activityRows, approvals: activityRows, items, people, records: recordSearch,
     });
-    // The Ask source check (ADR-0047) needs no answer model either: the database in one read transaction, then each connected
-    // tool's own check through the caller's connection.
     const askCheck = createPersonAskCheckV1({
       database, sessions, projects: projectRepository, records: recordSearch, originals, items, people,
       live: liveConnectors.flatMap(({ runtime }) => (runtime.checks === undefined ? [] : [runtime.checks])),
@@ -383,12 +346,8 @@ export async function startOrganizationAuthorityApiRuntime(
       authenticate: accessToken => sessions.authenticateAccess({ access_token: accessToken }),
       repository: projectRepository,
     });
-    // Ask's V8 answer reads ECHO's shared follow-ups as Home shows them (ADR-0040), and the asker's projects, people and
-    // tools as the project pages and the tools page show them (research tool contract v1), each release audited without
-    // content.
     const followUps = { runs, items, people, records: recordSearch };
     const workspace = { projects: projectContext, grants: personWorkspaceGrantsV1(projectRepository), people, tools: personTools };
-    // The staging research evaluation asks a question as `/v7` does, on the same sources.
     const researchEval = dependencies.research_eval_v1 === true && config.authority_url === STAGING_AUTHORITY_ORIGIN_V1
       ? createPersonResearchEvalV1({ ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace })
       : undefined;
@@ -426,7 +385,6 @@ export async function startOrganizationAuthorityApiRuntime(
         ...(personHttp?.applications ?? []),
       ],
       person_source_evidence: createPersonSourceEvidenceRouteV1({ originals }),
-      // Outside the answer-model gate: listing and opening never call a model.
       person_list: createPersonListRouteV1({
         organization_id: metadata.organization_id,
         sessions,
@@ -434,11 +392,7 @@ export async function startOrganizationAuthorityApiRuntime(
         originals: originalItems,
         meetings: recordSearch,
       }),
-      // Agentic Ask is the only Ask (ADR-0022), on `/v7`. The request catalog contains local context even when no external
-      // source is configured.
-      // An answer's writer may draft follow-ups (ADR-0053): each is saved, once the answer is released, as the asker's own
-      // unsent open item. Only this route saves them; the research evaluation drafts none.
-      // A request's previous turn goes through the Ask source check before any model reads it (ADR-0047).
+      // A request's previous turn must pass the Ask source check before any model reads it.
       person_answer_v7: createPersonLiveAnswerRouteV1({
         ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace, previous_check: askCheck,
         follow_up_drafts: draftSinks(createAskFollowUpSinksV1({ items, people }), personHttp?.fileMeetingTasks),

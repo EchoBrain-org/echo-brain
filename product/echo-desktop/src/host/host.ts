@@ -138,8 +138,8 @@ function expected(expect: Expect): string[] {
 // network, when the access token would expire within that call's own time limit
 // plus a minute, one explicit refresh runs first, so no call starts with less
 // sign-in time left than it may take. The refresh waits for the calls already
-// running to end (the client's network timeouts bound each) and runs alone: the
-// Authority revokes the old token on rotation, so no call may hold it then.
+// running to end and runs alone: the Authority revokes the old token on
+// rotation, so no call may hold it then.
 // Status is local: it waits out a refresh, never starts one. A refresh past the
 // weekly sign-in, or one the Authority refused, ends the session: the call that
 // asked for it is not made and says why, never that the account changed, and
@@ -159,18 +159,20 @@ function refreshDue(store: SessionStore, now: number, ahead: number): boolean {
 async function gated<T>(run: () => Promise<T>, method: HostMethodName, refreshFailed?: (refresh: CliRun) => T): Promise<T> {
   const { store, now } = await modules;
   const ahead = HOST_TIMEOUT_MS[method] + 60_000;
-  while (exclusive) await exclusive;
-  if (!LOCAL.has(method) && refreshDue(store, now(), ahead)) {
+  const isDue = () => !LOCAL.has(method) && refreshDue(store, now(), ahead);
+  let due = isDue();
+  while (exclusive || (due && active > 0)) {
+    await (exclusive ?? new Promise<void>(resolve => idle.push(resolve)));
+    due = isDue();
+  }
+  if (due) {
     let release!: () => void;
     exclusive = new Promise(resolve => { release = resolve; });
     try {
-      while (active > 0) await new Promise<void>(resolve => idle.push(resolve));
       // A refresh that ended the session, or one that never left the machine,
       // stops the call (refreshStops).
-      if (refreshDue(store, now(), ahead)) {
-        const refresh = await cli(['session-refresh']);
-        if (refreshFailed && refreshStops(refresh, refreshDue(store, now(), ahead))) return refreshFailed(refresh);
-      }
+      const refresh = await cli(['session-refresh']);
+      if (refreshFailed && refreshStops(refresh, isDue())) return refreshFailed(refresh);
     } finally {
       exclusive = null;
       release();

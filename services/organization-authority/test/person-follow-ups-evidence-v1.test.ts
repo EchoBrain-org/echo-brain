@@ -641,10 +641,31 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     // The ticket it is about is due Oct 30; the card itself has no due date, or its own.
     expect(byId(linked!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet' });
     expect(byId(linkedDue!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet', due_at: '2026-11-06' });
+    for (const owner of ['No owner yet', 'NO OWNER YET']) {
+      expect(titles(await list(desk, { owner }))).toEqual(['Book the pilot room']);
+    }
+    expect((await list(desk, { owner: 'No owner yet', status: 'open' })).items).toEqual([]);
+    expect((await list(desk, { owner: 'No owner' })).items).toEqual([]);
+    expect((await list(askDesk(f, 'mina').desk, { owner: 'No owner yet' })).items).toEqual([]);
     expect((await list(desk, { owner: 'me' })).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
     expect((await list(desk, { owner: 'Ari' })).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
     expect((await search(desk, 'ari')).items.map(item => item.id)).not.toContain(`follow_up_${unowned!}`);
     expect(found.items.find(item => item.id === `follow_up_${f.ticket.item_id}`)?.attributes).toMatchObject({ due_at: '2026-10-30' });
+  });
+
+  it("keeps the unassigned label separate from names containing its words and honors the asker's own name", async () => {
+    const f = await sentFixture();
+    const rename = f.db.prepare('UPDATE authority_principals SET display_name=? WHERE principal_id=?');
+    rename.run('No Owner Yet Patel', f.people.mina.principal_id);
+    const { desk } = askDesk(f, 'ari');
+    expect(titles(await list(desk, { owner: 'No Owner Yet Patel' }))).toEqual([`ECHO-12 ${f.outsideText}`]);
+    expect(titles(await list(desk, { owner: 'No owner yet' }))).toEqual([]);
+
+    rename.run('No owner yet', f.people.ari.principal_id);
+    const renamed = askDesk(f, 'ari').desk;
+    for (const owner of ['me', 'No owner yet']) {
+      expect(titles(await list(renamed, { owner }))).toEqual(['Thermostat rollout plan']);
+    }
   });
 
   it("states a meeting action's own day as its due date, with its line the action's words only", async () => {
@@ -681,6 +702,7 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     const { desk } = askDesk(f, 'ari');
     const card = (await list(desk)).items.find(item => item.id === `follow_up_${id}`)!;
     expect(card.attributes).toMatchObject({ owner: 'No owner yet', status: 'not relevant' });
+    expect((await list(desk, { owner: 'No owner yet' })).items).toEqual([]);
     expect((await list(desk, { owner: 'me' })).items.map(item => item.id)).not.toContain(`follow_up_${id}`);
     expect((await list(desk, { owner: 'Ari' })).items.map(item => item.id)).not.toContain(`follow_up_${id}`);
     expect((await search(desk, 'ari')).items.map(item => item.id)).not.toContain(`follow_up_${id}`);

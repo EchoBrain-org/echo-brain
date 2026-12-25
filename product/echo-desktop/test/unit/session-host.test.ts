@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliRun } from '../../src/host/cli.js';
 import { lost, pinRefusal, refreshStops, sessionEnded } from '../../src/host/session.js';
-import type { AppStatus } from '../../src/shared/protocol.js';
+import type { AppStatus, Expect, HostMethodName, HostReply, Result } from '../../src/shared/protocol.js';
 
 /** A failed `session-refresh`, its last stderr line as the person client prints it. */
 const failed = (printed: Record<string, unknown>): CliRun =>
@@ -71,5 +77,64 @@ describe('a call the client refused for the account it was pinned to', () => {
     expect(pinRefusal(refusal('unavailable', false))).toBeNull();
     expect(pinRefusal({ ...refusal('account_changed', false), exit: 0 })).toBeNull();
     expect(pinRefusal({ exit: 1, stdout: '', stderr: 'not json\n', overflow: false })).toBeNull();
+  });
+});
+
+describe('a refresh that waits for a running Ask', () => {
+  let home = '';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    delete (process as { parentPort?: unknown }).parentPort;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  it('holds up only the calls that need it: a page still opens, and two uploads share one refresh once the Ask ends', async () => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-gate-')));
+    const replies = new Map<number, (result: Result<unknown>) => void>();
+    let deliver!: (event: { data: unknown }) => void;
+    let streaming!: () => void;
+    const asking = new Promise<void>(resolve => { streaming = resolve; });
+    Object.assign(process, { parentPort: {
+      on: (_event: 'message', listener: typeof deliver) => { deliver = listener; },
+      postMessage: (message: HostReply | { notice: string }) => {
+        if ('notice' in message) { if (message.notice === 'ask.progress') streaming(); } else replies.get(message.id)!(message.result);
+      },
+    } });
+    vi.stubGlobal('__ECHO_TEST_HOOK__', true);
+    vi.stubEnv('ECHO_PERSON_CLIENT_ENTRY', fileURLToPath(new URL('../../../../src/product/person-client/dist/composition.js', import.meta.url)));
+    vi.stubEnv('ECHO_HOME', home);
+    vi.stubEnv('ECHO_DESKTOP_TEST_FIXTURES', fileURLToPath(new URL('../fixtures', import.meta.url)));
+    vi.stubEnv('ECHO_DESKTOP_TEST_MODE', 'ask-progress');
+    await import('../../src/host/host.js');
+    const call = (method: HostMethodName, params: unknown) => new Promise<Result<unknown>>(resolve => {
+      const id = replies.size + 1;
+      replies.set(id, resolve);
+      deliver({ data: { id, method, params } });
+    });
+    const soon = (reply: Promise<Result<unknown>>) => Promise.race([reply, sleep(2_000, 'still waiting')]);
+
+    const status = await call('app.status', {}) as Result<AppStatus>;
+    if (!status.ok) throw new Error(status.failure.code);
+    const { authority, membership_id } = status.value.account!;
+    const account: Expect = { authority, membership_id };
+    const ask = call('ask.run', { expect: account, question: 'What did we agree?', scope: { kind: 'global' }, cancel_id: randomUUID() });
+    await asking;
+    // The fixture's sign-in has ten minutes left: enough for a page, not for an upload, which may take twelve.
+    const file = join(home, 'Brief.md');
+    writeFileSync(file, 'Annual pricing.');
+    const upload = () => call('documents.upload', { expect: account, request_id: randomUUID(), file, title: 'Brief', audience: { kind: 'only-me' }, project_ids: [] });
+    const uploads = Promise.all([upload(), upload()]);
+
+    expect(await soon(call('projects.list', { expect: account }))).toMatchObject({ ok: true });
+    expect(await soon(call('app.status', {}))).toMatchObject({ ok: true, value: { signed_in: true } });
+
+    const paths = () => readFileSync(join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map(line => (JSON.parse(line) as { path: string }).path);
+    expect(paths()).not.toContain('/v2/session/refresh');
+    writeFileSync(join(home, 'release-ask'), '');
+    expect(await ask).toMatchObject({ ok: true });
+    expect(await uploads).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(paths().filter(path => path === '/v2/session/refresh')).toHaveLength(1);
+    expect(paths().indexOf('/v2/session/refresh')).toBeLessThan(paths().findIndex(path => path.startsWith('/v2/person/documents/')));
   });
 });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
-import { AGENTIC_ASK_LIST_PAGE_ROWS_V1, AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1, AgenticAskGenerationFailureV1, type AgenticResearchDriverV1, type AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { AGENTIC_ASK_LIST_PAGE_ROWS_V1, AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1, FOLLOW_UP_OWNERSHIP_GUIDANCE_V1, AgenticAskGenerationFailureV1, type AgenticResearchDriverV1, type AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { ClaudeResearchResultErrorV1, runClaudeResearchV1 } from './sdk-client.js';
 import type { ClaudeAccountProfileV1 } from './account-profile.js';
 import { claudeModelFailureUnbilledV1, ClaudeModelRepeatRefusedErrorV1, ClaudeModelResponseErrorV1, ClaudeModelTransportErrorV1, startClaudeModelTransportV1, type ClaudeModelForwarderV1 } from './model-transport.js';
@@ -88,7 +88,12 @@ export function createClaudeResearchDriverV1(options: {
       tool('finish', 'Submit research notes for ECHO\'s existing renderer. Only returned E/L ids are valid. completed=true includes validated not_found results; completed=false means open research remains. For Ask changes/messages set unsupported_action=true and keep only factual research in parts; for a task to hand to someone or track, set follow_up_requested=true instead. Validation feedback may require more reading. Once accepted, stop.', finish, handler('finish')),
     ];
     try {
-      const system = session.research_clarification ? SYSTEM + '\n' + AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1 : SYSTEM;
+      const catalog = session.initial.source_catalog;
+      let system = SYSTEM;
+      if (session.question && session.list_available && Array.isArray(catalog) && catalog.some(entry => entry.source === 'follow_ups')) {
+        system += '\n' + FOLLOW_UP_OWNERSHIP_GUIDANCE_V1;
+      }
+      if (session.research_clarification) system += '\n' + AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1;
       await (options.run ?? runClaudeResearchV1)({ prompt: JSON.stringify(session.initial), system, model: options.model, base_url: fence.base_url,
         ...(options.account === undefined ? {} : { account: options.account }),
         signal, servers: { echo_research: createSdkMcpServer({ name: 'echo_research', version: '1.0.0', tools }) },

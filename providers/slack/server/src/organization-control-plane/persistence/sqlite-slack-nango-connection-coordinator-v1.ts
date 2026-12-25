@@ -6,7 +6,6 @@ import { SLACK_PRIVATE_APP_BOT_SCOPES_V1, type OrganizationSecretReference, type
 import { assertSlackConnectionMetadataV1, insertActiveSlackConnectionV1, readActiveSlackConnectionV1, slackNangoAppPublicConfigurationSha256V1, type StoredSlackConnectionV1 } from "./sqlite-slack-active-connection-v1.js";
 import type Database from "better-sqlite3";
 
-/** Slack's `auth.test` check of an installed bot token. */
 export interface SlackConnectionVerifierV1 {
   verifyConnection(
     token: string,
@@ -75,15 +74,12 @@ function exactScopes(granted: readonly string[], expected: readonly string[]): b
   return granted.length === expected.length && granted.every((scope, index) => scope === expected[index]);
 }
 
-/** Nango's install and Slack's auth.test must name the same app, workspace and bot. */
 async function verifyInstall(
   input: ActivateNangoSlackConnectionInputV1,
 ): Promise<VerifiedSlackConnection> {
   const { nango } = input;
-  // A granted superset is accepted: Slack keeps scopes an earlier manifest
-  // requested until the app is uninstalled, and the bot never uses them.
+  // Slack keeps scopes an earlier manifest requested until the app is uninstalled, so a granted superset is accepted.
   const grantsRequested = (scopes: readonly string[]) => SLACK_PRIVATE_APP_BOT_SCOPES_V1.every((scope) => scopes.includes(scope));
-  // The Nango parser already refuses an Enterprise Grid org-wide install.
   if (nango.app_id !== input.credential.credentials.app_id) {
     throw new SlackConnectionRefusedErrorV1("app_mismatch");
   }
@@ -101,7 +97,6 @@ async function verifyInstall(
   return verified;
 }
 
-/** True when the active connection's bundle names this app and this Nango connection. */
 function namesActiveNangoConnection(
   active: StoredSlackConnectionV1,
   input: ActivateNangoSlackConnectionInputV1,
@@ -137,10 +132,7 @@ function stateVerificationEvidenceSha256(verified: VerifiedSlackConnection): `sh
   });
 }
 
-/**
- * A rebind must reproduce the stored verification exactly, so the state
- * frozen by outstanding cards stays true without being rewritten.
- */
+/** A rebind never rewrites the stored state, so the new install must reproduce the verification that state records. */
 function preservesStoredVerification(
   active: StoredSlackConnectionV1,
   verified: VerifiedSlackConnection,
@@ -149,14 +141,6 @@ function preservesStoredVerification(
     stateVerificationEvidenceSha256(verified) === active.state.verification_evidence_sha256;
 }
 
-/**
- * Turns a finished Nango install into the organization's Slack connection:
- * created when no connection is active, or reconnected (no write, same state
- * hash) on the exact same Nango connection. That connection now holding
- * another workspace or bot refuses it as workspace_mismatch; the owner
- * reconnects to the original one. Any other active connection refuses the
- * install as already_connected.
- */
 export async function activateNangoSlackConnectionV1(
   input: ActivateNangoSlackConnectionInputV1,
 ): Promise<ActivatedNangoSlackConnectionV1> {
@@ -216,8 +200,7 @@ export async function activateNangoSlackConnectionV1(
     });
     input.database
       .transaction(() => {
-        // `before` is always undefined by this point (the only other path returns earlier),
-        // so this is a plain TOCTOU guard: no connection may have appeared since it was read.
+        // Another activation may have committed since `before` was read.
         if (readActiveSlackConnectionV1(input.database) !== undefined) {
           throw new SlackConnectionConflictError("the active Slack connection changed during activation");
         }
@@ -229,46 +212,32 @@ export async function activateNangoSlackConnectionV1(
     if (!committed) input.secrets.remove(bundle);
   }
 
-  // Best-effort only: the connection already committed, so a failure removing
-  // the now-superseded pending bundle must never surface as an error.
+  // The connection has committed, so a failure to remove the superseded pending bundle must not surface.
   try {
     input.secrets.remove(input.credential.reference);
   } catch {
-    // The pending bundle is orphaned but harmless: nothing reads it without the state's reference.
+    // The next install begin removes this leftover pending copy of the connected app.
   }
   return Object.freeze({ kind: "created", connection, state });
 }
 
 interface RebindNangoSlackConnectionInputV1 extends ActivateNangoSlackConnectionInputV1 {
-  /** The active state, and the Nango connection its bundle named, when Nango no longer had that connection. */
+  /** Read at begin, when Nango no longer had this connection. */
   readonly rebind: { readonly state_sha256: `sha256:${string}`; readonly nango_connection_id: string };
-  /**
-   * Reads Nango after Slack verification to prove the old connection is still
-   * gone. It may await; the two fences below deliberately do not.
-   */
   readonly assert_lost: () => Promise<void>;
-  /** Re-checks that the caller remains an owner after the final provider read. */
   readonly assert_owner: () => void;
 }
 
 /**
- * Points the active connection's credential bundle at a new Nango connection
- * after Nango lost the one it named; the caller proves that loss again after
- * Slack verification and immediately before this synchronous write. The new
- * install must reproduce the stored verification evidence and scopes
- * exactly. It remains the same app, workspace and bot.
- * The bundle must still hold the begin's
- * app credentials and the lost id, and only that id changes, under the same
- * handle. The state row is untouched: the state hash and every outstanding
- * approval card stay valid. Another identity is refused as workspace_mismatch.
+ * Changes only the Nango connection id in the active bundle, under the same secret handle. The stored connection and
+ * its state are untouched, so every outstanding approval card stays valid.
  */
 export async function rebindNangoSlackConnectionV1(
   input: RebindNangoSlackConnectionInputV1,
 ): Promise<ActivatedNangoSlackConnectionV1> {
   assertSlackConnectionMetadataV1(input.database, input);
   const verified = await verifyInstall(input);
-  // No provider await follows this check. The owner and database fences below
-  // make this the last external observation before replacing the bundle bytes.
+  // The last await: the owner check and the transaction below must follow it synchronously.
   await input.assert_lost();
   input.assert_owner();
   return input.database

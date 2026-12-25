@@ -71,6 +71,8 @@ describe('follow-ups in research and the Ask writer (ADR-0040)', () => {
     await createAgenticAskV5({ desk: deskWith([FOLLOW_UPS_SOURCE_DESCRIPTOR_V1]), model: followUpsOnly.model, audit: { append: () => undefined }, generation, asker }).answer({ question });
     expect(followUpsOnly.steps()[0]!.system_prompt).toBe(`${ASK_STEP_PROMPT}\n\n${FOLLOW_UPS_STEP_GUIDANCE}`);
     expect(followUpsOnly.writer()!.system_prompt).toBe(`${ANSWER_PROMPT}\n\n${FOLLOW_UPS_ANSWER_GUIDANCE}\n\n${ANSWER_BLOCKS_PROMPT}`);
+    expect(followUpsOnly.writer()!.system_prompt).toContain('No owner yet');
+    expect(followUpsOnly.writer()!.system_prompt).toMatch(/not sent yet.*draft.*proposed/iu);
     expect(listSources(followUpsOnly.steps()[0]!)).toEqual(['meetings', 'documents', 'follow_ups']);
     expect((userOf(followUpsOnly.steps()[0]!).source_catalog as { source: string }[]).at(-1)).toEqual({ source: 'follow_ups', kind: 'follow_up', description: FOLLOW_UPS_SOURCE_DESCRIPTOR_V1.description, metadata_only_list: false, capabilities: FOLLOW_UPS_SOURCE_DESCRIPTOR_V1.capabilities });
 

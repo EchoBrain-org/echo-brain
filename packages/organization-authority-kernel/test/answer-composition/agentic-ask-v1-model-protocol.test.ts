@@ -4,6 +4,7 @@ import {
   ANSWER_BLOCK_CATALOG,
   ANSWER_BLOCKS_PROMPT,
   ANSWER_FOLLOW_UPS_PROMPT,
+  ANSWER_MIXED_FOLLOW_UPS_PROMPT,
   ANSWER_PROMPT,
   ASK_STEP_PROMPT,
   answerBlocksFollowUpsSchema,
@@ -262,11 +263,21 @@ describe("agentic Ask model protocol parity", () => {
       expect((schema.properties as { follow_ups: object }).follow_ups).not.toHaveProperty("maxItems");
       expect((schema.properties as { follow_ups: { items: { properties: { task: object } } } }).follow_ups.items.properties.task).not.toHaveProperty("maxLength");
     }
-    // The prompt shows the key it adds, with an example draft the parser keeps.
-    const last = ANSWER_FOLLOW_UPS_PROMPT.split("\n").at(-1)!;
-    const shape = JSON.parse(last.slice(last.indexOf("{"))) as Schema;
-    expect(Object.keys(shape)).toEqual(["follow_ups"]);
-    expect(parseBlocksAnswer({ ...reply, ...shape }).follow_ups).toEqual(shape.follow_ups);
+    const draftsIn = (prompt: string) => {
+      const last = prompt.split("\n").at(-1)!;
+      const shape = JSON.parse(last.slice(last.indexOf("{"))) as Schema;
+      expect(Object.keys(shape)).toEqual(["follow_ups"]);
+      const drafts = parseBlocksAnswer({ ...reply, ...shape }).follow_ups;
+      expect(drafts).toEqual(shape.follow_ups);
+      return drafts;
+    };
+    expect(draftsIn(ANSWER_FOLLOW_UPS_PROMPT)).toHaveLength(1);
+    const examples = draftsIn(ANSWER_MIXED_FOLLOW_UPS_PROMPT);
+    expect(examples).toMatchObject([
+      { task: expect.stringMatching(/\d+ (AM|PM)/u), due_on: expect.any(String) },
+      { task: expect.stringMatching(/morning|afternoon|evening/u), due_on: expect.any(String), owner: expect.any(String) },
+    ]);
+    expect(examples?.[0]).not.toHaveProperty("owner");
   });
 
   it("names the actual keys when the root shape is wrong", () => {

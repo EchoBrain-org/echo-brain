@@ -68,7 +68,6 @@ export function itemNames(items: readonly OpenItemView[]): ReadonlyMap<string, {
   const titles = new Map(items.map(item => [item.item_id, itemTitle(item)]));
   const names = new Map(titles);
   const tellApart = [
-    // An action's title is already what the decision requires of it.
     (item: OpenItemView) => (item.kind !== 'action' && item.expected ? ` → ${item.expected}` : ''),
     (item: OpenItemView, decisions: number) => (item.decision && decisions > 1 ? ` · from ${item.decision.title}` : ''),
   ];

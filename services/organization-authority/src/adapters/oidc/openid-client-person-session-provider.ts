@@ -94,7 +94,6 @@ function verifiedToken(
   };
 }
 
-/** Provider-neutral OIDC Code + PKCE adapter backed by openid-client v6. */
 export class OpenIdClientPersonSessionProvider
   implements PersonSessionOidcProvider
 {
@@ -103,7 +102,6 @@ export class OpenIdClientPersonSessionProvider
     private readonly client: openid.Configuration,
   ) {}
 
-  /** Discovers and validates the fixed issuer before any login is admitted. */
   static async discover(
     options: OpenIdClientPersonSessionProviderOptions,
   ): Promise<OpenIdClientPersonSessionProvider> {
@@ -198,9 +196,7 @@ export class OpenIdClientPersonSessionProvider
         nonce: attempt.nonce,
         code_challenge: attempt.code_challenge,
         code_challenge_method: 'S256',
-        // The chooser stays forced. A verified hint only pre-selects the
-        // invited account; the Authority still verifies the returned account
-        // and can safely return the caller to the chooser if it differs.
+        // Keep the chooser forced: login_hint only preselects an account, and the Authority verifies the one returned.
         prompt: 'select_account',
         ...(attempt.login_hint === undefined
           ? {}
@@ -218,8 +214,7 @@ export class OpenIdClientPersonSessionProvider
       return TERMINAL_FAILURE;
     }
     try {
-      // State is claimed by the application before this call. The application
-      // checks the signed nonce and assertion-issuance time after verification.
+      // The application claims the state before this call and checks the nonce and issued-at time after it.
       const response = await openid.genericGrantRequest(
         this.client,
         'authorization_code',
@@ -234,7 +229,7 @@ export class OpenIdClientPersonSessionProvider
         ? TERMINAL_FAILURE
         : { kind: 'verified', token };
     } catch {
-      // Once redemption may have begun, replay safety requires terminalization.
+      // The code may already be spent, so any failure here is terminal.
       return TERMINAL_FAILURE;
     }
   }

@@ -19,18 +19,13 @@ export interface SlackApprovalTargetV1 {
 type SlackApprovalPosterV1 = Pick<PrivateSlackApprovalCardPosterV1, "openDirectMessage" | "postMarker" | "reconcileMarker" | "publish">;
 
 /**
- * Binds a Slack credential lookup to the exact durable presentation target.
- * The second check is deliberately after the asynchronous Nango token read:
- * a reconnect must not let a previously selected DM use a new connection, and
- * a reviewer removed during the read gets no request, though their link may
- * still be stored active.
+ * The target is checked again after the asynchronous token read: a reconnect must not let a selected DM use a new
+ * connection, and a reviewer removed meanwhile gets no request, though their link may still be stored active.
  */
 export function createTargetBoundSlackApprovalPosterV1(input: {
   readonly target: SlackApprovalTargetV1;
   readonly activeConnection: () => StoredSlackConnectionV1 | undefined;
-  /** Whether the target still names the active connection, its workspace and app, and an active link. */
   readonly targetCurrent: (target: SlackApprovalTargetV1) => boolean;
-  /** Whether the reviewer this poster delivers to is an active member now. */
   readonly reviewerActive: () => boolean;
   readonly botToken: SlackBotTokenSourceV1;
   readonly needsReinstall: (connection: StoredSlackConnectionV1) => boolean;
@@ -64,10 +59,9 @@ export interface ApprovalProposalViewV1 {
   readonly title: string;
   readonly status: "pending" | "publishing" | "approved" | "rejected" | "superseded";
   readonly decided_on: "desktop" | "slack" | null;
-  /** Undecided: the frozen suggestion the reviewer can read now. */
+  /** While undecided: the part of the frozen suggestion the reviewer can read now. */
   readonly project_ids: readonly string[];
-  /** The decision's routes, decisions then actions (null = not kept, [] = Only me; `private` = kept for the reviewer alone
-   *  inside its projects); null while undecided. */
+  /** Null while undecided. In a route, null = not kept, [] = only me, `private` = only me inside its projects. */
   readonly routes: readonly { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }[] | null;
   readonly snapshot_sha256: string;
   readonly snapshot_json: string;
@@ -92,10 +86,10 @@ type PresentationRow = {
 };
 
 const MAX_ATTEMPTS = 5;
-/** The longest Slack Retry-After a row waits out, so a huge one cannot park it for days, unretried and never failed. */
+/** Bounds Slack's Retry-After, so a huge one cannot park a row for days. */
 const MAX_RETRY_AFTER_MS = 15 * 60_000;
 const asIso = (value: Date): string => value.toISOString();
-// Never sooner than Slack's Retry-After, up to the cap. Each step gets a fresh poster, so the row, not the poster, keeps it.
+// Each step gets a fresh poster, so the row, not the poster, keeps Slack's Retry-After.
 const nextRetryAt = (now: Date, attempts: number, retryAfterMs = 0): string =>
   new Date(now.getTime() + Math.max(Math.min(60_000, 1_000 * 2 ** attempts), Math.min(retryAfterMs, MAX_RETRY_AFTER_MS))).toISOString();
 
@@ -191,9 +185,7 @@ export function createSlackApprovalPresenterV1(options: {
   const persistChannel = database.prepare(`UPDATE authority_approval_presentations_v1
     SET dm_channel_id=?,delivery='posting',marker_state='not_started',marker_started_at=NULL,updated_at=?
     WHERE approval_id=? AND surface='slack' AND delivery='opening' AND dm_channel_id IS NULL`);
-  // A reserved DM is not a Slack presentation until its first marker claim has
-  // begun. If the proposal closes before that point, retain the immutable DM
-  // reservation but make the row terminal without creating a terminal-only card.
+  // For a proposal that closes before its marker is claimed: the row ends without a card. A stored DM id is immutable.
   const finishUnposted = database.prepare(`UPDATE authority_approval_presentations_v1
     SET dm_channel_id=COALESCE(dm_channel_id,?),delivery='unrepresentable',marker_state=NULL,marker_started_at=NULL,retry_at=NULL,updated_at=?
     WHERE approval_id=? AND surface='slack' AND (
@@ -228,7 +220,7 @@ export function createSlackApprovalPresenterV1(options: {
     unrepresentable.run(asIso(now()), row.approval_id);
     annotateCoreRuntimeV1({ approval_surface: "slack", result: "unrepresentable" });
   }, { correlation: { approval_id: coreRuntimeIdentityV1("approval", row.approval_id) } });
-  /** Project names as the reviewer can read them; a project they cannot read now is counted, never named. */
+  /** A project the reviewer cannot read now is counted, never named. */
   const named = (reviewer: ApprovalActorV1, projectIds: readonly string[]): readonly string[] => {
     const names = new Map(options.projects(reviewer).map((project) => [project.project_id, project.name]));
     const known = projectIds.flatMap((id) => { const name = names.get(id); return name === undefined ? [] : [name]; });
@@ -243,10 +235,6 @@ export function createSlackApprovalPresenterV1(options: {
     destination_sha256: slackApprovalDestinationSha256V4(proposal.project_ids),
     owners: options.core.ownerProposals(proposal.approval_id),
   });
-  /**
-   * Where an approval sent its items: one entry per destination group, in the order of each group's first item. A group kept
-   * for the reviewer alone inside its projects reads as only you: "THERM, only you".
-   */
   const destinations = (proposal: ApprovalProposalViewV1): readonly string[] => {
     const groups = new Map<string, { readonly project_ids: readonly string[]; readonly private: boolean }>();
     for (const route of proposal.routes ?? []) {
@@ -266,11 +254,9 @@ export function createSlackApprovalPresenterV1(options: {
   };
   const pendingActive = (proposal: ApprovalProposalViewV1 | undefined): proposal is ApprovalProposalViewV1 => proposal !== undefined && proposal.reviewer_active && proposal.status === "pending";
   const isAborted = (signal: AbortSignal) => signal.aborted;
-  // The poster waits for its bot token after this pass's own check, so it reads the reviewer's membership again around that wait.
   const provider = (target: SlackApprovalTargetV1, approvalId: string): SlackApprovalPosterV1 =>
     options.poster(target, () => options.core.proposal(approvalId)?.reviewer_active !== false);
 
-  // Only actual delivery attempts emit spans; idle reconciliation and polling stay quiet.
   const deliver = <T extends { kind: string }>(row: PresentationRow,
     step: NonNullable<CoreRuntimeDetailV1["delivery_step"]>, call: () => Promise<T>): Promise<T> => observeCoreRuntimeV1("approval_delivery", async () => {
       annotateCoreRuntimeV1({ approval_surface: "slack", delivery_step: step, attempt: row.attempts + 1 });
@@ -284,9 +270,7 @@ export function createSlackApprovalPresenterV1(options: {
     async reconcile(signal: AbortSignal): Promise<"rendered" | "idle" | "uncertain"> {
       let changed = false;
       let uncertain = false;
-      // Target resolution is local control-plane work. Scan rowless candidates
-      // completely so permanently unlinked reviewers cannot occupy a page;
-      // actual Slack calls remain bounded by actionableRows' 25-row limit.
+      // Not paged: permanently unlinked reviewers would fill a page. actionableRows' limit bounds the Slack calls.
       for (const approvalId of candidateIds.all() as string[]) {
         const proposal = options.core.proposal(approvalId);
         const target = proposal !== undefined && proposal.reviewer_active && proposal.status === "pending" ? options.target(proposal.reviewer) : null;
@@ -298,13 +282,10 @@ export function createSlackApprovalPresenterV1(options: {
         const target = JSON.parse(row.target_json) as SlackApprovalTargetV1;
         if (!options.targetCurrent(target)) { backoff(row, true); continue; }
         const proposal = options.core.proposal(row.approval_id);
-        // A removed reviewer gets no Slack call, though their link may still be stored active (a removal can stop before its
-        // link write). A row with a marker posted or in flight ends as a stale target does; one with nothing posted yet ends
-        // below, as it does for any proposal that is no longer pending.
+        // A removal can stop before its link write, so a removed reviewer's link may still be stored active.
         if (proposal?.reviewer_active === false && (row.delivery === "posted" || row.marker_state === "in_flight")) { backoff(row, true); continue; }
         if (row.delivery === "opening") {
           if (!pendingActive(proposal)) { unrepresentable.run(asIso(now()), row.approval_id); changed = true; continue; }
-          // Any card-build failure is this row's problem; it must not stall the rows after it.
           try { card(proposal); } catch {
             cannotRepresent(row); changed = true; continue;
           }
@@ -325,8 +306,7 @@ export function createSlackApprovalPresenterV1(options: {
         if (row.delivery === "posting") {
           if (row.dm_channel_id === null || row.marker_state === null) throw new Error("posting presentation has incomplete marker state");
           if (row.marker_state === "not_started") {
-            // There is no await between this read and beginMarker. Once the
-            // claim is durable, recovery must preserve at-most-one marker.
+            // No await may come between this read and beginMarker: a durable claim must lead to at most one marker.
             if (!pendingActive(options.core.proposal(row.approval_id))) {
               if (finishUnposted.run(row.dm_channel_id, asIso(now()), row.approval_id).changes === 1) changed = true;
               continue;
@@ -364,12 +344,12 @@ export function createSlackApprovalPresenterV1(options: {
             }
           }
           const liveProposal = options.core.proposal(row.approval_id);
-          // The reviewer may have been removed while the marker call was awaited.
+          // The reviewer may have been removed during the marker call.
           if (liveProposal?.reviewer_active === false) { backoff(row, true); continue; }
           const shows = liveProposal === undefined ? "superseded" : outcome(liveProposal);
           const message = database.prepare("SELECT dm_channel_id,message_ts FROM authority_approval_presentations_v1 WHERE approval_id=? AND surface='slack'").get(row.approval_id) as { dm_channel_id: string; message_ts: string };
           try {
-            // Built inside the try: a card that cannot be built backs this row off instead of stalling the others.
+            // Built inside the try, so a card that cannot be built backs off only this row.
             const publishedCard = shows === "open" ? card(liveProposal!) : closed(liveProposal, shows);
             const published = await deliver(row, "publish_card", () => provider(target, row.approval_id).publish({ approval_id: row.approval_id, dm_channel_id: message.dm_channel_id, provider_message_ts: message.message_ts, card: publishedCard }, signal));
             if (!options.targetCurrent(target) || published.kind !== "done") { backoff(row, false, published.kind === "uncertain" ? published.retry_after_ms : undefined); uncertain = true; continue; }
@@ -382,8 +362,7 @@ export function createSlackApprovalPresenterV1(options: {
         }
         if (row.delivery !== "posted" || proposal === undefined || row.dm_channel_id === null || row.message_ts === null) continue;
         const shows = outcome(proposal);
-        // An open card is drawn once. A click that found its suggestion changed clears card_sha256, so it is redrawn here with
-        // where Approve sends the items now (and buttons bound to that).
+        // A click that finds its card's destination outdated clears card_sha256, so the open card is drawn again.
         if (shows === row.shows && row.card_sha256 !== null) continue;
         try {
           const redraw = shows === "open" ? card(proposal) : closed(proposal, shows);

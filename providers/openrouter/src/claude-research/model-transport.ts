@@ -8,35 +8,23 @@ import { UNBILLED_REFUSAL_STATUSES_V1 } from '../unbilled-refusal-v1.js';
 
 interface ClaudeModelForwardV1 {
   readonly req: IncomingMessage; readonly res: ServerResponse; readonly body: Buffer; readonly path: string; readonly signal: AbortSignal;
-  /**
-   * Called at each piece of model output in the provider's reply (a content, tool-input or thinking delta, or the stop;
-   * never a `ping` keep-alive), and at each piece of a reply that is not a stream: liveness for a caller timing silence,
-   * never a clock.
-   */
+  /** Liveness for a caller timing silence: called for model output, never for a `ping` keep-alive. */
   readonly alive?: () => void;
 }
 export type ClaudeModelForwarderV1 = (input: ClaudeModelForwardV1) => Promise<ClaudeMessageMetadataV1>;
 
-/** The SDK already received this HTTP response and owns its retry policy. The shared limiter still observes the failure. */
+/** The SDK already received this response and owns its retry. */
 export class ClaudeModelResponseErrorV1 extends Error {
   readonly diagnostic;
-  /**
-   * `contextWindow`: the provider refused a prompt past the model's own context window (its error message says so).
-   * Carried as a content-free flag, never the message itself.
-   */
+  /** `contextWindow` is a content-free flag: the provider's message is never carried. */
   constructor(status: number, contextWindow = false) {
     super('Research provider request failed');
-    // A rate-limited or overloaded refusal generated nothing: marked unbilled where the model gate reads it.
     this.diagnostic = { failure_class: 'adapter_http' as const, http_status: status, ...(contextWindow ? { context_window: true as const } : {}),
       ...(UNBILLED_REFUSAL_STATUSES_V1.has(status) ? { unbilled: true as const } : {}) };
   }
 }
 
-/**
- * Content-free network failure. `unbilled`: no connection to the provider was ever established (refused, DNS, TLS), so
- * no byte of the request reached it; any later failure, or a stream cut before its terminal event, leaves the
- * generation's billing unknown.
- */
+/** `unbilled` only when no connection was ever made; after that the generation's billing is unknown. */
 export class ClaudeModelTransportErrorV1 extends Error {
   readonly diagnostic: { readonly failure_class: 'adapter_transport'; readonly http_status: null; readonly unbilled?: true };
   constructor(readonly unbilled = false) {
@@ -46,26 +34,22 @@ export class ClaudeModelTransportErrorV1 extends Error {
 }
 
 
-/**
- * True only for a failed model request that provably cost nothing: refused before the upstream accepted it, or refused
- * with an explicit rate-limit or overloaded status. The SDK's retry of anything else could repeat a billed generation.
- */
+/** The SDK's retry of any other failure could repeat a billed generation. */
 export function claudeModelFailureUnbilledV1(error: unknown): boolean {
   return (error instanceof ClaudeModelTransportErrorV1 || error instanceof ClaudeModelResponseErrorV1) && error.diagnostic.unbilled === true;
 }
 
-/** A model request refused because an earlier one in the same session failed with its billing unknown. */
 export class ClaudeModelRepeatRefusedErrorV1 extends Error {
   constructor() { super('A model request after a possibly billed failure is not repeated'); this.name = 'ClaudeModelRepeatRefusedErrorV1'; }
 }
 
-/** Fixed upstream, no redirects; the service credential never enters the SDK child, logs or returned errors. */
+/** The service credential never enters the SDK child, logs or returned errors. */
 export function openRouterClaudeForwarderV1(credential: () => string, model: string): ClaudeModelForwarderV1 {
   return providerForwarderV1({ model, provider: 'openrouter', hostname: 'openrouter.ai', path_prefix: '/api',
     authorization: () => `Bearer ${credential()}` });
 }
 
-/** The user's native Claude process supplies its own auth; it is forwarded only to Anthropic and never retained. */
+/** The native Claude process supplies its own auth; it is forwarded only to Anthropic and never retained. */
 export function claudeAccountForwarderV1(model: string, options: { readonly model_call_observed?: true } = {}): ClaudeModelForwarderV1 {
   return providerForwarderV1({ model, provider: 'anthropic', hostname: 'api.anthropic.com', path_prefix: '',
     ...options,
@@ -82,7 +66,7 @@ function providerForwarderV1(options: {
   readonly model: string; readonly provider: 'openrouter' | 'anthropic';
   readonly hostname: string; readonly path_prefix: string;
   readonly authorization: (req: IncomingMessage) => string;
-  /** Extraction's neutral processor already owns the single model-call observation. */
+  /** The extraction processor already records this model call. */
   readonly model_call_observed?: true;
 }): ClaudeModelForwarderV1 {
   const { model, provider } = options;
@@ -90,8 +74,7 @@ function providerForwarderV1(options: {
     const call = async () => {
     observeCoreModelMetadataV1({ provider, model });
     const result = await new Promise<ClaudeMessageMetadataV1>((resolve, reject) => {
-      // Never delivered only while no connection to the provider was established (refused, DNS, TLS before the request):
-      // once one is, any byte of the request may have reached it, whatever the local write reported.
+      // Once a connection exists, any byte of the request may have reached the provider, whatever the local write says.
       let connected = false;
       const transportFailed = () => reject(input.signal.aborted ? input.signal.reason : new ClaudeModelTransportErrorV1(!connected));
       const headers: Record<string, string> = { authorization: options.authorization(input.req), 'content-type': 'application/json',
@@ -102,17 +85,15 @@ function providerForwarderV1(options: {
       const upstream = request({ hostname: options.hostname, port: 443, method: 'POST', path: `${options.path_prefix}${input.path}`, headers, signal: input.signal }, reply => {
         connected = true;
         annotateCoreRuntimeV1({ counts: { http_status: reply.statusCode ?? 0 } });
-        // A redirect is never followed or handed to the SDK to follow: the first endpoint may have run the request, so
-        // it is a failure whose billing is unknown.
+        // Never follow a redirect: the first endpoint may have run the request, so its billing is unknown.
         if ((reply.statusCode ?? 0) >= 300 && (reply.statusCode ?? 0) < 400) { reply.resume(); reject(new ClaudeModelTransportErrorV1(false)); return; }
         const streamed = String(reply.headers['content-type'] ?? '').includes('text/event-stream');
         const usage = messageUsageObserverV1(true, streamed ? input.alive : undefined);
-        // A refusal's body is read only to tell a context-window refusal by its message; it never leaves this function.
+        // A refusal's body is read only to recognise a context-window refusal; it never leaves this function.
         const refusal: Buffer[] = [];
         reply.on('data', chunk => { if (!streamed) input.alive?.(); usage.write(chunk); if ((reply.statusCode ?? 502) >= 400) refusal.push(Buffer.from(chunk)); });
         input.res.writeHead(reply.statusCode ?? 502, { 'content-type': reply.headers['content-type'] ?? 'application/json' });
-        // The SDK's response is ended here only once the reply is known finished: a cut stream must reach it as a broken
-        // connection, not a clean end it could read as complete.
+        // End the SDK's response only once the reply is known finished: a cut stream must reach it as a broken connection.
         reply.pipe(input.res, { end: false });
         reply.on('end', () => {
           const status = reply.statusCode ?? 502;
@@ -124,8 +105,7 @@ function providerForwarderV1(options: {
             return;
           }
           const metadata = usage.end();
-          // A stream that ended cleanly before the message's terminal event was cut in transit after the model ran:
-          // a failed call whose billing is unknown, never a finished reply.
+          // A stream that ended before its terminal event was cut after the model ran, so its billing is unknown.
           if (streamed && !usage.finished()) { reject(new ClaudeModelTransportErrorV1(false)); return; }
           input.res.end();
           resolve(metadata);
@@ -134,7 +114,7 @@ function providerForwarderV1(options: {
         reply.on('aborted', transportFailed);
       });
       upstream.on('socket', socket => {
-        // A reused connection is already established; a new one is once its TLS handshake completes.
+        // A reused socket is already connected.
         if (!socket.connecting) connected = true;
         else socket.once('secureConnect', () => { connected = true; });
       });
@@ -149,16 +129,12 @@ function providerForwarderV1(options: {
   };
 }
 
-/** Request-local gateway: only model endpoints, with an exact-body admission before forwarding any bytes. */
+/** Serves only the model endpoints, and admits each exact body before forwarding any byte. */
 export async function startClaudeModelTransportV1(input: {
   readonly signal: AbortSignal;
   readonly forward: ClaudeModelForwarderV1;
-  /**
-   * `forward` takes the admission's signal and its `progress`, which it calls at each piece of model output in the
-   * forwarded reply, so the admitting gate restarts its silence timer for this request.
-   */
+  /** `forward` calls `progress` so that the admitting gate restarts its silence timer for this request. */
   readonly admit: (body: Buffer, operation: 'messages' | 'count_tokens', forward: (signal: AbortSignal, progress?: () => void) => Promise<ClaudeMessageMetadataV1>) => Promise<unknown>;
-  /** Called at each piece of model output in any forwarded reply (see ClaudeModelForwardV1). */
   readonly alive?: () => void;
 }) {
   input.signal.throwIfAborted();
@@ -185,8 +161,7 @@ export async function startClaudeModelTransportV1(input: {
         return input.forward({ req, res, path: `${path}${url.search}`, body, signal: checked, alive: () => { input.alive?.(); progress?.(); } });
       });
     } catch (error) {
-      // A provider refusal has already been delivered to the SDK. A retry must
-      // return through admission; it must not poison the permission fence.
+      // The SDK already has this refusal, and its retry returns through admission, so the permission fence stays open.
       if (error instanceof ClaudeModelResponseErrorV1 && res.writableEnded) return;
       if (error instanceof ClaudeModelTransportErrorV1 && !signal.aborted) {
         if (!res.headersSent) { res.writeHead(502, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'Research provider unavailable.' } })); }

@@ -17,11 +17,8 @@ import type {
 import type { PersonMembershipWriteTransaction } from "./person-membership-write.js";
 
 /**
- * Existing staging databases have no separate retry-count column. The first
- * random UUID-body nibble namespaces its redemption claims: `0` is ordinary,
- * `1` is a claimed one-retry attempt, and `2` is its pending reservation. The
- * remaining UUID body is unchanged, so parallel attempts cannot collide and
- * every value satisfies the frozen baseline's `olc_<uuid-v4>` CHECK.
+ * Stored shape: the frozen schema has no retry column, so the first UUID nibble of a claim id marks it `0` ordinary,
+ * `1` claimed retry or `2` pending reservation. The id must still satisfy the schema's `olc_<uuid-v4>` CHECK.
  */
 const OIDC_REDEMPTION_CLAIM_ID_PATTERN =
   /^olc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -57,11 +54,9 @@ export interface ClaimedOidcLoginAttempt {
   bootstrap_email_mismatch_retry_reserved: boolean;
 }
 
-/** The session-scoped subset of Authority persistence needed for Person sessions. */
 export interface PersonSessionReadTransaction {
   metadata(): StoredAuthorityMetadata;
   membership(membershipId: string): StoredAuthorityMembership | undefined;
-  /** Authentication-only lookup: never resolves a revoked historical tenure. */
   activeOidcIdentityBinding(
     issuer: string,
     subject: string,
@@ -104,10 +99,7 @@ export interface PersonSessionWriteTransaction extends PersonSessionReadTransact
     redemptionClaimId: string,
     preserveBootstrapEmailMismatchRetryReservation: boolean,
   ): boolean;
-  /**
-   * Marks the sole allowed wrong-account retry without changing the frozen
-   * Authority schema. The next claim is tagged internally by the repository.
-   */
+  /** Allows the one wrong-account retry: the repository tags the next claim as that retry. */
   reserveOidcLoginAttemptBootstrapEmailMismatchRetry(
     stateSha256: Sha256Digest,
     redemptionClaimId: string,

@@ -34,10 +34,6 @@ export const LLM_DECISION_PROCESSOR_ADAPTER_VERSION = '2.2.0';
 export const LLM_DECISION_PROCESSOR_PROMPT_VERSION = 'decision-extraction-v13';
 export const LLM_DECISION_PROCESSOR_SCHEMA_VERSION =
   'decision-extraction-schema-v8';
-/*
- * An item carries every unit it cites: there is no evidence budget per item or per meeting. The approved record is
- * bounded only by what the record store holds (MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES, SQLite's own maximum value size).
- */
 
 const EXTRACTION_FORMAT: JsonObject = {
   type: 'object',
@@ -104,12 +100,10 @@ interface CheckedSignal {
   readonly kind: ExtractedSignal['kind'];
   readonly text: string;
   readonly status: 'proposed' | 'decided' | 'unresolved';
-  /** Proposed only: recorded only when an approver confirms it. */
   readonly owner: string | null;
   readonly dueAt: string | null;
   readonly confidence: number | null;
   readonly units: readonly MeetingEvidenceUnitV1[];
-  /** The model's raw decision indexes; only those of surviving decisions are kept. */
   readonly supports: readonly unknown[];
 }
 
@@ -134,7 +128,7 @@ const UNIT_SECTIONS: readonly (readonly [MeetingEvidenceUnitV1['kind'], string])
   ['transcript', '### Transcript'],
 ];
 
-/** Every rendered value stays on one line, so meeting text cannot fake a header or unit line. U+0085 is outside `\s`. */
+/** Keeps a value on one line, so meeting text cannot fake a header or unit line. U+0085 is outside `\s`. */
 function oneLine(value: string): string {
   return value.replace(/[\s\u0085]+/gu, ' ');
 }
@@ -264,11 +258,7 @@ function checkedDueAt(
   return dueDate !== null && dueDate < header.date.local_date ? null : dueAt;
 }
 
-/**
- * Both stage lists are fixed: the Authority V18 CHECK and the pre-Slack evaluator
- * depend on them. Some stages (quote checks, corrected fields, rationale links)
- * are never produced but stay listed.
- */
+/** Both stage lists are frozen: the Authority CHECK on held extractions lists them, even stages never produced. */
 export const EXTRACTION_SCHEMA_FAILURE_STAGES = [
   'top_level',
   'signal_fields',
@@ -359,10 +349,7 @@ function allowlistedFailureStage(
   return stages.has(stage) ? stage : undefined;
 }
 
-/**
- * Returns only an allowlisted structural parser stage. It deliberately never
- * includes model-provided values, source text, or credential material.
- */
+/** Returns an allowlisted stage only: never model values, source text or credential material. */
 export function extractionSchemaFailureStage(
   error: unknown,
 ): ExtractionSchemaFailureStage | undefined {
@@ -373,7 +360,6 @@ export function extractionSchemaFailureStage(
   ) as ExtractionSchemaFailureStage | undefined;
 }
 
-/** Returns only an allowlisted grounding check, never the rejected value. */
 export function extractionGroundingFailureStage(
   error: unknown,
 ): ExtractionGroundingFailureStage | undefined {
@@ -432,7 +418,6 @@ function citedUnitId(value: string): string {
   return value.trim().replace(/^\[(.*)\]$/u, '$1').trim().toUpperCase();
 }
 
-/** Each unit's ID cites that unit; the parent ID of a split turn or line ("T12") cites its parts in order. */
 function citationTargets(units: readonly MeetingEvidenceUnitV1[]): Map<string, MeetingEvidenceUnitV1[]> {
   const targets = new Map<string, MeetingEvidenceUnitV1[]>();
   for (const unit of units) {
@@ -476,7 +461,6 @@ function checkedSignal(
   const citations = cited.map((id) => { const unit = citedUnitId(id); return { id, unit, parts: targets.get(unit) }; });
   const known = [...new Set(citations.flatMap(({ parts }) => parts ?? []))];
   if (known.length === 0) return 'evidence_id';
-  // How code read a kept item's citations: another spelling, a split unit's parent, an ID that names no unit.
   for (const { id, unit, parts } of citations) {
     if (parts === undefined) observeCoreModelCorrectionV1('extraction_unknown_unit_dropped');
     else {
@@ -485,11 +469,9 @@ function checkedSignal(
     }
   }
   const supports = record['supports_decision_indexes'];
-  // A choice cited only from questions was not made in the meeting. Judged on every known cited unit.
+  // A choice cited only from questions was not made in the meeting.
   const downgraded = status === 'decided' && known.every((unit) => unit.question);
   if (downgraded) observeCoreModelCorrectionV1('extraction_decided_downgraded');
-  // A proposed owner is offered to the approver, who confirms or clears it (ADR-0021); it is never recorded unconfirmed.
-  // A malformed proposal is dropped, never an extraction failure.
   const owner = kind === 'action' ? canonicalProposedOwnerV1(record['owner']) : null;
   const due = record['due_at'];
   const dueAt = kind === 'action' ? checkedDueAt(due, meeting, header) : null;
@@ -543,11 +525,6 @@ interface KeptSignal {
   readonly supports: readonly KeptSignal[];
 }
 
-/**
- * Checks each item on its own: a bad item is set aside, never the whole answer.
- * The meeting fails only when the model returned items and none survived, with
- * the first set-aside item's reason. Set-aside items reach only the private sink.
- */
 function groundedSignals(
   items: readonly unknown[],
   evidence: MeetingEvidenceV1,
@@ -562,7 +539,7 @@ function groundedSignals(
     if (typeof checked === 'string') setAside.push({ index, reason: checked });
     else candidates.push(checked);
   });
-  // Decisions and actions first, so a rationale can link to any surviving decision.
+  // Rationales last: a rationale can link only to a decision already kept.
   candidates.sort((left, right) => Number(left.kind === 'rationale') - Number(right.kind === 'rationale'));
   const keptBy = new Map<string, KeptSignal>();
   const decisions = new Map<unknown, KeptSignal>();
@@ -580,15 +557,13 @@ function groundedSignals(
     });
     const signalId = stableSignalId(meeting, signal, spans);
     const key = JSON.stringify([signal.kind, comparable(signal.text), signal.units.map((unit) => unit.id).sort()]);
-    // A repeat of a kept item. A repeated id (same text citing identical quotes) would also break the decision set.
-    // A rationale that links to a dropped decision links to its kept twin.
+    // A repeated id would break the decision set, which requires unique signal ids.
     const twin = keptBy.get(key) ?? keptBy.get(signalId);
     if (twin !== undefined) {
       observeCoreModelCorrectionV1('extraction_repeat_dropped');
       if (signal.kind === 'decision') decisions.set(signal.index, twin);
       continue;
     }
-    // A rationale whose decisions did not survive is kept unlinked: the reason still stands on its own evidence.
     const supports = [...new Set(signal.supports)].flatMap((index) => decisions.get(index) ?? []);
     const entry = { id: signalId, signal, spans, supports };
     keptBy.set(key, entry).set(signalId, entry);
@@ -603,7 +578,7 @@ function groundedSignals(
       : undefined;
     observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'grounding', event: 'skipped', data: { signal_index: index, reason, cited_units: Array.isArray(cited) ? cited : [] } });
   }
-  // Their reasons and citations reach only the private sink above; operational metadata counts them.
+  // Reasons and citations go only to the private sink above; operational metadata gets the count.
   if (setAside.length > 0) observeCoreModelCorrectionV1('extraction_item_set_aside', setAside.length);
   const first = setAside[0];
   if (kept.length === 0 && first !== undefined) {
@@ -634,16 +609,12 @@ function configuredMaxOutputTokens(config: AdapterConfig): number {
   return typeof value === 'number' ? value : DEFAULT_MAX_OUTPUT_TOKENS;
 }
 
-/** A provider's stop reason in the diagnostic events' closed set, as the OpenRouter adapter reads one; null when it gave none. */
 function diagnosticFinishReason(value: string | undefined): 'stop' | 'length' | 'content_filter' | 'error' | 'other' | null {
   if (value === undefined) return null;
   return value === 'stop' || value === 'length' || value === 'content_filter' || value === 'error' ? value : 'other';
 }
 
-/**
- * Runtime processing identity. Provider/model changes must not reuse cached
- * decision sets or approvals even though all providers share adapter_id=llm.
- */
+/** Must change with the provider or model, or cached decision sets and approvals would be reused. */
 export function llmProcessingVersion(
   config: AdapterConfig,
   provider: string,
@@ -669,10 +640,8 @@ export function llmProcessingVersion(
 export interface LlmDecisionProcessorOptions {
   client: LlmProviderClient;
   validateProviderConfig: (config: AdapterConfig) => readonly string[];
-  /** Endpoint identity contributes to the admitted processing hash when applicable. */
   identityEndpoint: string | null;
   now?: () => string;
-  /** Test seam for the provider-call elapsed time only. */
   now_ms?: () => number;
 }
 

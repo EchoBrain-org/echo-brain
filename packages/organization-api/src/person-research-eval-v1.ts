@@ -4,10 +4,7 @@ import { validatePersonImpactCardV1, type PersonImpactCardV1 } from './person-im
 import { validateProjectIdV1, type ProjectIdV1 } from './project-context-v1.js';
 import { asEnumerableRecord, fail, MAX_ORGANIZATION_API_BODY_BYTES, utf8ByteLength } from './validation.js';
 
-/**
- * Staging only: production never composes these routes. This package cannot see the Authority's trigger definitions, so it
- * checks only the envelope's form; the named definition checks its own input.
- */
+/** Staging only: production never composes these routes. */
 export const PERSON_RESEARCH_EVAL_START_PATH_V1 = '/v1/person/research-eval/start';
 export const PERSON_RESEARCH_EVAL_READ_PATH_V1 = '/v1/person/research-eval/read';
 
@@ -17,7 +14,6 @@ export interface PersonResearchEvalStartRequestV1 {
   readonly schema_version: 1;
   readonly trigger: string;
   readonly input: Readonly<Record<string, unknown>>;
-  /** Overrides the trigger's own budget profile. */
   readonly budget?: PersonResearchEvalBudgetV1;
   readonly project_id?: ProjectIdV1;
 }
@@ -43,16 +39,13 @@ export interface PersonResearchEvalReadResponseV1 {
   readonly status: PersonResearchEvalStatusV1;
   readonly research?: Readonly<Record<string, unknown>>;
   readonly ask?: { readonly writer_evidence: readonly string[]; readonly response: PersonAnswerResponseV8 };
-  /** Absent when the trigger has no renderer. */
   readonly rendered?: PersonImpactCardV1;
   readonly error?: { readonly code: string; readonly message: string };
 }
 
-/** A research result carries released text; the eval reads it whole. */
 export const PERSON_RESEARCH_EVAL_MAX_RESPONSE_BYTES_V1 = 16 * 1024 * 1024;
 const RUN_ID = /^rr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TRIGGER = /^[a-z_]{1,64}$/;
-/** Objects and arrays nested in a trigger's input, counting the input itself. */
 const MAX_INPUT_DEPTH = 8;
 const ERROR_CODES = new Set(['conflict', 'invalid_request', 'invalid_output', 'not_found', 'stale_access_state', 'unauthorized', 'rate_limited', 'quota_exceeded', 'unavailable', 'timed_out']);
 
@@ -69,7 +62,6 @@ function runId(value: unknown): string {
   if (typeof value !== 'string' || !RUN_ID.test(value)) fail('Research evaluation run id is invalid');
   return value;
 }
-/** Plain JSON only; inspect descriptors before reading values, with a bounded ancestor walk. */
 function jsonValue(value: unknown, depth: number, maximumDepth = MAX_INPUT_DEPTH, label = 'Research evaluation input', ancestors = new Set<object>()): void {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return;
   const prototype = typeof value === 'object' ? Object.getPrototypeOf(value) : undefined;
@@ -139,7 +131,6 @@ export function validatePersonResearchEvalReadResponseV1(value: unknown): Person
     if (research.schema_version !== 1 || research.kind !== 'echo-agentic-research-result-v1' || typeof research.trigger !== 'string' || !TRIGGER.test(research.trigger) ||
         !Array.isArray(research.items) || !Array.isArray(research.rounds) || !Array.isArray(research.plan)) fail('Research result is invalid');
   }
-  // The goal's form decides which output fits: a question has Ask's writer, a task its trigger's renderer (or none).
   const goal = research?.goal;
   const goalKind = typeof goal === 'object' && goal !== null ? (goal as { readonly kind?: unknown }).kind : undefined;
   let ask: PersonResearchEvalReadResponseV1['ask'];

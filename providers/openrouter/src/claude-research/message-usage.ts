@@ -2,17 +2,9 @@ import { StringDecoder } from 'node:string_decoder';
 import type { StructuredGenerationUsageV1 } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
 
 export interface ClaudeMessageMetadataV1 { readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string; readonly content?: readonly unknown[] }
-/**
- * Model events that carry something the model produced: a content block opening or growing (text, tool input, thinking)
- * and the reply's stop. `message_start` and `ping` (Anthropic's keep-alive) carry nothing produced.
- */
+/** `message_start` and `ping` (Anthropic's keep-alive) carry nothing the model produced. */
 const PRODUCED_EVENTS = new Set(['content_block_start', 'content_block_delta', 'message_delta']);
 
-/**
- * Retains numeric usage and finish metadata while the unmodified SSE bytes pass through, and calls `produced` at each
- * event that carries model output (see PRODUCED_EVENTS) and at each piece of such an event's data line as it arrives:
- * the liveness a caller timing silence reads.
- */
 export function messageUsageObserverV1(capture = false, produced?: () => void) {
   const decoder = new StringDecoder('utf8');
   let pending = '', input: number | undefined, output: number | undefined, cached = 0, created = 0, finish: string | undefined, stopped = false;
@@ -23,7 +15,7 @@ export function messageUsageObserverV1(capture = false, produced?: () => void) {
     let event; try { event = JSON.parse(value.slice(5).trim()); } catch { return; }
     if (typeof event?.type === 'string' && PRODUCED_EVENTS.has(event.type)) produced?.();
     if (event?.type === 'message_stop') stopped = true;
-    // The selected private trace receives visible text/tool output; reasoning blocks are not retained.
+    // Reasoning blocks are never retained.
     if (capture && Number.isSafeInteger(event?.index)) {
       const block = event.content_block;
       if (event.type === 'content_block_start' && block?.type === 'text' && typeof block.text === 'string') blocks.set(event.index, { type: 'text', text: block.text });
@@ -52,8 +44,7 @@ export function messageUsageObserverV1(capture = false, produced?: () => void) {
       line(full);
     }
     pending += rest;
-    // Bytes of a model-output event's data line still arriving are progress: one long delta can take longer than the
-    // silence period to arrive. Control fields, `ping` and `message_start` never are.
+    // One long delta can take longer than the silence period to arrive, so its bytes count as progress.
     if (rest !== '' && pending.startsWith('data:')) {
       const type = eventName ?? /"type"\s*:\s*"([a-z_]+)"/u.exec(pending.slice(0, 256))?.[1];
       if (type !== undefined && PRODUCED_EVENTS.has(type)) produced?.();
@@ -61,7 +52,7 @@ export function messageUsageObserverV1(capture = false, produced?: () => void) {
   };
   return {
     write: (chunk: Buffer) => accept(decoder.write(chunk)),
-    /** True once the message's terminal event (`message_stop`) arrived: the reply finished rather than being cut. */
+    /** False when the stream was cut before its terminal `message_stop`. */
     finished: () => stopped,
     end(): ClaudeMessageMetadataV1 {
       accept(decoder.end()); if (pending) line(pending); pending = '';

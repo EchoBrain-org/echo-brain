@@ -1,24 +1,18 @@
 import { createHash } from "node:crypto";
 
-/**
- * Judge calibration (spec section 5): the founder blind-grades a sample of
- * runs; the judge's numbers are used only when it agrees on at least 90% of
- * the same checks.
- */
+/** The founder's blind grades must agree this often before the judge's numbers count. */
 const CALIBRATION_BAR = 0.9;
 export const CALIBRATION_SAMPLE_RUNS = 15;
 
 const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
-/** Yes/no checks the judge made on one run, keyed so a sheet can be matched back. */
 export function judgeChecks(testCase, judge) {
   const checks = [];
   judge.needs.forEach((need, index) => checks.push({ id: `need:${index}`, question: `Does the plan ask for: "${need.expected}"?`, judge: need.covered }));
   judge.parts.forEach(part => {
     const key = testCase.parts.find(entry => entry.id === part.id);
     const requirement = key?.requirement ?? part.id;
-    // A list part is judged on its whole list (ADR-0041), so its questions ask about every member.
     const list = key?.type === "list";
     checks.push({ id: `established:${part.id}`, question: list ? `Does a complete list research read hold every item in: "${requirement}"?` : `Do the items research read establish: "${requirement}"?`, judge: part.established_by_research });
     if (part.answer_correct !== "not_applicable") checks.push({ id: `answer:${part.id}`, question: list ? `Does the answer name every item in this list, supported by its citations: "${requirement}"?` : `Does the answer state this correctly, supported by its citations: "${requirement}"?`, judge: part.answer_correct === "yes" });
@@ -47,7 +41,6 @@ const sampleProblem = sample => {
   return null;
 };
 
-/** Binds a blind sheet and its result to one exact grading pass. */
 function calibrationBinding(graded, sample = calibrationSample(graded)) {
   return {
     schema_version: 1,
@@ -58,7 +51,7 @@ function calibrationBinding(graded, sample = calibrationSample(graded)) {
   };
 }
 
-/** The blind sheet: questions and run references, never the judge's answers. */
+/** Never include the judge's answers: the founder grades blind. */
 export function blindSheet(sample, casesById) {
   return sample.map(entry => ({
     case_id: entry.checks.case_id, trial: entry.checks.trial, budget: entry.checks.budget,
@@ -73,7 +66,6 @@ const blindRows = rows => rows.map(row => ({
   checks: row.checks.map(check => ({ id: check.id, question: check.question })),
 }));
 
-/** The exact 15-run blind sheet a founder may fill without seeing judge answers. */
 export function calibrationSheet(graded, casesById) {
   const sample = calibrationSample(graded);
   const problem = sampleProblem(sample);
@@ -105,7 +97,6 @@ export function agreement(sheet, sample, casesById) {
   return { sample_runs: sample.length, sufficient_sample, total, agreed, unanswered, rate, trusted: sufficient_sample && rate !== null && unanswered === 0 && rate >= CALIBRATION_BAR, disagreements };
 }
 
-/** Score only an unmodified sheet generated from the current graded.json. */
 export function scoreCalibration(sheet, graded, casesById) {
   const sample = calibrationSample(graded);
   const problem = sampleProblem(sample);
@@ -117,7 +108,6 @@ export function scoreCalibration(sheet, graded, casesById) {
   return { schema_version: 2, calibration: binding, ...agreement(sheet.rows, sample, casesById) };
 }
 
-/** Report-time gate: an old, short, failed, or unrelated result cannot enable judge metrics. */
 export function calibrationStatus(graded, result) {
   if (graded.judge_model === null || graded.judge_model === undefined) return { trusted: false, status: "not_requested", reason: "graded without a judge" };
   const sample = calibrationSample(graded);

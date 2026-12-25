@@ -3,19 +3,13 @@ import {
   CONFLUENCE_ID as ID, confluenceArray, confluenceFailure, confluenceNextCursorV1, confluenceRecord, confluenceString, confluenceVersionNumberV1,
 } from './confluence-validation-v1.js';
 
-/**
- * The Ask source check's page read (Ask timeline v1, C1; ADR-0047): versions by id, and no page body. A page the asker can
- * read is current or archived; a trashed or deleted one is gone for them.
- */
+/** A trashed or deleted page counts as gone, so the source check asks only for these. */
 const READABLE_STATUSES = Object.freeze(['current', 'archived']);
-/** Confluence filters a page list by at most 250 ids, and pages 250 at a time: one call per 250 ids. */
+/** Confluence filters a page list by at most 250 ids, and pages 250 at a time. */
 const VERSIONS_BATCH = 250;
 
-/**
- * Each readable page's current version by its id, for distinct valid page ids. `GET /pages` applies the asker's current
- * permissions to the exact id set and leaves out what they cannot read. A short page that still links to a next one may have
- * left out readable pages, so it fails the read rather than answer them as unreadable.
- */
+// `GET /pages` leaves out ids the asker cannot read. A short page that still links to a next one may have left out
+// readable ones too, so it fails the read.
 export async function readConfluencePageVersionsV1(transport: ConfluenceCloudTransportV1, input: { readonly cloud_id: string; readonly page_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   for (let offset = 0; offset < input.page_ids.length; offset += VERSIONS_BATCH) {

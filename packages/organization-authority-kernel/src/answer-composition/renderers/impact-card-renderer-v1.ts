@@ -13,12 +13,6 @@ import { callRendererModelV1, type AgenticRendererV1, type AgenticRenderInputV1 
 import type { StructuredGenerationJsonSchema } from "../structured-generation-v1.js";
 import { observeCoreModelCorrectionV1 } from "../../shared/core-runtime-observation-v1.js";
 
-/**
- * The approved record's impact card. The model writes one-line summaries and each item's relation. Code takes owners and the
- * people to tell from item details alone. With no usable reply, what was decided is the record's own approved text and the
- * cited items are listed, not yet assessed.
- */
-
 type Entry = AgenticEvidenceBundleItemV1;
 export interface ImpactCardTriggerInputV1 { readonly record: unknown }
 type Draft = {
@@ -28,13 +22,11 @@ type Draft = {
 
 const RENDER_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "research_render" });
 const RELATIONS: readonly PersonImpactRelationV1[] = ["conflicts", "needs_updating", "confirms"];
-/** The card describes; people decide what to change. A false match costs one repair, then the honest fallback. */
 const SUGGESTED_EDIT: readonly RegExp[] = [
   /^(?:please\s+)?(?:change|update|edit|rewrite|replace|amend|modify|set)\b/giu,
   /\b(?:chang|updat|edit|rewrit|amend|modif)\w*\b.{0,80}?\b(?:in|on)\s+(?:jira|confluence)\b/giu,
   /\b(?:should|must|needs?\s+to|ha(?:s|ve)\s+to|ought\s+to)\s+(?:be\s+)?(?:chang|updat|edit|set|rewrit|amend|modif)\w*/giu,
 ];
-/** A claim about who owns or is assigned something: owners come only from item details. */
 const OWNERSHIP_CLAIM = /\b(?:owners?|owns|owned|owning|(?:re)?assign\w*|responsible)\b/giu;
 const EDIT_REASON = "write what the record decided and what each item says now, never what to change";
 const OWNERSHIP_REASON = "never say who owns, is assigned to or is responsible for anything; the card adds owners from item details";
@@ -104,10 +96,8 @@ function occursIn(source: string, phrase: string): boolean {
   return false;
 }
 /**
- * One source must hold the matched words together with the nearest word of the line's own on each side, so a line never adds
- * a name to a quoted "assigned to" or "the owner". "owner" before a word of the line's own names a thing and is quoted with
- * that word alone: "owner approval". A match that opens the line is quoted only with its whole sentence, which must open a
- * sentence of the source, so a ticket's "Update the display firmware" never lets a line instruct "Update the PRD".
+ * One source must hold the match with the line's nearest own word on each side, so a quote never excuses a new name.
+ * A match that opens the line is quoted only when its whole sentence opens a sentence of the source.
  */
 function quoted(text: string, start: number, end: number, sources: readonly string[]): boolean {
   const tokens = [...text.matchAll(/\S+/gu)].map(token => ({ start: token.index, end: token.index + token[0].length, word: bare(folded(token[0])) }));
@@ -134,7 +124,6 @@ function quoted(text: string, start: number, end: number, sources: readonly stri
   if (to + 1 < tokens.length) { to += 1; while (to < tokens.length - 1 && !own(to)) to += 1; }
   return quotes(phrase(from, to));
 }
-/** A match the line quotes from `sources` is excused. A new ownership claim or suggested edit still fails. */
 export function screenImpactLineV1(text: string, sources: readonly string[]): ImpactLineScreenFailureV1 | null {
   const unquoted = (rule: RegExp) => [...text.matchAll(rule)].find(match => match[0].length > 0 && !quoted(text, match.index, match.index + match[0].length, sources));
   for (const rule of SUGGESTED_EDIT) {
@@ -145,10 +134,8 @@ export function screenImpactLineV1(text: string, sources: readonly string[]): Im
   return match === undefined ? null : Object.freeze({ screen: "ownership" as const, words: match[0] });
 }
 
-/** A decided line quotes its record item's text; `affected`, the item's title and text; `expected`, the record's text. */
 type QuoteSources = (id: string, part: "decided" | "affected" | "expected") => readonly string[];
 
-/** A line that fails the screen is sent back for one repair, which names the line and the words. */
 function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   const body = object(value);
   if (body === null || !Array.isArray(body.decided) || !Array.isArray(body.affected)) throw new AgenticAskOutputErrorV1("the reply must be a JSON object with \"decided\" and \"affected\" arrays");
@@ -189,12 +176,11 @@ export interface ImpactItemFactsV1 {
   readonly text?: string;
   readonly attributes?: { readonly owner?: string; readonly due_at?: string; readonly status?: string };
 }
-/** An owner from the item's details (a ticket's assignee, an action's owner), never from model text. */
+/** Never take an owner from model text. */
 export function ownerOfImpactItemV1(item: ImpactItemFactsV1): string | undefined {
   const owner = item.attributes?.owner;
   return owner !== undefined && owner.length > 0 && cleanLine(owner) === owner ? owner : undefined;
 }
-/** Its due date, or the date written in its title or text. */
 export function statesImpactDateV1(item: ImpactItemFactsV1, date: string): boolean {
   return [item.attributes?.due_at, item.label, item.text].some(value => value?.includes(date) === true);
 }
@@ -202,7 +188,7 @@ export function detailsOfImpactItemV1(item: ImpactItemFactsV1): string {
   const { status, due_at: due } = item.attributes ?? {};
   return cleanLine([item.label, ...(status === undefined ? [] : [`status ${status}`]), ...(due === undefined ? [] : [`due ${due}`])].join("; "));
 }
-/** The record adds " Owner: <name>." to an action with a confirmed owner. Rationale and an undecided decision make no line. */
+/** An approved action's text ends with " Owner: <name>." when its owner is confirmed. */
 function approvedLineOf(item: Entry["item"]): string {
   if (item.kind !== "decision" && item.kind !== "action") return "";
   if (item.kind === "decision" && item.attributes?.status !== undefined && item.attributes.status !== "decided") return "";
@@ -210,14 +196,12 @@ function approvedLineOf(item: Entry["item"]): string {
   const owned = item.kind === "action" && item.attributes?.owner !== undefined ? ` Owner: ${item.attributes.owner}.` : undefined;
   return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text);
 }
-/** How many items research saw and could not read, as a note: a count, never a title. */
 export function impactUnreadNoteV1(count: number): string {
   return count === 1 ? "1 item could not be read." : `${count} items could not be read.`;
 }
-/** Every viewer of the record reads these, so they name no item: one research saw may be one only the approver can read. */
+/** Every viewer of the record reads these notes, so they name no item: some items only the approver can read. */
 function unconfirmedOf(bundle: AgenticEvidenceBundleV1): string[] {
   const byShort = new Map(bundle.items.map(entry => [entry.short, entry]));
-  // A desk refusal on an id research had seen and never read; a mistyped id is the model's error, not an unreadable item.
   const unread = new Set(bundle.rounds.flatMap(round => round.actions).flatMap(action => {
     const entry = action.tool === "open" && action.result.error !== undefined ? byShort.get(cleanId(action.args.id) ?? "") : undefined;
     return entry === undefined || entry.opened ? [] : [entry.short];

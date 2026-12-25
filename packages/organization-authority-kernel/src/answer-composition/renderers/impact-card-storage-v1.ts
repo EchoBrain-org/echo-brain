@@ -10,10 +10,7 @@ import {
 import { cleanLine } from "../agentic-ask-v1-model-protocol.js";
 import { detailsOfImpactItemV1, IMPACT_STOPPED_NOTE_V1, ownerOfImpactItemV1, statesImpactDateV1 } from "./impact-card-renderer-v1.js";
 
-/**
- * A stored card holds ECHO's own judgments and pointers and never a word read from outside ECHO. Every view opens each cited
- * item again as the viewer and rebuilds the outside parts from that fresh read.
- */
+/** Privacy: a stored card never holds words read from outside ECHO; each view re-reads the cited items as its viewer. */
 
 export interface StoredImpactCardV1 {
   readonly schema_version: 1;
@@ -25,7 +22,7 @@ export interface StoredImpactCardV1 {
   readonly citations: readonly unknown[];   // citation pointers only (PersonAnswerCitationV6['citation'])
 }
 
-/** The fixed shapes of an unconfirmed note (impact-card-renderer-v1): source kinds and counts, never an item's words. */
+/** Must match the notes impact-card-renderer-v1 writes: source kinds and counts, never an item's words. */
 const SOURCE = "[a-z][a-z_-]{0,63}";
 const UNCONFIRMED_NOTES: readonly RegExp[] = Object.freeze([
   new RegExp(`^${IMPACT_STOPPED_NOTE_V1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
@@ -36,7 +33,7 @@ const UNCONFIRMED_NOTES: readonly RegExp[] = Object.freeze([
   /^(?:A source representation notice|\d{1,9} source representation notices) limited this assessment\.$/,
 ]);
 
-/** An ECHO record or document: the only items whose text a stored card may keep. */
+/** The only items whose text a stored card may keep. */
 const isLocal = (citation: PersonAnswerCitationV6["citation"]): boolean => citation.kind === "approved_record" || citation.kind === "source_revision";
 
 function positions(keep: readonly boolean[]): readonly number[] {
@@ -45,19 +42,13 @@ function positions(keep: readonly boolean[]): readonly number[] {
 }
 
 const CITED_ITEM = "a cited item";
-/** A renderer note cut short by `cleanLine` still carries this many leading characters of the title it names. */
 const LABEL_PREFIX_CHARS = 200;
 
 export interface OutsideLabelScreenV1 {
   readonly names: (line: string) => boolean;
-  /** The line with each named title replaced by "a cited item", whole unless a caller passes `maximum` characters. */
   readonly scrub: (line: string, maximum?: number) => string;
 }
 
-/**
- * Titles match whatever their case, spacing or Unicode form, whole or by their first 200 characters. A blank one matches
- * nothing.
- */
 export function outsideLabelScreenV1(labels: readonly string[]): OutsideLabelScreenV1 {
   const parts = new Map<string, { readonly length: number; readonly needsTrailingBoundary: boolean }>();
   for (const raw of labels) {
@@ -89,19 +80,15 @@ export function outsideLabelScreenV1(labels: readonly string[]): OutsideLabelScr
   };
 }
 
-/** Removes every word read from outside ECHO. `outsideLabels` are the bundle's labels of non-ECHO items. */
 export function storableImpactCardV1(input: PersonImpactCardV1, outsideLabels: readonly string[]): StoredImpactCardV1 {
   const card = validatePersonImpactCardV1(input);
   const local = card.citations.map(entry => isLocal(entry.citation));
-  // A decided line comes from the approved record. One citing an outside item is dropped, never kept.
   const decided = card.decided.filter(entry => local[entry.citation_index] === true);
   const used = card.citations.map((_, at) => decided.some(entry => entry.citation_index === at) || card.affected.some(entry => entry.citation_index === at));
   const at = positions(used);
 
-  // Every line a model wrote is screened against the titles of outside items: the caller's, and those this card cites.
   const screen = outsideLabelScreenV1([...outsideLabels, ...card.citations.filter((_, index) => !local[index]).map(entry => entry.label)]);
-  // Everyone who reads the record reads these notes, and they are not rebuilt per viewer: only a line of ECHO's own fixed shapes
-  // is kept, so no item's title (an approver-only one included) is ever stored. Any other line is dropped.
+  // Everyone who reads the record sees these stored notes, so none may hold a title only the approver can read.
   const unconfirmed = [...new Set(card.unconfirmed.filter(note => UNCONFIRMED_NOTES.some(shape => shape.test(note))))];
 
   return Object.freeze({
@@ -111,11 +98,8 @@ export function storableImpactCardV1(input: PersonImpactCardV1, outsideLabels: r
     affected: Object.freeze(card.affected.map(entry => Object.freeze({
       citation_index: at[entry.citation_index]!,
       ...(entry.relation === undefined ? {} : { relation: entry.relation }),
-      // What the record requires is ECHO's own phrase; a title it names becomes "a cited item".
       ...(entry.expected === undefined ? {} : { expected: screen.scrub(entry.expected) }),
-      // A milestone that names an outside item loses its date; the row stays.
       ...(entry.date_at_risk === undefined || screen.names(entry.date_at_risk.milestone) ? {} : { date_at_risk: Object.freeze({ date: entry.date_at_risk.date, milestone: entry.date_at_risk.milestone }) }),
-      // What an outside item says is read again on every view; only ECHO's own text is kept.
       ...(local[entry.citation_index] === true ? { says_now: screen.scrub(entry.says_now) } : {}),
     }))),
     unconfirmed: Object.freeze(unconfirmed),
@@ -123,17 +107,13 @@ export function storableImpactCardV1(input: PersonImpactCardV1, outsideLabels: r
   });
 }
 
-/** One cited item as the viewer can open it now. Whether it is ECHO's own is read from its citation. */
 export interface FreshImpactItemV1 {
   readonly citation: PersonAnswerCitationV6;      // as released to this viewer now
   readonly text?: string; readonly label: string;
   readonly attributes?: { readonly owner?: string; readonly due_at?: string; readonly status?: string };
 }
 
-/**
- * A section or a version may move on; the item may not. `meeting_action` and `chat_action` are open items' own pointers,
- * never a citation.
- */
+/** Saved item keys hash these fields. A section, version or text hash may change while the item stays the same. */
 const PRIMARY_ID: Readonly<Record<string, readonly string[]>> = Object.freeze({
   ticket: ["tool_id", "external_scope_id", "ticket_id"],
   page: ["tool_id", "external_scope_id", "page_id"],
@@ -151,7 +131,6 @@ function itemOf(citation: unknown): string | undefined {
   return JSON.stringify([pointer.kind, ...fields.map(field => pointer[field])]);
 }
 
-/** Two pointers to one ticket at different text hashes share a key. */
 export function impactItemKeyV1(pointer: unknown): Sha256Digest | undefined {
   const item = itemOf(pointer);
   return item === undefined ? undefined : canonicalSha256(item);
@@ -161,13 +140,11 @@ export function impactCardLineV1(value: unknown, maximum = Number.POSITIVE_INFIN
   return cleanLine(value, maximum);
 }
 
-/** A preview of its current text on one line, else its title and details. */
 export function currentImpactLineV1(item: FreshImpactItemV1): string {
   const text = cleanLine(item.text, PERSON_IMPACT_CARD_PREVIEW_CHARS_V1);
   return text.length > 0 ? text : detailsOfImpactItemV1(item);
 }
 
-/** A read that opened a different item than its pointer names, or the same pointer as an earlier row, is hidden and counted. */
 export function refreshImpactCardV1(stored: StoredImpactCardV1, fresh: readonly (FreshImpactItemV1 | null)[]): { readonly card: PersonImpactCardV1; readonly hidden: number } {
   if (fresh.length !== stored.citations.length) throw new Error("refreshing an impact card needs one entry per stored citation");
   for (const entry of [...stored.decided, ...stored.affected]) {

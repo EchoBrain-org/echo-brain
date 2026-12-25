@@ -11,10 +11,7 @@ import {
 } from "./validation-support.js";
 import { organizationProtocolValidationFailure } from "./validation-error.js";
 
-/**
- * Bounded only by the record store's capacity: SQLite's largest string or BLOB value (SQLITE_MAX_LENGTH, 1,000,000,000
- * bytes in the better-sqlite3 build the record log and the Authority database use).
- */
+/** SQLite's largest string or BLOB: SQLITE_MAX_LENGTH in the better-sqlite3 build both databases use. */
 export const MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES = 1_000_000_000;
 
 const MAX_RECORD_METADATA_DEPTH = 32;
@@ -81,7 +78,7 @@ function assertArray(
   return value as unknown[];
 }
 
-/** Canonicalization already bounds its bytes and rejects non-JSON values; only core's nesting limit is restated. */
+/** Canonicalization already bounds the bytes; this restates only processing core's nesting limit. */
 function assertMetadata(value: unknown, label: string, depth = 0): void {
   if (depth > MAX_RECORD_METADATA_DEPTH) {
     organizationProtocolValidationFailure(
@@ -323,7 +320,7 @@ function assertRationaleLinks(
   }
 }
 
-/** Restates the `DecisionBrief` shape processing core produces: neither package may import the other. */
+/** Restates processing core's `DecisionBrief`: core may not import this package. */
 function assertOrganizationRecordDecisionBrief(
   value: unknown,
   label: string,
@@ -337,10 +334,6 @@ function assertOrganizationRecordDecisionBrief(
     id: text,
     title: optionalText,
     time: (time, timeLabel) => assertMeetingTime(time, timeLabel),
-    // Deliberately stricter than core, which tolerates repeated participant ids.
-    // Derive keys a participant observation by (meeting snapshot, participant),
-    // so a duplicate id would either collide on insert or silently drop a
-    // distinct observation. Every protocol-valid payload must be derivable.
     participants: (participants, participantsLabel) => {
       const participantIds = new Set<unknown>();
       assertArray(participants, participantsLabel).forEach((participant, index) => {
@@ -385,8 +378,7 @@ export function assertOrganizationRecordApprovalPayload(
     source: (source, sourceLabel) => {
       fields(source, sourceLabel, { adapter_id: text, instance_id: text, external_id: text }, true);
     },
-    // Carried for shape stability; V1 derives nothing from either, so accepting
-    // content nothing validates would put unreadable facts in an immutable log.
+    // Nothing validates these fields' content and the log is immutable, so only empty values are accepted.
     alternatives: (alternatives, alternativesLabel) => {
       if (!Array.isArray(alternatives) || alternatives.length > 0) {
         organizationProtocolValidationFailure(`${alternativesLabel} must be an empty array in schema version 1`);

@@ -1,6 +1,6 @@
 export const PERSON_DIAGNOSTIC_TRACE_MAX_BYTES_V1 = 8 * 1024 * 1024;
 export const PERSON_DIAGNOSTIC_TRACE_MAX_EVENTS_V1 = 512;
-/** Includes the envelope itself; nested model JSON schemas need a larger allowance than request inputs. */
+/** Counts the envelope itself. Nested model JSON schemas need this much. */
 const MAX_DEPTH = 48;
 
 export function createPersonDiagnosticTraceV1(now: () => number) {
@@ -9,8 +9,7 @@ export function createPersonDiagnosticTraceV1(now: () => number) {
   let dropped = 0;
   let sealed = false;
   let closed = false;
-  // Reserve the largest possible dropped counter, so overflow reporting itself can never push the serialized envelope
-  // past its byte limit.
+  // The largest dropped counter is reserved, so reporting overflow cannot push the envelope past its byte limit.
   const envelopeBytes = Buffer.byteLength(JSON.stringify({
     schema_version: 1, kind: 'echo-agentic-research-trace-v1', complete: false,
     events: [], dropped_events: Number.MAX_SAFE_INTEGER,
@@ -32,13 +31,11 @@ export function createPersonDiagnosticTraceV1(now: () => number) {
         if (envelopeBytes + eventBytes + size > PERSON_DIAGNOSTIC_TRACE_MAX_BYTES_V1) { drop(); return; }
         // The envelope's events array is depth one, an event depth two.
         if (!depthFits(JSON.parse(serialized), 2)) { drop(); return; }
-        // Serialized, so nested values are snapshots and no reference to model inputs or released source bodies is
-        // retained.
+        // Serialized, so no reference to model inputs or released source bodies is retained.
         events.push(serialized);
         eventBytes += size;
       } catch { drop(); }
     },
-    /** Complete only when it dropped no event. */
     snapshot() {
       return Object.freeze({
         schema_version: 1 as const, kind: 'echo-agentic-research-trace-v1' as const,

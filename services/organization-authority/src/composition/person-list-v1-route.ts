@@ -112,7 +112,7 @@ function title(row: StoreRow): string {
   return boundedTextV1(row.title, PERSON_LIST_TEXT_MAX_BYTES_V1) ?? (row.kind === "meeting" ? "Approved meeting" : "Untitled");
 }
 
-/** The only place a row is shaped: `projects` are the caller's joined snapshot, never the row's own ids. */
+/** Releases only the caller's joined projects, never the row's own project ids. */
 function projectRow(row: StoreRow, joined: Joined): PersonListRowV1 {
   const associated = new Set<string>(row.association_project_ids);
   const base = {
@@ -165,7 +165,7 @@ function advance(previous: PersonListSourcePositionV1, fetched: readonly StoreRo
   return last === undefined ? previous : Object.freeze({ state: "after", added_at: last.added_at, id: last.id });
 }
 
-/** A store's stale access state is lost access here; the HTTP map would otherwise call it a bad request. */
+/** Lost access here: the HTTP map would answer `stale_access_state` as a bad request. */
 function accessChanged(error: unknown): unknown {
   return error instanceof AuthorityOperationError && error.code === "stale_access_state"
     ? new AuthorityOperationError("unauthorized", "person authentication failed")
@@ -176,10 +176,7 @@ function receipts(...releases: readonly (PersonStoreReleaseV1 | undefined)[]): S
   return releases.flatMap((release) => release?.receipt === undefined ? [] : [release.receipt]);
 }
 
-/**
- * Stores collect unaudited and audit only what left. The session, grants and project names are revalidated before the
- * page audit and the response.
- */
+/** The session, grants and project names are revalidated before the page audit and the response. */
 export function createPersonListRouteV1(options: CreatePersonListRouteV1Options): PersonListHttpApplicationV1 {
   const authenticate = (access_token: string): PersonAccessAuthorization => {
     const actor = options.sessions.authenticateAccess({ access_token });
@@ -193,7 +190,6 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
     const positions = request.cursor === undefined ? PERSON_LIST_START_V1 : decodePersonListCursorV1(request.cursor, binding);
     const joined = options.directory.joinedProjects(actor);
     const project = scope.kind === "project" ? joined.projects.find((candidate) => candidate.project_id === scope.project_id) : undefined;
-    // The same denial as Ask with this project, before any store or tool runs.
     if (scope.kind === "project" && project === undefined) denied();
     const header: Pick<PersonListResponseV1, "project"> = request.cursor === undefined && project !== undefined ? { project: headerProject(project) } : {};
 
@@ -245,7 +241,6 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
     if (!samePersonReleaseAuthorizationV1(actor, current)) denied();
     const now = options.directory.joinedProjects(current);
     if (now.grants_sha256 !== joined.grants_sha256) denied();
-    // Only a name, role or status moved: retryable, and not lost access.
     if (now.names_sha256 !== joined.names_sha256) unavailable();
     signal?.throwIfAborted();
     options.directory.audit({
@@ -299,7 +294,6 @@ export function createPersonListRouteV1(options: CreatePersonListRouteV1Options)
       const { access_token } = input;
       const actor = authenticate(access_token);
       const ref = input.request.ref;
-      // A listed meeting is read as its record.
       try {
         if (personRefKindV1(ref) === "meeting") invalidRequest();
       } catch {

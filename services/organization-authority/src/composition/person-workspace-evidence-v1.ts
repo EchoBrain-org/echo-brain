@@ -35,11 +35,6 @@ import {
   createEvidenceCursorsV1, createReleaseLedgerV1, everyProjectPageV1, evidenceInvalidV1 as invalid, evidenceNotFoundV1 as notFound, evidencePageSizeV1, evidenceTermsV1, evidenceWordsV1, newestFirstV1,
 } from './person-local-source-helpers-v1.js';
 
-/**
- * Each source is read as the asker. A request reads what its scope shows once, at its first call, and audits every
- * release before it leaves.
- */
-
 export interface PersonWorkspaceSourcesV1 {
   readonly projects: Pick<ProjectContextApplicationV1, 'listProjectsV2' | 'listMembers' | 'searchOrganizationDirectory'>;
   /** Read without a release. */
@@ -52,7 +47,7 @@ export interface PersonWorkspaceSourcesV1 {
 interface CreatePersonWorkspaceEvidenceSourcesV1Options {
   readonly sources: PersonWorkspaceSourcesV1;
   readonly access_token: string;
-  /** The sources are bound to the person it names at creation; every call and check reads it again. */
+  /** Must read the session again on every call. */
   readonly authenticate: () => PersonAccessAuthorization;
   readonly scope: { readonly kind: 'global' } | { readonly kind: 'project'; readonly project_id: string };
   readonly audit: PersonWorkspaceReleaseAuditV1;
@@ -62,24 +57,14 @@ interface PersonWorkspaceEvidenceSourceV1 {
   readonly descriptor: WorkspaceSourceDescriptorV1;
   search(input: EvidenceDateFilterV1 & { readonly query: string; readonly limit?: number; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
   list(input: EvidenceDeskListInputV2): Promise<EvidenceDeskResultV2>;
-  /** An item of this source's kind that any of the three sources released in this request. */
   open(input: { readonly item: string; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
 }
-/** ECHO's own state, read synchronously, so the desk runs its checks with its final local ones. */
+/** Synchronous, so the desk can run these checks in its final local turn. */
 interface PersonWorkspaceLocalSourceV1 extends PersonWorkspaceEvidenceSourceV1 {
-  /**
-   * `stale_access_state` when the session is another person, a released project's grant changed, a project a released
-   * person's text named is gone, or a released person is no longer an active member. A project renamed, archived or
-   * re-roled meanwhile is not an access change.
-   */
+  /** A project renamed, archived or re-roled meanwhile is not an access change. */
   revalidate(input: Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>): void;
 }
-/** Read through each tool's own store and fences, so the desk awaits its check. */
 interface PersonWorkspaceToolsSourceV1 extends PersonWorkspaceEvidenceSourceV1 {
-  /**
-   * `stale_access_state` when a released tool's connection changed or the asker no longer sees the organization setup
-   * a release named.
-   */
   revalidate(input: Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>): Promise<void>;
 }
 export interface PersonWorkspaceEvidenceSourcesV1 {
@@ -128,7 +113,6 @@ const TOOL_SETUP: Readonly<Record<OrganizationToolSetupStatusV4, string>> = Obje
 
 const stale = (): never => { throw new AuthorityOperationError('stale_access_state', 'A workspace item is no longer available to this person'); };
 
-/** A date bound is refused rather than ignored. A time zone alone bounds nothing. */
 function refuseDates(input: EvidenceDateFilterV1, source: string): void {
   if (input.since !== undefined || input.until !== undefined || input.date_field !== undefined) invalid(`${source} have no dates; leave out since, until and date_field`);
 }
@@ -211,7 +195,6 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const project = (shown: View, value: ProjectSummaryV2, members?: readonly string[]): Shaped | undefined => {
     const roster = shown.members.get(value.project_id) ?? [];
     const leads = roster.filter(member => member.role === 'lead').map(member => member.display_name);
-    // Jira projects and Confluence spaces are their own sources, which name the projects mapped to them.
     const lines = [`Members: ${roster.map(member => `${member.display_name} (${member.role})`).join(', ')}`];
     return item('project', value.project_id, { kind: 'project', project_id: value.project_id, grant: shown.grants.get(value.project_id)! }, {
       ref: `project:${value.project_id}` as const, label: value.name,
@@ -242,13 +225,12 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
             : `${name} is not available in this organization.`,
       ...(value.organization_setup === null ? [] : [`Organization setup: ${TOOL_SETUP[value.organization_setup]}`]),
     ];
-    // Never the site or account a connection names: research has no use for them.
+    // Released fields never name the connection's site or account.
     return item('tool', value.tool_id, { kind: 'tool', tool_id: value.tool_id, connection: connectionOf(value), setup: value.organization_setup !== null }, {
       ref: `tool:${value.tool_id}` as const, label: name, attributes: Object.freeze({ status: TOOL_STATUS[state] }), text: lines.join('\n'), visibility: 'only_me' as const,
     });
   };
 
-  /** A row links only to an item released here or before. */
   const withLinks = <R, L>(chosen: readonly R[], linksOf: (row: R) => readonly L[], idOf: (link: L) => string,
     beside: (link: L) => Shaped | undefined, row: (value: R, links: readonly string[]) => Shaped | undefined) => {
     const links = chosen.map(linksOf);
@@ -271,7 +253,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     const ledger = ledgers[source];
     const out = (value: Shaped): EvidenceDeskItemV2 => {
       issued.set(value.id, Object.freeze({ kind: value.kind, key: value.key }));
-      // A person released again keeps every project any of its releases named.
+      // Merged, so `revalidate` checks every project any release of this person named.
       ledger.record(value.id, previous => previous?.kind === 'person' && value.release.kind === 'person'
         ? Object.freeze({ ...value.release, projects: new Map([...previous.projects, ...value.release.projects]) }) : value.release);
       return Object.freeze({ id: value.id, ...value.fields, receipt_sha256: receipt });
@@ -324,7 +306,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         const { page, next_cursor } = paged(source, matching, reads.keyOf, size, reads.selection?.(input) ?? '{}', input.cursor);
         const { rows, linked } = reads.shape(shown, page);
         input.signal?.throwIfAborted();
-        // This source holds every item the asker can see, so a list's end is always confirmed.
+        // The source holds every item the asker can see, so a list's end is confirmed.
         return release(source, 'list', rows, linked, { truncated: false, next_cursor, page_full: false });
       },
       async open(input) {

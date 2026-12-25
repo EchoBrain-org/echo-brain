@@ -2,7 +2,6 @@ import type {
   PersonAnswerRequestV3, PersonAnswerResponseV8, PersonAskTimeContextV1, PersonAskProgressStepEventV3, PersonAskReceiptV3,
 } from '@echo-brain/organization-api';
 
-/** One Ask as the HTTP boundary hands it on, on the V3 request; the bearer and the cancellation signal stay in it. */
 export interface PersonAnswerHttpInputV1 {
   readonly access_token: string;
   readonly request: PersonAnswerRequestV3;
@@ -11,11 +10,8 @@ export interface PersonAnswerHttpInputV1 {
 }
 
 /**
- * The Ask route, `/v7`: the V8 answer, which may read and cite live tickets and pages, ECHO's shared follow-ups
- * (ADR-0040), and the asker's projects, the people in their organization, their tools and their connected tools'
- * containers (research tool contract v1). Every Ask streams its progress in Ask progress V3 (ADR-0039): `on_start`
- * once, after the request authenticated and validated and before any research, so a failure before it is the JSON error
- * and one after it travels in the stream; `on_progress` for each step event, in order.
+ * `on_start` runs once, after the request is authenticated and validated and before any research: a failure before it
+ * is the JSON error, and one after it travels in the stream.
  */
 export interface PersonAnswerV7HttpApplication {
   askWithProgress(input: PersonAnswerHttpInputV1 & {

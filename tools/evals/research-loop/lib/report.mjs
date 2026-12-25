@@ -1,7 +1,4 @@
-/**
- * Aggregates graded runs (spec section 5). Each case weighs the same; its
- * runs are averaged first. Unknowns stay null rather than counting as passes.
- */
+/** Unknowns stay null, never a pass. A case's runs are averaged first, so every case weighs the same. */
 
 const mean = values => (values.length === 0 ? null : values.reduce((total, value) => total + value, 0) / values.length);
 const rate = (numerator, denominator) => (denominator === 0 ? null : numerator / denominator);
@@ -14,7 +11,6 @@ const median = values => {
 
 export function runScores(graded) {
   const { checks, judge } = graded;
-  // A run that failed or was rejected delivered nothing: it scores zero on quality, never "unknown".
   if (checks.status !== "completed") {
     return { status: checks.status, complete_and_supported: false, tools_found: 0, tools_read: 0, research_established: 0, planner_needs_covered: 0, tools_handed: 0,
       ...(checks.declared_kinds === undefined ? {} : { planner_kinds_declared: 0 }),
@@ -23,13 +19,10 @@ export function runScores(graded) {
   }
   const parts = checks.parts.length;
   const ask = checks.trigger === "ask";
-  // A list part counts only on its whole list (ADR-0041): established when a complete list holds every member, and
-  // correct in the answer only when it names every member, whatever the judge says. Code decides; the judge may still refuse.
   const codePart = new Map(checks.parts.map(part => [part.id, part]));
   const wholeList = (id, holds) => codePart.get(id)?.type !== "list" || holds(codePart.get(id));
   const listParts = checks.parts.filter(part => part.type === "list");
   const listMissed = ask && listParts.some(part => part.named !== true);
-  // The impact card: relations and owners are judged on the key items it lists.
   const card = checks.card ?? null;
   const cardCorrect = card === null || (card.listed === card.expected && card.relations_correct === card.listed && card.owners_correct === card.listed);
   const judged = judge ?? null;
@@ -46,7 +39,6 @@ export function runScores(graded) {
     status: "completed",
     planner_needs_covered: judged === null ? null : rate(judged.needs.filter(need => need.covered).length, judged.needs.length),
     planner_invented_needs: judged === null ? null : judged.invented_needs.length,
-    // A code check (ADR-0041): the plan's need kinds, as a set, are the ones its case names.
     planner_kinds_declared: checks.declared_kinds === undefined ? null : checks.declared_kinds ? 1 : 0,
     tools_found: rate(checks.coverage.found, parts),
     tools_read: rate(checks.coverage.read, parts),
@@ -77,12 +69,10 @@ export function runScores(graded) {
 }
 
 const flag = value => (value === null ? null : value ? 1 : 0);
-/** An open-ended case's reach and cost checks as rates; unchecked items count only where some needed stating. */
 function reachScores(reach) {
   return { reach_collections: flag(reach.looked_at_every_collection), reach_no_repeated_refusal: flag(reach.no_repeated_refusal),
     reach_unchecked_stated: flag(reach.unchecked_stated), reach_within_rounds: flag(reach.within_rounds), reach_met: flag(reach.met) };
 }
-/** What one trace counts beside its rounds (research tool contract v1); calls per round count the rounds that read, not finish. */
 function traceScores(trace) {
   const reading = trace.calls_per_round.filter(calls => calls > 0).length;
   return { trace_calls_per_round: reading === 0 ? null : trace.calls / reading, trace_refused: trace.refused, trace_repeated_refusals: trace.repeated_refusals, trace_unchecked: trace.unchecked };
@@ -104,7 +94,6 @@ const JUDGE_METRICS = [
 
 const KIND_COUNTS = ["which_items", "which_say", "content"];
 
-/** Per-case means of each metric (unknown runs excluded), then means across cases. */
 export function aggregate(gradedRuns) {
   const byCase = new Map();
   for (const graded of gradedRuns) {
@@ -116,7 +105,7 @@ export function aggregate(gradedRuns) {
   const cases = [...byCase.values()].map(runs => {
     const { checks } = runs[0].graded;
     const completed = runs.filter(run => run.scores.status === "completed");
-    // Quality metrics include failed runs (as zeros); cost metrics describe completed runs only.
+    // Quality metrics count a failed run as zero; cost metrics leave it out.
     const metrics = Object.fromEntries(METRICS.map(metric => {
       const values = runs.map(run => run.scores[metric]).filter(value => typeof value === "number");
       return [metric, mean(values)];
@@ -126,7 +115,6 @@ export function aggregate(gradedRuns) {
     const reached = runs.map(run => run.graded.checks.reach).filter(reach => reach !== undefined);
     return {
       case_id: checks.case_id, split: checks.split, trigger: checks.trigger, budget: checks.budget, runs: runs.length, key_status: checks.key_status ?? null,
-      // The open-ended family (research tool contract v1): its reach and cost checks met in every run.
       family: checks.family ?? null, reach_met_in_every_run: reached.length === 0 ? null : reached.every(reach => reach.met),
       reach_missing: [...new Set(reached.flatMap(reach => reach.missing))],
       kinds: kinds.length === 0 ? null : Object.fromEntries(KIND_COUNTS.map(kind => [kind, kinds.reduce((total, value) => total + value[kind], 0)])),
@@ -162,7 +150,6 @@ export function aggregate(gradedRuns) {
   };
 }
 
-/** Preserve code checks while making every model-judge measure an entry carries explicitly unknown. */
 export function withholdJudgeMetrics(report) {
   const withhold = entry => ({ ...entry, ...Object.fromEntries(JUDGE_METRICS.filter(metric => Object.hasOwn(entry, metric)).map(metric => [metric, null])) });
   return { ...report, cases: report.cases.map(withhold), summary: withhold(report.summary) };
@@ -171,7 +158,6 @@ export function withholdJudgeMetrics(report) {
 const percent = value => (value === null ? "—" : `${Math.round(value * 100)}%`);
 const number = value => (value === null ? "—" : Number.isInteger(value) ? String(value) : value.toFixed(1));
 
-/** A plain report a person can read; identity lines bind it to the run. Research-loop and renderer numbers are kept apart. */
 export function markdownReport(identity, report) {
   const s = report.summary;
   const calibration = identity.judge_calibration;
@@ -252,7 +238,6 @@ export function markdownReport(identity, report) {
   return lines.join("\n");
 }
 
-/** Reach and cost (research tool contract v1): the open-ended family's four checks, and what every case's traces count. */
 function reachSection(report) {
   const s = report.summary;
   const counted = report.cases.filter(entry => typeof entry.trace_refused === "number" || entry.reach_met_in_every_run !== null);

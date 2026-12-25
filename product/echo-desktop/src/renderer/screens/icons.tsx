@@ -89,8 +89,9 @@ export const Home = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none" /></svg>
 );
 
-export const KindMark = ({ kind }: { kind: 'approve' | 'send' | 'update' | 'failed' | 'checking' }) => {
+export const KindMark = ({ kind }: { kind: 'approve' | 'send' | 'update' | 'failed' | 'checking' | 'review' | 'verify' }) => {
   switch (kind) {
+    case 'review': case 'verify': return <Page />;
     case 'approve': return <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .9 11.1 6 6 11.1.9 6z" fill="currentColor" /></svg>;
     case 'send': return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 10 10 4M5 4h5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>;
     case 'update': return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.6 6.2A4.7 4.7 0 0 0 3 4.4M2.4 7.8A4.7 4.7 0 0 0 11 9.6M3 1.9v2.6h2.6M11 12.1V9.5H8.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>;

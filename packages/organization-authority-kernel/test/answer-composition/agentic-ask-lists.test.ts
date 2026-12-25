@@ -320,7 +320,7 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
         expect([writer[0]!.evidence, writer[0]!.research.inventories, writer_evidence]).toEqual([[], undefined, ids(1, 8)]);
         expect(writer[0]!.lists).toEqual([{
           id: "L1", source: "pages", filter: OCT4_FILTER, filter_applied: OCT4_APPLIED, complete: true, count: 8, checked: 0, read_at: LIST_READ_AT,
-          members: PAGES.map((page, index) => ({ id: `E${index + 1}`, kind: "page", title: OCT4_TITLES[index], dates: page.dates, date: page.occurred_at, date_kind: "version_created", status: "current", checked: false })),
+          members: PAGES.map((page, index) => ({ id: `E${index + 1}`, kind: "page", title: OCT4_TITLES[index], private: true, dates: page.dates, date: page.occurred_at, date_kind: "version_created", status: "current", checked: false })),
         }]);
         const prompt = h.inputs.find(input => input.system_prompt.startsWith(ANSWER_PROMPT))!.user_prompt;
         for (const page of PAGES) for (const hidden of [page.id, page.receipt_sha256, (page.citation as { permalink: string }).permalink]) expect(prompt).not.toContain(hidden);
@@ -501,7 +501,12 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       notice: partialNotice("Decisions"), lists: [{ id: "L1", members: ids(1, 3), filter_applied: { kind: "applied", status: "partial" } }],
       check: ({ steps }) => expect(steps[1]!.last_results[0].note).toContain("some items do not record open or done; they are included") },
     { id: "X35c", name: "makes a writer's sentence citing E2 and E3 private: it cites the approver_only row it saw beside team text", ...x35([SHARED, RESTRICTED], "E3"), w: [say(DRAWINGS, ["E2", "E3"])], says: [cite(DRAWINGS, 2)],
-      check: run => { expect(run.writer[0]!.lists[0].members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label }); visibilities(["decision", "team"], ["action", "approver_only"])(run); } },
+      check: run => {
+        const members = run.writer[0]!.lists[0].members;
+        expect(members[0]).not.toHaveProperty("private");
+        expect(members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label, private: true });
+        visibilities(["decision", "team"], ["action", "approver_only"])(run);
+      } },
     // Visibility follows citations (ADR-0054): a sentence on text and a list carries every row of the list, whatever its
     // visibility, so losing access to any row hides the sentence.
     { id: "X35c", name: "cites a project row of a list the writer saw beside the text it read", ...x35([PROJECT_ROW], "E2"), w: [say(DRAWINGS, ["E2", "L1"])], says: [cite(DRAWINGS, 2, true)], check: visibilities(["decision", "team"], ["action", "project"]) },

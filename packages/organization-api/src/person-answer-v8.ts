@@ -11,7 +11,6 @@ import { assertToolId, fail } from './validation.js';
 
 export const PERSON_ANSWER_PATH_V7 = '/v7/person/ask';
 export type PersonAnswerEvidenceCitationV8 = PersonAnswerCitationV3 | PersonTicketCitationV1 | PersonPageCitationV1 | PersonFollowUpCitationV1 | PersonWorkspaceCitationV1;
-/** Opens a cited project in ECHO, or the tools page at a tool. */
 export type PersonWorkspaceRefV1 = `project:prj_${string}` | `tool:${string}`;
 export type PersonAnswerOpenRefV8 = PersonItemRefV1 | PersonFollowUpRefV1 | PersonWorkspaceRefV1;
 export interface PersonAnswerCitationV8 {
@@ -20,12 +19,11 @@ export interface PersonAnswerCitationV8 {
   readonly label: string;
   readonly visibility: PersonEvidenceVisibilityV1;
   readonly ref?: PersonAnswerOpenRefV8;
-  /** Display text of a tool container, such as a Jira project key; never part of what the citation names. */
+  /** Display text only: never part of what the citation names. */
   readonly key?: string;
-  /** The asker's own projects a record or a passage is filed in, sorted; never one the asker does not belong to. */
+  /** Only projects the asker belongs to. */
   readonly projects?: readonly ProjectIdV1[];
 }
-/** What an impact card cites: a record, a passage, a ticket or a page. */
 export interface PersonAnswerCitationV6 extends Pick<PersonAnswerCitationV8, 'label' | 'visibility'> {
   readonly citation: PersonAnswerCitationV3 | PersonTicketCitationV1 | PersonPageCitationV1;
   readonly kind: PersonEvidenceKindV1 | 'ticket' | 'page';
@@ -41,19 +39,16 @@ export interface PersonAnswerResponseV8 {
   readonly direct?: PersonAnswerStatementV4;
   readonly parts: readonly PersonAnswerPartV4[];
   readonly notice?: string;
-  /** The full question on a follow-up, a thread placement, or a clarification. */
   readonly question?: string;
   readonly since?: PersonAnswerSinceV1;
-  /** A follow-up choice supplies the next question. A cited research choice continues the original Ask with its selected subject. */
+  /** A choice with a citation continues the original Ask; one without supplies the next question. */
   readonly choices?: readonly PersonAnswerChoiceV1[];
-  /** Indexes into this follow-up’s user-authored messages. An explicit lookup with no match returns an empty array. */
+  /** Indexes into the request's `messages`; empty when an explicit lookup matched none. */
   readonly recalled?: readonly number[];
-  /** The open items its writer drafted, each saved with the answer, unsent, in the asker's own list. */
   readonly follow_ups?: readonly string[];
   readonly thread?: PersonAnswerThreadPlacementV1;
-  /** Indexes of threads plainly on the subject of the one it belongs to. */
+  /** Indexes into the request's `threads`. */
   readonly merge?: readonly number[];
-  /** The label of the conversation the question continues; only the client, which holds the typed words, can check its words. */
   readonly label?: string;
 }
 

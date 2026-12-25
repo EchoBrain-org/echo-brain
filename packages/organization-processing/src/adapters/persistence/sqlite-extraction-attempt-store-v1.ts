@@ -118,7 +118,7 @@ function initialize(database: Database.Database, binding: ExtractionAttemptBindi
   }).immediate();
 }
 
-/** Durable spend controls. This file must be retained with Authority state, never treated as disposable telemetry. */
+/** Durable spend control: keep this file with Authority state, never treat it as disposable telemetry. */
 export class SqliteExtractionAttemptStoreV1 implements ExtractionAttemptStoreV1 {
   private closed = false;
   constructor(private readonly database: Database.Database, binding: ExtractionAttemptBindingV1) {
@@ -186,10 +186,6 @@ export class SqliteExtractionAttemptStoreV1 implements ExtractionAttemptStoreV1 
     return rows.map(snapshot);
   }
 
-  /**
-   * Content-free recovery status: every key's latest attempt, newest first, or the newest `limit` when a caller names a
-   * count. Callers may request the full history of one exact key separately.
-   */
   listLatest(limit?: number): readonly ExtractionAttemptLatestV1[] {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) invalid();
     const rows = this.database.prepare(`SELECT a.*, EXISTS (SELECT 1 FROM extraction_retry_permissions_v1 p
@@ -206,10 +202,8 @@ export class SqliteExtractionAttemptStoreV1 implements ExtractionAttemptStoreV1 
   }
 
   /**
-   * An operator grant must hold the stopped/exclusive worker lane and verify no frozen candidate already exists.
-   * The cycle grants only its own just-failed, unbilled first attempt, after both frozen-result checks.
-   * `recover_pending` acknowledges interrupted provider work whose billing outcome is unknown; it never proves the old worker stopped.
-   * A permission authorizes exactly one subsequent reservation and is retained as immutable recovery history.
+   * The caller must first check that no frozen candidate exists; an operator must also hold the stopped worker lane.
+   * `recover_pending` accepts an interrupted call that may have been billed; it never proves the old worker stopped.
    */
   authorizeRetry(input: {
     readonly key: ExtractionAttemptKeyV1;
@@ -237,7 +231,6 @@ export class SqliteExtractionAttemptStoreV1 implements ExtractionAttemptStoreV1 
   }
 }
 
-/** Opens a separate durable file without changing the Authority V10 baseline or its six lineage roles. */
 export function openExtractionAttemptStoreV1(path: string, binding: ExtractionAttemptBindingV1): SqliteExtractionAttemptStoreV1 {
   assertBinding(binding);
   if (!isAbsolute(path) || (existsSync(path) && lstatSync(path).nlink !== 1)) invalid();

@@ -1,19 +1,12 @@
-/**
- * Deterministic grading for the gate's list cases (README.md, "List cases", ADR-0054). No model judges: each trial is
- * graded from the writer's own reply, as it gave it, together with the answer the kernel released from it, read into
- * common blocks (grade.mjs). A trial whose release came from code's fallback fails, so code's list cannot pass for the
- * writer's.
- */
 import { readFileSync } from "node:fs";
 import { checkedCases, says, words } from "../shared/grading.mjs";
 import { claimsOf } from "./grade.mjs";
 
 export const CASES_FILE = new URL("./lists-cases.json", import.meta.url);
-/** The pre-registered cases, by id, covering ADR-0054's six new evaluation cases (its second is two). */
+/** Pre-registered in README.md, as is PASS. */
 export const CASE_IDS = Object.freeze(["which-items", "part-by-fact", "part-by-meaning", "one-named-item", "note-not-found", "note-disagrees", "how-many"]);
 export const PASS = Object.freeze({ trials: 19, per_case: 2 });
 
-/** The E ids of a case's list: its listed items, first in the case, in order. */
 const membersOf = (caseDefinition) => caseDefinition.items.filter((item) => item.listed === true).map((_, at) => `E${at + 1}`);
 
 export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
@@ -24,16 +17,12 @@ const narrowing = (entry) => ({
   ...(entry.members === undefined || entry.members === null ? {} : { members: Array.isArray(entry.members) ? entry.members.map(cleanId) : entry.members }),
 });
 
-/** The lists a writer's raw reply places: its list blocks. */
 export function placedLists(reply) {
   if (reply === null || typeof reply !== "object") return [];
   return Array.isArray(reply.blocks) ? reply.blocks.filter((block) => block?.block === "list" && cleanId(block.list) !== null).map((block) => ({ list: cleanId(block.list), ...narrowing(block) })) : [];
 }
 
-/**
- * What a list's caption says it shows of how many: "7 Jira tickets ..." shows 7 of 7, "3 of the 9 ..." 3 of 9, "At
- * least 3 ... (12 listed so far)" 3 of 12, and a caption ending "(first 5 shown)" shows 5. Null for a caption with no count.
- */
+/** The kernel's caption forms: "7 Jira tickets ...", "3 of the 9 ...", "At least 3 ... (12 listed so far)", "... (first 5 shown)". */
 function captionCounts(caption) {
   const part = /^(\d+) of (?:the|at least) (\d+) /u.exec(caption) ?? /^At least (\d+) .*\((\d+) listed so far\)/u.exec(caption);
   const whole = /^(?:At least )?(\d+) /u.exec(caption);
@@ -43,7 +32,6 @@ function captionCounts(caption) {
   return { shown: first === null ? shown : Number(first[1]), total };
 }
 
-/** The lists an answer shows: each captioned table, with its caption's shown and total counts and its rows' evidence ids. */
 export function releasedLists(read) {
   if (read === null || read === undefined || read.valid !== true) return [];
   return read.blocks.filter((block) => block.kind === "table" && typeof block.caption === "string").map((block) => {
@@ -52,7 +40,6 @@ export function releasedLists(read) {
   });
 }
 
-/** What the released answer says it did not find: each part's gap and its typed not-found explanation. */
 const releasedNotFound = (response) => (response?.parts ?? []).flatMap((part) => [part.gap, part.gap_details?.not_found].filter((value) => typeof value === "string"));
 const replyNotFound = (reply) => (Array.isArray(reply?.not_found) ? reply.not_found.filter((value) => typeof value === "string") : []);
 const sameSet = (left, right) => left.length === right.length && left.every((id) => right.includes(id));
@@ -61,7 +48,7 @@ const NUMBER_WORDS = Object.freeze(["one", "two", "three", "four", "five", "six"
   "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]);
 const numberOf = (word) => (/^\d+$/u.test(word) ? Number(word) : NUMBER_WORDS.includes(word) ? NUMBER_WORDS.indexOf(word) + 1 : null);
 
-/** Whether the released statements outside any table write a number other than `count`, in digits or words, directly before `noun` (one word between allowed, as "8 Jira tickets"). */
+/** One word may stand between the number and the noun, as in "8 Jira tickets". */
 function otherCount(blocks, count, noun) {
   const wanted = words(noun)[0];
   return claimsOf(blocks).filter((claim) => claim.kind !== "table").some((claim) => {
@@ -70,17 +57,12 @@ function otherCount(blocks, count, noun) {
   });
 }
 
-/** Words that say items were read or checked, which a coverage count ("6 of the 9") must stand beside. */
 const READING_WORDS = Object.freeze(["read", "checked", "looked at", "opened"]);
 const coverage = (options) => options.every((phrase) => {
   const said = words(phrase);
   return said.length === 4 && numberOf(said[0]) !== null && said[1] === "of" && said[2] === "the" && numberOf(said[3]) !== null;
 });
 const supportOf = (caseDefinition, options) => caseDefinition.items.flatMap((item, at) => (typeof item.text === "string" && options.some((phrase) => says(item.text, phrase)) ? [`E${at + 1}`] : []));
-/**
- * Whether one released statement says one of `options` as it must: citing an item whose text says it, when a case item
- * does, and, for a coverage count, with words about reading or checking.
- */
 function saidAsRequired(caseDefinition, blocks, options) {
   const support = supportOf(caseDefinition, options);
   return claimsOf(blocks).some((claim) => options.some((phrase) => says(claim.text, phrase))
@@ -88,11 +70,6 @@ function saidAsRequired(caseDefinition, blocks, options) {
     && (!coverage(options) || READING_WORDS.some((word) => says(claim.text, word))));
 }
 
-/**
- * One trial's checks (README.md, "List cases"). `reply` is the writer's last reply without an error (null for none),
- * `read` the released answer read as blocks (grade.mjs's readReleased; null for none), `response` the released answer and
- * `fallbacks` the run's fallback count from its audit entry.
- */
 export function gradeTrial(caseDefinition, { reply, read, response, fallbacks }) {
   const expect = caseDefinition.expect;
   const members = membersOf(caseDefinition);
@@ -126,7 +103,6 @@ export function gradeTrial(caseDefinition, { reply, read, response, fallbacks })
   });
 }
 
-/** Each check's passes over graded trials, each case's passes, and how many trials passed every check of their case. */
 export function summarize(trials) {
   const checks = {};
   for (const trial of trials) for (const [name, value] of Object.entries(trial.grade.checks)) {
@@ -144,7 +120,6 @@ export function summarize(trials) {
   });
 }
 
-/** The set passes when at least 19 of 21 trials pass and no case passes fewer than 2 of its 3; only a complete run decides. */
 export function decide(summary, complete) {
   const worst = Math.min(...Object.values(summary.cases).map((entry) => entry.passed));
   return Object.freeze({ complete, passes: complete ? summary.passed >= PASS.trials && worst >= PASS.per_case : null, passed: summary.passed, worst_case: worst });

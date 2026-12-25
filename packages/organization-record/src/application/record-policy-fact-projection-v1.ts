@@ -7,12 +7,7 @@ import type {
 export type RecordResolutionActionV1 = "approve";
 export type RecordResolutionEventKindV1 = "approved";
 
-/**
- * Minimal provider-neutral view shared by record append and retrieval-source
- * snapshotting. Protocol verification remains outside this workspace; a policy
- * projector validates its own durable resolution and witness contract before
- * deriving facts.
- */
+/** Protocol verification stays outside this workspace: a projector validates its own resolution and witness. */
 export interface RecordPolicyFactResolutionRefV1 {
   readonly authority_id: string;
   readonly organization_id: string;
@@ -52,10 +47,6 @@ export interface RecordPolicyBindingV1 {
   readonly policy_contract_sha256: Sha256Digest;
 }
 
-/**
- * One explicit durable record-resolution protocol projector. This is intentionally a
- * small static composition seam, not a runtime plugin mechanism.
- */
 export interface RecordPolicyFactProjectorV1 {
   matches(envelope: RecordPolicyFactEnvelopeV1): boolean;
   project(input: {

@@ -4,34 +4,24 @@ import type {
   MeetingDocument, MeetingParticipant,
 } from "@echo-brain/organization-processing/core";
 
-/** Content mapping version, part of every revision. 2.4.0: folder membership is not, so moving a note between folders is no edit. */
+/** Part of every stored revision. Folder membership is not, so moving a note between folders is no edit. */
 export const GRANOLA_MEETING_NORMALIZER_VERSION_V1 = "2.4.0";
 
-/**
- * Transport-independent input for the retained content transforms. This is not
- * the Granola MCP wire contract; connectors must validate and map their own
- * responses before normalizing. No credentials, discovery, or owner admission
- * are performed here.
- */
+/** Not the Granola wire contract: callers validate provider responses before they map them here. */
 export interface GranolaMeetingContentInputV1 {
   id: string;
   title?: string | null;
   created_at?: string;
-  /** Provider fields not yet promoted into the typed Granola contract. */
   provider_fields?: Record<string, unknown>;
   summary_markdown?: string | null;
-  /** The person's own notes; kept apart from Granola's AI summary. */
   private_notes_markdown?: string | null;
   started_at?: string | null;
   scheduled_start_at?: string;
   transcript_truncated?: true;
   timezone?: string | null;
-  /** Transcript turns without speaker metadata: audio labels stay in the text. */
+  /** Turns carry no speaker metadata; audio labels stay in the text. */
   transcript?: readonly { readonly text: string }[] | null;
-  /**
-   * People Granola reports for the meeting. They prove neither identity nor
-   * attendance, so they become participants with no role.
-   */
+  /** Proof of neither identity nor attendance, so these people get no role. */
   reported_participants?: readonly { readonly name: string; readonly email?: string }[];
   web_url?: string | null;
 }
@@ -102,7 +92,7 @@ function sourceRevision(note: GranolaMeetingContentInputV1, distinctNames?: read
   return `sha256:${digest}`;
 }
 
-/** Compare a saved content-only baseline from before structured dates, partial transcripts and same-name identities were mapped. */
+/** Saved watch marks can hold this revision, which leaves out scheduled start, transcript cut and same-name ids. */
 export function granolaLegacyWatchRevisionV1(note: GranolaMeetingContentInputV1): string {
   const { scheduled_start_at: _scheduled, transcript_truncated: _partial, ...legacy } = note;
   return sourceRevision(legacy);
@@ -307,7 +297,6 @@ function captureState(
   };
 }
 
-/** Normalize validated content without acquiring or admitting a source. */
 export function normalizeGranolaMeetingV1(
   note: GranolaMeetingContentInputV1,
   source: MeetingDocument["provenance"]["source"],

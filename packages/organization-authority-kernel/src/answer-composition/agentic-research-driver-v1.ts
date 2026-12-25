@@ -4,6 +4,8 @@ import { object } from './agentic-model-gate-v1.js';
 
 /** Optional research harness. ECHO owns sources, tool state, completion and release. */
 export interface AgenticResearchDriverV1 {
+  /** Calls `start` when a session's turn under a shared limit comes, with a driver that runs at once. */
+  in_turn?(signal: AbortSignal, start: (driver: AgenticResearchDriverV1) => Promise<void>): Promise<void>;
   run(session: AgenticResearchDriverSessionV1): Promise<void>;
 }
 

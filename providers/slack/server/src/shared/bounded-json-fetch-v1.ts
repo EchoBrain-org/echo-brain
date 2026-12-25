@@ -1,22 +1,5 @@
 import { abortableProviderOperationV1, BoundedJsonResponseErrorV1, disposeProviderResponseV1, readBoundedJsonResponseV1 } from '@echo-brain/provider-runtime/bounded-json-response-v1';
 
-/**
- * Provider-neutral transport shared by the Slack setup clients that do not
- * send the bot token (the app-manifest client, with its configuration token,
- * and the Nango client; bot-token Web API calls go through
- * `slack-web-api-v1.ts`), for a bounded, timed-out JSON fetch:
- * `redirect: "error"`, a combined timeout +
- * caller signal, a response-size cap enforced both from the declared
- * `content-length` and while streaming, and strict JSON parsing. HTTP status
- * comes first: a non-2xx response is returned without reading its body, so a
- * caller classifies a 401 or a 404 whatever the body holds. It never inspects
- * or interprets the parsed body — callers own their own success/error
- * vocabulary (e.g. Slack's `ok`/`error` fields) — and it never includes
- * request or response content in a thrown message, since callers may be
- * carrying secrets (tokens) in the request or sensitive detail in the
- * response.
- */
-
 export interface BoundedJsonFetchResultV1 {
   readonly status: number;
   readonly ok: boolean;
@@ -33,17 +16,7 @@ interface BoundedJsonFetchInputV1 {
   readonly maxBytes: number;
 }
 
-/**
- * Fetches `input.url`, enforcing `redirect: "error"`, a timeout of
- * `input.timeoutMs` combined with an optional caller `input.signal` through
- * `AbortSignal.any`, and a `input.maxBytes` response cap. A non-2xx response
- * resolves at once with `json: undefined`, its body cancelled unread; a 2xx
- * response resolves with its parsed JSON body, or `json: undefined` when the
- * body is null or empty. Throws `BoundedJsonResponseErrorV1`, whose fixed
- * messages never carry the request URL, body or response content, for every
- * transport-level failure (never for a well-formed JSON body that the
- * caller's own protocol considers an error).
- */
+/** Errors never carry request or response content: requests hold secrets, and responses can hold sensitive detail. */
 export async function boundedJsonFetchV1(
   input: BoundedJsonFetchInputV1,
 ): Promise<BoundedJsonFetchResultV1> {

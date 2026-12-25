@@ -65,6 +65,44 @@ describe('Ask with follow-ups as evidence (ADR-0040)', () => {
     expect(JSON.stringify(releases)).not.toMatch(/Pilot planning|launch next week|Mina Patel|Kestrel|ECHO-12/);
   });
 
+  it("shows research how to find unassigned drafts separately from a person's open work", async () => {
+    const f = await sentFixture();
+    const sinks = createAskFollowUpSinksV1({ items: f.items, people: f.directory });
+    for (const [name, task] of [['mina', 'Book the pilot room'], ['ari', 'Call the venue']] as const) {
+      sinks(f.openItemsOptions.sessions.authenticateAccess({ access_token: name })).save([
+        { item_id: askFollowUpItemIdV1(name, 0), task, due_on: '2026-11-06' },
+      ]);
+    }
+    const all = { source: 'follow_ups' };
+    const mine = { ...all, owner: 'Mina Patel', status: 'open' };
+    const open = { ...all, status: 'open' };
+    const { model, prompts } = scripted([{ actions: [mine, all, open].map(args => ({ tool: 'list', args })) }]);
+    const calls = vi.spyOn(model, 'generate');
+    await ask(routeOf(f, model).route, 'mina', { question: 'What do I owe on October 30, 2026? What work needs an owner?' });
+
+    const { seen, last_results } = JSON.parse(prompts[1]!) as { seen: { id: string; title: string }[]; last_results: unknown[] };
+    expect(last_results[0]).toMatchObject({ args: mine, items: ['E1'] });
+    expect(seen).toContainEqual(expect.objectContaining({ id: 'E1', attributes: { owner: 'Mina Patel', status: 'open', due_at: '2026-10-30' } }));
+    const draft = seen.find(row => row.title === 'Book the pilot room')!;
+    expect(draft).toMatchObject({ attributes: { owner: 'No owner yet', status: 'not sent yet', due_at: '2026-11-06' } });
+    expect(last_results[1]).toMatchObject({ args: all, items: expect.arrayContaining([draft.id]) });
+    expect(last_results[2]).toMatchObject({ args: open, items: expect.arrayContaining(['E1']) });
+    expect(last_results[2]).toMatchObject({ items: expect.not.arrayContaining([draft.id]) });
+    expect(prompts.join('')).not.toContain('Call the venue');
+
+    const { source_catalog } = JSON.parse(prompts[0]!) as Prompt;
+    expect(source_catalog!.find(entry => entry.source === 'follow_ups')).toMatchObject({ description: expect.stringMatching(/unsent.*draft/i) });
+    const guidance = calls.mock.calls[0]![0].system_prompt;
+    const example = guidance.split('\n').find(line => line.startsWith('[') && line.includes('follow_ups'));
+    expect(JSON.parse(example ?? '[]')).toEqual(expect.arrayContaining([
+      { tool: 'list', args: all },
+      { tool: 'list', args: { ...mine, owner: expect.any(String) } },
+      { tool: 'list', args: { source: 'meetings', kind: 'action' } },
+    ]));
+    expect(guidance).toContain('No owner yet');
+    expect(guidance).toContain('due_at');
+  });
+
   it('binds follow-ups for an Ask, global or in a project, and never for trigger research or open items', async () => {
     const f = await sentFixture();
     const finish = [{ actions: [{ tool: 'finish', args: {} }] }];

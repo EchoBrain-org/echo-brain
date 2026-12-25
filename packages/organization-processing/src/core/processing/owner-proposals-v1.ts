@@ -1,13 +1,6 @@
 import type { DecisionBrief } from "../contracts/delivery.js";
 
-/**
- * Proposed action owners (ADR-0021). Extraction may propose an owner for an
- * action, but a proposal is never approved content: the approved brief clears
- * it, and only an owner the approver confirms is recorded. These helpers are
- * provider-neutral so every approval surface offers the same proposals.
- */
-
-/** One action whose owner extraction proposed; `action_index` is its place in the brief's actions. */
+/** A proposal is never approved content: only an owner the approver confirms is recorded. */
 export interface OwnerProposalV1 {
   readonly action_index: number;
   readonly action_text: string;
@@ -24,11 +17,8 @@ function isExactDisplayText(value: unknown): value is string {
 }
 
 /**
- * An owner as offered: one line, NFC, single spaces, trimmed, with no control
- * or format characters, and no length of its own. Empty or invalid is no
- * owner, and so is anything but text. Every offered owner satisfies the shared
- * confirmed-owner rule (isApprovalOwnerTextV1 in organization-protocol, which
- * this package cannot import); a services test pins that.
+ * Every result must satisfy isApprovalOwnerTextV1 in organization-protocol, which this package cannot import; a
+ * services test pins that.
  */
 export function canonicalProposedOwnerV1(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -38,10 +28,7 @@ export function canonicalProposedOwnerV1(value: unknown): string | null {
   return owner;
 }
 
-/**
- * The brief an approval commits to: every proposed owner cleared. A brief with
- * no proposals is returned unchanged, so its snapshot keeps its exact bytes.
- */
+/** A brief with no proposals is returned as is, so its snapshot keeps its exact bytes. */
 export function withoutProposedOwnersV1(brief: DecisionBrief): DecisionBrief {
   if (brief.actions.every((action) => action.owner === null)) return brief;
   return Object.freeze({
@@ -50,12 +37,6 @@ export function withoutProposedOwnersV1(brief: DecisionBrief): DecisionBrief {
   });
 }
 
-/**
- * The actions of an uncleared brief whose owner extraction proposed, in brief
- * order. An action is offered only with displayable text and a canonical
- * owner. Every such action is offered; a surface with a real limit of its own
- * (Slack's blocks) shows what fits and says how many more there are.
- */
 export function ownerProposalsV1(brief: DecisionBrief): readonly OwnerProposalV1[] {
   const proposals: OwnerProposalV1[] = [];
   for (const [action_index, action] of brief.actions.entries()) {

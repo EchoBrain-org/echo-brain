@@ -1,10 +1,6 @@
 import { CaseNotStartableError, meetingCitation } from "./bindings.mjs";
 
-/**
- * The staging start request for one case (organization API
- * `PersonResearchEvalStartRequestV1`): the trigger's name and its input. An
- * approved record's run reads where its record is, so its request names no scope.
- */
+/** The server refuses a project scope on an approved record: its run reads where the record is. */
 export function startRequest(testCase, bindings, budget = testCase.budget) {
   const scope = testCase.scope?.kind === "project" ? { project_id: bindings.project_id } : {};
   if (testCase.scope?.kind === "project" && typeof bindings.project_id !== "string") throw new CaseNotStartableError("bindings need the THERM project id");
@@ -16,18 +12,12 @@ function triggerInput(testCase, bindings) {
   return { record: meetingCitation(bindings, testCase.record.meeting, "decision") };
 }
 
-/**
- * An Ask question the Authority refused as invalid, such as an overlong one: rejected at ingress, as in the product.
- * Only a question has a product ingress limit; any other refusal is the runner's or the bindings' error.
- */
+/** Only an Ask question has a product ingress limit; any other refusal is the runner's or the bindings' error. */
 export function rejectedAtIngress(testCase, error) {
   return testCase.trigger === "ask" && error?.code === "invalid_request";
 }
 
-/**
- * The trimmed bundle's fields (`AgenticResearchResultV1`), with Ask's lists (ADR-0041); anything else in a read, such
- * as server records, is never saved.
- */
+/** Only these fields are saved: never server records, or anything else a read holds. */
 const TRIMMED_BUNDLE = ["schema_version", "kind", "trigger", "goal", "budget", "plan", "items", "lists", "unreadable_starting", "rounds", "coverage", "stop", "cost"];
 
 export function savedResult(read) {
@@ -39,9 +29,4 @@ export function savedResult(read) {
     ...(read.rendered === undefined ? {} : { rendered: read.rendered }),
     ...(read.error === undefined ? {} : { error: read.error }),
   };
-}
-
-/** How long to keep polling: the run's own deadline plus margin for the read. */
-export function pollDeadlineMs(budget) {
-  return (budget === "live" ? 90_000 : 300_000) + 60_000;
 }

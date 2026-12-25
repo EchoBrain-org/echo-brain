@@ -10,11 +10,6 @@ import {
   seededRandom,
 } from "./corpus-v1.mjs";
 
-/**
- * Independent core search oracle. This is intentionally a plain JS
- * reimplementation, not an adapter around organization-retrieval.  Its source
- * contract is analyzer.ts SHA-256 ANALYZER_SOURCE_SHA256.
- */
 export { ANALYZER_SOURCE_SHA256 };
 
 function sha256(value) {
@@ -48,13 +43,8 @@ function itemForResult(atom) {
   });
 }
 
-/**
- * Scoring contract "echo-bm25-fixed-point-v1", reimplemented here without
- * importing the candidate: Okapi BM25 (k1 1.2, b 0.75), Robertson/Sparck-Jones
- * IDF with the +1 floor, fixed-point integers at scale 1e6, corpus statistics
- * taken over exactly the atoms this reader is authorized to read, and the
- * closed decision family weighted as a constant unit instead of IDF.
- */
+// Scoring contract "echo-bm25-fixed-point-v1", reimplemented without importing the candidate. Statistics cover only the
+// atoms this reader may read, and the decision family weighs a constant unit instead of IDF.
 const BM25_K1 = 1.2;
 const BM25_B = 0.75;
 const SCORE_SCALE = 1_000_000;
@@ -132,8 +122,6 @@ function selectPairQuery(corpus, head, reader, excludedQueries = new Set()) {
       atomIdsByTerm.set(term, ids);
     }
   }
-  // Intersect only selected term posting lists. Building all 300 term pairs
-  // per atom would create tens of millions of entries at M3.
   const intersection = (left, right) => {
     const rightIds = new Set(right);
     return left.filter((atomId) => rightIds.has(atomId));
@@ -174,9 +162,6 @@ function positiveQuery({ corpus, head, reader, kind, minimumCandidates, termCoun
   const rankedTerms = topVocabularyTerms(corpus, head, reader).map(([term]) => term).filter((term) => term !== "decision");
   const attempts = Math.min(12, rankedTerms.length - termCount + 1);
   for (let relative = 0; relative < attempts; relative += 1) {
-    // Try the requested variant first, then fall back through the hottest
-    // ordinary vocabulary terms. This preserves the declared candidate shape
-    // without an unbounded scan through 4,096 terms during sealing.
     const offset = relative === 0
       ? startOffset % (rankedTerms.length - termCount + 1)
       : relative - 1;
@@ -198,11 +183,6 @@ function absentTerm(corpus, random) {
   throw new Error("unable to produce an absent ordinary-looking term");
 }
 
-/**
- * Generate held-out search shapes.  Each plan deliberately contains queries,
- * not expected answers. Expected ranking is calculated only from the
- * independently observed active head at response verification time.
- */
 export function buildQueryPlan({ corpus, reader, count = 100, seed = "queries", exact_head: exactHead = corpus.exact_head }) {
   if (!Number.isInteger(count) || count < 10) throw new Error("query count must be an integer of at least ten");
   const random = seededRandom(seed);
@@ -217,9 +197,7 @@ export function buildQueryPlan({ corpus, reader, count = 100, seed = "queries", 
   for (const [kind, amount] of classes) {
     for (let index = 0; index < amount; index += 1) {
       if (kind === "selective") {
-        // M1 has only a small query population. Eight distinct held-out pairs
-        // avoid a marker-like single lookup while keeping sealing bounded;
-        // remaining selective offers reuse that diverse ordinary-term pool.
+        // Eight distinct pairs, reused, keep the build bounded on M1's small population.
         if (selectiveVariants.length < Math.min(amount, 8)) {
           const entry = selectPairQuery(corpus, exactHead, reader, selectiveQueries);
           selectiveQueries.add(entry.query);

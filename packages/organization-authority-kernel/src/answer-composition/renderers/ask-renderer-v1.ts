@@ -12,6 +12,7 @@ import {
   ANSWER_BLOCK_CATALOG,
   ANSWER_BLOCKS_PROMPT,
   ANSWER_FOLLOW_UPS_PROMPT,
+  ANSWER_MIXED_FOLLOW_UPS_PROMPT,
   ANSWER_SINCE_PROMPT,
   answerBlocksFollowUpsSchema,
   answerBlocksSchema,
@@ -32,7 +33,7 @@ import {
 } from "../agentic-ask-v1-model-protocol.js";
 import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1 } from "../agentic-ask-v1-response.js";
 import {
-  agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
+  agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceIsPrivateV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
   type AgenticEvidenceBundleV1,
 } from "../agentic-evidence-bundle-v1.js";
 import {
@@ -85,23 +86,16 @@ function draftedGap(count: number): string {
   return count === 1 ? "I drafted a follow-up for you to review and send." : `I drafted ${count} follow-ups for you to review and send.`;
 }
 const COPIED_RUN_WORDS = 6;
-/**
- * Scripts written without spaces. Matched by script extensions, so a mark they share (ー, or an iteration mark) counts as a
- * character of their writing.
- */
+/** Scripts written without spaces. Script extensions also cover the marks they share (ー, iteration marks). */
 const UNSPACED = String.raw`\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}`;
 // Script extensions also take in shared punctuation (。、「」): only a letter, digit or mark is a word.
 const UNSPACED_CHARACTER_OR_WORD = new RegExp(String.raw`(?=[\p{L}\p{N}\p{M}])[${UNSPACED}]|(?:(?![${UNSPACED}])[\p{L}\p{N}\p{M}])+`, "gu");
 function wordRuns(text: string): readonly string[] {
-  // Each character of a script without spaces counts as a word, so a copied Chinese, Japanese or Thai sentence is a run too.
-  // Code points only, no locale data: the same on every runtime.
+  // Code points only: locale data would differ between runtimes.
   const words = text.normalize("NFC").toLowerCase().match(UNSPACED_CHARACTER_OR_WORD) ?? [];
   return words.length < COPIED_RUN_WORDS ? [] : words.slice(0, words.length - COPIED_RUN_WORDS + 1).map((_, at) => words.slice(at, at + COPIED_RUN_WORDS).join(" "));
 }
-/**
- * ECHO's own items, whose titles a stored line may keep: records, documents and the asker's workspace directory. Every other
- * item's title is screened out, a follow-up's included, since it carries its ticket's.
- */
+/** A stored line may keep only these kinds' titles. A follow-up's title carries its ticket's, so it is left out. */
 const ECHO_CITATION_KINDS: ReadonlySet<string> = new Set(["approved_record", "source_revision", "project", "person", "tool"]);
 function listEndGap(noun: string): string { return `The list of ${noun} could not be read to its end, so more may exist.`; }
 const WRITER_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "ask_answer" });
@@ -115,19 +109,16 @@ type DraftShape = { readonly kind: "text" } | {
 const PROSE: DraftShape = Object.freeze({ kind: "text" });
 
 export interface AskRendererInputV1 {
-  /** For a follow-up, the question its resolver rewrote. */
   readonly question: string;
-  /** Only the words the person typed may vouch for a follow-up's task, never the resolver's rewrite. Defaults to `question`. */
   readonly typed_question?: string;
 }
 export interface AskRenderedV1 {
   readonly response: PersonAnswerResponseV8;
-  /** Short ids the writer was given: items whose text it read, then list rows it saw. */
   readonly writer_evidence: readonly string[];
   readonly follow_ups: readonly AskFollowUpDraftV1[];
 }
 
-/** The earlier answer an Ask again compares with. The asker's own context, never evidence. */
+/** The asker's own context, never evidence. */
 export interface AskEarlierAnswerV1 {
   readonly asked_on: string;
   readonly statements: readonly { readonly text: string; readonly sources: readonly string[] }[];
@@ -140,14 +131,10 @@ export interface CreateAskRendererV1Options {
   readonly scope: string;
   readonly context: { readonly asked_by?: string; readonly today: string; readonly time_zone?: string };
   readonly desk_scope: AgenticEvidenceBundleV1["gathered_for"]["scope"];
-  /** The full question the answer answers, for an Ask that carried its previous turn. The response names it. */
   readonly answers?: string;
-  /** User message indexes beside a mixed answer; only live evidence reaches its writer. */
   readonly recalled?: readonly number[];
-  /** What the response says of the threads an Ask carried. The writer never sees it. */
   readonly placed?: Pick<PersonAnswerResponseV8, "thread" | "merge" | "label">;
   readonly earlier?: AskEarlierAnswerV1;
-  /** The request's id, shared by its every attempt, fixes each draft's id. Without it, drafts are dropped. */
   readonly follow_ups?: { readonly request_id: string };
 }
 
@@ -157,7 +144,6 @@ function released(statements: readonly { readonly text: string; readonly citatio
   return Object.freeze(statements.map(value => Object.freeze({ text: value.text, citation_indexes: Object.freeze(value.citation_indexes), private: value.private })));
 }
 
-/** A list member's row is checked through the open of that row, whose bodies may have new ids. */
 function checkedItems(bundle: AgenticEvidenceBundleV1, opens: AgenticOpenReadsV1): ReadonlySet<string> {
   return new Set([...opens.clean, ...bundle.items.filter(entry => entry.full && !opens.limited.has(entry.short)).map(entry => entry.short)]);
 }
@@ -166,12 +152,8 @@ function withNote(text: string, note: string): string {
   const end = /[.!?]+$/u.exec(text);
   return end === null ? `${text} ${note}` : `${text.slice(0, end.index).trimEnd()} ${note}${end[0]}`;
 }
-function privateItem(item: Entry["item"]): boolean {
-  return item.visibility === "only_me" || item.visibility === "approver_only";
-}
 
 function folded(value: string): string { return value.toLowerCase().replace(/\s+/gu, " ").trim(); }
-/** A later clean open of the same returned body resolves an earlier limited one. */
 function coverageIsLimitedFor(bundle: AgenticEvidenceBundleV1, used: readonly Entry[]): boolean {
   const usedIds = new Set(used.map(entry => entry.short));
   const limited = new Set<string>();
@@ -193,7 +175,7 @@ type Cited = readonly { readonly citation_indexes: readonly number[] }[];
 function asText(block: PersonAnswerBlockV2): PersonAnswerBlockV2 {
   return Object.freeze({ kind: "text" as const, ...("title" in block && block.title !== undefined && block.kind !== "card" ? { title: block.title } : {}), statements: block.statements });
 }
-/** Reads the contract's own message, so the count is content-free. */
+/** Matches the wording of validatePersonAnswerBlocksV2's errors; only the rule name is recorded, never the message. */
 function layoutRule(error: unknown): "writer_block_shape_repaired" | "writer_block_text_repaired" | "writer_block_citations_repaired" | "writer_block_order_repaired" {
   const message = error instanceof Error ? error.message : "";
   if (/citation/u.test(message)) return "writer_block_citations_repaired";
@@ -201,7 +183,6 @@ function layoutRule(error: unknown): "writer_block_shape_repaired" | "writer_blo
   if (/title|text|who|label|value|from|column|cell|caption/u.test(message)) return "writer_block_text_repaired";
   return "writer_block_shape_repaired";
 }
-/** Blocks add no claim, so a block the contract refuses is read as text in its place instead of failing the answer. */
 export function contracted(blocks: readonly PersonAnswerBlockV2[], statements: Cited, citations: number): readonly PersonAnswerBlockV2[] {
   const valid = (value: readonly PersonAnswerBlockV2[]) => { try { return validatePersonAnswerBlocksV2(value, statements, citations); } catch (error) { return error as Error; } };
   const whole = valid(blocks);
@@ -235,8 +216,11 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         const id = cleanId(short);
         return id === null ? undefined : byShort.get(id);
       };
-      const describe = (entry: Entry) => describeAgenticEvidenceItemV1(entry, timeZone);
-      /** A month and day with no year is the nearest such day to one the item records, or to today when it records none. */
+      const writerItem = (entry: Entry) => ({
+        ...describeAgenticEvidenceItemV1(entry, timeZone),
+        ...(agenticEvidenceIsPrivateV1(entry.item) ? { private: true } : {}),
+        text: entry.item.text,
+      });
       const daysOf = (entry: Entry): ReadonlySet<string> => {
         const { dates, date } = agenticEvidenceDatesV1(entry.item, timeZone);
         const recorded = [...new Set([...Object.values(dates ?? {}), date].flatMap(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? [value.slice(0, 10)] : []))];
@@ -253,8 +237,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const { stated, unlisted } = agenticPlanListsV1(needs, id => listById.has(id));
       const checked = checkedItems(bundle, agenticOpenReadsV1(bundle.rounds, short => byShort.get(short)?.full === true));
       const rows = new Map(lists.map(list => [list.id, list.members.map(short => agenticWriterListMemberV1(byShort.get(short)!, checked.has(short), options.context.time_zone))]));
-      // Only with no usable writer reply does code state a which_items need's lists. A need that cites members never brings
-      // another list's inventory.
       const listNeeds = needs.flatMap(need => {
         if (need.kind !== "which_items" || !agenticNeedReadsListV1(need)) return [];
         const cited = [...new Set(need.evidence)].flatMap(id => listById.has(id as AgenticListIdV1) ? [id as AgenticListIdV1] : [])
@@ -273,8 +255,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           members.length === 0 && list.filter.kind !== undefined ? [list.filter.kind] : members);
       };
 
-      // A page with more rows is not a truncated final list, so the writer gets each list's final state. Failed reads and notices
-      // still matter.
       const listedSources = new Set(lists.map(list => list.source));
       const reads = [
         ...bundle.coverage.reads.filter(read => read.tool !== "list" || read.unavailable || read.notice || !listedSources.has(read.source)),
@@ -293,9 +273,16 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           notices: [...bundle.coverage.notices], omitted_evidence_items: bundle.items.filter(entry => entry.item.text !== undefined).length,
         },
       };
-      const writerPrompt = [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [ANSWER_FOLLOW_UPS_PROMPT] : [])].join("\n\n");
+      const mixedVisibility = (entries: readonly Entry[]) => entries.some(entry => agenticEvidenceIsPrivateV1(entry.item))
+        && entries.some(entry => !agenticEvidenceIsPrivateV1(entry.item));
+      const promptFor = (mixed: boolean) => {
+        const draftPrompt = mixed ? ANSWER_MIXED_FOLLOW_UPS_PROMPT : ANSWER_FOLLOW_UPS_PROMPT;
+        return [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [draftPrompt] : [])].join("\n\n");
+      };
+      const mayBeMixed = drafting && mixedVisibility(bundle.items);
+      const budgetedPrompt = promptFor(mayBeMixed);
       const writerSchema = earlier === undefined ? (drafting ? answerBlocksFollowUpsSchema : answerBlocksSchema) : (drafting ? answerBlocksSinceFollowUpsSchema : answerBlocksSinceSchema);
-      const promptBudget = input.prompt_budget(writerPrompt);
+      const promptBudget = input.prompt_budget(budgetedPrompt);
       const contextBudget = Math.max(0, promptBudget - bytes(JSON.stringify({ ...answerContext, lists: [], evidence: [] })));
       const fits = (cap: number) => bytes(JSON.stringify(writerListsWith(cap))) <= contextBudget / 2;
       let low = 0, high = Math.max(0, ...writerOrder.map(list => list.members.length));
@@ -306,7 +293,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const cited = [...new Set(bundle.plan.flatMap(part => part.needs.flatMap(need => need.evidence)))].map(short => entryOf(short)).filter((entry): entry is Entry => entry?.cited_by_plan === true);
       const evidence: Entry[] = []; let evidenceBytes = 0;
       const admit = (entry: Entry) => {
-        const cost = bytes(JSON.stringify({ ...describe(entry), text: entry.item.text })) + 1;
+        const cost = bytes(JSON.stringify(writerItem(entry))) + 1;
         if (evidence.includes(entry) || evidenceBytes + cost > writerBudget) return;
         evidence.push(entry); evidenceBytes += cost;
       };
@@ -318,6 +305,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const textGiven = new Set(evidence.map(entry => entry.short));
       const shownRows = new Set(writerLists.flatMap(list => list.members.map(member => member.id)).filter(short => !textGiven.has(short)));
       const writerShown: readonly string[] = Object.freeze([...evidence.map(entry => entry.short), ...shownRows]);
+      const writerPrompt = mayBeMixed && !mixedVisibility(writerShown.map(short => byShort.get(short)!)) ? promptFor(false) : budgetedPrompt;
       input.on_context?.(writerShown);
       const notShown = { lists: lists.length - writerLists.length, list_rows: lists.reduce((sum, list) => { const shown = writerById.get(list.id); return sum + (shown === undefined ? list.members.length : shown.members_omitted ?? 0); }, 0) };
       const noteRoom = writerBudget - evidenceBytes - bytes(`"research_notes":,`);
@@ -329,14 +317,12 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       });
       const researchNotes = bytes(JSON.stringify(notes)) <= noteRoom ? { research_notes: notes } : {};
 
-      /** A sentence citing a member's text alone uses no list. */
       const listsCitedBy = (ids: readonly string[]): readonly AgenticListIdV1[] => [...new Set(ids.flatMap(id => {
         const list = parseAgenticListIdV1(id);
         if (list !== null) return writerById.has(list) ? [list] : [];
         return shownRows.has(id) ? writerLists.filter(view => view.members.some(member => member.id === id)).map(view => view.id) : [];
       }))];
       const callsBefore = input.gate.stats().calls;
-      /** The last reply parsed: kept when the repair's reply is unusable. */
       const last: { answer: Answer | null } = { answer: null };
       const repairable = () => {
         const stats = input.gate.stats();
@@ -356,7 +342,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         ...answerContext,
         ...researchNotes,
         lists: writerLists,
-        evidence: evidence.map(entry => ({ ...describe(entry), text: entry.item.text })),
+        evidence: evidence.map(writerItem),
       }, writerSchema, parse);
       const answer = written === null ? null : written.value ?? last.answer;
       const noReply = written !== null && answer === null;
@@ -412,10 +398,8 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const followUpIds = drafts.length === 0 ? {} : { follow_ups: Object.freeze(drafts.map(draft => draft.item_id)) };
 
       type Statement = { text: string; citation_indexes: number[]; private: boolean };
-      // A listed ticket's row and its opened body are two items with one key, so they share one citation.
       const keyOf = (short: string) => personAnswerCitationKeyV8(byShort.get(short)!.item.citation);
       const question = partQuestion(askedQuestion);
-      /** Lists a dropped block placed: the fallback never states them. */
       let withheld: ReadonlySet<AgenticListIdV1> = new Set();
       const respond = (reply: Answer | null, count: boolean, withSince: boolean, keep?: number) => {
         const correct = (correction: CoreRuntimeModelCorrectionV1, times?: number) => { if (count) observeCoreModelCorrectionV1(correction, times); };
@@ -433,7 +417,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         };
         const statementOf = (text: string, shorts: readonly string[]): Statement => {
           const indexes = cite(shorts);
-          return { text, citation_indexes: indexes, private: indexes.some(index => privateItem(used[index]!.item)) };
+          return { text, citation_indexes: indexes, private: indexes.some(index => agenticEvidenceIsPrivateV1(used[index]!.item)) };
         };
 
         type Naming = { readonly list: AgenticWriterListV1; readonly noun: AgenticListNounFormsV1; readonly selected: readonly AgenticWriterListMemberV1[]; readonly which: boolean; readonly where?: AgenticListSelectionV1; readonly by_id: boolean };
@@ -465,10 +449,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         }
         const placedRows = new Map<string, readonly string[]>();
         for (const { list, fill } of filled) placedRows.set(list.id, [...(placedRows.get(list.id) ?? []), ...fill.selected.map(member => member.id)]);
-        /**
-         * Visibility follows citations: every row a sentence rests on is cited, whatever its visibility. So the sentence is private
-         * when any of them is, and hidden once any is no longer readable.
-         */
+        /** Privacy: every row a sentence rests on is cited, so the sentence is private, or hidden, when any of them is. */
         const rowFacts = (id: string): readonly string[] => {
           if (shownRows.has(id)) return [id];
           const list = parseAgenticListIdV1(id);
@@ -501,10 +482,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         type Laid = {
           text: string; shorts: readonly string[]; read?: readonly string[]; shape: DraftShape; item?: AnswerItem; block?: number;
           uses?: readonly AgenticListIdV1[];
-          /**
-           * A placed list's statements share one `group`; `listed` counts the selected members this one names, and all
-           * of them.
-           */
           group?: number; listed?: { readonly members: number; readonly selected: number };
         };
         const writerSentences: (Laid & { item: AnswerItem })[] = sentences.flatMap(given => {
@@ -513,7 +490,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           return kept === undefined ? [] : [{ text: kept.text, shorts: kept.shorts, read: kept.read, uses: kept.uses, shape: PROSE, item: sentence.item }];
         });
 
-        const statementKeyOf = (sentence: Laid) => JSON.stringify([sentence.text, [...new Set(sentence.shorts.map(keyOf))].sort(), sentence.shorts.some(short => privateItem(byShort.get(short)!.item))]);
+        const statementKeyOf = (sentence: Laid) => JSON.stringify([sentence.text, [...new Set(sentence.shorts.map(keyOf))].sort(), sentence.shorts.some(short => agenticEvidenceIsPrivateV1(byShort.get(short)!.item))]);
         const fallbackLists: { readonly id: AgenticListIdV1; readonly members?: readonly string[] }[] = [];
         if (reply === null && withheld.size > 0) listGaps.push({ text: LIST_DROPPED_GAP, partial: true });
         if (reply === null) {
@@ -603,15 +580,10 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         const reading = orderAskBlocksV2(keptLists, writerSentences.filter(entry => kept.has(entry)), sentences.some(sentence => sentence.item.kind === "answer"));
         const cut: readonly Laid[] = keep === undefined ? reading : reading.slice(0, keep);
         if (cut.length < reading.length) dropped = true;
-        /**
-         * The lists the answer uses, read from what is left after fitting. Their limits follow them (not read to its end, a filter
-         * that did not apply, items it could not test), and no other list's limits are said.
-         */
         const statedLists = new Set([...listStatements, ...placedStatements].flatMap(sentence => sentence.uses ?? []));
         const usedLists = [...new Set([...[...fallbackLists.map(use => use.id), ...placedLists].filter(id => !statedLists.has(id)),
           ...cut.flatMap(sentence => sentence.uses ?? []), ...(sinceKept ?? []).flatMap(value => value.uses)])].map(id => views.get(id)!);
         for (const list of usedLists) if (!list.complete) listGaps.push({ text: listEndGap(nounOf(list).plural), partial: true });
-        // A list whose date filter could not test some items supports neither "none" nor "all" of them, even when it is empty.
         let uncheckedEmpty = false;
         for (const list of usedLists) {
           const text = agenticListUncheckedNoticeV1(list, nounOf(list));
@@ -630,7 +602,6 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           return { ...sentence, text: withNote(sentence.text, note), shape };
         });
         const statements: Statement[] = order.map(sentence => statementOf(sentence.text, sentence.shorts));
-        // A list statement cites rows for which items exist; only the text the kept sentences stand on can be limited coverage.
         const coverageLimited = coverageIsLimitedFor(bundle, keptReads.filter(entry => usedKeys.has(keyOf(entry.short))));
         const incomplete = (reply === null && writerRuns) || (researchIncomplete && (statements.length === 0 || notFound.length > 0));
         const gapText = incomplete
@@ -657,8 +628,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
               : gapText ?? (unsupportedAction && needs.length === 0 ? undefined : uncheckedEmpty ? UNCHECKED_EMPTY_GAP : NOT_FOUND_GAP))! };
         }
         const anyEvidence = draft.statements.length > 0 || (draft.records?.length ?? 0) > 0;
-        // A writer's missing text has no per-list provenance, so an incomplete list the answer uses leaves it unproven. A need's
-        // kind and status decide only when there is no usable writer reply.
+        // The writer's missing text names no list, so any incomplete list the answer uses leaves it unproven.
         const coverageIncomplete = (list: Pick<AgenticWriterListV1, "complete" | "unchecked">) => !list.complete || (list.unchecked?.count ?? 0) > 0;
         const absenceUnconfirmed = usedLists.some(coverageIncomplete) || (reply === null && (needs.some(need => {
             if (need.kind !== "which_items" || need.status === "found") return false;
@@ -673,7 +643,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           ...(researchIncomplete && anyEvidence && draft.gap === undefined ? [INCOMPLETE_SEARCH_NOTICE] : []),
         ];
         const outcome = researchIncomplete ? "partial" as const : !anyEvidence ? (incomplete || unsupportedAction || absenceUnconfirmed || listGaps.some(gap => gap.partial) ? "partial" as const : "not_found" as const) : draft.status === "answered" ? "answered" as const : "partial" as const;
-        // Preserve reason provenance before diagnostic gap strings are combined. Desktop actions never classify prose.
+        // The desktop reads these reasons from gap_details, never from the gap prose.
         const confirmedMissing = [...(researchIncomplete || absenceUnconfirmed || selectionNotFound.some(gap => !gap.confirmed) ? [] : reply?.not_found ?? []),
           ...selectionNotFound.filter(gap => gap.confirmed).map(gap => gap.text)];
         const missing = confirmedMissing.length > 0 ? cleanLine(`Not found: ${confirmedMissing.join("; ")}.`)
@@ -723,7 +693,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         fitted = respond(reply, false, false, low);
       }
       const { result, used } = fitted;
-      // One sentence that alone is past the byte bound leaves nothing to show: partial, never proof that nothing was found.
+      // Nothing fits: the outcome is partial, never proof that nothing was found.
       const validated = validatePersonAnswerResponseV8(inBytes(fitted) ? result : { ...result, outcome: "partial", citations: [],
         parts: result.parts.map(({ question, gap_details }) => ({ question, status: "not_found", statements: [], gap: FIT_GAP, ...(gap_details === undefined ? {} : { gap_details }) })) });
       return Object.freeze({

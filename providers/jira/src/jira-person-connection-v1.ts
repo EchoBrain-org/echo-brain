@@ -18,11 +18,9 @@ export function createJiraPersonConnectionV1(options: {
   readonly cloud_id: string;
   readonly fetch: typeof fetch;
   readonly project_mappings?: PersonProjectMappingStoreV1<JiraProjectMappingV1>;
-  /** Current exact ECHO project grant, supplied only by Authority composition. */
   readonly authorize_project?: PersonProjectAuthorizationV1;
-  /** Current names of the ECHO projects the asker can see; a Jira project's container item names those mapped to it. */
   readonly project_names?: PersonProjectNamesV1;
-  /** Existing ECHO session resolver, including current exact membership and session checks. */
+  /** Must check on every call that the session and membership are still current. */
   readonly authenticate: (access_token: string) => PersonConnectionAuthorizationV1;
 }) {
   const cloud = options.cloud_id;
@@ -30,12 +28,10 @@ export function createJiraPersonConnectionV1(options: {
     verify: (authenticated, input) => verifyAtlassianConnectionV1(JIRA_PERSON_PROVIDER_V1, createJiraCloudTransportV1(authenticated), input),
   });
   const access = createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, options);
-  /** A bulk issue read with this person's own connection, of the distinct valid issue ids among `ticket_ids`; none reads nothing. */
   async function readTickets<T>(input: { readonly access_token: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal },
     read: (transport: JiraCloudTransportV1, request: { readonly cloud_id: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }) => Promise<T>, none: T): Promise<T> {
     const ticket_ids = [...new Set(input.ticket_ids)].filter(id => JIRA_ID.test(id));
     if (ticket_ids.length === 0) return none;
-    // This person's current connection, fenced on the same actor and grant before every request.
     const { person, requirePerson } = shared.actor(input.access_token);
     return read(createJiraCloudTransportV1(shared.open(person, requirePerson, input.signal).transport), { cloud_id: cloud, ticket_ids, signal: input.signal });
   }
@@ -43,7 +39,6 @@ export function createJiraPersonConnectionV1(options: {
     ...shared.application,
     projectRead: (input: { readonly access_token: string; readonly request: unknown }): JiraProjectMappingV1 =>
       access.read({ lifecycle: shared, validate: validateJiraProjectReadV1 }, input),
-    /** A lead maps the ECHO project to one Jira project their own connection can read, saved by its stable id. */
     projectSet: (input: { readonly access_token: string; readonly request: unknown; readonly signal?: AbortSignal }): Promise<JiraProjectMappingV1> => access.set({
       lifecycle: shared, validate: validateJiraProjectSetV1, selection: request => request.jira_project,
       async resolve(project, connection, signal) {
@@ -54,24 +49,17 @@ export function createJiraPersonConnectionV1(options: {
         return Object.freeze({ cloud_id: cloud, project_id: selected.id, project_key: selected.key });
       },
     }, input),
-    /** Assignee account ids by ticket id, read in bulk with this person's own connection. */
     assigneeAccounts(input: { readonly access_token: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
       return readTickets<ReadonlyMap<string, string>>(input, readJiraAssigneeAccountsV1, new Map());
     },
-    /**
-     * The Ask source check's tickets (Ask timeline v1, C1; ADR-0047): the ids of those this person can read now, read in bulk
-     * with their own connection, 100 ids per call (Jira's bulk-fetch maximum).
-     */
     readableTickets(input: { readonly access_token: string; readonly ticket_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlySet<string>> {
       return readTickets<ReadonlySet<string>>(input, readJiraReadableTicketsV1, new Set());
     },
-    /** This person's Jira tickets as one request's audited live source; a project scope reads only its mapped Jira project. */
     source: (input: { readonly project_id?: string; readonly access_token: string; readonly audit: PersonLiveEvidenceAuditV1<PersonTicketCitationV1>; readonly signal?: AbortSignal }): Promise<PersonLiveEvidenceSourceV1<PersonTicketCitationV1> | undefined> => access.source({
       scope_id: cloud, validate: validateJiraProjectReadV1, lifecycle: shared, store: options.store,
       reader: ({ binding, fetch: authenticatedFetch, expected_origin, signal }, mapping) => createJiraPersonLiveEvidenceReaderV1({ binding, transport: createJiraCloudTransportV1(authenticatedFetch),
         expected_origin, signal, ...(mapping === undefined ? {} : { project: mapping.project_id }) }),
     }, input),
-    /** The Jira projects the asker can browse, as tool containers (research tool contract v1); a project scope reads only its mapped one. */
     containerSource: (input: Parameters<typeof access.containerSource>[1]) => access.containerSource({
       scope_id: cloud, validate: validateJiraProjectReadV1, lifecycle: shared, store: options.store, containers: mapping => [mapping.project_id],
       reader: ({ fetch: authenticatedFetch, ...read }, mapping) => createJiraPersonLiveContainerReaderV1({ ...read, transport: createJiraCloudTransportV1(authenticatedFetch),

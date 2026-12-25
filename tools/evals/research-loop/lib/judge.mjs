@@ -1,9 +1,4 @@
-/**
- * Meaning-level grading by a model that is not the loop's model (spec
- * section 5). The judge sees the answer key and what research actually read;
- * it never sees the loop's prompts. Its numbers are trusted only after the
- * founder's calibration sample agrees on at least 90% of checks.
- */
+/** The judge must not be the loop's own model, and must never see the loop's prompts. */
 
 const ITEM_TEXT_CHARS = 6_000;
 const TERNARY = { type: "string", enum: ["yes", "no", "not_applicable"] };
@@ -46,7 +41,6 @@ function clip(text) {
   return text.length <= ITEM_TEXT_CHARS ? text : `${text.slice(0, ITEM_TEXT_CHARS)} …[clipped]`;
 }
 
-/** A task's rendered result as the judge sees it: the impact card. */
 function renderedView(rendered) {
   const cited = index => rendered.citations[index]?.label;
   return { card: {
@@ -58,7 +52,6 @@ function renderedView(rendered) {
   } };
 }
 
-/** The judge's view of one run: key plus released research content; no loop prompts. */
 export function judgeInput(testCase, run) {
   const research = run.result.research;
   const ask = run.result.ask ?? null;
@@ -68,7 +61,6 @@ export function judgeInput(testCase, run) {
     ...(item.attributes === undefined ? {} : { attributes: item.attributes }), text: clip(item.text),
   });
   const read = research.items.filter(item => item.read_in_full).map(view);
-  // A list's members as rows (ADR-0041): what a list supports, never an item's text.
   const byId = new Map(research.items.map(item => [item.id, item]));
   const row = item => ({ id: item.id, kind: item.kind, title: item.title, ...(item.dates === undefined ? {} : { dates: item.dates }), ...(item.attributes === undefined ? {} : { attributes: item.attributes }) });
   const lists = (research.lists ?? []).map(list => ({
@@ -91,7 +83,6 @@ export function judgeInput(testCase, run) {
     case: {
       id: testCase.id, trigger: testCase.trigger,
       ...(testCase.question === undefined ? {} : { question: testCase.question }),
-      // Open-ended keys word time relative to the day asked ("yesterday", how long since an item was assigned).
       ...(typeof run.started_at === "string" ? { asked_at: run.started_at } : {}),
       ...(testCase.record === undefined ? {} : { record_meeting: testCase.record.meeting }),
     },
@@ -107,7 +98,6 @@ export function judgeInput(testCase, run) {
 
 function bool(value, label) { if (typeof value !== "boolean") throw new Error(`judge ${label} is not boolean`); return value; }
 
-/** Validates a judge reply against the case; a malformed reply is an unmeasured run, never a pass. */
 export function parseJudge(testCase, value) {
   if (value === null || typeof value !== "object") throw new Error("judge reply is not an object");
   const parts = new Map(value.parts.map(part => [part.id, part]));
@@ -134,10 +124,6 @@ export function parseJudge(testCase, value) {
   };
 }
 
-/**
- * OpenRouter judge. The credential is read by the kernel's private-file reader
- * and never printed; the model slug is the caller's explicit choice.
- */
 export async function createOpenRouterJudge({ credential_file: credentialFile, model, fetch: fetchImpl = globalThis.fetch }) {
   if (typeof model !== "string" || !/^[a-z0-9-]+\/[a-z0-9.:-]+$/u.test(model)) throw new Error("--judge-model must be an OpenRouter model slug");
   const { readPrivateAuthorityCredential } = await import("@echo-brain/organization-authority-kernel/adapters/security/private-file-credentials");

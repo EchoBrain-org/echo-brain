@@ -10,7 +10,7 @@ import { validateProjectIdV1, type ProjectIdV1, type ProjectRoleV1 } from './pro
 import type { ProjectStatusV2 } from './project-context-v2.js';
 import { asEnumerableRecord as object, assertExactKeys, assertTimestamp, fail, utf8ByteLength } from './validation.js';
 
-/** A page carries no text and no counts, and refs never carry a source, revision or content hash. */
+/** Privacy: a page carries no body text and no counts. */
 export const PERSON_LIST_PATH_V1 = '/v1/person/list';
 export const PERSON_OPEN_PATH_V1 = '/v1/person/open';
 export const PERSON_LIST_PAGE_SIZE_V1 = 25;
@@ -25,7 +25,7 @@ export type PersonNoteRefV1 = `note:ctx_${string}`;
 export type PersonDocumentRefV1 = `document:doc_${string}`;
 export type PersonMeetingRefV1 = `meeting:sha256:${string}`;
 export type PersonItemRefV1 = PersonImportedMeetingRefV1 | PersonNoteRefV1 | PersonDocumentRefV1 | PersonMeetingRefV1;
-/** A listed meeting is read as its record (`GET /v1/person/records`). */
+/** A listed meeting is read as its record, never opened. */
 export type PersonOpenRefV1 = Exclude<PersonItemRefV1, PersonMeetingRefV1>;
 export type PersonListVisibilityV1 = 'only_me' | 'team' | 'project';
 export type PersonListNoticeV1 = 'meetings_unavailable';
@@ -37,10 +37,9 @@ interface PersonListRowBaseV1 {
   readonly ref: PersonItemRefV1;
   readonly kind: PersonItemKindV1;
   readonly title: string;
-  /** received_at for originals, the receipt time for meetings. */
   readonly added_at: string;
   readonly visibility: PersonListVisibilityV1;
-  /** The caller's joined projects only; never an audience roster. */
+  /** Only projects the caller joined, never an audience roster. */
   readonly projects: readonly PersonListProjectRefV1[];
 }
 export interface PersonListImportedMeetingRowV1 extends PersonListRowBaseV1 { readonly kind: 'imported_meeting'; readonly ref: PersonImportedMeetingRefV1 }
@@ -71,7 +70,7 @@ export interface PersonListProjectV1 {
   readonly role: ProjectRoleV1;
   readonly status: ProjectStatusV2;
 }
-/** The first project page may carry `project`; which page is first is known only to the caller. */
+/** Only the caller can tell a project's first page, the one that may carry `project`. */
 export interface PersonListResponseV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-person-list-v1';
@@ -102,7 +101,6 @@ export interface PersonOpenDocumentV1 extends PersonOpenBaseV1 {
   readonly ref: PersonDocumentRefV1;
   readonly item: PersonListDocumentRowV1;
   readonly filename: string;
-  /** Empty while extracting or when the document has no text. */
   readonly chunks: readonly PersonOpenDocumentChunkV1[];
 }
 export type PersonOpenResponseV1 = PersonOpenImportedMeetingV1 | PersonOpenNoteV1 | PersonOpenDocumentV1;
@@ -115,11 +113,10 @@ const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const LINE_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-/** Project names and upload filenames may hold interior line and paragraph separators (project-context-v1.ts, person-documents-v1.ts). */
+/** Project names and upload filenames may hold U+2028 and U+2029. */
 const C0_C1_CONTROLS = /[\u0000-\u001f\u007f-\u009f]/;
 const BODY_CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 const VISIBILITIES: readonly string[] = ['only_me', 'team', 'project'];
-// Keyed by the documents contract's unions: a new media type or extraction state fails to compile here until it is listed.
 const MEDIA_TYPES: readonly string[] = Object.keys({
   'text/plain': true, 'text/markdown': true, 'application/pdf': true, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': true,
 } satisfies Record<PersonDocumentMediaTypeV1, true>);
@@ -343,8 +340,7 @@ export function validatePersonOpenResponseV1(value: unknown): PersonOpenResponse
   switch (kind) {
     case 'imported_meeting': {
       const item = openItem(input.item, ref as PersonImportedMeetingRefV1) as PersonListImportedMeetingRowV1;
-      // A meeting tool's import can contain only a transcript, which is never
-      // released, so its imported-notes text is empty.
+      // Empty when the import holds only a transcript, which is never released.
       body(input.text, 'Imported meeting notes', PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1, true);
       return bounded<PersonOpenImportedMeetingV1>({ ...base, ref: ref as PersonImportedMeetingRefV1, item, text: input.text, next_cursor }, PERSON_OPEN_RESPONSE_MAX_BYTES_V1, 'Person open response');
     }

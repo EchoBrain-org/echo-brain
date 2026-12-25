@@ -1,20 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 
-/**
- * Reach and cost of one research result (research tool contract v1, "Testing open-ended questions"): which
- * collections research looked at, which calls were refused and which refusals it sent again, the items a date filter
- * could not check, and how many rounds it took. Everything is read from the research result a run saves, which a
- * LangSmith trace's research run also holds, never from an answer's wording; only "unchecked items stated" reads the
- * answer, for the count code writes into it.
- */
-
-/** Evaluation cost benchmark, the finish step included; release acceptance can omit this cap. */
+/** An evaluation cost benchmark, the finish step included; the release check sets no cap. */
 const REACH_MAX_ROUNDS = 4;
 
-/**
- * Every collection an open-ended key names, with the source ids and catalog selectors a call or an item names it by. A
- * connected tool's containers are named by the selector their connector declares, and an item by the container it cites.
- */
+/** `sources` are the catalog's source ids and selectors; `container` is what a tool container's citation names. */
 const COLLECTIONS = Object.freeze({
   meetings: { sources: ["meetings", "meeting"] },
   documents: { sources: ["documents", "document"] },
@@ -28,7 +17,6 @@ const COLLECTIONS = Object.freeze({
   confluence_spaces: { sources: ["confluence_spaces"], container: "confluence_space" },
 });
 export const REACH_COLLECTIONS = Object.freeze(Object.keys(COLLECTIONS));
-/** The time windows a key may require each collection to be looked at in, relative to the day the question was asked. */
 export const REACH_WINDOWS = Object.freeze(["yesterday", "this_week", "last_week"]);
 
 const words = value => String(value ?? "").toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean);
@@ -38,7 +26,6 @@ export function collectionOfSource(source) {
   return Object.entries(COLLECTIONS).find(([, entry]) => entry.sources.includes(normalized))?.[0] ?? null;
 }
 
-/** The collection an item research came across belongs to: a container by what it cites, else by kind, else by source. */
 function collectionOfItem(item) {
   if (item?.kind === "tool_container") {
     const container = item.citation?.container;
@@ -48,16 +35,10 @@ function collectionOfItem(item) {
   return byKind !== undefined ? byKind[0] : collectionOfSource(item?.source);
 }
 
-/** Every read research planned, in order: each round's actions with their round number. Finish reads nothing. */
 function actionsOf(research) {
   return (research?.rounds ?? []).flatMap(round => (round.actions ?? []).map(action => ({ ...action, round: round.round }))).filter(action => action.tool !== "finish");
 }
 
-/**
- * Why a call was refused, or null when it was not. A refusal is a result that names refused filters (one outcome per
- * filter, research tool contract v1) or carries an error (the form refusals took before it). A notice that left a list
- * unavailable is not a refusal: the contract replaces it with an unchecked count.
- */
 export function refusalOf(action) {
   const result = action?.result ?? {};
   const outcomes = result.filters;
@@ -66,7 +47,6 @@ export function refusalOf(action) {
   return typeof result.error === "string" && result.error.length > 0 ? result.error : null;
 }
 
-/** What a call reads: its collection (or its raw source, or every source) for search and list, the item for open. */
 function targetOf(action) {
   if (action.tool === "open") return `item:${String(action.args?.id ?? "").trim()}`;
   const source = action.args?.source;
@@ -74,7 +54,6 @@ function targetOf(action) {
   return collectionOfSource(source) ?? `source:${words(source).join("_")}`;
 }
 
-/** Refused calls in order, each marked when an earlier call met the same refusal on the same target. */
 function refusals(research) {
   const seen = new Set();
   return actionsOf(research).flatMap(action => {
@@ -94,7 +73,6 @@ function shiftDay(day, delta) {
   return date.toISOString().slice(0, 10);
 }
 
-/** A required window's first and last day, inclusive, for a question asked on `today`. Weeks start on Monday. */
 export function windowOf(kind, today) {
   if (!DAY.test(today ?? "")) throw new Error("a window needs the day the question was asked");
   if (kind === "yesterday") { const day = shiftDay(today, -1); return { since: day, until: day }; }
@@ -104,7 +82,7 @@ export function windowOf(kind, today) {
   throw new Error(`unknown window ${kind}`);
 }
 
-/** A call's since or until as a day: a date, or an age the loop accepts (7d, 2w, 1m), counted back from `today`. */
+/** Must accept the dates and ages the research loop accepts. */
 function callDay(value, today) {
   const text = String(value).trim().toLowerCase();
   if (DAY.test(text)) return text;
@@ -113,7 +91,6 @@ function callDay(value, today) {
   return shiftDay(today, -Number(age[1]) * (age[2].startsWith("w") ? 7 : age[2].startsWith("m") ? 30 : 1));
 }
 
-/** Whether a call's dates hold the whole window: it gives a bound, and neither bound cuts the window. */
 function covers(args, window, today) {
   if (args?.since === undefined && args?.until === undefined) return false;
   const since = args.since === undefined ? undefined : callDay(args.since, today);
@@ -122,10 +99,7 @@ function covers(args, window, today) {
   return (since === undefined || since <= window.since) && (until === undefined || until >= window.until);
 }
 
-/**
- * The days the question may have been asked on: the run's start in UTC, which an evaluation's Ask reads (it sends no
- * time zone), and in each time zone research's lists were read in, which a person's Ask sends.
- */
+/** An evaluation's Ask sends no time zone, so its day is UTC; a person's Ask reads its lists in their own zone. */
 export function askedDays(startedAt, research) {
   const at = Date.parse(startedAt ?? "");
   if (!Number.isFinite(at)) return [];
@@ -137,12 +111,6 @@ export function askedDays(startedAt, research) {
   return [...days];
 }
 
-/**
- * The collections research looked at. A search or list counts for the collection it names, unless it was refused (it
- * read nothing); a search of every source counts for the collections of the items it returned. With a window, only
- * calls whose dates hold it count. Without one, every item research came across counts too (a link it followed, a
- * search hit), except items loaded before round 1, which research never asked for.
- */
 export function collectionsLookedAt(research, { window, days = [] } = {}) {
   const looked = new Set();
   const byId = new Map((research?.items ?? []).map(item => [item.id, item]));
@@ -170,11 +138,6 @@ export function collectionsLookedAt(research, { window, days = [] } = {}) {
 
 const uncheckedCount = value => (Number.isSafeInteger(value?.unchecked?.count) && value.unchecked.count > 0 ? value.unchecked.count : 0);
 
-/**
- * The unchecked counts research met: items a date filter could not test because they do not record its date (research
- * tool contract v1). Each list that carries one counts once. A list's count comes from its own result; if no list
- * carries one, each call that does stands for the list of its source.
- */
 function uncheckedReports(research) {
   const lists = (research?.lists ?? []).filter(list => uncheckedCount(list) > 0);
   if (lists.length > 0) return lists.map(list => ({ count: uncheckedCount(list), list }));
@@ -199,11 +162,7 @@ function statesCount(answer, count) {
   return count < NUMBER_WORDS.length && new RegExp(`\\b${NUMBER_WORDS[count]}\\b`, "u").test(text);
 }
 
-/**
- * Whether the answer states the unchecked items of every list it uses: a list the plan relied on, or one the answer
- * cites a member of. Null when it uses none that has any, so nothing needed stating. Code writes that count into the
- * answer (research tool contract v1), so the answer states it when its text holds the number.
- */
+/** Code writes the unchecked count into the answer, so the answer states it when its text holds the number. */
 export function uncheckedStated(research, answer) {
   const relied = reliedLists(research);
   const cited = new Set((research?.items ?? []).filter(item => (answer?.citations ?? []).some(entry => isDeepStrictEqual(entry.citation, item.citation))).map(item => item.id));
@@ -215,10 +174,6 @@ export function uncheckedStated(research, answer) {
   return answer !== null && answer !== undefined && used.every(report => statesCount(answer, report.count));
 }
 
-/**
- * What one trace counts (research tool contract v1): rounds, calls per round, collections looked at, refused calls and
- * repeated refusals, unchecked items, and the replies research rejected. Counted for every completed run.
- */
 export function traceCounts(research) {
   const rounds = research?.rounds ?? [];
   const refused = refusals(research);
@@ -238,10 +193,6 @@ export function traceCounts(research) {
   };
 }
 
-/**
- * A run that delivered no research scores zero on every reach and cost check. It used no list, so whether it stated
- * unchecked items is unknown, never a pass: it meets nothing.
- */
 export function failedReach(testCase, maxRounds = REACH_MAX_ROUNDS) {
   return {
     expected: testCase.reach.collections, window: testCase.reach.window ?? null, max_rounds: maxRounds,
@@ -250,12 +201,6 @@ export function failedReach(testCase, maxRounds = REACH_MAX_ROUNDS) {
   };
 }
 
-/**
- * The four reach and cost checks of an open-ended case (research tool contract v1): every collection holding part of
- * the answer was looked at (an entry listing several is met by any of them, and a key's window by calls that hold
- * it); no refused call was sent again; unchecked items were stated; research finished within its rounds.
- * A null maximum retains the finish requirement without imposing an evaluation round cap.
- */
 export function reachChecks(testCase, run, { max_rounds: maxRounds = REACH_MAX_ROUNDS } = {}) {
   const research = run?.result?.research;
   if (run?.outcome !== "completed" || run.result?.status !== "completed" || research === undefined) return failedReach(testCase, maxRounds);

@@ -1,18 +1,10 @@
 import { AuthorityOperationError } from '../domain/errors.js';
 
-/**
- * Structured fields chosen by the model, never parsed from the person's question. `approved` is when an approved record
- * was approved; `sent`, `reassigned` and `checked` are a follow-up's own ECHO dates (research tool contract v1).
- */
+/** Chosen by the model as structured fields, never parsed from the person's question. */
 export type EvidenceDateFieldV1 = 'occurred' | 'created' | 'updated' | 'due' | 'received' | 'approved' | 'sent' | 'reassigned' | 'checked';
-/** Every date field, in the order a source's capabilities list them. */
 export const EVIDENCE_DATE_FIELDS_V1: readonly EvidenceDateFieldV1[] = Object.freeze(['occurred', 'created', 'updated', 'due', 'received', 'approved', 'sent', 'reassigned', 'checked']);
-/** The date fields every source accepted before the research tool contract; a source that takes more says so. */
 const CLASSIC_DATE_FIELDS_V1: readonly EvidenceDateFieldV1[] = Object.freeze(['occurred', 'created', 'updated', 'due', 'received']);
-/**
- * `any`: a window with no field matches an item when any of its dates falls in it (research tool contract v1). Only a
- * source whose capabilities declare `any_date` is sent it, and it validates it by naming it among its fields.
- */
+/** Matches when any of the item's dates is in the window. Only a source that declares `any_date` is sent it. */
 export const EVIDENCE_ANY_DATE_V1 = 'any' as const;
 export type EvidenceDateSelectionV1 = EvidenceDateFieldV1 | typeof EVIDENCE_ANY_DATE_V1;
 export type EvidenceDatesV1 = Readonly<Partial<Record<EvidenceDateFieldV1, string>>>;
@@ -60,7 +52,6 @@ export function evidenceDayV1(value: string | undefined, timeZone = 'UTC'): stri
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
-/** The same instant with the client's local clock and explicit offset; date-only values are not instants. */
 export function localEvidenceTimeV1(value: string | undefined, timeZone: string): string | undefined {
   if (value === undefined) return undefined;
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -99,7 +90,6 @@ export function matchesEvidenceDateV1(dates: EvidenceDatesV1, input: EvidenceDat
   if (input.date_field === EVIDENCE_ANY_DATE_V1) return Object.values(dates).some(within);
   return within(dates[input.date_field ?? defaultField]);
 }
-/** The date fields of `dates` that fall in the filter's window: what an `any` match shows the model it matched on. */
 export function matchedEvidenceDatesV1(dates: EvidenceDatesV1 | undefined, input: EvidenceDateFilterV1): readonly EvidenceDateFieldV1[] {
   if (dates === undefined || (input.since === undefined && input.until === undefined)) return [];
   return EVIDENCE_DATE_FIELDS_V1.filter(field => dates[field] !== undefined && matchesEvidenceDateV1({ [field]: dates[field] }, { ...input, date_field: field }, field));

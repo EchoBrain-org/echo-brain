@@ -8,7 +8,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Options, query } from '@anthropic-ai/claude-agent-sdk';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
-import { runClaudeResearchV1 } from '../src/claude-research/sdk-client.js';
+import { runClaudeResearchV1, runClaudeStructuredV1 } from '../src/claude-research/sdk-client.js';
 import { claudeAccountForwarderV1, ClaudeModelResponseErrorV1, ClaudeModelTransportErrorV1, openRouterClaudeForwarderV1, startClaudeModelTransportV1 } from '../src/claude-research/model-transport.js';
 import { createClaudeResearchDriverV1 } from '../src/claude-research/driver.js';
 import { messageUsageObserverV1 } from '../src/claude-research/message-usage.js';
@@ -96,6 +96,17 @@ it('isolates the packaged SDK environment and removes its temporary home after c
   expect(existsSync(options!.cwd!)).toBe(false);
 });
 
+it.each([['research', runClaudeResearchV1], ['writer', runClaudeStructuredV1]] as const)('leaves the SDK child of a %s session no time limit on a request, which may wait for its turn', async (_session, run) => {
+  let env: Options['env'];
+  const fake = ((input: Parameters<typeof query>[0]) => {
+    env = input.options!.env;
+    return Object.assign((async function* () { yield { type: 'result', subtype: 'success', is_error: false, structured_output: {} }; })(), { close() {} });
+  }) as unknown as typeof query;
+  await run({ prompt: 'synthetic', system: 'synthetic', model, base_url: 'http://127.0.0.1:1/fixture', signal: new AbortController().signal,
+    servers: {}, tools: [], schema: { type: 'object' }, max_output_tokens: 1500 }, fake);
+  expect(env).toMatchObject({ API_FORCE_IDLE_TIMEOUT: '0', API_TIMEOUT_MS: '2147483647' });
+});
+
 it('waits for an aborted child to actually close before completing request cleanup', async () => {
   const controller = new AbortController();
   let closed = false;
@@ -120,6 +131,20 @@ it.each([false, true])('offers the native clarify tool when the client opts in: 
       await fetch(`${input.base_url}/v1/messages`, { method: 'POST', body: JSON.stringify({ model, messages: [] }) });
     } });
   await driver.run({ initial: {}, question: true, list_available: true, ...(enabled ? { research_clarification: true as const } : {}),
+    signal: new AbortController().signal, silence_ms: 60_000, call: async () => ({}),
+    model_request: async (_request, send) => (await send(new AbortController().signal)).value });
+});
+
+it.each([false, true])('guides native ownership research only when follow-ups are available: %s', async available => {
+  const source_catalog = available ? [{ source: 'meetings' }, { source: 'follow_ups' }] : [{ source: 'meetings' }];
+  const driver = createClaudeResearchDriverV1({ model, forward: async ({ res }) => { res.end('{}'); return {}; },
+    run: async input => {
+      for (const term of ['{"source":"follow_ups"}', '{"source":"follow_ups","owner":"No owner yet"}', 'not sent yet', 'due_at']) {
+        expect(input.system.includes(term), term).toBe(available);
+      }
+      await fetch(`${input.base_url}/v1/messages`, { method: 'POST', body: JSON.stringify({ model, messages: [] }) });
+    } });
+  await driver.run({ initial: { source_catalog }, question: true, list_available: true,
     signal: new AbortController().signal, silence_ms: 60_000, call: async () => ({}),
     model_request: async (_request, send) => (await send(new AbortController().signal)).value });
 });

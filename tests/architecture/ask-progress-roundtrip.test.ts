@@ -175,7 +175,7 @@ function stepsOf(lines: readonly string[]): PersonAskProgressStepEventV3[] {
 }
 
 const SEARCHED = [{ kind: 'meetings' }, { kind: 'documents' }, { kind: 'tickets', tool_id: 'jira' }, { kind: 'pages', tool_id: 'confluence' }, { kind: 'follow_ups' },
-  { kind: 'projects' }, { kind: 'people' }, { kind: 'tools' }];
+  { kind: 'projects' }];
 
 describe('Ask progress from the Authority through the Person client to the desktop page', () => {
   it('streams each step to the page while the Authority works on /v7, then folds into the audited receipt, and opens what the answer cites', async () => {

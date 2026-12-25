@@ -55,9 +55,8 @@ import {
 import type { PersonReadableDecisionsV1, PersonReadableDecisionV1, PersonRecordAnchorV1 } from './person-record-search-route.js';
 
 /**
- * Who sees which follow-up, and which of its parts, is the open-items policy's answer: nothing here restates a rule.
- * Search matches only words ECHO holds and the policy shows the asker. Every release is audited without content
- * before it leaves, and rechecked before each model call and in full before the answer.
+ * Who sees which part of a follow-up is the open-items policy's decision, never this file's. Every release is audited
+ * without content before it leaves.
  */
 
 export interface PersonFollowUpsSourcesV1 {
@@ -65,34 +64,27 @@ export interface PersonFollowUpsSourcesV1 {
   readonly items: Pick<SqliteImpactItemsV1, 'read' | 'forRecords' | 'inOrganization'>;
   readonly people: OpenItemSourcesV1['people'];
   readonly records: OpenItemDecisionsReaderV1<PersonReadableDecisionV1> & Pick<PersonReadableDecisionsV1, 'projectRecords'> & Pick<PersonRecordAnchorV1, 'recordAnchor'>;
-  /** Without content; one line of JSON on standard error by default. */
+  /** Carries no content. */
   readonly on_live_failure?: OpenItemSourcesV1['on_live_failure'];
 }
 
 interface CreatePersonFollowUpsEvidenceSourceV1Options {
   readonly sources: PersonFollowUpsSourcesV1;
   readonly viewer: OpenItemViewerV1;
-  /** Every call and check reads the session again. */
+  /** Must read the session again on every call. */
   readonly authenticate: () => PersonAccessAuthorization;
   readonly scope: { readonly kind: 'global' } | { readonly kind: 'project'; readonly project_id: string };
-  /**
-   * A follow-up's tool item opens here, as that tool's own audited live release, and that tool rechecks it at every
-   * check.
-   */
+  /** Each tool audits and rechecks the items it opens here. */
   readonly desk: Pick<EvidenceDeskPortV2, 'openCitation'>;
   readonly audit: PersonFollowUpReleaseAuditV1;
 }
 
 export interface PersonFollowUpsEvidenceSourceV1 {
   readonly descriptor: FollowUpsSourceDescriptorV1;
-  /**
-   * `live: false` reads nothing live: its follow-ups carry ECHO-held text only, and a ticket key alone, which needs a
-   * live open, finds none.
-   */
   search(input: EvidenceDateFilterV1 & { readonly query: string; readonly limit?: number; readonly live?: boolean; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
   list(input: EvidenceDeskListInputV2): Promise<EvidenceDeskResultV2>;
   open(input: { readonly item: string; readonly signal?: AbortSignal }): Promise<EvidenceDeskResultV2>;
-  /** Synchronous: it reads only ECHO's own state, so the desk runs it with the final local checks. */
+  /** Synchronous, so the desk can run it in its final local checks. */
   revalidate(input: Pick<EvidenceDeskRevalidateInputV1, 'mode' | 'signal'>): void;
 }
 
@@ -105,20 +97,19 @@ type DecisionRead = { readonly items: readonly EvidenceDeskItemV2[]; readonly re
 
 const STATES: readonly ImpactItemStateV1[] = ['unsent', 'open', 'done', 'not_relevant'];
 const STATE_ORDER: Readonly<Record<ImpactItemStateV1, number>> = Object.freeze({ open: 0, unsent: 1, done: 2, not_relevant: 3 });
-/** A page size, not a bound. */
 const ORGANIZATION_PAGE = 1000;
-/** Paces provider reads against rate limiting; every follow-up's tool item is still read. */
+/** Paced against provider rate limits. */
 const LIVE_READS_AT_ONCE = 4;
 const ASKER = new Set(['me', 'myself', 'mine', 'i']);
 const TICKET_KEY = /^[A-Z][A-Z0-9_]{0,63}-[1-9][0-9]{0,19}$/u;
 const DEFAULT_TITLE = 'Follow-up';
-/** It turns on the query alone, never on whether a follow-up holds the key. */
+/** Depends on the query alone, so it never reveals whether a follow-up holds the key. */
 export const FOLLOW_UPS_KEY_ACROSS_SOURCES_V1 = 'Follow-ups are found by a ticket key only when follow_ups is searched on its own.';
 /** Private visibilities first: an answer statement citing any of them is private. */
 const NARROWEST: readonly EvidenceDeskVisibilityV1[] = ['only_me', 'approver_only', 'project', 'projects', 'team'];
 
 const NO_OWNER = 'No owner yet';
-/** Its creator was kept for want of a match, and it was never sent to anyone. */
+/** `approver` means no owner was matched and the creator was kept. */
 function unowned(row: Pick<ImpactItemRowV1, 'run_id' | 'owner_match' | 'send_included'>): boolean {
   return openItemIsFromChatV1(row) && row.owner_match === 'approver' && row.send_included !== true;
 }
@@ -128,19 +119,16 @@ function ownerName(people: Context['people'], row: Pick<ImpactItemRowV1, 'run_id
 
 const stale = (): never => { throw new AuthorityOperationError('stale_access_state', 'A follow-up is no longer available to this person'); };
 
-/** A due date is its tool item's and shows only once that item is read, so a list cannot filter on it. */
 const DATE_FIELDS = evidenceDateFieldsOfV1(FOLLOW_UPS_SOURCE_DESCRIPTOR_V1.capabilities!);
-/** A decision the asker cannot open now is left unlinked. */
 const REFUSED: readonly string[] = ['unauthorized', 'not_found', 'stale_access_state'];
 
 function rowDates(row: Pick<ImpactItemRowV1, 'created_at' | 'sent_at' | 'owner_set_at'>): EvidenceDatesV1 {
   return { created: row.created_at, ...(row.sent_at === null ? {} : { sent: row.sent_at }), ...(row.owner_set_at === null ? {} : { reassigned: row.owner_set_at }) };
 }
-/** A date field follow-ups do not record is refused, never ignored. */
 function windowOf(input: EvidenceDateFilterV1): EvidenceDateFilterV1 | undefined {
   validateEvidenceDateFilterV1(input, DATE_FIELDS);
   if (input.since === undefined && input.until === undefined) return undefined;
-  // One shape however it was asked, so a list cursor's selection names the window, not its spelling.
+  // Fixed key order: a list cursor is bound to this window as JSON.
   return Object.freeze({ ...(input.since === undefined ? {} : { since: input.since }), ...(input.until === undefined ? {} : { until: input.until }),
     date_field: input.date_field ?? EVIDENCE_ANY_DATE_V1, ...(input.time_zone === undefined ? {} : { time_zone: input.time_zone }) });
 }
@@ -161,7 +149,6 @@ function dayOf(word: string): string | undefined {
   const day = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
   return isCalendarDay(day) ? day : undefined;
 }
-/** A ticket key stays one key and a calendar day one day, never split into their parts. */
 function queryOf(query: string): { readonly terms: readonly string[]; readonly keys: readonly string[]; readonly days: readonly string[] } {
   const keys = new Set<string>();
   const terms = new Set<string>();
@@ -224,10 +211,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       sources.items.inOrganization(viewer.organization, { states: STATES, limit: ORGANIZATION_PAGE, ...(after === undefined ? {} : { after }) }));
   };
   let shown: View | undefined;
-  /**
-   * Read once a request, with the session read again on every call. A release is rechecked against fresh rows, so a
-   * follow-up hidden since this read never reaches a model call or the answer.
-   */
+  /** Read once a request: `revalidate` reads fresh rows, so it catches a follow-up hidden since. */
   const visible = (signal?: AbortSignal): View => {
     current(signal);
     if (shown === undefined) { const context = scan(); shown = Object.freeze({ context, decisionPart: openItemDecisionPartsV1(sources, context) }); }
@@ -239,7 +223,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     running += 1;
     return () => { running -= 1; waiting.shift()?.(); };
   };
-  /** A read a cancelled call left unfinished is tried again. */
+  /** Callers share one read, so a read another caller cancelled is tried again. */
   const liveRead = async (row: ImpactItemRowV1, signal?: AbortSignal): Promise<LiveRead | undefined> => {
     if (openItemIsOwnActionV1(row)) return undefined;
     for (let attempt = 0; ; attempt += 1) {
@@ -268,10 +252,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     }
   };
 
-  /**
-   * None when the decision cannot be opened now; a cancelled request throws. A failed or cancelled read is tried
-   * again by a later release.
-   */
   const decisionRead = async (record: Sha256Digest, signal?: AbortSignal): Promise<DecisionRead | undefined> => {
     for (let attempt = 0; ; attempt += 1) {
       let read = decisionReads.get(record);
@@ -297,15 +277,13 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     }
   };
 
-  /** A part the evidence contract refuses is left out: they see less, never more. */
   const shape = ({ context, decisionPart }: View, { entry, read }: Entry) => {
     const { row, facts } = entry;
     const opened = read?.read.reach === 'opened' ? read.read.item : undefined;
     const access = openItemAccessV1(read === undefined ? facts : { ...facts, opens_item: opened !== undefined });
     if (!access.see_row) return undefined;
     const live = opened !== undefined && access.see_outside && openItemCurrentV1(opened) !== undefined ? opened : undefined;
-    // A chat follow-up never takes the due date of the item it is about; another run item with none shows its tool's,
-    // read live.
+    // A chat follow-up never takes the due date of the item it is about.
     const own = row.due_on !== null || openItemIsFromChatV1(row);
     const due = own ? row.due_on ?? '' : live === undefined ? '' : openItemCurrentV1(live)?.due_at ?? '';
     const liveTitle = live === undefined ? '' : impactCardLineV1(live.label);
@@ -328,7 +306,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     };
     for (const [withLive, withDecision] of [[true, true], [false, true], [true, false], [false, false]] as const) {
       let value: PersonFollowUpEvidenceV1;
-      try { value = evidence(withLive, withDecision); } catch { continue; /* the next, smaller form */ }
+      try { value = evidence(withLive, withDecision); } catch { continue; }
       const words = withLive && liveTitle !== '' && live !== undefined;
       // A title from the asker's own tool read is no wider than that read.
       const visibility = narrowest(withDecision && value.decision !== undefined ? readable?.visibility : 'only_me', words ? live.visibility : undefined);
@@ -338,7 +316,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     throw new AuthorityOperationError('invalid_output', 'Follow-up evidence is invalid');
   };
 
-  /** Audits before anything leaves. The linked items were released and audited by the request's desk. */
+  /** Audits before anything leaves. The request's desk already audited the linked items. */
   const release = async (operation: 'search' | 'list' | 'open', view: View, entries: readonly Entry[], truncated: boolean,
     { next_cursor, notice, page_full, untested, links, signal }: {
       readonly next_cursor?: string | undefined; readonly notice?: string | undefined; readonly page_full?: boolean;
@@ -384,7 +362,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       const { terms, keys, days } = queryOf(input.query);
       const view = visible(input.signal);
       const { context, decisionPart } = view;
-      // Never a word read from a tool. The window applies before anything is ranked or read live.
+      // Matches only words ECHO holds, never a word read from a tool.
       const candidates = context.assessed.flatMap(entry => {
         if (!inWindow(entry.row, window)) return [];
         const decision = decisionPart(entry);
@@ -392,7 +370,6 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
         const words = evidenceWordsV1(held);
         const written = writtenOf(held, keyOf);
         const dated = writtenOf(held, dayOf);
-        // A key-shaped word ECHO holds is matched whole; its parts alone are not words.
         const matched = terms.filter(term => words.has(term)).length + keys.filter(key => written.has(key)).length
           + days.filter(day => entry.row.due_on === day || dated.has(day)).length;
         const key = ticketKeyOf(entry.row);
@@ -403,10 +380,9 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       const worded = candidates.filter(value => !value.keyOnly).map(value => value.entry);
       const chosen = worded.slice(0, limit);
       const hits: Entry[] = live ? [...await withReads(chosen, input.signal)] : chosen.map(entry => ({ entry }));
-      // Home shows an item's key only with the item opened, so a key-only hit counts once the live read opened it,
-      // and otherwise is as if it never matched.
+      // A key-only hit counts only once a live read opens it: neither a hit nor `truncated` may reveal a key the
+      // asker cannot see.
       const keyOnly = live ? candidates.filter(value => value.keyOnly).map(value => value.entry) : [];
-      // Only a real hit past the page says it was cut, never a key the asker cannot open.
       const wordsCut = worded.length > chosen.length;
       const wanted = wordsCut ? limit : limit + 1;
       for (let next = 0; hits.length < wanted && next < keyOnly.length;) {
@@ -419,8 +395,7 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       }
       input.signal?.throwIfAborted();
       const notice = keys.length === 0 || live ? undefined : FOLLOW_UPS_KEY_ACROSS_SOURCES_V1;
-      // Counted over every follow-up the asker sees, whatever its words match. A search across sources links nothing:
-      // the desk keeps only some of its hits.
+      // Across sources the desk keeps only some of these hits, so nothing is linked.
       return release('search', view, hits.slice(0, limit), wordsCut || hits.length > limit,
         { notice, untested: uncheckedOf(context.assessed.map(({ row }) => row), window), links: live, signal: input.signal });
     },
@@ -432,22 +407,28 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       const owner = input.owner === undefined ? undefined : input.owner.normalize('NFC').trim().replace(/^@/u, '').trim();
       if (owner !== undefined && owner.length === 0) invalid('owner must be a person\'s name such as "Dana", or "me"');
       if (input.status !== undefined && input.status !== 'open' && input.status !== 'done') invalid('status must be "open" or "done"');
-      const selection = JSON.stringify({ owner: owner?.toLowerCase() ?? null, status: input.status ?? null, window: window ?? null });
+      const ownerKey = owner?.toLowerCase();
+      const selection = JSON.stringify({ owner: ownerKey ?? null, status: input.status ?? null, window: window ?? null });
       const after = input.cursor === undefined ? undefined : cursors.after(input.cursor, selection);
       const view = visible(input.signal);
       const { context } = view;
-      // By membership, never another member whose name holds theirs.
+      // By membership: another member's name can hold the asker's.
       const asker = owner !== undefined && (ASKER.has(owner.toLowerCase()) || spelled(owner) === spelled(askerName()));
       const status = input.status;
-      const selected = context.assessed.filter(({ row }) => (status === undefined || followUpInStatusV1(row.state, status)) &&
-        (owner === undefined || (!unowned(row) && (asker ? row.owner_membership_id === viewer.membership : followUpOwnerMatchesV1(openItemNameV1(context.people, row.owner_membership_id), owner)))));
+      const unassigned = !asker && ownerKey === NO_OWNER.toLowerCase();
+      const selected = context.assessed.filter(({ row }) => {
+        if (status !== undefined && !followUpInStatusV1(row.state, status)) return false;
+        if (owner === undefined) return true;
+        if (unassigned) return unowned(row) && row.state === 'unsent';
+        if (unowned(row)) return false;
+        return asker ? row.owner_membership_id === viewer.membership : followUpOwnerMatchesV1(openItemNameV1(context.people, row.owner_membership_id), owner);
+      });
       const matching = selected.filter(({ row }) => inWindow(row, window)).sort((left, right) => newestFirst(left.row, right.row));
       const following = after === undefined ? matching : matching.filter(({ row }) => newestFirst(after, row) < 0);
       const page = following.slice(0, size);
       const entries = await withReads(page, input.signal);
       input.signal?.throwIfAborted();
       const next_cursor = following.length > page.length ? cursors.next('follow_ups', selection, page.at(-1)!.row) : undefined;
-      // What the window could not test is of the whole selection, so every page says the same.
       return release('list', view, entries, false, { next_cursor, page_full: false, untested: uncheckedOf(selected.map(({ row }) => row), window), links: true, signal: input.signal });
     },
 

@@ -6,7 +6,6 @@ import { askText } from '../shared/query.js';
 import { jsonLines } from './cli.js';
 import { askStepView } from './views.js';
 
-/** Pinned to the account the page shows: a client signed in as another by then asks nothing and prints no step. */
 export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, threads?: readonly AskThread[], subjects?: readonly AskResearchSubject[], meeting?: string): string[] {
   return ['ask', `--question=${text}`, '--progress', ...(previous?.purpose === 'ask_again' ? [] : ['--research-clarification']),
     ...(subjects === undefined ? [] : [`--research-subjects=${JSON.stringify(subjects)}`]),
@@ -26,10 +25,7 @@ export function askLabels(previous: AskPrevious | undefined): boolean {
 
 const checks = (validate: (value: unknown) => unknown, value: unknown): boolean => { try { validate(value); return true; } catch { return false; } };
 
-/**
- * Checked as the client checks it. The question itself is the Authority's to judge, and a project that fails on its own is the
- * client's to report, so then the turn goes as it came.
- */
+/** A project that fails on its own is the client's to report, so then the turn goes as it came. */
 export function askPrevious(value: unknown, question: string, scope: AskScope): AskPrevious | null {
   if (scope.kind === 'project' && !checks(validateProjectIdV1, scope.project_id)) return value as AskPrevious;
   try {
@@ -40,16 +36,13 @@ export function askPrevious(value: unknown, question: string, scope: AskScope): 
   }
 }
 
-/** Checked with `previous`, so an Ask again carries none and both fit the body. */
+/** Checked with `previous`: one request bounds both, and an Ask again may carry no threads. */
 export function askThreads(value: unknown, question: string, previous: AskPrevious | undefined): AskThread[] | null {
   const request = { schema_version: 3, question, ...(previous === undefined ? {} : { previous }), threads: value };
   return checks(validatePersonAnswerRequestV3, request) ? value as AskThread[] : null;
 }
 
-/**
- * What the client would refuse is left out and the Ask goes on. A refused turn takes the threads with it: listed without its
- * own thread, they would place the question anywhere but where it was typed.
- */
+/** A refused turn takes the threads with it: without its own thread they would misplace the question. */
 export function askContext(earlier: unknown, others: unknown, question: string, scope: AskScope):
   { readonly previous?: AskPrevious; readonly threads?: AskThread[]; readonly refused: readonly ('previous' | 'threads')[] } {
   const previous = earlier === undefined ? undefined : askPrevious(earlier, question, scope);
@@ -79,7 +72,6 @@ export function askSourceArgv(ref: SourceRef, scope: AskScope): string[] {
     ...(scope.kind === 'project' ? [`--project=${scope.project_id}`] : [])];
 }
 
-/** There is no whole-call deadline: each sign of life starts the silence again. */
 export function silence(ms: number, onSilent: () => void): { alive(): void; stop(): void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const alive = () => { clearTimeout(timer); timer = setTimeout(onSilent, ms); };
@@ -87,7 +79,7 @@ export function silence(ms: number, onSilent: () => void): { alive(): void; stop
   return { alive, stop: () => clearTimeout(timer) };
 }
 
-/** Each step is tagged with its account and the page's cancel id, so the page drops a step of any other Ask or account. */
+/** The page drops a step tagged with any other Ask or account. */
 export function askProgressLines(cancelId: string, expect: Expect, abortSignal: AbortSignal, post: (notice: AskProgressNotice) => void,
   refused: () => void = () => undefined): (line: string) => void {
   const account = { authority: expect.authority, membership_id: expect.membership_id };

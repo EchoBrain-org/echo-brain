@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
 
-/**
- * Provider-free synthetic corpus templates for Authority core capacity.
- *
- * This module deliberately has no import from a candidate package.  The
- * analyzer/ranking contract it independently implements is taken from
- * packages/organization-retrieval/src/application/analyzer.ts at:
- * 192230e4e783d12e0c87dcafcec5ddb71bf09b252db5664f1a45a99164565056
- */
+/** Digest of packages/organization-retrieval/src/application/analyzer.ts, reimplemented here without importing it. */
 export const ANALYZER_SOURCE_SHA256 =
   "192230e4e783d12e0c87dcafcec5ddb71bf09b252db5664f1a45a99164565056";
 const VOCABULARY_SIZE = 4096;
@@ -57,7 +50,6 @@ function stringSeed(value) {
   return bytes.readUInt32LE(0);
 }
 
-/** A reproducible PRNG whose result does not depend on JavaScript's Math.random. */
 export function seededRandom(seed) {
   let state = (typeof seed === "number" ? seed : stringSeed(seed)) >>> 0;
   return () => {
@@ -79,10 +71,6 @@ function base26(value) {
   return result;
 }
 
-/**
- * Produces pronounceable-ish, lower-case alphabetic words.  The final suffix
- * makes the 4,096 values unique without leaking numerical marker syntax.
- */
 function buildVocabulary(size = VOCABULARY_SIZE) {
   if (!Number.isInteger(size) || size < 1 || size > VOCABULARY_SIZE) {
     throw new Error("vocabulary size must be an integer from 1 through 4096");
@@ -165,8 +153,7 @@ function ageBucketForSource(sourceIndex, sourceCount) {
 
 function buildAtom({ index, logPosition, ownerCount, vocabulary, cdf, random, ageBucket, historyDays }) {
   const itemKind = itemKindFor(index);
-  // "decision" is a controlled category posting under the real analyzer. It
-  // must therefore be counted in the fixed 25 posting budget.
+  // The real analyzer posts "decision" for a decision, so it counts toward the fixed 25.
   const contentTermCount = itemKind === "decision" ? 24 : 25;
   const terms = chooseUniqueTerms({ vocabulary, cdf, random, count: contentTermCount });
   const renderedTerms = [];
@@ -175,15 +162,9 @@ function buildAtom({ index, logPosition, ownerCount, vocabulary, cdf, random, ag
     for (let repeat = 0; repeat < frequency; repeat += 1) renderedTerms.push(term);
   }
   const sourceIndex = Math.floor(index / 5);
-  // The production approval boundary assigns one policy to the whole frozen
-  // candidate, so all five facts from this source use its one policy. The
-  // floor rule is applied to approved meetings, not individual facts.
   const policyId = policyForSource(sourceIndex);
-  // Keep all five facts from a meeting with one owner. Rotating per atom would
-  // couple reviewer identities to the repeating 70/30 policy pattern.
-  // The exact fractional policy schedule repeats every ten meetings. Rotate
-  // meeting ownership at that boundary so restricted meetings still cover all
-  // admitted reviewers instead of selecting a fixed owner subset.
+  // The 70/30 policy schedule repeats every ten meetings, so owners rotate at that boundary: otherwise restricted
+  // meetings would reach only some reviewers.
   const ownerIndex = ownerIndexForSource(sourceIndex, ownerCount);
   const atomBase = {
     owner_id: `owner-${String(ownerIndex).padStart(3, "0")}`,
@@ -275,11 +256,6 @@ function comparePostings(left, right) {
     left.term_frequency - right.term_frequency;
 }
 
-/**
- * Build a corpus at an exact immutable head.  Later harness stages can append
- * atoms by creating a new corpus with a later head; no query result is stored
- * in this object.
- */
 export function buildSyntheticCorpus({ milestone = "M1", seed = "capacity-v1" } = {}) {
   const shape = milestoneShape(milestone);
   const vocabulary = buildVocabulary();

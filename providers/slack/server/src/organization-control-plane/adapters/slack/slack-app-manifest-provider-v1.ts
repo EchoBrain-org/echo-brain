@@ -27,15 +27,6 @@ function validateRecipeUrl(value: string, allowPath: boolean): URL {
   return url;
 }
 
-/**
- * Builds the manifest ECHO submits to Slack's Manifest API to create (or
- * update) one organization's private Slack app. The first redirect URL is
- * always Nango's OAuth callback, passed in by the caller; the second is
- * ECHO's own browser-link callback, reused verbatim from the Person API
- * module that already owns that path. The bot scopes are the install's; the
- * user scopes serve only that browser sign-in. Interactivity always points at
- * this Authority's signed interaction endpoint.
- */
 export function buildEchoSlackAppManifestV1(input: {
   readonly authority_url: string;
   readonly nango_callback_url: string;
@@ -112,11 +103,6 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/**
- * Parses `apps.manifest.create`'s success body down to the four credentials
- * ECHO stores. `verification_token` is deliberately ignored: it has no use
- * in the Nango-mediated install flow this app serves.
- */
 function parseCreatedSlackApp(value: Record<string, unknown>): CreatedSlackAppV1 {
   const appId = nonEmptyString(value.app_id);
   const credentials = record(value.credentials);

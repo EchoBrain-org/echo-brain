@@ -1,15 +1,10 @@
-/**
- * Deterministic grading for the gate's wording cases (README.md, "Wording cases"). No model judges: each trial is
- * measured from the laid-out V8 answer alone, and the three rules are counts over trials.
- */
 import { readFileSync } from "node:fs";
 import { checkedCases, says, words } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./wording-cases.json", import.meta.url);
 export const GROUPS = Object.freeze({ names_long_id: 6, plain: 4 });
-/** A lead may share at most this many consecutive words with the question (rule 1). */
+/** Pre-registered in README.md, as is THRESHOLD. */
 const MAX_SHARED_WORDS = 4;
-/** Each rule passes when at least this share of trials passes it. */
 const THRESHOLD = 0.9;
 
 export function sharedRun(left, right) {
@@ -32,10 +27,6 @@ export function mentions(text, id) {
 
 export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
-/**
- * The lead of a laid-out answer: the statements of its first part's answer block (layout v2, ADR-0051), or, without one,
- * that part's first statement.
- */
 export function leadOf(response) {
   const part = response?.parts?.[0];
   const statements = part?.statements ?? [];
@@ -44,11 +35,6 @@ export function leadOf(response) {
   return chosen.map((statement) => statement.text).join(" ");
 }
 
-/**
- * One trial's measures and grades. `response` is the released V8 answer, or null when the trial failed. Statements are
- * every part's; the written text is those statements and each part's gap. An answer with no statement (no answer, or
- * code's fallback when the writer gave nothing usable) passes no rule.
- */
 export function gradeTrial(caseDefinition, response) {
   const parts = response?.parts ?? [];
   const statements = parts.flatMap((part) => part.statements ?? []);
@@ -76,10 +62,6 @@ export function gradeTrial(caseDefinition, response) {
   });
 }
 
-/**
- * The three pre-registered rules over graded trials (`{ grade }`): each passes when at least 90% of all trials pass it.
- * The wording ships when all three pass. The means are reported beside them, never as rules, and each group's counts.
- */
 export function summarizeRules(trials) {
   const rate = (pick) => (trials.length === 0 ? null : trials.filter(pick).length / trials.length);
   const rule = (number, name) => {

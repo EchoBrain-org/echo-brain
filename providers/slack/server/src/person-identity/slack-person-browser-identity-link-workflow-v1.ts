@@ -42,7 +42,6 @@ interface SlackPersonBrowserIdentityLinkWorkflowOptionsV1 {
   readonly authentication: { authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization };
   readonly repository: Pick<SqliteSlackPersonIdentityLinkRepositoryV1,
     "activeSlackOrganizationTool" | "completeBrowserSlackIdentityLink">;
-  /** Built per active connection from the connected app's own client in its credential bundle. */
   readonly browser_provider: (tool: ActiveSlackOrganizationTool) => SlackBrowserIdentityProvider;
   readonly now?: () => string;
 }
@@ -67,11 +66,7 @@ function statusResponse(attempt: Pick<BrowserAttempt, "attempt_id" | "status" | 
   });
 }
 
-/**
- * Holds only short-lived OIDC correlators and proof in process memory. The
- * callback does not write durable state: a current authenticated Person status
- * request performs the single durable link transaction.
- */
+/** The unauthenticated callback never commits a link: only a status request from the same Person session does. */
 export class SlackPersonBrowserIdentityLinkWorkflowV1 {
   private readonly attempts = new Map<string, BrowserAttempt>();
   private readonly attemptByState = new Map<string, string>();
@@ -93,8 +88,7 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
         if (!sameLinkOwner(existing.session, session)) {
           throw new AuthorityOperationError("unauthorized", "Person session does not own this Slack connection");
         }
-        // A client can lose the begin response before it opens the browser. A
-        // fresh request safely replaces only that same Person's pending proof.
+        // A client can lose the begin response, so a new request replaces the same Person's pending attempt.
         this.settle(existing, "cancelled");
       }
       if (this.attempts.size >= MAX_ATTEMPTS) throw new AuthorityOperationError("unavailable", "Slack connection is temporarily unavailable");
@@ -165,13 +159,11 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
     });
   }
 
-  /** Called synchronously by the DM workflow's disconnect, right after the durable revoke. */
   invalidateMembership(membershipId: string): void {
     const pending = this.pendingAttempt(membershipId);
     if (pending !== undefined) this.settle(pending, "cancelled");
   }
 
-  /** Called by the unauthenticated provider callback route. It never commits a link. */
   async callback(parameters: URLSearchParams): Promise<void> {
     await this.observe("person_tool_completion", async () => {
       const state = parameters.get("state");
@@ -182,8 +174,7 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
       if (attempt === undefined || attempt.status !== "pending") return { callback_result: "completed" as const };
       this.expireAttempt(attempt, this.now());
       if (attempt.status !== "pending") return { callback_result: "completed" as const };
-      // State is one-shot before token exchange, so racing callbacks cannot each
-      // exchange an authorization code or overwrite the proof.
+      // One-shot before the token exchange, so racing callbacks cannot exchange twice or overwrite the proof.
       this.attemptByState.delete(state);
       try {
         const proof = await attempt.provider.verifyCallback({ parameters, expectedState: attempt.state, expectedNonce: attempt.nonce,
@@ -226,7 +217,6 @@ export class SlackPersonBrowserIdentityLinkWorkflowV1 {
     return authorization;
   }
 
-  /** A membership has at most one: a fresh begin cancels the one before it. */
   private pendingAttempt(membershipId: string): BrowserAttempt | undefined {
     return [...this.attempts.values()].find((attempt) => attempt.status === "pending" && attempt.session.membership_id === membershipId);
   }

@@ -1,25 +1,17 @@
-/**
- * Every open-items operation asks these functions; nothing else decides access. An outside item's words stay behind
- * `opens_item`.
- */
+/** Every open-items access decision must come from these functions. */
 export interface OpenItemFactsV1 {
   readonly viewer: string;                     // membership ids throughout
   readonly approver: string;
   readonly owner: string;
   readonly approver_active: boolean;
   readonly owner_active: boolean;
-  /**
-   * `sent_at` alone does not answer this: Send also sets it on the items it dismisses. An item reopened since counts
-   * as sent. A chat draft counts only when Send included it.
-   */
+  /** `sent_at` alone does not answer this: Send also sets it on the items it dismisses. */
   readonly sent_to_owner: boolean;
   readonly state: 'unsent' | 'open' | 'done' | 'not_relevant';
-  /** By the exact record check, now. */
+  /** Must come from the exact record check, now. */
   readonly reads_decision: boolean;
   readonly leads_decision_project: boolean;
-  /** Absent when no open was tried. */
   readonly opens_item?: boolean;
-  /** `approver` is its creator. It has no project, so `reads_decision` and `leads_decision_project` are false. */
   readonly from_chat: boolean;
 }
 export interface OpenItemAccessV1 {
@@ -30,7 +22,6 @@ export interface OpenItemAccessV1 {
   readonly assign: boolean;
   readonly edit: boolean;
   readonly send: boolean;
-  /** Final: nobody sets its state or hands it on. */
   readonly dismissed_draft: boolean;
   readonly waits_on: 'owner' | 'approver' | 'leads';
   readonly waits_on_viewer: boolean;
@@ -44,7 +35,7 @@ export function openItemAccessV1(facts: OpenItemFactsV1): OpenItemAccessV1 {
   const chat = facts.from_chat;
   const reads_decision = !chat && facts.reads_decision;
   const leads = !chat && facts.leads_decision_project;
-  // `sent_to_owner` is exactly whether Send included it, so a draft its creator dismissed stays its creator's alone.
+  // A draft its creator dismissed stays its creator's alone.
   const dismissed_draft = chat && !unsent && !facts.sent_to_owner;
   const see_row = reads_decision || (owner && facts.sent_to_owner) || (chat && approver);
   return Object.freeze({
