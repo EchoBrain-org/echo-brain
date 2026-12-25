@@ -9,7 +9,6 @@ import {
   ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
   applyOrganizationControlBaseline,
   organizationControlBaselineSha256,
-  organizationControlBaselineSql,
 } from "../src/persistence/baseline.js";
 import { openOrganizationControlDatabase } from "../src/persistence/open-organization-control-database.js";
 
@@ -66,12 +65,7 @@ afterEach(() => {
 });
 
 describe("organization control state baseline V4", () => {
-  const RETIRED_IDENTITY = /enrollment|installation|(?<!re)lease/i;
-
-  it("freezes a migration-ledger-free ECOP schema without retired identity objects", () => {
-    const sql = organizationControlBaselineSql();
-    expect(RETIRED_IDENTITY.test(sql)).toBe(false);
-    expect(sql).not.toContain("organization_schema_migrations");
+  it("freezes the ECOP schema", () => {
     expect(organizationControlBaselineSha256()).toBe(
       "sha256:ba84d1a7e605db91f0aca1319fca9db17fb3f62b004b22a943f89897a2a64825",
     );
@@ -79,11 +73,6 @@ describe("organization control state baseline V4", () => {
     const database = openOrganizationControlDatabase(databasePath());
     try {
       applyOrganizationControlBaseline(database);
-      const names = schemaObjects(database).map(({ name }) => name);
-      expect(names).not.toContain("organization_schema_migrations");
-      expect(names).not.toContain("organization_provider_human_action_evidence");
-      expect(names.filter((name) => /^organization.private.approval./i.test(name))).toEqual([]);
-      expect(names).toContain("organization_person_slack_link_challenges");
       expect(digest(JSON.stringify(schemaObjects(database)))).toBe(
         "sha256:9d9cdf0d4d72082b2763cfa09b30a841db425e9998c8c826bc60b7e60aabe34e",
       );

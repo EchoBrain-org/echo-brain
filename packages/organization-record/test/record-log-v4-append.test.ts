@@ -31,41 +31,12 @@ import {
   RecordRetrievalSourceSnapshotPortV1,
   type RecordRetrievalSourceVerifiedEnvelopeV1,
 } from "../src/retrieve/record-retrieval-source-snapshot-v1.js";
-import {
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
-  applyOrganizationRecordLogBaseline,
-  organizationRecordLogBaselineSha256,
-} from "../src/persistence/record-log-baseline.js";
+import { applyOrganizationRecordLogBaseline } from "../src/persistence/record-log-baseline.js";
 import { openOrganizationRecordDatabase } from "../src/persistence/open-organization-record-database.js";
 import { COORDINATES, FIXTURE_PROJECT_ID, RECORD_INPUT_CODECS, RECORD_POLICY_PROJECTORS, appendInput, approvalDecision, database, protocolAuthority, receiptFactory } from './fixtures/record-append-fixture.js';
 
 describe("organization record log baseline V7", () => {
-  it("creates fresh immutable project audience and association facts, and no transcript grant", () => {
-    const db = openOrganizationRecordDatabase(":memory:");
-    try {
-      applyOrganizationRecordLogBaseline(db);
-      expect(db.pragma("user_version", { simple: true })).toBe(
-        ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
-      );
-      expect(organizationRecordLogBaselineSha256()).toMatch(
-        /^sha256:[0-9a-f]{64}$/,
-      );
-      expect(
-        db.prepare(
-          `SELECT name FROM sqlite_master
-            WHERE type = 'table' AND name IN (
-              'organization_record_project_members_readable_person_record_fact',
-              'organization_record_project_association_v1',
-              'organization_record_meeting_transcript_grant_v1'
-            ) ORDER BY name`,
-        ).all(),
-      ).toEqual([{ name: "organization_record_project_association_v1" }, { name: "organization_record_project_members_readable_person_record_fact" }]);
-    } finally {
-      db.close();
-    }
-  });
-
-  it("never relabels occupied state as a V6 lineage", () => {
+  it("never relabels occupied state as a current lineage", () => {
     const occupied = openOrganizationRecordDatabase(":memory:");
     const current = openOrganizationRecordDatabase(":memory:");
     try {

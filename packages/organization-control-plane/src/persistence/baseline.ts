@@ -6,7 +6,7 @@ import type Database from "better-sqlite3";
 export const ORGANIZATION_CONTROL_BASELINE_APPLICATION_ID = 0x45434f50;
 export const ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION = 4;
 
-export function organizationControlBaselineSql(): string {
+function organizationControlBaselineSql(): string {
   return readFileSync(new URL("../../baselines/organization-control-plane-baseline-v4.sql", import.meta.url), "utf8");
 }
 

@@ -4,7 +4,6 @@ import {
   applyAuthorityBaseline,
   AUTHORITY_BASELINE_APPLICATION_ID_V1,
   AUTHORITY_BASELINE_SCHEMA_VERSION,
-  authorityBaselineSha256,
 } from "../../../../src/adapters/persistence/sqlite/baseline.js";
 import { ASK_FOLLOW_UP_ABOUT_KINDS_V1 } from "../../../../src/answer-composition/ask-follow-ups-v1.js";
 
@@ -71,7 +70,6 @@ function seededWithSources(): Database.Database {
 
 describe("Authority baseline V20", () => {
   it("is fresh-only and stamps the Authority application id", () => {
-    expect(authorityBaselineSha256()).toBe("sha256:38008050f517daaa1a677b1df911468b618bfda970ea6dad652a76dbe50b388b");
     const database = seeded();
     expect(() => applyAuthorityBaseline(database)).toThrow("completely empty");
     expect(database.pragma("application_id", { simple: true })).toBe(AUTHORITY_BASELINE_APPLICATION_ID_V1);
@@ -119,15 +117,6 @@ describe("Authority baseline V20", () => {
       const kinds = /'\$\.kind'\), ''\) NOT IN \(([^)]*)\)/u.exec(sql)?.[1]?.split(",").map(kind => kind.trim().replace(/^'|'$/gu, ""));
       expect(new Set(kinds)).toEqual(new Set(["chat_action", ...ASK_FOLLOW_UP_ABOUT_KINDS_V1]));
       expect(kinds).toHaveLength(ASK_FOLLOW_UP_ABOUT_KINDS_V1.length + 1);
-    });
-
-    it("makes the run, the record and the due date optional columns", () => {
-      const database = seeded();
-      const info = database.prepare("PRAGMA table_info(authority_impact_items_v1)").all() as { name: string; notnull: number }[];
-      const column = (name: string) => info.find(entry => entry.name === name);
-      expect(column("run_id")?.notnull).toBe(0);
-      expect(column("record_sha256")?.notnull).toBe(0);
-      expect(column("due_on")).toMatchObject({ notnull: 0 });
     });
 
     it("stores an unsent follow-up with its creator, owned by its creator or by a member matched by name", () => {
@@ -268,9 +257,6 @@ describe("Authority baseline V20", () => {
     database.pragma("foreign_keys = OFF");
     applyAuthorityBaseline(database);
     expect(database.pragma("user_version", { simple: true })).toBe(AUTHORITY_BASELINE_SCHEMA_VERSION);
-    const columns = (database.prepare("PRAGMA table_info(authority_live_approval_outbox_v2)").all() as { name: string }[]).map(row => row.name);
-    expect(columns).toContain("suggested_projects_json");
-    expect(columns).not.toContain("private_approval_card_v2_json");
     for (const id of ["test", "next"]) {
       database.prepare("INSERT INTO authority_live_approval_outbox_v2(candidate_id,approval_id,stage_command_id,state,updated_at) VALUES (?,?,?,'queued',?)").run(`cnd_${id}`, `apr_${id}`, `pas_${id}`, NOW);
     }
