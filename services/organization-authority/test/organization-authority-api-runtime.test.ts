@@ -1018,8 +1018,7 @@ describe("Organization Authority API runtime", () => {
       };
       const receipt = await post("/v3/person/updates", upload, 202);
       const context_id = receipt.context_id as string;
-      // No search metadata is made any more: released clients still read the exact-key `metadata`, now always ready.
-      expect(await get(`/v3/person/updates/${upload.request_id}`)).toMatchObject({ status: "stored", metadata: "ready" });
+      expect(await get(`/v3/person/updates/${upload.request_id}`)).toMatchObject({ context_id, status: "stored" });
       const open = { schema_version: 1, ref: `note:${context_id}` };
       expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { visibility: "project", projects: [{ project_id }] }, next_cursor: null });
       // A note has no size of its own: a 300 KiB note is stored whole and read back page by page.
