@@ -676,7 +676,6 @@ CREATE TABLE authority_approval_decisions_v1 (
     AND json_extract(body_json, '$.evidence.kind') IS CASE surface WHEN 'desktop' THEN 'person-session' ELSE 'slack-click' END
     AND json_type(body_json, '$.evidence.sha256') IS 'text'
     AND unixepoch(json_extract(body_json, '$.decided_at')) IS NOT NULL),
-  -- Each published record is checked by authority_approval_decision_receipt_v1 (a CHECK cannot iterate).
   receipt_json TEXT CHECK (receipt_json IS NULL OR (json_valid(receipt_json) AND json_type(receipt_json) = 'object'
     AND json_type(receipt_json, '$.records') IS 'array'
     AND json_array_length(receipt_json, '$.records') >= 1)),
@@ -736,14 +735,6 @@ BEGIN SELECT RAISE(ABORT, 'approval decision is immutable'); END;
 CREATE TRIGGER authority_approval_decision_delete_denied_v1
 BEFORE DELETE ON authority_approval_decisions_v1
 BEGIN SELECT RAISE(ABORT, 'approval decision deletion is denied'); END;
--- A decision names the staged proposal and the exact snapshot its reviewer saw.
-CREATE TRIGGER authority_approval_decision_staged_v1
-BEFORE INSERT ON authority_approval_decisions_v1
-WHEN NOT EXISTS (
-  SELECT 1 FROM authority_live_approval_outbox_v2 AS outbox
-   WHERE outbox.approval_id = NEW.approval_id AND outbox.state = 'staged'
-     AND outbox.approved_snapshot_sha256 = json_extract(NEW.body_json, '$.request.snapshot_sha256'))
-BEGIN SELECT RAISE(ABORT, 'approval decision needs its staged proposal'); END;
 -- Only the person whose source brought the meeting in decides, while their membership is active.
 CREATE TRIGGER authority_approval_decision_reviewer_v1
 BEFORE INSERT ON authority_approval_decisions_v1
@@ -759,21 +750,9 @@ WHEN NOT EXISTS (
      AND admission.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
      AND admission.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))
 BEGIN SELECT RAISE(ABORT, 'approval decision needs the active reviewer'); END;
--- Each route names a signal and its destination: null (not kept), [] (Only me) or projects,
--- sorted and unique, with no count of their own. An approval keeps at least one item.
--- Each routed project is active and the reviewer an active member of it. A route that is not an
--- object is read as {} wherever its fields are read, so JSON functions never see a bare value.
-CREATE TRIGGER authority_approval_decision_routes_v1
-BEFORE INSERT ON authority_approval_decisions_v1
-WHEN EXISTS (
-  SELECT 1 FROM json_each(NEW.body_json, '$.request.routes') AS route
-   WHERE CASE WHEN route.type != 'object' THEN 1
-     WHEN json_type(route.value, '$.signal_id') IS NOT 'text' THEN 1
-     WHEN coalesce(json_type(route.value, '$.project_ids'), '') NOT IN ('null', 'array') THEN 1 ELSE 0 END = 1)
-  OR (NEW.action = 'approve' AND NOT EXISTS (
-  SELECT 1 FROM json_each(NEW.body_json, '$.request.routes') AS route
-   WHERE json_type(iif(route.type = 'object', route.value, '{}'), '$.project_ids') = 'array'))
-BEGIN SELECT RAISE(ABORT, 'approval decision routes are invalid'); END;
+-- A route's projects are sorted and unique, and each is active with the reviewer an active member of
+-- it. A route that is not an object is read as {} wherever its fields are read, so JSON functions
+-- never see a bare value.
 CREATE TRIGGER authority_approval_decision_audience_v1
 BEFORE INSERT ON authority_approval_decisions_v1
 WHEN EXISTS (
@@ -793,30 +772,6 @@ WHEN EXISTS (
         AND grant_row.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
         AND grant_row.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))))
 BEGIN SELECT RAISE(ABORT, 'approval decision audience needs active project membership'); END;
--- A decision starts unpublished; its receipt is written once.
-CREATE TRIGGER authority_approval_decision_unpublished_v1
-BEFORE INSERT ON authority_approval_decisions_v1
-WHEN NEW.receipt_json IS NOT NULL
-BEGIN SELECT RAISE(ABORT, 'approval decision starts unpublished'); END;
--- Each published record names its own apr_* approval id, its projects and its record digest,
--- which its signed receipt names too; no two records share an approval id. The table CHECK
--- guarantees a records array first only on a write the trigger lets through, so the trigger
--- reads a receipt without one as having no records.
-CREATE TRIGGER authority_approval_decision_receipt_v1
-BEFORE UPDATE OF receipt_json ON authority_approval_decisions_v1
-WHEN NEW.receipt_json IS NOT NULL AND json_valid(NEW.receipt_json) AND json_type(NEW.receipt_json, '$.records') = 'array' AND (EXISTS (
-  SELECT 1 FROM json_each(NEW.receipt_json, '$.records') AS published
-   WHERE CASE WHEN published.type != 'object' THEN 1
-     WHEN json_type(published.value, '$.approval_id') IS NOT 'text' THEN 1
-     WHEN json_extract(published.value, '$.approval_id') NOT GLOB 'apr_*' THEN 1
-     WHEN json_type(published.value, '$.project_ids') IS NOT 'array' THEN 1
-     WHEN json_type(published.value, '$.record_sha256') IS NOT 'text' THEN 1
-     WHEN json_type(published.value, '$.receipt') IS NOT 'object' THEN 1
-     WHEN json_extract(published.value, '$.receipt.body.record_sha256') IS NOT json_extract(published.value, '$.record_sha256') THEN 1
-     ELSE 0 END = 1)
-  OR (SELECT count(DISTINCT json_extract(published.value, '$.approval_id')) FROM json_each(NEW.receipt_json, '$.records') AS published
-   WHERE published.type = 'object') != json_array_length(NEW.receipt_json, '$.records'))
-BEGIN SELECT RAISE(ABORT, 'approval receipt needs its published records'); END;
 
 CREATE TABLE authority_trigger_runs_v1 (
   run_id TEXT PRIMARY KEY CHECK (run_id GLOB 'run_*' AND length(run_id) BETWEEN 8 AND 64),

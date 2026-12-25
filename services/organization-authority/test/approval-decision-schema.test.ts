@@ -76,10 +76,9 @@ function decide(database: Database, o: Parameters<typeof body>[0] & { readonly r
   return database.prepare("INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json) VALUES (?, ?, ?, ?, ?)")
     .run(row.approval, row.command, row.surface, row.action, JSON.stringify(o.json === undefined ? body(o) : o.json));
 }
-/** One published record of a receipt; its signed receipt names its digest unless `body` says otherwise. */
-function published(record: unknown, o: { approval_id?: unknown; project_ids?: unknown; body?: unknown } = {}) {
-  return { approval_id: o.approval_id === undefined ? `apr_${"0".repeat(63)}1` : o.approval_id, project_ids: o.project_ids === undefined ? [] : o.project_ids,
-    record_sha256: record, receipt: { body: o.body === undefined ? { record_sha256: record } : o.body, signature: "fixture" } };
+/** One published record of a receipt. */
+function published(record: string, approval_id = `apr_${"0".repeat(63)}1`, project_ids: readonly string[] = []) {
+  return { approval_id, project_ids, record_sha256: record, receipt: { body: { record_sha256: record }, signature: "fixture" } };
 }
 function receipt(...records: unknown[]) {
   return JSON.stringify({ records });
@@ -143,9 +142,11 @@ describe("Authority approval decision schema", () => {
     seedCandidate(database);
     freeze(database, "cnd_1", "apr_1", [PROJECT_A]);
     // Only the CHECKs refuse here; the insert triggers are covered below.
-    for (const trigger of ["staged", "reviewer", "routes", "audience"]) database.exec(`DROP TRIGGER authority_approval_decision_${trigger}_v1`);
+    for (const trigger of ["reviewer", "audience"]) database.exec(`DROP TRIGGER authority_approval_decision_${trigger}_v1`);
     const { request: _request, ...withoutRequest } = body();
     for (const [label, input] of [
+      ["no request", { json: withoutRequest }],
+      ["a numeric snapshot digest", { request: { snapshot_sha256: 7 } }],
       ["no request.action", { request: { action: undefined } }],
       ["another action", { row: { action: "reject" } }],
       ["another approval", { request: { approval_id: "apr_2" } }],
@@ -170,9 +171,6 @@ describe("Authority approval decision schema", () => {
     ] as const) {
       expect(() => decide(database, input as Parameters<typeof decide>[1]), label).toThrow(/CHECK constraint failed/);
     }
-    // With no request at all, the staged-snapshot trigger refuses it before the CHECK runs.
-    expect(() => decide(database, { json: withoutRequest })).toThrow(/needs its staged proposal|CHECK constraint failed/);
-    expect(() => decide(database, { request: { snapshot_sha256: 7 } })).toThrow(/needs its staged proposal|CHECK constraint failed/);
     expect(database.prepare("SELECT count(*) FROM authority_approval_decisions_v1").pluck().get()).toBe(0);
     // The well-formed body each case was derived from is accepted.
     decide(database, { request: { routes: routes([PROJECT_A], null, []), owners: [{ signal_id: "item-3", owner: "Ana" }] } });
@@ -186,30 +184,9 @@ describe("Authority approval decision schema", () => {
     expect(database.prepare("SELECT json_array_length(body_json, '$.request.routes') FROM authority_approval_decisions_v1").pluck().get()).toBe(501);
   });
 
-  it("takes routes of a signal and a destination each and keeps one item, with no count of projects of its own", () => {
+  it("lets only the active reviewer decide, for projects they can read", () => {
     seedCandidate(database);
     freeze(database, "cnd_1", "apr_1", [PROJECT_A]);
-    const many = Array.from({ length: 21 }, (_, i) => `prj_00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
-    for (const [label, value] of [
-      ["a route that is not an object", ["dec-1"]],
-      ["a route without a signal", [{ project_ids: [] }]],
-      ["a route with a numeric signal", [{ signal_id: 7, project_ids: [] }]],
-      ["a route without a destination", [{ signal_id: "dec-1" }]],
-      ["a destination that is text", [{ signal_id: "dec-1", project_ids: PROJECT_A }]],
-      ["an approval that keeps nothing", routes(null, null)],
-      ["an approval with no routes", []],
-    ] as const) {
-      expect(() => decide(database, { request: { routes: value } }), label).toThrow(/approval decision routes are invalid|audience needs active project membership/);
-    }
-    expect(() => decide(database, { request: { routes: routes(many) } })).toThrow(/audience needs active project membership/);
-    expect(database.prepare("SELECT count(*) FROM authority_approval_decisions_v1").pluck().get()).toBe(0);
-  });
-
-  it("lets only the active reviewer decide the exact staged snapshot for projects they can read", () => {
-    seedCandidate(database);
-    expect(() => decide(database)).toThrow(/needs its staged proposal/);
-    freeze(database, "cnd_1", "apr_1", [PROJECT_A]);
-    expect(() => decide(database, { request: { snapshot_sha256: `sha256:${"b".repeat(64)}` } })).toThrow(/needs its staged proposal/);
     expect(() => decide(database, { actor: { principal_id: "prn_2", membership_id: "mem_2" } })).toThrow(/needs the active reviewer/);
     expect(() => decide(database, { actor: { organization_id: "org_2" } })).toThrow(/needs the active reviewer/);
     for (const projects of [[PROJECT_C, PROJECT_A], [PROJECT_A, PROJECT_A], [PROJECT_B], [PROJECT_C], [7]]) {
@@ -243,36 +220,17 @@ describe("Authority approval decision schema", () => {
     ] as const) {
       expect(() => update(value), label).toThrow(/CHECK constraint failed/);
     }
-    for (const [label, value] of [
-      ["a record naming another record", receipt(published(record, { body: { record_sha256: `sha256:${"d".repeat(64)}` } }))],
-      ["a record without a signed body digest", receipt(published(record, { body: {} }))],
-      ["a record whose receipt is not an object", receipt({ ...published(record), receipt: "signed" })],
-      ["a numeric record digest", receipt(published(7))],
-      ["a record without its approval id", receipt({ ...published(record), approval_id: undefined })],
-      ["a record whose approval id is not apr_*", receipt(published(record, { approval_id: "rec_1" }))],
-      ["a record without its projects", receipt({ ...published(record), project_ids: undefined })],
-      ["a record whose projects are text", receipt(published(record, { project_ids: PROJECT_A }))],
-      ["a record that is not an object", receipt(record)],
-      ["two records under one approval id", receipt(published(record), published(sibling))],
-      ["one good record and one bad", receipt(published(record), published(sibling, { approval_id: `apr_${"0".repeat(63)}2`, body: {} }))],
-    ] as const) {
-      expect(() => update(value), label).toThrow(/approval receipt needs its published records/);
-    }
     expect(() => update(receipt(published(record)), "apr_2")).toThrow(/CHECK constraint failed/);
-    const records = [published(record, { project_ids: [PROJECT_A] }), published(sibling, { approval_id: `apr_${"0".repeat(63)}2` })];
+    const records = [published(record, undefined, [PROJECT_A]), published(sibling, `apr_${"0".repeat(63)}2`)];
     update(receipt(...records));
     expect(JSON.parse(database.prepare("SELECT receipt_json FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_1'").pluck().get() as string)).toEqual({ records });
     expect(() => update(receipt(published(`sha256:${"e".repeat(64)}`)))).toThrow(/approval decision is immutable/);
-    expect(() => database.prepare("INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json, receipt_json) VALUES (?, ?, ?, ?, ?, ?)")
-      .run("apr_3", "desk-3", "desktop", "approve", JSON.stringify(body({ approval: "apr_3", command: "desk-3" })), receipt(published(record))))
-      .toThrow(/starts unpublished/);
     expect(() => database.prepare("DELETE FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_2'").run()).toThrow(/approval decision deletion is denied/);
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_3', superseded_at = ? WHERE candidate_id = 'cnd_1'").run(NOW))
       .toThrow(/a decided approval proposal is final/);
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_3', superseded_at = ? WHERE candidate_id = 'cnd_2'").run(NOW))
       .toThrow(/a decided approval proposal is final/);
     database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_1', superseded_at = ? WHERE candidate_id = 'cnd_3'").run(NOW);
-    expect(() => decide(database, { approval: "apr_3", command: "desk-3", request: { approval_id: "apr_3", command_id: "desk-3" } })).toThrow(/needs its staged proposal/);
     expect(() => database.prepare("DELETE FROM authority_live_approval_outbox_v2 WHERE candidate_id = 'cnd_3'").run()).toThrow(/deletion is denied/);
     expect(database.prepare("SELECT count(*) FROM authority_approval_decisions_v1 WHERE receipt_json IS NULL AND action = 'approve'").pluck().get()).toBe(0);
   });

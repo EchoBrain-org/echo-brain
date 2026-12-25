@@ -106,11 +106,10 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
       appended.push({ approval_id: record.approval_id, project_ids: record.project_ids, ...(record.private === true ? { private: true as const } : {}),
         record_sha256: result.record_sha256 as Sha256Digest, receipt: result.receipt, event });
     }
-    const receipt_json = approvalDecisionReceiptJsonV1(appended);
     // A nested .immediate() would be a savepoint, so the hook would commit with someone else's outer transaction.
     if (database.inTransaction) throw new Error('Approval receipts need an idle Authority transaction');
     const committed = database.transaction(() => {
-      const changes = writeReceipt.run(receipt_json, row.approval_id).changes;
+      const changes = writeReceipt.run(approvalDecisionReceiptJsonV1(appended), row.approval_id).changes;
       if (changes === 1) {
         if (hook !== undefined) for (const { event } of appended) {
           const returned: unknown = hook(database, event);

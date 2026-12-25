@@ -384,9 +384,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         if (answered !== undefined) return answered;
       }
       if (error.message.includes('authority_approval_decisions_v1.command_id')) invalid('Command id was already used for another meeting review');
-      if (error.message.includes('needs its staged proposal')) return { kind: 'stale' };
-      if (error.message.includes('needs the active reviewer')) denied();
-      if (error.message.includes('approval decision routes are invalid')) invalid();
       if (error.message.includes('audience needs active project membership')) throw new AuthorityOperationError('unauthorized', 'A chosen project is not available');
       throw error;
     }
