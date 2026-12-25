@@ -176,6 +176,12 @@ The engine lives in `packages/organization-authority-kernel/src/answer-compositi
 | `agentic-ask-progress-recorder-v1.ts` | Progress steps and the receipt of what was looked through ([ADR-0043](../decisions/ADR-0043-ask-receipt-counts-what-research-looked-through.md)) |
 | `agentic-release-v1.ts` | The release step: final access check, audit, second check |
 
+The research loop is the same for every trigger. It imports no renderer and no
+trigger definition, and it never reads a trigger's name. A renderer writes the
+result: the Ask answer, the impact card or a document update. A renderer searches
+and opens nothing. Its only evidence is what research gathered for that request,
+and it cites nothing else.
+
 Research has no round, model-call or time budget
 ([ADR-0055](../decisions/ADR-0055-a-limit-needs-a-reason.md)). A run goes on
 while it makes progress and stops only when something it waits on goes silent:

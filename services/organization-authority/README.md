@@ -138,7 +138,10 @@ the profile is present:
   existing OpenRouter service binding
   and the process-wide model queue; no developer CLI sign-in is needed by the
   host. The SDK runs as a child process with an empty temporary home, only
-  ECHO's tools, no saved session and no provider credential.
+  ECHO's tools, no saved session and no provider credential. The experiments
+  behind this engine, with their report, are in git at `070b6ad` under
+  `tools/evals/headless-research/`, and on the branch
+  `archive/headless-research-experiments-070b6ad`.
 - `ECHO_STAGING_RESEARCH_EVAL_V1=true` serves the staging research evaluation
   (`npm run eval:research-loop`).
 - `ECHO_DOCUMENT_REVIEWS=1` serves private document reviews

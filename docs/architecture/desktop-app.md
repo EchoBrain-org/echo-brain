@@ -83,6 +83,10 @@ the reader, and then the page, which returns to Home. Back to a list keeps its
 scroll position. Closing Capture keeps the draft while the app runs. Capture
 cannot be closed while a save is in flight.
 
+Ask takes one question at a time. While an answer is running, or while this
+account's saved Ask history is still loading, a new question is not sent and does
+not replace the running one.
+
 ## Background work
 
 - **Change check and notifications**

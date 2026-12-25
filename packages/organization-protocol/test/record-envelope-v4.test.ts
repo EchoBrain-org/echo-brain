@@ -92,7 +92,7 @@ function replaceBody(
   return { ...structuredClone(body), ...patch } as OrganizationRecordEnvelopeBodyV4;
 }
 
-describe("private D3-2 record envelope v4", () => {
+describe("record envelope v4", () => {
   it("closes and domain-separates exact source and processor provenance", () => {
     const source = sourceProvenance();
     const processor = processorProvenance();
