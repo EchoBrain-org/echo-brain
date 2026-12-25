@@ -2,7 +2,7 @@ import type { AgenticListEvidenceV1 } from "./agentic-list-evidence-v1.js";
 import type { AskFollowUpDraftV1 } from "./ask-follow-ups-v1.js";
 
 
-/** Who waits on a run: a person in the app (`live`) or nobody (`background`). The audit records it; it sets no limit. */
+/** Recorded in the audit; it sets no limit. */
 export interface AgenticResearchBudgetV1 {
   readonly profile: "live" | "background";
 }
@@ -19,24 +19,14 @@ export type AgenticResearchGoalV1 =
   | { readonly kind: "question"; readonly question: string }
   | { readonly kind: "task"; readonly task: string };
 
-/** `stalled`: a research model call sent nothing for its silence period, twice. */
 export type AgenticResearchStopReasonV1 = "finished" | "empty_catalog" | "no_progress" | "stalled" | "unusable_step";
 
-/**
- * `which_items`: which items exist, answered by a list. `which_say`: which members of a list say something. `content`:
- * anything else, answered by text read in full.
- */
 export const AGENTIC_RESEARCH_NEED_KINDS_V1 = Object.freeze(["which_items", "which_say", "content"] as const);
 export type AgenticResearchNeedKindV1 = (typeof AGENTIC_RESEARCH_NEED_KINDS_V1)[number];
 
-/**
- * A found which_items need records its list ids and every requested member id; with list ids alone the whole list is its
- * fallback when the writer selects none. A need without `kind` is content.
- */
 export interface AgenticResearchNeedV1 { readonly need: string; readonly kind?: AgenticResearchNeedKindV1; readonly status: "open" | "found" | "not_found"; readonly evidence: readonly string[] }
 export interface AgenticResearchPartV1 { readonly part: number; readonly question: string; readonly notes: string; readonly needs: readonly AgenticResearchNeedV1[] }
 
-/** One released item as the eval sees it: no desk id, open ref or receipt. */
 export interface AgenticResearchItemV1 {
   readonly id: string;
   readonly source: string;
@@ -59,12 +49,11 @@ export interface AgenticResearchActionV1 {
   readonly result: {
     readonly items: readonly string[];
     readonly opened: readonly string[];
-    /** Ask only: the item an open resolved to, whatever form the model gave its id. */
     readonly id?: string;
     readonly note?: string;
     readonly error?: string;
     readonly truncated?: boolean;
-    /** Ask only: a truncated open left the opened item's own text whole. Absent, `truncated` covers the item. */
+    /** Absent, `truncated` covers the opened item itself. */
     readonly anchor_truncated?: false;
     readonly more?: boolean;
     readonly notice?: boolean;
@@ -91,7 +80,6 @@ export interface AgenticResearchResultV1 {
   readonly budget: AgenticResearchBudgetV1;
   readonly plan: readonly AgenticResearchPartV1[];
   readonly items: readonly AgenticResearchItemV1[];
-  /** Ask only. */
   readonly lists?: readonly AgenticListEvidenceV1[];
   readonly unreadable_starting?: readonly unknown[];
   readonly rounds: readonly AgenticResearchRoundV1[];
@@ -104,7 +92,6 @@ export interface AgenticResearchResultV1 {
     readonly reason: AgenticResearchStopReasonV1;
     readonly completed: boolean;
     readonly unsupported_action?: true;
-    /** Ask only: the person asked for a task to be handed to someone or tracked. */
     readonly follow_up_requested?: true;
   };
   readonly cost: {
