@@ -118,8 +118,3 @@ The prior live-evaluation ledger has been converted into the linked sanitized
 [failure-pattern records](../failure-patterns/README.md) and the
 [provider adapter matrix](../qualification/adapter-matrix-v1.md). Raw provider
 payloads and private receipt locators were not copied.
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

@@ -140,13 +140,7 @@ per-note search hints were retired on 2026-11-08, and `updates search-v3` and
 [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md).
 
 The ADRs that specify Ask, and how the Authority composes it, are in
-[CMP-ORGANIZATION-AUTHORITY](organization-authority.md).
-
-`person list` and `person open --ref` read the Authority's
-[ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) routes
-and print one JSON line; their command contract is under
-[Agents](../architecture/person-client-architecture.md#agents), and their
-enforcement in the [served-path table](permissions.md#served-paths).
+[Ask and research](../architecture/ask-and-research.md).
 
 `person changes` takes no options but the
 [account pin](../architecture/person-client-architecture.md#account-and-answer-sources)
@@ -169,18 +163,3 @@ caller can read, or null) as its last stdout line, exactly as the API validator
 accepts it. As with the change check, a failure keeps the code the Authority
 sent
 ([`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
-
-The shared `person tools <verb> --tool <id>` dispatcher selects client-only
-provider fragments at composition. Slack and the Jira and Confluence flows (Jira
-under accepted [ADR-0026](../decisions/ADR-0026-jira-person-live-evidence-nango.md))
-use the same connect/status/cancel/disconnect vocabulary. Jira and Confluence
-open consent and wait, while `--no-wait` exposes an attempt ID for later
-status/cancel commands. Consent URLs and Nango locators are not printed. Their
-routes remain unavailable without the matching optional live runtime; shipping
-the command fragments does not enable either reader or capture tickets or
-pages. See [the Jira flow](../../providers/jira/README.md).
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

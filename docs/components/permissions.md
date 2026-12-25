@@ -113,10 +113,6 @@ the reader's current projects, and a document request ID only to its uploader.
 [ADR-0023](../decisions/ADR-0023-reader-scoped-upload-releases.md) records the
 enforcement point and the negative disclosure tests.
 
-The ADRs that specify Ask are listed in
-[CMP-ORGANIZATION-AUTHORITY](organization-authority.md); its enforcement is
-the `/v7` row below.
-
 ## Served paths
 
 | Path | Invariant | Enforcement point | Denial behavior | Audit evidence | Qualification |

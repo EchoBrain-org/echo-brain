@@ -18,11 +18,6 @@ decision_ids:
 
 ## Responsibility
 
-In the [private document pilot](../decisions/ADR-0060-private-document-reviews.md),
-the app shows the proposed change and asks for approval. It keeps review
-links and pending request IDs per account so a person can check an
-interrupted save. Authority owns the draft and document versions.
-
 `product/echo-desktop/` owns the Electron app team members use: the window,
 tray, global shortcuts, system notifications, the device-only Ask timeline, the
 check-in after each change check with which the Authority starts the person's
@@ -42,30 +37,6 @@ The app owns local conveniences only: the Ask timeline file per account beside
 the Person session, updater state under its app data, Chromium data,
 `desktop.log`, and three renderer `localStorage` keys. The Person client owns
 the session; the Authority owns everything organizational.
-
-## Boundaries
-
-- Renderer → main: allowlisted `rpc` methods, plain JSON, trusted sender only.
-- Main → host: host methods; file handles become paths; host notices return as
-  events.
-- Host → Person client: argv in, JSON lines out, with a token refresh first
-  when the token would lapse during the call, and the page's account pin on
-  every account-scoped call.
-- Updates: [ADR-0035](../decisions/ADR-0035-desktop-updates-from-the-signed-feed.md)
-  and [ADR-0050](../decisions/ADR-0050-update-floor-only-rises.md).
-- Change check and notifications:
-  [ADR-0036](../decisions/ADR-0036-person-change-check.md).
-- Ask progress, layout and timeline:
-  [ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md),
-  [ADR-0047](../decisions/ADR-0047-ask-timeline.md),
-  [ADR-0051](../decisions/ADR-0051-ask-answer-layout-v2.md). Answer layout v1
-  ([ADR-0045](../decisions/ADR-0045-ask-answer-layout.md)) and the plain
-  answer are retired: the desktop draws an answer's v2 blocks. A timeline turn
-  saved with a v1 layout or without blocks, or asked in Mine, is dropped when
-  its file is read; the rest of the file is kept.
-- Item routing on the decision page:
-  [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md),
-  [ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md).
 
 ## Current references
 
