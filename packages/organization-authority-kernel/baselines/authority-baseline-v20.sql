@@ -461,7 +461,10 @@ CREATE TABLE authority_person_read_decision_audit_v2 (
   recorded_at TEXT NOT NULL,
   CHECK (
     (context_kind = 'record_read' AND prompt_sha256 IS NULL AND answer_sha256 IS NULL) OR
-    (context_kind = 'answer_composition' AND prompt_sha256 IS NOT NULL AND answer_sha256 IS NOT NULL)
+    -- An Ask that was cancelled or timed out has no prompt or answer to commit. Every other row commits both.
+    (context_kind = 'answer_composition' AND
+      (prompt_sha256 IS NULL) = COALESCE(json_extract(body_json, '$.outcome') IN ('cancelled', 'timed_out'), 0) AND
+      (answer_sha256 IS NULL) = (prompt_sha256 IS NULL))
   ),
   -- The indexed discriminator and hashes are redundant commitments of the
   -- immutable body. JSON null is distinct from an absent key.

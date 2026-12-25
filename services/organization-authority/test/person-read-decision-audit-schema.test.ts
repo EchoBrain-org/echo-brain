@@ -100,7 +100,7 @@ describe("Authority person read-decision audit schema", () => {
     }
   });
 
-  it("refuses an answer row without its hashes", () => {
+  it("refuses an answer row without its hashes, and hashes for an Ask that ended without an answer", () => {
     const database = appliedAuthorityDatabase();
     try {
       // A release row has no outcome.
@@ -109,6 +109,12 @@ describe("Authority person read-decision audit schema", () => {
           expect(() => insertAnswerRow(database, { outcome, prompt_sha256, answer_sha256 })).toThrow("CHECK constraint failed");
         }
         expect(() => insertAnswerRow(database, { outcome, prompt_sha256: digest("a"), answer_sha256: digest("b") })).not.toThrow();
+      }
+      for (const outcome of ["cancelled", "timed_out"]) {
+        for (const [prompt_sha256, answer_sha256] of [[digest("a"), digest("b")], [digest("a"), null], [null, digest("b")]]) {
+          expect(() => insertAnswerRow(database, { outcome, prompt_sha256, answer_sha256 })).toThrow("CHECK constraint failed");
+        }
+        expect(() => insertAnswerRow(database, { outcome, prompt_sha256: null, answer_sha256: null })).not.toThrow();
       }
     } finally {
       database.close();

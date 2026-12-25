@@ -20,7 +20,7 @@ import { AuthorityOperationError } from '../domain/errors.js';
 
 export type AgenticAskModelRoleV1 = "step" | "answer";
 
-/** `role` is stored in the audit, which accepts only these two values. */
+/** `role` is stored in the audit. */
 export interface AgenticModelCallV1 {
   readonly role: AgenticAskModelRoleV1;
   readonly span: CoreRuntimePhaseV1;

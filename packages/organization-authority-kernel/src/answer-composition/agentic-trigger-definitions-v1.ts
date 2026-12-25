@@ -117,7 +117,4 @@ export const DOCUMENT_UPDATE_TRIGGER_V1 = define<DocumentUpdateEventV1, Document
 
 export const AGENTIC_TRIGGER_DEFINITIONS_V1: readonly AgenticTriggerDefinitionV1<unknown>[] = Object.freeze([ask, approvedRecord, DOCUMENT_UPDATE_TRIGGER_V1]);
 
-/** Ask is left out: its audit records carry no trigger. */
-export const AGENTIC_TRIGGER_NAMES_V1: readonly string[] = Object.freeze(AGENTIC_TRIGGER_DEFINITIONS_V1.filter(definition => definition !== ask).map(definition => definition.name));
-
 export type { DocumentProposalV1 } from "./renderers/document-update-renderer-v1.js";
