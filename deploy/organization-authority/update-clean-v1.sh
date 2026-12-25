@@ -790,7 +790,7 @@ if (
     receipt.get("schema_version") != 1 or
     receipt.get("kind") != "echo-staging-synthetic-private-dm-canary-receipt-v1" or
     receipt.get("release_id") != expected_release_id or
-    receipt.get("approval_outcome") not in {"staged", "delivery_pending", "quarantined", "not_actionable", "not_staged"}
+    receipt.get("approval_outcome") not in {"staged", "not_actionable", "not_staged"}
 ):
     raise SystemExit(1)
 if receipt["approval_outcome"] == "not_actionable":
@@ -924,11 +924,7 @@ PY
         fail 'staging canary receipt could not be persisted safely'
       printf '%s\n' "$normalized"
       ;;
-    delivery_pending)
-      printf '%s\n' "$normalized"
-      fail 'staging canary delivery is still pending; retry the canary command'
-      ;;
-    quarantined|not_actionable|not_staged)
+    not_actionable|not_staged)
       printf '%s\n' "$normalized"
       fail "staging canary did not stage an approval proposal: $outcome"
       ;;

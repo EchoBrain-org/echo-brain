@@ -194,7 +194,7 @@ function canaryReceiptPath(state: string, releaseId: string): string {
 function writeCanaryReceipt(
   state: string,
   releaseId: string,
-  outcome: "staged" | "delivery_pending" = "staged",
+  outcome: "staged" | "not_staged" = "staged",
 ): string {
   const path = canaryReceiptPath(state, releaseId);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -1366,8 +1366,6 @@ fi`);
     );
     // A failed canary persists nothing, so every outcome reuses one staged candidate.
     for (const [fields, failure] of [
-      ['"approval_outcome":"delivery_pending","approval_id":"approval-canary"', "delivery is still pending"],
-      ['"approval_outcome":"quarantined","approval_id":"approval-canary"', "did not stage an approval proposal: quarantined"],
       ['"approval_outcome":"not_actionable"', "did not stage an approval proposal: not_actionable"],
       ['"approval_outcome":"not_staged","approval_id":"approval-canary"', "did not stage an approval proposal: not_staged"],
       ['"approval_outcome":"unknown","approval_id":"approval-canary"', "returned an invalid receipt"],
@@ -1452,17 +1450,17 @@ fi
     );
     expect(existsSync(join(state, "candidate.clean-v1.json"))).toBe(true);
 
-    const pendingReceipt = writeCanaryReceipt(
+    const unstagedReceipt = writeCanaryReceipt(
       state,
       String(next.release_id),
-      "delivery_pending",
+      "not_staged",
     );
-    const refusedPending = update("promote", "--release", nextPath, "--canary-passed");
-    expect(refusedPending.status).toBe(1);
-    expect(refusedPending.stderr).toContain(
+    const refusedUnstaged = update("promote", "--release", nextPath, "--canary-passed");
+    expect(refusedUnstaged.status).toBe(1);
+    expect(refusedUnstaged.stderr).toContain(
       "requires a staged private-DM canary for the exact candidate",
     );
-    rmSync(pendingReceipt);
+    rmSync(unstagedReceipt);
 
     const canary = update("canary");
     expect(canary.status).toBe(0);
