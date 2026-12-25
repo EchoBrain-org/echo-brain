@@ -141,8 +141,8 @@ may read, so a follow-up cannot carry private text to the record's readers.
   ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md#sources)).
 - In Ask, a window without `date_field` matches any of an item's dates. In an
   impact check it tests the source's default: `occurred` for meetings,
-  `received` for notes and documents, `created` for Jira tickets, and `updated`
-  for Confluence pages.
+  `received` for notes and documents, `created` for Jira tickets, projects and
+  follow-ups, and `updated` for Confluence pages.
 - Timestamps are compared in the asker's time zone. A date without a time, such
   as a deadline or an all-day event, keeps its stated day.
 - Date filters apply before result limits. Jira and Confluence compare dates in
