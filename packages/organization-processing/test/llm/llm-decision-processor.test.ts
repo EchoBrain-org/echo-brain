@@ -588,6 +588,14 @@ describe('llm decision processor extraction', () => {
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('refuses an extraction meant for another processor version, before calling the model', async () => {
+    const client = new FakeLlmClient(validModelOutput);
+    const instance = processor(client);
+    await expect(instance.extract(meeting, { ...extractionContext(instance), processor_version: 'another-version' }))
+      .rejects.toMatchObject({ name: 'AdapterError', code: 'invalid_config', retryable: false });
+    expect(client.requests).toEqual([]);
+  });
 });
 
 describe('llm decision processor configuration', () => {
