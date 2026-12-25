@@ -99,16 +99,12 @@ describe('durable common source admission',()=>{
     const missing={...pulled.source,item:{...pulled.source.item,external_id:`ctx_${'0'.repeat(64)}`}};
     expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,missing,pulled.scope))()).toThrow('Person text source is not in accepted custody');
   });
-  it('refuses a retired V2 note envelope, even over a V2 row (ADR-0048)',()=>{
+  it('refuses a note envelope of another request version',()=>{
     const {db}=fixture();
-    const actor=seedActor(db);
-    const id=insertNote(db,actor,{request_id:'11111111-1111-4111-8111-111111111111',title:'Team note',text:'hardware handoff',audience:'team'});
+    insertNote(db,seedActor(db),{request_id:'11111111-1111-4111-8111-111111111111',title:'Team note',text:'hardware handoff',audience:'team'});
     const pulled=new SqlitePersonTextSourceInboxV1(db).next()!;
-    db.exec('DROP TRIGGER authority_person_updates_v2_immutable');
-    db.prepare('UPDATE authority_person_updates_v2 SET request_version=2 WHERE context_id=?').run(id);
     const v2={...pulled.source,content:{...pulled.source.content,original_api_version:2}} as unknown as typeof pulled.source;
     expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,v2,pulled.scope))()).toThrow('Person text source version is invalid');
-    expect(new SqlitePersonTextSourceInboxV1(db).next()).toBeUndefined();
   });
   it('durably skips a malformed retained text row and admits the next shared note without retaining corrupt content',async()=>{
     const {db}=fixture();

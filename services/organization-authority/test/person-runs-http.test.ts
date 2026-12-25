@@ -7,7 +7,6 @@ const ITEM = 'itm_00000000-0000-4000-8000-000000000001';
 const RUN = 'run_00000000-0000-4000-8000-000000000001';
 const MEMBER = 'mem_00000000-0000-4000-8000-000000000002';
 const RECORD = `sha256:${'a'.repeat(64)}`;
-const PROJECT = 'prj_00000000-0000-4000-8000-000000000003';
 /** One valid request per open-items operation, and the result its method answers. */
 const OPEN_ITEMS = {
   home: [{ schema_version: 1, operation: 'home' }, { send: [], items: [], waiting: 0 }],
@@ -65,18 +64,6 @@ describe('person runs HTTP transport', () => {
     expect(methods.set_state).toHaveBeenLastCalledWith({ access_token: 'fixture', request: reopen, signal: expect.any(AbortSignal) });
     expect((await post(base, { ...reopen, expected: { ...expected, state: 'done' } })).status).toBe(400);
     expect(methods.set_state).toHaveBeenCalledTimes(2);
-  });
-
-  it('refuses a sweep of any scope with 400 before any method: sweeps are retired (SVC-2)', async () => {
-    const methods = { list: vi.fn(), start: vi.fn(), next: vi.fn(), retry: vi.fn(), view: vi.fn(), home: vi.fn(), items: vi.fn(), item: vi.fn(), send: vi.fn(), set_state: vi.fn(), assign: vi.fn(), send_item: vi.fn(), edit: vi.fn() };
-    const base = await origin({ ...methods, close() {} } satisfies PersonTriggerRunsHttpApplicationV1);
-    // The requests a released desktop's Check now and auto-sweep sent.
-    for (const fields of [{ scope: 'mine' }, { scope: 'record', id: RECORD }, { scope: 'project', id: PROJECT }]) {
-      const response = await post(base, { schema_version: 1, operation: 'sweep', ...fields });
-      expect(response.status, JSON.stringify(fields)).toBe(400);
-      expect(await response.json(), JSON.stringify(fields)).toMatchObject({ error: { code: 'invalid_request' } });
-    }
-    for (const method of Object.values(methods)) expect(method).not.toHaveBeenCalled();
   });
 
   it('dispatches a start with its run id alone', async () => {

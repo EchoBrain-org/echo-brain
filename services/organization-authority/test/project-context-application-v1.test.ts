@@ -89,16 +89,16 @@ describe('ProjectContextApplicationV1', () => {
     expect(() => f.application.setMember('owner', memberSet(20, reused.project_id, reused.membership_id, 'member'))).toThrow(expect.objectContaining({ code: 'conflict' }));
   });
 
-  it('finds no retired V2 note: its association and status answer not_found (ADR-0048)', () => {
+  it('files only a note the person sent, and answers not_found for any other', () => {
     const f = fixture(); const alpha = project(f, 20);
-    const context_id = `ctx_${'e'.repeat(64)}`;
-    f.database.prepare(`INSERT INTO authority_person_updates_v2
-      (organization_id,principal_id,membership_id,membership_type,request_id,request_version,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at)
-      VALUES (?,?,?,?,?,2,?,?,?,?,'only_me',NULL,'[]','[]',NULL,?)`).run(OWNER.organization_id, OWNER.principal_id, OWNER.membership_id, OWNER.membership_type,
-      requestId(23), context_id, `sha256:${'0'.repeat(64)}`, 'Retired', 'Retired V2 note', PROJECT_CONTEXT_NOW);
-    expect(() => f.application.associateContext('owner', { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: requestId(24), project_id: alpha.project_id, context_id }))
-      .toThrow(expect.objectContaining({ code: 'not_found' }));
-    expect(() => f.application.uploadStatusV3('owner', requestId(23))).toThrow(expect.objectContaining({ code: 'not_found' }));
+    f.application.setMember('owner', memberSet(21, alpha.project_id, MEMBER.membership_id, 'member'));
+    const note = f.application.submitUploadV3('owner', {
+      schema_version: 3, kind: 'echo-person-update-submit-v3', request_id: requestId(22), title: 'Team note', text: 'The member reads this note.', association_project_ids: [], audience: { kind: 'team' },
+    });
+    const file = (token: string, number: number, context_id: string) => f.application.associateContext(token, { schema_version: 1, kind: 'echo-project-context-associate-v1', request_id: requestId(number), project_id: alpha.project_id, context_id });
+    expect(() => file('owner', 23, `ctx_${'e'.repeat(64)}`)).toThrow(expect.objectContaining({ code: 'not_found' }));
+    expect(() => file('member', 24, note.context_id)).toThrow(expect.objectContaining({ code: 'not_found' }));
+    expect(file('owner', 25, note.context_id)).toMatchObject({ operation: 'associate', state: 'applied' });
   });
 
   it('requires a fresh organization and project grant after rejoin without reusing old access', () => {

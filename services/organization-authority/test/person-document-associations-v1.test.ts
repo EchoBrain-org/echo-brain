@@ -11,7 +11,7 @@ import { createPersonDocumentApplicationV1 } from '../src/application/document-v
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
 import { serveAuthority } from './fixtures/authority-http-server.js';
-import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
+import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 
 const databases: Database.Database[] = [];
 const directories: string[] = [];
@@ -35,7 +35,7 @@ function setup(path?: string, now = () => PROJECT_CONTEXT_NOW) {
   }, bytes);
   return { db, repository, app, bytes, upload };
 }
-function associate(document_id: `doc_${string}`, project_id: typeof PROJECT_ALPHA | typeof PROJECT_BETA = PROJECT_ALPHA): PersonDocumentAssociateV1 {
+function associate(document_id: `doc_${string}`, project_id: ProjectIdV1 = PROJECT_ALPHA): PersonDocumentAssociateV1 {
   return { schema_version: 1, kind: 'echo-person-document-associate-v1', request_id: randomUUID(), document_id, project_id };
 }
 function dissociate(request: PersonDocumentAssociateV1): PersonDocumentDissociateV1 {
@@ -123,24 +123,15 @@ describe('document project associations', () => {
     app.associate = validAssociate;
     expect((await send(next)).status).toBe(200);
   });
-  it('associates and dissociates the single project link of a stored V1 original without changing its audience or initial receipt', () => {
-    // The retired V1 upload (ADR-0048) stored at most one project link; V2 reads release it as the association set.
-    const { app, db, bytes } = setup(); const saved = insertStoredDocumentV1(db, OWNER, { filename: 'SCOUT.md', title: 'SCOUT', audience: { kind: 'team' }, project_id: null }, bytes); const request = associate(saved.document_id);
-    const initialReceipt = db.prepare('SELECT receipt_json FROM authority_person_document_receipts_v1 WHERE request_id=?').get(saved.request_id);
-    const receipt = app.associate('owner', request);
-    expect(receipt).toEqual({ schema_version: 1, kind: 'echo-person-document-association-receipt-v1', request_id: request.request_id, document_id: saved.document_id, project_id: PROJECT_ALPHA, operation: 'associate', received_at: PROJECT_CONTEXT_NOW, state: 'applied' });
-    expect(app.associate('owner', request)).toEqual(receipt);
-    expect(app.readV2('member', saved.document_id)).toMatchObject({ association_project_ids: [PROJECT_ALPHA], audience: { kind: 'team' } });
-    expect(app.searchV2('member', search(PROJECT_ALPHA)).documents.map(x => x.document_id)).toEqual([saved.document_id]);
-    expect(() => app.associate('owner', associate(saved.document_id, PROJECT_BETA))).toThrow(expect.objectContaining({ code: 'conflict' }));
-    const removed = app.dissociate('owner', dissociate(request)); expect(removed.operation).toBe('dissociate');
-    expect(app.searchV2('member', search(PROJECT_ALPHA)).documents).toEqual([]);
-    expect(app.readV2('member', saved.document_id)).toMatchObject({ association_project_ids: [], audience: { kind: 'team' } });
-    expect(app.originalV2('member', saved.document_id).bytes).toEqual(bytes);
-    app.associate('owner', associate(saved.document_id, PROJECT_BETA));
-    expect(app.readV2('owner', saved.document_id).association_project_ids).toEqual([PROJECT_BETA]);
-    expect(db.prepare('SELECT receipt_json FROM authority_person_document_receipts_v1 WHERE request_id=?').get(saved.request_id)).toEqual(initialReceipt);
-    expect(db.prepare('SELECT project_id,audience_kind FROM authority_person_documents_v1 WHERE document_id=?').get(saved.document_id)).toEqual({ project_id: null, audience_kind: 'team' });
+  it('links a document once to each of up to 20 projects, and answers not_found for a document no row holds', () => {
+    const { app, db, upload } = setup(); const saved = upload();
+    const projects = Array.from({ length: 21 }, (_, index) => `prj_00000000-0000-4000-8000-${String(index).padStart(12, '0')}` as const);
+    for (const project of projects) { seedProject(db, project, OWNER); seedProjectMember(db, project, OWNER, 'lead'); }
+    for (const project of projects.slice(0, 20)) app.associate('owner', associate(saved.document_id, project));
+    expect(app.associate('owner', associate(saved.document_id, projects[0]!)).state).toBe('applied');
+    expect(() => app.associate('owner', associate(saved.document_id, projects[20]!))).toThrow(expect.objectContaining({ code: 'conflict' }));
+    expect(app.readV2('owner', saved.document_id).association_project_ids).toEqual(projects.slice(0, 20));
+    expect(() => app.associate('owner', associate(`doc_${'a'.repeat(64)}`))).toThrow(expect.objectContaining({ code: 'not_found' }));
   });
   it('keeps associated private content private and checks uploader, current grants and readable audience', () => {
     const { app, upload } = setup(); const privateDoc = upload('owner', { audience: { kind: 'only_me' } });
