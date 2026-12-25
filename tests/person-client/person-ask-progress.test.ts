@@ -43,7 +43,7 @@ const STEPS: readonly PersonAskProgressStepEventV3[] = [
   { type: 'stage', stage: 'writing' },
   { type: 'stage', stage: 'checking_access' },
 ];
-const receipt = () => ({ looked_through: 5, elapsed_ms: 48_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'containers' as const, tool_id: 'jira' }], found: 22 }, { type: 'read' as const, items: [decision, ticket, project, container] }] });
+const receipt = () => ({ looked_through: 5 });
 const ANSWERED: PersonAskProgressEventV3 = { type: 'answer', response: answer(), receipt: receipt() };
 const frames = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
 const STREAM = `${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames([ANSWERED])}`;

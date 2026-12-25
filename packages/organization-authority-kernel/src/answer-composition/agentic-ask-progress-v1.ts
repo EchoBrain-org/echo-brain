@@ -4,18 +4,12 @@ import type { AgenticFollowUpCarryV1 } from "./agentic-follow-up-resolver-v1.js"
 /** Privacy: never fed from the diagnostics observer, whose events carry full prompts. */
 export type AgenticAskProgressSinkV3 = (event: PersonAskProgressStepEventV3) => void;
 
-/** Shared by every attempt of one streamed request, so no attempt names an item twice. */
-export interface AgenticAskProgressRequestV1 {
-  readonly named: Set<string>;
-  /** Milliseconds since the request started, not the attempt. */
-  elapsed(): number;
-}
-
 export interface AgenticAskProgressInputV3 {
   readonly question: string;
   readonly signal?: AbortSignal;
   readonly on_progress: AgenticAskProgressSinkV3;
-  readonly request?: AgenticAskProgressRequestV1;
+  /** Shared by every attempt of one streamed request, so no attempt names an item twice. */
+  readonly named?: Set<string>;
   readonly previous?: PersonAnswerPreviousV1;
   /** Context for placing the question, never evidence. */
   readonly threads?: readonly PersonAnswerThreadV1[];

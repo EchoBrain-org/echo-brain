@@ -646,12 +646,11 @@ describe('your workspace and your tools\' containers in an answer and its progre
 });
 
 describe('a streamed answer\'s receipt (ADR-0039, ADR-0040, ADR-0043)', () => {
-  it('takes the receipt as how many items the answer looked through, and nothing it searched or read', () => {
-    const receipt = { looked_through: 14, elapsed_ms: 48_000, rows: [{ type: 'searched', sources: [{ kind: 'meetings' }], found: 6 }, { type: 'read', items: [named] }] };
-    expect(answerView(askLine(v8([named]), receipt), { kind: 'global' }).receipt).toStrictEqual({ looked_through: 14 });
+  it('takes the receipt as how many items the answer looked through', () => {
+    expect(answerView(askLine(v8([named]), { looked_through: 14 }), { kind: 'global' }).receipt).toStrictEqual({ looked_through: 14 });
   });
 
-  // What the result line may hold (V8 only, a receipt that covers its rows) is the contract's to test (organization-api
+  // What the result line may hold (V8 only, a receipt that is one count) is the contract's to test (organization-api
   // person-ask-progress-v3 and person-answer-v8): here, that the view reads it through the contract.
   it('comes with every answer, and never with an answer from before V8', () => {
     expect(() => answerView({ ok: true, result: v8([named]) }, { kind: 'global' })).toThrow(ViewError);

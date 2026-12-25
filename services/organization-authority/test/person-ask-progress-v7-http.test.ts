@@ -130,11 +130,9 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     const base = await origin(f, model, { live_sources: [{ ...jira!, application: { source } }, { ...JIRA_PROJECTS_LIVE_CONNECTOR_V1, application: jira!.application }] });
     const events = decode(await (await ask(base)).text());
     expect(model.steps[0]).toMatchObject({ source_catalog: expect.arrayContaining(['people', 'tools', 'jira_projects'].map(name => expect.objectContaining({ source: name }))) });
-    const searched = { type: 'searched', sources: [{ kind: 'meetings' }, { kind: 'documents' }, ...tickets, { kind: 'follow_ups' }, { kind: 'projects' }], found: 1 };
-    expect(events.filter(event => event.type === 'searched')).toEqual([searched]);
-    const terminal = events.at(-1)!;
-    if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    expect(terminal.receipt.rows[0]).toEqual(searched);
+    expect(events.filter(event => event.type === 'searched')).toEqual([
+      { type: 'searched', sources: [{ kind: 'meetings' }, { kind: 'documents' }, ...tickets, { kind: 'follow_ups' }, { kind: 'projects' }], found: 1 }]);
+    expect(events.at(-1)).toMatchObject({ type: 'answer' });
   });
 
   it('binds the follow-ups an answer drafts to the asker and the request, saves them once released, and lists their ids (ADR-0053)', async () => {

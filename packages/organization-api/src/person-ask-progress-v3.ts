@@ -11,8 +11,7 @@ export const PERSON_ASK_PROGRESS_CONTENT_TYPE_V1 = 'text/event-stream';
 /** Keeps proxies from timing out an idle stream. */
 export const PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1 = 10_000;
 export const PERSON_ASK_PROGRESS_HEARTBEAT_V1 = ': keep-alive\n\n';
-export const PERSON_ASK_RECEIPT_MAX_BYTES_V1 = 64 * 1024;
-const PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 = PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 + PERSON_ASK_RECEIPT_MAX_BYTES_V1 + 64 * 1024;
+const PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 = PERSON_ANSWER_RESPONSE_MAX_BYTES_V4 + 128 * 1024;
 export const PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1 = PERSON_ASK_PROGRESS_EVENT_MAX_BYTES_V1 + 128 * 1024;
 /** Transport: the only bound on a run's stream, since research has no step count. */
 export const PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1 = 16 * PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1;
@@ -36,7 +35,7 @@ interface PersonAskProgressStageEventV1 {
 interface PersonAskProgressSearchedEventV3 {
   readonly type: 'searched';
   readonly sources: readonly PersonAskProgressSourceV3[];
-  /** Counts only items no earlier read in the run gave research, so rows add up exactly. */
+  /** Counts only items no earlier read in the run gave research, so the counts add up exactly. */
   readonly found: number;
 }
 
@@ -50,12 +49,7 @@ interface PersonAskProgressReadEventV3 {
 export interface PersonAskReceiptV3 {
   /** Distinct items research was shown, as a row or in full; never ones an open brought along. */
   readonly looked_through: number;
-  /** Authority time from request to release, across restarted attempts. */
-  readonly elapsed_ms: number;
-  /** Read items may stop short of `looked_through`: the byte bound drops some. */
-  readonly rows: readonly PersonAskReceiptRowV3[];
 }
-export type PersonAskReceiptRowV3 = PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
 
 interface PersonAskProgressAnswerEventV3 {
   readonly type: 'answer';
@@ -106,23 +100,19 @@ function source(value: unknown): PersonAskProgressSourceV3 {
   return Object.freeze({ kind: input.kind as 'tickets' | 'pages' | 'containers', tool_id: input.tool_id });
 }
 
-function searched(input: Record<string, unknown>, label: string): PersonAskProgressSearchedEventV3 {
-  assertExactKeys(input, ['type', 'sources', 'found'], label);
-  if (!Array.isArray(input.sources) || input.sources.length === 0) fail(`${label} sources is invalid`);
+function searched(input: Record<string, unknown>): PersonAskProgressSearchedEventV3 {
+  assertExactKeys(input, ['type', 'sources', 'found'], 'Ask progress searched');
+  if (!Array.isArray(input.sources) || input.sources.length === 0) fail('Ask progress searched sources is invalid');
   const sources = input.sources.map(source);
-  if (new Set(sources.map(value => canonicalJson(value))).size !== sources.length) fail(`${label} sources contains duplicates`);
-  return Object.freeze({ type: 'searched', sources: Object.freeze(sources), found: count(input.found, `${label} found`) });
+  if (new Set(sources.map(value => canonicalJson(value))).size !== sources.length) fail('Ask progress searched sources contains duplicates');
+  return Object.freeze({ type: 'searched', sources: Object.freeze(sources), found: count(input.found, 'Ask progress searched found') });
 }
 
-function read(input: Record<string, unknown>, label: string, seen: Set<string> = new Set()): PersonAskProgressReadEventV3 {
-  assertExactKeys(input, ['type', 'items'], label);
-  if (!Array.isArray(input.items) || input.items.length === 0) fail(`${label} items is invalid`);
+function read(input: Record<string, unknown>): PersonAskProgressReadEventV3 {
+  assertExactKeys(input, ['type', 'items'], 'Ask progress read');
+  if (!Array.isArray(input.items) || input.items.length === 0) fail('Ask progress read items is invalid');
   const items = input.items.map(item => validatePersonAnswerCitationV8(item));
-  for (const item of items) {
-    const key = canonicalJson(item.citation);
-    if (seen.has(key)) fail(`${label} names an item twice`);
-    seen.add(key);
-  }
+  if (new Set(items.map(item => canonicalJson(item.citation))).size !== items.length) fail('Ask progress read names an item twice');
   return Object.freeze({ type: 'read', items: Object.freeze(items) });
 }
 
@@ -133,8 +123,8 @@ function stepEvent(input: Record<string, unknown>): PersonAskProgressStepEventV3
     if (Object.hasOwn(input, 'pending') && input.stage !== 'reading') fail('Ask progress pending applies only to reading');
     return Object.freeze({ type: 'stage', stage: input.stage as PersonAskProgressStageV1, ...(Object.hasOwn(input, 'pending') ? { pending: count(input.pending, 'Ask progress pending', 1) } : {}) });
   }
-  if (input.type === 'searched') return searched(input, 'Ask progress searched');
-  if (input.type === 'read') return read(input, 'Ask progress read');
+  if (input.type === 'searched') return searched(input);
+  if (input.type === 'read') return read(input);
   fail('Ask progress event type is invalid');
 }
 
@@ -149,20 +139,8 @@ export function validatePersonAskProgressStepEventV3(value: unknown): PersonAskP
 
 export function validatePersonAskReceiptV3(value: unknown): PersonAskReceiptV3 {
   const input = object(value, 'Ask receipt');
-  assertExactKeys(input, ['looked_through', 'elapsed_ms', 'rows'], 'Ask receipt');
-  const lookedThrough = count(input.looked_through, 'Ask receipt looked_through');
-  if (!Number.isSafeInteger(input.elapsed_ms) || (input.elapsed_ms as number) < 0) fail('Ask receipt elapsed_ms is invalid');
-  if (!Array.isArray(input.rows)) fail('Ask receipt rows is invalid');
-  const seen = new Set<string>();
-  const rows = input.rows.map((value: unknown): PersonAskReceiptRowV3 => {
-    const row = object(value, 'Ask receipt row');
-    if (row.type === 'searched') return searched(row, 'Ask receipt row');
-    if (row.type === 'read') return read(row, 'Ask receipt row', seen);
-    fail('Ask receipt row type is invalid');
-  });
-  for (let index = 1; index < rows.length; index += 1) if (rows[index]!.type === rows[index - 1]!.type) fail('Ask receipt rows are not merged');
-  if (lookedThrough < seen.size) fail('Ask receipt looked_through is less than the items it names');
-  return bounded(Object.freeze({ looked_through: lookedThrough, elapsed_ms: input.elapsed_ms as number, rows: Object.freeze(rows) }), PERSON_ASK_RECEIPT_MAX_BYTES_V1, 'Ask receipt');
+  assertExactKeys(input, ['looked_through'], 'Ask receipt');
+  return Object.freeze({ looked_through: count(input.looked_through, 'Ask receipt looked_through') });
 }
 
 function streamEvent(value: unknown): PersonAskProgressEventV3 {

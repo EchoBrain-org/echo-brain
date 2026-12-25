@@ -111,7 +111,7 @@ describe("a follow-up on the V8 Ask (ADR-0047)", () => {
     const { response, receipt } = await ask.answerWithReceipt({ question: QUESTION, previous: FOLLOW_UP, on_progress: event => { events.push(event); } });
     expect(response).toMatchObject({ outcome: "clarify", choices });
     expect(events).toEqual([{ type: "stage", stage: "checking_access" }]);
-    expect(receipt).toMatchObject({ looked_through: 0, rows: [] });
+    expect(receipt).toEqual({ looked_through: 0 });
   });
 
   it("answers a question that stands alone as asked, naming it, and so does a resolver with no usable reply", async () => {

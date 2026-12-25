@@ -92,7 +92,7 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
       schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'clarify', citations: [], parts: [],
       question: 'when does the Halvorsen quote expire?', ...placed,
     });
-    expect(terminal.receipt).toMatchObject({ looked_through: 0, rows: [] });
+    expect(terminal.receipt).toEqual({ looked_through: 0 });
     expect(calls).toHaveLength(1);
     expect(JSON.parse(resolver[0]!.user_prompt).threads).toEqual(THREADS.map((thread, index) => ({ n: index + 1, questions: thread.questions, last_asked_on: thread.asked_at.slice(0, 10) })));
     // The fixture's own setup opened items as Ari; the asker opened nothing.

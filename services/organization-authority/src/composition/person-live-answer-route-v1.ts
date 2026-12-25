@@ -1,5 +1,5 @@
 import {
-  AGENTIC_READ_SILENCE_MS_V1, AgenticAskStalledErrorV1, createAgenticAskProgressRequestV1, createAgenticAskV5, type AgenticAskAnswerWithReceiptV3,
+  AGENTIC_READ_SILENCE_MS_V1, AgenticAskStalledErrorV1, createAgenticAskV5, type AgenticAskAnswerWithReceiptV3,
   type AgenticAskProgressSinkV3, type AgenticFollowUpCarryV1, type AgenticResolutionKeptV1,
 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import type { PersonAnswerResponseV8 } from '@echo-brain/organization-api';
@@ -126,7 +126,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
   async function run(input: Input, progress: Progress): Promise<AgenticAskAnswerWithReceiptV3>;
   async function run(input: Input, progress?: Progress) {
     // Shared by every snapshot restart, so each item is named once.
-    const streamed = progress === undefined ? undefined : { on_progress: progress.on_progress, request: createAgenticAskProgressRequestV1() };
+    const streamed = progress === undefined ? undefined : { on_progress: progress.on_progress, named: new Set<string>() };
     const scope = scopeOf(input.request);
     const sent = input.request.previous;
     // Of other threads and labels, nothing is kept beyond the prompt digest.
@@ -159,7 +159,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
       };
       const ask = createAgenticAskV5(askOptions);
       if (streamed !== undefined) {
-        return ask.answerWithReceipt({ question: input.request.question, signal, request: streamed.request, on_progress: streamed.on_progress, ...carried });
+        return ask.answerWithReceipt({ question: input.request.question, signal, ...streamed, ...carried });
       }
       return ask.answer({ question: input.request.question, signal, ...carried });
     }, progress === undefined ? undefined : () => progress.on_start());
