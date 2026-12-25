@@ -1413,6 +1413,25 @@ describe("Authority staging lifecycle", () => {
     expect(fixture.events).not.toContain("execute-change-set");
   });
 
+  it("refuses down execution before any host action when the host id is not an instance id", async () => {
+    const enabled = stack(true);
+    const fixture = dependencies({
+      initialStack: {
+        ...enabled,
+        outputs: { ...enabled.outputs, StagingHostInstanceId: "disabled" },
+      },
+    });
+    await runAuthorityStaging("down", INPUT, fixture.dependencies);
+    await expect(
+      runAuthorityStaging("down", INPUT, {
+        ...fixture.dependencies,
+        execute: true,
+      }),
+    ).rejects.toThrow("host_instance_id_invalid");
+    expect(fixture.events).not.toContain("ssm-quiesce-host");
+    expect(fixture.events).not.toContain("execute-change-set");
+  });
+
   it("recovers the current rolled-back host when CloudFormation fails after quiescence", async () => {
     const replacementInstanceId = "i-fedcba98765432100";
     const fixture = dependencies({
