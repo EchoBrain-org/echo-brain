@@ -27,7 +27,6 @@ interface OpenedJiraPersonLiveRuntimeV1 {
 }
 
 export function openJiraPersonLiveRuntimeV1(options: PersonToolLiveOpenOptionsV1<NangoPersonConnectionV1>): OpenedJiraPersonLiveRuntimeV1 {
-  // Unlike Confluence's file, it carries no lineage binding.
   return openPersonToolLiveRuntimeV1(options, { name: 'Jira', file: 'jira-person-connections.sqlite', build(database, connection) {
     const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
     const cloud_id = options.configuration.cloud_id;

@@ -70,10 +70,6 @@ describe.each(Object.keys(RUNTIMES) as (keyof typeof RUNTIMES)[])('the %s connec
       expect(existsSync(join('/never-used', runtime.file))).toBe(false);
     } finally { database.close(); }
   });
-});
-
-describe('the confluence connection database, bound to its Authority', () => {
-  const runtime = RUNTIMES.confluence;
 
   it('opens again for the same Authority, site and integration, and for no other', () => {
     const state = stateDirectory();
