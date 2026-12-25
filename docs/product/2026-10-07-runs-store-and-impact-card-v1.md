@@ -135,10 +135,10 @@ run for every approved record, in the same Authority transaction that writes
 the receipt. Rejections create nothing. Because the hook runs exactly once per
 record, so does the enqueue.
 
-This replaces the research trigger contract's "Not in this round" line about
-firing the approved-record trigger from real approvals: the founder chose this
-sprint end state. Card quality is still unmeasured until the founder runs the
-approved-record evaluation.
+This replaces the "Not in this round" line of the research trigger contract
+(removed; see Git history) about firing the approved-record trigger from real
+approvals: the founder chose this sprint end state. Card quality is still
+unmeasured until the founder runs the approved-record evaluation.
 
 ## 3. Running a run
 
