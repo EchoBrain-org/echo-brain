@@ -239,6 +239,25 @@ describe("SQLite project context V1", () => {
     expect(directory(OWNER, { query: "member" }).items).toEqual([]);
   });
 
+  it("lists people and members whose names are long", () => {
+    const { database, repository } = open();
+    const project = createProject(repository);
+    const people = Array.from({ length: 24 }, (_, index) => {
+      const digits = String(index).padStart(12, "0");
+      const person: AuthorityPersonMembershipBinding = { ...OWNER, principal_id: `prn_long_${index}`, membership_id: `mem_99999999-9999-4999-8999-${digits}`, membership_type: "employee" };
+      addMembership(database, person, `Person ${digits} ${"é".repeat(150)}`, `long${index}@example.test`);
+      setMember(repository, project.project_id, OWNER, person, "member", 200 + index);
+      return person.membership_id;
+    });
+    repository.withReadTransaction(transaction => {
+      const listed = [
+        transaction.searchOrganizationDirectory(snapshot(transaction, OWNER, { operation: "organization_directory" }), {}),
+        transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id }),
+      ];
+      for (const list of listed) expect(list.items.map(item => item.membership_id).filter(id => people.includes(id))).toEqual(people);
+    });
+  });
+
   it("releases and audits an organization directory page as its own operation", () => {
     const { database, repository } = open();
     const released = repository.withReadTransaction(transaction => {
