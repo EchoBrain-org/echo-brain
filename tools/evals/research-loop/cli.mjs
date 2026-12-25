@@ -7,7 +7,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DATASET_ROOT, datasetProblems, loadDataset, substitutePerson } from "./lib/dataset.mjs";
 import { discoverMeetings } from "./lib/bindings.mjs";
-import { pollDeadlineMs, rejectedAtIngress, savedResult, startRequest } from "./lib/requests.mjs";
+import { rejectedAtIngress, savedResult, startRequest } from "./lib/requests.mjs";
 import { codeChecks } from "./lib/checks.mjs";
 import { createOpenRouterJudge, judgeInput, parseJudge } from "./lib/judge.mjs";
 import { aggregate, markdownReport, withholdJudgeMetrics } from "./lib/report.mjs";
@@ -124,15 +124,14 @@ async function runOne(client, testCase, request, budget, trial, model, pollMs) {
   catch (error) {
     return { ...base, outcome: rejectedAtIngress(testCase, error) ? "rejected" : "error", error: { code: error?.code ?? error?.name ?? "error", message: errorText(error) }, elapsed_ms: Date.now() - started };
   }
-  const deadline = started + pollDeadlineMs(budget);
   const finished = fields => ({ ...base, run_id: receipt.run_id, ...fields, elapsed_ms: Date.now() - started });
+  // No clock here: only the Authority can tell a slow run from a silent one, and it ends the silent one.
   for (;;) {
     await new Promise(resolve => setTimeout(resolve, pollMs));
     let result;
     try { result = await client.readResearchEval(receipt.run_id); }
     catch (error) { return finished({ outcome: "error", error: { code: error?.code ?? "error", message: errorText(error) } }); }
     if (result.status !== "running") return finished({ outcome: result.status, result: savedResult(result) });
-    if (Date.now() > deadline) return finished({ outcome: "error", error: { code: "poll_timeout", message: "The run did not finish before the polling deadline" } });
   }
 }
 

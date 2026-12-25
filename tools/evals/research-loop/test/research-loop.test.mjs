@@ -322,6 +322,42 @@ test("a case whose request cannot be built is recorded as not started and the ru
   assert.match(readFileSync(join(out, "report.md"), "utf8"), /Failed runs: 1, of which not started \(the case's request could not be built\): 1; rejected at ingress: 0\./u);
 });
 
+test("a slow run is saved with its result and its time, and the next run starts after it", async t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const out = privateDirectory(mkdtempSync(join(tmpdir(), "research-loop-slow-")));
+  writePrivateJson(out, "bindings.json", { ...bindings, test_person: "Zhen Ye" });
+  const askCase = caseById("bug-fix-dates-vs-dvt-review");
+  const results = {
+    ask: completedRun(askCase, [ticket("THERM-46")], { writer_evidence: ["E1"], response: { outcome: "answered", parts: [{ statements: [{}] }], citations: [{}] } }).result,
+    approved_record: t1CardRun().run.result,
+  };
+  // An hour is far longer than the Authority lets one model call stay silent. Like the Authority, the client refuses a second run while one is running.
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const runs = new Map();
+  const running = run => Date.now() - run.started < hour;
+  const client = {
+    async startResearchEval({ trigger }) {
+      if ([...runs.values()].some(running)) throw Object.assign(new Error("A research run is already running for this person"), { code: "conflict" });
+      const run_id = `run-${runs.size + 1}`;
+      runs.set(run_id, { trigger, started: Date.now() });
+      return { run_id };
+    },
+    async readResearchEval(runId) {
+      t.mock.timers.tick(minute);
+      return running(runs.get(runId)) ? { status: "running" } : results[runs.get(runId).trigger];
+    },
+  };
+  await main(["run", "--run", "--model", "loop-a", "--split", "development", "--trials", "2", "--out", out, "--only", "bug-fix-dates-vs-dvt-review,approved-record-t1-two-decimal-display"], { client, poll_ms: 0 });
+  const saved = savedRunFiles(out).map(({ run }) => [run.trigger, run.budget, run.trial, run.error?.code ?? run.outcome, run.result?.research.stop.reason, run.elapsed_ms]);
+  assert.deepEqual(saved, [
+    ["approved_record", "background", 1, "completed", "finished", hour],
+    ["approved_record", "background", 2, "completed", "finished", hour],
+    ["ask", "live", 1, "completed", "finished", hour],
+    ["ask", "live", 2, "completed", "finished", hour],
+  ]);
+});
+
 test("bindings with no test person stop the run before any case starts", async () => {
   const out = privateDirectory(mkdtempSync(join(tmpdir(), "research-loop-broken-")));
   // Broken bindings are a bug to fix, not a case to skip.
