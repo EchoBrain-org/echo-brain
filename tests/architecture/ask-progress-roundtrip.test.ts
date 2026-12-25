@@ -353,7 +353,7 @@ function quiet(method: string, account: Expect) {
     case 'app.status': return ok({ signed_in: true, account: { ...account, display_name: 'Owner', role: 'owner' }, client_version: 'test' });
     case 'app.setUnresolved': case 'notice.show': case 'log.changes': return ok(null);
     case 'account.tools': return ok({ tools: [] });
-    case 'projects.list': case 'projects.members': case 'people.directory': case 'projects.directory': return ok({ items: [], next_cursor: null });
+    case 'projects.list': case 'projects.members': case 'people.directory': return ok([]);
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'changes.read': return ok({ kind: 'echo-person-changes-v1', check_again_after_seconds: 60, areas: { projects: `sha256:${'1'.repeat(64)}`, follow_ups: `sha256:${'2'.repeat(64)}`, reviews: `sha256:${'3'.repeat(64)}` } });
     case 'runs': return { ok: false, failure: { code: 'unavailable', retryable: true } };
