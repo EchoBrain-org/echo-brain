@@ -367,6 +367,32 @@ describe("private D3-3 organization record receipt v2", () => {
     ).toThrow("does not bind the exact record envelope v4");
   });
 
+  it("signs and accepts no receipt for an envelope that does not verify", () => {
+    const { authority, envelope, receipt } = genesisReceipt();
+    const forged = {
+      ...envelope,
+      signature: createEnvelope(testAuthority()).signature,
+    };
+    let signed = 0;
+    const countingSigner: AuthorityDetachedSigner = (bytes, keyId) => {
+      signed += 1;
+      return authority.sign(bytes, keyId);
+    };
+    expect(() => issue(authority, forged, 1, countingSigner)).toThrow(
+      "Record envelope v4 signature is invalid",
+    );
+    expect(signed).toBe(0);
+    expect(() =>
+      verifyOrganizationRecordReceiptV2(
+        receipt,
+        forged,
+        authority.pinned,
+        STATE_LINEAGE_ID,
+        codecs,
+      ),
+    ).toThrow("Record envelope v4 signature is invalid");
+  });
+
   it("snapshots caller-owned input before calling the detached signer", () => {
     const authority = testAuthority();
     const envelope = createEnvelope(authority);
