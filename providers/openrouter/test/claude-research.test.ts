@@ -96,6 +96,16 @@ it('isolates the packaged SDK environment and removes its temporary home after c
   expect(existsSync(options!.cwd!)).toBe(false);
 });
 
+it('leaves the SDK child no time limit on a request, which may wait for its turn', async () => {
+  let env: Options['env'];
+  const fake = ((input: Parameters<typeof query>[0]) => {
+    env = input.options!.env;
+    return Object.assign((async function* () { yield { type: 'result', subtype: 'success', is_error: false }; })(), { close() {} });
+  }) as unknown as typeof query;
+  await runClaudeResearchV1({ prompt: 'synthetic', system: 'synthetic', model, base_url: 'http://127.0.0.1:1/fixture', signal: new AbortController().signal, servers: {}, tools: [] }, fake);
+  expect(env).toMatchObject({ API_FORCE_IDLE_TIMEOUT: '0', API_TIMEOUT_MS: '2147483647' });
+});
+
 it('waits for an aborted child to actually close before completing request cleanup', async () => {
   const controller = new AbortController();
   let closed = false;
