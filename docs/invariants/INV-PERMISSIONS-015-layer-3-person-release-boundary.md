@@ -77,7 +77,11 @@ it directly would see every record that is kept for one reviewer alone.
    search build.
 3. The same Person, session and project grants are checked again before release.
 4. An audit row with digests and counts is committed. It never holds the query
-   or any text. Then the bytes leave.
+   or any text. Then the bytes leave. A committed audit row is never changed or
+   deleted. The read audit tables (`authority_person_read_decision_audit_v2`,
+   `authority_project_read_audit_v1`, `authority_person_upload_read_audit_v1` and
+   `authority_person_document_read_audit_v1`) refuse every update and every
+   delete, and the Authority's code writes to them only by appending a row.
 
 Missing, stale, mismatched or non-Person authority MUST release no content.
 [Permissions](../components/permissions.md#served-paths) lists the paths it
