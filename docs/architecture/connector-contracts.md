@@ -338,7 +338,7 @@ A new personal OAuth2 connector supplies:
 - its live reader and payload parsing;
 - if a project can read it, the form of its container ids, a check that the lead's
   own connection can see each one, and a page of choices unless a lead types a key; and
-- a fixed local storage namespace, its routes and its label.
+- a fixed local storage namespace, its id, which names its routes, and its label.
 
 The lifecycle checks the connection's tags in Nango before it uses a credential.
 A reader reuses that credential within its own request only, for at most five
