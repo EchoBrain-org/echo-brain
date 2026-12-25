@@ -127,10 +127,9 @@ meeting (lineage above). No second candidate store.
   its hash and the suggested projects. There is no "posting" or presentation
   id on the outbox any more; delivery to Slack is tracked separately (section
   5).
-- **Snapshot.** Built once by the core for every surface (`surface:
-  'echo-approval-core'`). The brief's proposed owners are cleared before
-  freezing (ADR-0021), so the bytes are the same whether or not owners were
-  proposed.
+- **Snapshot.** Built once by the core for every surface. The brief's proposed
+  owners are cleared before freezing (ADR-0021), so the bytes are the same
+  whether or not owners were proposed.
 - **Owner proposals** are read from the candidate's uncleared extraction when a
   card is drawn: one per action with a grounded proposal, at most 40.
 - **A new revision before a decision** supersedes the open proposal (today's
