@@ -236,7 +236,7 @@ describe('view models copy only what the renderer may see', () => {
   it('reads a stored note or saved document as saved, anything else as unknown', () => {
     expect(writeStatusView({ kind: 'echo-person-update-saved-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
     expect(writeStatusView({ ok: true, result: { state: 'saved' } }, 'document')).toEqual({ state: 'saved' });
-    expect(writeStatusView({ kind: 'echo-person-update-saved-v3', status: 'pending' }, 'note')).toEqual({ state: 'unknown' });
+    for (const other of [{ kind: 'echo-person-update-saved-v3', status: 'pending' }, { kind: 'echo-person-update-receipt-v3', status: 'stored' }]) expect(writeStatusView(other, 'note')).toEqual({ state: 'unknown' });
   });
 });
 

@@ -93,6 +93,20 @@ describe('finding people', () => {
     expect(sheet.directory?.items.map(person => person.display_name)).toEqual(Array.from({ length: 12 }, (_, i) => `ann${i}`));
     expect(directories.at(-1)).toEqual({ query: 'ann' });
   });
+
+  it('shows the latest search: an older reply does not replace a newer one', async () => {
+    const store = await startStore();
+    const older = held.hold('people.directory');
+    store.openNewProject();
+    await flush();
+    store.setPickQuery('ann');
+    await store.findPeople();
+    const found = store.pickable();
+    expect(found[0]).toMatchObject({ display_name: 'ann0' });
+    older(ok([{ membership_id: 'someone', display_name: 'Someone' }]));
+    await flush();
+    expect(store.pickable()).toEqual(found);
+  });
 });
 
 describe('leaving a project', () => {

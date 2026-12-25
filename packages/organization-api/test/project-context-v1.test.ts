@@ -86,7 +86,7 @@ describe('project context V1 public codecs', () => {
   it('admits an initial project-directory browse without a search query', () => {
     expect(validateProjectDirectorySearchV1({ project_id })).toEqual({ project_id });
     expect(validateProjectDirectorySearchV1({ project_id, query: 'Ada' })).toEqual({ project_id, query: 'Ada' });
-    expect(() => validateProjectDirectorySearchV1({ project_id, query: ' ' })).toThrow();
+    for (const refused of [{ project_id, query: ' ' }, { project_id, limit: 10 }]) expect(() => validateProjectDirectorySearchV1(refused)).toThrow();
   });
 
   it('checks a name search by its form alone: a lone symbol, many words or a long line is a search, two lines are not', () => {
@@ -169,6 +169,7 @@ describe('project context V1 public codecs', () => {
       ['project list', validateProjectListV2, 2, 'echo-project-list-v2', summary, uuid('prj'), {}],
       ['project members', validateProjectMembersV1, 1, 'echo-project-members-v1', member, uuid('mem')],
       ['project directory', validateProjectDirectoryV1, 1, 'echo-project-directory-v1', directory, uuid('mem')],
+      ['organization directory', validateOrganizationDirectoryV1, 1, 'echo-organization-directory-v1', directory, uuid('mem'), {}],
     ];
     for (const [label, validate, version, kind, make, id, scope] of cases) {
       expect(validate(list(version, kind, many(11, make, id), scope)), label).toBeTruthy();
