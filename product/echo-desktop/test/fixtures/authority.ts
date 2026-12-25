@@ -1996,6 +1996,30 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         return placed({ ...answer, scope, outcome: 'answered', citations: [thermTicket('ECHO-7', 'Jira launch', '10007')],
           parts: [{ question, status: 'answered', statements: [{ text: 'ECHO-7 is titled Jira launch.', citation_indexes: [0], private: true }], blocks: [{ kind: 'text', statements: [0] }] }] });
       }
+      if (mode === 'ask-inline-many') {
+        const names = ['Thermal soak', 'Firmware freeze', 'Line qualification', 'Fixture calibration', 'Supplier readiness', 'Shipping sign-off',
+          'Board bring-up', 'Power measurements', 'Display check', 'Packaging', 'Field diagnostics'];
+        const citations = names.flatMap((name, index) => [
+          thermTicket(`THERM-${100 + index}`, name, `${30100 + index}`),
+          thermPage(`${40100 + index}`, `${name} plan`),
+        ]);
+        return placed(timelineV8(question, scope, citations, names.map((name, index) =>
+          cites(citations, `${name} has a tracked ticket and a written plan.`, [index * 2, index * 2 + 1]))));
+      }
+      if (mode === 'ask-inline-privacy') {
+        const [record, passage] = desktop.answer.citations as TimelineCitation[];
+        const privateLabel = 'Personal launch notes';
+        const citations = [record!, thermTicket('ECHO-7', 'Jira launch', '10007'), { ...passage!, label: privateLabel, visibility: 'only_me',
+          citation: { ...passage!.citation, label: privateLabel } }];
+        desktop.evidence_label = privateLabel;
+        desktop.evidence_text = `${privateLabel}\nAsk about monthly plans after launch.`;
+        return placed(timelineV8(question, scope, citations, [
+          cites(citations, 'The team agreed to ship annual plans first.', [0]),
+          cites(citations, 'ECHO-7 tracks the launch.', [1]),
+          cites(citations, 'My notes suggest asking about monthly plans.', [2]),
+          cites(citations, 'The launch ticket and my notes both mention pricing.', [1, 2]),
+        ]));
+      }
       // `ask-blocks` answers THERM's question in every block of answer layout v2 (ADR-0051).
       if (mode === 'ask-blocks') return placed(blocksAnswer(question, scope));
       // `ask-follow-ups` (ADR-0053): the answer drafts one follow-up for the task asked about, saved unsent in Ari's own list

@@ -48,7 +48,7 @@ interface Store {
   ask(question: string, scope?: Scope): Promise<void>;
   askProgress(notice: Notice): void;
   cancelAsk(): void;
-  chooseSource(group: number, focus: string | null, turn: string | null): void;
+  chooseSource(group: number, turn: string | null): void;
   answerGroups(): readonly { readonly indexes: readonly number[] }[];
   fullPageOffered(): boolean;
   openFullPage(): void;
@@ -251,19 +251,19 @@ describe('Ask progress from the Authority through the Person client to the deskt
 
       // The decision the answer cites opens its meeting with that very item lit: its atom id is one of the record's items as the
       // desktop reads them.
-      store.chooseSource(groupOf('record'), null, shown.id);
+      store.chooseSource(groupOf('record'), shown.id);
       await vi.waitFor(() => expect(store.getState().sources?.records[f.seeded.approved_record_sha256]?.value).toBeDefined(), { timeout: 10_000, interval: 10 });
       const record = store.getState().sources!.records[f.seeded.approved_record_sha256]!.value!;
       expect(record.decisions.items.map(item => item.atom_id)).toContain(decision.atom_id);
       expect(store.fullPageOffered()).toBe(true);
       const passages = groups[groupOf('original')]!.indexes;
-      store.chooseSource(groupOf('original'), null, shown.id);
+      store.chooseSource(groupOf('original'), shown.id);
       await vi.waitFor(() => expect(passages.every(at => store.getState().sources?.evidence?.reads[at]?.value)).toBe(true), { timeout: 10_000, interval: 10 });
       expect(passages.map(at => store.getState().sources!.evidence!.reads[at]!.value!.text).join('\n')).toContain(DOCUMENT_TEXT);
     } finally { await f.close(); }
   });
 
-  it('cites and names a follow-up on /v7, names it on the line while the writer runs, and opens it beside the answer with its owner and status, then its item page (ADR-0040)', async () => {
+  it('cites and names a follow-up on /v7, names it on the line while the writer runs, and opens it under the answer with its owner and status, then its item page (ADR-0040)', async () => {
     const { f, store, views, openerOf, account, lines, refused, runs, audits } = await app();
     const EXPECTED = 'Send the Launchscope checklist to the pilot group';
     const DECIDED = 'Launchscope rolls out to the pilot group first.';
@@ -311,7 +311,7 @@ describe('Ask progress from the Authority through the Person client to the deskt
       expect(shown.answer.sources).toContainEqual(expect.objectContaining(source));
       expect(views.answerView(JSON.parse(lines.at(-1)!), { kind: 'global' }).sources).toContainEqual(expect.objectContaining(source));
       expect(openerOf(source as Source)).toEqual({ pane: 'follow_up', page: { kind: 'follow_up', item_id } });
-      store.chooseSource(store.answerGroups().findIndex(group => shown.answer.sources[group.indexes[0]!]!.kind === 'follow_up'), null, shown.id);
+      store.chooseSource(store.answerGroups().findIndex(group => shown.answer.sources[group.indexes[0]!]!.kind === 'follow_up'), shown.id);
       await vi.waitFor(() => expect(store.getState().sources?.followUps[item_id]?.value).toBeDefined(), { timeout: 10_000, interval: 10 });
       expect(store.getState().sources!.followUps[item_id]!.value).toMatchObject({ item_id, state: 'open', expected: EXPECTED, owner: { membership_id: account.membership_id } });
       expect(store.fullPageOffered()).toBe(true);

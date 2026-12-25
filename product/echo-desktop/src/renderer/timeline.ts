@@ -112,7 +112,11 @@ export function showsOf(checks: TurnChecks | undefined): Shows {
 
 export function turnGroups(answer: Pick<Answer, 'sources'>, checks: TurnChecks | undefined): SourceGroup[] {
   const groups = sourceGroups(answer.sources);
-  return checks === undefined ? groups : groups.filter(group => !group.indexes.every(at => checks[at] === 'unreadable'));
+  if (checks === undefined) return groups;
+  return groups.flatMap(group => {
+    const indexes = group.indexes.filter(at => checks[at] !== 'unreadable');
+    return indexes.length ? [{ indexes }] : [];
+  });
 }
 
 function askedAgain(turns: readonly TimelineTurn[]): ReadonlySet<string> {

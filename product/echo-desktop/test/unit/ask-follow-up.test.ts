@@ -51,11 +51,11 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     const release = held.hold('ask.run');
     void store.ask('And who owns it?');
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     await flush();
     expect(itemReads()).toEqual([{ expect: EXPECT, request: { schema_version: 1, operation: 'item', item_id: ITEM, read: 'rows' } }]);
     const shown = pane();
-    expect(text(byTestId(shown, 'source-pane'))).toContain('Follow-up');
+    expect(text(byTestId(shown, 'source-detail'))).toContain('Follow-up');
     expect(text(byTestId(shown, 'pane-follow-up').flatMap(node => elements(node).filter(child => child.type === 'h2')))).toBe('Ship the launch checklist');
     expect(text(byTestId(shown, 'pane-follow-up-meta'))).toBe('Mina · Open');
     expect(elements(byTestId(shown, 'pane-follow-up')).some(node => node.type === 'dl' || node.type === 'dt')).toBe(false);
@@ -67,7 +67,7 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
 
     release(ok(answer));
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     expect(store.paneTarget()?.sources).toEqual([followUp]);
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
@@ -89,7 +89,7 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     expect(store.getState().sources?.followUps[ITEM]).toMatchObject({ loading: false, value: { item_id: ITEM } });
     store.toggleSourceList(paneTurn(store));
     const [source] = byTestId(thread(), 'source-row');
-    expect(text(source)).toBe(`1Ship the launch checklist${words}`);
+    expect(text(source)).toBe(`Ship the launch checklist${words}`);
     expect(text(source)).not.toMatch(/follow-up/iu);
   });
 
@@ -101,8 +101,8 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     release(ok({ ...answer, receipt: undefined }));
     await flush();
     store.toggleSourceList(paneTurn(store));
-    expect(text(byTestId(thread(), 'source-row'))).toBe('1Ship the launch checklistPick owner · Not sent');
-    store.chooseSource(0, null, paneTurn(store));
+    expect(text(byTestId(thread(), 'source-row'))).toBe('Ship the launch checklistPick owner · Not sent');
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(text(byTestId(pane(), 'pane-follow-up-meta'))).toBe('Pick owner · Not sent');
   });
@@ -114,8 +114,8 @@ describe('a follow-up opens beside Ask (ADR-0040)', () => {
     release(ok({ ...answer, receipt: undefined }));
     await flush();
     store.toggleSourceList(paneTurn(store));
-    expect(text(byTestId(thread(), 'source-row'))).toBe('1Ship the launch checklist');
-    store.chooseSource(0, null, paneTurn(store));
+    expect(text(byTestId(thread(), 'source-row'))).toBe('Ship the launch checklist');
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(byTestId(pane(), 'source-error')).toHaveLength(1);
     expect(byTestId(pane(), 'pane-follow-up')).toEqual([]);

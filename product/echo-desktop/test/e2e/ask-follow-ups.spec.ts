@@ -47,6 +47,7 @@ test('a draft under the answer is edited, given an owner and sent, and then read
   await expect(card.getByTestId('ask-follow-up-line')).toHaveText(/^From this chat · Sent to Maya/u);
   await expect(card.getByTestId('ask-follow-up-send')).toHaveCount(0);
 
+  await page.getByTestId('sidebar-toggle').click();
   await page.getByTestId('sidebar-follow-ups').click();
   const row = page.getByTestId('follow-up-row').filter({ hasText: 'Update the pricing page for the Pro tier' });
   await expect(row).toHaveAttribute('data-state', 'open');

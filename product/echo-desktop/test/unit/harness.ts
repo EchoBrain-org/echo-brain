@@ -155,7 +155,7 @@ export async function asking(rpc: { mock: { calls: unknown[][] } }, held: Held, 
     store.askProgress({ cancel_id: cancelId, expect: account, step: value, ...notice });
   return {
     store, release, cancelId, step,
-    pane: () => render(screens.SourcePane({ state: store.getState() })),
+    pane: () => render(screens.SourceDetail({ state: store.getState() })),
     thread: () => render(screens.AskView({ state: store.getState() })),
   };
 }

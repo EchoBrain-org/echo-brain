@@ -471,12 +471,12 @@ describe('Ask on the timeline', () => {
     expect(opening()).toHaveLength(2);
   });
 
-  it('leaves a source you can no longer read out of its turn\'s sources, the numbers of the page, its list and the pane agreeing', async () => {
+  it('keeps only readable citations in the source list and inline detail', async () => {
     const one = turn('One?', 2 * DAY, status());
     expect(turnGroups(one.answer, { 0: 'same', 1: 'same', 2: 'unreadable' }).map(group => group.indexes)).toEqual([[0], [1]]);
     expect(turnGroups(one.answer, undefined)).toHaveLength(3);
     const twice = [ticket('THERM-482', '20482'), page('31010'), page('31010')];
-    expect(turnGroups({ sources: twice }, { 1: 'unreadable', 2: 'same' }).map(group => group.indexes)).toEqual([[0], [1, 2]]);
+    expect(turnGroups({ sources: twice }, { 1: 'unreadable', 2: 'same' }).map(group => group.indexes)).toEqual([[0], [2]]);
     seed(one, turn('Two?', DAY, status()));
     checks = items => ok({ items: items.map(item => ({ state: item.citation.kind === 'follow_up' ? 'unreadable' : 'same' })) });
     const store = await startStore();
@@ -486,39 +486,39 @@ describe('Ask on the timeline', () => {
     const thread = await view();
     const opened = byTestId(thread(store), 'opened-turn')[0]!;
     expect(text(byTestId(opened, 'sources-toggle'))).toMatch(/^2 sources/u);
-    expect(byTestId(opened, 'source-row').map(text)).toEqual(['1THERM-482 · Sensor drift', '2DVT plan']);
-    expect(byTestId(opened, 'citation').map(text)).toEqual(['1', '2']);
-    click(byTestId(opened, 'citation')[1]);
+    expect(byTestId(opened, 'source-row').map(text)).toEqual(['THERM-482 · Sensor drift', 'DVT plan']);
+    expect(byTestId(opened, 'citation')).toHaveLength(0);
+    click(byTestId(opened, 'source-row')[1]);
     expect(store.getState().sources).toMatchObject({ turn: one.id, open: 1 });
     expect(store.paneTarget()).toMatchObject({ number: 1, sources: [one.answer.sources[1]] });
     expect(store.answerGroups()).toHaveLength(2);
   });
 
   it.each([1, 2])('keeps the selected source when a pending check removes a preceding group (%i)', async selected => {
-    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), page('2'), page('3')], [['Three sources.', [0, 1, 2]]]));
+    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), page('2'), page('3')], [['First source.', [0]], ['Second source.', [1]], ['Third source.', [2]]]));
     seed(one);
     const checked = held.hold('ask.check');
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
-    store.chooseSource(selected, '0.0', one.id);
+    store.chooseSource(selected, one.id);
     expect(store.paneTarget()?.sources).toEqual([one.answer.sources[selected]]);
     checked(ok({ items: [{ state: 'unreadable' }, { state: 'same' }, { state: 'same' }] }));
     await flush();
     expect(store.paneTarget()).toMatchObject({ number: selected - 1, sources: [one.answer.sources[selected]] });
-    expect(store.getState().sources).toMatchObject({ open: selected - 1, focus: '0.0' });
+    expect(store.getState().sources).toMatchObject({ open: selected - 1 });
   });
 
   it('closes the pane when the pending check removes its selected source', async () => {
-    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), page('2'), page('3')], [['Three sources.', [0, 1, 2]]]));
+    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), page('2'), page('3')], [['First source.', [0]], ['Second source.', [1]], ['Third source.', [2]]]));
     seed(one);
     const checked = held.hold('ask.check');
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
-    store.chooseSource(1, '0.0', one.id);
+    store.chooseSource(1, one.id);
     checked(ok({ items: [{ state: 'same' }, { state: 'unreadable' }, { state: 'same' }] }));
     await flush();
     expect(store.paneTarget()).toBeNull();
-    expect(store.getState().sources).toMatchObject({ open: null, focus: null, evidence: null });
+    expect(store.getState().sources).toMatchObject({ open: null, evidence: null });
   });
 
   it('keeps the selected source when a check restores a preceding group', async () => {
@@ -527,7 +527,7 @@ describe('Ask on the timeline', () => {
     const checked = held.hold('ask.check');
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
-    store.chooseSource(0, null, one.id);
+    store.chooseSource(0, one.id);
     expect(store.paneTarget()?.sources).toEqual([one.answer.sources[1]]);
     checked(ok({ items: [{ state: 'same' }, { state: 'same' }, { state: 'same' }] }));
     await flush();
@@ -540,13 +540,13 @@ describe('Ask on the timeline', () => {
     } as const;
     const original: AnswerSource = { kind: 'original', label: 'Launch notes', ref,
       cited: { kind: 'note', label: 'Launch notes', visibility: 'only_me', citation: { kind: 'source_revision', ...ref } } };
-    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), original, page('3')], [['Three sources.', [0, 1, 2]]]));
+    const one = turn('One?', DAY, answerOf('One?', [ticket('A', '1'), original, page('3')], [['First source.', [0]], ['Second source.', [1]], ['Third source.', [2]]]));
     seed(one);
     const checked = held.hold('ask.check');
     const evidence = held.hold('ask.source');
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
-    store.chooseSource(1, null, one.id);
+    store.chooseSource(1, one.id);
     if (reading === 'settled') { evidence(ok({ label: 'Launch notes', text: 'We agreed to ship.' })); await flush(); }
     checked(ok({ items: [{ state: 'unreadable' }, { state: reading === 'removed' ? 'unreadable' : 'same' }, { state: 'same' }] }));
     await flush();
@@ -558,11 +558,38 @@ describe('Ask on the timeline', () => {
     }
     expect(store.paneTarget()).toMatchObject({ number: 0, sources: [original] });
     expect(store.getState().sources?.evidence).toMatchObject({ group: 0, reads: { 1: { loading: false, value: { text: 'We agreed to ship.' } } } });
-    const { SourcePane } = await import('../../src/renderer/screens/ask.js');
-    const pane = render(SourcePane({ state: store.getState() }));
+    const { SourceDetail } = await import('../../src/renderer/screens/ask.js');
+    const pane = render(SourceDetail({ state: store.getState() }));
     expect(text(byTestId(pane, 'evidence-text'))).toBe('We agreed to ship.');
     expect(text(pane)).not.toContain('Loading verified evidence');
     expect(calls('ask.source')).toHaveLength(1);
+  });
+
+  it('drops pending passages when a source group loses a readable citation, even if the other passage remains', async () => {
+    const ref = { source_id: `source:${'3'.repeat(64)}`, revision_id: 'r1', source_sha256: sha('4'),
+      representation_sha256: sha('5'), anchor_sha256: sha('6') } as const;
+    const original = (revision_id: string, anchor_sha256: ReturnType<typeof sha>): AnswerSource => {
+      const revision = { ...ref, revision_id, anchor_sha256 };
+      return { kind: 'original', label: 'Launch notes', ref: revision, cited: { kind: 'note', label: 'Launch notes', visibility: 'only_me', citation: { kind: 'source_revision', ...revision } } };
+    };
+    const first = original('r1', sha('6'));
+    const second = original('r2', sha('7'));
+    const one = turn('One?', DAY, answerOf('One?', [first, second], [['First passage.', [0]], ['Second passage.', [1]]]));
+    seed(one);
+    const checked = held.hold('ask.check');
+    const firstRead = held.hold('ask.source');
+    const secondRead = held.hold('ask.source');
+    const store = await startStore();
+    store.pickSuggestion({ question: 'One?', turn: one.id });
+    store.chooseSource(0, one.id);
+    checked(ok({ items: [{ state: 'same' }, { state: 'unreadable' }] }));
+    await flush();
+    firstRead(ok({ label: 'Launch notes', text: 'First evidence.' }));
+    secondRead(ok({ label: 'Launch notes', text: 'Second evidence.' }));
+    await flush();
+    expect(store.paneTarget()).toBeNull();
+    expect(store.getState().sources?.evidence).toBeNull();
+    expect(store.answerGroups()).toEqual([{ indexes: [0] }]);
   });
 
   it.each([
@@ -582,11 +609,11 @@ describe('Ask on the timeline', () => {
     const reads = reviews.map(() => held.hold('ask.source'));
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
-    store.chooseSource(0, null, one.id);
+    store.chooseSource(0, one.id);
     reviews.forEach((imported_meeting_review, at) => reads[at]!(ok({ label, text: `Passage ${at + 1}.`, imported_meeting_review })));
     await flush();
-    const { SourcePane } = await import('../../src/renderer/screens/ask.js');
-    const pane = render(SourcePane({ state: store.getState() }));
+    const { SourceDetail } = await import('../../src/renderer/screens/ask.js');
+    const pane = render(SourceDetail({ state: store.getState() }));
     expect(byTestId(pane, 'evidence-text').map(text)).toEqual(reviews.map((_, at) => `Passage ${at + 1}.`));
     expect(byTestId(pane, 'source-review-state').map(text)).toEqual(badges);
   });
@@ -761,7 +788,7 @@ describe('Ask on the timeline', () => {
     expect(newest()).toHaveLength(2);
   });
 
-  it('copies Ask again\'s "Since" first, as the page shows it: with its numbers, "Nothing changed" for an empty one, and nothing a check left out', async () => {
+  it('copies Ask again\'s "Since" first, as the page shows it: "Nothing changed" for an empty one, and nothing a check left out', async () => {
     const sources = [ticket('THERM-482', '20482'), page('31010'), followUp('itm_timeline-1')];
     const answer = answerOf('What is open on THERM?', sources, [['THERM-482, Sensor drift, is open.', [0]]]);
     const earlier = turn('What is open on THERM?', 3 * DAY, answer);
@@ -782,12 +809,12 @@ describe('Ask on the timeline', () => {
     const when = askedWhen(earlier.asked_at, NOW.getTime());
     expect(await store.copyAnswer(again.id)).toBe(true);
     expect(copied[0]).toBe([
-      `**Since ${when}**`, '', '- The DVT plan moved the retest to Oct 30. [2]', '',
-      'THERM-482, Sensor drift, is open. [1]', '',
+      `**Since ${when}**`, '', '- The DVT plan moved the retest to Oct 30.', '',
+      'THERM-482, Sensor drift, is open.', '',
       'Sources', '', '1. THERM-482 · Sensor drift', '2. DVT plan',
     ].join('\n'));
     expect(await store.copyAnswer(quiet.id)).toBe(true);
-    expect(copied[1]!.startsWith(`Nothing changed since ${when}\n\nTHERM-482, Sensor drift, is open. [1]`)).toBe(true);
+    expect(copied[1]!.startsWith(`Nothing changed since ${when}\n\nTHERM-482, Sensor drift, is open.`)).toBe(true);
   });
 
   it('copies an Ask again whose every answer sentence a check left out as the page shows it, past what Copy answer takes: its "Since", then that nothing you can see matched', async () => {
@@ -1632,7 +1659,7 @@ describe('a number chosen after a check hid a source before it', () => {
     await flush();
     expect(store.checksOf(store.getState().timeline.turns[0]!)).toMatchObject({ 0: 'unreadable' });
     const before = rpc.mock.calls.length;
-    store.chooseSource(0, null, one.id);
+    store.chooseSource(0, one.id);
     await flush();
     expect(store.paneTarget()?.sources).toEqual([readOne]);
     const reads = rpc.mock.calls.slice(before).filter(([method]) => method === 'ask.record')

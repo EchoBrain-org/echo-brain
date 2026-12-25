@@ -13,6 +13,26 @@ export function groupKey(source: AnswerSource): string {
   return sourceKey(source);
 }
 
+export type PrivateScope = 'Only me' | 'Approver only' | 'Private';
+
+export function privateScope(source: AnswerSource): PrivateScope | undefined {
+  if ('permalink' in source) return undefined;
+  if (source.kind === 'record' && source.record.policy_id === 'restricted-reviewer-person-v2') return 'Approver only';
+  if (source.cited !== undefined) {
+    return source.cited.visibility === 'approver_only' ? 'Approver only'
+      : source.cited.visibility === 'only_me' ? 'Only me' : undefined;
+  }
+  return source.private ? source.kind === 'original' ? 'Only me' : 'Private' : undefined;
+}
+
+export function privateScopes(sources: readonly AnswerSource[], citations: readonly number[]): PrivateScope[] {
+  return [...new Set(citations.flatMap(index => {
+    const source = sources[index];
+    const scope = source && privateScope(source);
+    return scope === undefined ? [] : [scope];
+  }))];
+}
+
 export type AnswerTable = Extract<ArrangedBlock, { kind: 'table' }>;
 
 export function rowId(part: number, block: number, row: number): string {
@@ -202,9 +222,14 @@ export function drawnBlocks(blocks: readonly ArrangedBlock[]): ArrangedBlock[] {
   });
 }
 
-type Cited = (text: string, citations: readonly number[]) => string;
+type CitedText = (text: string, citations: readonly number[]) => string;
 
-function tableMarkdown(block: AnswerTable, shows: Shows, cited: Cited): string[] {
+function scopedText(text: string, sources: readonly AnswerSource[], citations: readonly number[]): string {
+  const scopes = privateScopes(sources, citations);
+  return scopes.length === 0 ? text : `${text} (${scopes.join(', ')})`;
+}
+
+function tableMarkdown(block: AnswerTable, shows: Shows, cited: CitedText): string[] {
   const line = (cells: readonly string[]) => `| ${cells.join(' | ')} |`;
   return [...(block.caption ? [markdownText(block.caption)] : []), [
     line(block.columns.map(markdownText)), line(block.columns.map(() => '---')),
@@ -212,7 +237,7 @@ function tableMarkdown(block: AnswerTable, shows: Shows, cited: Cited): string[]
   ].join('\n')];
 }
 
-function arrangedMarkdown(part: AnswerPart, arranged: readonly ArrangedBlock[], shows: Shows, cited: Cited): string[] {
+function arrangedMarkdown(part: AnswerPart, arranged: readonly ArrangedBlock[], shows: Shows, cited: CitedText): string[] {
   const blocks = drawnBlocks(arranged);
   const showing = shownArranged(part, blocks, shows);
   const titles = shownTitles(blocks, showing);
@@ -301,8 +326,7 @@ interface CopiedSince {
 
 export function answerMarkdown(answer: TimelineAnswer, names: readonly string[], groups: readonly SourceGroup[], shows: Shows, since?: CopiedSince,
   nothing = nothingMatched(answer), followUps: readonly string[] = []): string {
-  const numbers = (citations: readonly number[]) => statementGroups(citations, groups).map(group => `[${group + 1}]`).join('');
-  const cited = (text: string, citations: readonly number[]) => [markdownText(text), numbers(citations)].filter(Boolean).join(' ');
+  const cited = (text: string, citations: readonly number[]) => scopedText(markdownText(text), answer.sources, citations);
   const claim = (statement: AnswerStatement) => cited(statement.text, statement.citation_indexes);
   const shown = (statements: readonly AnswerStatement[]) => statements.filter(statement => shows(statement.citation_indexes));
   const blocks: string[] = [];
@@ -323,7 +347,7 @@ export function answerMarkdown(answer: TimelineAnswer, names: readonly string[],
 }
 
 export function answerText(answer: TimelineAnswer, shows: Shows, since?: CopiedSince, nothing = nothingMatched(answer), followUps: readonly string[] = []): string {
-  const said = (statements: readonly AnswerStatement[]) => statements.filter(statement => shows(statement.citation_indexes)).map(statement => statement.text);
+  const said = (statements: readonly AnswerStatement[]) => statements.filter(statement => shows(statement.citation_indexes)).map(statement => scopedText(statement.text, answer.sources, statement.citation_indexes));
   const listed = since === undefined ? [] : said(since.statements);
   const changes = since === undefined ? [] : since.statements.length === 0 ? [`Nothing changed since ${since.when}`] : listed.length > 0 ? [`Since ${since.when}`, ...listed] : [];
   return [...changes, ...said(answer.direct ? [answer.direct] : []), ...answer.parts.filter(part => partShows(part, shows))

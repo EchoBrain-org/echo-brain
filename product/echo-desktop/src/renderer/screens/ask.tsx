@@ -5,18 +5,18 @@ import type {
   ApprovedRecord, OpenItemView, RecordItem, TimelineTurn, ToolContainerKind,
 } from '../../shared/protocol.js';
 import {
-  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, rowId, rowStatement,
-  missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, statementGroups, tableDay, type AnswerLead, type AnswerTable, type Inline, type Sentence, type Shows, type SourceGroup,
+  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
+  missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, tableDay, type AnswerLead, type AnswerTable, type Inline, type Shows, type SourceGroup,
 } from '../answer.js';
 import { askedStamp, askedWhen, meetingTime, stamped } from '../format.js';
 import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  activeTurn, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
+  askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
   chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, fullTurns,
   fullPageOffered, litAtoms, meetingTitle, newQuestion, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion, projectPageName,
-  retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList,
+  retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList, toggleSourceSection, sidebarShown,
   toggleTurn, turnOf,
   UNTITLED,
   type AskClarify, type AskTook, type PaneTarget, type Read, type State,
@@ -103,104 +103,93 @@ interface TurnView {
   readonly checks: TurnChecks | undefined;
   readonly shows: Shows;
   readonly lead: AnswerLead | null;
+  readonly selected: ReadonlySet<number>;
 }
 
-function turnView(turn: TimelineTurn, checks: TurnChecks | undefined): TurnView {
+function turnView(turn: TimelineTurn, checks: TurnChecks | undefined, state: State): TurnView {
   const shows = showsOf(checks);
-  return { id: turn.id, answer: turn.answer, groups: turnGroups(turn.answer, checks), checks, shows, lead: answerLead(turn.answer, shows) };
+  const selected = state.sources?.turn === turn.id ? paneTarget(state)?.group.indexes : undefined;
+  return { id: turn.id, answer: turn.answer, groups: turnGroups(turn.answer, checks), checks, shows, lead: answerLead(turn.answer, shows), selected: new Set(selected) };
 }
 
 function firstSource(view: TurnView, group: SourceGroup): AnswerSource {
   return view.answer.sources[group.indexes[0]!]!;
 }
 
-function paneOn(state: State, view: TurnView): boolean {
-  return state.sources?.turn === view.id;
+function PrivateHint({ view, citations }: { view: TurnView; citations: readonly number[] }) {
+  return <>{privateScopes(view.answer.sources, citations).map(scope => (
+    <span key={scope} class="statement-private" data-testid="statement-private"><Lock />{scope}</span>
+  ))}</>;
 }
 
-function Marker({ state, view, group, focus }: { state: State; view: TurnView; group: number; focus: string }) {
-  const on = paneOn(state, view) && state.sources?.open === group && state.sources.focus === focus;
-  const name = sourceName(firstSource(view, view.groups[group]!), state.sources);
-  return (
-    <button type="button" class={`marker${on ? ' on' : ''}`} data-testid="citation" data-reading-focus={focus} aria-pressed={on} aria-label={`Source ${group + 1}: ${name}`}
-      title={name} onClick={() => chooseSource(group, focus, view.id)}>{group + 1}</button>
-  );
+function lit(view: TurnView, citations: readonly number[]): boolean {
+  return citations.some(at => view.selected.has(at));
 }
 
-function Markers({ state, view, statement, id }: { state: State; view: TurnView; statement: Sentence; id: string }) {
-  const groups = statementGroups(statement.citation_indexes, view.groups);
-  if (groups.length === 0) return null;
-  return <span class="markers">{groups.map(group => <Marker key={group} state={state} view={view} group={group} focus={id} />)}</span>;
+function statementProps(view: TurnView, statement: AnswerStatement, id: string, base = '') {
+  return { class: [base, lit(view, statement.citation_indexes) ? 'on' : ''].filter(Boolean).join(' ') || undefined, 'data-testid': 'statement', 'data-reading-anchor': id };
 }
 
-function lit(state: State, view: TurnView, id: string): boolean {
-  return paneOn(state, view) && state.sources?.open != null && state.sources.focus === id;
+function Said({ view, statement, text }: { view: TurnView; statement: AnswerStatement; text: string }) {
+  return <><span data-testid="statement-text">{text}</span><PrivateHint view={view} citations={statement.citation_indexes} /></>;
 }
 
-function statementProps(state: State, view: TurnView, id: string, base = '') {
-  return { class: [base, lit(state, view, id) ? 'on' : ''].filter(Boolean).join(' ') || undefined, 'data-testid': 'statement', 'data-reading-anchor': id };
-}
-
-function Said({ state, view, statement, id, text }: { state: State; view: TurnView; statement: AnswerStatement; id: string; text: string }) {
-  return <><span data-testid="statement-text">{text}</span><Markers state={state} view={view} statement={statement} id={id} /></>;
-}
-
-function Statement({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
+function Statement({ view, statement, id }: { view: TurnView; statement: AnswerStatement; id: string }) {
   if (!view.shows(statement.citation_indexes)) return null;
   return (
-    <p {...statementProps(state, view, id, 'answer-statement selectable')}>
-      <Said state={state} view={view} statement={statement} id={id} text={statement.text} />
+    <p {...statementProps(view, statement, id, 'answer-statement selectable')}>
+      <Said view={view} statement={statement} text={statement.text} />
     </p>
   );
 }
 
-function Found({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
+function Found({ view, statement, id }: { view: TurnView; statement: AnswerStatement; id: string }) {
   if (!view.shows(statement.citation_indexes)) return null;
   const source = view.answer.sources[statement.citation_indexes[0]!];
   return (
-    <div class="passage selectable" data-testid="found" data-reading-anchor={id}>
+    <div class={`passage selectable${lit(view, statement.citation_indexes) ? ' on' : ''}`} data-testid="found" data-reading-anchor={id}>
       <Passage text={statement.text} label={source?.label ?? ''} />
-      <div><Markers state={state} view={view} statement={statement} id={id} /></div>
+      <PrivateHint view={view} citations={statement.citation_indexes} />
     </div>
   );
 }
 
-function Claim({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
-  return <span {...statementProps(state, view, id, 'claim')}><Said state={state} view={view} statement={statement} id={id} text={statement.text} /></span>;
+function Claim({ view, statement, id }: { view: TurnView; statement: AnswerStatement; id: string }) {
+  return <span {...statementProps(view, statement, id, 'claim')}><Said view={view} statement={statement} text={statement.text} /></span>;
 }
 
 function shownPlaces(view: TurnView, part: AnswerPart, index: number, places: readonly number[]): number[] {
   return places.filter(place => view.shows(part.statements[place]!.citation_indexes) && view.lead?.id !== `${index}.${place}`);
 }
 
-function Point({ state, view, statement, id }: { state: State; view: TurnView; statement: AnswerStatement; id: string }) {
-  return <li {...statementProps(state, view, id)}><span><Said state={state} view={view} statement={statement} id={id} text={statement.text} /></span></li>;
+function Point({ view, statement, id }: { view: TurnView; statement: AnswerStatement; id: string }) {
+  return <li {...statementProps(view, statement, id)}><span><Said view={view} statement={statement} text={statement.text} /></span></li>;
 }
 
-function Claims({ state, view, part, index, statements }: { state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[] }) {
+function Claims({ view, part, index, statements }: { view: TurnView; part: AnswerPart; index: number; statements: readonly number[] }) {
   return <>{statements.map((place, at) => <Fragment key={place}>{at > 0 && ' '}
-    <Claim state={state} view={view} statement={part.statements[place]!} id={`${index}.${place}`} /></Fragment>)}</>;
+    <Claim view={view} statement={part.statements[place]!} id={`${index}.${place}`} /></Fragment>)}</>;
 }
 
-function Prose({ state, view, part, index, statements, lead }: {
-  state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; lead: boolean;
+function Prose({ view, part, index, statements, lead }: {
+  view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; lead: boolean;
 }) {
   const shown = shownPlaces(view, part, index, statements);
   if (shown.length === 0) return null;
   return (
     <p class={lead ? 'answer-lead selectable' : 'answer-paragraph selectable'}>
-      <Claims state={state} view={view} part={part} index={index} statements={shown} />
+      <Claims view={view} part={part} index={index} statements={shown} />
     </p>
   );
 }
 
-function Points({ state, view, part, index, statements, ordered }: {
-  state: State; view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; ordered: boolean;
+function Points({ view, part, index, statements, ordered }: {
+  view: TurnView; part: AnswerPart; index: number; statements: readonly number[]; ordered: boolean;
 }) {
   const List = ordered ? 'ol' : 'ul';
   return (
     <List class={`answer-bullets${ordered ? ' answer-steps' : ''} selectable`}>
-      {shownPlaces(view, part, index, statements).map(at => <Point key={at} state={state} view={view} statement={part.statements[at]!} id={`${index}.${at}`} />)}
+      {shownPlaces(view, part, index, statements).map(at => <Point key={at} view={view} statement={part.statements[at]!} id={`${index}.${at}`} />)}
     </List>
   );
 }
@@ -211,8 +200,8 @@ function Cell({ cell }: { cell: string }) {
   return <td class={[...cell].length <= 32 ? 'short' : undefined}>{cell}</td>;
 }
 
-function Table({ state, view, index, block, place, opens, label }: {
-  state: State; view: TurnView; index: number; block: AnswerTable; place: number; opens: boolean; label: string;
+function Table({ view, index, block, place, opens, label }: {
+  view: TurnView; index: number; block: AnswerTable; place: number; opens: boolean; label: string;
 }) {
   const rows = block.rows.map((row, at) => ({ row, at })).filter(({ row }) => view.shows(row.citation_indexes));
   return <>
@@ -224,9 +213,9 @@ function Table({ state, view, index, block, place, opens, label }: {
           {rows.map(({ row, at }) => {
             const id = rowId(index, place, at);
             return (
-              <tr key={at} class={lit(state, view, id) ? 'on' : undefined} data-testid="answer-row" data-reading-anchor={id}>
+              <tr key={at} class={lit(view, row.citation_indexes) ? 'on' : undefined} data-testid="answer-row" data-reading-anchor={id}>
                 {row.cells.map((cell, column) => column === 0
-                  ? <td key={column}><span class="first">{cell}<Markers state={state} view={view} statement={rowStatement(row)} id={id} /></span></td>
+                  ? <td key={column}><span class="first">{cell}<PrivateHint view={view} citations={row.citation_indexes} /></span></td>
                   : <Cell key={column} cell={cell} />)}
               </tr>
             );
@@ -244,52 +233,52 @@ function EntityIcon({ entity }: { entity: CardEntity }) {
   return entity === 'decision' ? <KindMark kind="approve" /> : null;
 }
 
-function EventItem({ state, view, statement, event, id }: { state: State; view: TurnView; statement: AnswerStatement; event: AnswerEvent; id: string }) {
+function EventItem({ view, statement, event, id }: { view: TurnView; statement: AnswerStatement; event: AnswerEvent; id: string }) {
   return (
-    <li {...statementProps(state, view, id)}>
+    <li {...statementProps(view, statement, id)}>
       <time class="event-day" dateTime={event.date}>{tableDay(event.date) ?? event.date}</time>
       <span class="event-body">
-        <span class="event-text"><Said state={state} view={view} statement={statement} id={id} text={event.text} /></span>
+        <span class="event-text"><Said view={view} statement={statement} text={event.text} /></span>
         {event.who !== undefined && <span class="event-who">{event.who}</span>}
       </span>
     </li>
   );
 }
 
-function FactRow({ state, view, statement, fact, id }: { state: State; view: TurnView; statement: AnswerStatement; fact: AnswerFact; id: string }) {
+function FactRow({ view, statement, fact, id }: { view: TurnView; statement: AnswerStatement; fact: AnswerFact; id: string }) {
   return (
-    <div {...statementProps(state, view, id, 'answer-fact')}>
+    <div {...statementProps(view, statement, id, 'answer-fact')}>
       <dt>{fact.label}</dt>
-      <dd><Said state={state} view={view} statement={statement} id={id} text={fact.value} /></dd>
+      <dd><Said view={view} statement={statement} text={fact.value} /></dd>
     </div>
   );
 }
 
-function Quote({ state, view, statement, text, from, id }: { state: State; view: TurnView; statement: AnswerStatement; text: string; from?: string; id: string }) {
+function Quote({ view, statement, text, from, id }: { view: TurnView; statement: AnswerStatement; text: string; from?: string; id: string }) {
   return (
-    <figure {...statementProps(state, view, id, 'answer-quote selectable')}>
-      <blockquote><Said state={state} view={view} statement={statement} id={id} text={text} /></blockquote>
+    <figure {...statementProps(view, statement, id, 'answer-quote selectable')}>
+      <blockquote><Said view={view} statement={statement} text={text} /></blockquote>
       {from !== undefined && <figcaption>{from}</figcaption>}
     </figure>
   );
 }
 
-function ArrangedItems({ state, view, part, index, block, place, opens }: {
-  state: State; view: TurnView; part: AnswerPart; index: number; block: ArrangedBlock; place: number; opens: boolean;
+function ArrangedItems({ view, part, index, block, place, opens }: {
+  view: TurnView; part: AnswerPart; index: number; block: ArrangedBlock; place: number; opens: boolean;
 }) {
   const statement = (at: number) => part.statements[at]!;
   switch (block.kind) {
     case 'answer': case 'text':
-      return <Prose state={state} view={view} part={part} index={index} statements={block.statements} lead={block.kind === 'answer'} />;
+      return <Prose view={view} part={part} index={index} statements={block.statements} lead={block.kind === 'answer'} />;
     case 'points':
-      return <Points state={state} view={view} part={part} index={index} statements={block.statements} ordered={block.ordered} />;
+      return <Points view={view} part={part} index={index} statements={block.statements} ordered={block.ordered} />;
     case 'table':
-      return <Table state={state} view={view} index={index} block={block} place={place} opens={opens} label={block.title ?? 'Table'} />;
+      return <Table view={view} index={index} block={block} place={place} opens={opens} label={block.title ?? 'Table'} />;
     case 'timeline':
       return (
         <ol class="answer-timeline selectable">
           {shownItems(part, block.statements, view.shows).map(({ place: sentence, at }) => (
-            <EventItem key={sentence} state={state} view={view} statement={statement(sentence)} event={block.events[at]!} id={`${index}.${sentence}`} />
+            <EventItem key={sentence} view={view} statement={statement(sentence)} event={block.events[at]!} id={`${index}.${sentence}`} />
           ))}
         </ol>
       );
@@ -304,7 +293,7 @@ function ArrangedItems({ state, view, part, index, block, place, opens }: {
           </div>
           <dl class="answer-facts">
             {shownItems(part, block.statements, view.shows).map(({ place: sentence, at }) => (
-              <FactRow key={sentence} state={state} view={view} statement={statement(sentence)} fact={block.facts[at]!} id={`${index}.${sentence}`} />
+              <FactRow key={sentence} view={view} statement={statement(sentence)} fact={block.facts[at]!} id={`${index}.${sentence}`} />
             ))}
           </dl>
         </div>
@@ -312,13 +301,13 @@ function ArrangedItems({ state, view, part, index, block, place, opens }: {
     }
     case 'quote': {
       const sentence = block.statements[0]!;
-      return <Quote state={state} view={view} statement={statement(sentence)} text={block.text} from={block.from} id={`${index}.${sentence}`} />;
+      return <Quote view={view} statement={statement(sentence)} text={block.text} from={block.from} id={`${index}.${sentence}`} />;
     }
   }
 }
 
-function Arranged({ state, view, part, index, blocks, opening }: {
-  state: State; view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
+function Arranged({ view, part, index, blocks, opening }: {
+  view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
 }) {
   const drawn = drawnBlocks(blocks);
   const showing = shownArranged(part, drawn, view.shows);
@@ -332,7 +321,7 @@ function Arranged({ state, view, part, index, blocks, opening }: {
         return (
           <Fragment key={place}>
             {title !== undefined && <h3 class="answer-heading">{title}</h3>}
-            <ArrangedItems state={state} view={view} part={part} index={index} block={block} place={place} opens={opening && place === 0} />
+            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={opening && place === 0} />
           </Fragment>
         );
       })}
@@ -340,7 +329,7 @@ function Arranged({ state, view, part, index, blocks, opening }: {
   );
 }
 
-function Reply({ state, view, empty, dimmed = false }: { state: State; view: TurnView; empty: string; dimmed?: boolean }) {
+function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
   const parts = answer.parts.map((part, index) => ({ part, index, opening: index === 0 && !answer.direct })).filter(({ part }) => partShows(part, view.shows));
@@ -351,17 +340,17 @@ function Reply({ state, view, empty, dimmed = false }: { state: State; view: Tur
     <div class={`reply${dimmed ? ' dimmed' : ''}`} data-testid="answer">
       {opens && (
         <div class="msg echo lead">
-          <Statement state={state} view={view} statement={opens.statement} id={opens.id} />
+          <Statement view={view} statement={opens.statement} id={opens.id} />
         </div>
       )}
       {rest && (
         <div class="msg echo agentic-answer">
-          {answer.direct && !opens && <Statement state={state} view={view} statement={answer.direct} id="direct" />}
+          {answer.direct && !opens && <Statement view={view} statement={answer.direct} id="direct" />}
           {parts.map(({ part, index, opening }) => (
             <section class="answer-part" key={index}>
               {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
-              {part.blocks && <Arranged state={state} view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
-              {part.records?.map((statement, place) => <Found key={`record-${place}`} state={state} view={view} statement={statement} id={`${index}.r${place}`} />)}
+              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
+              {part.records?.map((statement, place) => <Found key={`record-${place}`} view={view} statement={statement} id={`${index}.r${place}`} />)}
             </section>
           ))}
           {gaps.map(gap => <p key={gap} class="answer-empty" data-testid="answer-gap">{gap}</p>)}
@@ -376,7 +365,7 @@ function ChangedSince({ at }: { at: string | null }) {
   return <div class="since-label" data-testid="changed-since">Changed since {at === null ? 'then' : askedWhen(at)}</div>;
 }
 
-function SinceList({ state, view, since, at }: { state: State; view: TurnView; since: readonly AnswerStatement[]; at: string | null }) {
+function SinceList({ view, since, at }: { view: TurnView; since: readonly AnswerStatement[]; at: string | null }) {
   const shown = since.map((statement, place) => ({ statement, place })).filter(({ statement }) => view.shows(statement.citation_indexes));
   if (shown.length === 0) return null;
   return (
@@ -384,8 +373,8 @@ function SinceList({ state, view, since, at }: { state: State; view: TurnView; s
       <ChangedSince at={at} />
       <ul class="since-items selectable">
         {shown.map(({ statement, place }) => (
-          <li key={place} class={lit(state, view, `since.${place}`) ? 'on' : undefined} data-testid="since-item" data-reading-anchor={`since.${place}`}>
-            <span><span data-testid="since-text">{statement.text}</span><Markers state={state} view={view} statement={statement} id={`since.${place}`} /></span>
+          <li key={place} class={lit(view, statement.citation_indexes) ? 'on' : undefined} data-testid="since-item" data-reading-anchor={`since.${place}`}>
+            <span><span data-testid="since-text">{statement.text}</span><PrivateHint view={view} citations={statement.citation_indexes} /></span>
           </li>
         ))}
       </ul>
@@ -416,29 +405,78 @@ function containerMeta(source: Extract<AnswerSource, { kind: 'container' }>, pro
   return source.key === undefined ? provider : `${provider} · ${source.key}`;
 }
 
-const LIVE_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['ticket', 'page', 'container']);
+const SECTION_WORDS: Record<AnswerSource['kind'], [string, string]> = {
+  record: ['meeting', 'meetings'], original: ['original source', 'original sources'], follow_up: ['follow-up', 'follow-ups'],
+  project: ['project', 'projects'], person: ['person', 'people'], tool: ['tool', 'tools'], ticket: ['ticket', 'tickets'],
+  page: ['page', 'pages'], container: ['container', 'containers'],
+};
+const SECTION_THRESHOLD = 8;
+
+function SourceRow({ state, view, group, index }: { state: State; view: TurnView; group: SourceGroup; index: number }) {
+  const open = state.sources?.turn === view.id && state.sources.open === index;
+  const source = firstSource(view, group);
+  const row = source.kind === 'follow_up' ? followUpRow(state, source) : null;
+  const meta = source.kind === 'original' ? originalMeta(source, group, 'passages')
+    : source.kind === 'container' ? containerMeta(source, externalSourceProvider(source, state.tools?.items))
+      : row ? ownerAndStatus(row, state.status?.account?.membership_id) : '';
+  const scopes = privateScopes(view.answer.sources, group.indexes);
+  const button = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasOpen.current && open) button.current?.parentElement?.querySelector('.inline-source-head')?.scrollIntoView({ block: 'nearest' });
+    if (wasOpen.current && !open && state.sources?.open === null) button.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
+  return (
+    <div class="source-entry" data-reading-anchor={`source.${index}`}>
+      <button type="button" ref={button} class={`source-row${open ? ' on' : ''}`} data-testid="source-row" aria-pressed={open} aria-expanded={open}
+        title={source.kind === 'original' ? source.label : undefined} onClick={() => chooseSource(index, view.id)}>
+        <KindIcon source={source} />
+        <span class="label">{sourceName(source, state.sources)}</span>
+        {meta && <span class="meta">{meta}</span>}
+        {scopes.map(scope => <span key={scope} class="row-lock" data-testid="source-lock" title={scope}><Lock />{scope}</span>)}
+        <Chevron />
+      </button>
+      {open && <SourceDetail state={state} />}
+    </div>
+  );
+}
+
+function SourceSection({ kind, expanded, count, turn, children }: {
+  kind: AnswerSource['kind']; expanded: boolean; count: number; turn: string; children: ComponentChildren;
+}) {
+  const [singular, plural] = SECTION_WORDS[kind];
+  const section = useRef<HTMLDivElement>(null);
+  const wasExpanded = useRef(expanded);
+  useLayoutEffect(() => {
+    if (expanded && !wasExpanded.current) section.current?.querySelector('.source-row')?.scrollIntoView({ block: 'nearest' });
+    wasExpanded.current = expanded;
+  }, [expanded]);
+  return <div class="source-section" ref={section}>
+    <button type="button" class="source-section-toggle" data-testid="source-section" aria-expanded={expanded}
+      onClick={() => toggleSourceSection(turn, kind)}>
+      <Chevron /><span>{count} {count === 1 ? singular : plural}</span>
+    </button>
+    {expanded && children}
+  </div>;
+}
 
 function SourceRows({ state, view }: { state: State; view: TurnView }) {
-  const open = paneOn(state, view) ? state.sources?.open ?? null : null;
+  const row = (group: SourceGroup, index: number) => <SourceRow key={group.indexes[0]} state={state} view={view} group={group} index={index} />;
+  if (view.groups.length <= SECTION_THRESHOLD) return <div class="source-rows">{view.groups.map(row)}</div>;
+  const sections = new Map<AnswerSource['kind'], { group: SourceGroup; index: number }[]>();
+  view.groups.forEach((group, index) => {
+    const kind = firstSource(view, group).kind;
+    const rows = sections.get(kind) ?? [];
+    rows.push({ group, index });
+    sections.set(kind, rows);
+  });
   return (
-    <div class="source-rows">{view.groups.map((group, index) => {
-      const source = firstSource(view, group);
-      const row = source.kind === 'follow_up' ? followUpRow(state, source) : null;
-      const meta = source.kind === 'original' ? originalMeta(source, group, 'passages')
-        : source.kind === 'container' ? containerMeta(source, externalSourceProvider(source, state.tools?.items))
-          : row ? ownerAndStatus(row, state.status?.account?.membership_id) : '';
-      return (
-        <button type="button" key={index} class={`source-row${open === index ? ' on' : ''}`} data-testid="source-row" aria-pressed={open === index}
-          title={source.kind === 'original' ? source.label : undefined} onClick={() => chooseSource(index, null, view.id)}>
-          <span class="marker">{index + 1}</span>
-          <KindIcon source={source} />
-          <span class="label">{sourceName(source, state.sources)}</span>
-          {meta && <span class="meta">{meta}</span>}
-          {source.private && !LIVE_KINDS.has(source.kind) && (
-            <span class="row-lock" data-testid="source-lock" role="img" aria-label="Only you can read this" title="Only you can read this"><Lock /></span>
-          )}
-        </button>
-      );
+    <div class="source-rows">{[...sections].map(([kind, rows]) => {
+      const expanded = state.sources?.sections[view.id]?.includes(kind) === true;
+      return <SourceSection key={kind} kind={kind} expanded={expanded} count={rows.length} turn={view.id}>
+        {expanded && rows.map(({ group, index }) => row(group, index))}
+      </SourceSection>;
     })}</div>
   );
 }
@@ -458,13 +496,12 @@ function CopyAnswer({ turn }: { turn: TimelineTurn }) {
   );
 }
 
-const KEPT_KINDS: ReadonlySet<AnswerSource['kind']> = new Set(['record', 'original']);
 const PLACES_NAMED = 3;
 
 function placesOf(state: State, view: TurnView): string | null {
   const names = new Map([...state.projects.items, ...state.archivedProjects.items].map(project => [project.project_id, project.name]));
   const filed = new Set<string>();
-  let onlyMe = false;
+  const restricted = new Set<string>();
   for (const group of view.groups) {
     for (const at of group.indexes) {
       const source = view.answer.sources[at]!;
@@ -472,10 +509,12 @@ function placesOf(state: State, view: TurnView): string | null {
         const name = names.get(id);
         if (name !== undefined) filed.add(name);
       }
-      if (source.private && KEPT_KINDS.has(source.kind)) onlyMe = true;
+      const scope = privateScope(source);
+      if (scope !== undefined) restricted.add(scope);
     }
   }
-  const places = [...[...filed].sort((left, right) => left.localeCompare(right)), ...(onlyMe ? ['Only me'] : [])];
+  if (view.groups.length > SECTION_THRESHOLD && restricted.size > 0) return 'Includes private items';
+  const places = [...[...filed].sort((left, right) => left.localeCompare(right)), ...restricted];
   if (places.length === 0) return null;
   if (places.length > PLACES_NAMED) return `${places.slice(0, 2).join(', ')} and ${places.length - 2} more`;
   return places.length === 1 ? places[0]! : `${places.slice(0, -1).join(', ')} and ${places.at(-1)!}`;
@@ -488,9 +527,15 @@ function TurnFoot({ state, turn, view, took, again, copy, fold = false }: {
   const what = count > 0 ? (count === 1 ? '1 source' : `${count} sources`) : took && !recallOnly(turn) ? lookedThrough(took.receipt) : null;
   const label = [what, count > 0 ? placesOf(state, view) : null, took ? duration(took.took) : null].filter(Boolean).join(' · ');
   const listed = state.sources?.listed.includes(view.id) === true;
+  const foot = useRef<HTMLDivElement>(null);
+  const wasListed = useRef(listed);
+  useLayoutEffect(() => {
+    if (listed && !wasListed.current) foot.current?.querySelector('.source-row, .source-section-toggle')?.scrollIntoView({ block: 'nearest' });
+    wasListed.current = listed;
+  }, [listed]);
   if (label === '' && !again && !copy && !fold) return null;
   return (
-    <div class="turn-foot" data-testid="turn-foot">
+    <div class="turn-foot" data-testid="turn-foot" data-reading-anchor="sources" ref={foot}>
       <div class="foot-line">
         {label !== '' && (count > 0 ? (
           <button type="button" class={`foot-toggle${listed ? ' open' : ''}`} data-testid="sources-toggle" aria-expanded={listed} onClick={() => toggleSourceList(view.id)}>
@@ -549,16 +594,16 @@ function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) 
 }
 
 function FullTurn({ state, turn, took, current }: { state: State; turn: TimelineTurn; took: AskTook | undefined; current: boolean }) {
-  const view = turnView(turn, checksOf(turn, state));
+  const view = turnView(turn, checksOf(turn, state), state);
   const omitted = allOmitted(turn, view.checks);
   return (
     <div class="turn" data-testid="turn" data-turn={turn.id}>
       <Asked text={originalQuestion(turn)} turn={turn.id} selected={state.ask?.opened === turn.id && state.ask.openedAt === state.ask.asked.length} />
       <ClarificationMessages turn={turn} />
       <EarlierMessages turn={turn} state={state} />
-      {!omitted && turn.since && <SinceList state={state} view={view} since={turn.since} at={againAt(state, turn)} />}
+      {!omitted && turn.since && <SinceList view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} />}
+        : !recallOnly(turn) && <Reply view={view} empty={nothingMatched(turn.answer)} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={took} again={!current && askAgainOffered(turn)} copy={!omitted || turn.recalled !== undefined} />
     </div>
@@ -566,10 +611,10 @@ function FullTurn({ state, turn, took, current }: { state: State; turn: Timeline
 }
 
 function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn; opened: boolean }) {
-  const view = turnView(turn, checksOf(turn, state));
+  const view = turnView(turn, checksOf(turn, state), state);
   const omitted = allOmitted(turn, view.checks);
   const messages = turn.recalled && recalledMessages(turn, state.timeline.entries);
-  const first = view.lead?.statement.text ?? answerSentences(turn.answer).find(([, sentence]) => view.shows(sentence.citation_indexes))?.[1].text;
+  const first = view.lead?.statement ?? answerSentences(turn.answer).find(([, sentence]) => view.shows(sentence.citation_indexes))?.[1];
   const preview = messages?.[0]?.text ?? missingEarlierMessage(turn.recalled?.length, messages?.length ?? 0);
   return (
     <div class="folded-turn" data-turn={turn.id}>
@@ -577,7 +622,7 @@ function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn;
       <ClarificationMessages turn={turn} />
       {opened ? <OpenedTurn state={state} turn={turn} view={view} omitted={omitted} /> : (
         <button type="button" class="msg echo folded" data-testid="timeline-row" aria-expanded="false" onClick={() => toggleTurn(turn.id)}>
-          <span class="short">{preview ?? (omitted ? UNREADABLE_ANSWER : first ?? nothingMatched(turn.answer))}</span>
+          <span class="short">{preview ?? (omitted ? UNREADABLE_ANSWER : first?.text ?? nothingMatched(turn.answer))}</span>{preview === undefined && !omitted && first && <PrivateHint view={view} citations={first.citation_indexes} />}
         </button>
       )}
     </div>
@@ -588,9 +633,9 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
   return (
     <div class="opened" data-testid="opened-turn">
       <EarlierMessages turn={turn} state={state} />
-      {!omitted && turn.since && <SinceList state={state} view={view} since={turn.since} at={againAt(state, turn)} />}
+      {!omitted && turn.since && <SinceList view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply state={state} view={view} empty={nothingMatched(turn.answer)} dimmed />}
+        : !recallOnly(turn) && <Reply view={view} empty={nothingMatched(turn.answer)} dimmed />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={turn.recalled === undefined || askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
     </div>
@@ -713,8 +758,6 @@ function Stamp({ at }: { at: string }) {
   return <div class="note stamp" role="separator" data-testid="stamp">{askedStamp(at)}</div>;
 }
 
-const FOLLOW_PX = 40;
-
 export function AskView({ state }: { state: State }) {
   const thread = state.ask!;
   const turns = askThread(state);
@@ -742,7 +785,7 @@ export function AskView({ state }: { state: State }) {
   const rememberReading = () => {
     const view = scroller.current;
     if (!view) return;
-    if (view.scrollHeight - view.scrollTop - view.clientHeight < FOLLOW_PX) { savePosition({ kind: 'bottom' }); return; }
+    if (view.scrollHeight - view.scrollTop - view.clientHeight < 1) { savePosition({ kind: 'bottom' }); return; }
     // Anchors are in document order.
     const items = anchors.current ??= view.querySelectorAll('[data-reading-anchor], .msg.you, .folded');
     const bounds = view.getBoundingClientRect();
@@ -782,17 +825,7 @@ export function AskView({ state }: { state: State }) {
     const view = scroller.current, saved = reading.current;
     if (view && saved && (view.clientWidth !== saved.width || view.clientHeight !== saved.height)) restoreReading();
   };
-  const chooseReading = (event: MouseEvent) => {
-    // Runs in the capture phase, before chooseSource changes the pane width.
-    const view = scroller.current;
-    const marker = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-reading-focus]') : null;
-    const turn = marker?.closest('[data-turn]');
-    const element = marker && turn?.querySelector(`[data-reading-anchor="${CSS.escape(marker.dataset.readingFocus!)}"]`);
-    // Measured now: the position last recorded can still hold a sentence after the view came back to the end without a scroll.
-    if (view && element) savePosition(anchorPosition(element,
-      view.scrollHeight - view.scrollTop - view.clientHeight < FOLLOW_PX && turn?.getAttribute('data-turn') === turns.at(-1)?.id));
-  };
-  useLayoutEffect(() => { anchors.current = null; }, [thread.seq, turns.length, thread.opened, state.timeline.turns, state.timeline.checks]);
+  useLayoutEffect(() => { anchors.current = null; }, [thread.seq, turns.length, thread.opened, state.timeline.turns, state.timeline.checks, state.sources?.listed, state.sources?.open, state.sources?.sections]);
   useLayoutEffect(() => {
     const view = scroller.current;
     if (!view) return;
@@ -810,8 +843,7 @@ export function AskView({ state }: { state: State }) {
   }, [thread.asked, asking === null, failed, clarify]);
   useLayoutEffect(restoreReading, [entries.map(turn => turn.id).join(' ')]);
   // Restored here before paint; the observer below covers native window resizing, which can happen without a render.
-  const paneOpen = state.sources?.open != null;
-  useLayoutEffect(keepReading, [paneOpen, state.sidebarOpen]);
+  useLayoutEffect(keepReading, [sidebarShown(state)]);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(keepReading);
     if (scroller.current) observer.observe(scroller.current);
@@ -827,7 +859,7 @@ export function AskView({ state }: { state: State }) {
   };
   const full = fullTurns(thread);
   return (
-    <section class="ask timeline" data-testid="ask-view" aria-live="polite" ref={scroller} onScroll={onScroll} onClickCapture={chooseReading}>
+    <section class="ask timeline" data-testid="ask-view" aria-live="polite" ref={scroller} onScroll={onScroll}>
       {rows.map((turn, index) => (
         <Fragment key={turn.id}>
           {stamped(turn.asked_at, rows[index - 1]?.asked_at) && <Stamp at={turn.asked_at} />}
@@ -923,15 +955,15 @@ const SECTIONS = [['decisions', 'Decisions'], ['actions', 'Actions'], ['rational
 
 const VISIBILITY: Record<ApprovedRecord['visibility'], string> = { project: 'Visible to project members', approver: 'Only the approver' };
 
-export function RecordDetail({ record, headed = true, lit }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string> }) {
+export function RecordDetail({ record, headed = true, lit, scrollToCited = true }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string>; scrollToCited?: boolean }) {
   const participants = [...record.participants, ...(record.participants_more ? ['Additional participants not shown'] : [])];
   const detail = useRef<HTMLDivElement>(null);
   const on = (item: RecordItem) => lit?.has(item.atom_id) === true;
   // Which item is first lit, so the record read again never scrolls back to it.
   const first = SECTIONS.flatMap(([key]) => record[key].items).find(on)?.atom_id;
   useLayoutEffect(() => {
-    if (first !== undefined) detail.current?.querySelector('[data-cited="true"]')?.scrollIntoView({ block: 'center' });
-  }, [first]);
+    if (scrollToCited && first !== undefined) detail.current?.querySelector('[data-cited="true"]')?.scrollIntoView({ block: 'center' });
+  }, [first, scrollToCited]);
   return (
     <div class="source-detail selectable" data-testid="record" ref={detail}>
       {headed && <h2>{record.title ?? UNTITLED}</h2>}
@@ -995,11 +1027,6 @@ function OriginalSource({ state, target, source }: { state: State; target: PaneT
   const sources = state.sources!;
   const reads = sources.evidence?.group === target.number ? sources.evidence.reads : {};
   const places = target.group.indexes;
-  const count = places.length;
-  const answer = activeTurn(state)?.answer;
-  const focused = answer ? answerSentences(answer).find(([id]) => id === sources.focus)?.[1].citation_indexes ?? [] : [];
-  const lit = places.filter(index => focused.includes(index));
-  const light = lit.length > 0 && lit.length < count;
   const all = places.map(index => reads[index] ?? { loading: true } as const);
   const failure = all.find(read => !read.loading && 'failure' in read);
   const verified = all.flatMap(read => !read.loading && 'value' in read ? [read.value] : [])[0];
@@ -1025,7 +1052,7 @@ function OriginalSource({ state, target, source }: { state: State; target: PaneT
         return (
           <Fragment key={index}>
             {sharedReview === undefined && read.value.imported_meeting_review !== undefined && <SourceReviewBadge review={read.value.imported_meeting_review} />}
-            <div class={`passage selectable${light && lit.includes(index) ? ' on' : ''}`} data-testid="evidence-text">
+            <div class="passage selectable" data-testid="evidence-text">
               <Passage text={read.value.text} label={read.value.label} />
             </div>
           </Fragment>
@@ -1080,14 +1107,14 @@ function WorkspaceSource({ source }: { source: Extract<AnswerSource, { kind: 'pr
   );
 }
 
-export function SourcePane({ state }: { state: State }) {
+export function SourceDetail({ state }: { state: State }) {
   const sources = state.sources!;
   const target = paneTarget(state);
   if (!target) return null;
   const source = target.sources[0]!;
   let body;
   if (source.kind === 'record') {
-    body = <ReadRecord read={sources.records[source.record.record_sha256]}>{record => <RecordDetail record={record} lit={litAtoms(state, target)} />}</ReadRecord>;
+    body = <ReadRecord read={sources.records[source.record.record_sha256]}>{record => <RecordDetail record={record} lit={litAtoms(target)} scrollToCited={false} />}</ReadRecord>;
   } else if ('permalink' in source) {
     body = <ExternalSource key={`${source.tool_id}:${source.permalink}`} source={source} provider={externalSourceProvider(source, state.tools?.items)} />;
   } else if (source.kind === 'original') {
@@ -1098,18 +1125,15 @@ export function SourcePane({ state }: { state: State }) {
     body = <WorkspaceSource source={source} />;
   }
   return (
-    <aside class="source-pane" data-testid="source-pane" aria-label="Source">
-      <div class="pane-head">
-        <div class="pane-kind">
-          <span class="marker on">{target.number + 1}</span>
-          <span class="section-label">{paneHeading(source, state)}</span>
-        </div>
-        <div class="pane-actions">
+    <div class="inline-source" data-testid="source-detail" role="region" aria-label="Source">
+      <div class="inline-source-head">
+        <span class="section-label">{paneHeading(source, state)}</span>
+        <div class="inline-source-actions">
           {fullPageOffered(state) && <button type="button" class="link-button" data-testid="source-open" onClick={openFullPage}>Open</button>}
-          <button type="button" class="icon-button" aria-label="Close sources" data-testid="source-close" onClick={closeSources}><Close /></button>
+          <button type="button" class="icon-button" aria-label="Close source" data-testid="source-close" onClick={closeSources}><Close /></button>
         </div>
       </div>
       {body}
-    </aside>
+    </div>
   );
 }

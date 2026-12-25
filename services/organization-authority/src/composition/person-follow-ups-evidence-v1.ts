@@ -1,5 +1,6 @@
 import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
+  PERSON_EVIDENCE_LABEL_MAX_BYTES_V1,
   validatePersonFollowUpEvidenceV1,
   type PersonFollowUpEvidenceV1,
 } from '@echo-brain/organization-api';
@@ -115,6 +116,13 @@ function unowned(row: Pick<ImpactItemRowV1, 'run_id' | 'owner_match' | 'send_inc
 }
 function ownerName(people: Context['people'], row: Pick<ImpactItemRowV1, 'run_id' | 'owner_match' | 'send_included' | 'owner_membership_id'>): string {
   return unowned(row) ? NO_OWNER : openItemNameV1(people, row.owner_membership_id);
+}
+
+function expectedTitle(expected: string): string {
+  if (Buffer.byteLength(expected) <= PERSON_EVIDENCE_LABEL_MAX_BYTES_V1) return expected || DEFAULT_TITLE;
+  const bytes = Buffer.from(expected);
+  const end = bytes.lastIndexOf(' ', PERSON_EVIDENCE_LABEL_MAX_BYTES_V1 - Buffer.byteLength('…'));
+  return end > 0 ? `${bytes.toString('utf8', 0, end)}…` : DEFAULT_TITLE;
 }
 
 const stale = (): never => { throw new AuthorityOperationError('stale_access_state', 'A follow-up is no longer available to this person'); };
@@ -284,14 +292,15 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
     if (!access.see_row) return undefined;
     const live = opened !== undefined && access.see_outside && openItemCurrentV1(opened) !== undefined ? opened : undefined;
     // A chat follow-up never takes the due date of the item it is about.
-    const own = row.due_on !== null || openItemIsFromChatV1(row);
+    const own = row.due_on !== null || facts.from_chat;
     const due = own ? row.due_on ?? '' : live === undefined ? '' : openItemCurrentV1(live)?.due_at ?? '';
-    const liveTitle = live === undefined ? '' : impactCardLineV1(live.label);
     const expected = impactCardLineV1(row.expected);
+    const preferTask = facts.from_chat && live?.kind === 'note' && expected !== '';
+    const liveTitle = live === undefined || preferTask ? '' : impactCardLineV1(live.label);
     const decision = decisionPart(entry);
     const readable = decision === undefined || row.record_sha256 === null ? undefined : context.decisions.get(row.record_sha256);
     const evidence = (withLive: boolean, withDecision: boolean): PersonFollowUpEvidenceV1 => {
-      const title = (withLive ? liveTitle : '') || expected || DEFAULT_TITLE;
+      const title = (withLive ? liveTitle : '') || expectedTitle(expected);
       const decided = decision?.first_line === null || decision?.first_line === undefined ? '' : impactCardLineV1(decision.first_line);
       return validatePersonFollowUpEvidenceV1({
         item_id: row.item_id, kind: openItemKindV1(row.pointer), title, owner: ownerName(context.people, row), status: row.state,
