@@ -170,7 +170,7 @@ function seedAuthority(
     authority_id: seed.authority_id,
     organization_id: seed.organization_id,
   });
-  const descriptor = signer.inspectSync();
+  const descriptor = signer.inspect();
   const descriptorSha256 = organizationAuthorityPinSha256(descriptor);
   const database = openAuthorityDatabase(
     join(state.state_directory, "authority.sqlite"),

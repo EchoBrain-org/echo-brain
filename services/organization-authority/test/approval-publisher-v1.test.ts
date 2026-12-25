@@ -660,7 +660,7 @@ describe('approval publisher: failures', () => {
     f.core.decide('desktop', f.approve(), () => f.session);
     let ready = false, inspections = 0;
     const inspect = f.context.signer.inspect.bind(f.context.signer);
-    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: async () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
+    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
     await expect(publisher.appendFinalizedApprovalsToV4(signal())).rejects.toThrow('signer unavailable');
     expect(f.recordCount()).toBe(0);
     ready = true;

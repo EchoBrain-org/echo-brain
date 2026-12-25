@@ -110,7 +110,7 @@ export function testAuthority(
       descriptor,
       organizationAuthorityPinSha256(descriptor),
     ),
-    sign: async (message, expectedKeyId) => {
+    sign: (message, expectedKeyId) => {
       expect(expectedKeyId).toBe(signingKey.key_id);
       return normalizeP256LowS(
         signMessage("sha256", message, {

@@ -95,10 +95,10 @@ describe("V4 organization-record append", () => {
       const append = (appended: V4RecordEnvelopeView & JsonObject) => app.append({
         approval_id: "approval-project-facts", action: "approve", semantic_idempotency_key: semantic,
         approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-        envelope_factory: { create: async () => appended },
+        envelope_factory: { create: () => appended },
         receipt_factory: {
           createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: semantic, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: null, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
-          sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+          sign: ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
         },
       });
       const shared = { ...envelope, body: { ...envelope.body, human_act_resolution_ref: { ...envelope.body.human_act_resolution_ref, share_transcript: true } } } as unknown as V4RecordEnvelopeView & JsonObject;
@@ -163,10 +163,10 @@ describe("V4 organization-record append", () => {
         new OrganizationRecordAppenderV4(db, COORDINATES, projectors(policy_id)).append({
           approval_id: envelope.body.human_act_resolution_ref.approval_id, action: "approve", semantic_idempotency_key: envelope.body.semantic_idempotency_key,
           approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-          envelope_factory: { create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never },
+          envelope_factory: { create: (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never },
           receipt_factory: {
             createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: receiptEnvelope.body.semantic_idempotency_key, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: receiptEnvelope.body.predecessor_record_sha256, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
-            sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+            sign: ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
           },
         });
       const records = () => db.prepare("SELECT count(*) FROM organization_record_log").pluck().get();
@@ -355,7 +355,7 @@ describe("V4 organization-record append", () => {
       // Unsigned project-readable filler pushes the oldest record past a full page.
       const unsignedReceipt: V4ReceiptFactory = {
         ...receiptFactory(authority, { sign_calls: { value: 0 } }),
-        sign: async ({ receipt_seed }) => ({ body: receipt_seed }),
+        sign: ({ receipt_seed }) => ({ body: receipt_seed }),
         verify: ({ receipt }) => receipt as JsonObject,
       };
       for (let index = 1; index < 101; index += 1) {
@@ -368,7 +368,7 @@ describe("V4 organization-record append", () => {
           approved_at: "2026-08-21T12:02:00.000Z",
           authorization_witness: {},
           envelope_factory: {
-            create: async (allocation) => ({
+            create: (allocation) => ({
               record_sha256: sha256Digest(approval_id),
               body: {
                 schema_version: 4, kind: "echo-organization-record-envelope-v4",
@@ -633,13 +633,13 @@ describe("V4 organization-record append", () => {
       const real = receiptFactory(authority, { sign_calls: { value: 0 } });
       const wrong: V4ReceiptFactory = {
         ...real,
-        sign: async ({ envelope }) =>
-          (await createOrganizationRecordReceiptV2(
+        sign: ({ envelope }) =>
+          createOrganizationRecordReceiptV2(
             { envelope: envelope as never, record_position: 1, issued_at: "2026-08-21T12:04:00.000Z" },
             authority.pinned,
             COORDINATES.state_lineage_id,
             authority.sign, RECORD_INPUT_CODECS,
-          )) as unknown as JsonObject,
+          ) as unknown as JsonObject,
       };
       await expect(app.append(appendInput({ authority, receipt: wrong }))).rejects.toThrow("committed receipt seed");
       expect(db.prepare("SELECT count(*) FROM organization_record_signed_receipt").pluck().get()).toBe(0);
@@ -736,7 +736,7 @@ describe("V4 organization-record append", () => {
           "SELECT canonical_envelope FROM organization_record_log WHERE position = 1",
         )
         .get() as { canonical_envelope: string };
-      const wrongSeedReceipt = await createOrganizationRecordReceiptV2(
+      const wrongSeedReceipt = createOrganizationRecordReceiptV2(
         {
           envelope: parseCanonicalJson(row.canonical_envelope) as never,
           record_position: 1,

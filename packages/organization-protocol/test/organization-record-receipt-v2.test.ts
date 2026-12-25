@@ -50,11 +50,11 @@ import type { TestAuthority } from "./fixtures/record-v4-fixture.js";
 
 const codecs = RECORD_INPUT_CODECS;
 
-async function createEnvelope(
+function createEnvelope(
   authority: TestAuthority,
   policyId: ApprovalDecisionPolicyIdV1 = RESTRICTED_REVIEWER_PERSON_POLICY_ID,
   predecessor: { position: number; sha256: Sha256Digest } | null = null,
-): Promise<OrganizationRecordEnvelopeV4> {
+): OrganizationRecordEnvelopeV4 {
   return createOrganizationRecordEnvelopeV4(
     envelopeInput(policyId, predecessor),
     authority.pinned,
@@ -80,7 +80,7 @@ function issue(
   envelope: OrganizationRecordEnvelopeV4,
   recordPosition: number,
   signer: AuthorityDetachedSigner = authority.sign,
-): Promise<OrganizationRecordReceiptV2> {
+): OrganizationRecordReceiptV2 {
   return createOrganizationRecordReceiptV2(
     receiptInput(envelope, recordPosition),
     authority.pinned,
@@ -90,27 +90,27 @@ function issue(
   );
 }
 
-async function genesisReceipt(): Promise<{
+function genesisReceipt(): {
   authority: TestAuthority;
   envelope: OrganizationRecordEnvelopeV4;
   receipt: OrganizationRecordReceiptV2;
-}> {
+} {
   const authority = testAuthority();
-  const envelope = await createEnvelope(authority);
-  const receipt = await issue(authority, envelope, 1);
+  const envelope = createEnvelope(authority);
+  const receipt = issue(authority, envelope, 1);
   return { authority, envelope, receipt };
 }
 
-async function signReceiptBody(
+function signReceiptBody(
   body: OrganizationRecordReceiptBodyV2,
   authority: TestAuthority,
-): Promise<OrganizationRecordReceiptV2> {
+): OrganizationRecordReceiptV2 {
   const receiptSha256 = organizationRecordReceiptBodyV2Sha256(body);
   const signatureInput = buildOrganizationRecordReceiptSignatureInputV2(
     body,
     authority.descriptor.signing_key.key_id,
   );
-  const signature = await authority.sign(
+  const signature = authority.sign(
     organizationRecordReceiptSignatureInputV2Bytes(signatureInput),
     authority.descriptor.signing_key.key_id,
   );
@@ -133,8 +133,8 @@ function replaceBody(
 }
 
 describe("private D3-3 organization record receipt v2", () => {
-  it("freezes exact body, wrapper, digest, and signature-input shapes", async () => {
-    const { envelope, receipt } = await genesisReceipt();
+  it("freezes exact body, wrapper, digest, and signature-input shapes", () => {
+    const { envelope, receipt } = genesisReceipt();
     expect(Object.keys(receipt).sort()).toEqual([
       "body",
       "receipt_sha256",
@@ -187,19 +187,19 @@ describe("private D3-3 organization record receipt v2", () => {
     );
   });
 
-  it("derives each policy's outcome and verifies the exact envelope", async () => {
+  it("derives each policy's outcome and verifies the exact envelope", () => {
     const authority = testAuthority();
     for (const policyId of [
       RESTRICTED_REVIEWER_PERSON_POLICY_ID,
       PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
     ] as const) {
       const predecessor = { position: 7, sha256: digest("7") };
-      const envelope = await createEnvelope(
+      const envelope = createEnvelope(
         authority,
         policyId,
         predecessor,
       );
-      const receipt = await issue(authority, envelope, 8);
+      const receipt = issue(authority, envelope, 8);
       expect(
         verifyOrganizationRecordReceiptV2(
           receipt,
@@ -220,34 +220,34 @@ describe("private D3-3 organization record receipt v2", () => {
     }
   });
 
-  it("accepts only the exact next append allocation", async () => {
+  it("accepts only the exact next append allocation", () => {
     const authority = testAuthority();
-    const genesis = await createEnvelope(authority);
-    await expect(
+    const genesis = createEnvelope(authority);
+    expect(() =>
       issue(authority, genesis, 2),
-    ).rejects.toThrow("does not continue the envelope predecessor");
-    const chained = await createEnvelope(
+    ).toThrow("does not continue the envelope predecessor");
+    const chained = createEnvelope(
       authority,
       RESTRICTED_REVIEWER_PERSON_POLICY_ID,
       { position: 9, sha256: digest("9") },
     );
-    await expect(
+    expect(() =>
       issue(authority, chained, 9),
-    ).rejects.toThrow("does not continue the envelope predecessor");
-    await expect(issue(authority, chained, 10)).resolves.toBeDefined();
+    ).toThrow("does not continue the envelope predecessor");
+    expect(issue(authority, chained, 10)).toBeDefined();
 
-    const exhausted = await createEnvelope(
+    const exhausted = createEnvelope(
       authority,
       RESTRICTED_REVIEWER_PERSON_POLICY_ID,
       { position: Number.MAX_SAFE_INTEGER, sha256: digest("8") },
     );
-    await expect(
+    expect(() =>
       issue(authority, exhausted, Number.MAX_SAFE_INTEGER),
-    ).rejects.toThrow("does not continue the envelope predecessor");
+    ).toThrow("does not continue the envelope predecessor");
   });
 
-  it("rejects a rejection, an approval without facts, head drift, chain drift, and body shape drift", async () => {
-    const { receipt } = await genesisReceipt();
+  it("rejects a rejection, an approval without facts, head drift, chain drift, and body shape drift", () => {
+    const { receipt } = genesisReceipt();
     for (const [patch, message] of [
       [{ event_kind: "rejected" }, "event kind is unsupported"],
       [{ policy_fact_outcome: { kind: "none" } }, "unexpected shape"],
@@ -279,8 +279,8 @@ describe("private D3-3 organization record receipt v2", () => {
     ).toThrow("unexpected shape");
   });
 
-  it("denies every re-signed receipt-to-envelope binding mutation", async () => {
-    const { authority, envelope, receipt } = await genesisReceipt();
+  it("denies every re-signed receipt-to-envelope binding mutation", () => {
+    const { authority, envelope, receipt } = genesisReceipt();
     const mutations: readonly Record<string, unknown>[] = [
       { authority_id: "oau_00000000-0000-4000-8000-000000000003" },
       { organization_id: "org_00000000-0000-4000-8000-000000000004" },
@@ -299,7 +299,7 @@ describe("private D3-3 organization record receipt v2", () => {
       const body = validateOrganizationRecordReceiptBodyV2(
         replaceBody(receipt.body, patch),
       );
-      const candidate = await signReceiptBody(body, authority);
+      const candidate = signReceiptBody(body, authority);
       expect(() =>
         verifyOrganizationRecordReceiptV2(
           candidate,
@@ -311,7 +311,7 @@ describe("private D3-3 organization record receipt v2", () => {
       ).toThrow();
     }
 
-    const anotherEnvelope = await createEnvelope(
+    const anotherEnvelope = createEnvelope(
       authority,
       PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
     );
@@ -325,19 +325,19 @@ describe("private D3-3 organization record receipt v2", () => {
       ),
     ).toThrow("does not bind the exact record envelope v4");
 
-    const chainedEnvelope = await createEnvelope(
+    const chainedEnvelope = createEnvelope(
       authority,
       RESTRICTED_REVIEWER_PERSON_POLICY_ID,
       { position: 5, sha256: digest("5") },
     );
-    const chainedReceipt = await issue(authority, chainedEnvelope, 6);
+    const chainedReceipt = issue(authority, chainedEnvelope, 6);
     const wrongPositionBody = validateOrganizationRecordReceiptBodyV2(
       replaceBody(chainedReceipt.body, {
         record_position: 999,
         record_head_position: 999,
       }),
     );
-    const wrongPosition = await signReceiptBody(wrongPositionBody, authority);
+    const wrongPosition = signReceiptBody(wrongPositionBody, authority);
     expect(() =>
       verifyOrganizationRecordReceiptV2(
         wrongPosition,
@@ -352,7 +352,7 @@ describe("private D3-3 organization record receipt v2", () => {
         predecessor_record_sha256: digest("4"),
       }),
     );
-    const wrongPredecessor = await signReceiptBody(
+    const wrongPredecessor = signReceiptBody(
       wrongPredecessorBody,
       authority,
     );
@@ -367,11 +367,11 @@ describe("private D3-3 organization record receipt v2", () => {
     ).toThrow("does not bind the exact record envelope v4");
   });
 
-  it("snapshots caller-owned input before awaiting the detached signer", async () => {
+  it("snapshots caller-owned input before calling the detached signer", () => {
     const authority = testAuthority();
-    const envelope = await createEnvelope(authority);
+    const envelope = createEnvelope(authority);
     const input = receiptInput(envelope, 1);
-    const mutatingSigner: AuthorityDetachedSigner = async (bytes, keyId) => {
+    const mutatingSigner: AuthorityDetachedSigner = (bytes, keyId) => {
       mutable(input).record_position = 2;
       mutable(input).issued_at = "2026-08-20T13:00:00.000Z";
       mutable(input.envelope.body).envelope_id = "mutated-envelope";
@@ -381,7 +381,7 @@ describe("private D3-3 organization record receipt v2", () => {
       };
       return authority.sign(bytes, keyId);
     };
-    const receipt = await createOrganizationRecordReceiptV2(
+    const receipt = createOrganizationRecordReceiptV2(
       input,
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -397,8 +397,8 @@ describe("private D3-3 organization record receipt v2", () => {
     });
   });
 
-  it("pins the exact Authority key and explicit lineage", async () => {
-    const { authority, envelope, receipt } = await genesisReceipt();
+  it("pins the exact Authority key and explicit lineage", () => {
+    const { authority, envelope, receipt } = genesisReceipt();
     expect(() =>
       verifyOrganizationRecordReceiptV2(
         receipt,
@@ -429,7 +429,7 @@ describe("private D3-3 organization record receipt v2", () => {
         receipt.body,
         alternateSameAuthority.descriptor.signing_key.key_id,
       );
-    const alternateSignature = await alternateSameAuthority.sign(
+    const alternateSignature = alternateSameAuthority.sign(
       organizationRecordReceiptSignatureInputV2Bytes(alternateSignatureInput),
       alternateSameAuthority.descriptor.signing_key.key_id,
     );
@@ -449,8 +449,8 @@ describe("private D3-3 organization record receipt v2", () => {
     ).toThrow("signing key does not match the pinned Authority");
   });
 
-  it("rejects v1 receipt and v4 record signature-domain substitution", async () => {
-    const { authority, envelope, receipt } = await genesisReceipt();
+  it("rejects v1 receipt and v4 record signature-domain substitution", () => {
+    const { authority, envelope, receipt } = genesisReceipt();
     expect(() =>
       validateOrganizationRecordReceiptBodyV2({
         ...receipt.body,
@@ -462,7 +462,7 @@ describe("private D3-3 organization record receipt v2", () => {
       "unexpected shape",
     );
 
-    const v1DomainSignature = await authority.sign(
+    const v1DomainSignature = authority.sign(
       canonicalJsonBytes({
         schema_version: 1,
         kind: "echo-organization-record-receipt-signature-v1",
@@ -495,8 +495,8 @@ describe("private D3-3 organization record receipt v2", () => {
     ).toThrow("signature is invalid");
   });
 
-  it("rejects malformed/high-S signatures and hostile in-memory objects", async () => {
-    const { receipt } = await genesisReceipt();
+  it("rejects malformed/high-S signatures and hostile in-memory objects", () => {
+    const { receipt } = genesisReceipt();
     expect(() =>
       validateOrganizationRecordReceiptV2({
         ...receipt,
@@ -553,8 +553,8 @@ describe("private D3-3 organization record receipt v2", () => {
     expect(() => validateOrganizationRecordReceiptV2(cyclic)).toThrow("cycle");
   });
 
-  it("rejects wrapper/signature-input drift and non-Buffer signer output", async () => {
-    const { authority, envelope, receipt } = await genesisReceipt();
+  it("rejects wrapper/signature-input drift and non-Buffer signer output", () => {
+    const { authority, envelope, receipt } = genesisReceipt();
     expect(() =>
       validateOrganizationRecordReceiptV2({ ...receipt, checkpoint_id: "x" }),
     ).toThrow("unexpected shape");
@@ -573,13 +573,13 @@ describe("private D3-3 organization record receipt v2", () => {
         record_sha256: envelope.record_sha256,
       }),
     ).toThrow("unexpected shape");
-    await expect(
+    expect(() =>
       issue(
         authority,
         envelope,
         1,
-        (async () => "not-a-buffer") as unknown as AuthorityDetachedSigner,
+        (() => "not-a-buffer") as unknown as AuthorityDetachedSigner,
       ),
-    ).rejects.toThrow("signature bytes");
+    ).toThrow("signature bytes");
   });
 });

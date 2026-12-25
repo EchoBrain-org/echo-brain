@@ -169,7 +169,7 @@ export interface CreateOrganizationRecordEnvelopeV4Input {
 export type AuthorityDetachedSigner = (
   canonicalMessage: Buffer,
   expectedKeyId: Sha256Digest,
-) => Promise<Buffer>;
+) => Buffer;
 
 function fail(message: string, cause?: unknown): never {
   return organizationProtocolValidationFailure(message, cause);
@@ -558,13 +558,13 @@ export function verifyOrganizationRecordEnvelopeV4(
   return envelope;
 }
 
-export async function createOrganizationRecordEnvelopeV4(
+export function createOrganizationRecordEnvelopeV4(
   value: CreateOrganizationRecordEnvelopeV4Input,
   pinnedAuthority: PinnedOrganizationAuthority,
   expectedStateLineageId: string,
   sign: AuthorityDetachedSigner,
   codecs: RecordInputCodecRegistryV4,
-): Promise<OrganizationRecordEnvelopeV4> {
+): OrganizationRecordEnvelopeV4 {
   const input = exactObject(value, CREATE_INPUT_KEYS, "Create record envelope v4 input", MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES);
   const aggregate = codecs.validateInput(input.human_act_record_input);
   const authority = resolvePinnedOrganizationAuthority(pinnedAuthority);
@@ -590,7 +590,7 @@ export async function createOrganizationRecordEnvelopeV4(
     "Record envelope v4 signing key descriptor",
   );
   const signature = signerRecordSignature(
-    await sign(
+    sign(
       recordSignatureBytes(body, recordSha256, signingKeyDescriptor.key_id),
       signingKeyDescriptor.key_id,
     ),

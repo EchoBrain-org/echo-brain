@@ -104,7 +104,7 @@ async function buildTemplate(cleanData: string): Promise<string> {
       organization_id: initialized.organization_id,
     });
     // One approved record, so the published generation has a segment and its retrieval databases.
-    const descriptor = signer.inspectSync();
+    const descriptor = signer.inspect();
     const coordinates = { authority_id: lineage.root.authority_id, organization_id: lineage.root.organization_id, state_lineage_id: lineage.root.state_lineage_id };
     await appendSignedApprovalV1(
       new OrganizationRecordAppenderV4(record, coordinates, authorityRecordPolicyProjectorsV1()),

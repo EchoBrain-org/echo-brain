@@ -240,7 +240,7 @@ export function createReadableSearchGenerationReconcilerV1(input: {
   readonly now?: () => string;
 }): ReadableSearchGenerationReconcilerV1<ReconciliationSnapshotV1> {
   const contract = readableSearchGenerationContractV1();
-  const descriptor = input.signer.inspectSync();
+  const descriptor = input.signer.inspect();
   const pinnedAuthority = verifyOrganizationAuthorityPin(
     descriptor,
     organizationAuthorityPinSha256(descriptor),

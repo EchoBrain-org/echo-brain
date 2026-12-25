@@ -26,7 +26,7 @@ function source(f: ApprovalCoreFixtureV1) {
 }
 /** Appends a hand-made record input and witness through the fixture's real appender and the production codecs, under its reference's approval id. */
 async function appendRaw(f: ApprovalCoreFixtureV1, human_act_record_input: { readonly [APPROVAL_DECISION_FIELD_V2]: Mutable } & Mutable, witness: unknown, key = canonicalSha256('raw')) {
-  const descriptor = await f.context.signer.inspect();
+  const descriptor = f.context.signer.inspect();
   const options = { pinned_authority: verifyOrganizationAuthorityPin(descriptor, organizationAuthorityPinSha256(descriptor)), state_lineage_id: f.context.coordinates.state_lineage_id,
     sign: f.context.signer.sign.bind(f.context.signer), codecs: AUTHORITY_RECORD_INPUT_CODECS_V1 };
   const frozen = f.context.state.readFrozenCandidateForApproval(f.approvalId)!;

@@ -78,7 +78,7 @@ export interface ProtocolAuthority {
   readonly sign: (
     message: Buffer,
     expectedKeyId: Sha256Digest,
-  ) => Promise<Buffer>;
+  ) => Buffer;
 }
 
 export function protocolAuthority(): ProtocolAuthority {
@@ -105,7 +105,7 @@ export function protocolAuthority(): ProtocolAuthority {
       descriptor,
       organizationAuthorityPinSha256(descriptor),
     ),
-    sign: async (message, expectedKeyId) => {
+    sign: (message, expectedKeyId) => {
       if (expectedKeyId !== signing_key.key_id)
         throw new Error("unexpected signing key");
       return normalizeP256LowS(
@@ -358,7 +358,7 @@ function envelopeFactory(
   calls: { value: number },
 ): V4RecordEnvelopeFactory {
   return {
-    async create(allocation) {
+    create(allocation) {
       calls.value += 1;
       return createOrganizationRecordEnvelopeV4(
         {
@@ -411,7 +411,7 @@ export function receiptFactory(
         policy_fact_outcome,
       }) as unknown as JsonObject;
     },
-    async sign({ envelope, receipt_seed }) {
+    sign({ envelope, receipt_seed }) {
       options.sign_calls.value += 1;
       if (options.fail_sign)
         throw new Error("signer stopped after append commit");
@@ -419,7 +419,7 @@ export function receiptFactory(
         readonly record_position: number;
         readonly issued_at: string;
       };
-      const receipt = await createOrganizationRecordReceiptV2(
+      const receipt = createOrganizationRecordReceiptV2(
         {
           envelope: envelope as never,
           record_position: seed.record_position,

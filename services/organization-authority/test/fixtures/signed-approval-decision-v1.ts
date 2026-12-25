@@ -119,7 +119,7 @@ export async function appendSignedApprovalV1(
     approval_id: built!.approval_id, action: "approve", semantic_idempotency_key: built!.semantic_idempotency_key,
     approved_at: issued_at, authorization_witness: built!.authorization_witness,
     envelope_factory: {
-      create: async (allocation) => createOrganizationRecordEnvelopeV4({
+      create: (allocation) => createOrganizationRecordEnvelopeV4({
         envelope_id: `envelope-${approval_id}`, issued_at,
         predecessor_position: allocation.predecessor_position,
         predecessor_record_sha256: allocation.predecessor_record_sha256,

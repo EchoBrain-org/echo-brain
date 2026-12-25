@@ -181,7 +181,7 @@ describe("private D3-2 record envelope v4", () => {
     ).toThrow("A rejection writes no approval decision record");
   });
 
-  it("denies broken approval, coordinate, digest, and payload-provenance joins", async () => {
+  it("denies broken approval, coordinate, digest, and payload-provenance joins", () => {
     const body = recordBody();
     expect(() =>
       validateOrganizationRecordEnvelopeBodyV4(
@@ -244,7 +244,7 @@ describe("private D3-2 record envelope v4", () => {
     mutable(brokenDecision.approval_decision_ref_v2).approved_snapshot_sha256 =
       digest("9");
     const authority = testAuthority();
-    await expect(
+    expect(() =>
       createOrganizationRecordEnvelopeV4(
         { ...envelopeInput(), human_act_record_input: brokenDecision },
         authority.pinned,
@@ -252,10 +252,10 @@ describe("private D3-2 record envelope v4", () => {
         authority.sign,
         codecs,
       ),
-    ).rejects.toThrow("differs from its approved event");
+    ).toThrow("differs from its approved event");
   });
 
-  it("pins genesis/non-genesis pairing and the exact bytes the Authority signs", async () => {
+  it("pins genesis/non-genesis pairing and the exact bytes the Authority signs", () => {
     expect(
       validateOrganizationRecordEnvelopeBodyV4(
         recordBody(RESTRICTED_REVIEWER_PERSON_POLICY_ID, {
@@ -280,7 +280,7 @@ describe("private D3-2 record envelope v4", () => {
 
     const authority = testAuthority();
     const signed: string[] = [];
-    const envelope = await createOrganizationRecordEnvelopeV4(
+    const envelope = createOrganizationRecordEnvelopeV4(
       envelopeInput(),
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -296,7 +296,7 @@ describe("private D3-2 record envelope v4", () => {
     ]);
   });
 
-  it("creates and verifies both policies with a pinned Authority key and lineage", async () => {
+  it("creates and verifies both policies with a pinned Authority key and lineage", () => {
     const authority = testAuthority();
     const cases = [
       [RESTRICTED_REVIEWER_PERSON_POLICY_ID, null],
@@ -306,7 +306,7 @@ describe("private D3-2 record envelope v4", () => {
       ],
     ] as const;
     for (const [policyId, predecessor] of cases) {
-      const envelope = await createOrganizationRecordEnvelopeV4(
+      const envelope = createOrganizationRecordEnvelopeV4(
         envelopeInput(policyId, predecessor),
         authority.pinned,
         STATE_LINEAGE_ID,
@@ -331,11 +331,11 @@ describe("private D3-2 record envelope v4", () => {
     }
   });
 
-  it("snapshots all caller-owned state before awaiting the detached signer", async () => {
+  it("snapshots all caller-owned state before calling the detached signer", () => {
     const authority = testAuthority();
     const input = envelopeInput();
     const expectedBody = recordBody();
-    const mutatingSigner: AuthorityDetachedSigner = async (bytes, keyId) => {
+    const mutatingSigner: AuthorityDetachedSigner = (bytes, keyId) => {
       mutable(input).envelope_id = "mutated-envelope";
       mutable(input.source_provenance).external_id = "mutated-source";
       mutable(input.processor_provenance).processor_adapter_version =
@@ -346,7 +346,7 @@ describe("private D3-2 record envelope v4", () => {
       ).approval_id = "mutated-approval";
       return authority.sign(bytes, keyId);
     };
-    const envelope = await createOrganizationRecordEnvelopeV4(
+    const envelope = createOrganizationRecordEnvelopeV4(
       input,
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -360,7 +360,7 @@ describe("private D3-2 record envelope v4", () => {
     );
   });
 
-  it("creates no envelope from a malformed input or a signature by another key", async () => {
+  it("creates no envelope from a malformed input or a signature by another key", () => {
     const authority = testAuthority();
     const create = (
       patch: Record<string, unknown> = {},
@@ -374,7 +374,7 @@ describe("private D3-2 record envelope v4", () => {
         sign,
         codecs,
       );
-    await expect(create()).resolves.toBeDefined();
+    expect(create()).toBeDefined();
     for (const [patch, message] of [
       [{ delivery_binding_id: "forbidden" }, "unexpected shape"],
       [{ envelope_id: "" }, "envelope_id"],
@@ -392,21 +392,21 @@ describe("private D3-2 record envelope v4", () => {
         "Processor provenance does not match the record coordinates",
       ],
     ] as const) {
-      await expect(create(patch)).rejects.toThrow(new RegExp(message, "i"));
+      expect(() => create(patch)).toThrow(new RegExp(message, "i"));
     }
-    await expect(create({}, "")).rejects.toThrow("state");
+    expect(() => create({}, "")).toThrow("state");
 
     const another = testAuthority();
-    await expect(
-      create({}, STATE_LINEAGE_ID, async (bytes) =>
+    expect(() =>
+      create({}, STATE_LINEAGE_ID, (bytes) =>
         another.sign(bytes, another.descriptor.signing_key.key_id),
       ),
-    ).rejects.toThrow("signature is invalid");
+    ).toThrow("signature is invalid");
   });
 
-  it("rejects record, signature, key, pin, lineage, and cross-version substitution", async () => {
+  it("rejects record, signature, key, pin, lineage, and cross-version substitution", () => {
     const authority = testAuthority();
-    const envelope = await createOrganizationRecordEnvelopeV4(
+    const envelope = createOrganizationRecordEnvelopeV4(
       envelopeInput(),
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -465,7 +465,7 @@ describe("private D3-2 record envelope v4", () => {
     // A self-consistent embedded key and signature are not trust: the exact
     // Authority descriptor remains independently pinned.
     const alternateSameAuthority = testAuthority();
-    const alternateEnvelope = await createOrganizationRecordEnvelopeV4(
+    const alternateEnvelope = createOrganizationRecordEnvelopeV4(
       envelopeInput(),
       alternateSameAuthority.pinned,
       STATE_LINEAGE_ID,
@@ -496,7 +496,7 @@ describe("private D3-2 record envelope v4", () => {
       signing_key_id: envelope.signing_key_descriptor.key_id,
       record_sha256: envelope.record_sha256,
     });
-    const oldDomainSignature = await authority.sign(
+    const oldDomainSignature = authority.sign(
       oldDomainBytes,
       envelope.signing_key_descriptor.key_id,
     );
@@ -510,9 +510,9 @@ describe("private D3-2 record envelope v4", () => {
     ).toThrow("signature is invalid");
   });
 
-  it("rejects malformed/high-S signatures and hostile in-memory objects", async () => {
+  it("rejects malformed/high-S signatures and hostile in-memory objects", () => {
     const authority = testAuthority();
-    const envelope = await createOrganizationRecordEnvelopeV4(
+    const envelope = createOrganizationRecordEnvelopeV4(
       envelopeInput(),
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -582,9 +582,9 @@ describe("private D3-2 record envelope v4", () => {
     expect(() => validateOrganizationRecordEnvelopeV4(cyclic, codecs)).toThrow("cycle");
   });
 
-  it("rejects wrapper drift and a non-Buffer detached signer result", async () => {
+  it("rejects wrapper drift and a non-Buffer detached signer result", () => {
     const authority = testAuthority();
-    const envelope = await createOrganizationRecordEnvelopeV4(
+    const envelope = createOrganizationRecordEnvelopeV4(
       envelopeInput(),
       authority.pinned,
       STATE_LINEAGE_ID,
@@ -605,14 +605,14 @@ describe("private D3-2 record envelope v4", () => {
     expect(() => validateOrganizationRecordEnvelopeV4(missing, codecs)).toThrow(
       "unexpected shape",
     );
-    await expect(
+    expect(() =>
       createOrganizationRecordEnvelopeV4(
         envelopeInput(),
         authority.pinned,
         STATE_LINEAGE_ID,
-        (async () => "not-a-buffer") as unknown as AuthorityDetachedSigner,
+        (() => "not-a-buffer") as unknown as AuthorityDetachedSigner,
         codecs,
       ),
-    ).rejects.toThrow("signature bytes");
+    ).toThrow("signature bytes");
   });
 });

@@ -11,8 +11,8 @@ export interface RecordAppendFactoryOptionsV4 {
 export function createRecordEnvelopeFactoryV4(options: RecordAppendFactoryOptionsV4, input: Pick<Parameters<typeof createOrganizationRecordEnvelopeV4>[0], 'issued_at' | 'human_act_record_input' | 'source_provenance' | 'processor_provenance'>, nextEnvelopeId: () => string) {
   const { pinned_authority: pinned, state_lineage_id: lineage, codecs, sign } = options;
   return {
-    create: async (allocation: { readonly predecessor_position: number | null; readonly predecessor_record_sha256: `sha256:${string}` | null }) =>
-      await createOrganizationRecordEnvelopeV4({ ...input, predecessor_position: allocation.predecessor_position,
+    create: (allocation: { readonly predecessor_position: number | null; readonly predecessor_record_sha256: `sha256:${string}` | null }) =>
+      createOrganizationRecordEnvelopeV4({ ...input, predecessor_position: allocation.predecessor_position,
         predecessor_record_sha256: allocation.predecessor_record_sha256, envelope_id: nextEnvelopeId() }, pinned, lineage, sign, codecs) as OrganizationRecordEnvelopeV4 & JsonObject,
   };
 }
@@ -32,8 +32,8 @@ export function createRecordReceiptFactoryV2(options: RecordAppendFactoryOptions
         record_head_position: position, record_head_sha256: envelope.record_sha256, issued_at, policy_fact_outcome,
       }) as unknown as JsonObject;
     },
-    sign: async ({ envelope, receipt_seed }: { readonly envelope: unknown; readonly receipt_seed: JsonObject }) =>
-      await createOrganizationRecordReceiptV2({ envelope: envelope as OrganizationRecordEnvelopeV4, record_position: receipt_seed.record_position as number,
+    sign: ({ envelope, receipt_seed }: { readonly envelope: unknown; readonly receipt_seed: JsonObject }) =>
+      createOrganizationRecordReceiptV2({ envelope: envelope as OrganizationRecordEnvelopeV4, record_position: receipt_seed.record_position as number,
         issued_at: receipt_seed.issued_at as string }, pinned, lineage, sign, codecs) as unknown as JsonObject,
     verify: ({ receipt, envelope }: { readonly receipt: unknown; readonly envelope: unknown }) =>
       verifyOrganizationRecordReceiptV2(receipt, envelope, pinned, lineage, codecs) as unknown as JsonObject,

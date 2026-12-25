@@ -42,7 +42,7 @@ export interface V4RecordEnvelopeFactory {
     readonly position: number;
     readonly predecessor_position: number | null;
     readonly predecessor_record_sha256: Sha256Digest | null;
-  }): Promise<V4RecordEnvelopeView & JsonObject>;
+  }): V4RecordEnvelopeView & JsonObject;
 }
 
 export interface V4ReceiptFactory {
@@ -62,7 +62,7 @@ export interface V4ReceiptFactory {
   sign(input: {
     readonly envelope: V4RecordEnvelopeView & JsonObject;
     readonly receipt_seed: JsonObject;
-  }): Promise<JsonObject>;
+  }): JsonObject;
   /** Must be backed by the organization-protocol Receipt V2 verifier at composition. */
   verify(input: {
     readonly receipt: unknown;
@@ -119,8 +119,6 @@ function asObject(value: unknown, label: string): JsonObject {
 }
 
 export class OrganizationRecordAppenderV4 {
-  private appendTail: Promise<void> = Promise.resolve();
-
   constructor(
     private readonly database: Database.Database,
     private readonly coordinates: {
@@ -154,124 +152,108 @@ export class OrganizationRecordAppenderV4 {
     }
   }
 
-  append(input: AppendV4RecordInput): Promise<AppendedV4Record> {
-    const appended = this.appendTail.then(() => this.appendSerialized(input));
-    this.appendTail = appended.then(
-      () => undefined,
-      () => undefined,
-    );
-    return appended;
+  async append(input: AppendV4RecordInput): Promise<AppendedV4Record> {
+    const { row, outcome } = this.database
+      .transaction(() => this.appendRow(input))
+      .immediate();
+    return this.withReceipt(row, input.receipt_factory, outcome);
   }
 
-  private async appendSerialized(
-    input: AppendV4RecordInput,
-  ): Promise<AppendedV4Record> {
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      const existing = this.database
-        .prepare(
-          `SELECT position, envelope_id, event_kind, approval_id, action,
-                  semantic_idempotency_key, canonical_envelope, envelope_sha256,
-                  record_sha256, receipt_payload
-             FROM organization_record_log WHERE approval_id = ? AND action = ?`,
-        )
-        .get(input.approval_id, input.action) as StoredRecord | undefined;
-      if (existing !== undefined) {
-        if (
-          existing.semantic_idempotency_key !== input.semantic_idempotency_key
-        ) {
-          throw new V4RecordIdempotencyConflictError();
-        }
-        this.database.exec("COMMIT");
-        return await this.withReceipt(
-          existing,
-          input.receipt_factory,
-          "duplicate",
-        );
-      }
-      const semanticExisting = this.database
-        .prepare(
-          `SELECT position FROM organization_record_log
-             WHERE semantic_idempotency_key = ?`,
-        )
-        .get(input.semantic_idempotency_key) as
-        { readonly position: number } | undefined;
-      if (semanticExisting !== undefined) {
+  private appendRow(input: AppendV4RecordInput): {
+    readonly row: StoredRecord;
+    readonly outcome: AppendedV4Record["outcome"];
+  } {
+    const existing = this.database
+      .prepare(
+        `SELECT position, envelope_id, event_kind, approval_id, action,
+                semantic_idempotency_key, canonical_envelope, envelope_sha256,
+                record_sha256, receipt_payload
+           FROM organization_record_log WHERE approval_id = ? AND action = ?`,
+      )
+      .get(input.approval_id, input.action) as StoredRecord | undefined;
+    if (existing !== undefined) {
+      if (
+        existing.semantic_idempotency_key !== input.semantic_idempotency_key
+      ) {
         throw new V4RecordIdempotencyConflictError();
       }
+      return { row: existing, outcome: "duplicate" };
+    }
+    const semanticExisting = this.database
+      .prepare(
+        `SELECT position FROM organization_record_log
+           WHERE semantic_idempotency_key = ?`,
+      )
+      .get(input.semantic_idempotency_key) as
+      { readonly position: number } | undefined;
+    if (semanticExisting !== undefined) {
+      throw new V4RecordIdempotencyConflictError();
+    }
 
-      const head = this.database
-        .prepare(
-          `SELECT position, record_sha256 FROM organization_record_log
-           ORDER BY position DESC LIMIT 1`,
-        )
-        .get() as
-        | { readonly position: number; readonly record_sha256: Sha256Digest }
-        | undefined;
-      const position = (head?.position ?? 0) + 1;
-      const predecessor_position = head?.position ?? null;
-      const predecessor_record_sha256 = head?.record_sha256 ?? null;
-      const envelope = await input.envelope_factory.create({
+    const head = this.database
+      .prepare(
+        `SELECT position, record_sha256 FROM organization_record_log
+         ORDER BY position DESC LIMIT 1`,
+      )
+      .get() as
+      | { readonly position: number; readonly record_sha256: Sha256Digest }
+      | undefined;
+    const position = (head?.position ?? 0) + 1;
+    const predecessor_position = head?.position ?? null;
+    const predecessor_record_sha256 = head?.record_sha256 ?? null;
+    const envelope = input.envelope_factory.create({
+      position,
+      predecessor_position,
+      predecessor_record_sha256,
+    });
+    this.assertEnvelope(
+      envelope,
+      input,
+      position,
+      predecessor_position,
+      predecessor_record_sha256,
+    );
+    const canonical_envelope = canonicalJson(envelope);
+    const envelope_sha256 = sha256Digest(canonical_envelope);
+    const projected = this.policyProjectors.project({
+      envelope,
+      record_position: position,
+      witness: input.authorization_witness,
+    });
+    const receipt_seed = input.receipt_factory.createSeed({
+      envelope,
+      position,
+      issued_at: input.approved_at,
+      policy_fact_outcome: projected.policy_fact_outcome,
+    });
+    const receipt_payload = canonicalJson(receipt_seed);
+    this.insertRecord({
+      position,
+      input,
+      envelope,
+      canonical_envelope,
+      envelope_sha256,
+      predecessor_position,
+      predecessor_record_sha256,
+      receipt_payload,
+    });
+    this.insertApprovedRecordAudienceFacts(envelope, position);
+    this.insertFacts(projected.facts);
+    return {
+      row: {
         position,
-        predecessor_position,
-        predecessor_record_sha256,
-      });
-      this.assertEnvelope(
-        envelope,
-        input,
-        position,
-        predecessor_position,
-        predecessor_record_sha256,
-      );
-      const canonical_envelope = canonicalJson(envelope);
-      const envelope_sha256 = sha256Digest(canonical_envelope);
-      const projected = this.policyProjectors.project({
-        envelope,
-        record_position: position,
-        witness: input.authorization_witness,
-      });
-      const receipt_seed = input.receipt_factory.createSeed({
-        envelope,
-        position,
-        issued_at: input.approved_at,
-        policy_fact_outcome: projected.policy_fact_outcome,
-      });
-      const receipt_payload = canonicalJson(receipt_seed);
-      this.insertRecord({
-        position,
-        input,
-        envelope,
+        envelope_id: envelope.body.envelope_id,
+        event_kind: envelope.body.event.kind,
+        approval_id: input.approval_id,
+        action: input.action,
+        semantic_idempotency_key: input.semantic_idempotency_key,
         canonical_envelope,
         envelope_sha256,
-        predecessor_position,
-        predecessor_record_sha256,
+        record_sha256: envelope.record_sha256,
         receipt_payload,
-      });
-      this.insertApprovedRecordAudienceFacts(envelope, position);
-      this.insertFacts(projected.facts);
-      this.database.exec("COMMIT");
-      return await this.withReceipt(
-        {
-          position,
-          envelope_id: envelope.body.envelope_id,
-          event_kind: envelope.body.event.kind,
-          approval_id: input.approval_id,
-          action: input.action,
-          semantic_idempotency_key: input.semantic_idempotency_key,
-          canonical_envelope,
-          envelope_sha256,
-          record_sha256: envelope.record_sha256,
-          receipt_payload,
-        },
-        input.receipt_factory,
-        "appended",
-      );
-    } catch (error) {
-      try {
-        this.database.exec("ROLLBACK");
-      } catch {}
-      throw error;
-    }
+      },
+      outcome: "appended",
+    };
   }
 
   private assertEnvelope(
@@ -463,11 +445,11 @@ export class OrganizationRecordAppenderV4 {
     ).run(recordPosition, recordSha256, projectId);
   }
 
-  private async withReceipt(
+  private withReceipt(
     row: StoredRecord,
     receiptFactory: V4ReceiptFactory,
     outcome: AppendedV4Record["outcome"],
-  ): Promise<AppendedV4Record> {
+  ): AppendedV4Record {
     const stored = this.database
       .prepare(
         "SELECT signed_receipt FROM organization_record_signed_receipt WHERE position = ?",
@@ -483,7 +465,7 @@ export class OrganizationRecordAppenderV4 {
     );
     let receipt: JsonObject;
     if (stored === undefined) {
-      receipt = await receiptFactory.sign({
+      receipt = receiptFactory.sign({
         envelope,
         receipt_seed: seed,
       });
