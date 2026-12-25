@@ -17,7 +17,7 @@ async function askFromHome(page: Page, question: string): Promise<void> {
   await page.getByTestId('ask-field').press('Enter');
 }
 
-test('global Ask reads Jira live and opens its ticket citation', async () => {
+test('global Ask reads Jira live and opens its ticket inline', async () => {
   run = await launch('ask-ticket');
   const { page, app } = run;
   const question = 'Open one Jira ticket I can access and tell me its title.';
@@ -30,6 +30,8 @@ test('global Ask reads Jira live and opens its ticket citation', async () => {
     // empty. The desktop requests labels and accepts clarification from research.
     .toEqual([{ path: '/v7/person/ask', body: { schema_version: 3, question, threads: [], labels: true, places: true, research_clarification: true } }]);
   await expect(page.getByTestId('statement-text')).toHaveText('ECHO-7 is titled Jira launch.');
+  await expect(page.getByTestId('citation')).toHaveCount(0);
+  await expect(page.getByTestId('statement-private')).toHaveCount(0);
   // No lock in the answer: ECHO reads the ticket with your own access (ADR-0049).
   await expect(page.getByTestId('answer').getByRole('img', { name: /only you/i })).toHaveCount(0);
   // The sources start as the one quiet line under the answer; it opens onto their rows (ADR-0045, ADR-0049).
@@ -39,10 +41,10 @@ test('global Ask reads Jira live and opens its ticket citation', async () => {
   await expect(page.getByTestId('source-row')).toHaveCount(0);
   await sources.click();
   await expect(sources).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByTestId('source-row')).toHaveText(/^1\s*ECHO-7 · Jira launch$/);
+  await expect(page.getByTestId('source-row')).toHaveText('ECHO-7 · Jira launch');
   await expect(page.getByTestId('source-lock')).toHaveCount(0);
-  await page.getByTestId('citation').click();
-  const pane = page.getByTestId('source-pane');
+  await page.getByTestId('source-row').click();
+  const pane = page.getByTestId('source-detail');
   await expect(pane).toContainText('Ticket');
   await expect(pane.getByTestId('open-ticket-source')).toHaveAttribute('title', permalink);
   expect(await opened()).toEqual([]);
@@ -61,7 +63,89 @@ test('global Ask reads Jira live and opens its ticket citation', async () => {
   expect(await opened()).toEqual([permalink]);
 });
 
-test('an approved record opens beside the answer: who approved it, who was there, who can read it, and what was approved', async () => {
+test('a long source list opens by kind and a row still opens the correct source', async () => {
+  run = await launch('ask-inline-many');
+  const { page, app } = run;
+  const opened = await captureOpenExternal(app);
+  await askFromHome(page, 'Which checks have both a ticket and a plan?');
+  const answer = page.getByTestId('answer');
+  await expect(answer.getByTestId('statement-text')).toHaveCount(11);
+  await expect(answer.getByTestId('citation')).toHaveCount(0);
+  const footer = page.getByTestId('sources-toggle');
+  await expect(footer).toHaveText('22 sources');
+  await expect(footer).toHaveAttribute('aria-expanded', 'false');
+  await footer.click();
+  const tickets = page.getByTestId('source-section').filter({ hasText: /^11 tickets$/iu });
+  const pages = page.getByTestId('source-section').filter({ hasText: /^11 pages$/iu });
+  await expect(tickets).toHaveAttribute('aria-expanded', 'false');
+  await expect(pages).toHaveAttribute('aria-expanded', 'false');
+  const rows = page.getByTestId('source-row');
+  await expect(rows).toHaveCount(0);
+
+  await pages.click();
+  await expect(rows).toHaveCount(11);
+  const lastPlan = rows.filter({ hasText: 'Field diagnostics plan' });
+  await lastPlan.click();
+  const detail = page.getByTestId('source-detail');
+  await expect(detail).toHaveCount(1);
+  await expect(detail).toContainText('Field diagnostics plan');
+  const planLink = 'https://example.atlassian.net/wiki/pages/viewpage.action?pageId=40110';
+  await expect(detail.getByTestId('open-page-source')).toHaveAttribute('title', planLink);
+  await detail.getByTestId('open-page-source').click();
+  await expect.poll(opened).toEqual([planLink]);
+  await expect(lastPlan).toHaveAttribute('aria-expanded', 'true');
+  await detail.getByTestId('source-close').click();
+  await expect(lastPlan).toBeFocused();
+  await pages.click();
+  await expect(rows).toHaveCount(0);
+  await tickets.click();
+  await expect(rows).toHaveCount(11);
+  const chosen = rows.filter({ hasText: 'THERM-110 · Field diagnostics' });
+  await chosen.click();
+  const permalink = 'https://example.atlassian.net/browse/THERM-110';
+  await expect(detail.getByTestId('open-ticket-source')).toHaveAttribute('title', permalink);
+  await detail.getByTestId('open-ticket-source').click();
+  await expect.poll(opened).toEqual([planLink, permalink]);
+  await tickets.click();
+  await expect(detail).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+  expect(evidenceReads()).toHaveLength(0);
+});
+
+test('the privacy hint belongs only to a sentence citing ECHO-private evidence', async () => {
+  run = await launch('ask-inline-privacy');
+  const { page } = run;
+  await askFromHome(page, 'What did the team agree about pricing?');
+  const statements = page.getByTestId('statement');
+  await expect(statements).toHaveCount(4);
+  const privateHint = (text: string) => statements.filter({ hasText: text }).getByTestId('statement-private');
+  await expect(privateHint('The team agreed')).toHaveCount(0);
+  await expect(privateHint('ECHO-7 tracks')).toHaveCount(0);
+  await expect(privateHint('My notes suggest')).toHaveText('Only me');
+  await expect(privateHint('The launch ticket and my notes')).toHaveText('Only me');
+  await expect(page.getByTestId('citation')).toHaveCount(0);
+  await page.getByTestId('sources-toggle').click();
+  const rows = page.getByTestId('source-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'Tuesday sync' }).getByTestId('source-lock')).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'ECHO-7' }).getByTestId('source-lock')).toHaveCount(0);
+  const note = rows.filter({ hasText: 'Personal launch notes' });
+  await expect(note.getByTestId('source-lock')).toHaveCount(1);
+  await note.click();
+  await expect(statements.filter({ hasText: 'The team agreed' })).not.toHaveClass(/\bon\b/);
+  await expect(statements.filter({ hasText: 'ECHO-7 tracks' })).not.toHaveClass(/\bon\b/);
+  await expect(statements.filter({ hasText: 'My notes suggest' })).toHaveClass(/\bon\b/);
+  await expect(statements.filter({ hasText: 'The launch ticket and my notes' })).toHaveClass(/\bon\b/);
+  await expect(page.getByTestId('source-detail').getByTestId('evidence-text')).toHaveText('Ask about monthly plans after launch.');
+  await page.getByTestId('copy-answer').click();
+  await expect(page.getByTestId('copy-answer')).toHaveText('Copied');
+  const copied = await run.app.evaluate(() => (globalThis as { echoTestClipboard?: string }).echoTestClipboard);
+  expect(copied).toContain('My notes suggest asking about monthly plans. (Only me)');
+  expect(copied).toContain('The launch ticket and my notes both mention pricing. (Only me)');
+  expect(copied).not.toContain('ECHO-7 tracks the launch. (Only me)');
+});
+
+test('an approved record opens inline: who approved it, who was there, who can read it, and what was approved', async () => {
   run = await launch();
   const { page, app } = run;
   await askFromHome(page, 'What did we agree?');
@@ -70,12 +154,12 @@ test('an approved record opens beside the answer: who approved it, who was there
   const chips = page.getByTestId('source-row');
   await expect(page.getByTestId('sources-toggle')).toHaveText(/^2 sources$/);
   await page.getByTestId('sources-toggle').click();
-  await expect(chips).toHaveText([/^1\s*Tuesday sync$/, /^2\s*Apollo update$/]);
+  await expect(chips).toHaveText(['Tuesday sync', 'Apollo update']);
   expect(recordReads().map(call => call.query)).toEqual([`?record_sha256=${RECORD}`]);
-  await expect(page.getByTestId('source-pane')).toHaveCount(0);
+  await expect(page.getByTestId('source-detail')).toHaveCount(0);
 
   await chips.nth(0).click();
-  const pane = page.getByTestId('source-pane');
+  const pane = page.getByTestId('source-detail');
   const record = pane.getByTestId('record');
   await expect(pane).toContainText('Meeting · Approved record');
   await expect(record.locator('h2')).toHaveText('Tuesday sync');
@@ -88,24 +172,29 @@ test('an approved record opens beside the answer: who approved it, who was there
   await expect(chips.nth(0)).toHaveAttribute('aria-pressed', 'true');
   expect(recordReads()).toHaveLength(1);
 
-  // The original's verified evidence, in the same pane.
   await chips.nth(1).click();
   await expect(pane.getByTestId('evidence-text')).toHaveText('We agreed to ship.');
   await expect(pane.getByTestId('source-review-state')).toHaveCount(0);
   await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
 
-  // × closes the pane; a sentence's number opens it again on that source, and lights the sentence.
   await pane.getByTestId('source-close').click();
   await expect(pane).toHaveCount(0);
-  const markers = page.getByTestId('citation');
-  await expect(markers).toHaveText(['1', '2']);
-  await expect(page.getByTestId('statement')).not.toHaveClass(/\bon\b/);
-  await markers.nth(1).click();
+  await expect(chips.nth(1)).toBeFocused();
+  await expect(page.getByTestId('sources-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('citation')).toHaveCount(0);
+  await chips.nth(1).press('Enter');
   await expect(pane.getByTestId('evidence-text')).toHaveText('We agreed to ship.');
-  await expect(markers.nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('statement')).toHaveClass(/\bon\b/);
+  await expect(chips.nth(1)).toHaveAttribute('aria-expanded', 'true');
+  await expect(pane).toHaveCount(1);
 
-  // Another app in front: the pane closes and forgets what it read; back in ECHO the record is read again.
+  await page.getByTestId('sources-toggle').click();
+  await expect(chips).toHaveCount(0);
+  await expect(pane).toHaveCount(0);
+  await page.getByTestId('sources-toggle').click();
+  await expect(pane).toHaveCount(0);
+  await chips.nth(1).click();
+  await expect(pane.getByTestId('evidence-text')).toHaveText('We agreed to ship.');
+
   await emit(app, 'echo-test:conceal');
   await expect(page.getByTestId('concealed')).toBeVisible();
   await expect(pane).toHaveCount(0);
@@ -135,8 +224,9 @@ test('a saved imported-note citation opens with a neutral title and refreshes it
   await page.keyboard.press('Escape');
   await page.getByTestId('ask-field').click();
   await page.getByTestId('suggestion').filter({ hasText: question }).click();
-  await page.getByTestId('citation').click();
-  const pane = page.getByTestId('source-pane');
+  await page.getByTestId('sources-toggle').click();
+  await page.getByTestId('source-row').click();
+  const pane = page.getByTestId('source-detail');
   await expect(pane.locator('h2')).toHaveText('Imported meeting: Pilot');
   await expect(pane.getByTestId('source-review-state')).toHaveText('Not reviewed yet');
   await expect(pane.getByTestId('evidence-text')).toHaveText('The notes propose shipping the pilot.');
@@ -146,7 +236,7 @@ test('a saved imported-note citation opens with a neutral title and refreshes it
   // The fixture records a completed review elsewhere. Reopening reads it afresh through the real client.
   writeFileSync(join(run.home, 'imported-reviewed'), '');
   await pane.getByTestId('source-close').click();
-  await page.getByTestId('citation').click();
+  await page.getByTestId('source-row').click();
   await expect(pane.getByTestId('source-review-state')).toHaveText('Reviewed');
   await expect(pane.locator('h2')).toHaveText('Imported meeting: Pilot');
   await expect(pane.getByTestId('evidence-text')).toHaveText('The notes propose shipping the pilot.');
@@ -154,12 +244,13 @@ test('a saved imported-note citation opens with a neutral title and refreshes it
   expect(evidenceReads().map(call => call.body!.citation)).toEqual([originalCitation, originalCitation]);
 });
 
-test('one source pane keeps review badges with their exact revisions while loading and when reviewed and unreviewed notes are cited together', async () => {
+test('one inline preview keeps review badges with their exact revisions while loading and when reviewed and unreviewed notes are cited together', async () => {
   run = await launch('ask-imported-mixed', { 'hold-imported-newer': '' });
   const { page } = run;
   await askFromHome(page, 'What do the pilot notes say?');
-  await page.getByTestId('citation').click();
-  const pane = page.getByTestId('source-pane');
+  await page.getByTestId('sources-toggle').click();
+  await page.getByTestId('source-row').click();
+  const pane = page.getByTestId('source-detail');
   await expect(pane.getByTestId('evidence-text')).toHaveText('The notes propose shipping the pilot.');
   await expect(pane.getByTestId('source-review-state')).toHaveText('Reviewed');
   await expect(pane.getByTestId('source-review-summary')).toHaveCount(0);
@@ -177,9 +268,8 @@ test('Copy answer copies the answer as Markdown and says so, and main takes no m
   run = await launch();
   const { page, app } = run;
   const copied = () => app.evaluate(() => (globalThis as { echoTestClipboard?: string }).echoTestClipboard);
-  const markdown = 'We agreed to ship Apollo with annual plans first. [1][2]\n\nSources\n\n1. Tuesday sync\n2. Apollo update';
+  const markdown = 'We agreed to ship Apollo with annual plans first.\n\nSources\n\n1. Tuesday sync\n2. Apollo update';
   await askFromHome(page, 'What did we agree?');
-  // Its sources numbered and named as the page shows them, once the meeting's record is read.
   await expect.poll(() => recordReads().length).toBe(1);
   // On the line under the answer, it shows while the pointer is on the turn (ADR-0049).
   const copy = page.getByTestId('copy-answer');
@@ -222,7 +312,7 @@ test('an answer the writer arranged in blocks draws every block in the window, a
   // A table keeps its own box.
   expect(await page.evaluate(() => document.querySelector('.ask')!.scrollWidth <= document.querySelector('.ask')!.clientWidth)).toBe(true);
 });
-test('Ask\'s column is 864px and a reply 816px where the window has room, with the sidebar hidden too; a reply ends before an open source; a small window never scrolls sideways', async () => {
+test('Ask keeps its reading width with navigation collapsed or shown and sources inline, even in a small window', async () => {
   run = await launch('ask-blocks');
   const { page } = run;
   await askFromHome(page, 'Can THERM start PVT?');
@@ -231,49 +321,58 @@ test('Ask\'s column is 864px and a reply 816px where the window has room, with t
   await expect(page.getByTestId('asking')).toHaveCount(0);
   const width = async (selector: string) => (await page.locator(selector).first().boundingBox())!.width;
   await sizeTo(page, 1920, 1080);
+  await expect(page.locator('.sidebar')).toHaveCount(0);
   expect(await width('.bar')).toBeCloseTo(864, 0);
   expect(await width('.ask > *')).toBeCloseTo(864, 0);
   expect((await blocks.boundingBox())!.width).toBeCloseTo(816, 0);
   await page.getByTestId('sidebar-toggle').click();
-  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await expect(page.locator('.sidebar')).toBeVisible();
   expect(await width('.ask > *')).toBeCloseTo(864, 0);
   await page.getByTestId('sidebar-toggle').click();
-  await page.getByTestId('citation').first().click();
-  const pane = (await page.getByTestId('source-pane').boundingBox())!;
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await page.getByTestId('sources-toggle').click();
+  await page.getByTestId('source-row').first().click();
+  const detail = page.getByTestId('source-detail');
+  await expect(detail).toBeVisible();
+  await expect(page.getByTestId('turn').getByTestId('source-detail')).toHaveCount(1);
+  await expect(page.getByTestId('source-pane')).toHaveCount(0);
+  const preview = (await detail.boundingBox())!;
   const reply = (await blocks.boundingBox())!;
-  expect(reply.x + reply.width).toBeLessThanOrEqual(pane.x);
-  await page.getByTestId('source-close').click();
+  expect(reply.width).toBeCloseTo(816, 0);
+  expect(preview.y).toBeGreaterThan(reply.y + reply.height);
+  expect(preview.x).toBeGreaterThanOrEqual(reply.x);
+  expect(preview.x + preview.width).toBeLessThanOrEqual(reply.x + reply.width + 1);
   for (const [wide, tall] of [[900, 680], [800, 560]] as const) {
     await sizeTo(page, wide, tall);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect(await page.locator('.ask').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   }
+  await detail.getByTestId('source-close').click();
 });
 
-test('a sentence\'s numbers stay on the line of its last word, however narrow the sentence wraps', async () => {
+test('answer prose and structured blocks have selectable text without inline source numbers', async () => {
   run = await launch('ask-blocks');
   const { page } = run;
   await askFromHome(page, 'Can THERM start PVT?');
-  await expect(page.getByTestId('answer')).toBeVisible();
-  // The short answer, a paragraph and a numbered step, each narrowed a pixel at a time: at no width is a number on a later
-  // line than its sentence's last word. Each has one number.
-  const stray = await page.evaluate(() => ['.msg.lead .answer-statement', '.answer-paragraph', '.answer-steps li'].map(selector => {
-    const item = document.querySelector<HTMLElement>(selector)!;
-    const words = item.querySelector('[data-testid="statement-text"]')!.firstChild as Text;
-    const last = document.createRange();
-    last.setStart(words, words.data.lastIndexOf(' ') + 1);
-    last.setEnd(words, words.data.length);
-    const numbers = [...item.querySelectorAll('[data-testid="citation"]')];
-    let alone = 0;
-    for (let width = 600; width >= 120; width -= 1) {
-      item.style.width = `${width}px`;
-      const word = [...last.getClientRects()].at(-1)!;
-      if (numbers.some(number => number.getBoundingClientRect().top >= word.bottom - 2)) alone += 1;
-    }
-    item.style.width = '';
-    return [numbers.length, alone];
-  }));
-  expect(stray).toEqual([[1, 0], [1, 0], [1, 0]]);
+  const answer = page.getByTestId('answer');
+  await expect(answer).toBeVisible();
+  await expect(answer.getByTestId('citation')).toHaveCount(0);
+  for (const selector of ['.msg.lead .answer-statement', '.answer-paragraph', '.answer-steps li']) {
+    const text = answer.locator(selector).first().getByTestId('statement-text');
+    await text.scrollIntoViewIfNeeded();
+    const bounds = await text.evaluate(element => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, 0);
+      range.setEnd(element.firstChild!, element.textContent!.indexOf(' '));
+      const { left, right, top, height } = range.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
+    });
+    await page.mouse.move(bounds.left, bounds.y);
+    await page.mouse.down();
+    await page.mouse.move(bounds.right, bounds.y, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => page.evaluate(() => document.getSelection()?.toString().trim())).toBe((await text.textContent())!.split(' ')[0]);
+  }
 });
 
 test('a long Ask shows one quiet line that names what it looks through while it works, then how many sources and how long', async () => {
@@ -304,14 +403,12 @@ test('a long Ask shows one quiet line that names what it looks through while it 
   await expect(foot).not.toHaveText(/48s/);
   await expect(foot).toHaveAttribute('aria-expanded', 'false');
 
-  // Opened: its sources, and nothing of what it searched or read. A row opens beside the answer: the meeting with the decision the
-  // answer cites lit, then the note's cited passage, and its own page in place of Ask.
   await foot.click();
   const rows = page.getByTestId('source-row');
-  await expect(rows).toHaveText([/^1\s*Tuesday sync$/, /^2\s*Apollo update$/]);
+  await expect(rows).toHaveText(['Tuesday sync', 'Apollo update']);
   await expect(page.getByTestId('turn-foot')).not.toContainText(/Looked through|Searched|Jira launch/u);
   await rows.nth(0).click();
-  const pane = page.getByTestId('source-pane');
+  const pane = page.getByTestId('source-detail');
   await expect(pane).toContainText('Meeting · Approved record');
   await expect(pane.locator('.record-item.on')).toHaveText([/Ship Apollo with annual plans first\./]);
   await expect(pane.getByTestId('source-open')).toBeVisible();

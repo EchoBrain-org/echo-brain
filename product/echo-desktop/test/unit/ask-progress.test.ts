@@ -99,10 +99,10 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const second = held.hold('ask.run');
     void store.ask('And then?');
     await flush();
-    store.chooseSource(0, '0.0', earlier);
+    store.chooseSource(0, earlier);
     await flush();
     expect(store.paneTarget()).toMatchObject({ sources: [decision], number: 0 });
-    expect([...store.litAtoms(store.getState(), store.paneTarget()!)]).toEqual([sha('1')]);
+    expect([...store.litAtoms(store.paneTarget()!)]).toEqual([sha('1')]);
     expect(store.getState().sources?.records[sha('2')]).toMatchObject({ loading: false, value: { title: 'Tuesday sync' } });
     expect(store.getState().ask?.asking).not.toBeNull();
     expect(calls('ask.cancel')).toHaveLength(0);
@@ -113,7 +113,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     second(ok(answer()));
     await flush();
     expect(store.paneTarget()).toBeNull();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     await flush();
     expect(calls('ask.record')).toEqual([{ expect: EXPECT, record: decision.kind === 'record' ? decision.record : null }]);
     expect(store.fullPageOffered()).toBe(true);
@@ -134,7 +134,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     vi.advanceTimersByTime(3_000);
     release(ok(answer()));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     const lit = (tree: unknown) => elements(tree).filter(node =>
       String(node.props.class ?? '').split(' ').includes('record-item') && String(node.props.class ?? '').split(' ').includes('on'));
@@ -162,7 +162,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     expect(calls('open.ref')).toHaveLength(0);
   });
 
-  it('a meeting an answer cites at two of its items lights both when its row opens it, and only the one a sentence cites by its number', async () => {
+  it('a meeting an answer cites at two of its items lights both when its row opens it and closes when chosen again', async () => {
     const other: AnswerSource = { ...decision, atom_id: sha('9') } as AnswerSource;
     const { store, release } = await asking();
     release(ok({ ...answer(), sources: [decision, other], parts: [{ question: 'What did we agree?', status: 'answered', statements: [
@@ -170,13 +170,13 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     ], blocks: [{ kind: 'text', statements: [0] }, { kind: 'text', statements: [1] }] }] }));
     await flush();
     expect(store.answerGroups()).toHaveLength(1);
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     const target = store.paneTarget()!;
     expect(target.sources).toEqual([decision, other]);
-    expect([...store.litAtoms(store.getState(), target)]).toEqual([sha('1'), sha('9')]);
-    store.chooseSource(0, '0.1', paneTurn(store));
-    expect([...store.litAtoms(store.getState(), store.paneTarget()!)]).toEqual([sha('9')]);
+    expect([...store.litAtoms(target)]).toEqual([sha('1'), sha('9')]);
+    store.chooseSource(0, paneTurn(store));
+    expect(store.paneTarget()).toBeNull();
     expect(calls('ask.record')).toHaveLength(1);
   });
 
@@ -195,18 +195,18 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const second = held.hold('ask.run');
     void store.ask('And everywhere?', { kind: 'global' });
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     await flush();
     expect(calls('ask.source')).toEqual([{ expect: EXPECT, scope: { kind: 'global' }, ref: coordinates }]);
     expect(store.getState().sources?.evidence).toMatchObject({ group: 0, reads: { 0: { loading: false, value: { text: 'We agreed to ship.' } } } });
 
-    store.chooseSource(1, null, earlier);
+    store.chooseSource(1, earlier);
     expect(store.paneTarget()?.sources).toEqual([ticket]);
     expect(await store.openExternalSource(ticket as Extract<AnswerSource, { kind: 'ticket' }>)).toBe(true);
     expect(calls('source.openExternal')).toEqual([{ kind: 'ticket', permalink: ticket.kind === 'ticket' ? ticket.permalink : '' }]);
     second(ok(answer()));
     await flush();
-    store.chooseSource(1, null, earlier);
+    store.chooseSource(1, earlier);
     expect(store.fullPageOffered()).toBe(false);
   });
 
@@ -217,9 +217,9 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
       statements: [{ text: 'ECHO-7 and the DVT plan agree.', citation_indexes: [0, 1], private: false }], blocks: [{ kind: 'text', statements: [0] }] }] }));
     await flush();
     for (const [group, heading] of [[0, 'Jira · Ticket'], [1, 'Confluence · Page']] as const) {
-      store.chooseSource(group, null, paneTurn(store));
+      store.chooseSource(group, paneTurn(store));
       await flush();
-      expect(text(byTestId(pane(), 'source-pane'))).toContain(heading);
+      expect(text(byTestId(pane(), 'source-detail'))).toContain(heading);
     }
   });
 
@@ -238,7 +238,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const refused = held.hold('ask.run');
     void store.ask('Refused?');
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     expect(store.paneTarget()?.sources).toEqual([decision]);
     refused(fail('unavailable', { retryable: true }));
     await flush();
@@ -246,7 +246,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const cancelled = held.hold('ask.run');
     void store.ask('Cancelled?');
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     store.cancelAsk();
     expect(latestTurn(store)?.text).toBe('Answered?');
     expect(store.paneTarget()).toBeNull();
@@ -257,7 +257,7 @@ describe('an answer\'s source opens beside Ask, and Ask keeps running', () => {
     const { store, release } = await asking();
     release(ok(answer()));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     expect(store.paneTarget()?.sources).toEqual([decision]);
     store.windowState({ onScreen: true, front: false });
     expect(store.paneTarget()).toBeNull();
@@ -308,15 +308,15 @@ describe('the cited evidence as it reads now', () => {
     release(ok(answer()));
     await flush();
     store.toggleSourceList(paneTurn(store));
-    expect(text(byTestId(thread(), 'source-row'))).toBe('1Tuesday sync');
-    store.chooseSource(0, null, paneTurn(store));
+    expect(text(byTestId(thread(), 'source-row'))).toBe('Tuesday sync');
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(text(byTestId(pane(), 'source-error'))).toBe('This is no longer available to you.');
     expect(elements(pane()).filter(node => node.type === 'button').map(text)).not.toContain('Try again');
     expect(calls('ask.record')).toHaveLength(2);
   });
 
-  it('shows each cited passage of one file as the file reads, and lights the one a sentence cites', async () => {
+  it('shows all verified passages of one file and closes when selected again', async () => {
     const first: AnswerSource = { ...note, label: 'Apollo-launch-plan-v2.md' };
     const second: AnswerSource = { ...first, ref: { ...coordinates, anchor_sha256: sha('a') } } as AnswerSource;
     rpc.mockImplementation(rpcFor(held, { 'ask.record': () => ok(record), 'ask.source': params => ok({ label: first.label,
@@ -328,18 +328,18 @@ describe('the cited evidence as it reads now', () => {
       { text: 'Monthly plans follow the launch.', citation_indexes: [2], private: false },
     ], blocks: [{ kind: 'text', statements: [0] }, { kind: 'text', statements: [1] }] }] }));
     await flush();
-    store.chooseSource(1, '0.1', paneTurn(store));
+    store.chooseSource(1, paneTurn(store));
     await flush();
     expect(elements(pane()).filter(node => node.type === 'h2').map(text)).toEqual(['Apollo launch plan']);
     expect(text(byTestId(pane(), 'source-meta'))).toBe('v2 · 2 passages cited');
     const lit = () => byTestId(pane(), 'evidence-text').map(node => String(node.props.class ?? '').split(' ').includes('on'));
-    expect(lit()).toEqual([false, true]);
+    expect(lit()).toEqual([false, false]);
     expect(elements(byTestId(pane(), 'evidence-text')[1]).filter(node => node.type === 'h3').map(text)).toEqual(['Pricing']);
     expect(text(pane())).not.toContain('Apollo-launch-plan-v2.md');
     expect(calls('ask.source')).toHaveLength(2);
-    store.chooseSource(1, null, paneTurn(store));
+    store.chooseSource(1, paneTurn(store));
     await flush();
-    expect(lit()).toEqual([false, false]);
+    expect(store.paneTarget()).toBeNull();
   });
 
   it('says a passage could not be read, and Try again reads it again', async () => {
@@ -348,7 +348,7 @@ describe('the cited evidence as it reads now', () => {
     const { store, release, pane } = await asking();
     release(ok({ ...answer(), sources: [note] }));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(text(byTestId(pane(), 'source-error'))).toBe('ECHO is unavailable right now. Try again.');
     expect(byTestId(pane(), 'evidence-text')).toHaveLength(0);
@@ -364,7 +364,7 @@ describe('the cited evidence as it reads now', () => {
     const { store, release, pane } = await asking();
     release(ok({ ...answer(), sources: [note] }));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(text(byTestId(pane(), 'evidence-text'))).toBe('x'.repeat(3_000));
   });

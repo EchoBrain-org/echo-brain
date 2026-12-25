@@ -37,7 +37,7 @@ describe('an answer cites sources, not passages', () => {
     expect(sourceGroups(sources)).toEqual([{ indexes: [0, 2] }, { indexes: [1, 7] }, { indexes: [3, 4] }, { indexes: [5] }, { indexes: [6] }]);
   });
 
-  it('gives a sentence one marker per source it cites, in source order', () => {
+  it('maps a sentence to every source group it cites, in source order', () => {
     const groups = sourceGroups([original('a', '4'), original('b', '5'), original('a', '6')]);
     expect(statementGroups([2, 1, 0], groups)).toEqual([0, 1]);
     expect(statementGroups([1], groups)).toEqual([1]);
@@ -134,12 +134,23 @@ describe('a table\'s dates read as dates', () => {
 });
 
 describe('Copy answer writes Markdown', () => {
-  it('writes the direct answer, then each text block as a paragraph, numbered as the page numbers its sources', () => {
+  it('writes the direct answer, then each text block as a paragraph, with a numbered source appendix', () => {
     const answer = paragraphed([['We ship annual plans first.', [0, 2]], ['Monthly plans follow.', [1]]], {
       direct: { text: 'Yes.', citation_indexes: [2], private: false },
     });
     expect(markdown(answer, ['Launch plan', 'Pricing', 'Board'])).toBe(
-      'Yes. [3]\n\nWe ship annual plans first. [1][3]\n\nMonthly plans follow. [2]\n\nSources\n\n1. Launch plan\n2. Pricing\n3. Board');
+      'Yes.\n\nWe ship annual plans first.\n\nMonthly plans follow.\n\nSources\n\n1. Launch plan\n2. Pricing\n3. Board');
+  });
+
+  it('preserves private scope in copied claims, with no label for links governed by live provider access', () => {
+    const note = { ...original('a', '4'), private: true } as const;
+    const meeting = { kind: 'record', label: 'Private meeting', record: { record_sha256: digest('b'), policy_id: 'restricted-reviewer-person-v2' }, atom_id: digest('a') } as const;
+    const external = { ...page('1'), private: true } as const;
+    const answer = paragraphed([['Call next week.', [0]], ['Review approved.', [1]], ['The provider link is current.', [2]], ['Combined.', [0, 1]]],
+      { sources: [note, meeting, external] });
+    expect(markdown(answer, ['Call notes', 'Private meeting', 'Provider'])).toBe(
+      'Call next week. (Only me)\n\nReview approved. (Approver only)\n\nThe provider link is current.\n\nCombined. (Only me, Approver only)\n\nSources\n\n1. Call notes\n2. Private meeting\n3. Provider');
+    expect(answerText(answer, () => true)).toContain('Review approved. (Approver only)');
   });
 
   it('heads factual parts with their questions and includes partial explanations', () => {
@@ -148,7 +159,7 @@ describe('Copy answer writes Markdown', () => {
       { question: 'Who approved it?', status: 'not_found', statements: [], gap: 'This was not found. An unchecked row did not fit.', gap_details: { not_found: 'This was not found.' } },
     ] };
     expect(markdown(answer, ['Launch plan'])).toBe(
-      '## What did we agree?\n\nAnnual first. [1]\n\nThis was not found.\n\nSources\n\n1. Launch plan');
+      '## What did we agree?\n\nAnnual first.\n\nThis was not found.\n\nSources\n\n1. Launch plan');
   });
 
   it('keeps fixed messages but hides source-derived absence when any cited source becomes unreadable', () => {
@@ -202,7 +213,7 @@ describe('Copy answer writes Markdown', () => {
       { kind: 'table', statements: [1], columns: ['Name', 'Path'], caption: 'Two paths', rows: [{ cells: ['A | B', 'C:\\temp'], citation_indexes: [1] }] },
     ] }] };
     expect(markdown(answer, ['One', 'Two', 'Three'])).toBe(
-      '\\- dash first [1]\n\nTwo paths\n\n| Name | Path |\n| --- | --- |\n| A \\| B [2] | C:\\\\temp |\n\nSources\n\n1. One\n2. Two\n3. Three');
+      '\\- dash first\n\nTwo paths\n\n| Name | Path |\n| --- | --- |\n| A \\| B | C:\\\\temp |\n\nSources\n\n1. One\n2. Two\n3. Three');
   });
 });
 
@@ -212,7 +223,7 @@ describe('Copy answer\'s Markdown keeps the text as it was written', () => {
   it('keeps a sentence of several lines on one line, its punctuation as text, and its numbers on its claim', () => {
     const answer = paragraphed([[PROBE, [0]], ['1. step', [1]], ['Doc *one*', [2]]]);
     expect(markdown(answer, ['Doc *one*', '[draft] plan_v2', '# notes'])).toBe([
-      'Second \\| with pipe and a newline - not a list [1]', '', '1\\. step [2]', '', 'Doc \\*one\\* [3]', '', 'Sources', '',
+      'Second \\| with pipe and a newline - not a list', '', '1\\. step', '', 'Doc \\*one\\*', '', 'Sources', '',
       '1. Doc \\*one\\*', '2. \\[draft\\] plan\\_v2', '3. \\# notes',
     ].join('\n'));
   });
@@ -225,11 +236,11 @@ describe('Copy answer\'s Markdown keeps the text as it was written', () => {
       { kind: 'table', statements: [3], columns: ['Name', 'Note_1'], caption: '+ two > one', rows: [{ cells: ['Doc *one* <b>', '1. step'], citation_indexes: [1] }] },
     ] }] };
     expect(markdown(answer, ['One', 'Two', 'Three'])).toBe([
-      'Second \\| with pipe and a newline - not a list [1]', '',
+      'Second \\| with pipe and a newline - not a list', '',
       '### Steps \\`now\\`', '',
-      '- 1\\. step [2]', '- \\- item \\<b\\> [3]', '',
+      '- 1\\. step', '- \\- item \\<b\\>', '',
       '\\+ two \\> one', '',
-      '| Name | Note\\_1 |', '| --- | --- |', '| Doc \\*one\\* \\<b\\> [2] | 1\\. step |', '',
+      '| Name | Note\\_1 |', '| --- | --- |', '| Doc \\*one\\* \\<b\\> | 1\\. step |', '',
       'Sources', '', '1. One', '2. Two', '3. Three',
     ].join('\n'));
   });
@@ -264,35 +275,35 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
 
   it('writes its blocks as Markdown in the page\'s order, each item followed by its sentence\'s numbers', () => {
     expect(markdown(arranged(), BLOCK_NAMES)).toBe([
-      'Yes, PVT can start: the 72-hour soak passed on Oct 23. [2]',
+      'Yes, PVT can start: the 72-hour soak passed on Oct 23.',
       '',
       '2 Jira tickets are open',
       '',
       '| Item | Status | Owner | Due |',
       '| --- | --- | --- | --- |',
-      '| THERM-52 · Thermal pad supplier [5] | In Progress | Tomas Okafor | 2026-11-04 |',
-      '| THERM-55 · Line fixture [6] | To Do | You | 2026-10-30 |',
+      '| THERM-52 · Thermal pad supplier | In Progress | Tomas Okafor | 2026-11-04 |',
+      '| THERM-55 · Line fixture | To Do | You | 2026-10-30 |',
       '',
       '### Soak test',
       '',
-      '- Oct 20, Noor Haddad: Approved the soak plan. [1]',
-      '- Oct 23, Noor Haddad: The 72-hour soak passed. [2]',
+      '- Oct 20, Noor Haddad: Approved the soak plan.',
+      '- Oct 23, Noor Haddad: The 72-hour soak passed.',
       '',
       '**Ticket: THERM-48**',
       '',
-      '- Status: In review [4]',
-      '- Owner: Tomas Okafor [4]',
+      '- Status: In review',
+      '- Owner: Tomas Okafor',
       '',
       '### Before PVT',
       '',
-      '1. Freeze the firmware at 1.4.2. [3]',
-      '2. Ship the build to the line. [3]',
+      '1. Freeze the firmware at 1.4.2.',
+      '2. Ship the build to the line.',
       '',
       '### Open risk',
       '',
-      'Sensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list. [2]',
+      'Sensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list.',
       '',
-      '> Start PVT once the soak passes. [3]',
+      '> Start PVT once the soak passes.',
       '>',
       '> Noor Haddad, Oct 23 review',
       '',
@@ -309,9 +320,9 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
     }));
     const written = markdown(answer, BLOCK_NAMES);
     expect(written).toContain('\n\n### Open tickets\n\n2 Jira tickets are open\n\n| Item |');
-    expect(written).toContain('\n\n- Dec 30, 2025: Wrote the soak plan. [1]\n- Oct 23, Noor Haddad: The 72-hour soak passed. [2]\n\n');
-    expect(written).toContain('\n\n### Before PVT\n\n- Freeze the firmware at 1.4.2. [3]\n- Ship the build to the line. [3]\n\n');
-    expect(written).toContain('\n\n> Start PVT once the soak passes. [3]\n\nSources\n');
+    expect(written).toContain('\n\n- Dec 30, 2025: Wrote the soak plan.\n- Oct 23, Noor Haddad: The 72-hour soak passed.\n\n');
+    expect(written).toContain('\n\n### Before PVT\n\n- Freeze the firmware at 1.4.2.\n- Ship the build to the line.\n\n');
+    expect(written).toContain('\n\n> Start PVT once the soak passes.\n\nSources\n');
   });
 
   it('leaves out what the page does not show: an item a check left out, a table row, and a block left with nothing to show, with its title', () => {
@@ -321,11 +332,11 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
     const answer = arranged();
     const written = answerMarkdown(answer, BLOCK_NAMES, sourceGroups(answer.sources), citations => !citations.some(at => hidden.has(at)));
     expect(written).toBe([
-      'Yes, PVT can start: the 72-hour soak passed on Oct 23. [2]', '',
+      'Yes, PVT can start: the 72-hour soak passed on Oct 23.', '',
       '2 Jira tickets are open', '', '| Item | Status | Owner | Due |', '| --- | --- | --- | --- |',
-      '| THERM-52 · Thermal pad supplier [5] | In Progress | Tomas Okafor | 2026-11-04 |', '',
-      '### Soak test', '', '- Oct 23, Noor Haddad: The 72-hour soak passed. [2]', '',
-      '### Open risk', '', 'Sensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list. [2]', '',
+      '| THERM-52 · Thermal pad supplier | In Progress | Tomas Okafor | 2026-11-04 |', '',
+      '### Soak test', '', '- Oct 23, Noor Haddad: The 72-hour soak passed.', '',
+      '### Open risk', '', 'Sensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list.', '',
       ...BLOCK_SOURCES,
     ].join('\n'));
   });
@@ -348,7 +359,7 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
       statements: [said('It starts Monday.'), said('The plan moved it.'), said('Billing moves first.')],
       blocks: [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Source', statements: [1] }, { kind: 'text', title: 'Details', statements: [2] }] }] };
     expect(markdown(answer, ['Launch plan'])).toBe([
-      'It starts Monday. [1]', '', 'The plan moved it. [1]', '', '### Details', '', 'Billing moves first. [1]', '', 'Sources', '', '1. Launch plan'].join('\n'));
+      'It starts Monday.', '', 'The plan moved it.', '', '### Details', '', 'Billing moves first.', '', 'Sources', '', '1. Launch plan'].join('\n'));
   });
 
   it('keeps a title, a card, a fact and a quote as text: their punctuation escaped, a start that would make a list a sentence again', () => {
@@ -358,9 +369,9 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
       return block.kind === 'quote' ? { ...block, text: 'Start `now`, not [later].', from: 'Noor_H' } : block;
     }));
     const written = markdown(answer, BLOCK_NAMES);
-    expect(written).toContain('\n\n### \\# Soak \\*draft\\*\n\n- Oct 20, Noor \\| QA: Approved the soak plan. [1]\n');
-    expect(written).toContain('\n\n**Ticket: THERM-48 \\<b\\>**\n\n- 1\\. Owner\\_1: \\- Tomas [4]\n- Owner: Tomas Okafor [4]\n\n');
-    expect(written).toContain('\n\n> Start \\`now\\`, not \\[later\\]. [3]\n>\n> Noor\\_H\n\n');
+    expect(written).toContain('\n\n### \\# Soak \\*draft\\*\n\n- Oct 20, Noor \\| QA: Approved the soak plan.\n');
+    expect(written).toContain('\n\n**Ticket: THERM-48 \\<b\\>**\n\n- 1\\. Owner\\_1: \\- Tomas\n- Owner: Tomas Okafor\n\n');
+    expect(written).toContain('\n\n> Start \\`now\\`, not \\[later\\].\n>\n> Noor\\_H\n\n');
   });
 });
 
@@ -387,7 +398,7 @@ describe('an answer from an Authority newer than this desktop', () => {
     // A block the page does not draw, as one a saved turn may hold, reads as its sentences in Copy answer too.
     const unknown = rearranged(blocks => blocks.map(block => (block.kind === 'quote' ? { kind: 'callout', statements: block.statements } as unknown as ArrangedBlock : block)));
     expect(drawnBlocks(unknown.parts[0]!.blocks!).at(-1)).toEqual({ kind: 'text', statements: [9] });
-    expect(markdown(unknown, BLOCK_NAMES)).toContain('Noor Haddad, Oct 23 review: “Start PVT once the soak passes.” [3]');
+    expect(markdown(unknown, BLOCK_NAMES)).toContain('Noor Haddad, Oct 23 review: “Start PVT once the soak passes.”');
   });
 
   it('still refuses an answer that is wrong in a way no newer kind explains', () => {

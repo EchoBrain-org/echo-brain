@@ -13,7 +13,7 @@ import type {
 } from '../shared/protocol.js';
 import { ACCOUNT_GONE, isWriteCall, MAX_COPY_CHARACTERS, MAX_REQUEST_BYTES, sameExpect, SESSION_ENDED, subjectCitation } from '../shared/protocol.js';
 import { askText } from '../shared/query.js';
-import { answerMarkdown, answerSentences, answerText, documentName, missingEarlierMessage, nothingMatched, type SourceGroup } from './answer.js';
+import { answerMarkdown, answerText, documentName, missingEarlierMessage, nothingMatched, type SourceGroup } from './answer.js';
 import { suggestedQuestions, weekQuestion } from './bar.js';
 import {
   allOmitted, askCarries, askedSuggestions, chainsOf, CHECK_FRESH_MS, checkedOf, checkPlan, checksHiding, doorChains, earlierOf, earlierTurns, followedTurn, foundUnreadable,
@@ -124,6 +124,7 @@ export interface AskState {
   fresh: boolean;
   /** The door (ADR-0057): the list of conversations the title opens. Nothing shows that it is there until then. */
   door: boolean;
+  sidebarOpen: boolean;
   /**
    * The recorded meeting whose page this Ask runs over (ADR-0059), by its note's id: the page stays on screen, with what Ask
    * is doing and any question it asks just above the bar. Only what is to be read (an answer, an error, a task filed
@@ -156,33 +157,19 @@ export type Read<T> =
   | { readonly loading: false; readonly value: T }
   | { readonly loading: false; readonly failure: Failure };
 
-/**
- * The sources of what Ask shows: the pane beside it, which turn's source
- * lists are open, and the approved records and follow-ups read for them. The
- * pane shows a source of one turn at a time (`turn`). Nothing here outlives
- * Ask, or another app coming in front: those start it over.
- */
 export interface SourcesState {
-  /** Which start this is: a read for an earlier one is dropped. */
   gen: number;
-  /** The turn whose sources the pane's numbers are: the answer that came last, or the turn a number or row was chosen in. */
   turn: string | null;
   open: number | null;
-  /**
-   * The sentence whose number opened the pane: "direct", its part and place ("0.2", "0.r1" for a passage found), or a table
-   * row ("0.t4.1"); null when a source row did.
-   */
-  focus: string | null;
-  /** The turns whose source rows show: they start closed, as one line, which opens them (ADR-0045). */
   listed: readonly string[];
+  sections: Readonly<Record<string, readonly AnswerSource['kind'][]>>;
   records: Readonly<Record<string, Read<ApprovedRecord>>>;
   /**
    * Follow-ups an answer cites (ADR-0040), by item id: each its row as Home
-   * reads it now (rows only), for the pane's owner and status and a source
+   * reads it now (rows only), for the preview's owner and status and a source
    * row's "owner · status".
    */
   followUps: Readonly<Record<string, Read<OpenItemView>>>;
-  /** The cited passages of the original the pane shows (`group`, its number less one), by citation; read each time it is chosen. */
   evidence: { seq: number; group: number; reads: Readonly<Record<number, Read<SourceEvidence>>> } | null;
 }
 
@@ -377,7 +364,7 @@ export interface ReaderState {
   importedNext?: string | null;
   document?: DocumentText;
   record?: ApprovedRecord;
-  /** The atom ids of the meeting's items Ask cited, when Open came from its pane: lit, as the pane lit them. */
+  /** The atom ids of the meeting's items Ask cited, when Open came from its preview. */
   cited?: readonly string[];
   failure?: Failure;
   menu: 'closed' | 'open' | 'projects';
@@ -1891,7 +1878,7 @@ function sameRef(a: ItemRef | undefined, b: ItemRef): boolean {
 /**
  * An item opened by its ref, under your current access: a note, a page of an
  * imported meeting's or a document's text (the first, or the one a cursor
- * names), or a meeting's approved record, whole, read as the source pane
+ * names), or a meeting's approved record, whole, read as the source preview
  * reads it. While a page loads, what the reader shows of that item stays. A
  * meeting opened on items Ask cited (`cited`, their atom ids) lights them.
  */
@@ -3575,19 +3562,21 @@ function freshChecksOf(turn: TimelineTurn, current: State = state): TurnChecks |
 }
 
 /**
- * Keep a timeline change and its pane selection together. Source groups can
- * move when a check hides or restores a source; the selected group's original
- * citation stays its identity, while its displayed number and evidence move
- * with it. If that group goes, close the pane and discard its pending reads.
+ * Keep a timeline change and its source selection together. Preserve the selected group
+ * by citation identity when a preceding group moves. If its readable citations change,
+ * close the detail and discard its pending reads.
  */
 function setTimeline(timeline: State['timeline']): void {
   const sources = state.sources;
-  const selected = paneTarget()?.group.indexes[0];
   if (!sources || sources.open === null) { set({ timeline }); return; }
   const next = { ...state, timeline };
-  const open = selected === undefined ? -1 : answerGroups(next).findIndex(group => group.indexes.includes(selected));
+  const selected = paneTarget()?.group.indexes;
+  const turn = activeTurn(next);
+  const open = selected && turn && !allOmitted(turn, checksOf(turn, next))
+    ? answerGroups(next).findIndex(({ indexes }) => indexes.length === selected.length && indexes.every((at, i) => at === selected[i]))
+    : -1;
   set({ timeline, sources: {
-    ...sources, open: open < 0 ? null : open, focus: open < 0 ? null : sources.focus,
+    ...sources, open: open < 0 ? null : open,
     evidence: open < 0 || sources.evidence === null ? null : { ...sources.evidence, group: open },
   } });
 }
@@ -4004,7 +3993,7 @@ async function askChecks(account: Expect, plan: CheckPlan, wanted: () => boolean
 function newAsk(thread: OpenThread | null): AskState {
   return {
     seq: ++seq, thread, latest: threadOf(thread?.id)?.turns.at(-1)?.id ?? null, asked: [], opened: null, openedAt: 0, focus: null,
-    forQuestion: false, asking: null, clarify: null, failed: null, took: {}, fresh: false, door: false,
+    forQuestion: false, asking: null, clarify: null, failed: null, took: {}, fresh: false, door: false, sidebarOpen: state.ask?.sidebarOpen ?? false,
   };
 }
 
@@ -4372,7 +4361,7 @@ export function retryAsk(): void {
 /**
  * An earlier turn's line: it opens the answer as it was, dimmed, with what a
  * check found, checked now when nothing in the last five minutes said; a
- * follow-up then continues it. Its line again folds it, and the pane on one of
+ * follow-up then continues it. Its line again folds it, and the preview of one of
  * its sources closes. Opening one of a thread's earlier questions is picking
  * the thread: the person is in it.
  */
@@ -4384,8 +4373,8 @@ export function toggleTurn(id: string, anchor = false): void {
   const thread = opened !== null && view.thread?.id === threadIdOf(turn) ? { ...view.thread, entered: true } : view.thread;
   set({ ask: { ...view, thread, opened, openedAt: view.asked.length, focus: null, ...(opened ? { fresh: false } : {}), ...(anchor && opened ? { clarify: null } : {}) } });
   const sources = state.sources;
-  if (sources && opened === null && sources.turn === id) {
-    set({ sources: { ...sources, turn: askThread().at(-1)?.id ?? null, open: null, focus: null, evidence: null } });
+  if (sources?.open != null && !shownTurns().some(turn => turn.id === sources.turn)) {
+    set({ sources: { ...sources, turn: askThread().at(-1)?.id ?? null, open: null, evidence: null } });
   }
   if (opened === null) return;
   void checkTurn(turn);
@@ -4604,20 +4593,11 @@ export function openAnswerOfTask(itemId: string): void {
   else void openThread(threadIdOf(turn), turn.id);
 }
 
-/** The turn whose sources the pane's numbers are: the answer that came last, or the turn a number or source row was chosen in. */
 export function activeTurn(current: State = state): TimelineTurn | undefined {
   const turn = turnOf(current.sources?.turn, current);
   return turn && subjectAccess(turn, checksOf(turn, current)) === 'same' ? turn : undefined;
 }
 
-function answerSources(current: State = state): readonly AnswerSource[] {
-  return activeTurn(current)?.answer.sources ?? [];
-}
-
-/**
- * That answer's sources, numbered from one as its page numbers them: each
- * document, meeting record or live item it cites, but one you can no longer read.
- */
 export function answerGroups(current: State = state): SourceGroup[] {
   const turn = activeTurn(current);
   return turn ? turnGroups(turn.answer, checksOf(turn, current)) : [];
@@ -4631,7 +4611,6 @@ export function askThread(current: State = state): TimelineTurn[] {
   return current.timeline.turns.filter(turn => sameScope(turn.scope, current.barScope));
 }
 
-/** The turns Ask shows an answer of: the earlier one opened, then those in full; the one the pane's numbers are of first. */
 function shownTurns(current: State = state): TimelineTurn[] {
   const view = current.ask;
   if (!view) return [];
@@ -4659,15 +4638,18 @@ export interface PaneTarget {
 
 export function paneTarget(current: State = state): PaneTarget | null {
   const sources = current.sources;
-  if (!sources || current.ask === null || sources.open === null) return null;
-  const group = answerGroups(current)[sources.open];
+  if (!sources || !askOnScreen(current) || sources.open === null || sources.turn === null || !sources.listed.includes(sources.turn)) return null;
+  const turn = activeTurn(current);
+  if (!turn) return null;
+  const checks = checksOf(turn, current);
+  if (allOmitted(turn, checks)) return null;
+  const group = turnGroups(turn.answer, checks)[sources.open];
   if (!group) return null;
-  const all = answerSources(current);
-  return { sources: group.indexes.map(index => all[index]!), group, number: sources.open };
+  return { sources: group.indexes.map(index => turn.answer.sources[index]!), group, number: sources.open };
 }
 
 /**
- * Open, in the pane: shown only once the answer came, and only for an item
+ * Open, in the preview: shown only once the answer came, and only for an item
  * with a page of its own in the app. While Ask works it is hidden, since
  * leaving Ask cancels it.
  */
@@ -4676,24 +4658,14 @@ export function fullPageOffered(current: State = state): boolean {
   return source !== undefined && current.ask !== null && !current.ask.asking && openerOf(source).page !== null;
 }
 
-/**
- * The atoms a record source cites, to light: those the chosen sentence cites,
- * or all of them when a row opened it.
- */
-export function litAtoms(current: State, target: PaneTarget): ReadonlySet<string> {
-  const atoms = (sources: readonly AnswerSource[]) => new Set(sources.flatMap(source => source.kind === 'record' ? [source.atom_id] : []));
-  const answer = activeTurn(current)?.answer;
-  if (!answer) return atoms(target.sources);
-  const focused = answerSentences(answer).find(([id]) => id === current.sources?.focus)?.[1].citation_indexes ?? [];
-  const cited = target.group.indexes.filter(index => focused.includes(index));
-  const all = answerSources(current);
-  return atoms(cited.length > 0 ? cited.map(index => all[index]!) : target.sources);
+export function litAtoms(target: PaneTarget): ReadonlySet<string> {
+  return new Set(target.sources.flatMap(source => source.kind === 'record' ? [source.atom_id] : []));
 }
 
 /**
- * Open: the pane's item on its own page, in place of Ask. A meeting opens on
- * the items the pane lit, by their atom ids. A follow-up opens its item page,
- * with the row the pane read while it reads it again. A project opens as the
+ * Open: the selected item on its own page, in place of Ask. A meeting opens on
+ * the cited items, by their atom ids. A follow-up opens its item page,
+ * with the row the preview read while it reads it again. A project opens as the
  * sidebar opens it, and a tool opens Tools.
  */
 export function openFullPage(): void {
@@ -4718,7 +4690,7 @@ export function openFullPage(): void {
     return;
   }
   const scope = activeTurn()?.answer.scope;
-  const cited = [...litAtoms(state, target)];
+  const cited = [...litAtoms(target)];
   closeAsk();
   void openReader(page.ref, scope?.kind === 'project' ? { kind: 'project', project_id: scope.project_id } : { kind: 'all' }, undefined, cited);
 }
@@ -4741,30 +4713,25 @@ async function openCitedProject(project_id: string, label: string): Promise<void
   const turn = state.sources?.turn;
   const result = await rpc('projects.read', { expect: account, project_id });
   const thread = state.ask;
-  if (!sameAccount(account) || state.concealed || !thread || thread.seq !== seq || state.sources?.turn !== turn || thread.asking) return;
+  const selected = paneTarget()?.sources[0];
+  if (!sameAccount(account) || state.concealed || !thread || thread.seq !== seq || state.sources?.turn !== turn || selected?.kind !== 'project' || selected.project_id !== project_id || thread.asking) return;
   if (result.ok) { closeAsk(); void openProject(result.value); return; }
   accountLost(result.failure);
   set({ toast: PROJECT_GONE.includes(result.failure.code) ? `You no longer have access to ${label}` : message(result.failure) });
 }
 
 /**
- * The pane's start for `turn`: closed, nothing of its passages read. Which
+ * The preview's start for `turn`: closed, nothing of its passages read. Which
  * source lists are open stays, and so do the records and follow-ups already
  * read, for the turns that show them.
  */
 function freshSources(turn: string | null): SourcesState {
   const before = state.sources;
   const settled = <T>(reads: Readonly<Record<string, Read<T>>> | undefined) => Object.fromEntries(Object.entries(reads ?? {}).filter(([, read]) => !read.loading));
-  return { gen: ++seq, turn, open: null, focus: null, listed: before?.listed ?? [], records: settled(before?.records),
+  return { gen: ++seq, turn, open: null, listed: before?.listed ?? [], sections: before?.sections ?? {}, records: settled(before?.records),
     followUps: settled(before?.followUps), evidence: null };
 }
 
-/**
- * What Ask shows came on screen (an answer, by default the latest turn): the
- * pane starts closed on its sources, and the approved records of what shows
- * are read one after another, so each chip can name its meeting. With no turn
- * to show, there is no pane.
- */
 function startSources(turn: string | null = askThread().at(-1)?.id ?? null): void {
   if (turn === null) { set({ sources: null }); return; }
   const next = freshSources(turn);
@@ -4820,11 +4787,6 @@ async function readRecord(gen: number, record: RecordRef, background: boolean): 
   if (!result.ok && sourcesAt(gen) && (!background || ACCOUNT_GONE.includes(result.failure.code))) accountLost(result.failure);
 }
 
-/**
- * What the pane needs read for `source`, unless it already was: its record,
- * its passages, or its follow-up's row. A project, a person, a tool or a link
- * needs nothing read: the pane shows what Ask cited.
- */
 function readPane(gen: number, source: AnswerSource): void {
   const sources = sourcesAt(gen);
   if (!sources) return;
@@ -4834,25 +4796,38 @@ function readPane(gen: number, source: AnswerSource): void {
   else if (source.kind === 'follow_up' && stale(sources.followUps[source.item_id])) void readFollowUpRow(gen, source.item_id);
 }
 
-/**
- * A source's number or row, in a turn: the pane opens beside the answer on
- * that source, read unless it already was. The source list keeps its explicit
- * open/closed choice. A sentence's or a row's number also names it.
- */
-export function chooseSource(group: number, focus: string | null, turn: string | null): void {
+export function chooseSource(group: number, turn: string | null): void {
   const sources = state.sources;
   const shown = turnOf(turn);
-  const chosen = shown && subjectAccess(shown, checksOf(shown)) === 'same' ? turnGroups(shown.answer, checksOf(shown))[group] : undefined;
+  const checks = shown && checksOf(shown);
+  const chosen = shown && subjectAccess(shown, checks) === 'same' && !allOmitted(shown, checks) ? turnGroups(shown.answer, checks)[group] : undefined;
   const source = chosen ? shown!.answer.sources[chosen.indexes[0]!] : undefined;
   if (!sources || !shown || !source) return;
-  set({ sources: { ...sources, turn: shown.id, open: group, focus, evidence: null } });
+  if (sources.turn === shown.id && sources.open === group) { closeSources(); return; }
+  const listed = sources.listed.includes(shown.id) ? sources.listed : [...sources.listed, shown.id];
+  const section = sources.sections[shown.id] ?? [];
+  const sections = section.includes(source.kind) ? sources.sections : { ...sources.sections, [shown.id]: [...section, source.kind] };
+  set({ sources: { ...sources, turn: shown.id, open: group, listed, sections, evidence: null } });
   readPane(sources.gen, source);
 }
 
 export function toggleSourceList(turn: string | null): void {
   const sources = state.sources;
   if (!sources || turn === null) return;
-  set({ sources: { ...sources, listed: sources.listed.includes(turn) ? sources.listed.filter(id => id !== turn) : [...sources.listed, turn] } });
+  const closed = sources.listed.includes(turn);
+  set({ sources: { ...sources, listed: closed ? sources.listed.filter(id => id !== turn) : [...sources.listed, turn],
+    ...(closed && sources.turn === turn ? { open: null, evidence: null } : {}),
+  } });
+}
+
+export function toggleSourceSection(turn: string, kind: AnswerSource['kind']): void {
+  const sources = state.sources;
+  if (!sources) return;
+  const expanded = sources.sections[turn] ?? [];
+  const closed = expanded.includes(kind);
+  const sections = { ...sources.sections, [turn]: closed ? expanded.filter(each => each !== kind) : [...expanded, kind] };
+  const selected = sources.turn === turn && paneTarget()?.sources[0]?.kind === kind;
+  set({ sources: { ...sources, sections, ...(closed && selected ? { open: null, evidence: null } : {}) } });
 }
 
 /** External providers check current access when the person opens a cited link, or a follow-up's; main checks the link again. */
@@ -4904,21 +4879,21 @@ export async function reviewNote(request: DocumentReviewRequestV1) {
 
 export function closeSources(): void {
   const sources = state.sources;
-  if (sources) set({ sources: { ...sources, open: null, focus: null, evidence: null } });
+  if (sources) set({ sources: { ...sources, open: null, evidence: null } });
 }
 
 /** Passages read at once: each is its own client call. */
 const EVIDENCE_READS_AT_ONCE = 3;
 
 /**
- * Where the pane's passages are read: across everything the person can read. An answer asked on a project page read
+ * Where the preview's passages are read: across everything the person can read. An answer asked on a project page read
  * all of that (ADR-0058), so what it cites may be filed in another project or be the person's alone; access is still
  * checked on every read.
  */
 const PANE_SCOPE: AskScope = Object.freeze({ kind: 'global' });
 
 /**
- * The cited passages of the original the pane shows, each a verified evidence
+ * The cited passages of the original the preview shows, each a verified evidence
  * packet, read in order each time it is chosen, by their place in the answer.
  */
 async function readEvidence(gen: number): Promise<void> {
@@ -4935,7 +4910,7 @@ async function readEvidence(gen: number): Promise<void> {
   const mine = ++seq;
   set({ sources: { ...sources, evidence: { seq: mine, group: target.number, reads: Object.fromEntries(passages.map(([place]) => [place, { loading: true }])) } } });
   await inTurns(passages, EVIDENCE_READS_AT_ONCE, async ([place, ref]) => {
-    // A pane that moved on, or another app in front, stops the rest.
+    // A changed selection, or another app in front, stops the rest.
     if (sourcesAt(gen)?.evidence?.seq !== mine) return;
     const result = await rpc('ask.source', { expect: account, scope, ref });
     // Replies for another source or answer, or that land while another app is in front, are dropped.
@@ -5412,7 +5387,15 @@ export async function acceptDrop(file: File, on: ProjectSummary | 'window' | 'sh
   setCompose({ ...fresh(project), file: result.value });
 }
 
+export function sidebarShown(current: State = state): boolean {
+  return askOnScreen(current) ? current.ask!.sidebarOpen : current.sidebarOpen;
+}
+
 export function toggleSidebar(): void {
+  if (askOnScreen() && state.ask) {
+    set({ ask: { ...state.ask, sidebarOpen: !state.ask.sidebarOpen } });
+    return;
+  }
   const open = !state.sidebarOpen;
   set({ sidebarOpen: open });
   try { localStorage.setItem(SIDEBAR_OPEN, String(open)); } catch { /* optional convenience */ }
@@ -5448,14 +5431,14 @@ export function windowState(next: { onScreen: boolean; front: boolean }): Promis
  * its text, out of sight over a covered page.
  */
 function conceal(): void {
-  // The source pane closes and forgets what it read; the records are read again on return.
+  // The source preview closes and forgets what it read; the records are read again on return.
   const reading = state.sources !== null;
   // People closes, as the sidebar's rows must take a drop; unless a change in it is on its way.
   const people = state.sheet?.kind === 'people' && !memberChangeSending();
   // New project stays: files are dropped on it from other apps.
   // People & invites closes what is open in it, and an invitation just saved is no longer offered back (its Undo ends).
   set({
-    concealed: true, ...(reading ? { sources: { ...state.sources!, gen: ++seq, open: null, focus: null, records: {}, followUps: {}, evidence: null } } : {}),
+    concealed: true, ...(reading ? { sources: { ...state.sources!, gen: ++seq, open: null, records: {}, followUps: {}, evidence: null } } : {}),
     ...(people ? { sheet: null } : {}), ...(state.reader ? { reader: { ...state.reader, menu: 'closed' as const } } : {}),
     ...(state.organization ? { organization: { ...state.organization, menu: null, confirm: null, saved: null } } : {}),
   });

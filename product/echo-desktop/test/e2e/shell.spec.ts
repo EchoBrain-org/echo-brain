@@ -25,6 +25,8 @@ test('the sidebar lists your projects, and one click switches project from any p
   await page.getByTestId('ask-field').fill('What did we agree?');
   await page.getByTestId('ask-field').press('Enter');
   await expect(page.getByTestId('answer')).toBeVisible();
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await page.getByTestId('sidebar-toggle').click();
   await rows.nth(1).click();
   await expect(page.getByTestId('ask-view')).toHaveCount(0);
   await expect(page.getByTestId('title')).toHaveText('Beacon');

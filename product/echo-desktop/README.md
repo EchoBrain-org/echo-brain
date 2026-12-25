@@ -26,22 +26,19 @@ the quiet line under the answer says how many sources and how long it took
 through 14 items" and the rows the Authority audited. Cancel, a timeout or a
 refused answer removes them all.
 
-Every name, and every source of an answer, opens beside Ask, which keeps
-working: a meeting's decision, action or rationale opens its meeting with that
-item lit; a note, document or imported meeting its cited passages; a
-follow-up its title, owner, status and latest check
-(ADR-0040); one of your projects its name; a person in your organization their
-name only; one of your tools its name only (the answer says how you are
-connected, as ECHO read it for that Ask); a Jira ticket or Confluence page,
-and a Jira project or Confluence space, its "Open in …". Once the
-answer has come, **Open** goes to the item's own page (leaving Ask, so it is
-hidden while Ask works): the reader, where a meeting opens scrolled to the
-items the pane lit, lit too, a follow-up's item page, the project, or Tools. A
-person has no page to open. A follow-up's source row says only who owns it and
-its status ("Mara · Open"), and a Jira project's, Confluence space's or Slack
-channel's says its tool and key ("Jira · THERM"). Every Ask asks `/v7`, the
-V8 answer
-([Person client architecture](../../docs/architecture/person-client-architecture.md#account-and-answer-sources)).
+Select the source count below an answer to check its evidence. Long lists
+group sources by type. Select a source to expand its details in place.
+
+- A meeting highlights the cited decisions, actions and rationale. A note,
+  document or imported meeting shows the cited passages.
+- A follow-up shows the task, owner and status (ADR-0040). For a chat task
+  linked to a note, Ask uses the requested action as its title when available.
+- A person, project or tool shows its name. A Jira ticket or project and a
+  Confluence page or space offer a link to the original in the provider.
+
+After Ask finishes, **Open** takes you to the item's page when ECHO has one.
+The reader highlights the same meeting items as the preview. Every Ask uses
+`/v7` and the [V8 answer](../../docs/architecture/person-client-architecture.md#account-and-answer-sources).
 
 Ask keeps to an 864px column, short enough to read, and each question is its
 turn's heading (ADR-0049). Every answer, in the writer's blocks (answer
@@ -51,22 +48,15 @@ section heading: text, points as bullets or numbered steps, a table for items
 that share owners, dates or statuses, a timeline with each event's day down
 the side and who under it, a card headed by its kind's icon with its facts as
 label and value rows, and a quote set apart by a rule with its source under
-it. Every item is one cited sentence that keeps its sources' numbers, faint
-footnote digits with no box that brighten with the sentence under the pointer,
-and lights on its own. A table shows its caption only when it opens the
-answer, ISO dates as "Oct 14" and only your own late row's due date in the
-signal colour, and scrolls in its own box when the window is narrow. Every
-answer's sources start as one quiet closed line under it ("4 sources") that a click
-opens, and a source's number opens that source beside the answer. A lock shows
-only on a source's row, for what ECHO keeps for you alone, never for a live
-tool's item.
-**Copy**, on that line while the pointer is on the turn or focus is in it,
-writes Markdown with the sources numbered as the page numbers them. What
-research did not cover is not shown, and an answer that came has no Try again:
-only a question that failed does. "Nothing in Apollo matched", with **Ask
-across everything you can see**, stays.
+it. A table shows its caption only when it opens the answer. Tables use short
+dates such as "Oct 14" and scroll within the answer on narrow windows.
 
-The sidebar takes 14% of the window and is never narrower than 232px.
+Ask keeps the source links for each statement and table row. Private content
+carries a visible label even when the sources are closed. **Copy** puts the
+sources at the end of the Markdown so the text reads without citation numbers.
+
+The navigation sidebar starts collapsed in Ask. Use the sidebar button to
+show it. Leaving Ask restores your navigation preference for the other pages.
 
 Ask shows one chronological conversation at Home and one in each project.
 Each question appears when you submit it, including repeats. The latest

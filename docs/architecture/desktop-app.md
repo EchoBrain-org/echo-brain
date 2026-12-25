@@ -67,7 +67,7 @@ copy that a unit test proves equivalent.
 | --- | --- | --- |
 | Home | `screens/home.tsx`, `screens/altitude.tsx` | What needs you, grouped by kind, then your projects; zoom into a project or a person. Home always opens at its top. |
 | Decision | `screens/decision.tsx`, `card.tsx`, `impact-card.tsx` | Approve a meeting, route each item, see its impact checks |
-| Ask | `screens/ask.tsx` | Question bar, chronological conversation for the selected scope, inline clarification and source pane |
+| Ask | `screens/ask.tsx` | Question bar, chronological conversation for the selected scope, inline clarification and expandable sources below each answer |
 | Project | `screens/project.tsx`, `items.tsx`, `project-settings.tsx`, `people.tsx` | The project feed, settings, Tools mappings and members |
 | Only me | `screens/only-me.tsx`, `only-me-row.tsx` | Items locked to you |
 | Follow-ups | `screens/follow-ups.tsx` | Follow-up lists and the item page |

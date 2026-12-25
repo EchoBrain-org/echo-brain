@@ -60,6 +60,7 @@ test('signing out here deletes the account\'s Ask timeline on this computer (ADR
   await expect(page.getByTestId('answer')).toBeVisible();
   const folder = join(run.home, '.local', 'share', 'echo-brain', 'person', 'ask-timeline-v1');
   await expect.poll(() => readdirSync(folder)).toEqual([expect.stringMatching(/^[0-9a-f]{64}\.json$/u)]);
+  await page.getByTestId('sidebar-toggle').click();
   await chooseFromAccountMenu(run, page.getByTestId('account-row'), 'Sign out…');
   await page.getByTestId('confirm-signout').click();
   await expect(page.getByTestId('signed-out')).toBeVisible();

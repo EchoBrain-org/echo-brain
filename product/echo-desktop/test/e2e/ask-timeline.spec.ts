@@ -104,10 +104,12 @@ test('an earlier turn opens from its reply\'s first message, with what you can n
   await row.click();
   const opened = page.getByTestId('opened-turn');
   await expect(opened.getByTestId('statement-text')).toHaveText(['THERM-482, Sensor drift, is open.', 'The DVT plan moved the retest to Oct 30.']);
-  // What you can no longer read is gone from its sources too, and the rest keep the numbers its sentences show.
   await expect(opened).not.toContainText('Confirm the trace');
   await expect(opened.getByTestId('sources-toggle')).toHaveText(/^2 sources$/u);
-  await expect(opened.getByTestId('citation')).toHaveText(['1', '2']);
+  await expect(opened.getByTestId('citation')).toHaveCount(0);
+  await opened.getByTestId('sources-toggle').click();
+  await expect(opened.getByTestId('source-row')).toHaveText(['THERM-482 · Sensor drift', 'DVT plan']);
+  await expect(opened.getByText('Confirm the trace', { exact: false })).toHaveCount(0);
   // The checks say what you can read, and nothing of a ticket: no label, and no marker.
   const checks = run.calls().filter(call => call.path === '/v1/person/ask/check');
   expect(checks.length).toBeGreaterThan(0);

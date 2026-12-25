@@ -111,26 +111,24 @@ describe('an arranged part reads as its blocks', () => {
     expect(text(shown)).not.toContain('Open risk');
   });
 
-  it('gives every item its sentence\'s numbers and lights only the one whose number opened the pane, a row by its own id', async () => {
+  it('highlights the claims and table row supported by a selected inline source, without citation controls', async () => {
     const { store, thread } = await answered(therm());
     const items = () => byTestId(thread(), 'statement');
-    // Its sources' numbers, as the page numbers them: the soak plan, its report, the review, then THERM-48, -52 and -55.
-    expect(items().map(node => text(byTestId(node, 'citation')))).toEqual(['2', '1', '2', '4', '4', '3', '3', '2', '3']);
-    expect(byTestId(thread(), 'answer-row').map(row => text(byTestId(row, 'citation')))).toEqual(['5', '6']);
-    const facts = () => byClass(thread(), 'answer-fact');
-    click(byTestId(facts()[1], 'citation')[0]);
-    expect(store.getState().sources).toMatchObject({ open: 3, focus: '0.5' });
-    expect(facts().map(node => classes(node).includes('on'))).toEqual([false, true]);
-    expect(items().filter(node => classes(node).includes('on'))).toHaveLength(1);
-    for (const [at, id] of [[1, '0.2'], [5, '0.6'], [8, '0.9']] as const) {
-      click(byTestId(items()[at], 'citation')[0]);
-      expect(store.getState().sources?.focus).toBe(id);
-      expect(items().map(node => classes(node).includes('on'))).toEqual(items().map((_, place) => place === at));
-    }
-    click(byTestId(byTestId(thread(), 'answer-row')[1], 'citation')[0]);
-    expect(store.getState().sources).toMatchObject({ open: 5, focus: '0.t1.1' });
+    expect(byTestId(thread(), 'citation')).toHaveLength(0);
+    click(byTestId(thread(), 'sources-toggle')[0]);
+    const rows = () => byTestId(thread(), 'source-row');
+    click(rows()[3]);
+    expect(store.getState().sources).toMatchObject({ open: 3 });
+    expect(byClass(thread(), 'answer-fact').map(node => classes(node).includes('on'))).toEqual([true, true]);
+    expect(items().filter(node => classes(node).includes('on'))).toHaveLength(2);
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(1);
+    click(rows()[5]);
+    expect(store.getState().sources).toMatchObject({ open: 5 });
     expect(byTestId(thread(), 'answer-row').map(row => classes(row).includes('on'))).toEqual([false, true]);
-    expect(items().filter(node => classes(node).includes('on'))).toEqual([]);
+    expect(items().filter(node => classes(node).includes('on'))).toHaveLength(0);
+    click(byTestId(thread(), 'source-close')[0]);
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(0);
+    expect(rows()).toHaveLength(6);
   });
 
   it('numbers points as steps when their order matters, and bullets them when it does not', async () => {
@@ -222,10 +220,10 @@ describe('an arranged part reads as its blocks', () => {
     expect(byClass(first, 'answer-lead').map(text)).toEqual(['2 Jira tickets are open']);
   });
 
-  it('puts each row\'s numbers in its first cell and shows dates as "Oct 14" in mono', async () => {
+  it('keeps each row free of numbered citations and shows dates as "Oct 14" in mono', async () => {
     const { thread } = await answered(therm());
     const cells = byTestId(thread(), 'answer-row').map(row => byType(row, 'td'));
-    expect(cells.map(row => text(byTestId(row[0], 'citation')))).toEqual(['5', '6']);
+    expect(byTestId(thread(), 'citation')).toHaveLength(0);
     expect(cells.map(row => text(row[0]).replace(/\d+$/u, ''))).toEqual(['THERM-52 · Thermal pad supplier', 'THERM-55 · Line fixture']);
     expect(elements(byTestId(thread(), 'answer')).filter(node => /only you/iu.test(String(node.props['aria-label'] ?? '')))).toEqual([]);
     const due = cells.map(row => row[3]!);
@@ -236,24 +234,27 @@ describe('an arranged part reads as its blocks', () => {
     expect(cells.map(row => [text(row[2]), classes(row[2])])).toEqual([['Tomas Okafor', ['short']], ['You', ['short']]]);
   });
 
-  it('locks only the source row of what ECHO keeps for you alone: never a row of the answer, never a ticket read live (ADR-0049)', async () => {
+  it('labels restricted rows of the answer and their source rows, without labelling live tickets', async () => {
     const base = therm();
     const [part] = base.parts;
     const mine: Answer['sources'][number] = { kind: 'record', label: 'My release review',
       record: { record_sha256: 'a'.repeat(64), policy_id: 'restricted-reviewer-person-v2' }, atom_id: 'b'.repeat(64), private: true };
-    const sources = [base.sources[0]!, base.sources[3]!, mine];
+    const note: Answer['sources'][number] = { kind: 'original', label: 'Private call notes', private: true,
+      ref: { source_id: `source:${'c'.repeat(64)}`, revision_id: 'r1', source_sha256: `sha256:${'d'.repeat(64)}`,
+        representation_sha256: `sha256:${'e'.repeat(64)}`, anchor_sha256: `sha256:${'f'.repeat(64)}` } };
+    const sources = [base.sources[0]!, base.sources[3]!, mine, note];
     const answer: Answer = { ...base, sources, parts: [{ ...part!,
-      statements: [{ text: '3 items are open: Soak test plan, THERM-48 and my release review.', citation_indexes: [0, 1, 2], private: true }],
-      blocks: [{ kind: 'table', statements: [0], columns: ['Item', 'Status'], caption: '3 items are open', rows: [
+      statements: [{ text: '4 items are open: Soak test plan, THERM-48, my release review and call notes.', citation_indexes: [0, 1, 2, 3], private: true }],
+      blocks: [{ kind: 'table', statements: [0], columns: ['Item', 'Status'], caption: '4 items are open', rows: [
         { cells: ['Soak test plan', 'Open'], citation_indexes: [0] }, { cells: ['THERM-48', 'Open'], citation_indexes: [1] },
-        { cells: ['My release review', 'Open'], citation_indexes: [2] },
+        { cells: ['My release review', 'Open'], citation_indexes: [2] }, { cells: ['Private call notes', 'Open'], citation_indexes: [3] },
       ] }] }] };
     // The record is read for its name, as every cited meeting is; here it cannot be, and keeps its label.
     rpc.mockImplementation(rpcFor(held, { 'ask.record': () => fail('not_found') }, () => ({ active: [], archived: [] })));
     const { thread } = await answered(answer);
-    expect(byTestId(thread(), 'answer-row').map(row => elements(row).filter(node => /only you/iu.test(String(node.props['aria-label'] ?? ''))).length)).toEqual([0, 0, 0]);
+    expect(byTestId(thread(), 'answer-row').map(row => text(byTestId(row, 'statement-private')))).toEqual(['', '', 'Approver only', 'Only me']);
     click(byTestId(thread(), 'sources-toggle')[0]);
-    expect(byTestId(thread(), 'source-row').map(row => byTestId(row, 'source-lock').length)).toEqual([0, 0, 1]);
+    expect(byTestId(thread(), 'source-row').map(row => text(byTestId(row, 'source-lock')))).toEqual(['', '', 'Approver only', 'Only me']);
   });
 });
 
@@ -361,24 +362,24 @@ describe('every answer\'s sources start closed, as the one quiet line under it (
     expect(byTestId(thread(), 'source-row')).toEqual([]);
     click(toggle);
     expect(byTestId(thread(), 'sources-toggle')[0]!.props['aria-expanded']).toBe(true);
-    expect(byTestId(thread(), 'source-row').map(text)).toEqual(['1Soak test plan', '2Soak test report', '3PVT readiness review', '4THERM-48 · Soak sign-off',
-      '5THERM-52 · Thermal pad supplier', '6THERM-55 · Line fixture']);
+    expect(byTestId(thread(), 'source-row').map(text)).toEqual(['Soak test plan', 'Soak test report', 'PVT readiness review', 'THERM-48 · Soak sign-off',
+      'THERM-52 · Thermal pad supplier', 'THERM-55 · Line fixture']);
     click(byTestId(thread(), 'sources-toggle')[0]);
     expect(byTestId(thread(), 'source-row')).toEqual([]);
     expect(store.getState().sources?.listed).toEqual([]);
   });
 
-  it('keeps the source list choice when citations open, and the next answer\'s starts closed beside it', async () => {
+  it('closes inline details with their list and keeps earlier list choices when a later answer arrives', async () => {
     const { store, thread } = await answered(therm());
-    click(byTestId(thread(), 'citation')[0]);
-    expect(byTestId(thread(), 'source-row')).toHaveLength(0);
-    store.closeSources();
     expect(byTestId(thread(), 'source-row')).toHaveLength(0);
     click(byTestId(thread(), 'sources-toggle')[0]);
-    click(byTestId(thread(), 'citation')[0]);
-    expect(byTestId(thread(), 'source-row')).toHaveLength(6);
-    store.closeSources();
-    expect(byTestId(thread(), 'source-row')).toHaveLength(6);
+    click(byTestId(thread(), 'source-row')[0]);
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(1);
+    click(byTestId(thread(), 'sources-toggle')[0]);
+    expect(store.paneTarget()).toBeNull();
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(0);
+    click(byTestId(thread(), 'sources-toggle')[0]);
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(0);
     const again = held.hold('ask.run');
     void store.ask('And the soak report?');
     await flush();
@@ -388,6 +389,40 @@ describe('every answer\'s sources start closed, as the one quiet line under it (
     expect(byTestId(thread(), 'source-row')).toHaveLength(6);
     click(byTestId(thread(), 'sources-toggle')[1]);
     expect(byTestId(thread(), 'source-row')).toHaveLength(12);
+    click(byTestId(thread(), 'source-row')[6]);
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(1);
+  });
+
+  it('groups a long list into expandable source kinds, retaining selection indexes and closing a collapsed section', async () => {
+    const base = pagesAnswer(12);
+    const person = { kind: 'person', label: 'Mina', membership_id: 'member' } as const;
+    const { store, thread } = await answered({ ...base, sources: [base.sources[0]!, person, ...base.sources.slice(2)] });
+    click(byTestId(thread(), 'sources-toggle')[0]);
+    const sections = () => byTestId(thread(), 'source-section');
+    expect(sections().map(text)).toEqual(['11 pages', '1 person']);
+    expect(byTestId(thread(), 'source-row')).toHaveLength(0);
+    click(sections()[0]);
+    expect(byTestId(thread(), 'source-row')).toHaveLength(11);
+    click(byTestId(thread(), 'source-row')[9]);
+    expect(store.paneTarget()).toMatchObject({ number: 10, sources: [base.sources[10]] });
+    expect(byTestId(thread(), 'source-detail')).toHaveLength(1);
+    click(sections()[0]);
+    expect(store.paneTarget()).toBeNull();
+    expect(byTestId(thread(), 'source-row')).toHaveLength(0);
+  });
+
+  it('temporarily hides the sidebar in Ask and restores the saved preference on exit', async () => {
+    const { store } = await answered(therm());
+    expect(store.getState().sidebarOpen).toBe(true);
+    expect(store.sidebarShown()).toBe(false);
+    store.toggleSidebar();
+    expect(store.sidebarShown()).toBe(true);
+    store.toggleSidebar();
+    expect(store.sidebarShown()).toBe(false);
+    expect(store.getState().sidebarOpen).toBe(true);
+    expect(localStorage.setItem).not.toHaveBeenCalledWith('echo.sidebarOpen', expect.anything());
+    store.closeAsk();
+    expect(store.sidebarShown()).toBe(true);
   });
 
   it('says "1 source" for one', async () => {
@@ -434,7 +469,7 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
   it('says Only me for what only you read, never for a live item read with your own access, and nothing when nothing is filed', async () => {
     yours(APOLLO);
     expect(foot((await answered(filed([note(1, undefined, 'only_me')]))).thread)).toBe('1 source · Only me');
-    expect(foot((await answered(filed([meeting(1, undefined, 'approver_only'), meeting(2, [APOLLO.project_id])]))).thread)).toBe('2 sources · Apollo and Only me');
+    expect(foot((await answered(filed([meeting(1, undefined, 'approver_only'), meeting(2, [APOLLO.project_id])]))).thread)).toBe('2 sources · Apollo and Approver only');
     expect(foot((await answered(filed([ticket, meeting(2)]))).thread)).toBe('2 sources');
   });
 
@@ -518,7 +553,7 @@ describe('Copy answer', () => {
     const { store } = await answered(therm());
     expect(await store.copyAnswer(paneTurn(store))).toBe(true);
     const [markdown] = copied();
-    expect(markdown).toMatch(/^Yes, PVT can start: the 72-hour soak passed on Oct 23\. \[2\]\n\n/u);
+    expect(markdown).toMatch(/^Yes, PVT can start: the 72-hour soak passed on Oct 23\.\n\n/u);
     expect(markdown).toMatch(/\nSources\n\n1\. Soak test plan\n2\. Soak test report\n3\. PVT readiness review\n4\. THERM-48 · Soak sign-off\n5\. THERM-52 · Thermal pad supplier\n6\. THERM-55 · Line fixture$/u);
   });
 
@@ -528,7 +563,7 @@ describe('Copy answer', () => {
     const { store } = await answered({ ...base, parts: [{ question: QUESTION, status: 'answered', statements: [{ text: long, citation_indexes: [0], private: false }],
       blocks: [{ kind: 'text', statements: [0] }] }] });
     expect(await store.copyAnswer(paneTurn(store))).toBe(true);
-    expect(copied()[0]!.startsWith(`${long} [1]\n\nSources\n`)).toBe(true);
+    expect(copied()[0]!.startsWith(`${long}\n\nSources\n`)).toBe(true);
   });
 
   it('copies the plain text when the Markdown is past what Copy answer takes', async () => {
@@ -545,7 +580,7 @@ describe('Copy answer', () => {
     expect(await store.copyAnswer(store.getState().timeline.turns.at(-1)!.id)).toBe(true);
     const [markdown] = copied();
     for (const gone of ['Before PVT', 'THERM-48', '> Start PVT']) expect(markdown).not.toContain(gone);
-    expect(markdown).toContain('\n### Open risk\n\nSensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list. [2]\n\nSources\n\n'
+    expect(markdown).toContain('\n### Open risk\n\nSensor self-heating is still unexplained, so the soak report keeps it on the PVT watch list.\n\nSources\n\n'
       + '1. Soak test plan\n2. Soak test report\n3. THERM-52 · Thermal pad supplier\n4. THERM-55 · Line fixture');
   });
 });

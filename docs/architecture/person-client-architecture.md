@@ -247,9 +247,9 @@ not discard other readable cards. Citations also carry a `ref` for
 `person open`, but the source cards read `person records`, and since
 2026-11-08 the reader opens an approved meeting through the same read (the
 brief lists every item, with no cap of 32 per section and no `more`, and says
-when the record was approved). The answer's numbered sources acquire
-meeting titles after their reads complete. Selecting a source's number or row
-opens its approved record alongside the answer.
+when the record was approved). The source list shows meeting titles
+as their reads complete. Selecting a meeting in the list opens its approved
+record below the answer.
 
 Cards show decisions, actions, rationale, and approved evidence excerpts beside
 the statement each excerpt supports. A record shared with a project carries no
