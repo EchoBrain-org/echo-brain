@@ -35,6 +35,9 @@ import { applyOrganizationRecordLogBaseline } from "../src/persistence/record-lo
 import { openOrganizationRecordDatabase } from "../src/persistence/open-organization-record-database.js";
 import { COORDINATES, FIXTURE_PROJECT_ID, RECORD_INPUT_CODECS, RECORD_POLICY_PROJECTORS, appendInput, approvalDecision, database, protocolAuthority, receiptFactory } from './fixtures/record-append-fixture.js';
 
+const insertLogRow = (db: ReturnType<typeof database>, row: Record<string, unknown>) =>
+  db.prepare(`INSERT INTO organization_record_log (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+
 describe("organization record log baseline V7", () => {
   it("never relabels occupied state as a current lineage", () => {
     const occupied = openOrganizationRecordDatabase(":memory:");
@@ -260,11 +263,24 @@ describe("V4 organization-record append", () => {
       db.exec("DROP TRIGGER organization_record_log_v4_bound_insert");
       const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
       for (const kind of [{ event_kind: "rejected" }, { action: "reject" }]) {
-        const next = { ...row, position: 2, predecessor_position: 1, predecessor_record_sha256: row.record_sha256, ...kind };
-        expect(() => db.prepare(`INSERT INTO organization_record_log (${Object.keys(next).join(", ")}) VALUES (${Object.keys(next).map(() => "?").join(", ")})`).run(...Object.values(next))).toThrow("CHECK constraint failed");
+        expect(() => insertLogRow(db, { ...row, position: 2, predecessor_position: 1, predecessor_record_sha256: row.record_sha256, ...kind })).toThrow("CHECK constraint failed");
       }
     } finally {
       db.close();
+    }
+  });
+
+  it("binds a row's time to the one its receipt states", async () => {
+    const db = database();
+    const copy = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority(), approval_id: "approval-time" }));
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      expect(() => insertLogRow(copy, { ...row, receipt_issued_at: "2026-08-21T12:02:01.000Z" })).toThrow("not bound to its v4 envelope and receipt");
+      insertLogRow(copy, row);
+    } finally {
+      db.close();
+      copy.close();
     }
   });
 
