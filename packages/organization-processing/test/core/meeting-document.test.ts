@@ -99,6 +99,15 @@ describe('canonical meeting document validator', () => {
       .toThrow('meeting participant ids must be unique');
   });
 
+  it.each([
+    ['another schema version', { schema_version: 2 }, 'meeting.schema_version must be 1'],
+    ['an empty id', { id: '' }, 'meeting.id must be a non-empty string'],
+    ['a blank title', { title: ' ' }, 'meeting.title must be a non-empty string'],
+    ['a time that is not UTC', { time: { actual_start_at: '2026-07-16T18:00:00.000+02:00' } }, 'meeting.time.actual_start_at must be a canonical UTC timestamp'],
+  ])('refuses a meeting with %s', (_name, change, reason) => {
+    expect(() => assertCanonicalMeetingDocument({ ...minimalMeeting, ...change }, source)).toThrow(reason);
+  });
+
   it('refuses every field that is not part of the meeting, at each level', () => {
     const block = { id: 'block-1', kind: 'note', text: 'A note.' };
     for (const [field, invalid] of [
