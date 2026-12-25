@@ -127,8 +127,8 @@ async function authority(method: string, params: { project_id?: string; request?
   switch (method) {
     case 'app.status': return ok(fx.signedIn ? { signed_in: true, account: { ...ACCOUNT, membership_id: fx.member } } : { signed_in: false, account: null });
     case 'account.signOut': fx.signedIn = false; return ok({ signed_in: false, account: null, client_version: 'test' });
-    case 'projects.list': return ok({ items: [], next_cursor: null });
-    case 'projects.members': return ok({ items: [], next_cursor: null });
+    case 'projects.list': return ok([]);
+    case 'projects.members': return ok([]);
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'open.ref': case 'ask.record': return unavailable;
     case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
@@ -138,7 +138,7 @@ async function authority(method: string, params: { project_id?: string; request?
     case 'ask.check': return fail('not_supported');
     case 'changes.read': return ok({ kind: 'echo-person-changes-v1', check_again_after_seconds: 60,
       areas: { projects: digest('projects'), follow_ups: digest(`f${fx.moved.follow_ups}`), reviews: digest(`r${fx.moved.reviews}`) } });
-    case 'people.directory': return ok({ items: [RAFAEL], next_cursor: null });
+    case 'people.directory': return ok([RAFAEL]);
     case 'account.tools': return ok({ tools: fx.granola === null ? [] : [{ tool_id: 'granola', status: fx.granola }] });
     case 'reviews': {
       const review = { ...fx.review, records: fx.review.status === 'approved' && fx.review.records.length === 0 ? [{ approval_id: recordApproval, project_ids: fx.review.project_ids }] : fx.review.records };
@@ -1570,7 +1570,7 @@ describe('Rows first, then what each says now', () => {
     fx.listed = false;
     fx.home = emptyHome();
     rpc.mockImplementation((method, params) => method === 'projects.list'
-      ? ok({ items: params.status === 'archived' ? [] : [project], next_cursor: null }) : authority(method, params));
+      ? ok(params.status === 'archived' ? [] : [project]) : authority(method, params));
     const store = await start();
     const { Home } = await import('../../src/renderer/screens/home.js');
     const line = () => text(byTestId(render(Home({ state: store.getState() })), 'home-clear')[0]);

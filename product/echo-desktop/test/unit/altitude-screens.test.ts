@@ -35,10 +35,9 @@ async function stateWith(altitude: Partial<AltitudeState>, projects: ProjectSumm
   const { getState } = await import('../../src/renderer/store.js');
   return {
     ...getState(), status: { client_version: 'test', signed_in: true, account: ACCOUNT },
-    projects: { items: projects, next: null, loading: false, ...list },
+    projects: { items: projects, loading: false, ...list },
     home: { seq: 1, loading: false, settled: true, reviews: [], runs: [], open: null, live: {}, reading: false, ...home },
-    altitude: { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, list: null, settled: true, reading: false,
-      listFailure: null, listStale: false, ...altitude },
+    altitude: { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, settled: true, reading: false, ...altitude },
   };
 }
 
@@ -372,17 +371,7 @@ describe('My projects on first open, and without a list', () => {
   });
 });
 
-describe('a long or unread list of projects', () => {
-  it('names and opens the Project stop for a project past the sidebar’s first page', async () => {
-    const { Stops } = await import('../../src/renderer/screens/altitude.js');
-    const far = project(12, 19, { name: 'Far away' });
-    const tree = render(Stops({ state: await stateWith({ level: 'project', project_id: far.project_id, list: [THERMAL, CERT, PACKAGING, far] },
-      [THERMAL, CERT, PACKAGING], { next: 'more' }) }));
-    const stop = byTestId(tree, 'alt-stop').find(each => each.props['data-level'] === 'project')!;
-    expect(stop.props['aria-label']).toBe('Project, Far away');
-    expect(stop.props.disabled).toBe(false);
-  });
-
+describe('an unread list of projects', () => {
   it('a person says nothing is waiting only once your projects themselves are read', async () => {
     const { PersonLevel } = await import('../../src/renderer/screens/altitude.js');
     const someone = { level: 'person' as const, membership_id: 'mem_nobody', name: 'Nobody Here', reads: {} };
@@ -391,28 +380,18 @@ describe('a long or unread list of projects', () => {
     expect(failed).not.toContain('Nothing of theirs is waiting');
     expect(failed).toContain('Couldn’t read every project just now');
   });
-
-  it('says when every page of your projects could not be read', async () => {
-    const { MyProjects, PersonLevel } = await import('../../src/renderer/screens/altitude.js');
-    const listFailure = { code: 'unavailable', retryable: true };
-    // While Home's own read of every page is the list in use: the sidebar has more pages than it shows.
-    const paged = { next: 'more' };
-    expect(text(render(MyProjects({ state: await stateWith({ reads: READS, listFailure }, [THERMAL, CERT, PACKAGING], paged) })))).toContain('Couldn’t read every project just now');
-    expect(text(render(PersonLevel({ state: await stateWith({ level: 'person', membership_id: 'mem_mina', name: 'Mina Patel', reads: READS, listFailure },
-      [THERMAL, CERT, PACKAGING], paged) })))).toContain('Couldn’t read every project just now');
-  });
 });
 
-describe('stops and notices for a long list', () => {
-  it('keeps the Project stop open at the top for a project last zoomed on that it cannot see on the sidebar’s first page', async () => {
+describe('stops and notices for a list read before', () => {
+  it('keeps the Project stop open at the top for a project last zoomed on while your projects are read', async () => {
     const { Stops } = await import('../../src/renderer/screens/altitude.js');
-    const tree = render(Stops({ state: await stateWith({ project_id: 'prj_far-away' }, [THERMAL, CERT, PACKAGING], { next: 'more' }) }));
+    const tree = render(Stops({ state: await stateWith({ project_id: 'prj_far-away' }, [], { loading: true }) }));
     const stop = byTestId(tree, 'alt-stop').find(each => each.props['data-level'] === 'project')!;
     expect(stop.props.disabled).toBe(false);
     expect(stop.props['aria-label']).toBe('Project');
   });
 
-  it('a person does not blame a sidebar page that failed when every project was read', async () => {
+  it('a person does not blame a list that failed to read again when every project on it was read', async () => {
     const { PersonLevel } = await import('../../src/renderer/screens/altitude.js');
     const tree = render(PersonLevel({ state: await stateWith({ level: 'person', membership_id: 'mem_nobody', name: 'Nobody Here', reads: READS },
       [THERMAL, CERT, PACKAGING], { failure: { code: 'unavailable', retryable: true } }) }));
@@ -421,14 +400,10 @@ describe('stops and notices for a long list', () => {
   });
 });
 
-describe('a project Home cannot find on your list', () => {
-  it('says it is reading, or that it could not read every project, with a way back to My projects', async () => {
+describe('a project Home is zoomed on while your projects are read', () => {
+  it('says it is reading', async () => {
     const { ProjectLevel } = await import('../../src/renderer/screens/altitude.js');
-    const lost = { level: 'project' as const, project_id: 'prj_far-away' };
-    expect(text(render(ProjectLevel({ state: await stateWith(lost, [THERMAL], { next: 'more' }) })))).toContain('Reading');
-    const failed = render(ProjectLevel({ state: await stateWith({ ...lost, listFailure: { code: 'unavailable', retryable: true } }, [THERMAL], { next: 'more' }) }));
-    expect(text(failed)).toContain('Couldn’t read every project just now');
-    expect(byTestId(failed, 'alt-back-to-projects')).toHaveLength(1);
+    expect(text(render(ProjectLevel({ state: await stateWith({ level: 'project', project_id: 'prj_far-away' }, [], { loading: true }) })))).toContain('Reading');
   });
 });
 

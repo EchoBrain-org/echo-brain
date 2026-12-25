@@ -77,12 +77,8 @@ describe('change check: what it answers', () => {
     for (const who of PEOPLE) {
       const listed: (string | null)[][] = [];
       for (const status of ['active', 'archived'] as const satisfies readonly ProjectStatusV2[]) {
-        let cursor: string | undefined;
-        do {
-          const page = validateProjectListV2(projects.listProjectsV2(who, { limit: 10, status, ...(cursor === undefined ? {} : { cursor }) }));
-          listed.push(...page.items.map(project => [project.project_id, project.name, project.status, project.role]));
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor !== undefined);
+        const list = validateProjectListV2(projects.listProjectsV2(who, { status }));
+        listed.push(...list.items.map(project => [project.project_id, project.name, project.status, project.role]));
       }
       const involved: (string | null)[][] = [];
       let cursor: string | undefined;

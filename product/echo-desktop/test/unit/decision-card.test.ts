@@ -233,7 +233,7 @@ describe('the project picker', () => {
   it('part-ticks a project only some items have', async () => {
     const { ProjectPicker } = await import('../../src/renderer/screens/project-picker.js');
     const projects = [project(THERM, 'THERM'), project(ECHO, 'ECHO'), project(SUPPLIER, 'SUPPLIER')];
-    const tree = render(ProjectPicker({ projects, ticked: [THERM], partly: [ECHO], onTick: () => undefined, onMore: () => undefined, more: false }));
+    const tree = render(ProjectPicker({ projects, ticked: [THERM], partly: [ECHO], onTick: () => undefined }));
     expect(elements(tree).filter(node => node.type === 'input').map(node => [node.props.checked, node.props.indeterminate]))
       .toEqual([[true, false], [false, true], [false, false]]);
   });

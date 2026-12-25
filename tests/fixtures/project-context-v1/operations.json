@@ -4,8 +4,8 @@
   "operations": [
     {
       "id": "projects-list-v2",
-      "argv": ["projects", "list-v2", "--limit", "10", "--cursor", "eyJsYXN0Ijoicm93In0"],
-      "http": { "method": "GET", "path": "/v2/person/projects?limit=10&status=active&cursor=eyJsYXN0Ijoicm93In0", "status": 200, "response": { "schema_version": 2, "kind": "echo-project-list-v2", "items": [{ "schema_version": 2, "kind": "echo-project-summary-v2", "project_id": "prj_11111111-1111-4111-8111-111111111111", "name": "Apollo", "created_at": "2026-09-21T22:01:00.000Z", "role": "lead", "status": "active" }], "next_cursor": null } }
+      "argv": ["projects", "list-v2"],
+      "http": { "method": "GET", "path": "/v2/person/projects?status=active", "status": 200, "response": { "schema_version": 2, "kind": "echo-project-list-v2", "items": [{ "schema_version": 2, "kind": "echo-project-summary-v2", "project_id": "prj_11111111-1111-4111-8111-111111111111", "name": "Apollo", "created_at": "2026-09-21T22:01:00.000Z", "role": "lead", "status": "active" }] } }
     },
     {
       "id": "projects-create",
@@ -19,13 +19,13 @@
     },
     {
       "id": "projects-members",
-      "argv": ["projects", "members", "--project-id", "prj_11111111-1111-4111-8111-111111111111", "--limit", "10"],
-      "http": { "method": "POST", "path": "/v1/person/projects/members", "status": 200, "body": { "project_id": "prj_11111111-1111-4111-8111-111111111111", "limit": 10 }, "response": { "schema_version": 1, "kind": "echo-project-members-v1", "project_id": "prj_11111111-1111-4111-8111-111111111111", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari", "role": "lead" }], "next_cursor": null } }
+      "argv": ["projects", "members", "--project-id", "prj_11111111-1111-4111-8111-111111111111"],
+      "http": { "method": "POST", "path": "/v1/person/projects/members", "status": 200, "body": { "project_id": "prj_11111111-1111-4111-8111-111111111111" }, "response": { "schema_version": 1, "kind": "echo-project-members-v1", "project_id": "prj_11111111-1111-4111-8111-111111111111", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari", "role": "lead" }] } }
     },
     {
       "id": "projects-directory",
-      "argv": ["projects", "directory", "--project-id", "prj_11111111-1111-4111-8111-111111111111", "--query", "ari", "--limit", "10"],
-      "http": { "method": "POST", "path": "/v1/person/projects/directory", "status": 200, "body": { "project_id": "prj_11111111-1111-4111-8111-111111111111", "query": "ari", "limit": 10 }, "response": { "schema_version": 1, "kind": "echo-project-directory-v1", "project_id": "prj_11111111-1111-4111-8111-111111111111", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari" }], "next_cursor": null } }
+      "argv": ["projects", "directory", "--project-id", "prj_11111111-1111-4111-8111-111111111111", "--query", "ari"],
+      "http": { "method": "POST", "path": "/v1/person/projects/directory", "status": 200, "body": { "project_id": "prj_11111111-1111-4111-8111-111111111111", "query": "ari" }, "response": { "schema_version": 1, "kind": "echo-project-directory-v1", "project_id": "prj_11111111-1111-4111-8111-111111111111", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari" }] } }
     },
     {
       "id": "projects-member-add",
@@ -64,8 +64,8 @@
     },
     {
       "id": "person-directory",
-      "argv": ["directory", "--query", "ari", "--limit", "10"],
-      "http": { "method": "POST", "path": "/v1/person/directory", "status": 200, "body": { "query": "ari", "limit": 10 }, "response": { "schema_version": 1, "kind": "echo-organization-directory-v1", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari" }], "next_cursor": null } }
+      "argv": ["directory", "--query", "ari"],
+      "http": { "method": "POST", "path": "/v1/person/directory", "status": 200, "body": { "query": "ari" }, "response": { "schema_version": 1, "kind": "echo-organization-directory-v1", "items": [{ "membership_id": "mem_22222222-2222-4222-8222-222222222222", "display_name": "Ari" }] } }
     }
   ]
 }

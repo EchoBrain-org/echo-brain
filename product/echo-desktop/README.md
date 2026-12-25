@@ -340,12 +340,11 @@ Authority sets (a minute today, 15 s to an hour, up to five minutes apart
 after failures), whenever you come back (the window on screen and in front
 again: from another app, the tray or the shortcut, minimized, or covered by
 other windows), when you open a page (at most once in 10 s), and when the
-machine wakes. At sign-in every page of your projects is read, which fills
-the sidebar and is what the first check learns from. Projects moved: every
-page is read again, so a project you were added to is told however far past
-the sidebar's pages it sorts; the sidebar shows as many pages of that read as
-it showed, the open project's header follows its row, and a project you can
-no longer open goes Home, saying so. Follow-ups moved: every page of the open
+machine wakes. At sign-in your active and archived projects are read, which
+fills the sidebar and is what the first check learns from. Projects moved:
+both lists are read again, so a project you were added to is told; the sidebar
+shows that read, the open project's header follows its row, and a project you
+can no longer open goes Home, saying so. Follow-ups moved: every page of the open
 follow-ups you sent, own or last handed on, and of those closed since the
 newest change seen, is read again side by side, rows only; each open one is
 compared with the last read, one that left them is settled by the closed

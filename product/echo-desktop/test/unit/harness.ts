@@ -10,8 +10,6 @@ export const flush = async (turns = 30) => { for (let i = 0; i < turns; i += 1) 
 
 export const ACCOUNT = { authority: 'https://fixture.invalid', membership_id: 'member', display_name: 'Fixture', role: 'employee' } as const;
 
-const PROJECT_PAGE = 10;
-
 export const EMPTY_SUMMARY: OpenItemsView['summary'] = { unsent: 0, open: 0, done: 0, not_relevant: 0, decisions: 0, by_decision: [] };
 
 export function project(n: number, day: number, extra: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -29,17 +27,9 @@ export function ordered(rows: readonly ProjectSummary[]): ProjectSummary[] {
   return [...rows].sort((a, b) => a.created_at === b.created_at ? (a.project_id < b.project_id ? -1 : 1) : (a.created_at < b.created_at ? 1 : -1));
 }
 
-/**
- * One page as `projects list-v2` returns it: a keyset cursor names the last
- * row's position and is never looked up, so a row that left the list does not
- * move the next page.
- */
-export function keysetPage(rows: readonly ProjectSummary[], cursor: unknown): { items: ProjectSummary[]; next_cursor: string | null } {
-  const sorted = ordered(rows);
-  const [at, id] = typeof cursor === 'string' ? cursor.split('|') : [];
-  const remaining = at ? sorted.filter(row => row.created_at < at || (row.created_at === at && row.project_id > id!)) : sorted;
-  const items = remaining.slice(0, PROJECT_PAGE).map(row => ({ ...row }));
-  return { items, next_cursor: remaining.length > PROJECT_PAGE ? `${items.at(-1)!.created_at}|${items.at(-1)!.project_id}` : null };
+/** Your projects as `projects list-v2` returns them: whole, in the Authority's order, in rows of its own. */
+export function listed(rows: readonly ProjectSummary[]): ProjectSummary[] {
+  return ordered(rows).map(row => ({ ...row }));
 }
 
 export class Held {
@@ -108,8 +98,8 @@ export function rpcFor(held: Held, handlers: Record<string, Handler>, lists: () 
       case 'app.setUnresolved': return ok(null);
       case 'account.tools': return ok({ tools: [] });
       case 'reviews': return ok({ reviews: [] });
-      case 'projects.list': return ok(keysetPage(params.status === 'archived' ? lists().archived : lists().active, params.cursor));
-      case 'projects.members': case 'people.directory': return ok({ items: [], next_cursor: null });
+      case 'projects.list': return ok(listed(params.status === 'archived' ? lists().archived : lists().active));
+      case 'projects.members': case 'people.directory': return ok([]);
       case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
       case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
       case 'projects.granolaFolders': return ok({ items: [], next_cursor: null });

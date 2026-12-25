@@ -10,7 +10,7 @@ const ann = { membership_id: 'mem_aaaaaaaa-1111-4111-8111-111111111111', display
 let held: Held;
 let signedIn: boolean;
 let members: typeof ann[];
-let directories: { query: string | undefined; cursor: string | undefined }[];
+let directories: { query: string | undefined }[];
 
 storeLifecycle();
 beforeEach(() => {
@@ -22,16 +22,13 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(held, {
     'app.status': () => ok(signedIn ? { signed_in: true, account: ACCOUNT }
       : { signed_in: false, account: null }),
-    'projects.members': () => ok({ items: members, next_cursor: null }),
+    'projects.members': () => ok(members),
     'projects.read': () => ok(apollo),
     'projects.change': () => ok(null),
     'people.directory': params => {
-      directories.push({ query: params.query as string | undefined, cursor: params.cursor as string | undefined });
-      // Like the Authority, a cursor belongs to the query it was issued for.
+      directories.push({ query: params.query as string | undefined });
       const query = ((params.query as string | undefined) ?? '').toLowerCase();
-      if (params.cursor !== undefined && params.cursor !== `dir|${query}`) return fail('invalid_request');
-      const people = Array.from({ length: 12 }, (_, i) => ({ membership_id: `mem_${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`, display_name: `${query || 'p'}${i}` }));
-      return ok(params.cursor === undefined ? { items: people.slice(0, 10), next_cursor: `dir|${query}` } : { items: people.slice(10), next_cursor: null });
+      return ok(Array.from({ length: 12 }, (_, i) => ({ membership_id: `mem_${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`, display_name: `${query || 'p'}${i}` })));
     },
     'runs': params => (params.request as { operation: string }).operation === 'items'
       ? ok({ items: [], next_cursor: null, summary: { open: 0 }, stages: [] }) : fail('unavailable', { retryable: true }),
@@ -51,7 +48,7 @@ describe('a project\'s members', () => {
     await store.openPeople();
     await flush();
     expect(store.getState().roster?.items).toEqual([ann]);
-    first(ok({ items: [], next_cursor: null }));
+    first(ok([]));
     await flush();
     expect(store.getState().roster?.items).toEqual([ann]);
   });
@@ -85,18 +82,16 @@ describe('what is open over a project', () => {
 });
 
 describe('finding people', () => {
-  it('More right after the name changed searches the new name afresh instead of paging the old one', async () => {
+  it('Enter right after the name changed searches the new name at once', async () => {
     const store = await startStore();
     store.openNewProject();
     await flush();
     store.setPickQuery('ann');
-    await store.findPeople(true);
-    await vi.advanceTimersByTimeAsync(1000);
-    await flush();
+    await store.findPeople();
     const sheet = store.getState().sheet as { directory: { items: { display_name: string }[]; failure?: unknown } | null };
     expect(sheet.directory?.failure).toBeUndefined();
-    expect(sheet.directory?.items.map(person => person.display_name)).toEqual(Array.from({ length: 10 }, (_, i) => `ann${i}`));
-    expect(directories.at(-1)).toEqual({ query: 'ann', cursor: undefined });
+    expect(sheet.directory?.items.map(person => person.display_name)).toEqual(Array.from({ length: 12 }, (_, i) => `ann${i}`));
+    expect(directories.at(-1)).toEqual({ query: 'ann' });
   });
 });
 
@@ -272,13 +267,10 @@ describe('project permissions and dialogs', () => {
     expect(directories).toEqual([]);
   });
 
-  it('More people appends the next page with its cursor, excluding yourself and chosen people', async () => {
+  it('New project offers everyone in the directory but yourself and the people already chosen', async () => {
     const store = await startStore();
-    held.hold('people.directory')(ok({ items: [{ membership_id: ACCOUNT.membership_id, display_name: 'You' }, ...Array.from({ length: 9 }, (_, i) => ({ membership_id: `person-${i}`, display_name: `Person ${i}` }))], next_cursor: 'dir|' }));
+    held.hold('people.directory')(ok([{ membership_id: ACCOUNT.membership_id, display_name: 'You' }, ...Array.from({ length: 11 }, (_, i) => ({ membership_id: `person-${i}`, display_name: `Person ${i}` }))]));
     store.openNewProject(); await flush();
-    expect(store.pickable()).toHaveLength(9);
-    await store.findPeople(true); await flush();
-    expect(directories).toEqual([{ query: undefined, cursor: 'dir|' }]);
     expect(store.pickable()).toHaveLength(11);
     const last = store.pickable().at(-1)!; store.pickPerson(last);
     expect(store.pickable()).toHaveLength(10);

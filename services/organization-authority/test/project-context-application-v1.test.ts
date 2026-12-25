@@ -47,8 +47,6 @@ describe('ProjectContextApplicationV1', () => {
     }
     expect(() => f.application.renameProject('member', { schema_version: 1, kind: 'echo-project-rename-v1', request_id: requestId(121), project_id: alpha.project_id, name: 'Forbidden' })).toThrow(expect.objectContaining({ code: 'not_found' }));
     expect(() => f.application.archiveProject('member', { schema_version: 1, kind: 'echo-project-archive-v1', request_id: requestId(122), project_id: alpha.project_id, archived: true })).toThrow(expect.objectContaining({ code: 'not_found' }));
-    const activePage = f.application.listProjectsV2('member', { status: 'active', limit: 1 });
-    expect(activePage.next_cursor).not.toBeNull();
     const betaUpload = f.application.submitUploadV3('owner', {
       schema_version: 3, kind: 'echo-person-update-submit-v3', request_id: requestId(115), title: 'Active evidence', text: 'Alternate project access remains readable.',
       association_project_ids: [beta.project_id], audience: { kind: 'project', project_id: beta.project_id },
@@ -56,7 +54,6 @@ describe('ProjectContextApplicationV1', () => {
     const archive = { schema_version: 1 as const, kind: 'echo-project-archive-v1' as const, request_id: requestId(116), project_id: alpha.project_id, archived: true };
     expect(f.application.archiveProject('owner', archive)).toMatchObject({ operation: 'archive', state: 'applied' });
     expect(f.application.archiveProject('owner', archive)).toMatchObject({ operation: 'archive' });
-    expect(() => f.application.listProjectsV2('member', { status: 'archived', limit: 1, cursor: activePage.next_cursor! })).toThrow(expect.objectContaining({ code: 'invalid_request' }));
     expect(f.application.listProjectsV2('member', {}).items.map(item => item.project_id)).not.toContain(alpha.project_id);
     expect(f.application.listProjectsV2('member', { status: 'archived' }).items).toEqual([expect.objectContaining({ project_id: alpha.project_id, status: 'archived' })]);
     expect(f.application.readProjectV2('member', alpha.project_id)).toMatchObject({ status: 'archived' });

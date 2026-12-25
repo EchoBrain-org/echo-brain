@@ -8,7 +8,6 @@ import {
   assertTimestamp,
   boundedLine,
   fail,
-  pageCursor as cursor,
 } from './validation.js';
 import { validatePersonUpdateRequestId, validatePersonUploadContextId } from './person-updates.js';
 
@@ -17,7 +16,6 @@ export const PERSON_PROJECT_RENAME_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/rename`
 export const PERSON_PROJECT_ARCHIVE_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/archive`;
 export const PERSON_PROJECT_LEAVE_PATH_V1 = `${PERSON_PROJECTS_PATH_V1}/leave`;
 export const PERSON_DIRECTORY_PATH_V1 = '/v1/person/directory';
-export const PROJECT_PAGE_MAX_ITEMS = 10;
 /** As large as the Person request bound, so whatever one request stored comes back in a response. */
 export const PROJECT_CONTEXT_RESPONSE_MAX_BYTES = MAX_ORGANIZATION_API_BODY_BYTES;
 export type ProjectIdV1 = `prj_${string}`;
@@ -79,25 +77,22 @@ export interface ProjectMembersV1 {
   readonly kind: 'echo-project-members-v1';
   readonly project_id: ProjectIdV1;
   readonly items: readonly ProjectMemberV1[];
-  readonly next_cursor: string | null;
 }
 interface ProjectDirectoryEntryV1 { readonly membership_id: string; readonly display_name: string }
-export interface ProjectDirectorySearchV1 { readonly project_id: ProjectIdV1; readonly query?: string; readonly limit?: number; readonly cursor?: string }
+export interface ProjectDirectorySearchV1 { readonly project_id: ProjectIdV1; readonly query?: string }
 export interface ProjectDirectoryV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-project-directory-v1';
   readonly project_id: ProjectIdV1;
   readonly items: readonly ProjectDirectoryEntryV1[];
-  readonly next_cursor: string | null;
 }
 /** The caller's organization comes from the session, never from the body. */
 export type OrganizationDirectoryEntryV1 = ProjectDirectoryEntryV1;
-export interface OrganizationDirectorySearchV1 { readonly query?: string; readonly limit?: number; readonly cursor?: string }
+export interface OrganizationDirectorySearchV1 { readonly query?: string }
 export interface OrganizationDirectoryV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-organization-directory-v1';
   readonly items: readonly OrganizationDirectoryEntryV1[];
-  readonly next_cursor: string | null;
 }
 export interface ProjectMemberSetV1 {
   readonly schema_version: 1;
@@ -132,7 +127,7 @@ export interface ProjectContextAssociateV1 {
 export interface ProjectContextDissociateV1 extends Omit<ProjectContextAssociateV1, 'kind'> {
   readonly kind: 'echo-project-context-dissociate-v1';
 }
-export interface ProjectContextBrowseV1 { readonly project_id: ProjectIdV1; readonly limit?: number; readonly cursor?: string }
+export interface ProjectContextBrowseV1 { readonly project_id: ProjectIdV1 }
 export type ProjectContextAudienceV1 =
   | { readonly kind: 'only_me' }
   | { readonly kind: 'team' }
@@ -161,19 +156,12 @@ export function validateProjectContextAudienceV1(value: unknown): ProjectContext
   }
   fail('Project context audience is invalid');
 }
-function optionalPaging(record: Record<string, unknown>, label: string): { limit: number; cursor?: string } {
-  if (Object.hasOwn(record, 'limit') && (!Number.isSafeInteger(record.limit) || (record.limit as number) < 1 || (record.limit as number) > PROJECT_PAGE_MAX_ITEMS)) fail(`${label} limit is invalid`);
-  return { limit: (record.limit as number | undefined) ?? PROJECT_PAGE_MAX_ITEMS, ...(Object.hasOwn(record, 'cursor') ? { cursor: cursor(record.cursor, `${label} cursor`) } : {}) };
-}
 function project(record: Record<string, unknown>, label: string): ProjectIdV1 { return validateProjectIdV1(record.project_id, `${label} project_id`); }
-function page<T>(value: unknown, label: string, item: (value: unknown) => T): { items: readonly T[]; next_cursor: string | null } {
-  const record = object(value, label); assertExactKeys(record, ['items', 'next_cursor'], label);
-  if (!Array.isArray(record.items) || record.items.length > PROJECT_PAGE_MAX_ITEMS) fail(`${label} items are invalid`);
-  const items = record.items.map(item);
-  return { items, next_cursor: record.next_cursor === null ? null : cursor(record.next_cursor, `${label} next_cursor`) };
-}
-function unique<T>(items: readonly T[], field: keyof T, label: string): void {
-  if (new Set(items.map(item => item[field])).size !== items.length) fail(`${label} contains duplicates`);
+function list<T>(value: unknown, label: string, field: keyof T, item: (value: unknown) => T): readonly T[] {
+  if (!Array.isArray(value)) fail(`${label} items are invalid`);
+  const items = value.map(item);
+  if (new Set(items.map(entry => entry[field])).size !== items.length) fail(`${label} contains duplicates`);
+  return items;
 }
 
 export function validateProjectIdV1(value: unknown, label = 'Project ID'): ProjectIdV1 {
@@ -244,10 +232,10 @@ function member(value: unknown): ProjectMemberV1 {
   return record as unknown as ProjectMemberV1;
 }
 export function validateProjectMembersV1(value: unknown): ProjectMembersV1 {
-  const record = object(value, 'Project members'); assertExactKeys(record, ['schema_version', 'kind', 'project_id', 'items', 'next_cursor'], 'Project members');
+  const record = object(value, 'Project members'); assertExactKeys(record, ['schema_version', 'kind', 'project_id', 'items'], 'Project members');
   if (record.schema_version !== 1 || record.kind !== 'echo-project-members-v1') fail('Project members version or kind is unsupported');
-  const result = page({ items: record.items, next_cursor: record.next_cursor }, 'Project members', member); unique(result.items as ProjectMemberV1[], 'membership_id', 'Project members');
-  const response = { schema_version: 1 as const, kind: 'echo-project-members-v1' as const, project_id: project(record, 'Project members'), ...result }; responseBound(response, 'Project members'); return response;
+  const response = { schema_version: 1 as const, kind: 'echo-project-members-v1' as const, project_id: project(record, 'Project members'), items: list(record.items, 'Project members', 'membership_id', member) };
+  responseBound(response, 'Project members'); return response;
 }
 function directoryEntry(value: unknown): ProjectDirectoryEntryV1 {
   const record = object(value, 'Project directory entry'); assertExactKeys(record, ['membership_id', 'display_name'], 'Project directory entry');
@@ -256,26 +244,24 @@ function directoryEntry(value: unknown): ProjectDirectoryEntryV1 {
 /** Names are matched by their letters and digits, so a query of symbols alone matches every name rather than being refused. */
 function nameQuery(value: unknown, label: string): string { return boundedLine(value, label); }
 export function validateProjectDirectorySearchV1(value: unknown): ProjectDirectorySearchV1 {
-  const record = snapshot(value, 'Project directory search'); assertExactKeys(record, ['project_id', ...(Object.hasOwn(record, 'query') ? ['query'] : []), ...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : [])], 'Project directory search');
-  const query = Object.hasOwn(record, 'query') ? nameQuery(record.query, 'Project directory search query') : undefined;
-  const paging = optionalPaging(record, 'Project directory search'); return { project_id: project(record, 'Project directory search'), ...(query === undefined ? {} : { query }), ...paging };
+  const record = snapshot(value, 'Project directory search'); assertExactKeys(record, ['project_id', ...(Object.hasOwn(record, 'query') ? ['query'] : [])], 'Project directory search');
+  return { project_id: project(record, 'Project directory search'), ...(Object.hasOwn(record, 'query') ? { query: nameQuery(record.query, 'Project directory search query') } : {}) };
 }
 export function validateProjectDirectoryV1(value: unknown): ProjectDirectoryV1 {
-  const record = object(value, 'Project directory'); assertExactKeys(record, ['schema_version', 'kind', 'project_id', 'items', 'next_cursor'], 'Project directory');
+  const record = object(value, 'Project directory'); assertExactKeys(record, ['schema_version', 'kind', 'project_id', 'items'], 'Project directory');
   if (record.schema_version !== 1 || record.kind !== 'echo-project-directory-v1') fail('Project directory version or kind is unsupported');
-  const result = page({ items: record.items, next_cursor: record.next_cursor }, 'Project directory', directoryEntry); unique(result.items as ProjectDirectoryEntryV1[], 'membership_id', 'Project directory');
-  const response = { schema_version: 1 as const, kind: 'echo-project-directory-v1' as const, project_id: project(record, 'Project directory'), ...result }; responseBound(response, 'Project directory'); return response;
+  const response = { schema_version: 1 as const, kind: 'echo-project-directory-v1' as const, project_id: project(record, 'Project directory'), items: list(record.items, 'Project directory', 'membership_id', directoryEntry) };
+  responseBound(response, 'Project directory'); return response;
 }
 export function validateOrganizationDirectorySearchV1(value: unknown): OrganizationDirectorySearchV1 {
-  const record = snapshot(value, 'Organization directory search'); assertExactKeys(record, [...(Object.hasOwn(record, 'query') ? ['query'] : []), ...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : [])], 'Organization directory search');
-  const query = Object.hasOwn(record, 'query') ? nameQuery(record.query, 'Organization directory search query') : undefined;
-  return { ...(query === undefined ? {} : { query }), ...optionalPaging(record, 'Organization directory search') };
+  const record = snapshot(value, 'Organization directory search'); assertExactKeys(record, Object.hasOwn(record, 'query') ? ['query'] : [], 'Organization directory search');
+  return Object.hasOwn(record, 'query') ? { query: nameQuery(record.query, 'Organization directory search query') } : {};
 }
 export function validateOrganizationDirectoryV1(value: unknown): OrganizationDirectoryV1 {
-  const record = object(value, 'Organization directory'); assertExactKeys(record, ['schema_version', 'kind', 'items', 'next_cursor'], 'Organization directory');
+  const record = object(value, 'Organization directory'); assertExactKeys(record, ['schema_version', 'kind', 'items'], 'Organization directory');
   if (record.schema_version !== 1 || record.kind !== 'echo-organization-directory-v1') fail('Organization directory version or kind is unsupported');
-  const result = page({ items: record.items, next_cursor: record.next_cursor }, 'Organization directory', directoryEntry); unique(result.items as OrganizationDirectoryEntryV1[], 'membership_id', 'Organization directory');
-  const response = { schema_version: 1 as const, kind: 'echo-organization-directory-v1' as const, ...result }; responseBound(response, 'Organization directory'); return response;
+  const response = { schema_version: 1 as const, kind: 'echo-organization-directory-v1' as const, items: list(record.items, 'Organization directory', 'membership_id', directoryEntry) };
+  responseBound(response, 'Organization directory'); return response;
 }
 export function validateProjectMemberSetV1(value: unknown): ProjectMemberSetV1 {
   const record = snapshot(value, 'Project member set'); assertExactKeys(record, ['schema_version', 'kind', 'request_id', 'project_id', 'membership_id', 'role'], 'Project member set');
@@ -301,6 +287,6 @@ export function validateProjectContextAssociateV1(value: unknown): ProjectContex
 export function validateProjectContextDissociateV1(value: unknown): ProjectContextDissociateV1 { return association(value, 'echo-project-context-dissociate-v1', 'Project context dissociation') as ProjectContextDissociateV1; }
 export function validateProjectContextBrowseV1(value: unknown): ProjectContextBrowseV1 {
   const label = 'Project context browse'; const record = snapshot(value, label);
-  assertExactKeys(record, ['project_id', ...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : [])], label);
-  return { project_id: project(record, label), ...optionalPaging(record, label) };
+  assertExactKeys(record, ['project_id'], label);
+  return { project_id: project(record, label) };
 }

@@ -384,10 +384,10 @@ describe('opening a thread: the sidebar\'s Ask, a suggestion, the door', () => {
   });
 
   describe('a jump that reads its project first', () => {
-    /** Two threads in a project the sidebar has not loaded (the person's twelfth), and two with no project. */
+    /** Two threads in a project not on the list the sidebar read (restored elsewhere since), and two with no project. */
     const seeded = () => {
-      active = numbered(12);
-      const later = active[11]!;
+      active = numbered(11);
+      const later = numbered(12)[11]!;
       const there = { kind: 'project', project_id: later.project_id } as const;
       const [far] = threadIn(there, ['What is left there?', 4 * DAY]);
       const [near] = threadIn(there, ['Who reviews it there?', 3 * DAY]);

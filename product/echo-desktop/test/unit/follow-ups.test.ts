@@ -89,7 +89,7 @@ async function yours(patch: Partial<Pick<FollowUpList, 'owner' | 'expanded'>> = 
     summary: { ...EMPTY_SUMMARY, unsent: 2, open: 3, done: 1 }, stage: null, ticks: {}, sends: {}, expanded: {}, busy: false, said: null,
     picker: null, stale: false, ...patch,
   };
-  const state = { ...getState(), status: { signed_in: true, account: ACCOUNT }, projects: { items: [PROJECT], next: null, loading: false } } as unknown as State;
+  const state = { ...getState(), status: { signed_in: true, account: ACCOUNT }, projects: { items: [PROJECT], loading: false } } as unknown as State;
   return render(FollowUps({ state, list })) as Node;
 }
 

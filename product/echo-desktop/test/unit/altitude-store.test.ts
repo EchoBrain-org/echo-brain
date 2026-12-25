@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenItemView, ProjectSummary } from '../../src/shared/protocol.js';
-import { ACCOUNT, EMPTY_SUMMARY, fail, flush, Held, keysetPage, names, numbered, ok, project, rpcFor, startStore, storeLifecycle } from './harness.js';
+import { ACCOUNT, EMPTY_SUMMARY, fail, flush, Held, listed, names, numbered, ok, project, rpcFor, startStore, storeLifecycle } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -362,7 +362,7 @@ describe('Home altitudes, reading only what each step needs', () => {
     expect(store.getState().altitude.level).toBe('projects');
   });
 
-  it('covers every page of your projects, and zooms on a project past the sidebar’s first page', async () => {
+  it('reads every one of a long list of projects, and zooms on the last', async () => {
     lists = { active: numbered(12), archived: [] };
     const twelfth = lists.active[11]!;
     const store = await startStore();
@@ -467,36 +467,6 @@ describe('Home altitudes, when loads are cut short or the list is long', () => {
     expect([THERMAL, added].map(each => reads[each.project_id]?.loading)).toEqual([false, false]);
   });
 
-  it('with more projects than the sidebar’s first page, a project leaving the list sends Home back at once', async () => {
-    lists = { active: numbered(12), archived: [] };
-    const twelfth = lists.active[11]!;
-    const store = await startStore();
-    store.zoomTo('project', { project_id: twelfth.project_id });
-    await flush(200);
-    lists = { active: numbered(11), archived: [] };
-    await store.loadProjects();
-    await flush(200);
-    expect(store.getState().altitude.level).toBe('projects');
-  });
-
-  it('says when it could not read every page of your projects', async () => {
-    lists = { active: numbered(12), archived: [] };
-    let calls = 0;
-    rpc.mockImplementation(rpcFor(held, {
-      'app.status': () => ok({ signed_in: true, account }),
-      'projects.list': params => {
-        const cursor = (params as { cursor?: string }).cursor;
-        if (cursor && (calls += 1) > 1) return fail('unavailable', { retryable: true });
-        return ok(cursor ? { items: lists.active.slice(10), next_cursor: null } : { items: lists.active.slice(0, 10), next_cursor: 'more' });
-      },
-      runs: params => ((params as { request: Request }).request.operation === 'items' ? empty() : fail('unavailable', { retryable: true })),
-    }, () => lists));
-    const store = await startStore();
-    store.zoomTo('projects');
-    await flush(200);
-    expect(store.getState().altitude.listFailure?.code).toBe('unavailable');
-  });
-
   it('waits for your projects before it settles, so nothing jumps on first open', async () => {
     const release = held.hold('projects.list');
     const store = await startStore();
@@ -504,7 +474,7 @@ describe('Home altitudes, when loads are cut short or the list is long', () => {
     await flush(40);
     vi.advanceTimersByTime(2_000);
     expect(store.getState().altitude.settled).toBe(false);
-    release(ok({ items: [THERMAL, BATTERY], next_cursor: null }));
+    release(ok([THERMAL, BATTERY]));
     await flush(200);
     expect(store.getState().altitude.settled).toBe(true);
   });
@@ -531,63 +501,18 @@ describe('Home altitudes when your projects change', () => {
     expect(altitude.reads[THERMAL.project_id]).toBeUndefined();
   });
 
-  it('a change to a long list made while Home is out of sight is seen when Home shows again', async () => {
-    lists = { active: numbered(12), archived: [] };
+  it('a project that joined while Home was out of sight is read when Home shows again', async () => {
     const store = await startStore();
     await flush(200);
     await store.openOnlyMe();
     const joined = project(13, 10, { name: 'Joined later' });
-    lists = { active: [...numbered(12), joined], archived: [] };
+    lists = { active: [THERMAL, BATTERY, joined], archived: [] };
     await store.loadProjects();
     await flush(80);
+    expect(projectReads(joined.project_id)).toEqual([]);
     store.goHome();
     await flush(200);
-    expect(store.altitudeProjects().map(each => each.project_id)).toContain(joined.project_id);
-  });
-
-  it('stops saying it could not read every page once your projects fit the sidebar', async () => {
-    lists = { active: numbered(12), archived: [] };
-    let calls = 0;
-    rpc.mockImplementation(rpcFor(held, {
-      'app.status': () => ok({ signed_in: true, account }),
-      'projects.list': params => {
-        const cursor = (params as { cursor?: string }).cursor;
-        if (cursor && (calls += 1) > 1) return fail('unavailable', { retryable: true });
-        if (lists.active.length <= 10) return ok({ items: lists.active, next_cursor: null });
-        return ok(cursor ? { items: lists.active.slice(10), next_cursor: null } : { items: lists.active.slice(0, 10), next_cursor: 'more' });
-      },
-      runs: params => ((params as { request: Request }).request.operation === 'items'
-        ? empty() : fail('unavailable', { retryable: true })),
-    }, () => lists));
-    const store = await startStore();
-    store.zoomTo('projects');
-    await flush(200);
-    expect(store.getState().altitude.listFailure).not.toBeNull();
-    lists = { active: numbered(5), archived: [] };
-    await store.loadProjects();
-    await flush(80);
-    expect(store.getState().altitude.listFailure).toBeNull();
-  });
-});
-
-describe('Home altitudes keep their copy of a long list while they read it again', () => {
-  it('coming back Home zoomed on a project past the first page keeps it on screen while every page is read again, even if that read fails', async () => {
-    lists = { active: numbered(12), archived: [] };
-    const twelfth = lists.active[11]!;
-    const store = await startStore();
-    store.zoomTo('project', { project_id: twelfth.project_id });
-    await flush(200);
-    await store.openProject(lists.active[0]!);
-    await store.loadProjects();
-    await flush(80);
-    const release = held.hold('projects.list');
-    store.goHome();
-    await flush(40);
-    expect(store.altitudeProjects().map(each => each.project_id)).toContain(twelfth.project_id);
-    release(fail('unavailable', { retryable: true }));
-    await flush(120);
-    expect(store.altitudeProjects().map(each => each.project_id)).toContain(twelfth.project_id);
-    expect(store.getState().altitude.listFailure?.code).toBe('unavailable');
+    expect(projectReads(joined.project_id).some(request => request.read === 'counts')).toBe(true);
   });
 
   it('a project restored while Home shows My projects is read', async () => {
@@ -604,9 +529,7 @@ describe('Home altitudes keep their copy of a long list while they read it again
     expect(projectReads(OLD.project_id).some(request => request.read === 'counts')).toBe(true);
   });
 
-  it('a project renamed or made out of Home’s sight is in its copy by its name now, so Only me’s tiles still find it', async () => {
-    lists = { active: numbered(12), archived: [] };
-    const first = lists.active[0]!;
+  it('a project renamed or made here while Only me is open goes by its name now on your list, where Only me’s tiles find it', async () => {
     const made = project(13, 30, { name: 'Made here' });
     rpc.mockImplementation(rpcFor(held, {
       'app.status': () => ok({ signed_in: true, account }), runs: runsHandler,
@@ -615,252 +538,29 @@ describe('Home altitudes keep their copy of a long list while they read it again
       'projects.read': () => ok(made),
     }, () => lists));
     const store = await startStore();
-    await flush(200);
-    expect(store.getState().altitude.list).not.toBeNull();
     await store.openOnlyMe();
-    rename(first, 'Renamed', store);
+    rename(THERMAL, 'Renamed', store);
     await flush(80);
     store.openNewProject();
     await flush();
     store.setNewProjectName('Made here');
     await store.createProject();
-    lists = { active: [made, ...lists.active], archived: [] };
     await flush(80);
-    await store.openOnlyMe();
-    await flush(80);
-    const shown = names(store.altitudeProjects());
-    expect(shown).toContain('Renamed');
-    expect(shown).not.toContain(first.name);
-    expect(shown).toContain('Made here');
+    expect(names(store.getState().projects.items)).toEqual(['Made here', 'Renamed', 'Battery pack']);
   });
 
-  describe('out of Home’s sight, its copy takes the rows the sidebar just read, so Only me’s tiles find a project renamed elsewhere', () => {
-    const FIRST = numbered(12)[0]!;
-    const TWELFTH = numbered(12)[11]!;
-    const renamed = (of: ProjectSummary, name: string) => {
-      lists = { ...lists, active: lists.active.map(each => (each.project_id === of.project_id ? { ...each, name } : each)) };
-    };
-
-    beforeEach(() => {
-      lists = { active: numbered(12), archived: [] };
-      rpc.mockImplementation(rpcFor(held, {
-        'app.status': () => ok({ signed_in: true, account }), runs: runsHandler,
-        'projects.change': () => ok(null),
-      }, () => lists));
-    });
-
-    it('the sidebar’s first page read again, then the change check reading every page', async () => {
-      const store = await startStore();
-      await flush(200);
-      expect(store.getState().altitude.list).not.toBeNull();
-      await store.openOnlyMe();
-      renamed(FIRST, 'Renamed elsewhere');
-      await store.loadProjects();
-      await flush(80);
-      expect(names(store.altitudeProjects())).toContain('Renamed elsewhere');
-      expect(names(store.altitudeProjects())).not.toContain(FIRST.name);
-      renamed(TWELFTH, 'Also renamed elsewhere');
-      await vi.advanceTimersByTimeAsync(61_000);
-      await flush(200);
-      expect(names(store.altitudeProjects())).toContain('Also renamed elsewhere');
-      expect(names(store.altitudeProjects())).not.toContain(TWELFTH.name);
-      expect(store.getState().altitude.listStale).toBe(true);
-    });
-
-    it('but not a row the sidebar had before Home read its copy, nor a page read before a rename made here', async () => {
-      // Three pages: More leaves one for the sidebar to read, so Home's copy still counts.
-      lists = { active: numbered(25), archived: [] };
-      const store = await startStore();
-      await flush(200);
-      renamed(FIRST, 'Renamed elsewhere');
-      store.goHome();
-      await flush(200);
-      await store.openOnlyMe();
-      await store.loadProjects(true);
-      expect(store.getState().projects.next).not.toBeNull();
-      await flush(80);
-      expect(names(store.altitudeProjects())).toContain('Renamed elsewhere');
-      const release = held.hold('projects.list');
-      void store.loadProjects();
-      await flush(20);
-      const second = lists.active[1]!;
-      store.toggleProjectSettings(second, 'sidebar');
-      store.beginProjectRename();
-      store.setProjectRename('Renamed here');
-      store.confirmProjectSetting();
-      await flush(80);
-      release(ok(keysetPage(lists.active, undefined)));
-      await flush(80);
-      expect(names(store.altitudeProjects())).toContain('Renamed here');
-      expect(names(store.altitudeProjects())).not.toContain(second.name);
-    });
-  });
-
-  it('a read of every page on its way when you leave a project does not bring it back', async () => {
-    lists = { active: numbered(12), archived: [] };
-    const third = lists.active[2]!;
+  it('a list asked for before a rename made here does not bring the old name back', async () => {
     rpc.mockImplementation(rpcFor(held, { 'app.status': () => ok({ signed_in: true, account }), runs: runsHandler, 'projects.change': () => ok(null) }, () => lists));
     const store = await startStore();
-    store.zoomTo('projects');
-    await flush(200);
+    await flush(80);
+    const before = listed(lists.active);
     const release = held.hold('projects.list');
-    void store.loadAltitude();
+    void store.loadProjects();
     await flush(20);
-    store.toggleProjectSettings(third, 'sidebar');
-    store.askProjectSetting('leave');
-    store.confirmProjectSetting();
-    lists = { active: lists.active.filter(each => each !== third), archived: [] };
-    await flush(40);
-    release(ok({ items: numbered(12).slice(0, 10), next_cursor: 'more' }));
-    await flush(200);
-    expect(store.altitudeProjects().map(each => each.project_id)).not.toContain(third.project_id);
-  });
-});
-
-describe('Home altitudes drop a read of every page that a change overtook', () => {
-  it('a read of every page still on its way when your projects change out of sight does not land', async () => {
-    lists = { active: numbered(12), archived: [] };
-    const store = await startStore();
-    await flush(200);
-    const release = held.hold('projects.list');
-    void store.loadAltitude();
-    await flush(20);
-    await store.openOnlyMe();
-    lists = { active: [...numbered(12), project(13, 10, { name: 'Joined later' })], archived: [] };
-    await store.loadProjects();
-    await flush(40);
-    release(ok({ items: numbered(12).slice(0, 10), next_cursor: 'more' }));
-    await flush(200);
-    expect(store.getState().altitude.listStale).toBe(true);
-  });
-
-  describe('a change made here that overtakes it has every page read again, so what that read carried still lands', () => {
-    /** You were added to an old project: it sorts onto the second page. */
-    const JOINED = project(13, 5, { name: 'Joined', role: 'member' });
-    const OLD = project(14, 4, { name: 'Old', status: 'archived' });
-    const MADE = project(15, 30, { name: 'Made here' });
-    let holding: boolean;
-    let release: (() => void) | null;
-
-    beforeEach(() => {
-      lists = { active: numbered(12), archived: [OLD] };
-      holding = false;
-      release = null;
-      rpc.mockImplementation(rpcFor(held, {
-        'app.status': () => ok({ signed_in: true, account }), runs: runsHandler,
-        'projects.change': () => ok(null),
-        'projects.create': () => ok({ project_id: MADE.project_id }),
-        'projects.read': () => ok(MADE),
-        'projects.list': params => {
-          const page = ok(keysetPage(params.status === 'archived' ? lists.archived : lists.active, params.cursor));
-          if (!holding || params.status === 'archived' || params.cursor === undefined) return page;
-          holding = false;
-          return new Promise(resolve => { release = () => resolve(page); });
-        },
-      }, () => lists));
-    });
-
-    it('a rename on Home while Home reads every page again', async () => {
-      const store = await startStore();
-      await flush(200);
-      expect(store.getState().altitude.list).not.toBeNull();
-      lists = { ...lists, active: [...numbered(12), JOINED] };
-      holding = true;
-      await store.loadProjects();
-      await flush(40);
-      expect(release).not.toBeNull();
-      rename(lists.active[0]!, 'Renamed', store);
-      await flush(80);
-      release!();
-      await flush(300);
-      const shown = names(store.altitudeProjects());
-      expect(shown).toContain('Renamed');
-      expect(shown).not.toContain('Project 1');
-      expect(shown).toContain('Joined');
-      expect(projectReads(JOINED.project_id).some(request => request.read === 'counts')).toBe(true);
-    });
-
-    it('a rename while Home, just shown, reads every page', async () => {
-      const store = await startStore();
-      await flush(200);
-      await store.openOnlyMe();
-      lists = { ...lists, active: [...numbered(12), JOINED] };
-      holding = true;
-      store.goHome();
-      await flush(40);
-      expect(release).not.toBeNull();
-      rename(lists.active[0]!, 'Renamed', store);
-      await flush(80);
-      release!();
-      await flush(300);
-      const shown = names(store.altitudeProjects());
-      expect(shown).toContain('Renamed');
-      expect(shown).toContain('Joined');
-      expect(projectReads(JOINED.project_id).some(request => request.read === 'counts')).toBe(true);
-    });
-
-    it('a restore on Home while Home reads every page again', async () => {
-      const store = await startStore();
-      await flush(200);
-      lists = { ...lists, active: [...numbered(12), JOINED] };
-      holding = true;
-      await store.loadProjects();
-      await flush(40);
-      expect(release).not.toBeNull();
-      store.toggleProjectSettings(OLD, 'sidebar');
-      store.askProjectSetting('unarchive');
-      store.confirmProjectSetting();
-      lists = { active: [...lists.active, { ...OLD, status: 'active' }], archived: [] };
-      await flush(80);
-      release!();
-      await flush(300);
-      const shown = names(store.altitudeProjects());
-      expect(shown).toContain('Old');
-      expect(shown).toContain('Joined');
-      expect(projectReads(JOINED.project_id).some(request => request.read === 'counts')).toBe(true);
-    });
-
-    it('an archive on Home while Home reads every page again', async () => {
-      const store = await startStore();
-      await flush(200);
-      const third = lists.active[2]!;
-      lists = { ...lists, active: [...numbered(12), JOINED] };
-      holding = true;
-      await store.loadProjects();
-      await flush(40);
-      expect(release).not.toBeNull();
-      store.toggleProjectSettings(third, 'sidebar');
-      store.askProjectSetting('archive');
-      store.confirmProjectSetting();
-      lists = { active: lists.active.filter(each => each.project_id !== third.project_id), archived: [...lists.archived, { ...third, status: 'archived' }] };
-      await flush(80);
-      release!();
-      await flush(300);
-      const shown = names(store.altitudeProjects());
-      expect(shown).not.toContain(third.name);
-      expect(shown).toContain('Joined');
-      expect(projectReads(JOINED.project_id).some(request => request.read === 'counts')).toBe(true);
-    });
-
-    it('a project made here while a read of every page is on its way out of Home’s sight', async () => {
-      const store = await startStore();
-      await flush(200);
-      lists = { ...lists, active: [...numbered(12), JOINED] };
-      holding = true;
-      void store.loadAltitude();
-      await flush(40);
-      expect(release).not.toBeNull();
-      await store.openOnlyMe();
-      store.openNewProject();
-      await flush();
-      store.setNewProjectName('Made here');
-      await store.createProject();
-      lists = { ...lists, active: [MADE, ...lists.active] };
-      await flush(80);
-      release!();
-      await flush(300);
-      expect(names(store.altitudeProjects())).toContain('Made here');
-      expect(store.getState().altitude.listStale).toBe(true);
-    });
+    rename(THERMAL, 'Renamed', store);
+    await flush(80);
+    release(ok(before));
+    await flush(80);
+    expect(names(store.getState().projects.items)).toEqual(['Renamed', 'Battery pack']);
   });
 });

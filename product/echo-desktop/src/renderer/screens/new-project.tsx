@@ -115,10 +115,6 @@ function Picker({ state, sheet, field, queued, halted, busy }: {
         {directory && !directory.loading && !directory.failure && found.length === 0 && sheet.query.trim() !== '' && (
           <div class="notice" data-testid="people-none">No one else by that name</div>
         )}
-        {directory?.next && (
-          <button type="button" class="pill center" data-testid="people-more" disabled={directory.loading}
-            onClick={() => void findPeople(true)}>More people</button>
-        )}
       </div>
     </>
   );

@@ -25,7 +25,7 @@ import {
   validateProjectArchiveV1, validateProjectContextAssociateV1, validateProjectContextBrowseV1, validateProjectContextDissociateV1,
   validateProjectCreateReceiptV1, validateProjectCreateV1, validateProjectDirectorySearchV1,
   validateProjectDirectoryV1, validateProjectIdV1, validateProjectLeaveV1, validateProjectListV2, validateProjectMemberAddV1, validateProjectMemberRemoveV1,
-  validateProjectMemberSetV1, validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectPageRequestV2, validateProjectRenameV1,
+  validateProjectMemberSetV1, validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectListRequestV2, validateProjectRenameV1,
   validateProjectSettingsReceiptV1, validateProjectSummaryV2,
   type EmployeeInvitationV1, type EmployeeRosterV1, type OrganizationAuthorityDescriptorResponseV1, type OrganizationPersonOidcBeginRequestV2,
   type OrganizationPersonOidcBeginResponseV2, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAnswerResponseV8,
@@ -412,14 +412,13 @@ interface ContextRoute<Q, R> {
   readonly matches: (response: R, request: Q) => boolean;
 }
 const route = <Q, R>(value: ContextRoute<Q, R>): ContextRoute<Q, R> => Object.freeze(value);
-const fits = (items: readonly unknown[], request: { readonly limit?: number }) => items.length <= (request.limit ?? 10);
 const applied = (result: { readonly request_id: string; readonly project_id: string }, request: { readonly request_id: string; readonly project_id: string }) =>
   result.request_id === request.request_id && result.project_id === request.project_id;
 
 export const CONTEXT_ROUTES = Object.freeze({
-  projectsV2: route({ request: validateProjectPageRequestV2, get: true, response: validateProjectListV2,
-    path: request => `${PERSON_PROJECTS_PATH_V2}?${new URLSearchParams({ limit: String(request.limit), status: request.status ?? 'active', ...(request.cursor === undefined ? {} : { cursor: request.cursor }) })}`,
-    matches: (result, request) => fits(result.items, request) && result.items.every(item => item.status === (request.status ?? 'active')) }),
+  projectsV2: route({ request: validateProjectListRequestV2, get: true, response: validateProjectListV2,
+    path: request => `${PERSON_PROJECTS_PATH_V2}?status=${request.status ?? 'active'}`,
+    matches: (result, request) => result.items.every(item => item.status === (request.status ?? 'active')) }),
   createProject: route({ request: validateProjectCreateV1, path: () => PERSON_PROJECTS_PATH_V1, status: 201, mutation: 'change', response: validateProjectCreateReceiptV1,
     matches: (result, request) => result.request_id === request.request_id }),
   readProjectV2: route({ request: validateProjectIdV1, path: project => `${PERSON_PROJECTS_PATH_V2}/${project}`, get: true, response: validateProjectSummaryV2,
@@ -431,11 +430,11 @@ export const CONTEXT_ROUTES = Object.freeze({
   leaveProject: route({ request: validateProjectLeaveV1, path: () => PERSON_PROJECT_LEAVE_PATH_V1, mutation: 'change', response: validateProjectSettingsReceiptV1,
     matches: (result, request) => result.operation === 'leave' && applied(result, request) }),
   projectMembers: route({ request: validateProjectContextBrowseV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members`, response: validateProjectMembersV1,
-    matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
+    matches: (result, request) => result.project_id === request.project_id }),
   projectDirectory: route({ request: validateProjectDirectorySearchV1, path: () => `${PERSON_PROJECTS_PATH_V1}/directory`, response: validateProjectDirectoryV1,
-    matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
+    matches: (result, request) => result.project_id === request.project_id }),
   organizationDirectory: route({ request: validateOrganizationDirectorySearchV1, path: () => PERSON_DIRECTORY_PATH_V1, response: validateOrganizationDirectoryV1,
-    matches: (result, request) => fits(result.items, request) }),
+    matches: () => true }),
   addProjectMember: route({ request: validateProjectMemberAddV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members/add`, mutation: 'change', response: validateProjectMutationReceiptV1,
     matches: (result, request) => result.operation === 'member_set' && result.membership_id === request.membership_id && applied(result, request) }),
   setProjectMember: route({ request: validateProjectMemberSetV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members/set`, mutation: 'change', response: validateProjectMutationReceiptV1,

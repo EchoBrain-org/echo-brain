@@ -113,16 +113,16 @@ const RULES: Readonly<
   "documents-status-v2": { accepts: ["request-id"], requires: ["request-id"] },
   "documents-search-v2": { accepts: ["project-id", "query", "limit", "cursor"] },
   "documents-download-v2": { accepts: ["document-id", "out", "project-id"], requires: ["document-id", "out"] },
-  "projects-list-v2": { accepts: ["limit", "cursor", "status"] },
+  "projects-list-v2": { accepts: ["status"] },
   "projects-create": { accepts: ["request-id", "name"], requires: ["request-id", "name"] },
   "projects-read-v2": { accepts: ["project-id"], requires: ["project-id"] },
   "projects-rename": { accepts: ["request-id", "project-id", "name"], requires: ["request-id", "project-id", "name"] },
   "projects-archive": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
   "projects-unarchive": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
   "projects-leave": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
-  "projects-members": { accepts: ["project-id", "limit", "cursor"], requires: ["project-id"] },
-  "projects-directory": { accepts: ["project-id", "query", "limit", "cursor"], requires: ["project-id"] },
-  directory: { accepts: ["query", "limit", "cursor"] },
+  "projects-members": { accepts: ["project-id"], requires: ["project-id"] },
+  "projects-directory": { accepts: ["project-id", "query"], requires: ["project-id"] },
+  directory: { accepts: ["query"] },
   "projects-member-add": { accepts: ["request-id", "project-id", "membership-id"], requires: ["request-id", "project-id", "membership-id"] },
   "projects-member-set": { accepts: ["request-id", "project-id", "membership-id", "role"], requires: ["request-id", "project-id", "membership-id", "role"] },
   "projects-member-remove": { accepts: ["request-id", "project-id", "membership-id"], requires: ["request-id", "project-id", "membership-id"] },
@@ -310,9 +310,9 @@ Reads one bounded immutable source-evidence packet cited by Ask. Use the exact c
 
 Checks whether you can still read the sources earlier answers cited, with no content. The request is {"schema_version":1,"kind":"echo-person-ask-check-request-v1","items":[...]}: 1 to 100 items, each {"asked_at":<UTC millisecond time the turn was asked>,"citation":<the citation exactly as the answer carried it>}, for an approved record, a source revision, a follow-up, a ticket or a page. Each item is answered in order: same (you can read it now), unreadable (never why) or unknown (its tool is not connected, failed or ran out of time). Prints echo-person-ask-check-v1 as its last line.
 `,
-  directory: `usage: echo-brain person directory [--query <text>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  directory: `usage: echo-brain person directory [--query <text>]
 
-Lists active people in your organization by name, or narrows the list with a name search. Any signed-in member may use it; no project is needed. Shows names and membership IDs only. Pass next_cursor as --cursor with the same --query and --limit for the next page.
+Lists active people in your organization by name, or narrows the list with a name search. Any signed-in member may use it; no project is needed. Shows names and membership IDs only.
 `,
   records: `usage: echo-brain person records [--limit <1-100>] [--query <text>] [--record-sha256 <sha256:64hex> [--brief]]
 
@@ -364,7 +364,7 @@ Streams a document's exact saved original, whichever upload version saved it, to
 
 Projects organize original context. Association does not change its audience. Browse a project with person list --project <project-id> and read each item with person open --ref. Use person ask --project to ask from a project's page.
 `,
-  "projects-list-v2": `usage: echo-brain person projects list-v2 [--status <active|archived>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-list-v2": `usage: echo-brain person projects list-v2 [--status <active|archived>]
 
 Lists active projects by default, or archived projects when selected. V2 includes each project's lifecycle status.
 `,
@@ -392,11 +392,11 @@ Leads return an archived project to the active list.
 
 Leaves a project. The last lead must appoint another lead before leaving.
 `,
-  "projects-members": `usage: echo-brain person projects members --project-id <project-id> [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-members": `usage: echo-brain person projects members --project-id <project-id>
 
 Lists the project's current members and leads.
 `,
-  "projects-directory": `usage: echo-brain person projects directory --project-id <project-id> [--query <text>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-directory": `usage: echo-brain person projects directory --project-id <project-id> [--query <text>]
 
 Leads can browse active organization members by name, or narrow the directory with a display-name search.
 `,
@@ -627,32 +627,22 @@ function optionalProject(values: Record<Option, string | boolean | undefined>) {
   return values.project === undefined ? undefined : validateProjectIdV1(requiredText(values, 'project'));
 }
 
-function contextPaging(values: Record<Option, string | boolean | undefined>) {
-  if (values.limit !== undefined && (typeof values.limit !== 'string' || !/^(?:[1-9]|10)$/.test(values.limit))) {
-    throw new Error('Invalid project context limit');
-  }
-  return {
-    ...(values.limit === undefined ? {} : { limit: Number(values.limit) }),
-    ...(values.cursor === undefined ? {} : { cursor: requiredText(values, 'cursor') }),
-  };
-}
-
 function projectChange(values: Record<Option, string | boolean | undefined>, kind: string) {
   return { schema_version: 1, kind, request_id: requiredText(values, 'request-id'), project_id: requiredText(values, 'project-id') };
 }
 
 const CONTEXT_COMMANDS: Readonly<Record<string, (values: Record<Option, string | boolean | undefined>) => readonly [ContextRouteName, unknown]>> = {
-  'projects-list-v2': values => ['projectsV2', { ...contextPaging(values), ...(values.status === undefined ? {} : { status: requiredText(values, 'status') }) }],
+  'projects-list-v2': values => ['projectsV2', values.status === undefined ? {} : { status: requiredText(values, 'status') }],
   'projects-create': values => ['createProject', { schema_version: 1, kind: 'echo-project-create-v1', request_id: requiredText(values, 'request-id'), name: requiredText(values, 'name') }],
   'projects-read-v2': values => ['readProjectV2', requiredText(values, 'project-id')],
   'projects-rename': values => ['renameProject', { ...projectChange(values, 'echo-project-rename-v1'), name: requiredText(values, 'name') }],
   'projects-archive': values => ['archiveProject', { ...projectChange(values, 'echo-project-archive-v1'), archived: true }],
   'projects-unarchive': values => ['archiveProject', { ...projectChange(values, 'echo-project-archive-v1'), archived: false }],
   'projects-leave': values => ['leaveProject', projectChange(values, 'echo-project-leave-v1')],
-  'projects-members': values => ['projectMembers', { project_id: validateProjectIdV1(values['project-id']), ...contextPaging(values) }],
+  'projects-members': values => ['projectMembers', { project_id: validateProjectIdV1(values['project-id']) }],
   'projects-directory': values => ['projectDirectory', { project_id: validateProjectIdV1(values['project-id']),
-    ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }), ...contextPaging(values) }],
-  directory: values => ['organizationDirectory', { ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }), ...contextPaging(values) }],
+    ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }) }],
+  directory: values => ['organizationDirectory', values.query === undefined ? {} : { query: requiredText(values, 'query') }],
   'projects-member-add': values => ['addProjectMember', { ...projectChange(values, 'echo-project-member-add-v1'), membership_id: requiredText(values, 'membership-id') }],
   'projects-member-set': values => ['setProjectMember', { ...projectChange(values, 'echo-project-member-set-v1'), membership_id: requiredText(values, 'membership-id'),
     role: requiredText(values, 'role') }],

@@ -1,62 +1,6 @@
-import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
-import { isCanonicalUtcMillisTimestampV1 } from '../../../application/canonical-utc-timestamp-v1.js';
 
-export interface ProjectCursorScopeV1 {
-  readonly operation: 'project_list_v2' | 'members' | 'directory' | 'organization_directory';
-  readonly project_id?: string;
-  readonly status?: 'active' | 'archived';
-  readonly canonical_query?: string;
-  readonly limit: number;
-  readonly organization_id: string;
-  readonly membership_id: string;
-}
-type ProjectCursorPositionV1 = readonly [string, string];
-
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-const projectId = new RegExp(`^prj_${UUID}$`);
-const membershipId = new RegExp(`^mem_${UUID}$`);
 function invalid(): never { throw new AuthorityOperationError('invalid_request', 'request failed'); }
-function displayName(value: string): boolean {
-  return value.trim().length > 0 && Buffer.byteLength(value, 'utf8') <= 200 &&
-    !/[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(value);
-}
-function position(fields: readonly string[], scope: ProjectCursorScopeV1): ProjectCursorPositionV1 {
-  if (fields.length !== 2) invalid();
-  const [first, second] = fields as [string, string];
-  if (scope.operation === 'members' || scope.operation === 'directory' || scope.operation === 'organization_directory') {
-    if (!displayName(first) || !membershipId.test(second)) invalid();
-  } else if (!isCanonicalUtcMillisTimestampV1(first) || !projectId.test(second)) invalid();
-  return [first, second];
-}
-function binding(scope: ProjectCursorScopeV1): Buffer {
-  return Buffer.from(canonicalSha256({
-    schema_version: 1,
-    kind: 'echo-project-cursor-scope-v1',
-    operation: scope.operation,
-    project_id: scope.project_id ?? null,
-    ...(scope.operation === 'project_list_v2' ? { status: scope.status ?? 'active' } : {}),
-    canonical_query: scope.canonical_query ?? null,
-    limit: scope.limit,
-    organization_id: scope.organization_id,
-    membership_id: scope.membership_id,
-  }).slice(7), 'hex');
-}
-
-/**
- * The cursor is untrusted and its scope digest is not a MAC, so decoding must validate every field. The framing keeps a
- * 200-byte display name within the API's 512-character cursor limit.
- */
-export function encodeProjectCursorV1(scope: ProjectCursorScopeV1, value: ProjectCursorPositionV1): string {
-  const fields = value.map(String);
-  position(fields, scope);
-  return frameCursorV1(1, binding(scope), fields);
-}
-
-export function decodeProjectCursorV1(cursor: string | undefined, scope: ProjectCursorScopeV1): ProjectCursorPositionV1 | undefined {
-  if (cursor === undefined) return undefined;
-  return position(unframeCursorV1(cursor, 1, binding(scope)), scope);
-}
 
 /** Each cursor family owns its version byte and validates its own fields. */
 export function frameCursorV1(version: number, binding: Buffer, fields: readonly string[]): string {

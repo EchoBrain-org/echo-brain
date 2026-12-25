@@ -123,10 +123,6 @@ describe('real CLI -> loopback HTTP -> application -> Authority state, fixture a
     // Bob reads the cross-project note through its audience, never the private one; Carol and Dana read only Team.
     expect([privateNote, team, cross].map(note => readable('bob', note.context_id))).toEqual([false, true, true]);
     for (const person of ['carol', 'dana'] as const) expect([privateNote, team, cross].map(note => readable(person, note.context_id))).toEqual([false, true, false]);
-    const cursor = (await ok('alice', ['projects', 'members', '--project-id', alpha, '--limit', '1'])).next_cursor;
-    expect(cursor).toEqual(expect.any(String));
-    const misuse = await cli('alice', ['projects', 'members', '--project-id', beta, '--limit', '1', '--cursor', cursor]);
-    expect(JSON.parse(misuse.stderr)).toMatchObject({ code: 'invalid_request' });
     const before = requests.length;
     const ask = await cli('alice', ['projects', 'ask', '--project-id', alpha, '--question', 'meridian']);
     expect(ask.code).not.toBe(0); expect(requests).toHaveLength(before);

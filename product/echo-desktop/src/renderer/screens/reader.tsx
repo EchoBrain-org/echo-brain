@@ -3,7 +3,7 @@ import type { ApprovedRecord, Visibility } from '../../shared/protocol.js';
 import { documentDetail, when } from '../format.js';
 import { message } from '../messages.js';
 import {
-  addToProject, canFile, changeBlocked, closeReader, EXTRACTION, hasReaderMenu, loadProjects, moreImportedMeeting, nextTextPage, projectChoices, refreshDocument, removableFrom, removeFromProject, retryLineCheck, saveOriginal, showProjectChoices, toggleReaderMenu, UNTITLED, type ReaderState,
+  addToProject, canFile, changeBlocked, closeReader, EXTRACTION, hasReaderMenu, moreImportedMeeting, nextTextPage, projectChoices, refreshDocument, removableFrom, removeFromProject, retryLineCheck, saveOriginal, showProjectChoices, toggleReaderMenu, UNTITLED, type ReaderState,
   type State,
 } from '../store.js';
 import { MeetingActions } from './meeting-actions.js';
@@ -46,10 +46,7 @@ function Actions({ state, reader }: { state: State; reader: ReaderState }) {
           <button type="button" role="menuitem" key={project.project_id} class="menu-item" data-testid="reader-project" disabled={blocked}
             onClick={() => addToProject(project)}>{project.name}</button>
         ))}
-        {state.projects.next && (
-          <button type="button" role="menuitem" class="menu-item" disabled={state.projects.loading} onClick={() => void loadProjects(true)}>More</button>
-        )}
-        {choices.length === 0 && !state.projects.next && <div class="menu-note">No other projects</div>}
+        {choices.length === 0 && <div class="menu-note">No other projects</div>}
       </div>
     );
   }

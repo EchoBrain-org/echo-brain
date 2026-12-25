@@ -132,27 +132,26 @@ describe('the kind mark', () => {
 });
 
 describe('Only me', () => {
-  async function page(items: ListItem[], projects: Partial<State['projects']>, list: State['altitude']['list'] = null, extra: Partial<NonNullable<State['list']>> = {}): Promise<Node> {
+  async function page(items: ListItem[], projects: Partial<State['projects']>, extra: Partial<NonNullable<State['list']>> = {}): Promise<Node> {
     const { getState } = await import('../../src/renderer/store.js');
     const { OnlyMe } = await import('../../src/renderer/screens/only-me.js');
     const base = getState();
     const state: State = {
       ...base, status: { client_version: 'test', signed_in: true, account: ACCOUNT },
-      projects: { items: [APOLLO, BEACON], next: null, loading: false, ...projects },
-      altitude: { ...base.altitude, list },
+      projects: { items: [APOLLO, BEACON], loading: false, ...projects },
       list: { scope: { kind: 'only-me' }, opened: 1, items, next: 'more', loading: false, ...extra },
     };
     return render(OnlyMe({ state })) as Node;
   }
 
   it('shows a quiet empty list, or the precise failure with a retry when available', async () => {
-    const empty = await page([], {}, null, { next: null });
+    const empty = await page([], {}, { next: null });
     for (const id of ['only-me-row', 'only-me-error', 'only-me-more']) expect(byTestId(empty, id)).toHaveLength(0);
     expect(byTestId(empty, 'only-me')[0]!.props['aria-busy']).toBe(false);
-    const failed = await page([], {}, null, { next: null, failure: { code: 'unavailable', retryable: true } });
+    const failed = await page([], {}, { next: null, failure: { code: 'unavailable', retryable: true } });
     expect(text(byTestId(failed, 'only-me-error'))).toContain('ECHO is unavailable right now. Try again.');
     expect(text(byTestId(failed, 'only-me-retry'))).toBe('Try again');
-    const refused = await page([], {}, null, { next: null, failure: { code: 'unauthorized', retryable: false } });
+    const refused = await page([], {}, { next: null, failure: { code: 'unauthorized', retryable: false } });
     expect(text(byTestId(refused, 'only-me-error'))).toContain('Your access changed. Sign in again.');
   });
 
@@ -163,17 +162,12 @@ describe('Only me', () => {
     expect(text(byTestId(tree, 'only-me-more')[0])).toBe('More');
   });
 
-  it('finds a project past the sidebar\'s pages in the whole list Home read', async () => {
-    const tree = await page([item('Comet notes', { projects: ['Comet'] })], { next: 'page-2' }, [APOLLO, BEACON, COMET]);
-    expect(tiles(byTestId(tree, 'only-me-row')[0]!).map(tile => tile.props.style)).toEqual([identity(COMET.project_id)]);
-  });
-
-  it('takes the sidebar\'s newer rows over Home\'s older whole list: a project made or renamed since keeps its hue', async () => {
+  it('finds each project a row names on your list, by its name now', async () => {
     const delta = project(4, 31, { name: 'Delta' });
     const renamed = { ...APOLLO, name: 'Apollo launch' };
     const tree = await page(
       [item('Delta notes', { projects: ['Delta'] }), item('Launch notes', { projects: ['Apollo launch'] })],
-      { items: [delta, renamed, BEACON], next: 'page-2' }, [APOLLO, BEACON, COMET],
+      { items: [delta, renamed, BEACON] },
     );
     const [first, second] = byTestId(tree, 'only-me-row');
     expect(tiles(first!).map(tile => tile.props.style)).toEqual([identity(delta.project_id)]);

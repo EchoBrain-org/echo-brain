@@ -36,11 +36,6 @@ export interface ProjectSummary {
   readonly status: 'active' | 'archived';
 }
 
-export interface ProjectPage {
-  readonly items: readonly ProjectSummary[];
-  readonly next_cursor: string | null;
-}
-
 export type Visibility = 'only-me' | 'team' | 'project';
 
 /** The desktop never lists everything you can read. */
@@ -98,11 +93,6 @@ export interface Member {
   readonly display_name: string;
   /** Absent for a directory entry. */
   readonly role?: 'lead' | 'member';
-}
-
-export interface MemberPage {
-  readonly items: readonly Member[];
-  readonly next_cursor: string | null;
 }
 
 /** Resending a change under the same request id never applies it twice. */
@@ -545,7 +535,7 @@ export interface HostMethods {
   'signin.begin': { params: { authority_url: string }; result: AppStatus };
   /** The renderer names a file only by a handle main issued; main swaps in the path. */
   'signin.invitation': { params: { invitation_handle: string }; result: AppStatus };
-  'projects.list': { params: { expect: Expect; status?: 'active' | 'archived'; cursor?: string }; result: ProjectPage };
+  'projects.list': { params: { expect: Expect; status?: 'active' | 'archived' }; result: readonly ProjectSummary[] };
   'changes.read': { params: { expect: Expect }; result: PersonChangesV1 };
   'list.page': { params: { expect: Expect; scope: ListScope; cursor?: string }; result: ListPage };
   /** Never a meeting: the reader reads one with `ask.record`. */
@@ -553,8 +543,8 @@ export interface HostMethods {
   'documents.review': { params: { expect: Expect; request: DocumentReviewRequestV1 }; result: DocumentReviewResultV1 };
   'documents.save': { params: { expect: Expect; document_id: string; save_handle: string }; result: null };
   'projects.read': { params: { expect: Expect; project_id: string }; result: ProjectSummary };
-  'projects.members': { params: { expect: Expect; project_id: string; cursor?: string }; result: MemberPage };
-  'people.directory': { params: { expect: Expect; query?: string; cursor?: string }; result: MemberPage };
+  'projects.members': { params: { expect: Expect; project_id: string }; result: readonly Member[] };
+  'people.directory': { params: { expect: Expect; query?: string }; result: readonly Member[] };
   /** Only the Authority's receipt says a change was made. */
   'projects.change': { params: { expect: Expect; request_id: string; change: ProjectChange }; result: null };
   /** Made once per request id. */

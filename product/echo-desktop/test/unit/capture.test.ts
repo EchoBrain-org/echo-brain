@@ -140,17 +140,12 @@ describe('where a capture goes and who can read it', () => {
     expect(store.getState().toast).toBe('Saved for you');
   });
 
-  it('pages the picker and files a capture in every project ticked, however many', async () => {
+  it('offers every project and files a capture in every one ticked, however many', async () => {
     active = numbered(22);
     const store = await startStore();
     store.openCompose(); store.setComposeText('Quarterly numbers'); store.openProjects();
     expect(byTestId(await sheet(store), 'projects-find')).toHaveLength(1);
-    expect(byTestId(await sheet(store), 'projects-more')).toHaveLength(1);
-    (props(await sheet(store), 'projects-more').onClick as () => void)();
-    await flush();
-    await store.loadProjects(true);
-    expect(store.getState().projects.items).toHaveLength(22);
-    expect(byTestId(await sheet(store), 'projects-more')).toHaveLength(0);
+    expect(byTestId(await sheet(store), 'projects-row')).toHaveLength(22);
     for (const entry of active) store.tickProject(entry);
     expect(store.getState().compose?.projects).toEqual(active);
     const disabled = async () => elements(byTestId(await sheet(store), 'projects-row')).filter(node => node.type === 'input').map(node => node.props.disabled);

@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type {
   AccountCommand, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskChoice, AskResearchSubject, AskProgressNotice, AskReceipt, AskScope, Audience, ConnectedTool,
   ContextContent, DocumentText, Employee, Expect, Extraction, Failure, FileHandle, HomeView, ItemRef, ListItem, ListScope, Member, OpenItemsView, OpenItemView,
-  ProjectChange, ProjectGranolaMapping, ProjectConfluenceMapping, ConfluenceSpace, GranolaFolder, NoticeTarget, ProjectJiraMapping, ProjectPage, ProjectScope, ProjectSummary, Receipt, RecordRef, Result,
+  ProjectChange, ProjectGranolaMapping, ProjectConfluenceMapping, ConfluenceSpace, GranolaFolder, NoticeTarget, ProjectJiraMapping, ProjectScope, ProjectSummary, Receipt, RecordRef, Result,
   RunsResults, SourceEvidence, PendingTurn, TimelineEntry, TimelineTurn, ToolAttempt, ExternalAnswerSource, UpdateState,
 } from '../shared/protocol.js';
 import { ACCOUNT_GONE, isWriteCall, MAX_COPY_CHARACTERS, MAX_REQUEST_BYTES, sameExpect, SESSION_ENDED, subjectCitation } from '../shared/protocol.js';
@@ -250,8 +250,8 @@ export interface ToolManageSheet {
  */
 interface Finding {
   query: string;
-  /** People the directory found for the name (`query`, as sent), or its first people. */
-  directory: { seq: number; query: string; items: readonly Member[]; next: string | null; loading: boolean; failure?: Failure } | null;
+  /** People the directory found for the name (`query`, as sent), or everyone in it. */
+  directory: { seq: number; query: string; items: readonly Member[]; loading: boolean; failure?: Failure } | null;
   menu: string | null;
   confirm: { action: 'lead' | 'member' | 'remove'; person: Member } | null;
   /**
@@ -385,8 +385,7 @@ interface ListState {
 interface RosterState {
   projectId: string;
   seq: number;
-  items: Member[];
-  next: string | null;
+  items: readonly Member[];
   loading: boolean;
   failure?: Failure;
 }
@@ -488,8 +487,8 @@ export interface State {
   status: AppStatus | null;
   booting: boolean;
   route: Route;
-  projects: { items: ProjectSummary[]; next: string | null; loading: boolean; failure?: Failure };
-  archivedProjects: { items: ProjectSummary[]; next: string | null; loading: boolean; failure?: Failure };
+  projects: { items: readonly ProjectSummary[]; loading: boolean; failure?: Failure };
+  archivedProjects: { items: readonly ProjectSummary[]; loading: boolean; failure?: Failure };
   list: ListState | null;
   roster: RosterState | null;
   reader: ReaderState | null;
@@ -577,21 +576,15 @@ export interface AltitudeState {
   reads: Readonly<Record<string, ProjectRead>>;
   /** What live reads brought of the follow-ups shown, by item (B1). */
   live: LiveParts;
-  /** Every page of your projects, read for Home when the sidebar shows only its first pages; null until then. */
-  list: ProjectSummary[] | null;
   /** My projects groups its rows by health: false on first open until its reads came in, or SETTLE_MS passed. */
   settled: boolean;
   reading: boolean;
-  listFailure: Failure | null;
-  /** Your projects moved out of Home's sight: `list` is still what Home shows, and the next load reads every page again. */
-  listStale: boolean;
 }
 
 const SIDEBAR_OPEN = 'echo.sidebarOpen';
 
 function emptyAltitude(): AltitudeState {
-  return { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, list: null, settled: false, reading: false,
-    listFailure: null, listStale: false };
+  return { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, settled: false, reading: false };
 }
 
 function rememberedSidebar(): boolean {
@@ -599,8 +592,8 @@ function rememberedSidebar(): boolean {
 }
 
 let state: State = {
-  status: null, booting: true, route: { page: 'home' }, projects: { items: [], next: null, loading: false },
-  archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
+  status: null, booting: true, route: { page: 'home' }, projects: { items: [], loading: false },
+  archivedProjects: { items: [], loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
   barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
   employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
@@ -820,12 +813,11 @@ function forgetAccount(): void {
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
-  listToken += 1;
   if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
   projectsKnown = false;
   emptyBar();
   set({ route: { page: 'home' }, list: null, roster: null, reader: null, ask: null, sources: null, sheet: null, toast: null,
-    barScope: { kind: 'global' }, projects: { items: [], next: null, loading: false }, archivedProjects: { items: [], next: null, loading: false },
+    barScope: { kind: 'global' }, projects: { items: [], loading: false }, archivedProjects: { items: [], loading: false },
     projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null,
     projectLine: null, projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
   forgetSeen();
@@ -1201,10 +1193,10 @@ function appendPage<T>(shown: readonly T[], page: readonly T[], key: (row: T) =>
   return [...shown, ...page.filter(row => !seen.has(key(row)))];
 }
 
-export function loadProjects(more = false): Promise<void> { return loadProjectList('active', more); }
+export function loadProjects(): Promise<void> { return loadProjectList('active'); }
 
 /** Archived projects live in their own list: they can be opened, but never picked for new material. */
-export function loadArchivedProjects(more = false): Promise<void> { return loadProjectList('archived', more); }
+export function loadArchivedProjects(): Promise<void> { return loadProjectList('archived'); }
 
 type ListStatus = 'active' | 'archived';
 const LIST_KEY = { active: 'projects', archived: 'archivedProjects' } as const;
@@ -1215,65 +1207,38 @@ const LIST_KEY = { active: 'projects', archived: 'archivedProjects' } as const;
  * older than the change.
  */
 let projectsEdition = 0;
-/** A foreground refresh that found a page on its way: it runs once that page is in. */
+/** A foreground refresh that found a read on its way: it runs once that read is in. */
 const refreshOwed = new Set<ListStatus>();
 /** Foreground refreshes on their way: a second foreground does not start another. */
 const refreshing = new Set<ListStatus>();
 
 function listChanged(): void { projectsEdition += 1; }
 
-function laidOver(list: ProjectSummary[], rows: readonly ProjectSummary[]): ProjectSummary[] {
-  const read = new Map(rows.map(row => [row.project_id, row]));
-  return list.map(item => read.get(item.project_id) ?? item);
-}
-
-/** One of the sidebar's lists, shown; `read`, the rows of it just read, none older than a change made here. */
-function showList(status: ListStatus, list: State['projects'], read: readonly ProjectSummary[] = []): void {
+/** One of the sidebar's lists, shown. */
+function showList(status: ListStatus, list: State['projects']): void {
   set(status === 'active' ? { projects: list } : { archivedProjects: list });
   // Your projects, read: Home reads what it has not read of them yet.
   if (status === 'active' && !list.loading && !list.failure) {
     projectsKnown = true;
-    if (list.next === null) {
-      // The sidebar holds every project now: Home's own copy of the pages, and any failure reading them, no longer count.
-      if (state.altitude.list !== null || state.altitude.listFailure !== null) {
-        listToken += 1;
-        set({ altitude: { ...state.altitude, list: null, listFailure: null, listStale: false } });
-      }
-    } else if (state.route.page !== 'home') {
-      // Out of sight, Home keeps showing its copy of the pages, and reads them all again on its next load. A read already on
-      // its way may predate the change, so it no longer counts, whether or not Home has a copy yet. The rows just read take
-      // their projects' places in it, so Only me's tiles find a project renamed elsewhere by its new name.
-      listToken += 1;
-      if (state.altitude.list !== null) set({ altitude: { ...state.altitude, list: laidOver(state.altitude.list, read), listStale: true } });
-    }
-    if (state.route.page === 'home') {
-      // More pages than the sidebar shows: Home reads them all again, so a project gone from (or new to) a later page counts.
-      if (list.next !== null) void readAltitudeList();
-      else if (followFocus() || list.items.some(project => !state.altitude.reads[project.project_id])) void loadAltitude(false);
-    }
+    if (state.route.page === 'home' && (followFocus() || list.items.some(project => !state.altitude.reads[project.project_id]))) void loadAltitude(false);
   }
 }
 
-async function loadProjectList(status: ListStatus, more: boolean): Promise<void> {
+async function loadProjectList(status: ListStatus): Promise<void> {
   const key = LIST_KEY[status];
   const account = expect();
-  if (!account || (more && !state[key].next)) return;
-  const cursor = more ? state[key].next ?? undefined : undefined;
+  if (!account) return;
   showList(status, { ...state[key], loading: true, failure: undefined });
   const edition = projectsEdition;
-  const result = await rpc('projects.list', { expect: account, status, ...(cursor ? { cursor } : {}) });
-  if (!sameAccount(account)) return;
-  if (!result.ok) {
-    accountLost(result.failure);
-    showList(status, { ...state[key], loading: false, failure: result.failure });
-    refreshIfOwed(status);
-    return;
-  }
-  if (status === 'active' && rolesChanged(result.value.items)) emptyBar();
-  const items = appendPage(more ? state[key].items : [], result.value.items, project => project.project_id);
-  // A page read before a change made here is older than it: Home's copy keeps what the change made of it.
-  showList(status, { items, next: result.value.next_cursor, loading: false }, edition === projectsEdition ? result.value.items : []);
-  listChanged();
+  const result = await readProjectList(account, status);
+  if (result === null) return;
+  if (result.ok) {
+    // Older than a change made here meanwhile: read again.
+    if (edition !== projectsEdition) refreshOwed.add(status);
+    if (status === 'active' && rolesChanged(result.value)) emptyBar();
+    showList(status, { items: result.value, loading: false });
+    listChanged();
+  } else showList(status, { ...state[key], loading: false, failure: result.failure });
   refreshIfOwed(status);
 }
 
@@ -1283,69 +1248,48 @@ function refreshIfOwed(status: ListStatus): void {
   if (refreshOwed.delete(status)) void (status === 'active' ? refreshSidebar() : refreshProjectList('archived'));
 }
 
-/** Pages of your projects of one status, from the first, each with the cursor after it: until they hold `enough` rows, or all. */
-async function readProjectPages(account: Expect, status: ListStatus, enough: number, current: () => boolean = () => true)
-  : Promise<{ ok: true; pages: ProjectPage[] } | { ok: false; failure: Failure } | null> {
-  const pages: ProjectPage[] = [];
-  for (let cursor: string | null = null, rows = 0; ;) {
-    const result: Result<ProjectPage> = await rpc('projects.list', { expect: account, status, ...(cursor === null ? {} : { cursor }) });
-    if (!sameAccount(account)) return null;
-    if (!result.ok) { accountLost(result.failure); return { ok: false, failure: result.failure }; }
-    pages.push(result.value);
-    rows += result.value.items.length;
-    cursor = result.value.next_cursor;
-    if (cursor === null || rows >= enough || !current()) return { ok: true, pages };
-  }
+/** Your projects of one status; null when the account changed meanwhile. */
+async function readProjectList(account: Expect, status: ListStatus): Promise<Result<readonly ProjectSummary[]> | null> {
+  const result = await rpc('projects.list', { expect: account, status });
+  if (!sameAccount(account)) return null;
+  if (!result.ok) accountLost(result.failure);
+  return result;
 }
 
-/**
- * A list read again from its first page, shown as far as it showed (`shown` rows, a page at least), More going on from the
- * last page shown: not over a page on its way (More, Try again), after which it is read again; at sign-in (`first`), over its
- * loading.
- */
-function showProjectList(status: ListStatus, pages: readonly ProjectPage[], shown: number, first = false): boolean {
+/** A list read again, shown: not over a read on its way (Try again), after which it is read again; at sign-in (`first`), over its loading. */
+function showProjectList(status: ListStatus, items: readonly ProjectSummary[], first = false): boolean {
   if (!first && state[LIST_KEY[status]].loading) { refreshOwed.add(status); return false; }
-  let items: ProjectSummary[] = [];
-  let next: string | null = null;
-  for (const page of pages) {
-    items = appendPage(items, page.items, project => project.project_id);
-    next = page.next_cursor;
-    if (items.length >= shown) break;
-  }
   if (status === 'active' && rolesChanged(items)) emptyBar();
-  // Every page read, past the ones shown: the change check reads them all.
-  showList(status, { items, next, loading: false }, pages.flatMap(page => page.items));
+  showList(status, { items, loading: false });
   return true;
 }
 
 /**
- * Every page of your active and archived projects, side by side: what the
- * change check tells adds from, which also feeds the sidebar as many pages as
- * it shows, so the same audited pages are not read twice (at sign-in, `first`,
- * the sidebar says it is loading, and a list that could not be read says so,
- * with Try again). A change made here meanwhile has the sidebar read what it
- * shows again. Read again (not at sign-in), the open project then follows its
- * row. Null when a page could not be read.
+ * Your active and archived projects, side by side: what the change check
+ * tells adds from, which also feeds the sidebar, so the same audited lists are
+ * not read twice (at sign-in, `first`, the sidebar says it is loading, and a
+ * list that could not be read says so, with Try again). A change made here
+ * meanwhile has the sidebar read them again. Read again (not at sign-in), the
+ * open project then follows its row. Null when a list could not be read.
  */
 async function readProjects(first: boolean): Promise<ReadonlyMap<string, ProjectSummary> | null> {
   const account = expect();
   if (!account) return null;
   const statuses = ['active', 'archived'] as const;
-  if (first) set({ projects: { items: [], next: null, loading: true }, archivedProjects: { items: [], next: null, loading: true } });
+  if (first) set({ projects: { items: [], loading: true }, archivedProjects: { items: [], loading: true } });
   const edition = projectsEdition;
-  const reads = await Promise.all(statuses.map(status => readProjectPages(account, status, Number.POSITIVE_INFINITY)));
+  const reads = await Promise.all(statuses.map(status => readProjectList(account, status)));
   if (!sameAccount(account)) return null;
   statuses.forEach((status, index) => {
     const read = reads[index];
-    const key = LIST_KEY[status];
-    if (!read?.ok) { if (first && read) showList(status, { ...state[key], loading: false, failure: read.failure }); }
+    if (!read?.ok) { if (first && read) showList(status, { ...state[LIST_KEY[status]], loading: false, failure: read.failure }); }
     else if (edition !== projectsEdition && !first) void refreshProjectList(status);
-    else showProjectList(status, read.pages, first ? 0 : state[key].items.length, first);
+    else showProjectList(status, read.value, first);
   });
   if (first) listChanged();
   if (!reads.every(read => read?.ok)) return null;
-  if (!first) await followOpenProject();
-  return new Map(reads.flatMap(read => (read?.ok ? read.pages.flatMap(page => page.items.map(project => [project.project_id, project] as const)) : [])));
+  if (!first) followOpenProject();
+  return new Map(reads.flatMap(read => (read?.ok ? read.value.map(project => [project.project_id, project] as const) : [])));
 }
 
 function rolesChanged(fresh: readonly ProjectSummary[]): boolean {
@@ -1378,14 +1322,13 @@ export function openHome(): void {
 }
 
 /**
- * The sidebar's lists read again, quietly, side by side, over as many pages
- * as each shows; then the open project's header follows its row: on a return
- * with no change check to say whether projects moved, and after a page that
- * waited a refresh.
+ * The sidebar's lists read again, quietly, side by side; then the open
+ * project's header follows its row: on a return with no change check to say
+ * whether projects moved, and after a read that waited a refresh.
  */
 async function refreshSidebar(): Promise<void> {
   const read = await Promise.all([refreshProjectList('active'), refreshProjectList('archived')]);
-  if (read.every(Boolean)) await followOpenProject();
+  if (read.every(Boolean)) followOpenProject();
 }
 
 /** A project read on its own that you cannot open: it is gone, or you are no longer in it. */
@@ -1394,22 +1337,14 @@ const PROJECT_GONE = ['not_found', 'unauthorized', 'forbidden'];
 /**
  * The project on screen, after the sidebar was read again: its header (name,
  * role, status) from its row; a new role for you in it is a change of access,
- * so the bar's text goes. Not in the lists read, it is read on its own, unless
- * they were read to their end; a project you can no longer open sends you
- * Home, saying so (R3).
+ * so the bar's text goes. A project in neither list is one you can no longer
+ * open: it sends you Home, saying so (R3).
  */
-async function followOpenProject(): Promise<void> {
-  const account = expect();
-  const opened = state.route.page === 'project' ? state.route.project.project_id : null;
-  if (!account || opened === null) return;
-  let row = [...state.projects.items, ...state.archivedProjects.items].find(project => project.project_id === opened);
-  if (!row && (state.projects.next !== null || state.archivedProjects.next !== null)) {
-    const result = await rpc('projects.read', { expect: account, project_id: opened });
-    if (!sameAccount(account) || (!result.ok && !PROJECT_GONE.includes(result.failure.code))) return;
-    row = result.ok ? result.value : undefined;
-  }
-  const now = state.route.page === 'project' && state.route.project.project_id === opened ? state.route.project : null;
-  if (!now) return;
+function followOpenProject(): void {
+  const now = state.route.page === 'project' ? state.route.project : null;
+  if (!expect() || !now) return;
+  const opened = now.project_id;
+  const row = [...state.projects.items, ...state.archivedProjects.items].find(project => project.project_id === opened);
   if (!row) {
     // Its settings go with it, unless a change to it waits on the Authority's answer.
     if (state.projectSettings?.project.project_id === opened && !projectSettingsBlocked()) set({ projectSettings: null });
@@ -1423,12 +1358,11 @@ async function followOpenProject(): Promise<void> {
 }
 
 /**
- * A list read again, quietly, over as many pages as it shows: what shows is
- * then what the Authority has now, in its order (creation time, newest first,
- * then project ID), with More going on from the last row read. A page on its
- * way (More, Try again) is waited for; a change made meanwhile, here or by a
- * page landing, makes it read again over the changed list. A read that fails
- * leaves what is shown: the next page read says when access is gone.
+ * A list read again, quietly: what shows is then what the Authority has now, in
+ * its order (creation time, newest first, then project ID). A read on its way
+ * (Try again) is waited for; a change made meanwhile makes it read again over
+ * the changed list. A read that fails leaves what is shown: the next one says
+ * when access is gone.
  */
 async function refreshProjectList(status: ListStatus): Promise<boolean> {
   const key = LIST_KEY[status];
@@ -1438,14 +1372,13 @@ async function refreshProjectList(status: ListStatus): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const account = expect();
       if (!account) return false;
-      // Nothing shown yet: the page on its way is as fresh as a refresh.
+      // Nothing shown yet: the read on its way is as fresh as a refresh.
       if (state[key].loading) { if (state[key].items.length > 0) refreshOwed.add(status); return false; }
       const edition = projectsEdition;
-      const shown = state[key].items.length;
-      const read = await readProjectPages(account, status, shown);
+      const read = await readProjectList(account, status);
       if (!read?.ok) return false;
       if (edition !== projectsEdition) continue;
-      return showProjectList(status, read.pages, shown);
+      return showProjectList(status, read.value);
     }
     return false;
   } finally {
@@ -1810,14 +1743,12 @@ function sameList(a: ListScope, b: ListScope): boolean {
   return a.kind === b.kind && (a.kind === 'only-me' || (b.kind === 'project' && a.project_id === b.project_id));
 }
 
-async function loadRoster(projectId: string, more = false): Promise<void> {
+async function loadRoster(projectId: string): Promise<void> {
   const account = expect();
-  const roster = state.roster?.projectId === projectId ? state.roster : null;
-  if (!account || (more && !roster?.next)) return;
-  const cursor = more ? roster?.next ?? undefined : undefined;
+  if (!account) return;
   const mine = ++seq;
-  set({ roster: { projectId, seq: mine, items: more ? roster!.items : roster?.items ?? [], next: roster?.next ?? null, loading: true } });
-  const result = await rpc('projects.members', { expect: account, project_id: projectId, ...(cursor ? { cursor } : {}) });
+  set({ roster: { projectId, seq: mine, items: state.roster?.projectId === projectId ? state.roster.items : [], loading: true } });
+  const result = await rpc('projects.members', { expect: account, project_id: projectId });
   const current = state.roster;
   if (current?.projectId !== projectId || current.seq !== mine) return;
   if (!result.ok) {
@@ -1825,12 +1756,7 @@ async function loadRoster(projectId: string, more = false): Promise<void> {
     accountLost(result.failure);
     return;
   }
-  const items = appendPage(more ? current.items : [], result.value.items, person => person.membership_id);
-  set({ roster: { projectId, seq: mine, items, next: result.value.next_cursor, loading: false } });
-}
-
-export function moreMembers(): void {
-  if (state.roster) void loadRoster(state.roster.projectId, true);
+  set({ roster: { projectId, seq: mine, items: result.value, loading: false } });
 }
 
 export function meetingRecorded(contextId: string): void {
@@ -2617,11 +2543,9 @@ function sameProjectRoute(project: ProjectSummary): Partial<State> {
 }
 
 function replaceProject(project: ProjectSummary): void {
-  const update = (items: ProjectSummary[]) => items.map(item => item.project_id === project.project_id ? project : item);
+  const update = (items: readonly ProjectSummary[]) => items.map(item => item.project_id === project.project_id ? project : item);
   set({ projects: { ...state.projects, items: update(state.projects.items) }, archivedProjects: { ...state.archivedProjects, items: update(state.archivedProjects.items) },
     ...sameProjectRoute(project) });
-  // Home's copy of every page takes it too, out of sight or not (Only me's tiles find projects there by name).
-  if (state.altitude.list !== null) changeAltitudeList(update(state.altitude.list));
   listChanged();
 }
 
@@ -2652,7 +2576,6 @@ function appliedProjectSetting(project: ProjectSummary, operation: 'rename' | 'a
       ...sameProjectRoute(fresh),
       toast: detail.archived ? `Archived ${fresh.name}` : `Restored ${fresh.name}` });
     if (detail.archived) projectLeftHere(project.project_id);
-    else if (state.altitude.list !== null) changeAltitudeList([...state.altitude.list, fresh]);
     if (state.route.page === 'home') void loadAltitude(false);
     listChanged();
     return;
@@ -2715,7 +2638,7 @@ export function canManage(current: State = state): boolean {
 
 /**
  * The stack of members opens People: the project and its members are read
- * again, and for a lead the directory's first people.
+ * again, and for a lead the directory.
  */
 export async function openPeople(): Promise<void> {
   const account = expect();
@@ -2759,11 +2682,11 @@ export function setPeopleQuery(query: string): void {
 }
 
 /**
- * The organization's directory, searched by name or paged with More, for New
- * project, or for People when you lead its project. Replies for a search or
- * sheet that has moved on are discarded.
+ * The organization's directory, whole or searched by name, for New project, or
+ * for People when you lead its project. Replies for a search or sheet that has
+ * moved on are discarded.
  */
-export async function findPeople(more = false): Promise<void> {
+export async function findPeople(): Promise<void> {
   clearTimeout(peopleTimer);
   const account = expect();
   const sheet = newProjectSheet() ?? peopleSheet();
@@ -2775,25 +2698,17 @@ export async function findPeople(more = false): Promise<void> {
     else setPeople(value, sheet.seq);
   };
   const query = askText(sheet.query);
-  // More for a name just changed: its page belongs to the old name, so the new one is found afresh.
-  if (more && sheet.directory && sheet.directory.query !== query) return findPeople(false);
-  const cursor = more ? sheet.directory?.next : undefined;
-  if (more && !cursor) return;
   const mine = ++seq;
-  const shown = more ? sheet.directory?.items ?? [] : [];
-  patch({ directory: { seq: mine, query, items: shown, next: sheet.directory?.next ?? null, loading: true },
-    ...(!newProject && !more ? { added: null } : {}) });
-  const result = await rpc('people.directory', { expect: account, ...(query ? { query } : {}), ...(cursor ? { cursor } : {}) });
+  patch({ directory: { seq: mine, query, items: [], loading: true }, ...(newProject ? {} : { added: null }) });
+  const result = await rpc('people.directory', { expect: account, ...(query ? { query } : {}) });
   const current = newProject ? newProjectSheet(sheet.seq) : peopleSheet(sheet.seq);
   if (!current || current.directory?.seq !== mine) return;
   if (!result.ok) {
-    patch({ directory: { seq: mine, query, items: shown, next: null, loading: false, failure: result.failure } });
+    patch({ directory: { seq: mine, query, items: [], loading: false, failure: result.failure } });
     accountLost(result.failure);
     return;
   }
-  patch({ directory: {
-    seq: mine, query, items: appendPage(shown, result.value.items, person => person.membership_id), next: result.value.next_cursor, loading: false,
-  } });
+  patch({ directory: { seq: mine, query, items: result.value, loading: false } });
 }
 
 /** The people found who are not members already: adding one can never change a member's role. */
@@ -2809,7 +2724,7 @@ export function addPerson(person: Member): void {
   const sheet = peopleSheet();
   if (!sheet || !canManage()) return;
   const roster = state.roster;
-  const created = roster?.projectId === sheet.project.project_id && roster.next === null && roster.items.length > 0 && !roster.loading;
+  const created = roster?.projectId === sheet.project.project_id && roster.items.length > 0 && !roster.loading;
   setPeople({ added: null, menu: null });
   void sendChange({ kind: 'member-add', project_id: sheet.project.project_id, membership_id: person.membership_id },
     { project: sheet.project, origin: 'people', person, created });
@@ -2817,7 +2732,7 @@ export function addPerson(person: Member): void {
 
 /**
  * Undo removes only the person that add added. With the member list not read
- * to the end they may have been a member before, so it is asked first.
+ * they may have been a member before, so it is asked first.
  */
 export function undoAdd(): void {
   const sheet = peopleSheet();
@@ -2963,8 +2878,6 @@ async function openCreated(): Promise<void> {
     set({ projects: { ...state.projects, items: [project, ...state.projects.items] } });
     listChanged();
   }
-  const list = state.altitude.list;
-  if (list !== null && !list.some(item => item.project_id === project.project_id)) changeAltitudeList([project, ...list]);
   setNewProject({ opening: false, project, notice: undefined, hidden: true }, mine);
   void openProject(project);
   pumpNewProject();
@@ -4669,9 +4582,9 @@ export function openFullPage(): void {
 
 /**
  * Open, on a project Ask cited (research tool contract v1): the project, in
- * place of Ask, as the sidebar opens it, from its row there. One past the
- * sidebar's pages is read on its own first, as the project on screen is, and
- * Ask stays until it is: one you can no longer open says so, by the name Ask
+ * place of Ask, as the sidebar opens it, from its row there. One not on your
+ * lists as they were last read is read on its own first, and Ask stays until
+ * it is: one you can no longer open says so, by the name Ask
  * cited it by, as the sidebar says it of the project on screen, and any other
  * failure says why, over the answer, which stays. A reply that lands once you
  * left that answer, or asked again, is dropped.
@@ -5726,54 +5639,9 @@ const SETTLE_MS = 1_500;
 /** Your projects have been read since this account signed in: until then a remembered project is not "gone". */
 let projectsKnown = false;
 
-/** Your projects as Home's altitudes see them: the sidebar's list when it holds them all, else every page, read for Home. */
-export function altitudeProjects(current: State = state): readonly ProjectSummary[] {
-  return current.projects.next === null ? current.projects.items : current.altitude.list ?? current.projects.items;
-}
-
-let listToken = 0;
-/** The token of the read of every page on its way; it still counts while it is `listToken`. */
-let listReading: number | null = null;
-
-/** Every page of your projects, read for Home; a failure is kept to say so. False when a newer read or another account took over. */
-async function readWholeList(account: Expect, current: () => boolean): Promise<boolean> {
-  const token = ++listToken;
-  listReading = token;
-  const still = () => token === listToken && current();
-  const read = await readProjectPages(account, 'active', Number.POSITIVE_INFINITY, still);
-  if (listReading === token) listReading = null;
-  if (!still() || read === null) return false;
-  set({ altitude: read.ok
-    ? { ...state.altitude, list: read.pages.flatMap(page => page.items), listFailure: null, listStale: false }
-    : { ...state.altitude, listFailure: read.failure } });
-  return true;
-}
-
-/** Your projects moved while the sidebar shows only its first pages: Home's whole list again, then what it changed. */
-async function readAltitudeList(): Promise<void> {
-  const account = expect();
-  if (!account || !(await readWholeList(account, () => sameAccount(account)))) return;
-  if (followFocus() || altitudeProjects().some(project => !state.altitude.reads[project.project_id])) void loadAltitude(false);
-}
-
-/**
- * Home's copy of every page, with a change made here (a project renamed, made,
- * restored, archived or left). A read of every page on its way may predate the
- * change, so it no longer counts; what else it carried (a project you joined
- * meanwhile) is read again, as a change to your projects is: now on Home, else
- * on Home's next load.
- */
-function changeAltitudeList(list: ProjectSummary[] | null): void {
-  const overtaken = listReading === listToken;
-  listToken += 1;
-  set({ altitude: { ...state.altitude, list, ...(overtaken && list !== null && state.route.page !== 'home' ? { listStale: true } : {}) } });
-  if (overtaken && state.route.page === 'home') void readAltitudeList();
-}
-
 /**
  * A project left your list here (you left or archived it): it goes from what
- * Home read and from its copy of your projects, and Home zoomed on it goes to
- * My projects.
+ * Home read, and Home zoomed on it goes to My projects.
  */
 function projectLeftHere(projectId: string): void {
   const { [projectId]: _left, ...reads } = state.altitude.reads;
@@ -5782,21 +5650,12 @@ function projectLeftHere(projectId: string): void {
     ...state.altitude, reads,
     ...(focus ? { project_id: null, level: state.altitude.level === 'project' ? 'projects' as const : state.altitude.level } : {}),
   } });
-  // A read of every page already on its way may still hold this project.
-  changeAltitudeList(state.altitude.list?.filter(project => project.project_id !== projectId) ?? null);
-}
-
-/** Your whole list, once Home knows it: only a project missing from the whole list is gone. */
-function wholeList(): readonly ProjectSummary[] | null {
-  if (!projectsKnown) return null;
-  return state.projects.next === null ? state.projects.items : state.altitude.list;
 }
 
 /** Zoomed on a project no longer on your list, Home goes to My projects (zoomed on a person, it forgets it). True when it moved. */
 function followFocus(): boolean {
-  const list = wholeList();
   const { project_id } = state.altitude;
-  if (list === null || project_id === null || list.some(project => project.project_id === project_id)) return false;
+  if (!projectsKnown || project_id === null || state.projects.items.some(project => project.project_id === project_id)) return false;
   set({ altitude: { ...state.altitude, project_id: null, level: state.altitude.level === 'project' ? 'projects' as const : state.altitude.level } });
   return true;
 }
@@ -5852,9 +5711,8 @@ function settle(): void {
  * the change. A local change reads rows and counts for the affected projects.
  * A zoom reads projects not read yet and the project zoomed into, which reads all its follow-ups,
  * then its waiting ones live; a person's are read live one by one, every
- * one, a few at a time, from projects still on your list. When the sidebar shows
- * only its first pages, Home reads every page. A newer load, or another
- * account, stops an older one at its next project.
+ * one, a few at a time, from projects still on your list. A newer load, or
+ * another account, stops an older one at its next project.
  */
 export function loadAltitude(fresh = true, projects?: readonly string[]): Promise<void> {
   const account = expect();
@@ -5864,7 +5722,7 @@ export function loadAltitude(fresh = true, projects?: readonly string[]): Promis
   altitudeOwed ||= fresh;
   const again = altitudeOwed;
   // A load on its way is joined only for the same zoom over the same projects: one that just joined your list is read.
-  const key = [level, project_id, membership_id, ...altitudeProjects().map(project => project.project_id)].join(' ');
+  const key = [level, project_id, membership_id, ...state.projects.items.map(project => project.project_id)].join(' ');
   if (!again && !projects && altitudeLoading?.key === key) return altitudeLoading.done;
   const changed = new Set(altitudeLoading?.changed);
   for (const id of projects ?? []) changed.add(id);
@@ -5872,12 +5730,7 @@ export function loadAltitude(fresh = true, projects?: readonly string[]): Promis
   const token = ++altitudeToken;
   const mine = () => token === altitudeToken && sameAccount(account);
   const run = async () => {
-    if (state.projects.next !== null && (again || state.altitude.list === null || state.altitude.listStale)) {
-      await readWholeList(account, mine);
-      if (!mine()) return;
-      followFocus();
-    }
-    const listed = altitudeProjects().map(project => project.project_id);
+    const listed = state.projects.items.map(project => project.project_id);
     if (listed.length > 0 && !state.altitude.settled && settleTimer === null) settleTimer = setTimeout(settle, SETTLE_MS);
     const zoomed = state.altitude.level === 'project' ? state.altitude.project_id : null;
     const due = listed.filter(id => {
@@ -7469,7 +7322,7 @@ async function searchOwners(query: string, picker: () => OwnerPicker | null, put
     accountLost(result.failure);
     return;
   }
-  put({ ...current, loading: false, results: result.value.items });
+  put({ ...current, loading: false, results: result.value });
 }
 
 /**

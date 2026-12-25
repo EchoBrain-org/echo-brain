@@ -7,7 +7,7 @@ import {
   PERSON_DIRECTORY_PATH_V1, PERSON_PROJECTS_PATH_V1, PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_RENAME_PATH_V1, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS,
   validateProjectCreateV1, validateProjectCreateReceiptV1,
   validateProjectRenameV1, validateProjectArchiveV1, validateProjectLeaveV1, validateProjectSettingsReceiptV1,
-  validateProjectListV2, validateProjectPageRequestV2, validateProjectSummaryV2,
+  validateProjectListV2, validateProjectListRequestV2, validateProjectSummaryV2,
   validateProjectIdV1,
   validateProjectContextBrowseV1, validateProjectMembersV1,
   validateProjectDirectorySearchV1, validateProjectDirectoryV1,
@@ -16,7 +16,7 @@ import {
   validateProjectContextAssociateV1, validateProjectContextDissociateV1,
   validatePersonUpdateRequestId,
   validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3,
-  type ProjectPageRequestV2,
+  type ProjectListRequestV2,
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
@@ -664,18 +664,13 @@ async function projectBody(request: IncomingMessage, maximum = MAX_ORGANIZATION_
   } catch { throw new AuthorityOperationError('invalid_request', 'request failed'); }
 }
 
-function projectPage(url: URL): ProjectPageRequestV2 {
-  const page: Record<string, unknown> = {};
+function projectList(url: URL): ProjectListRequestV2 {
+  const request: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
-    if ((key !== 'limit' && key !== 'cursor' && key !== 'status') || Object.hasOwn(page, key)) {
-      throw new AuthorityOperationError('invalid_request', 'request failed');
-    }
-    if (key === 'limit' && !/^(?:[1-9]|10)$/.test(value)) {
-      throw new AuthorityOperationError('invalid_request', 'request failed');
-    }
-    page[key] = key === 'limit' ? Number(value) : value;
+    if (key !== 'status' || Object.hasOwn(request, key)) throw new AuthorityOperationError('invalid_request', 'request failed');
+    request[key] = value;
   }
-  return projectInput(validateProjectPageRequestV2, page);
+  return projectInput(validateProjectListRequestV2, request);
 }
 
 function projectResponse(response: ServerResponse, status: number, value: unknown, validate: (value: unknown) => unknown): void {
@@ -744,8 +739,8 @@ async function projectRoute(
     throw new AuthorityOperationError('invalid_request', 'request failed');
   }
   if (list) {
-    const page = projectPage(url);
-    return response => projectResponse(response, 200, application.listProjectsV2(token, page), validateProjectListV2);
+    const input = projectList(url);
+    return response => projectResponse(response, 200, application.listProjectsV2(token, input), validateProjectListV2);
   }
   if (readProject) {
     const project = projectInput(validateProjectIdV1, projectPath[0]);

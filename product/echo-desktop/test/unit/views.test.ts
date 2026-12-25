@@ -462,9 +462,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('members are only for the project asked for, and a project read only that project', () => {
-    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT, next_cursor: null,
+    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT,
       items: [{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }] };
-    expect(membersView(members, PROJECT).items).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
+    expect(membersView(members, PROJECT)).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
     expect(() => membersView(members, OTHER)).toThrow(ViewError);
     const summary = { schema_version: 2, kind: 'echo-project-summary-v2', project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' };
     expect(projectView(summary, PROJECT)).toEqual({ project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' });
@@ -472,9 +472,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('the organization directory is a name and a membership id for each person', () => {
-    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', next_cursor: 'AQ', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
-    expect(directoryView(people)).toEqual({ items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }], next_cursor: 'AQ' });
-    expect(directoryView({ ...people, items: [], next_cursor: null })).toEqual({ items: [], next_cursor: null });
+    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
+    expect(directoryView(people)).toEqual([{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }]);
+    expect(directoryView({ ...people, items: [] })).toEqual([]);
   });
 
   it('a change is made only by the receipt for exactly that request and change', () => {

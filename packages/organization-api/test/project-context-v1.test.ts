@@ -21,7 +21,7 @@ import {
   validateProjectMemberSetV1,
   validateProjectMembersV1,
   validateProjectMutationReceiptV1,
-  validateProjectPageRequestV2,
+  validateProjectListRequestV2,
   validateProjectSummaryV2,
   validateProjectListV2,
 } from '../src/index.js';
@@ -62,13 +62,12 @@ describe('project context V1 public codecs', () => {
     ] as const) expect(() => validate(invalid)).toThrow();
     const summary = { schema_version: 2 as const, kind: 'echo-project-summary-v2' as const, project_id, name: 'Renamed', created_at: received_at, role: 'lead' as const, status: 'archived' as const };
     expect(validateProjectSummaryV2(summary)).toEqual(summary);
-    expect(validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary], next_cursor: null }).items).toEqual([summary]);
-    expect(validateProjectPageRequestV2({})).toEqual({ limit: 10, status: 'active' });
-    expect(validateProjectPageRequestV2({ status: 'archived', limit: 1 })).toEqual({ limit: 1, status: 'archived' });
+    expect(validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary] }).items).toEqual([summary]);
+    expect(validateProjectListRequestV2({})).toEqual({ status: 'active' });
+    expect(validateProjectListRequestV2({ status: 'archived' })).toEqual({ status: 'archived' });
     expect(() => validateProjectSummaryV2({ ...summary, status: 'deleted' })).toThrow();
-    expect(() => validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary, summary], next_cursor: null })).toThrow();
-    expect(() => validateProjectPageRequestV2({ status: 'archived', project_id })).toThrow();
-    expect(() => validateProjectPageRequestV2({ limit: 10, cursor: 'AQ', global_authorization: 'forged' })).toThrow();
+    expect(() => validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary, summary] })).toThrow();
+    for (const refused of [{ status: 'deleted' }, { status: 'archived', project_id }, { global_authorization: 'forged' }, { limit: 10 }]) expect(() => validateProjectListRequestV2(refused)).toThrow();
   });
 
   it.each([
@@ -85,9 +84,9 @@ describe('project context V1 public codecs', () => {
   });
 
   it('admits an initial project-directory browse without a search query', () => {
-    expect(validateProjectDirectorySearchV1({ project_id, limit: 2 })).toEqual({ project_id, limit: 2 });
-    expect(validateProjectDirectorySearchV1({ project_id, query: 'Ada', limit: 2 })).toEqual({ project_id, query: 'Ada', limit: 2 });
-    expect(() => validateProjectDirectorySearchV1({ project_id, query: ' ', limit: 2 })).toThrow();
+    expect(validateProjectDirectorySearchV1({ project_id })).toEqual({ project_id });
+    expect(validateProjectDirectorySearchV1({ project_id, query: 'Ada' })).toEqual({ project_id, query: 'Ada' });
+    expect(() => validateProjectDirectorySearchV1({ project_id, query: ' ' })).toThrow();
   });
 
   it('checks a name search by its form alone: a lone symbol, many words or a long line is a search, two lines are not', () => {
@@ -102,31 +101,31 @@ describe('project context V1 public codecs', () => {
     }
   });
 
-  it('keeps the organization directory to query and paging, with the project directory bounds', () => {
+  it('keeps the organization directory to a name search', () => {
     expect(PERSON_DIRECTORY_PATH_V1).toBe('/v1/person/directory');
-    expect(validateOrganizationDirectorySearchV1({})).toEqual({ limit: 10 });
-    expect(validateOrganizationDirectorySearchV1({ query: 'Ada', limit: 2, cursor: 'AQ' })).toEqual({ query: 'Ada', limit: 2, cursor: 'AQ' });
+    expect(validateOrganizationDirectorySearchV1({})).toEqual({});
+    expect(validateOrganizationDirectorySearchV1({ query: 'Ada' })).toEqual({ query: 'Ada' });
     for (const input of [
-      { query: ' ' }, { query: '' }, { limit: 0 }, { limit: 1.5 }, { limit: 11 }, { limit: '2' },
-      { cursor: 'AQ=' }, { cursor: 'A' }, { cursor: 'AB' }, { cursor: '' },
+      { query: ' ' }, { query: '' }, { limit: 2 },
       // The caller never names a project, organization or person.
       { project_id }, { organization_id: 'org_untrusted' }, { membership_id }, { principal_id: 'untrusted' },
       null, [], 'Ada',
     ]) expect(() => validateOrganizationDirectorySearchV1(input), JSON.stringify(input)).toThrow();
   });
 
-  it('admits one bounded organization directory page of unique names and IDs only', () => {
+  it('admits an organization directory of unique names and IDs only, however many people it holds', () => {
     const entry = (id = membership_id) => ({ membership_id: id, display_name: 'Ada' });
-    const valid = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [entry()], next_cursor: 'AQ' };
+    const valid = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [entry()] };
     expect(validateOrganizationDirectoryV1(valid)).toEqual(valid);
-    expect(validateOrganizationDirectoryV1({ ...valid, items: [], next_cursor: null })).toEqual({ ...valid, items: [], next_cursor: null });
+    expect(validateOrganizationDirectoryV1({ ...valid, items: [] })).toEqual({ ...valid, items: [] });
+    const people = Array.from({ length: 500 }, (_, index) => entry(`mem_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`));
+    expect(validateOrganizationDirectoryV1({ ...valid, items: people }).items).toEqual(people);
     for (const invalid of [
       { ...valid, items: [entry(), entry()] },
-      { ...valid, items: Array.from({ length: 11 }, (_, index) => entry(`mem_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`)) },
       { ...valid, kind: 'echo-project-directory-v1' }, { ...valid, schema_version: 2 }, { ...valid, project_id },
       { ...valid, items: [{ ...entry(), role: 'lead' }] }, { ...valid, items: [{ ...entry(), email: 'ada@example.test' }] },
       { ...valid, items: [{ ...entry(), display_name: ' ' }] }, { ...valid, items: [{ membership_id: 'mem_not-a-uuid', display_name: 'Ada' }] },
-      { ...valid, next_cursor: 'AQ=' }, { schema_version: 1, kind: 'echo-organization-directory-v1', items: [entry()] },
+      { ...valid, next_cursor: null },
     ]) expect(() => validateOrganizationDirectoryV1(invalid), JSON.stringify(invalid)).toThrow();
   });
 
@@ -159,12 +158,12 @@ describe('project context V1 public codecs', () => {
     for (const [label, hostile] of Object.entries({ accessor, symbol, nonEnumerable, cyclic, inherited })) expect(() => validatePersonUpdateSubmitV3(hostile), label).toThrow();
   });
 
-  it('fails closed for all page/result families on duplicate, oversized, hidden, or malformed nested data', () => {
+  it('fails closed for every list on duplicate, oversized, hidden, or malformed nested data', () => {
     const summary = (id = project_id) => ({ schema_version: 2, kind: 'echo-project-summary-v2' as const, project_id: id, name: 'Project', created_at: received_at, role: 'lead' as const, status: 'active' as const });
     const member = (id = membership_id) => ({ membership_id: id, display_name: 'Ada', role: 'member' as const });
     const directory = (id = membership_id) => ({ membership_id: id, display_name: 'Ada' });
-    const page = (schema_version: number, kind: string, items: unknown[], scope: object = { project_id }) => ({ schema_version, kind, ...scope, items, next_cursor: null });
-    const eleven = (make: (id: string) => unknown, id: (index: number) => string) => Array.from({ length: 11 }, (_, index) => make(id(index)));
+    const list = (schema_version: number, kind: string, items: unknown[], scope: object = { project_id }) => ({ schema_version, kind, ...scope, items });
+    const many = (count: number, make: (id: string) => unknown, id: (index: number) => string) => Array.from({ length: count }, (_, index) => make(id(index)));
     const uuid = (prefix: string) => (index: number) => `${prefix}_00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
     const cases: readonly [string, (value: unknown) => unknown, number, string, (id?: string) => unknown, (index: number) => string, object?][] = [
       ['project list', validateProjectListV2, 2, 'echo-project-list-v2', summary, uuid('prj'), {}],
@@ -172,23 +171,18 @@ describe('project context V1 public codecs', () => {
       ['project directory', validateProjectDirectoryV1, 1, 'echo-project-directory-v1', directory, uuid('mem')],
     ];
     for (const [label, validate, version, kind, make, id, scope] of cases) {
-      expect(validate(page(version, kind, [make()], scope)), label).toBeTruthy();
-      expect(() => validate(page(version, kind, [make(), make()], scope)), `${label} duplicate`).toThrow();
-      expect(() => validate(page(version, kind, eleven(make, id), scope)), `${label} oversized`).toThrow();
+      expect(validate(list(version, kind, many(11, make, id), scope)), label).toBeTruthy();
+      expect(() => validate(list(version, kind, [make(), make()], scope)), `${label} duplicate`).toThrow();
+      expect(() => validate(list(version, kind, many(20_000, make, id), scope)), `${label} oversized`).toThrow('exceeds JSON byte bound');
     }
-    expect(() => validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id, items: [{ ...member(), global_auth: true }], next_cursor: null })).toThrow();
+    expect(() => validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id, items: [{ ...member(), global_auth: true }] })).toThrow();
     const sparse = [member()]; sparse.length = 2;
-    expect(() => validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id, items: sparse, next_cursor: null })).toThrow();
+    expect(() => validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id, items: sparse })).toThrow();
+    expect(() => validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id, items: {} })).toThrow('Project members items are invalid');
   });
 
-  it('rejects invalid paging, missing fields, and unreal timestamps at each public result boundary', () => {
-    const list = { schema_version: 2, kind: 'echo-project-list-v2', items: [], next_cursor: null };
-    const browse = { project_id, limit: 1, cursor: 'AQ' };
-    for (const input of [{ ...browse, limit: 0 }, { ...browse, limit: 1.5 }, { ...browse, limit: 11 }, { ...browse, cursor: 'AQ=' }, { ...browse, cursor: 'A' }, { ...browse, cursor: 'AB' }]) {
-      expect(() => validateProjectDirectorySearchV1({ ...input, query: 'Ada' })).toThrow();
-    }
-    expect(() => validateProjectListV2({ ...list, next_cursor: 'AQ=' })).toThrow();
-    expect(() => validateProjectListV2({ ...list, items: [{ schema_version: 2, kind: 'echo-project-summary-v2', project_id, name: 'Project', created_at: '2026-02-30T00:00:00.000Z', role: 'lead', status: 'active' }] })).toThrow();
+  it('rejects missing fields and unreal timestamps at each public result boundary', () => {
+    expect(() => validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: [{ schema_version: 2, kind: 'echo-project-summary-v2', project_id, name: 'Project', created_at: '2026-02-30T00:00:00.000Z', role: 'lead', status: 'active' }] })).toThrow();
     expect(() => validateProjectCreateReceiptV1({ schema_version: 1, kind: 'echo-project-create-receipt-v1', request_id, project_id, created_at: received_at })).toThrow();
   });
 
@@ -196,7 +190,7 @@ describe('project context V1 public codecs', () => {
     ['member set', validateProjectMemberSetV1, { schema_version: 1, kind: 'echo-project-member-set-v1', request_id, project_id, membership_id, role: 'lead' }],
     ['member remove', validateProjectMemberRemoveV1, { schema_version: 1, kind: 'echo-project-member-remove-v1', request_id, project_id, membership_id }],
     ['dissociate', validateProjectContextDissociateV1, { schema_version: 1, kind: 'echo-project-context-dissociate-v1', request_id, project_id, context_id }],
-    ['context browse', validateProjectContextBrowseV1, { project_id, limit: 10, cursor: 'AQ' }],
+    ['context browse', validateProjectContextBrowseV1, { project_id }],
   ] as const)('admits the exact V1 %s request shape and rejects forged version/global fields', (_name, validate, valid) => {
     expect(validate(valid)).toBeTruthy();
     expect(() => validate({ ...valid, schema_version: 2 })).toThrow();

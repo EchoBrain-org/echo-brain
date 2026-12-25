@@ -145,16 +145,13 @@ describe('what notifies (N2)', () => {
     expect(texts()).toEqual(['You were added to Comet']);
   });
 
-  it('a project you were added to that sorts past the sidebar\'s pages, once, opening it though no sidebar row has it', async () => {
+  it('a project you were added to that sorts last, once, opening it', async () => {
     authority.active = Array.from({ length: 15 }, (_, index) => project(index + 2, 28 - index));
     const store = await signedIn();
-    expect(store.getState().projects.items).toHaveLength(10);
-    // The oldest project there is: past every page the sidebar shows.
     const oldest = project(40, 1, { name: 'Oldest', role: 'member' });
     authority.active = [...authority.active, oldest];
     await nextCheck();
     expect(notices()).toEqual([{ text: 'You were added to Oldest', target: { kind: 'project', project_id: oldest.project_id } }]);
-    expect(store.getState().projects.items.map(row => row.name)).not.toContain('Oldest');
     authority.active = authority.active.map(row => (row.name === 'Project 2' ? { ...row, name: 'Project 2, renamed' } : row));
     await nextCheck();
     expect(notices()).toHaveLength(1);
@@ -349,47 +346,35 @@ describe('what never notifies (N3)', () => {
   });
 
   it.each([
-    // The fingerprint unchanged, the full read is tried again at the next check.
+    // The fingerprint unchanged, the read is tried again at the next check.
     ['tells the add once read', false, 'You were added to Oldest', project(40, 1).project_id],
     ['tells it with the next move, counted together', true, 'Added to 2 projects', project(41, 29).project_id],
-  ])('a full read of your projects that fails part-way tells nothing, and %s', async (_, newer, text, opens) => {
+  ])('a read of your projects that fails tells nothing, and %s', async (_, newer, text, opens) => {
     authority.active = Array.from({ length: 15 }, (_, index) => project(index + 2, 28 - index));
-    let refuseMore = false;
+    let refuse = false;
     rpc.mockImplementation(changesRpc({
-      'projects.list': params => (refuseMore && params.cursor ? fail('unavailable', { retryable: true }) : fixture['projects.list']!(params)),
+      'projects.list': params => (refuse && params.status !== 'archived' ? fail('unavailable', { retryable: true }) : fixture['projects.list']!(params)),
     }));
     await startStore();
     authority.active = [...authority.active, project(40, 1, { name: 'Oldest', role: 'member' })];
-    refuseMore = true;
+    refuse = true;
     await nextCheck();
     expect(notices()).toEqual([]);
-    refuseMore = false;
+    refuse = false;
     if (newer) authority.active = [project(41, 29, { name: 'Newest', role: 'member' }), ...authority.active];
     await nextCheck();
     await nextCheck(300);
     expect(notices()).toEqual([{ text, target: { kind: 'project', project_id: opens } }]);
   });
 
-  it('the first check learns every page of your projects, active and archived, without a word', async () => {
+  it('the first check learns all your projects, active and archived, without a word', async () => {
     authority.active = Array.from({ length: 25 }, (_, index) => project(index + 2, 28 - index));
     authority.archived = [project(50, 2, { status: 'archived' })];
     await signedIn();
-    const reads = rpc.mock.calls.filter(([method]) => method === 'projects.list').map(([, params]) => `${params.status}${params.cursor ? ' more' : ''}`);
-    // Every page, once: the three active pages, which also fill the sidebar's first, and the archived one. Home, which opens at its
-    // top with your projects, reads the three active pages once more itself, as it does for any list longer than the sidebar shows.
-    expect(reads.sort()).toEqual(['active', 'active', 'active more', 'active more', 'active more', 'active more', 'archived']);
+    const reads = rpc.mock.calls.filter(([method]) => method === 'projects.list').map(([, params]) => params.status);
+    // Each list once: they fill the sidebar and Home too.
+    expect(reads.sort()).toEqual(['active', 'archived']);
     await nextCheck();
-    expect(notices()).toEqual([]);
-  });
-
-  it('a project that was behind More all along, now in the pages shown', async () => {
-    authority.active = Array.from({ length: 11 }, (_, index) => project(index + 1, 28 - index));
-    const store = await signedIn();
-    expect(store.getState().projects.items).toHaveLength(10);
-    // The newest leaves: the eleventh moves into the first page.
-    authority.active = authority.active.slice(1);
-    await nextCheck();
-    expect(store.getState().projects.items.map(row => row.name)).toContain('Project 11');
     expect(notices()).toEqual([]);
   });
 });

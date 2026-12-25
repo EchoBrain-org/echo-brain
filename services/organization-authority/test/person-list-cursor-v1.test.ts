@@ -2,7 +2,7 @@ import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import type { PersonItemRefV1, PersonListScopeV1 } from "@echo-brain/organization-api";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import { describe, expect, it } from "vitest";
-import { encodeProjectCursorV1, frameCursorV1, unframeCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
+import { frameCursorV1, unframeCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
 import {
   decodePersonListCursorV1,
   decodePersonOpenCursorV1,
@@ -103,8 +103,6 @@ describe("person list and open cursors", () => {
   });
 
   it("refuses a cursor from another operation, version or ref", () => {
-    const projectCursor = encodeProjectCursorV1({ operation: "project_list_v2", status: "active", limit: 10, organization_id: ORGANIZATION, membership_id: MEMBERSHIP }, [TIME, PROJECT_A]);
-    refused(() => decodePersonListCursorV1(projectCursor, list({ kind: "project", project_id: PROJECT_A })));
     // The same fields framed as version 1 under the list binding.
     refused(() => decodePersonListCursorV1(frameCursorV1(1, listDigest(list()), ["", "", "", "", "", ""]), list()));
     const listCursor = encodePersonListCursorV1(list(), WORST);

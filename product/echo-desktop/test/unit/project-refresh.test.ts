@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSummary } from '../../src/shared/protocol.js';
-import { ACCOUNT, cover, fail, flush, Held, keysetPage, moved, names, numbered, ok, ordered, project, rpcFor, show, startStore, storeLifecycle, uncover } from './harness.js';
+import { ACCOUNT, cover, fail, flush, Held, listed, moved, names, numbered, ok, ordered, project, rpcFor, show, startStore, storeLifecycle, uncover } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -176,7 +176,7 @@ describe('project lists on foreground refresh', () => {
     return { store, stale, done };
   }
 
-  it.each(['shown', 'resume'] as const)('with one page shown, a new project leads it and the displaced row waits behind More (%s)', async event => {
+  it.each(['shown', 'resume'] as const)('a new project joins the list, read once, and the open project stays (%s)', async event => {
     active = numbered(13);
     const store = await startStore();
     await store.openProject(active[2]!);
@@ -184,74 +184,34 @@ describe('project lists on foreground refresh', () => {
     active = [created('New'), ...active];
     if (event === 'shown') await show(store);
     else { cover(store); uncover(store); await flush(); }
-    expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(9))]);
-    // The change check's full read of every page (14 rows: two), which tells what you were added to, fills the sidebar's one page.
-    expect(activeLists().length - before).toBe(2);
-    expect(store.getState().route.page).toBe('project');
-    await store.loadProjects(true);
     expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(13))]);
-    expect(store.getState().projects.next).toBeNull();
+    // The change check's own read, which tells what you were added to, fills the sidebar.
+    expect(activeLists().length - before).toBe(1);
+    expect(store.getState().route.page).toBe('project');
   });
 
-  it('with one page shown, a row archived elsewhere leaves the active list and shows only under Archived', async () => {
+  it('a row archived elsewhere leaves the active list and shows only under Archived', async () => {
     active = numbered(13);
     const store = await startStore();
     const tenth = active[9]!;
     archived = [{ ...tenth, status: 'archived' }];
     active = [created('New'), ...active.filter(row => row !== tenth)];
     await show(store);
-    expect(names(store.getState().projects.items)).not.toContain('Project 10');
-    expect(names(store.getState().archivedProjects.items)).toEqual(['Project 10']);
-    await store.loadProjects(true);
     expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(13)).filter(name => name !== 'Project 10')]);
-  });
-
-  it('with two pages shown, both are read again: the new project leads, the last row waits behind More', async () => {
-    active = numbered(22);
-    const store = await startStore();
-    await store.loadProjects(true);
-    expect(store.getState().projects.items).toHaveLength(20);
-    await store.openProject(active[12]!);
-    const before = activeLists().length;
-    active = [created('New'), ...active];
-    await show(store);
-    expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(19))]);
-    // The full read of every page (23 rows: three), which fills the sidebar's two.
-    expect(activeLists().length - before).toBe(3);
-    expect(store.getState().route.page).toBe('project');
-    await store.loadProjects(true);
-    expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(22))]);
-    expect(store.getState().projects.next).toBeNull();
+    expect(names(store.getState().archivedProjects.items)).toEqual(['Project 10']);
   });
 
   it.each([
-    ['with two pages shown, rows archived elsewhere on the second page are dropped and the pages close up', 22,
-      (rows: ProjectSummary[]) => { archived = rows.slice(10, 19).map(row => ({ ...row, status: 'archived' as const })); return [...rows.slice(0, 10), ...rows.slice(19)]; }],
     // Made at noon on the 16th: after Project 14 (the 17th), before Project 15 (midnight on the 16th).
-    ['shows an older project you were added to, at its place inside the pages shown', 22,
+    ['shows an older project you were added to, at its place', 22,
       (rows: ProjectSummary[]) => [...rows, { ...project(500, 16, { name: 'Joined' }), created_at: '2026-09-16T12:00:00.000Z' }]],
     ['shows a row renamed elsewhere by its new name', 13, (rows: ProjectSummary[]) => rows.map(row => row.name === 'Project 12' ? { ...row, name: 'Project 12, renamed' } : row)],
-    ['with everything shown, a new project joins the whole list', 13, (rows: ProjectSummary[]) => [created('New'), ...rows]],
   ])('%s', async (_, count, change) => {
     active = numbered(count);
     const store = await startStore();
-    await store.loadProjects(true);
     active = change(active);
     await show(store);
-    // What shows is what the Authority has, in its order, as far as the two pages shown reach; More goes on from there.
-    const shown = Math.min(20, active.length);
-    expect(names(store.getState().projects.items)).toEqual(names(ordered(active)).slice(0, shown));
-    expect(store.getState().projects.next === null).toBe(active.length <= 20);
-    expect(names(store.getState().archivedProjects.items)).toEqual(names(ordered(archived)));
-  });
-
-  it('breaks equal creation times by project ID, as the Authority does', async () => {
-    active = numbered(22).map(row => ({ ...row, created_at: '2026-09-01T00:00:00.000Z' }));
-    const store = await startStore();
-    await store.loadProjects(true);
-    active = [{ ...project(0, 1, { name: 'New' }), project_id: 'prj_00000000-0000-4000-8000-000000000000' }, ...active];
-    await show(store);
-    expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(19))]);
+    expect(names(store.getState().projects.items)).toEqual(names(ordered(active)));
   });
 
   it('a project made while the refresh was on its way stays in the sidebar', async () => {
@@ -267,7 +227,7 @@ describe('project lists on foreground refresh', () => {
     await flush();
     expect(names(store.getState().projects.items)).toContain('Fresh');
     active = [fresh, ...active];
-    stale(ok(keysetPage(numbered(3), undefined)));
+    stale(ok(listed(numbered(3))));
     await done;
     await flush();
     expect(names(store.getState().projects.items)).toEqual(['Fresh', ...names(numbered(3))]);
@@ -281,7 +241,7 @@ describe('project lists on foreground refresh', () => {
     store.confirmProjectSetting();
     await flush();
     expect(names(store.getState().projects.items)).toEqual(['Project 2', 'Project 3']);
-    const snapshot = keysetPage(active, undefined);
+    const snapshot = listed(active);
     active = active.slice(1);
     stale(ok(snapshot));
     await done;
@@ -289,32 +249,18 @@ describe('project lists on foreground refresh', () => {
     expect(names(store.getState().projects.items)).toEqual(['Project 2', 'Project 3']);
   });
 
-  it('waits for a More on its way, then reads again over the pages it loaded', async () => {
-    active = numbered(25);
+  it('waits for a read on its way, then reads again', async () => {
+    active = numbered(3);
     const store = await startStore();
-    const more = held.hold('projects.list');
-    const loading = store.loadProjects(true);
+    const reading = held.hold('projects.list');
+    const loading = store.loadProjects();
     await flush();
     active = [created('New'), ...active];
     await show(store);
-    more(ok(keysetPage(numbered(25), `${numbered(25)[9]!.created_at}|${numbered(25)[9]!.project_id}`)));
+    reading(ok(listed(numbered(3))));
     await loading;
     await flush();
-    const shown = names(store.getState().projects.items);
-    expect(shown).toEqual(['New', ...names(numbered(19))]);
-    expect(new Set(shown).size).toBe(shown.length);
-  });
-
-  it('keeps the archived pages that were loaded', async () => {
-    active = numbered(3);
-    archived = numbered(15).map(row => ({ ...row, project_id: row.project_id.replace('prj_', 'prj_a'), name: `Archived ${row.name}`, status: 'archived' }));
-    const store = await startStore();
-    await store.loadArchivedProjects(true);
-    expect(store.getState().archivedProjects.items).toHaveLength(15);
-    moved.projects += 1;
-    await show(store);
-    await flush();
-    expect(store.getState().archivedProjects.items).toHaveLength(15);
+    expect(names(store.getState().projects.items)).toEqual(['New', ...names(numbered(3))]);
   });
 
   it('drops the reply for an account that changed meanwhile', async () => {
@@ -323,7 +269,7 @@ describe('project lists on foreground refresh', () => {
     active = [];
     await store.refreshStatus();
     await flush();
-    stale(ok(keysetPage(numbered(3), undefined)));
+    stale(ok(listed(numbered(3))));
     await done;
     await flush();
     expect(store.getState().projects).toMatchObject({ items: [], loading: false });

@@ -39,13 +39,11 @@ interface DesktopFixtures {
 }
 
 /** The one continuation the fixture hands out: the second page, from the eleventh item. */
-const SECOND_PAGE = 'cGFnZTI';
-const PAGE = 10;
 const EXTRACTOR = 'fixture-extractor-v1';
 
 /** The requests and responses the fixture checks with the contract's own validators, typed as loosely as it reads them. */
 interface Contract {
-  validateOrganizationDirectorySearchV1(value: unknown): { query?: string; limit?: number; cursor?: string };
+  validateOrganizationDirectorySearchV1(value: unknown): { query?: string };
   validateOrganizationDirectoryV1(value: unknown): unknown;
   validatePersonListRequestV1(value: unknown): { project_id?: string; only_me?: true; cursor?: string };
   validatePersonListResponseV1(value: unknown): unknown;
@@ -188,8 +186,6 @@ function found(query: unknown, name: string): boolean {
   return terms.length > 0 && terms.every(term => haystack.includes(term));
 }
 
-/** The modes whose project list comes ten at a time. */
-const LIST_PAGES = new Set(['many-projects']);
 const PROJECT_ID = /^prj_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** A digest, as the Authority writes one, of any text. */
@@ -558,11 +554,6 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     return role !== undefined && (theirs || (operation === 'dissociate' && role === 'lead'));
   };
   const nameOf = (membershipId: string) => desktop.people.find(person => person.membership_id === membershipId)?.display_name ?? 'Someone';
-  /** Ten at a time: the first page, or the rest after SECOND_PAGE. */
-  const paged = <T>(all: readonly T[], cursor: unknown) => {
-    const from = cursor === SECOND_PAGE ? PAGE : 0;
-    return { items: all.slice(from, from + PAGE), next_cursor: from + PAGE < all.length ? SECOND_PAGE : null };
-  };
   // The fixture's documents were saved by someone else, so their request IDs stay private (ADR-0023);
   // only one Ari uploaded carries its own.
   const documentMetadata = (document: StoredDocument) => ({
@@ -1502,13 +1493,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       // Synthetic list modes generate projects after the state map is made;
       // they model newly created projects whose initial status is active.
       const all = listed().filter(project => (projectStatus.get(project.project_id) ?? 'active') === status);
-      const paged = LIST_PAGES.has(mode);
-      const from = paged && url.searchParams.get('cursor') === 'cGFnZTI' ? 10 : 0;
-      const page = paged ? all.slice(from, from + 10) : all;
-      return json({ schema_version: 2, kind: 'echo-project-list-v2', items: page.map(project => ({
+      return json({ schema_version: 2, kind: 'echo-project-list-v2', items: all.map(project => ({
         schema_version: 2, kind: 'echo-project-summary-v2', project_id: project.project_id, name: project.name, created_at: NOW,
         role: project.role, status,
-      })), next_cursor: paged && from + 10 < all.length ? 'cGFnZTI' : null });
+      })) });
     }
     const projectV2 = /^\/v2\/person\/projects\/(prj_[0-9a-f-]+)$/.exec(path);
     if (method === 'GET' && projectV2) {
@@ -1706,8 +1694,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'POST' && path === '/v1/person/projects/members') {
       const projectId = String(body?.project_id);
       if (!roleOf(projectId, session.membership_id)) return failure('not_found', 404);
-      const all = (members[projectId] ?? []).map(entry => ({ membership_id: entry.membership_id, display_name: nameOf(entry.membership_id), role: entry.role }));
-      return json({ schema_version: 1, kind: 'echo-project-members-v1', project_id: projectId, ...paged(all, body?.cursor) });
+      const items = (members[projectId] ?? []).map(entry => ({ membership_id: entry.membership_id, display_name: nameOf(entry.membership_id), role: entry.role }));
+      return json({ schema_version: 1, kind: 'echo-project-members-v1', project_id: projectId, items });
     }
     // Everyone in your organization, for any member and with no project (ADR-0016).
     if (method === 'POST' && path === '/v1/person/directory') {
@@ -1717,17 +1705,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       } catch {
         return failure('invalid_request', 400);
       }
-      // The client sends the request as the validator returns it, its limit included; a cursor is only one this fixture gave.
-      const sorted = (value: object) => JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
-      if (sorted(request) !== sorted(body ?? {}) || (request.cursor !== undefined && request.cursor !== SECOND_PAGE)) {
-        return failure('invalid_request', 400);
-      }
-      const limit = request.limit ?? PAGE;
-      const from = request.cursor === SECOND_PAGE ? limit : 0;
-      const all = desktop.people.filter(person => request.query === undefined || found(request.query, person.display_name));
+      const items = desktop.people.filter(person => request.query === undefined || found(request.query, person.display_name));
       return json(api.validateOrganizationDirectoryV1({
-        schema_version: 1, kind: 'echo-organization-directory-v1', items: all.slice(from, from + limit),
-        next_cursor: from + limit < all.length ? SECOND_PAGE : null,
+        schema_version: 1, kind: 'echo-organization-directory-v1', items,
       }));
     }
     if (method === 'POST' && path.startsWith('/v1/person/projects/members/')) {
