@@ -1,18 +1,13 @@
 import type Database from 'better-sqlite3';
 
-/** Kept structural so this persistence read does not depend on approval composition. */
+/** Structural, because persistence must not import approval composition. */
 interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
 interface PublishedApprovalV1 {
   readonly approval_id: string;
-  /** The source the meeting was read from: the decision's frozen transcript_source, which holds its unapproved notes. */
   readonly meeting_source: string | null;
   readonly records: readonly { readonly approval_id: string; readonly record_sha256: string }[];
 }
 
-/**
- * The approver's own published decision whose receipt names a record, found by the record's digest or by its approval id;
- * undefined for any other record, an unpublished decision, or another person's.
- */
 export function publishedApprovalOfRecordV1(database: Database.Database, approver: ApprovalActorV1,
   record: { readonly record_sha256: string } | { readonly approval_id: string }): PublishedApprovalV1 | undefined {
   const [path, value] = 'record_sha256' in record ? ['$.record_sha256', record.record_sha256] : ['$.approval_id', record.approval_id];
@@ -29,10 +24,7 @@ export function publishedApprovalOfRecordV1(database: Database.Database, approve
   return Object.freeze({ approval_id: row.approval_id, meeting_source: typeof row.meeting_source === 'string' ? row.meeting_source : null, records: Object.freeze(records) });
 }
 
-/**
- * Every record the approver's own published decisions name: each destination record of each meeting they approved, by its
- * digest. A decision whose receipt is not written yet names none. Read through the partial index on the decision's actor.
- */
+/** The WHERE terms must match the partial index on the decision's actor. */
 export function publishedRecordsOfApproverV1(database: Database.Database, approver: ApprovalActorV1): ReadonlySet<string> {
   const records = database.prepare(`SELECT json_extract(named.value, '$.record_sha256')
     FROM authority_approval_decisions_v1 d, json_each(d.receipt_json, '$.records') AS named

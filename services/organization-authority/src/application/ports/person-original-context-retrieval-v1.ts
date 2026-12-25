@@ -4,7 +4,7 @@ import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type { PersonImportedMeetingReviewV1, PersonItemRefV1, ProjectIdV1 } from "@echo-brain/organization-api";
 import type { ReleasedSourceContextAtomV1 } from "@echo-brain/organization-authority-kernel/shared/released-source-context-v1";
 
-/** The caller-selected boundary; global is still limited to the actor's ACL. */
+/** `global` is still limited to the actor's ACL. */
 export type PersonAskScopeV2 =
   | Readonly<{ readonly kind: "global" }>
   | Readonly<{ readonly kind: "project"; readonly project_id: string }>;
@@ -16,23 +16,15 @@ interface OriginalContextAuthorizationV1 {
   readonly checked_at: string;
 }
 
-/**
- * A request-local release. The adapter must treat object identity as its
- * capability: only the originating adapter may revalidate it.
- */
+/** Object identity is the capability: only the adapter that made a release may revalidate it. */
 export interface OriginalContextReleaseV1 {
   readonly authorization: OriginalContextAuthorizationV1;
   readonly scope: PersonAskScopeV2;
-  /** The caller's own project grants at release; the desk's checks pin it (ADR-0038). */
   readonly grants_sha256: Sha256Digest;
   readonly released_atoms: readonly ReleasedSourceContextAtomV1[];
 }
 
-/**
- * Layer-3 port for immutable Person-upload originals. Implementations release
- * only content that is readable at retrieval time and revalidate every atom
- * before Layer 4 can return an answer.
- */
+/** Implementations must revalidate every released atom before Layer 4 can return an answer. */
 export interface PersonOriginalContextRetrievalPortV1 {
   revalidate(input: {
     readonly access_token: string;
@@ -45,13 +37,11 @@ export interface PersonOriginalContextRetrievalPortV1 {
   }): {
     readonly scope: PersonAskScopeV2;
     readonly atom: ReleasedSourceContextAtomV1;
-    /** Present for imported meeting notes only; presentation metadata, never evidence of an approved record. */
+    /** Presentation only, never evidence of an approved record. */
     readonly imported_meeting_review?: PersonImportedMeetingReviewV1;
   };
 }
 
-/** Desk-only, request-bound original evidence release.  Callers of the
- * PersonOriginalContextRetrievalPortV1 cannot invoke these methods. */
 type OriginalContextDeskKindV1 = "note" | "document_passage" | "imported_meeting";
 type OriginalContextDeskVisibilityV1 = "only_me" | "team" | "project" | "projects";
 
@@ -64,12 +54,8 @@ export interface OriginalContextDeskItemV1 {
   readonly label: string;
   readonly received_at: string;
   readonly version: string;
-  /** The note, document or imported meeting this passage opens as (ADR-0024). */
   readonly ref?: PersonItemRefV1;
-  /**
-   * Where its note or document is filed (ADR-0058): the caller's own projects, sorted, each once. Absent when there are
-   * none, and always on an Only-me item or an imported meeting. Not part of what a check compares: filing is no access.
-   */
+  /** Only the caller's own projects. Filing grants no access, so no check compares this. */
   readonly projects?: readonly ProjectIdV1[];
 }
 
@@ -78,21 +64,18 @@ export interface OriginalContextDeskReleaseV1 {
   readonly receipt: Sha256Digest;
   readonly items: readonly OriginalContextDeskItemV1[];
   readonly truncated: boolean;
-  /**
-   * A dated read's items its date filter could not test, because they do not record that date, and the dates they do
-   * record (research tool contract v1). They are not in `items`. Audited with the release.
-   */
+  /** Items the date filter could not test, because they do not record that date. They are not in `items`. */
   readonly unchecked?: EvidenceDeskUncheckedV1;
 }
 
-/** What a desk read leaves out before its limit: sources by id, and every item only its reader may see. */
+/** Applied before the limit. */
 export interface OriginalContextDeskExclusionV1 {
   readonly source_ids: readonly string[];
   readonly only_me: boolean;
 }
 
 export interface PersonOriginalContextEvidenceDeskPortV1 extends PersonOriginalContextRetrievalPortV1 {
-  /** Authenticates the request-bound desk before its first model call. */
+  /** Call before the first model call. */
   deskAuthorize(input: {
     readonly access_token: string;
     readonly scope: PersonAskScopeV2;
@@ -115,17 +98,11 @@ export interface PersonOriginalContextEvidenceDeskPortV1 extends PersonOriginalC
   revalidateDeskRelease(input: {
     readonly access_token: string;
     readonly release: OriginalContextDeskReleaseV1;
-    /**
-     * The request's desk already checked this release's items (an incremental
-     * check, ADR-0038): recheck only the session, identity, scope and the
-     * caller's grants pin, not each item. An implementation may ignore it and
-     * check everything.
-     */
+    /** Each item was already checked in this request: recheck the session, identity, scope, grants and document versions. */
     readonly items_checked?: true;
   }): { readonly checked_at: string };
 }
 
-/** A source citation omits evidence text and presentation-only labels. */
 export interface OriginalContextCitationV1 {
   readonly kind: "source_revision";
   readonly source_id: string;

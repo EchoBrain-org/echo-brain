@@ -35,41 +35,31 @@ import { personOriginalAclV1, personOriginalAssociationsV1, personOriginalGrante
 import { analyzeOriginalContextPacketV1, scoreOriginalContextPacketV1 } from "./original-context-bm25-v1.js";
 import { createUncheckedTallyV1 } from "../../../application/evidence-unchecked-v1.js";
 
-/**
- * The stored packet size (RFC-0002): each packet's text is part of its citation's anchor digest, so it is a stored
- * format and never changes with what one read may carry. An open hands over many packets instead.
- */
+/** Stored format: a packet's text is part of its citation's anchor digest, so this size must never change. */
 const MAXIMUM_PACKET_BYTES = 3_072;
-/** SQLite's LIMIT for "no limit": a desk read with no named count returns every row its access admits. */
+/** SQLite reads a negative LIMIT as no limit. */
 const SQL_NO_LIMIT = -1;
 const SOURCE_ID = /^source:[0-9a-f]{64}$/;
 const SHA256 = /^sha256:[0-9a-f]{64}$/;
-/** The Ask source check reads under global access: everything the caller may read, every project included. */
 const GLOBAL_SCOPE: PersonAskScopeV2 = Object.freeze({ kind: "global" });
 
 
-/** A desk inventory's rows: admission/ACL joins, newest first, before its limit. */
 interface OriginalRowsQueryV1 extends EvidenceDateFilterV1 {
   readonly limit: number;
   readonly first_document_passage?: true;
   readonly exclude?: OriginalContextDeskExclusionV1;
 }
 
-/** A desk exclusion as SQL over one store alias, applied before its LIMIT: no excluded source, and no Only-me row when asked. */
 function excludedSql(alias: string, exclude: OriginalContextDeskExclusionV1 | undefined): { readonly sql: string; readonly args: readonly unknown[] } {
   if (exclude === undefined) return { sql: "", args: [] };
   const sources = exclude.source_ids.length === 0 ? "" : "AND s.source_id NOT IN (SELECT value FROM json_each(?))";
   return { sql: `${sources} ${exclude.only_me ? `AND ${alias}.audience_kind != 'only_me'` : ""}`, args: exclude.source_ids.length === 0 ? [] : [JSON.stringify(exclude.source_ids)] };
 }
-/** Whether a scanned row is excluded: an imported meeting is always its importer's alone. */
+/** An imported meeting is always its importer's alone. */
 function excludedRow(row: { readonly source_id: string; readonly visibility?: string }, imported: boolean, exclude: OriginalContextDeskExclusionV1 | undefined): boolean {
   return exclude !== undefined && (exclude.source_ids.includes(row.source_id) || (exclude.only_me && (imported || row.visibility === "only_me")));
 }
 
-/**
- * The date fields a source's capabilities declare, and `any` when it takes it: what its reads accept, so what research is
- * told and what the desk takes are one list (research tool contract v1).
- */
 export function evidenceDateFieldsOfV1(capabilities: EvidenceSourceCapabilitiesV1): readonly EvidenceDateSelectionV1[] {
   return Object.freeze([...EVIDENCE_DATE_FIELDS_V1.filter(field => capabilities.dates[field] !== undefined), ...(capabilities.any_date ? [EVIDENCE_ANY_DATE_V1] : [])]);
 }
@@ -77,7 +67,7 @@ export const PERSON_MEETING_DATE_FIELDS_V1 = evidenceDateFieldsOfV1(MEETINGS_SOU
 export const PERSON_DOCUMENT_DATE_FIELDS_V1 = evidenceDateFieldsOfV1(DOCUMENTS_SOURCE_CAPABILITIES_V1);
 const ANY_SOURCE_DATE_FIELDS: readonly EvidenceDateSelectionV1[] = Object.freeze([...new Set([...PERSON_MEETING_DATE_FIELDS_V1, ...PERSON_DOCUMENT_DATE_FIELDS_V1])]);
 
-/** Notes and documents record only when ECHO received them: no field, `received` and `any` all read that date. */
+/** Notes and documents record only when ECHO received them. */
 function receivedDateSql(input: EvidenceDateFilterV1, prefix: 'u' | 'd'): { sql: string; args: string[] } {
   if (input.since === undefined && input.until === undefined) return { sql: '', args: [] };
   if (input.date_field !== undefined && input.date_field !== 'received' && input.date_field !== EVIDENCE_ANY_DATE_V1) return { sql: 'AND 0', args: [] };
@@ -94,7 +84,7 @@ type OriginalScanRow = Pick<SourceRow, "source_id" | "revision_id" | "source_sha
 type DocumentScanRow = Pick<DocumentRow, "source_id" | "revision_id" | "source_sha256" | "representation_sha256" | "document_id" | "title" | "ordinal" | "anchor_kind" | "anchor_start" | "text" | "extractor" | "received_at" | "visibility">;
 type OriginalScanIdentity = Omit<OriginalScanRow, "title" | "text">;
 type DocumentScanIdentity = Omit<DocumentScanRow, "title" | "text">;
-/** Retained V3 notes; a retired V2 row is not found (ADR-0048). */
+/** The table may still hold retired version 2 rows. */
 const ORIGINAL_TEXT_CUSTODY_V1 = `(SELECT request_version AS api_version,organization_id,principal_id,membership_id,membership_type,context_id,title,text,payload_sha256,audience_kind,audience_project_id,received_at FROM authority_person_updates_v2 WHERE request_version = 3)`;
 
 type SourceRow = {
@@ -109,7 +99,6 @@ type SourceRow = {
   readonly api_version: number;
   readonly context_id: string;
   readonly title: string;
-  /** Imported notes have a canonical source heading distinct from their display title. */
   readonly packet_title?: string;
   readonly text: string;
   readonly received_at: string;
@@ -140,10 +129,7 @@ type DocumentRow = {
 };
 type DocumentMeta = Omit<DocumentRow, "ordinal" | "anchor_kind" | "anchor_start" | "text">;
 type DeskKind = "note" | "document_passage" | "imported_meeting";
-/**
- * Which versions of a reviewed document a read reaches (ADR-0060): research reads only the current one, while an earlier
- * answer's check and its source pane read the exact version that answer cited, which stays its owner's.
- */
+/** Research reads only the current version; an earlier answer's check and source pane read the exact version it cited. */
 type DocumentVersions = "current" | "any";
 type DeskEntry = { readonly atom: ReleasedSourceContextAtomV1; readonly item: () => OriginalContextDeskItemV1 };
 
@@ -159,9 +145,7 @@ function unavailable(): never {
   throw new AuthorityOperationError("unavailable", "person source retrieval is unavailable");
 }
 
-// Closed English function words only. No domain synonyms, stemming, or semantic
-// expansion: project IDs, negation, numbers and subject words remain intact.
-// Ask's follow-ups (ADR-0040) drop the same words from a search.
+// Function words only: project ids, negation, numbers and subject words must stay searchable.
 export const PERSON_QUERY_FUNCTION_WORDS_V1: ReadonlySet<string> = new Set([
   "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
   "do", "does", "did", "can", "could", "should", "would", "will",
@@ -173,8 +157,7 @@ export const PERSON_QUERY_FUNCTION_WORDS_V1: ReadonlySet<string> = new Set([
 
 function queryTerms(query: string): readonly string[] {
   const runs = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
-  // CAN and IT are meaningful engineering/team names, even though their
-  // lowercase forms are common function words in a natural question.
+  // CAN and IT are also engineering and team names.
   const acronyms = new Set(runs.filter(term => /^[A-Z]{2,}$/.test(term)).map(term => term.toLowerCase()));
   const terms = [...new Set(runs.map(term => term.toLowerCase().normalize("NFC")))];
   if (terms.length === 0) {
@@ -183,19 +166,7 @@ function queryTerms(query: string): readonly string[] {
   return terms.filter(term => !PERSON_QUERY_FUNCTION_WORDS_V1.has(term) || acronyms.has(term));
 }
 
-/**
- * A packet's heading: the packet title in NFC (`packets` normalizes it), whole when that is at most 1,024 bytes and
- * otherwise cut there at a character boundary. A limit that stays (ADR-0055): a packet is a stored 3,072-byte format
- * whose heading and text share its bytes, so a title of any length would leave the text little room or none. The
- * 1,024 is the room a packet gives its heading, so its text always has at least 2,047 bytes. It reuses
- * `PERSON_EVIDENCE_LABEL_MAX_BYTES_V1` but is not the size of a citation label, which `presentationLabel` keeps to 200
- * characters. Nothing is lost to the cut: `packets` packs a cut title whole with the text.
- *
- * A source packs exactly as it did before the cut existed when its heading is its whole packet title, and only then. A
- * title of 1,024 bytes or less can still be cut: its NFC form can be longer (512 copies of U+0344 are 1,024 bytes, and
- * 2,048 in NFC), and an imported meeting's packet title begins with the 31 bytes of "Imported meeting (unapproved): ",
- * which leaves the meeting's own title 993.
- */
+/** Stored format: the heading and the text share a packet's bytes, so the heading is capped to leave the text room. */
 function packetHeading(title: string): string {
   if (Buffer.byteLength(title, "utf8") <= PERSON_EVIDENCE_LABEL_MAX_BYTES_V1) return title;
   let heading = "";
@@ -213,8 +184,7 @@ function packets(title: string, body: string): readonly string[] {
   const heading = packetHeading(whole);
   const available = MAXIMUM_PACKET_BYTES - Buffer.byteLength(`${heading}\n`, "utf8");
   const text = body.normalize("NFC");
-  // A cut title is packed whole ahead of the text, so every word of it is still found and read. Not when the text
-  // already carries it (a note whose first line is its title), and a source with no text still has no packet.
+  // A cut title is packed whole ahead of the text, so every word of it stays searchable.
   const characters = [...(heading === whole || text === "" || text.includes(whole) ? text : `${whole}\n${text}`)];
   const values: string[] = [];
   let offset = 0;
@@ -232,20 +202,12 @@ function packets(title: string, body: string): readonly string[] {
     }
     values.push(`${heading}\n${current}`);
     if (end === characters.length) break;
-    // A fixed overlap exceeds the validated 64-byte lexical-term bound. It
-    // preserves terms that cross a packet boundary and remains reconstructible
-    // from immutable source content without a query-dependent window.
+    // Stored format: the overlap keeps a term that crosses a packet boundary whole in one packet.
     offset = Math.max(offset + 1, end - 256);
   }
   return Object.freeze(values);
 }
 
-/**
- * One open's window over a source's packets in order: the anchor, then up to `neighbours` more, nearest first (the one
- * before, then the one after); every packet when `neighbours` is infinite. `read` is the anchor, then the others in source
- * order. `offered` is the nearest packet left out on each side, when the reader named a count: a continuation it can open
- * next, so a source paged by its reader is still read whole, open by open.
- */
 function openWindowV1(anchor: number, count: number, neighbours: number): { readonly read: readonly number[]; readonly offered: readonly number[] } {
   const others = [...Array(count).keys()].filter((index) => index !== anchor)
     .sort((left, right) => Math.abs(left - anchor) - Math.abs(right - anchor) || left - right)
@@ -256,7 +218,7 @@ function openWindowV1(anchor: number, count: number, neighbours: number): { read
   return Object.freeze({ read: Object.freeze([anchor, ...others]), offered: Object.freeze(offered) });
 }
 
-/** Notes and filenames are immutable; imported notes supply their source title rather than the UI's label. */
+/** Packets are digest-bound to the source title, so an imported note never uses its display title here. */
 function packetTitle(row: { readonly title: string; readonly packet_title?: string }): string {
   return row.packet_title ?? row.title;
 }
@@ -265,22 +227,15 @@ function firstPacket(title: string, body: string): { readonly index: number; rea
   return Object.freeze({ index: 0, text: packets(title, body)[0]! });
 }
 
-/** Labels cross the public API boundary; evidence retains the full filename or title. */
 function presentationLabel(value: string): string {
-  // Upload filenames and note titles permit more than an Ask citation label
-  // does: one trimmed NFC line of at most 200 characters. This is
-  // presentation-only; packets and anchors retain the immutable filename or title.
+  // An Ask source citation label is one trimmed NFC line of at most 200 characters; packets keep the full title.
   const sanitized = value.normalize("NFC").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim();
   const label = sanitized.length === 0 ? "Saved context" : sanitized;
   const codepoints = [...label];
   return codepoints.length <= 200 ? label : `${codepoints.slice(0, 197).join("")}…`;
 }
 
-/**
- * One canonical packet commitment, shared by search, desk inventory and citation opening. `label` is `presentationLabel`
- * of the row's title. Its caller works that out once for all the row's packets: it reads the whole title, and a title
- * can be any length.
- */
+/** Citations store this anchor digest, so the shape hashed here is frozen. */
 function originalPacketAtomV1(row: SourceRow | DocumentRow, packet: { readonly index: number; readonly text: string }, label: string): ReleasedSourceContextAtomV1 {
   const document = "document_id" in row;
   const anchor = document
@@ -294,12 +249,7 @@ function originalPacketAtomV1(row: SourceRow | DocumentRow, packet: { readonly i
   });
 }
 
-/**
- * Reads immutable Person-upload source revisions: notes, document passages
- * and the importer's own unapproved meetings. Admission alone never makes a
- * raw meeting readable to anyone else through Ask; approved records are what
- * others read from a meeting (ADR-0046).
- */
+/** An unapproved meeting is readable here by its importer alone; others read only the approved record. */
 export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalContextEvidenceDeskPortV1 {
   private readonly imported: SqlitePersonImportedMeetingsV1;
   private readonly releases = new WeakSet<OriginalContextReleaseV1>();
@@ -313,10 +263,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     database.function("echo_evidence_day_v1", { deterministic: true }, (stamp, zone) => evidenceDayV1(String(stamp), String(zone)) ?? null);
   }
 
-  /**
-   * Request-bound desk search: whole terms, every matching passage. A named `limit` is the caller's page, any size;
-   * with none, every match (or every inventory row) its access admits. More than the page set `truncated`.
-   */
   deskSearch(input: EvidenceDateFilterV1 & {
     readonly source?: "meeting" | "document";
     readonly access_token: string;
@@ -342,12 +288,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return this.commitDeskRelease(actor, input.access_token, input.scope, items, atoms, expanded.length > limit, this.uncheckedOf(actor, input.scope, input));
   }
 
-  /**
-   * A dated read's items its filter could not test (research tool contract v1): of the items its source, kinds and
-   * scope select, those that do not record the date it reads, one per list member (a note, a document, an imported
-   * meeting), with the dates they do record. As the notice it replaces, a search's words do not
-   * narrow it. No date field reads a meeting's time and a note's or document's arrival, as the reads themselves do.
-   */
   private uncheckedOf(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, input: EvidenceDateFilterV1 & { readonly source?: "meeting" | "document"; readonly kinds?: readonly DeskKind[] }): EvidenceDeskUncheckedV1 | undefined {
     if (input.since === undefined && input.until === undefined) return undefined;
     const accepts = (kind: DeskKind) => input.kinds === undefined || input.kinds.includes(kind);
@@ -380,7 +320,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     }
     const neighbours = input.neighbours ?? Number.POSITIVE_INFINITY;
     const actor = this.reader(input.access_token, input.scope);
-    // The exact cited packet, never a recomputed one: a large chunk holds several packets.
     const units = this.sourcePackets(actor, input.scope, input.citation) ?? denied();
     const anchor = units.findIndex(({ atom }) => this.citationMatches(atom, input.citation));
     if (anchor < 0) denied();
@@ -396,16 +335,11 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     readonly items_checked?: true;
   }): { readonly checked_at: string } {
     if (!this.deskReleases.has(input.release)) unavailable();
-    // A release whose items this request already checked keeps its session,
-    // identity and scope checks but does not re-read each atom (ADR-0038).
     const checked = input.items_checked === true
       ? Object.freeze({ checked_at: this.releaseActor(input.access_token, input.release.release).checked_at })
       : this.revalidate({ access_token: input.access_token, release: input.release.release });
     const actor = this.sessions.authenticateAccess({ access_token: input.access_token });
-    // The release keeps its per-atom revalidation semantics.  The
-    // request-bound desk additionally pins the caller's own project grants, so
-    // a later desk call cannot mix this caller's project-association
-    // snapshots. Not the org-wide revision: anyone's note or rename moves it.
+    // Pins the caller's own grants, not the org-wide revision, which anyone's note or rename moves.
     if (this.grantsSha256(actor) !== input.release.release.grants_sha256) denied();
     if (input.items_checked === true) {
       const documents = new Set(input.release.release.released_atoms.map(atom => atom.document_id));
@@ -416,7 +350,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       }
       return checked;
     }
-    // Each source's current row is read once, however many of its packets the release holds.
     const rows = new Map<string, SourceRow | DocumentRow>();
     for (const item of input.release.items) {
       const atom = input.release.release.released_atoms.find((candidate) => this.citationMatches(candidate, item.citation));
@@ -424,7 +357,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       const key = canonicalJson([atom.source_id, atom.revision_id, atom.source_sha256, atom.representation_sha256, atom.document_id ?? null]);
       const row = rows.get(key) ?? this.currentDeskRow(actor, input.release.release.scope, atom);
       rows.set(key, row);
-      // Where it is filed is not compared: filing is no access, and the grants pin above keeps its projects the caller's.
+      // Filing grants no access, so `projects` is not compared.
       const { projects: _projects, ...released } = item;
       if (canonicalJson(this.deskItem(row, atom, item.text !== undefined)) !== canonicalJson(released)) denied();
     }
@@ -437,7 +370,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return Object.freeze({ checked_at: actor.checked_at });
   }
 
-  /** The release's session, organization, identity and scope checks, without its atoms. */
   private releaseActor(accessToken: string, release: OriginalContextReleaseV1): PersonAccessAuthorization {
     if (!this.releases.has(release)) unavailable();
     const actor = this.sessions.authenticateAccess({ access_token: accessToken });
@@ -459,7 +391,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return Object.freeze({ scope: Object.freeze({ ...input.scope }), atom, ...(imported_meeting_review === undefined ? {} : { imported_meeting_review }) });
   }
 
-  /** The reader prologue: the bearer's current person, an active member of this organization, who may read `scope`. */
   private reader(accessToken: string, scope: PersonAskScopeV2): PersonAccessAuthorization {
     const actor = this.sessions.authenticateAccess({ access_token: accessToken });
     this.assertOrganization(actor);
@@ -472,11 +403,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       !this.database.prepare("SELECT 1 FROM authority_memberships WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active'").get(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type)) denied();
   }
 
-  /**
-   * The caller's active project grants, each by its grant row, so leaving and
-   * rejoining a project also moves it. Only this caller's grants change their
-   * access to a release; other people's writes do not.
-   */
+  /** Hashes each grant row id too, so leaving and rejoining a project changes the digest. */
   private grantsSha256(actor: PersonAccessAuthorization): Sha256Digest {
     return canonicalSha256(this.database.prepare("SELECT project_id,project_membership_id FROM authority_project_memberships_v1 WHERE organization_id=? AND principal_id=? AND membership_id=? AND membership_type=? AND status='active' ORDER BY project_id,project_membership_id")
       .all(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type));
@@ -563,7 +490,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       }
     }
     if (filter.source !== 'document') {
-      // A transcript-only import from a meeting tool has no passage to cite.
+      // A transcript-only import has no passage to cite.
       if (accepts('imported_meeting')) for (const row of this.imported.rows(actor, scope)) if (row.text.length > 0 && !excludedRow(row, true, filter.exclude) && matchesEvidenceDateV1({ ...row.dates, received: row.received_at }, filter, 'occurred')) candidates.push({ received_at: row.received_at, row });
     }
     candidates.sort((a, b) => b.received_at.localeCompare(a.received_at));
@@ -582,7 +509,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return originalPacketAtomV1(row, packet, presentationLabel(row.title));
   }
 
-  /** A released packet's row must still match its immutable source revision. */
   private assertRowRevision(row: SourceRow | DocumentRow): void {
     this.assertIntegrity(row);
     if ("document_id" in row) {
@@ -592,7 +518,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   }
 
   private deskItem(row: SourceRow | DocumentRow, atom: ReleasedSourceContextAtomV1, includeText: boolean): OriginalContextDeskItemV1 {
-    // An unapproved import is its importer's alone (ADR-0046); a note or document carries its own audience.
+    // api_version 0 is an unapproved import, readable by its importer alone.
     const visibility = !("document_id" in row) && row.api_version === 0 ? "only_me" : row.visibility;
     if (visibility !== "only_me" && visibility !== "team" && visibility !== "project" && visibility !== "projects") unavailable();
     const citation: OriginalContextCitationV1 = Object.freeze({ kind: "source_revision", source_id: atom.source_id, revision_id: atom.revision_id, source_sha256: atom.source_sha256, representation_sha256: atom.representation_sha256, anchor_sha256: atom.anchor_sha256, ...(atom.document_id === undefined ? {} : { document_id: atom.document_id }) });
@@ -601,7 +527,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return Object.freeze({ citation, kind, dates: { ...((row as SourceRow).dates ?? {}), received: row.received_at }, ...(includeText ? { text: atom.text } : {}), visibility, label: atom.label ?? "Saved context", received_at: row.received_at, version: atom.revision_id, ref });
   }
 
-  /** The released atom's source row as the caller may read it now. */
   private currentDeskRow(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, atom: ReleasedSourceContextAtomV1): SourceRow | DocumentRow {
     const row = atom.document_id === undefined
       ? this.textByCitation(actor, scope, atom)
@@ -610,12 +535,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return row;
   }
 
-  /**
-   * Each item with where its note or document is filed (ADR-0058): the person list's own lookup, its current associations
-   * ∩ the caller's grants. An Only-me item and an imported meeting carry none.
-   */
   private filed(actor: PersonAccessAuthorization, items: readonly OriginalContextDeskItemV1[]): readonly OriginalContextDeskItemV1[] {
-    // `deskItem` names a note by its ref (`note:<context_id>`) and a document passage by its citation's document.
     const filing = (item: OriginalContextDeskItemV1) => item.visibility === "only_me" ? undefined
       : item.kind === "document_passage" ? { documents: true, id: item.citation.document_id! }
         : item.kind === "note" && item.ref !== undefined ? { documents: false, id: item.ref.slice("note:".length) } : undefined;
@@ -635,7 +555,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const release: OriginalContextReleaseV1 = Object.freeze({ authorization: Object.freeze({ principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, checked_at: actor.checked_at }), scope: Object.freeze({ ...scope }), grants_sha256: this.grantsSha256(actor), released_atoms: Object.freeze([...atoms]) });
     this.releases.add(release);
     this.revalidate({ access_token: accessToken, release });
-    // Version 2 commits the caller's grants digest; version 1 rows carry the org-wide authorization revision instead.
+    // Stored shape: version 1 rows carry the org-wide authorization revision instead of grants_sha256.
     const audit = { schema_version: 2, kind: "echo-person-original-context-desk-release-audit-v1", audit_id: randomUUID(), organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, scope, grants_sha256: release.grants_sha256, released_atoms_sha256: canonicalSha256(atoms.map(({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }) => ({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }))), released_metadata_sha256: canonicalSha256(items.map(({ citation, kind, visibility, label, received_at, version, text, ref, dates, projects }) => ({ citation, kind, visibility, label, received_at, version, ...(dates === undefined ? {} : { dates }), ...(text === undefined ? {} : { text_sha256: canonicalSha256(text) }), ...(ref === undefined ? {} : { ref }), ...(projects === undefined ? {} : { projects }) }))), released_count: items.length, ...(unchecked === undefined ? {} : { unchecked }), checked_at: actor.checked_at };
     const receipt = appendAuditRowV1(this.database, "authority_person_upload_read_audit_v1", audit, actor.checked_at);
     const result: OriginalContextDeskReleaseV1 = Object.freeze({ release, receipt, items: Object.freeze([...items]), truncated, ...(unchecked === undefined ? {} : { unchecked }) });
@@ -698,7 +618,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);
     const firstChunk = query.first_document_passage === true ? "AND t.ordinal=(SELECT MIN(first_t.ordinal) FROM authority_person_document_text_v1 first_t WHERE first_t.document_id=d.document_id AND first_t.extractor=t.extractor)" : "";
-    // Packet titles use the verified filename, never a display title.
+    // Packets are digest-bound to the filename, so select it as the title, never the display title.
     const dates = receivedDateSql(query, "d");
     const excluded = excludedSql("d", query.exclude);
     const sql = `SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || representation.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,d.document_id,d.filename AS title,d.filename,d.original_sha256,d.original_size,d.detected_media_type,t.ordinal,t.anchor_kind,t.anchor_start,t.text,t.extractor,representation.content_json AS representation_json,d.received_at,d.audience_kind AS visibility
@@ -762,10 +682,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     if (canonicalSourceContentV1(content) !== canonicalSourceContentV1(expected)) unavailable();
   }
 
-  /**
-   * Every released atom is still readable, with its exact text. Atoms of one source revision are checked together, so a
-   * whole-source open re-reads and re-packets its source once, not once per packet.
-   */
   private assertReleasedAtomsReadable(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, atoms: readonly ReleasedSourceContextAtomV1[]): void {
     const sources = new Map<string, ReadonlyMap<Sha256Digest, ReleasedSourceContextAtomV1>>();
     for (const atom of atoms) {
@@ -778,10 +694,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     }
   }
 
-  /**
-   * A cited source revision's packets in source order, each with its row, as the caller may read them now (its integrity
-   * verified); undefined when the caller cannot read that revision. Every open, proof read and recheck goes through it.
-   */
   private sourcePackets(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, citation: OriginalContextCitationV1, versions: DocumentVersions = 'current'): readonly { readonly row: SourceRow | DocumentRow; readonly atom: ReleasedSourceContextAtomV1 }[] | undefined {
     if (citation.document_id === undefined) {
       const row = this.textByCitation(actor, scope, citation);
@@ -815,15 +727,8 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   }
 
   /**
-   * The Ask source check (Ask timeline v1, C1; ADR-0047): for each cited source revision, whether the caller can read it now,
-   * through the same ACL and global scope filter as every original read. Newer revisions of the same source are not read.
-   * Read only: it releases nothing and writes no audit row, and a citation the caller cannot read is `unreadable`, never a
-   * refusal, so a hidden, deleted and never-existing source read the same.
-   *
-   * One check reads each cited revision once, however many turns cited it: answers are kept by the revision a citation names
-   * (`source_id`, `revision_id`, `source_sha256`, `representation_sha256`, and a document's `document_id`; the cited anchor
-   * never changes the answer). The caller's ACL and scope filter and the statements are prepared once a check. Answers keep
-   * the request's order and length.
+   * Never refuses and writes no audit row: an unreadable, a deleted and a never-existing source must all read the same,
+   * so an answer cannot reveal a hidden source.
    */
   checkSourceRevisions(input: { readonly access_token: string; readonly citations: readonly OriginalContextCitationV1[] }): readonly ("same" | "unreadable")[] {
     const actor = this.reader(input.access_token, GLOBAL_SCOPE);
@@ -833,7 +738,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       if (citation.document_id !== undefined) {
         return documentMeta(citation.source_id, citation.revision_id, citation.document_id, citation.representation_sha256)?.source_sha256 === citation.source_sha256 ? "same" : "unreadable";
       }
-      // An imported meeting's revision is its importer's exact read, verified in full.
       const row = text(citation.source_id, citation.revision_id) ?? this.imported.rows(actor, GLOBAL_SCOPE, { source_id: citation.source_id, revision_id: citation.revision_id })[0];
       return row?.source_sha256 === citation.source_sha256 && row.representation_sha256 === citation.representation_sha256 ? "same" : "unreadable";
     };
@@ -845,7 +749,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     }));
   }
 
-  /** One text source revision through the caller's ACL and `scope`, prepared once for any number of reads. */
   private textSourceRead(actor: PersonAccessAuthorization, scope: PersonAskScopeV2): (sourceId: string, revisionId: string) => SourceRow | undefined {
     const acl = this.acl(actor, "u");
     const scoped = personOriginalScopeFilterV1("u", actor, scope);
@@ -861,7 +764,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return this.textSourceRead(actor, scope)(sourceId, revisionId) ?? this.imported.rows(actor, scope, { source_id: sourceId, revision_id: revisionId })[0];
   }
 
-  /** The cited source revision and representation must both be the row's. */
   private textByCitation(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, citation: OriginalContextCitationV1): SourceRow | undefined {
     const row = this.textBySource(actor, scope, citation.source_id, citation.revision_id);
     return row?.source_sha256 === citation.source_sha256 && row.representation_sha256 === citation.representation_sha256 ? row : undefined;
@@ -871,7 +773,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     return this.documentSourceMetaRead(actor, scope)(sourceId, revisionId, documentId, representationSha256);
   }
 
-  /** One document source revision's metadata through the caller's ACL and `scope`, prepared once for any number of reads. */
   private documentSourceMetaRead(actor: PersonAccessAuthorization, scope: PersonAskScopeV2, versions: DocumentVersions = 'current'): (sourceId: string, revisionId: string, documentId: string, representationSha256: Sha256Digest) => DocumentMeta | undefined {
     const acl = this.acl(actor, "d");
     const scoped = personOriginalScopeFilterV1("d", actor, scope);

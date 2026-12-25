@@ -160,10 +160,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
     private readonly pinnedDescriptor: OrganizationAuthorityDescriptorV1,
   ) {}
 
-  /**
-   * Creates the file-backed identity exactly once, or reopens the exact same
-   * identity. Only explicit initialization paths may call this method.
-   */
+  /** Only explicit initialization paths may call this: it creates the identity when none exists. */
   static initialize(options: {
     directory: string;
     authority_id: string;
@@ -237,10 +234,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
     return FileOrganizationAuthoritySigner.openExisting(options);
   }
 
-  /**
-   * Opens a pre-existing identity without creating directories or key files.
-   * Runtime and diagnostic paths use this fail-closed entrypoint.
-   */
+  /** Runtime and diagnostic paths must use this: it fails closed and never creates a directory or key. */
   static openExisting(options: {
     directory: string;
     authority_id: string;
@@ -276,7 +270,6 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
     );
   }
 
-  /** Synchronous counterpart for private stopped-state initialization only. */
   inspectSync(): OrganizationAuthorityDescriptorV1 {
     const current = readKeyFile(this.keyPath);
     if (
