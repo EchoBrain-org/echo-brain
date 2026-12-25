@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { STEP_PROMPT, TASK_RULE_PROMPT } from "../../src/answer-composition/agentic-ask-v1-model-protocol.js";
 import { fillAgenticTaskV1, type AgenticBriefV1 } from "../../src/answer-composition/agentic-brief-v1.js";
 import { AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1, AGENTIC_RESEARCH_BUDGETS_V1, AGENTIC_RESEARCH_LIVE_BUDGET_V1 } from "../../src/answer-composition/agentic-research-v1.js";
-import { AGENTIC_TRIGGER_DEFINITIONS_V1, AGENTIC_TRIGGER_NAMES_V1 } from "../../src/answer-composition/agentic-trigger-definitions-v1.js";
+import { AGENTIC_TRIGGER_DEFINITIONS_V1 } from "../../src/answer-composition/agentic-trigger-definitions-v1.js";
 import { IMPACT_CARD_RENDERER_V1 } from "../../src/answer-composition/renderers/impact-card-renderer-v1.js";
 
 const source = (id: string) => validatePersonSourceRevisionCitationV1({
@@ -31,9 +31,8 @@ const refused = (name: string, input: unknown) => {
 };
 
 describe("trigger definitions", () => {
-  it("registers Ask and both named tasks; audit records name every one but Ask", () => {
+  it("registers Ask and both named tasks", () => {
     expect(AGENTIC_TRIGGER_DEFINITIONS_V1.map(value => value.name)).toEqual(["ask", "approved_record", "document_update"]);
-    expect(AGENTIC_TRIGGER_NAMES_V1).toEqual(["approved_record", "document_update"]);
     for (const value of AGENTIC_TRIGGER_DEFINITIONS_V1) expect(value.name).toMatch(/^[a-z_]{1,64}$/u);
     expect(definition("ask")).toMatchObject({ scope: "requested" });
     expect(definition("approved_record")).toMatchObject({ scope: "record_project" });

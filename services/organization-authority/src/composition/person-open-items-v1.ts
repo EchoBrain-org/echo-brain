@@ -23,7 +23,7 @@ import { AuthorityOperationError, type AuthorityErrorCode } from '@echo-brain/or
 import type { ImpactItemRowV1, ImpactItemStateV1, SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import type { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item-people-v1.js';
 import type { AgenticAskAuditRequestContextV1 } from '../adapters/persistence/sqlite/person-agentic-ask-audit-v1.js';
-import { triggerRunStateAtV1, type SqliteTriggerRunsV1, type TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
+import type { SqliteTriggerRunsV1, TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
 import type { PersonTriggerRunsHttpApplicationV1 } from '../presentation/person-trigger-runs-http-application.js';
 import { openItemAccessV1, openItemDecisionAccessV1, openItemSendAccessV1, type OpenItemAccessV1, type OpenItemFactsV1 } from './open-items-policy-v1.js';
 import type { bindPersonLiveEvidenceDeskV1, CreatePersonLiveAnswerRouteOptionsV1 } from './person-live-answer-route-v1.js';
@@ -44,7 +44,6 @@ interface CreatePersonOpenItemsV1Options extends OpenItemSourcesV1 {
   readonly people: SqliteOpenItemPeopleV1;
   readonly bindDesk: typeof bindPersonLiveEvidenceDeskV1;
   readonly bind_options: CreatePersonLiveAnswerRouteOptionsV1;
-  readonly now?: () => Date;
 }
 export interface OpenItemSourcesV1 {
   readonly runs: Pick<SqliteTriggerRunsV1, 'readUnfenced'>;
@@ -341,7 +340,6 @@ export function taskLiveSourcesV1(sources: CreatePersonLiveAnswerRouteOptionsV1[
 
 export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options): PersonOpenItemsApplicationV1 {
   const compatible = taskLiveSourcesV1(options.live_sources);
-  const now = options.now ?? (() => new Date());
   const viewerOf = (access_token: string, signal?: AbortSignal): Viewer => {
     signal?.throwIfAborted();
     return openItemViewerV1(access_token, options.sessions.authenticateAccess({ access_token }));
@@ -560,11 +558,10 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .filter(record => openItemDecisionAccessV1({ reads_decision: listed.has(record) || context.decisions.has(record) }).see_decision);
       const latestRun = new Map<Sha256Digest, TriggerRunRowV1>();
       for (const run of options.runs.impactRunsFor(stageRecords)) latestRun.set(run.record_sha256, run);
-      const at = now().toISOString();
       const stages: PersonImpactStageV1[] = stageRecords.flatMap(record => {
         const run = latestRun.get(record);
         return run === undefined ? [] : [{
-          record_sha256: record, run_id: run.run_id, state: triggerRunStateAtV1(run, at), error_code: run.state === 'failed' ? run.error_code ?? 'research_failed' : null, mine: runFor(run, viewer),
+          record_sha256: record, run_id: run.run_id, state: run.state, error_code: run.state === 'failed' ? run.error_code ?? 'research_failed' : null, mine: runFor(run, viewer),
         }];
       });
 

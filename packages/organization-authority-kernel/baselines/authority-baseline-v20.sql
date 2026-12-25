@@ -76,8 +76,7 @@ CREATE TABLE authority_person_login_grants (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', issued_at, '+15 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   consumed_at TEXT CHECK (
     consumed_at IS NULL OR (
@@ -224,8 +223,7 @@ CREATE TABLE authority_oidc_login_attempts (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+10 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   redemption_claim_id TEXT UNIQUE CHECK (
     redemption_claim_id IS NULL OR (
@@ -245,6 +243,9 @@ CREATE TABLE authority_oidc_login_attempts (
       redemption_claimed_at >= created_at AND
       redemption_claimed_at < expires_at
     )
+  ),
+  wrong_account_retry_used INTEGER NOT NULL DEFAULT 0 CHECK (
+    wrong_account_retry_used IN (0, 1)
   ),
   terminal_outcome TEXT CHECK (
     terminal_outcome IS NULL OR
@@ -366,9 +367,6 @@ CREATE TABLE authority_person_session_families (
     hard_reauthentication_at = strftime(
       '%Y-%m-%dT%H:%M:%fZ', hard_reauthentication_at
     ) AND
-    hard_reauthentication_at = strftime(
-      '%Y-%m-%dT%H:%M:%fZ', upstream_assertion_issued_at, '+7 days'
-    ) AND
     hard_reauthentication_at > created_at
   ),
   status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
@@ -463,7 +461,10 @@ CREATE TABLE authority_person_read_decision_audit_v2 (
   recorded_at TEXT NOT NULL,
   CHECK (
     (context_kind = 'record_read' AND prompt_sha256 IS NULL AND answer_sha256 IS NULL) OR
-    (context_kind = 'answer_composition' AND prompt_sha256 IS NOT NULL AND answer_sha256 IS NOT NULL)
+    -- An Ask that was cancelled or timed out has no prompt or answer to commit. Every other row commits both.
+    (context_kind = 'answer_composition' AND
+      (prompt_sha256 IS NULL) = COALESCE(json_extract(body_json, '$.outcome') IN ('cancelled', 'timed_out'), 0) AND
+      (answer_sha256 IS NULL) = (prompt_sha256 IS NULL))
   ),
   -- The indexed discriminator and hashes are redundant commitments of the
   -- immutable body. JSON null is distinct from an absent key.
@@ -781,15 +782,12 @@ CREATE TABLE authority_trigger_runs_v1 (
   record_sha256 TEXT NOT NULL CHECK (record_sha256 LIKE 'sha256:%'),
   state TEXT NOT NULL CHECK (state IN ('pending', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL CHECK (attempts BETWEEN 0 AND 3),
-  lease_token TEXT, lease_expires_at TEXT CHECK (lease_expires_at IS NULL OR unixepoch(lease_expires_at) IS NOT NULL),
   result_json TEXT CHECK (result_json IS NULL OR (json_valid(result_json) AND json_type(result_json) = 'object')),
   result_sha256 TEXT CHECK (result_sha256 IS NULL OR result_sha256 LIKE 'sha256:%'),
   error_code TEXT CHECK (error_code IS NULL OR error_code IN ('no_access', 'unavailable', 'timed_out', 'research_failed')),
   created_at TEXT NOT NULL CHECK (unixepoch(created_at) IS NOT NULL),
   updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL),
   UNIQUE (trigger, event_ref),
-  CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),
-  CHECK ((state = 'running') = (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
   CHECK ((result_json IS NULL) = (result_sha256 IS NULL)),
   CHECK ((state = 'done') = (result_json IS NOT NULL)),
   CHECK ((state = 'failed') = (error_code IS NOT NULL))
@@ -1145,6 +1143,7 @@ WHEN NOT (
   NEW.state_sha256 IS OLD.state_sha256 AND
   NEW.nonce_sha256 IS OLD.nonce_sha256 AND
   NEW.created_at IS OLD.created_at AND NEW.expires_at IS OLD.expires_at AND
+  NEW.wrong_account_retry_used >= OLD.wrong_account_retry_used AND
   (
     (
       OLD.terminal_outcome IS NULL AND NEW.terminal_outcome IS NULL AND
@@ -1330,37 +1329,6 @@ BEGIN
      AND principal_id = NEW.principal_id
      AND membership_type = NEW.membership_type
      AND status = 'active';
-END;
-
-CREATE TRIGGER authority_person_session_credentials_policy_insert
-BEFORE INSERT ON authority_person_session_credentials
-WHEN NOT EXISTS (
-  SELECT 1
-    FROM authority_person_session_families family
-   WHERE family.session_family_id = NEW.session_family_id
-     AND family.status = 'active'
-     AND family.hard_reauthentication_at > NEW.issued_at
-     AND (
-       (
-         NEW.credential_kind = 'access' AND
-         NEW.expires_at = CASE
-           WHEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           ) < family.hard_reauthentication_at
-           THEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           )
-           ELSE family.hard_reauthentication_at
-         END
-       ) OR
-       (
-         NEW.credential_kind = 'refresh' AND
-         NEW.expires_at = family.hard_reauthentication_at
-       )
-     )
-)
-BEGIN
-  SELECT RAISE(ABORT, 'person session credential lifetime is invalid');
 END;
 
 CREATE TRIGGER authority_person_session_credentials_initial_state_insert

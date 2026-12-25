@@ -24,12 +24,12 @@ type Areas = Readonly<Record<PersonChangesAreaV1, string>>;
 
 /**
  * The change check over the open-items fixture's Authority, composed as the Authority composes it: Ari's reviews are the approval
- * core's proposal statuses for him, and each person's own impact checks the fixture's runs, on the fixture's clock.
+ * core's proposal statuses for him, and each person's own impact checks the fixture's runs.
  */
 function changesOf(f: OpenItemsFixtureV1, overrides: Partial<CreatePersonChangesV1Options> = {}, withReviews = true) {
   const app = createPersonChangesV1({
     database: f.db, sessions: f.openItemsOptions.sessions, projects: new SqliteProjectContextRepositoryV1(f.db), items: f.items, people: f.directory, records: f.records,
-    runs: f.runs, now: f.clock,
+    runs: f.runs,
     ...(withReviews ? { reviews: async () => (person: Parameters<typeof f.core.proposalStatuses>[0]) => f.core.proposalStatuses(person) } : {}),
     ...overrides,
   });
@@ -307,11 +307,6 @@ describe('change check: your own impact checks (DSK-1)', () => {
     f.core.decide('desktop', f.approve({ approval_id: other.approvalId, command_id: 'approve-other' }), () => f.session);
     return { publish: () => f.publisher(enqueueApprovedRecordRunV1(f.runs)).appendFinalizedApprovalsToV4(new AbortController().signal) };
   };
-  const lease = (f: OpenItemsFixtureV1, run_id: string) => {
-    const claimed = f.runs.claim(f.person, run_id, 60_000);
-    if (claimed.kind !== 'claimed') throw new Error(`expected a lease on ${run_id}`);
-    return claimed.lease_token;
-  };
 
   it('moves reviews as one of the caller\'s own checks starts, stops, ends or fails, for nobody else, and asks again in 15 seconds while one is queued or running or one of their approvals is publishing, else in 60', async () => {
     const f = await openItemsFixture();
@@ -327,10 +322,10 @@ describe('change check: your own impact checks (DSK-1)', () => {
     // It is the check that asks sooner: without the runs store, the same reviews ask in 60.
     const withoutRuns = changesOf(f, { runs: undefined });
     expect((await withoutRuns.read('ari')).check_again_after_seconds).toBe(60);
-    expect(await walk(() => lease(f, f.runId))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
+    expect(await walk(() => f.runs.claim(f.person, f.runId))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'running']));
-    // Its attempt stops without finishing: once the lease lapses it reads pending (queued again), as the runs list shows it.
-    expect(await walk(() => f.advance(60_000))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
+    // The Authority stops during the attempt: its next start-up queues the check again.
+    expect(await walk(() => { f.advance(60_000); f.runs.requeueInterrupted(); })).toEqual([moved({ ari: ['reviews'] }), only(15)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'pending']));
     // A check-in takes it over and it ends: the follow-ups it found also move Ari's, and those of Mina, whose ticket it matched.
     expect(await walk(async () => {
@@ -346,7 +341,7 @@ describe('change check: your own impact checks (DSK-1)', () => {
     expect(await waits()).toEqual(only(15));
     const second = f.runs.list(f.person, 1)[0]!;
     expect(second).toMatchObject({ trigger: 'approved_record', state: 'pending' });
-    expect(await walk(() => f.runs.fail(second.run_id, lease(f, second.run_id), 'no_access'))).toEqual([moved({ ari: ['reviews'] }), only(60)]);
+    expect(await walk(() => { f.runs.claim(f.person, second.run_id); f.runs.fail(second.run_id, 'no_access'); })).toEqual([moved({ ari: ['reviews'] }), only(60)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'done'], [second.run_id, 'failed']));
     // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner.
     expect(await walk(() => undefined)).toEqual([moved({}), only(60)]);

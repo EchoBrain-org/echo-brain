@@ -4,8 +4,6 @@ import { canonicalSha256, type Sha256Digest } from "@echo-brain/federation-proto
 import type Database from "better-sqlite3";
 import { appendAuditRowV1 } from "./audit-row-v1.js";
 import type { AgenticAskAuditEntryV1, AgenticAskAuditPortV1 } from "@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1";
-import { AGENTIC_TRIGGER_NAMES_V1 } from "@echo-brain/organization-authority-kernel/answer-composition/agentic-trigger-definitions-v1";
-import { PERSON_ANSWER_OUTCOMES_V8, validatePersonWorkspaceCitationV1 } from "@echo-brain/organization-api";
 
 export interface AgenticAskAuditRequestContextV1 {
   readonly authority_id: string;
@@ -36,19 +34,6 @@ export interface PersonWorkspaceReleaseAuditV1 {
   /** Must commit before the released bytes leave Layer 3. */
   record(release: PersonWorkspaceReleaseV1): Sha256Digest;
 }
-const FOLLOW_UP_ITEM_ID = /^itm_[A-Za-z0-9-]{4,60}$/;
-const DIGEST = /^sha256:[a-f0-9]{64}$/;
-const OPERATIONS: readonly string[] = ['search', 'list', 'open'];
-const WORKSPACE_SOURCES: readonly string[] = ['projects', 'people', 'tools'];
-const WORKSPACE_ID_FIELDS: Readonly<Record<string, string>> = Object.freeze({ project: 'project_id', person: 'membership_id', tool: 'tool_id' });
-
-function workspaceItem(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const { kind, item_id, linked, released_fields_sha256 } = value as Record<string, unknown>;
-  const field = typeof kind === 'string' && Object.hasOwn(WORKSPACE_ID_FIELDS, kind) ? WORKSPACE_ID_FIELDS[kind] : undefined;
-  if (field === undefined || typeof item_id !== 'string' || typeof linked !== 'boolean' || typeof released_fields_sha256 !== 'string' || !DIGEST.test(released_fields_sha256)) return false;
-  try { validatePersonWorkspaceCitationV1({ kind, [field]: item_id }); return true; } catch { return false; }
-}
 
 /** Content-free: the question, evidence and prose appear only as digests or release receipts. */
 export class SqlitePersonAgenticAskAuditV1 {
@@ -64,11 +49,10 @@ export class SqlitePersonAgenticAskAuditV1 {
     // Rows are keyed by their digest, so this keeps repeat releases within one clock tick distinct.
     let releaseSequence = 0;
     return Object.freeze<PersonLiveEvidenceAuditV1<C>>({ record: async (release) => {
-      if (release.schema_version !== 1 || !['search', 'open', 'list'].includes(release.operation) ||
-          release.binding.organization_id !== bound.organization_id || release.binding.principal_id !== bound.principal_id ||
-          release.binding.membership_id !== bound.membership_id || release.coordinates.length !== release.citations.length || release.value_digests.length !== release.citations.length || !release.value_digests.every(digest => /^sha256:[a-f0-9]{64}$/.test(digest))) throw new Error('Live release audit binding is invalid');
-      // Copy an explicit allowlist: adapter extras, handles and evidence bodies must never be serialized.
       const binding = release.binding;
+      if (binding.organization_id !== bound.organization_id || binding.principal_id !== bound.principal_id ||
+          binding.membership_id !== bound.membership_id) throw new Error('Live release audit binding is invalid');
+      // Copy an explicit allowlist: adapter extras, handles and evidence bodies must never be serialized.
       const read_binding = { organization_id: binding.organization_id, principal_id: binding.principal_id, membership_id: binding.membership_id,
         tool_id: binding.tool_id, external_scope_id: binding.external_scope_id, external_subject_id: binding.external_subject_id, read_grant_sha256: binding.read_grant_sha256 };
       const recorded_at = this.now();
@@ -82,27 +66,21 @@ export class SqlitePersonAgenticAskAuditV1 {
   }
 
   forFollowUpRequest(context: AgenticAskAuditRequestContextV1): PersonFollowUpReleaseAuditV1 {
-    return Object.freeze<PersonFollowUpReleaseAuditV1>({ record: this.itemWitness(context, 'echo-person-follow-up', 'Follow-up release audit is invalid', release =>
-      new Set(release.items.map(item => item.item_id)).size === release.items.length &&
-        release.items.every(item => typeof item.item_id === 'string' && FOLLOW_UP_ITEM_ID.test(item.item_id) && typeof item.released_fields_sha256 === 'string' && DIGEST.test(item.released_fields_sha256)),
-    release => ({ selected: { operation: release.operation }, items: release.items.map(item => ({ item_id: item.item_id, released_fields_sha256: item.released_fields_sha256 })) })) });
+    return Object.freeze<PersonFollowUpReleaseAuditV1>({ record: this.itemWitness(context, 'echo-person-follow-up', release =>
+      ({ selected: { operation: release.operation }, items: release.items.map(item => ({ item_id: item.item_id, released_fields_sha256: item.released_fields_sha256 })) })) });
   }
 
   forWorkspaceRequest(context: AgenticAskAuditRequestContextV1): PersonWorkspaceReleaseAuditV1 {
-    return Object.freeze<PersonWorkspaceReleaseAuditV1>({ record: this.itemWitness(context, 'echo-person-workspace', 'Workspace release audit is invalid', release =>
-      WORKSPACE_SOURCES.includes(release.source) && release.items.every(workspaceItem) &&
-        new Set(release.items.map(item => `${item.kind}:${item.item_id}`)).size === release.items.length,
-    release => ({ selected: { source: release.source, operation: release.operation },
-      items: release.items.map(item => ({ kind: item.kind, item_id: item.item_id, linked: item.linked, released_fields_sha256: item.released_fields_sha256 })) })) });
+    return Object.freeze<PersonWorkspaceReleaseAuditV1>({ record: this.itemWitness(context, 'echo-person-workspace', release =>
+      ({ selected: { source: release.source, operation: release.operation },
+        items: release.items.map(item => ({ kind: item.kind, item_id: item.item_id, linked: item.linked, released_fields_sha256: item.released_fields_sha256 })) })) });
   }
 
   /** `copy` is an explicit allowlist: nothing else in a release may reach the row. Empty releases are committed too. */
-  private itemWitness<R extends { readonly operation: string; readonly items: readonly unknown[] }>(context: AgenticAskAuditRequestContextV1, name: string, invalid: string,
-    valid: (release: R) => boolean, copy: (release: R) => { readonly selected: Readonly<Record<string, string>>; readonly items: readonly unknown[] }): (release: R) => Sha256Digest {
+  private itemWitness<R>(context: AgenticAskAuditRequestContextV1, name: string, copy: (release: R) => { readonly selected: Readonly<Record<string, string>>; readonly items: readonly unknown[] }): (release: R) => Sha256Digest {
     const bound = this.bind(context);
     let releaseSequence = 0;
     return (release) => {
-      if (!OPERATIONS.includes(release.operation) || !Array.isArray(release.items) || !valid(release)) throw new Error(invalid);
       const { selected, items } = copy(release);
       const recorded_at = this.now();
       const prompt_sha256 = canonicalSha256({ kind: `${name}-selection-v1`, ...selected });
@@ -112,13 +90,11 @@ export class SqlitePersonAgenticAskAuditV1 {
     };
   }
 
-  private insert(body: object, prompt_sha256: Sha256Digest, answer_sha256: Sha256Digest, recorded_at: string): Sha256Digest {
+  private insert(body: object, prompt_sha256: Sha256Digest | null, answer_sha256: Sha256Digest | null, recorded_at: string): Sha256Digest {
     return appendAuditRowV1(this.database, "authority_person_read_decision_audit_v2", body, recorded_at, { context_kind: "answer_composition", prompt_sha256, answer_sha256 });
   }
 
   private bind(context: AgenticAskAuditRequestContextV1): AgenticAskAuditRequestContextV1 {
-    if (![context.authority_id, context.organization_id, context.state_lineage_id, context.principal_id, context.membership_id, context.session_family_id, context.request_id]
-      .every((value) => typeof value === "string" && value.length > 0 && value.length <= 512)) throw new Error("Agentic Ask audit context is invalid");
     return Object.freeze({
       authority_id: context.authority_id,
       organization_id: context.organization_id,
@@ -131,46 +107,6 @@ export class SqlitePersonAgenticAskAuditV1 {
   }
 
   private appendBound(context: AgenticAskAuditRequestContextV1, entry: AgenticAskAuditEntryV1): Sha256Digest {
-    // Research has no round, call or receipt limit, so these counts are checked for shape and agreement only.
-    // An external harness counts each outbound research call as a round, so rounds cannot exceed model calls.
-    const external = Array.isArray(entry.generations) && entry.generations.some(value => value.engine === 'external_research');
-    if (
-      entry.kind !== "echo-agentic-ask-audit-v1" ||
-      (entry.trigger !== undefined && !AGENTIC_TRIGGER_NAMES_V1.includes(entry.trigger)) ||
-      (entry.budget !== undefined && entry.budget !== "background") ||
-      ![...PERSON_ANSWER_OUTCOMES_V8, "cancelled", "timed_out"].includes(entry.outcome) ||
-      !Array.isArray(entry.receipt_digests) ||
-      new Set(entry.receipt_digests).size !== entry.receipt_digests.length ||
-      !entry.receipt_digests.every((digest) => /^sha256:[a-f0-9]{64}$/.test(digest)) ||
-      ![entry.rounds, entry.model_calls, entry.repairs, entry.fallbacks, entry.citation_count]
-        .every((value) => Number.isSafeInteger(value) && value >= 0) ||
-      (external && entry.rounds > entry.model_calls) || entry.repairs > entry.model_calls ||
-      (entry.checked_at !== null && new Date(entry.checked_at).toISOString() !== entry.checked_at) ||
-      ![entry.prompt_sha256, entry.answer_sha256, entry.response_sha256]
-        .every((digest) => digest === null || /^sha256:[a-f0-9]{64}$/.test(digest)) ||
-      ((entry.outcome === "cancelled" || entry.outcome === "timed_out") && (entry.prompt_sha256 !== null || entry.answer_sha256 !== null || entry.response_sha256 !== null)) ||
-      !Array.isArray(entry.generations) || entry.generations.length !== entry.model_calls ||
-      entry.generations.some((generation) => !["step", "answer"].includes(generation.role) ||
-        (generation.engine !== undefined && !['external_research', 'external_writer'].includes(generation.engine)) ||
-        (generation.engine !== undefined && (generation.role !== (generation.engine === 'external_research' ? 'step' : 'answer') || typeof generation.model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,200}$/u.test(generation.model))) ||
-        (generation.finish_reason !== null && typeof generation.finish_reason !== "string") ||
-        (generation.usage !== null && ![generation.usage.input_tokens, generation.usage.output_tokens, generation.usage.total_tokens]
-          .every((value) => value === null || (Number.isSafeInteger(value) && value >= 0)))) ||
-      ![entry.generation_usage.input_tokens, entry.generation_usage.output_tokens, entry.generation_usage.total_tokens]
-        .every((value) => value === null || (Number.isSafeInteger(value) && value >= 0)) ||
-      Object.entries(entry.finish_reason_counts).some(([reason, count]) => reason.length === 0 || reason.length > 128 || !Number.isSafeInteger(count) || count < 1 || count > entry.model_calls) ||
-      (entry.named_citation_digests !== undefined && (!Array.isArray(entry.named_citation_digests) ||
-        new Set(entry.named_citation_digests).size !== entry.named_citation_digests.length ||
-        !entry.named_citation_digests.every((digest) => typeof digest === "string" && /^sha256:[a-f0-9]{64}$/.test(digest))))
-    ) throw new Error("Agentic Ask audit entry is invalid");
-
-    const recorded_at = entry.checked_at ?? this.now();
-    if (new Date(recorded_at).toISOString() !== recorded_at) throw new Error("Agentic Ask audit timestamp is invalid");
-    // The table requires non-null hashes. A cancelled or timed-out request has none, so a fixed sentinel per cause stands in.
-    const sentinelKind = entry.outcome === "timed_out" ? "echo-agentic-ask-timed-out-v1" : "echo-agentic-ask-cancelled-v1";
-    const prompt_sha256 = entry.prompt_sha256 ?? canonicalSha256({ kind: sentinelKind, field: "prompt" });
-    const answer_sha256 = entry.answer_sha256 ?? canonicalSha256({ kind: sentinelKind, field: "answer" });
-    const response_sha256 = entry.response_sha256 ?? canonicalSha256({ kind: sentinelKind, field: "response" });
     const body = Object.freeze({
       schema_version: 1,
       kind: "echo-person-agentic-ask-audit-v1",
@@ -186,14 +122,14 @@ export class SqlitePersonAgenticAskAuditV1 {
       fallbacks: entry.fallbacks,
       citation_count: entry.citation_count,
       checked_at: entry.checked_at,
-      prompt_sha256,
-      answer_sha256,
-      response_sha256,
+      prompt_sha256: entry.prompt_sha256,
+      answer_sha256: entry.answer_sha256,
+      response_sha256: entry.response_sha256,
       generations: entry.generations,
       generation_usage: entry.generation_usage,
       finish_reason_counts: entry.finish_reason_counts,
       ...(entry.named_citation_digests === undefined ? {} : { named_citation_digests: [...entry.named_citation_digests] }),
     });
-    return this.insert(body, prompt_sha256, answer_sha256, recorded_at);
+    return this.insert(body, entry.prompt_sha256, entry.answer_sha256, entry.checked_at ?? this.now());
   }
 }

@@ -33,10 +33,6 @@ import type {
   PersonSessionRepository,
   PersonSessionWriteTransaction,
 } from "./ports/person-session-repository.js";
-import {
-  isOidcRedemptionClaimInNamespace,
-  namespaceOidcRedemptionClaimId,
-} from "./ports/person-session-repository.js";
 import type { PersonMembershipWriteTransaction } from "./ports/person-membership-write.js";
 import type {
   FrozenPersonSessionOidcConfiguration,
@@ -500,11 +496,7 @@ export class PersonIdentitySessionApplication {
             }
             if (
               existing.terminal_outcome !== null ||
-              (existing.redemption_claim_id !== null &&
-                !isOidcRedemptionClaimInNamespace(
-                  existing.redemption_claim_id,
-                  "reservation",
-                )) ||
+              existing.redemption_claim_id !== null ||
               !this.attemptUsesCurrentConfiguration(existing)
             ) {
               throw personSessionUnauthorized();
@@ -592,35 +584,18 @@ export class PersonIdentitySessionApplication {
     } catch {
       throw personSessionUnauthorized();
     }
-    const generatedRedemptionClaimId = namespaceOidcRedemptionClaimId(
-      this.localId("olc", "oidc_redemption_claim_id"),
-      "ordinary",
-    );
-    let claimedAttempt:
-      | ReturnType<PersonSessionWriteTransaction["claimOidcLoginAttempt"]>
-      | undefined;
+    const redemptionClaimId = this.localId("olc", "oidc_redemption_claim_id");
+    let attempt: StoredOidcLoginAttempt | undefined;
     try {
-      claimedAttempt = this.repository.writeAtLinearization(
+      attempt = this.repository.writeAtLinearization(
         () => this.runtime.clock.now(),
         (transaction) =>
-          transaction.claimOidcLoginAttempt(
-            stateSha256,
-            generatedRedemptionClaimId,
-          ),
+          transaction.claimOidcLoginAttempt(stateSha256, redemptionClaimId),
       );
     } catch {
       throw personSessionUnauthorized();
     }
-    if (claimedAttempt === undefined) {
-      throw personSessionUnauthorized();
-    }
-    const attempt = claimedAttempt.attempt;
-    const redemptionClaimId = attempt.redemption_claim_id;
-    if (
-      redemptionClaimId === null ||
-      (redemptionClaimId !== generatedRedemptionClaimId &&
-        !isOidcRedemptionClaimInNamespace(redemptionClaimId, "retry"))
-    ) {
+    if (attempt === undefined) {
       throw personSessionUnauthorized();
     }
     let releasedForRetry = false;
@@ -651,7 +626,7 @@ export class PersonIdentitySessionApplication {
             transaction.releaseOidcLoginAttemptClaim(
               stateSha256,
               redemptionClaimId,
-              claimedAttempt.bootstrap_email_mismatch_retry_reserved,
+              "provider_retry",
             ),
         );
         if (!released) {
@@ -720,26 +695,23 @@ export class PersonIdentitySessionApplication {
             ) {
               return deny("not_bound");
             }
-            // One verified wrong account may retry: no credential was issued. A reserved claim id records it in the frozen
-            // schema, so a second wrong account is terminal.
+            // One verified wrong account may retry: no credential was issued. A second wrong account is terminal.
             if (identity.bootstrap_email_sha256 === null) {
               return deny("not_bound");
             }
             if (
               grant.expected_email_sha256 !== identity.bootstrap_email_sha256
             ) {
-              if (claimedAttempt.bootstrap_email_mismatch_retry_reserved) {
+              if (current.wrong_account_retry_used === 1) {
                 return deny("not_bound");
               }
-              if (
-                !transaction.reserveOidcLoginAttemptBootstrapEmailMismatchRetry(
-                  stateSha256,
-                  redemptionClaimId,
-                )
-              ) {
-                return { kind: "denied" };
-              }
-              return { kind: "retry" };
+              return transaction.releaseOidcLoginAttemptClaim(
+                stateSha256,
+                redemptionClaimId,
+                "wrong_account",
+              )
+                ? { kind: "retry" }
+                : { kind: "denied" };
             }
             const existing = transaction.activeOidcIdentityBinding(
               identity.issuer,

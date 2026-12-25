@@ -42,7 +42,7 @@ async function fixture(options: { readonly anchor?: () => typeof record; readonl
   // Only the approver reads this "only me" decision.
   const readableDecisions = ({ access_token, record_sha256s }: { readonly access_token: string; readonly record_sha256s: readonly string[] }) => new Map(access_token !== 'approver' ? [] :
     record_sha256s.map(sha => [sha, { approval_id: f.approvalId, record_sha256: sha, title: 'Approved display', approved_at: now.toISOString(), project_ids: [] }] as const));
-  const create = (serviceRuns: SqliteTriggerRunsV1 = runs, max_running?: number) => createPersonTriggerRunsV1({ ...(max_running === undefined ? {} : { max_running }), runs: serviceRuns, sessions: { authenticateAccess: ({ access_token }) => auth(access_token) as never }, records: { recordAnchor: () => (options.anchor ?? (() => record))(), recordActions: () => (options.actions ?? (() => []))(), recordProjects: () => [], readableDecisions: readableDecisions as never, projectRecords: () => [], ...(options.indexLags === undefined ? {} : { recordIndexLags: options.indexLags }) }, bindDesk: bindDesk as never, bind_options: { authority_id: 'authority', state_lineage_id: 'lineage' } as never, research: research as never, lease_ms: 1_000,
+  const create = (serviceRuns: SqliteTriggerRunsV1 = runs, max_running?: number) => createPersonTriggerRunsV1({ ...(max_running === undefined ? {} : { max_running }), runs: serviceRuns, sessions: { authenticateAccess: ({ access_token }) => auth(access_token) as never }, records: { recordAnchor: () => (options.anchor ?? (() => record))(), recordActions: () => (options.actions ?? (() => []))(), recordProjects: () => [], readableDecisions: readableDecisions as never, projectRecords: () => [], ...(options.indexLags === undefined ? {} : { recordIndexLags: options.indexLags }) }, bindDesk: bindDesk as never, bind_options: { authority_id: 'authority', state_lineage_id: 'lineage' } as never, research: research as never,
     items: new SqliteImpactItemsV1(f.db, () => now), people: new SqliteOpenItemPeopleV1(f.db) });
   const app = create();
   const settled = async () => await vi.waitFor(() => expect(runs.read(f.person, row.run_id)!.state).not.toBe('running'), { interval: 1 });
@@ -95,31 +95,29 @@ describe('durable approved-record trigger runs', () => {
     expect(f.research).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a completed renderer that lost the durable run lease as skipped persistence and a failed run, never a success', async () => {
+  it('reports a finished card that could not be stored as a failed run, never a success', async () => {
     const f = await fixture();
-    const finish = vi.spyOn(f.runs, 'finish').mockReturnValueOnce(false);
+    const finish = vi.spyOn(f.runs, 'finish').mockImplementationOnce(() => { throw new Error('the store refused'); });
     const exported: CoreRuntimeDiagnosticObservationV1[] = [];
     await observeCoreRuntimeV1('http_request', () => f.app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } }),
       { diagnostic_exporter: () => event => { exported.push(event); } });
     await f.settled();
     expect(finish).toHaveBeenCalledTimes(1);
-    expect(exported).toEqual(expect.arrayContaining([
-      expect.objectContaining({ stage: 'persistence', event: 'skipped' }), expect.objectContaining({ stage: 'application', event: 'failed', error_kind: 'other' }),
-    ]));
-    expect(exported.some(event => event.kind === 'lifecycle' && event.stage === 'application' && event.event === 'succeeded')).toBe(false);
+    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'failed', error_code: 'research_failed', result_json: null });
+    expect(exported).toContainEqual(expect.objectContaining({ stage: 'application', event: 'failed', error_kind: 'other' }));
+    expect(exported.some(event => event.kind === 'lifecycle' && event.event === 'succeeded')).toBe(false);
   });
 
   it('answers busy past the process cap, and running to a duplicate start of a running run', async () => {
     const f = await fixture({ render: ({ signal }) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('closed')), { once: true })) });
-    const newer = await queueNewer(f);
+    const others = queueForOther(f);
     const app = f.create(f.runs, 1);
-    const start = (run_id: string) => app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id } });
-    await expect(start(f.row.run_id)).resolves.toEqual({ state: 'running' });
-    await expect(start(f.row.run_id)).resolves.toEqual({ state: 'running' });
-    // The first attempt outlives its lease and still holds the process's one place: a start of the newer check waits, unclaimed.
-    f.advance(1_001);
-    await expect(start(newer)).resolves.toEqual({ state: 'busy' });
-    expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'pending', lease_token: null });
+    const start = (access_token: string, run_id: string) => app.start({ access_token, request: { schema_version: 1, operation: 'start', run_id } });
+    await expect(start('approver', f.row.run_id)).resolves.toEqual({ state: 'running' });
+    await expect(start('approver', f.row.run_id)).resolves.toEqual({ state: 'running' });
+    // The first attempt holds the process's one place, so another person's check waits, unclaimed.
+    await expect(start('other', others)).resolves.toEqual({ state: 'busy' });
+    expect(f.runs.readUnfenced(others)).toMatchObject({ state: 'pending' });
     app.close();
   });
 
@@ -152,7 +150,7 @@ describe('durable approved-record trigger runs', () => {
     const claim = vi.spyOn(f.runs, 'claim');
     await expect(start()).resolves.toEqual({ state: 'pending' });
     expect(claim).not.toHaveBeenCalled();
-    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'pending', attempts: 0, lease_token: null, error_code: null });
+    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'pending', attempts: 0, error_code: null });
     expect(f.bindDesk).not.toHaveBeenCalled(); expect(f.research).not.toHaveBeenCalled();
     expect(events.some(event => event.phase === 'research_run')).toBe(false);
     await expect(f.app.start({ access_token: 'other', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } })).rejects.toMatchObject({ code: 'not_found' });
@@ -250,23 +248,6 @@ describe('durable approved-record trigger runs', () => {
     expect(f.openCitation).not.toHaveBeenCalled();
   });
 
-  it('leaves a shutdown worker running until its lease expires, then permits one replacement', async () => {
-    let calls = 0;
-    const f = await fixture({ render: async ({ signal }) => {
-      calls++;
-      if (calls === 1) return await new Promise<never>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('runner observed shutdown abort')), { once: true }));
-      return card;
-    } });
-    await f.app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } });
-    await vi.waitFor(() => expect(f.research).toHaveBeenCalledTimes(1), { interval: 1 });
-    f.app.close();
-    await vi.waitFor(() => expect(f.runs.read(f.person, f.row.run_id)!.state).toBe('running'), { interval: 1 });
-    const restarted = f.create();
-    expect(await restarted.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } })).toEqual({ state: 'running' });
-    f.advance(1_001);
-    expect(await restarted.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } })).toEqual({ state: 'running' });
-    await f.settled(); expect(f.research).toHaveBeenCalledTimes(2);
-  });
 });
 
 type RunsFixture = Awaited<ReturnType<typeof fixture>>;
@@ -283,6 +264,14 @@ async function queueNewer(f: RunsFixture): Promise<string> {
   expect(newer.run_id).not.toBe(f.row.run_id);
   return newer.run_id;
 }
+/** Queues a check of the fixture's record for the person signed in as `other`. No approval of theirs stands behind it, so the insert guard goes. */
+function queueForOther(f: RunsFixture): string {
+  f.db.exec('DROP TRIGGER authority_trigger_run_approved_record_v1');
+  f.db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)
+    SELECT 'run_other-0000', trigger, 'apr_other', organization_id, 'prn_00000000-0000-4000-8000-0000000000f1', 'mem_00000000-0000-4000-8000-0000000000f2', record_sha256, 'pending', 0, created_at, updated_at
+    FROM authority_trigger_runs_v1 WHERE run_id=?`).run(f.row.run_id);
+  return 'run_other-0000';
+}
 const ended = async (f: RunsFixture, run_id: string) => await vi.waitFor(() => expect(f.runs.read(f.person, run_id)!.state).not.toBe('running'), { interval: 1 });
 
 describe('check-in: the Authority starts the caller\'s next queued impact check (DSK-1)', () => {
@@ -296,7 +285,7 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     await f.settled();
     expect(f.bindDesk.mock.calls[0]![2]).toMatchObject({ access_token: 'approver' });
     expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'done' });
-    expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'pending', attempts: 0, lease_token: null });
+    expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'pending', attempts: 0 });
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'running' });
     await ended(f, newer);
     expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'done' });
@@ -307,36 +296,23 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
   it('answers busy while another of the caller\'s runs is running, or while the process runs as many as it allows', async () => {
     const f = await fixture({ render: ({ signal }) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('closed')), { once: true })) });
     const newer = await queueNewer(f);
+    const others = queueForOther(f);
     const app = f.create(f.runs, 1);
     await expect(checkIn(app, 'approver')).resolves.toEqual({ state: 'running' });
     // One live run per person: even where the process has room (the default cap), the newer check waits, unclaimed.
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'busy' });
-    expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'pending', lease_token: null });
-    // The first attempt outlives its lease and still holds the process's one place: its check reads queued again, but waits.
-    f.advance(1_001);
-    await expect(checkIn(app, 'approver')).resolves.toEqual({ state: 'busy' });
+    expect(f.runs.read(f.person, newer)).toMatchObject({ state: 'pending' });
+    // The first attempt holds the process's one place, so another person's check waits too.
+    await expect(checkIn(app, 'other')).resolves.toEqual({ state: 'busy' });
+    expect(f.runs.readUnfenced(others)).toMatchObject({ state: 'pending' });
     expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'running', attempts: 0 });
     expect(f.research).toHaveBeenCalledTimes(1);
     app.close();
   });
 
-  it('keeps the lease of a run that keeps reading past its first lease, so it finishes', async () => {
-    let advance = (_ms: number) => undefined as void;
-    const f = await fixture({ render: async (_input, desk) => {
-      // Three reads 600 ms apart: past the first 1,000 ms lease, but each read renews it.
-      for (let read = 0; read < 3; read += 1) { advance(600); await desk.openCitation({ citation: record }); }
-      return card;
-    } });
-    advance = f.advance;
-    await f.app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id: f.row.run_id } });
-    await f.settled();
-    expect(f.runs.read(f.person, f.row.run_id)!.state).toBe('done');
-  });
-
-  it('takes over an attempt that stopped without finishing once its lease has lapsed (R60), and leaves a live one be', async () => {
+  it('starts again at once, after a restart, the check a shutdown stopped, and spends no attempt on it (R60)', async () => {
     let calls = 0;
-    let lags = false;
-    const f = await fixture({ indexLags: () => lags, render: async ({ signal }) => {
+    const f = await fixture({ render: async ({ signal }) => {
       calls++;
       if (calls === 1) return await new Promise<never>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('the Authority stopped')), { once: true }));
       return card;
@@ -345,17 +321,10 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     await expect(checkIn(stopped, 'approver')).resolves.toEqual({ state: 'running' });
     await vi.waitFor(() => expect(f.research).toHaveBeenCalledTimes(1), { interval: 1 });
     stopped.close();
-    await vi.waitFor(() => expect(f.runs.read(f.person, f.row.run_id)!.state).toBe('running'), { interval: 1 });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'running' });
+    f.runs.requeueInterrupted();
     const restarted = f.create();
-    await expect(checkIn(restarted, 'approver')).resolves.toEqual({ state: 'idle' });
-    f.advance(1_001);
-    // While the index lags, the lapsed attempt is held as any queued check is: no claim, attempt or trace.
-    lags = true;
-    const claim = vi.spyOn(f.runs, 'claim');
-    await expect(checkIn(restarted, 'approver')).resolves.toEqual({ state: 'pending' });
-    expect(claim).not.toHaveBeenCalled();
-    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'running', attempts: 0 });
-    lags = false;
     await expect(checkIn(restarted, 'approver')).resolves.toEqual({ state: 'running' });
     await f.settled();
     expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'done', attempts: 0 });
@@ -369,7 +338,7 @@ describe('check-in: the Authority starts the caller\'s next queued impact check 
     const claim = vi.spyOn(f.runs, 'claim');
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'pending' });
     expect(claim).not.toHaveBeenCalled();
-    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'pending', attempts: 0, lease_token: null, error_code: null });
+    expect(f.runs.read(f.person, f.row.run_id)).toMatchObject({ state: 'pending', attempts: 0, error_code: null });
     expect(f.bindDesk).not.toHaveBeenCalled(); expect(f.research).not.toHaveBeenCalled();
     lags = false;
     await expect(checkIn(f.app, 'approver')).resolves.toEqual({ state: 'running' });
@@ -425,18 +394,17 @@ describe('open items written when an impact check finishes', () => {
     expect(f.owners.assignees).toHaveBeenCalledWith(expect.objectContaining({ access_token: 'ari', ticket_ids: ['10012'] }));
   });
 
-  it('reports a run whose attempt stopped without finishing as pending, without changing it, and starts it again (R60)', async () => {
+  it('reports a run the Authority stopped during as running, then after the next start-up as pending, and starts it again (R60)', async () => {
     const f = await openItemsFixture();
     // The Authority stops while Ari's impact check runs.
-    if (f.runs.claim(f.person, f.runId, 60_000).kind !== 'claimed') throw new Error('expected lease');
+    if (f.runs.claim(f.person, f.runId) !== 'claimed') throw new Error('expected to claim the run');
     const stage = async () => (await f.app.items({ access_token: 'ari', request: { schema_version: 1, operation: 'items', scope: 'record', id: f.record, read: 'counts' } })).stages;
     expect((await f.app.list({ access_token: 'ari' })).runs.map(run => run.state)).toEqual(['running']);
     expect(await stage()).toMatchObject([{ run_id: f.runId, state: 'running' }]);
-    f.advance(60_001);
+    f.runs.requeueInterrupted();
     expect((await f.app.list({ access_token: 'ari' })).runs).toMatchObject([{ run_id: f.runId, trigger: 'approved_record', state: 'pending', error_code: null }]);
     expect(await stage()).toMatchObject([{ run_id: f.runId, state: 'pending', error_code: null }]);
-    expect(f.runs.readUnfenced(f.runId)!.state).toBe('running');
-    // Started again (here by id; a check-in picks it the same way): claim takes over the lapsed attempt.
+    // Started again (here by id; a check-in picks it the same way).
     await expect(f.app.start({ access_token: 'ari', request: { schema_version: 1, operation: 'start', run_id: f.runId } })).resolves.toEqual({ state: 'running' });
     await vi.waitFor(() => expect(f.runs.read(f.person, f.runId)!.state).toBe('done'), { interval: 1 });
   });

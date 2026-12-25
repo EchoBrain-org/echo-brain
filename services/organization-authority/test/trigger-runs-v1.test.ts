@@ -108,31 +108,45 @@ describe('SQLite trigger runs v1', () => {
     expect(f.runs.list(f.owner, 3)).toHaveLength(3);
   }, 60_000);
 
-  it('keeps lease, result and error fields confined to their matching states', async () => {
+  it('keeps result and error fields confined to their matching states', async () => {
     const f = await approvedRunFixture();
     const run = f.runs.list(f.owner, 1)[0]!;
-    expect(() => f.db.prepare("UPDATE authority_trigger_runs_v1 SET lease_token='orphan' WHERE run_id=?").run(run.run_id)).toThrow();
     expect(() => f.db.prepare("UPDATE authority_trigger_runs_v1 SET result_json='{}', result_sha256=? WHERE run_id=?")
       .run(canonicalSha256({}), run.run_id)).toThrow();
     expect(() => f.db.prepare("UPDATE authority_trigger_runs_v1 SET error_code='unavailable' WHERE run_id=?").run(run.run_id)).toThrow();
   });
 
-  it('claims once, fences other people and a second live run, then takes over an expired lease', async () => {
+  it('claims once, and fences other people and a second live run', async () => {
     const f = await approvedRunFixture({ runs: 2 });
     const [first, second] = f.runs.list(f.owner, 10);
     expect(first).toBeDefined(); expect(second).toBeDefined();
-    expect(f.runs.claim(f.stranger, first!.run_id, 600_000).kind).toBe('not_found');
-    expect(f.runs.claim(f.owner, first!.run_id, 600_000).kind).toBe('claimed');
-    expect(f.runs.claim(f.owner, first!.run_id, 600_000).kind).toBe('running');
-    expect(f.runs.claim(f.owner, second!.run_id, 600_000).kind).toBe('busy');
-    f.advance(600_001);
-    expect(f.runs.claim(f.owner, first!.run_id, 600_000).kind).toBe('claimed');
+    expect(f.runs.claim(f.stranger, first!.run_id)).toBe('not_found');
+    expect(f.runs.claim(f.owner, first!.run_id)).toBe('claimed');
+    expect(f.runs.claim(f.owner, first!.run_id)).toBe('running');
+    expect(f.runs.claim(f.owner, second!.run_id)).toBe('busy');
+    expect(f.runs.read(f.owner, second!.run_id)).toMatchObject({ state: 'pending' });
   });
 
-  it('names the person\'s oldest queued impact check by created_at, then run id: pending, or running past its lease, and nothing else', async () => {
+  it('queues again at start-up only what the last process left running, and counts no attempt for it', async () => {
+    const f = await approvedRunFixture({ runs: 4 });
+    const [done, failed, waiting, running] = f.runs.list(f.owner).map(run => run.run_id) as [string, string, string, string];
+    f.runs.claim(f.owner, done); f.runs.finish(done, card());
+    f.runs.claim(f.owner, failed); f.runs.fail(failed, 'research_failed');
+    f.runs.claim(f.owner, running); f.runs.release(running, { counted: true, exhausted: 'timed_out' });
+    f.runs.claim(f.owner, running);
+    const untouched = () => [done, failed, waiting].map(run => f.runs.read(f.owner, run));
+    const before = untouched();
+    expect(before.map(run => run!.state)).toEqual(['done', 'failed', 'pending']);
+    f.advance(1_000);
+    f.runs.requeueInterrupted();
+    expect(untouched()).toEqual(before);
+    expect(f.runs.read(f.owner, running)).toMatchObject({ state: 'pending', attempts: 1, error_code: null });
+    expect(f.runs.claim(f.owner, running)).toBe('claimed');
+  });
+
+  it('names the person\'s oldest queued impact check by created_at, then run id: pending, and nothing else', async () => {
     const f = await approvalCoreFixture();
-    let now = new Date(NOW);
-    const runs = new SqliteTriggerRunsV1(f.db, () => now);
+    const runs = new SqliteTriggerRunsV1(f.db);
     f.core.decide('desktop', f.approve({ routes: f.routes(id => ({ 'decision-1': [f.projectA], 'act-1': [f.projectA, f.projectB], 'act-2': [] })[id] ?? null) }), () => f.session);
     await f.publisher(null).appendFinalizedApprovalsToV4(signal());
     const [first, second, third] = (JSON.parse(f.receipt()!) as { records: { approval_id: string; record_sha256: string }[] }).records;
@@ -141,11 +155,6 @@ describe('SQLite trigger runs v1', () => {
       (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)
       VALUES (?, 'approved_record', ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`).run(run_id, record.approval_id, f.person.organization_id, f.person.principal_id, f.person.membership_id, record.record_sha256, at, at);
     const next = () => runs.nextQueued(f.person)?.run_id;
-    const lease = (run_id: string) => {
-      const claimed = runs.claim(f.person, run_id, 600_000);
-      if (claimed.kind !== 'claimed') throw new Error(`expected a lease on ${run_id}`);
-      return claimed.lease_token;
-    };
     expect(next()).toBeUndefined();
     queue('run_zzzz', first!, NOW);
     queue('run_aaaa', second!, '2026-10-07T10:05:00.000Z');
@@ -153,15 +162,11 @@ describe('SQLite trigger runs v1', () => {
     queue('run_mmmm', third!, NOW);
     expect(next()).toBe('run_mmmm');                                        // queued at the same time: the lower id
     expect(runs.nextQueued({ ...f.person, membership_id: 'mem_00000000-0000-4000-8000-0000000000f2' })).toBeUndefined();
-    // A live attempt is not queued; once its lease lapses it is, since `claim` takes it again.
-    const lapsing = lease('run_mmmm');
-    expect(next()).toBe('run_zzzz');
-    now = new Date(Date.parse(NOW) + 599_999);
-    expect(next()).toBe('run_zzzz');
-    now = new Date(Date.parse(NOW) + 600_000);
-    expect(runs.nextQueued(f.person)).toMatchObject({ run_id: 'run_mmmm', trigger: 'approved_record', state: 'running', lease_token: lapsing });
-    expect(runs.finish('run_mmmm', lease('run_mmmm'), card())).toBe(true);
-    expect(runs.fail('run_zzzz', lease('run_zzzz'), 'research_failed')).toBe(true);
+    expect(runs.claim(f.person, 'run_mmmm')).toBe('claimed');
+    expect(next()).toBe('run_zzzz');                                        // a live attempt is not queued
+    runs.finish('run_mmmm', card());
+    expect(runs.claim(f.person, 'run_zzzz')).toBe('claimed');
+    expect(runs.fail('run_zzzz', 'research_failed')).toBe(true);
     expect(next()).toBe('run_aaaa');
     expect(runs.retry(f.person, 'run_zzzz')).toBe(true);
     expect(next()).toBe('run_zzzz');
@@ -171,37 +176,51 @@ describe('SQLite trigger runs v1', () => {
     const f = await approvedRunFixture();
     const run = f.runs.list(f.owner, 1)[0]!;
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const claimed = f.runs.claim(f.owner, run.run_id, 600_000);
-      expect(claimed.kind).toBe('claimed');
-      if (claimed.kind !== 'claimed') throw new Error('expected lease');
-      f.runs.release(run.run_id, claimed.lease_token, { counted: true, exhausted: 'timed_out' });
+      expect(f.runs.claim(f.owner, run.run_id)).toBe('claimed');
+      f.runs.release(run.run_id, { counted: true, exhausted: 'timed_out' });
       if (attempt < 3) expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'pending', attempts: attempt });
     }
     expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'failed', attempts: 3, error_code: 'timed_out' });
+    expect(f.runs.retry(f.stranger, run.run_id)).toBe(false);
     expect(f.runs.retry(f.owner, run.run_id)).toBe(true);
     expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'pending', attempts: 0, error_code: null });
   });
 
-  it('does not let an expired lease release or count an attempt before a successor claims it', async () => {
+  it('retries only a failed run: one that waits, runs or is done stays as it is', async () => {
     const f = await approvedRunFixture();
-    const run = f.runs.list(f.owner, 1)[0]!;
-    const claimed = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (claimed.kind !== 'claimed') throw new Error('expected lease');
-    f.advance(600_001);
-    f.runs.release(run.run_id, claimed.lease_token, { counted: true, exhausted: 'timed_out' });
-    expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'running', attempts: 0, lease_token: claimed.lease_token });
+    const { run_id } = f.runs.list(f.owner, 1)[0]!;
+    const refused = (state: string) => {
+      const before = f.runs.read(f.owner, run_id);
+      expect(before).toMatchObject({ state });
+      f.advance(1_000);
+      expect(f.runs.retry(f.owner, run_id)).toBe(false);
+      expect(f.runs.read(f.owner, run_id)).toEqual(before);
+    };
+    refused('pending');
+    f.runs.claim(f.owner, run_id);
+    refused('running');
+    f.runs.finish(run_id, card());
+    refused('done');
   });
 
-  it('never lets a lost lease finish a run', async () => {
+  it('lets only a running run be released, failed or finished, and calls the finishing callback for no other', async () => {
     const f = await approvedRunFixture();
-    const run = f.runs.list(f.owner, 1)[0]!;
-    const first = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (first.kind !== 'claimed') throw new Error('expected first lease');
-    f.advance(600_001);
-    const second = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (second.kind !== 'claimed') throw new Error('expected replacement lease');
-    expect(f.runs.finish(run.run_id, first.lease_token, { json: '{}', sha256: canonicalSha256({}) })).toBe(false);
-    expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'running', lease_token: second.lease_token });
+    const { run_id } = f.runs.list(f.owner, 1)[0]!;
+    const then = vi.fn();
+    const refused = () => {
+      const before = f.runs.read(f.owner, run_id);
+      f.advance(1_000);
+      f.runs.release(run_id, { counted: true, exhausted: 'timed_out' });
+      expect(f.runs.fail(run_id, 'research_failed')).toBe(false);
+      expect(() => f.runs.finish(run_id, card(), then)).toThrow('Only a running trigger run can finish');
+      expect(f.runs.read(f.owner, run_id)).toEqual(before);
+    };
+    refused();                                                              // pending
+    f.runs.claim(f.owner, run_id); f.runs.fail(run_id, 'no_access');
+    refused();                                                              // failed
+    f.runs.retry(f.owner, run_id); f.runs.claim(f.owner, run_id); f.runs.finish(run_id, card());
+    refused();                                                              // done
+    expect(then).not.toHaveBeenCalled();
   });
 
   it('refuses an approved-record row without its record, by its insert trigger', async () => {
@@ -211,28 +230,16 @@ describe('SQLite trigger runs v1', () => {
       .toThrow('approved-record run needs its published approval');
   });
 
-  it('runs the finishing callback in the same transaction and never after a lost lease', async () => {
-    const f = await approvedRunFixture();
-    const run = f.runs.list(f.owner, 1)[0]!;
-    const lease = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (lease.kind !== 'claimed') throw new Error('expected lease');
-    f.advance(600_001);
-    const then = vi.fn();
-    expect(f.runs.finish(run.run_id, lease.lease_token, card(), then)).toBe(false);
-    expect(then).not.toHaveBeenCalled();
-  });
-
   it('commits a finishing callback with the run, and undoes the finish when the callback throws', async () => {
     const f = await approvedRunFixture();
     const run = f.runs.list(f.owner, 1)[0]!;
-    const lease = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (lease.kind !== 'claimed') throw new Error('expected lease');
-    expect(() => f.runs.finish(run.run_id, lease.lease_token, card(), () => { throw new Error('items refused'); })).toThrow('items refused');
-    expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'running', result_json: null, lease_token: lease.lease_token });
+    f.runs.claim(f.owner, run.run_id);
+    expect(() => f.runs.finish(run.run_id, card(), () => { throw new Error('items refused'); })).toThrow('items refused');
+    expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'running', result_json: null });
     const seen: unknown[] = [];
-    expect(f.runs.finish(run.run_id, lease.lease_token, card(), transaction => {
+    f.runs.finish(run.run_id, card(), transaction => {
       seen.push([transaction === f.db, transaction.inTransaction, transaction.prepare('SELECT state FROM authority_trigger_runs_v1 WHERE run_id=?').pluck().get(run.run_id)]);
-    })).toBe(true);
+    });
     expect(seen).toEqual([[true, true, 'done']]);
   });
 

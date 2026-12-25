@@ -20,7 +20,6 @@ import { SqlitePersonSessionRepository } from "../src/adapters/persistence/sqlit
 import { openAuthorityDatabase } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database";
 import { NodePersonSessionCrypto } from "../src/adapters/security/node-person-session-crypto.js";
 import { SystemAuthorityClock } from "../src/adapters/system/system-authority-clock.js";
-import { isOidcRedemptionClaimInNamespace } from "../src/application/ports/person-session-repository.js";
 import { bootstrapOrganizationAuthorityState } from "../src/composition/organization-authority-state-bootstrap.js";
 import {
   initializePersonSessionCredentials,
@@ -293,19 +292,23 @@ describe("Organization Authority API runtime", () => {
           .pluck()
           .get(),
       ).toBeNull();
-      expect(
-        isOidcRedemptionClaimInNamespace(
-          database
-            .prepare(
-              "SELECT redemption_claim_id FROM authority_oidc_login_attempts",
-            )
-            .pluck()
-            .get() as string,
-          "reservation",
-        ),
-      ).toBe(true);
+      const retriesUsed = () =>
+        database
+          .prepare(
+            "SELECT wrong_account_retry_used FROM authority_oidc_login_attempts WHERE terminal_outcome IS NULL",
+          )
+          .pluck()
+          .all();
+      expect(retriesUsed()).toEqual([1]);
+      expect(() =>
+        database
+          .prepare(
+            "UPDATE authority_oidc_login_attempts SET wrong_account_retry_used = 0, redemption_claim_id = ?, redemption_claimed_at = created_at",
+          )
+          .run("olc_00000000-0000-4000-8000-000000000001"),
+      ).toThrow("OIDC login attempt mutation is denied");
 
-      // The retry marker must survive a real Authority process restart. A
+      // The used retry must survive a real Authority process restart. A
       // fresh repository and application then reattach the exact attempt.
       database.close();
       database = openAuthorityDatabase(databasePath, { fileMustExist: true });
@@ -322,8 +325,7 @@ describe("Organization Authority API runtime", () => {
         nonce: begun.nonce,
       });
 
-      // The marker retains each attempt's UUID body. Two reservations may be
-      // pending together without violating the frozen UNIQUE claim column.
+      // Each attempt has its own retry, and both may be pending together.
       const parallelBegun = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
         login_grant: parallelInvitation.login_grant,
@@ -335,19 +337,7 @@ describe("Organization Authority API runtime", () => {
           authorization_code: "parallel-wrong-email-code",
         }),
       ).rejects.toBeInstanceOf(PersonOidcRetryableError);
-      const reservationClaims = database
-        .prepare(
-          "SELECT redemption_claim_id FROM authority_oidc_login_attempts WHERE terminal_outcome IS NULL ORDER BY login_attempt_id",
-        )
-        .pluck()
-        .all() as string[];
-      expect(reservationClaims).toHaveLength(2);
-      expect(
-        reservationClaims.every((claim) =>
-          isOidcRedemptionClaimInNamespace(claim, "reservation"),
-        ),
-      ).toBe(true);
-      expect(new Set(reservationClaims).size).toBe(2);
+      expect(retriesUsed()).toEqual([1, 1]);
 
       const parallelProviderRetry = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -359,8 +349,8 @@ describe("Organization Authority API runtime", () => {
         nonce: parallelBegun.nonce,
       });
       provider.begun(parallelProviderRetry);
-      // A provider failure known before code redemption must restore the same
-      // reservation, not silently buy another wrong-account attempt.
+      // A provider failure known before code redemption must not give the
+      // used retry back.
       provider.fail("retryable_before_redemption");
       await expect(
         sessions.completeOidcLogin({
@@ -368,18 +358,7 @@ describe("Organization Authority API runtime", () => {
           authorization_code: "provider-retry-before-redemption",
         }),
       ).rejects.toBeInstanceOf(PersonOidcRetryableError);
-      const parallelReservationAfterProviderRetry = database
-        .prepare(
-          "SELECT redemption_claim_id FROM authority_oidc_login_attempts WHERE login_attempt_id = ?",
-        )
-        .pluck()
-        .get(parallelBegun.login_attempt_id) as string;
-      expect(
-        isOidcRedemptionClaimInNamespace(
-          parallelReservationAfterProviderRetry,
-          "reservation",
-        ),
-      ).toBe(true);
+      expect(retriesUsed()).toEqual([1, 1]);
 
       const parallelSecondWrongAccount = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -455,8 +434,7 @@ describe("Organization Authority API runtime", () => {
       ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(consumedGrants(database)).toBe(3);
 
-      // A second verified wrong account is terminal. The reservation is
-      // durable across the restart, while the grant and attempt remain one-use.
+      // A second verified wrong account is terminal, and it spends the grant.
       const cappedInvitation = invite("capped-retry.invitation.json").body;
       claims = { email: "someone-else@example.com", email_verified: true };
       const cappedFirst = sessions.beginOidcLogin({
@@ -492,8 +470,8 @@ describe("Organization Authority API runtime", () => {
       ).toBe("denied");
 
       // A replayed or otherwise terminally redeemed code after the first
-      // mismatch spends the invitation; it cannot clear the reservation and
-      // turn the next browser return into another wrong-account retry.
+      // mismatch spends the invitation; it cannot turn the next browser
+      // return into another wrong-account retry.
       const replayedInvitation = invite("replayed-code.invitation.json").body;
       const replayedFirst = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -610,7 +588,7 @@ describe("Organization Authority API runtime", () => {
       expect(
         database
           .prepare(
-            "SELECT redemption_claim_id IS NULL AND terminal_outcome IS NULL FROM authority_oidc_login_attempts",
+            "SELECT redemption_claim_id IS NULL AND terminal_outcome IS NULL AND wrong_account_retry_used = 0 FROM authority_oidc_login_attempts",
           )
           .pluck()
           .get(),
@@ -640,6 +618,143 @@ describe("Organization Authority API runtime", () => {
           .pluck()
           .get(),
       ).toBe(1);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("ends an invitation, a sign-in attempt, an access credential and a session each at its own lifetime", async () => {
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const start = Math.ceil(Date.now() / 1_000) * 1_000;
+    const { initialized, pkce } = founder("person-session-lifetimes-test");
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      const provider = founderOidc();
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const at = (elapsed: number) => vi.setSystemTime(start + elapsed);
+      const iso = (elapsed: number) => new Date(start + elapsed).toISOString();
+      const invite = () =>
+        sessions.issueBootstrapLoginGrant({
+          target_membership_id: initialized.owner_membership_id,
+          expected_issuer: OIDC.issuer,
+          expected_email: "founder@example.com",
+        });
+      const begin = (login_grant: string) =>
+        sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant });
+      const complete = (begun: ReturnType<typeof begin>) => {
+        provider.begun(begun);
+        return sessions.completeOidcLogin({
+          state: begun.state,
+          authorization_code: "founder-code",
+        });
+      };
+      const refused = expect.objectContaining({
+        name: "AuthorityOperationError",
+        code: "unauthorized",
+      });
+
+      // Two invitations a millisecond apart: at fifteen minutes only the first has ended.
+      const ended = invite();
+      at(1);
+      const live = invite();
+      expect([ended.expires_at, live.expires_at]).toEqual([
+        iso(15 * MINUTE),
+        iso(15 * MINUTE + 1),
+      ]);
+      at(15 * MINUTE);
+      expect(() => begin(ended.login_grant)).toThrow(refused);
+      expect(begin(live.login_grant).expires_at).toBe(iso(25 * MINUTE));
+
+      // Two attempts a millisecond apart: at ten minutes only the first has ended.
+      const [first, second] = [invite(), invite()];
+      const endedAttempt = begin(first.login_grant);
+      at(15 * MINUTE + 1);
+      const liveAttempt = begin(second.login_grant);
+      at(25 * MINUTE);
+      await expect(complete(endedAttempt)).rejects.toEqual(refused);
+      const session = await complete(liveAttempt);
+
+      const hardEnd = 25 * MINUTE + 7 * 24 * HOUR;
+      expect(session).toMatchObject({
+        access_expires_at: iso(25 * MINUTE + 12 * HOUR),
+        refresh_expires_at: iso(hardEnd),
+        hard_reauthentication_at: iso(hardEnd),
+      });
+      const access = (access_token: string) =>
+        sessions.authenticateAccess({ access_token });
+      at(25 * MINUTE + 12 * HOUR - 1);
+      expect(access(session.access_token)).toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      at(25 * MINUTE + 12 * HOUR);
+      expect(() => access(session.access_token)).toThrow(refused);
+
+      // A refresh renews access but never moves the end of the session, and the last access ends with it.
+      at(hardEnd - HOUR);
+      const renewed = sessions.refresh({ refresh_token: session.refresh_token });
+      expect(renewed).toMatchObject({
+        access_expires_at: iso(hardEnd),
+        refresh_expires_at: iso(hardEnd),
+        hard_reauthentication_at: iso(hardEnd),
+      });
+      at(hardEnd - 1);
+      expect(access(renewed.access_token)).toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      at(hardEnd);
+      expect(() => access(renewed.access_token)).toThrow(refused);
+      expect(() =>
+        sessions.refresh({ refresh_token: renewed.refresh_token }),
+      ).toThrow(refused);
+    } finally {
+      vi.useRealTimers();
+      database.close();
+    }
+  });
+
+  it("lets one browser return redeem an attempt at a time", async () => {
+    const { initialized, pkce, invite } = founder("person-session-in-flight-test");
+    const { login_grant } = invite("founder.invitation.json").body;
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      const provider = founderOidc();
+      let redeem = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        redeem = resolve;
+      });
+      let redemptions = 0;
+      const sessions = sessionsFor(database, pkce, {
+        oidc_provider: {
+          async redeemAuthorizationCode() {
+            redemptions += 1;
+            if (redemptions === 1) await waiting;
+            return provider.redeemAuthorizationCode();
+          },
+        },
+      });
+      const begun = sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant });
+      provider.begun(begun);
+      const callback = { state: begun.state, authorization_code: "founder-code" };
+      const first = sessions.completeOidcLogin(callback);
+      expect(() =>
+        sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant }),
+      ).toThrow(expect.objectContaining({ code: "unauthorized" }));
+      await expect(sessions.completeOidcLogin(callback)).rejects.toMatchObject({
+        code: "unauthorized",
+      });
+      redeem();
+      await expect(first).resolves.toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      expect(redemptions).toBe(1);
     } finally {
       database.close();
     }
@@ -724,6 +839,7 @@ describe("Organization Authority API runtime", () => {
     };
     // A personal HTTP runtime that only lists reviews, so the change check's reviews wiring is exercised (ADR-0036).
     const REVIEW = `apr_${"a".repeat(64)}`;
+    const INTERRUPTED = "run_00000000-0000-4000-8000-000000000009";
     const apiDependencies = {
       oidc_provider: founderOidc(),
       answer_composition_generation: UNUSED_ANSWER_MODEL,
@@ -941,10 +1057,21 @@ describe("Organization Authority API runtime", () => {
         } finally { checksRead.mockRestore(); }
         // Project activity (Ask timeline v1, C2) is composed beside it: the owner's own note is no news to the owner.
         expect(await get("/v1/person/project-activity")).toEqual({ schema_version: 1, kind: "echo-person-project-activity-v1", items: [{ project_id, latest_at: null }] });
+        // An impact check runs as the Authority stops. No approval stands behind this one, so its insert guard is lifted and restored.
+        const guard = inspection.prepare("SELECT sql FROM sqlite_master WHERE name='authority_trigger_run_approved_record_v1'").pluck().get() as string;
+        inspection.transaction(() => {
+          inspection.exec("DROP TRIGGER authority_trigger_run_approved_record_v1");
+          inspection.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)
+            VALUES (?, 'approved_record', 'apr_interrupted', ?, ?, ?, ?, 'running', 0, ?, ?)`).run(INTERRUPTED, initialized.organization_id, initialized.owner_principal_id,
+            initialized.owner_membership_id, canonicalSha256("record"), "2026-10-07T10:00:00.000Z", "2026-10-07T10:00:00.000Z");
+          inspection.exec(guard);
+        })();
       } finally { inspection.close(); }
       await runtime.close();
       runtime = await startOrganizationAuthorityApiRuntime({ ...apiConfig, port: await availablePort() }, apiDependencies);
       origin = `http://127.0.0.1:${runtime.address.port}`;
+      // Nothing is left running for the next process to wait on: the interrupted check is queued again at once.
+      expect(await post("/v1/person/runs", { schema_version: 1, operation: "list" })).toMatchObject({ runs: [{ run_id: INTERRUPTED, state: "pending" }] });
       expect(await post("/v1/person/projects", create, 201)).toEqual(created);
       expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { visibility: "project", projects: [{ project_id }] } });
 

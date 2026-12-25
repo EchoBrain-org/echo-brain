@@ -329,6 +329,7 @@ export async function startOrganizationAuthorityApiRuntime(
     const items = new SqliteImpactItemsV1(database);
     const people = new SqliteOpenItemPeopleV1(database);
     const runs = new SqliteTriggerRunsV1(database);
+    runs.requeueInterrupted();
     const reviewStatuses = personHttp?.reviewStatuses?.bind(personHttp);
     const personChanges = createPersonChangesV1({
       database, sessions, projects: projectRepository, items, people, records: recordSearch, runs,
