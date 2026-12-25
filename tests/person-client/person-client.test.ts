@@ -39,7 +39,7 @@ function listedRecord(record_sha256: string) {
     approval_id: "apr_fixture", record_sha256, audience_project_ids: [fixtureId("prj", 1)], association_project_ids: [fixtureId("prj", 1)],
     cited: {
       schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256, policy_id: "project-members-readable-person-v1",
-      all_day: false, participants: [], participants_more: false, decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] },
+      all_day: false, participants: [], decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] },
     },
   };
 }

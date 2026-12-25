@@ -953,7 +953,6 @@ const SECTIONS = [['decisions', 'Decisions'], ['actions', 'Actions'], ['rational
 const VISIBILITY: Record<ApprovedRecord['visibility'], string> = { project: 'Visible to project members', approver: 'Only the approver' };
 
 export function RecordDetail({ record, headed = true, lit, scrollToCited = true }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string>; scrollToCited?: boolean }) {
-  const participants = [...record.participants, ...(record.participants_more ? ['Additional participants not shown'] : [])];
   const detail = useRef<HTMLDivElement>(null);
   const on = (item: RecordItem) => lit?.has(item.atom_id) === true;
   // Which item is first lit, so the record read again never scrolls back to it.
@@ -967,7 +966,7 @@ export function RecordDetail({ record, headed = true, lit, scrollToCited = true 
       {record.started_at && <div class="meta">{meetingTime(record.started_at, record.timezone, record.all_day)}</div>}
       <dl class="fields">
         {record.approved_by && <><dt>Record approved by</dt><dd>{record.approved_by}</dd></>}
-        {participants.length > 0 && <><dt>Participants</dt><dd>{participants.join(', ')}</dd></>}
+        {record.participants.length > 0 && <><dt>Participants</dt><dd>{record.participants.join(', ')}</dd></>}
         {headed && <><dt>Visibility</dt><dd data-testid="record-visibility">{VISIBILITY[record.visibility]}</dd></>}
       </dl>
       {SECTIONS.map(([key, heading]) => {

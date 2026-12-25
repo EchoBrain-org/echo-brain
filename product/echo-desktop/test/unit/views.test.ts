@@ -385,7 +385,7 @@ describe('an approved record shows only what the source pane or the reader needs
   /** What `person records --record-sha256 --brief` prints for one listed record: its cited part. */
   const reply = (cited: Partial<PersonCitedRecordV1>): { readonly ok: true; readonly result: PersonCitedRecordV1 } => ({ ok: true, result: {
     schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256: sha('5') as `sha256:${string}`, policy_id: 'project-members-readable-person-v1',
-    approved_at: APPROVED, all_day: false, participants: [], participants_more: false,
+    approved_at: APPROVED, all_day: false, participants: [],
     decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] }, ...cited,
   } });
 
@@ -398,7 +398,7 @@ describe('an approved record shows only what the source pane or the reader needs
       rationales: { items: [item('r1', 'It funds the launch.')] },
     }), asked)).toEqual({
       title: 'Tuesday sync', approved_at: APPROVED, started_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles', all_day: false, approved_by: 'Maya Chen',
-      participants: ['Maya Chen', 'Ari'], participants_more: false, visibility: 'project',
+      participants: ['Maya Chen', 'Ari'], visibility: 'project',
       decisions: { items: [
         { text: 'Ship annual plans first.', status: 'proposed', excerpts: [{ quote: 'Annual first.', at: '2026-09-15T17:12:00Z' }, { quote: 'Two' }], atom_id: atom('d1') },
         { text: 'Keep monthly plans.', excerpts: [], atom_id: atom('d2') },
@@ -416,7 +416,6 @@ describe('an approved record shows only what the source pane or the reader needs
     expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => entry.atom_id));
     expect(view.decisions.items[0]!.text).toBe('x'.repeat(25_000));
     expect(view.participants).toHaveLength(40);
-    expect(view.participants_more).toBe(false);
   });
 
   it('for the reader, asked by its digest alone, under either policy: every item, each text whole, its approval time, and no quote (ADR-0024)', () => {

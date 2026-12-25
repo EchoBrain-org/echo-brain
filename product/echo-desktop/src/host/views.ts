@@ -383,7 +383,7 @@ export function recordView(raw: unknown, asked: RecordRead): ApprovedRecord {
     ...(record.timezone === undefined ? {} : { timezone: record.timezone }),
     all_day: record.all_day,
     ...(record.approved_by === undefined ? {} : { approved_by: shown(record.approved_by) }),
-    participants: record.participants.map(shown), participants_more: record.participants_more,
+    participants: record.participants.map(shown),
     visibility: RECORD_VISIBILITY[record.policy_id],
     decisions: section(record.decisions), actions: section(record.actions), rationales: section(record.rationales),
   };

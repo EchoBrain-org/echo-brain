@@ -12,7 +12,7 @@ const RECORD = `sha256:${'d'.repeat(64)}`;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const CITED = {
   schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256: RECORD, policy_id: 'project-members-readable-person-v1', title: 'Tuesday sync',
-  approved_at: '2026-09-15T18:30:00.000Z', all_day: false, approved_by: 'Maya Chen', participants: ['Maya Chen'], participants_more: false,
+  approved_at: '2026-09-15T18:30:00.000Z', all_day: false, approved_by: 'Maya Chen', participants: ['Maya Chen'],
   decisions: { items: [{ atom_id: personRecordAtomIdV1(RECORD, 'd1'), text: 'Ship annual plans first.', status: 'decided',
     quotes: [{ quote: 'Annual first.', started_at: '2026-09-15T17:12:00Z' }] }] },
   actions: { items: [{ atom_id: personRecordAtomIdV1(RECORD, 'a1'), text: 'Maya updates the pricing page.', quotes: [] }] },

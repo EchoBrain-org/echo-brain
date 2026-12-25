@@ -14,7 +14,7 @@ let record: ApprovedRecord;
 storeLifecycle();
 beforeEach(() => {
   record = {
-    approved_at: '2026-09-22T09:15:00.000Z', all_day: false, participants: ['Ari'], participants_more: false, visibility: 'approver',
+    approved_at: '2026-09-22T09:15:00.000Z', all_day: false, participants: ['Ari'], visibility: 'approver',
     decisions: { items: [{ text: 'Keep annual plans as priced.', excerpts: [], atom_id: `sha256:${'1'.repeat(64)}` }] }, actions: { items: [] }, rationales: { items: [] },
   };
   rpc.mockReset();

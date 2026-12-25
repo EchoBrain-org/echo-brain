@@ -692,7 +692,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256,
       policy_id: meeting.visibility === 'only_me' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1',
       title: meeting.title, approved_at: meeting.added_at, started_at: meeting.started_at, timezone: meeting.timezone, all_day: false,
-      approved_by: meeting.approved_by, participants: meeting.participants, participants_more: false,
+      approved_by: meeting.approved_by, participants: meeting.participants,
       decisions: section('decision'), actions: section('action'), rationales: section('rationale'),
     }, meeting.project_ids);
   };
