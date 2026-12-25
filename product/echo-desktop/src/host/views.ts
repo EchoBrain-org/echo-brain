@@ -234,13 +234,13 @@ export function recordRead(value: unknown): RecordRead | null {
     ? { record_sha256: record.record_sha256, policy_id: record.policy_id as RecordPolicy } : null;
 }
 
-export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious['purpose'], researchClarification = false, messages?: readonly string[]): Answer {
+export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious): Answer {
   const { result, receipt } = validated(validatePersonAskProgressResultLineV3, raw);
   const { parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
-  if (personAnswerThreadsProblemV1(result, threads, previous, researchClarification) !== null
-      || !personAnswerRecallFitsV1(result.recalled, messages)) throw new ViewError();
+  if (personAnswerThreadsProblemV1(result, threads, previous?.purpose, true) !== null
+      || !personAnswerRecallFitsV1(result.recalled, previous?.messages)) throw new ViewError();
   return { scope, sources, parts, outcome, receipt: { looked_through: receipt.looked_through },
     ...(result.question === undefined ? {} : { question: result.question }),
     ...(result.since === undefined ? {} : { since: result.since.statements }),

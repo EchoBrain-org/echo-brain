@@ -494,7 +494,7 @@ export function personAnswerThreadsProblemV1(answer: Pick<PersonAnswerResponseV8
   if (threads === undefined ? answer.thread !== undefined || answer.merge !== undefined : named.some(index => index >= threads)) return 'unsent';
   if (answer.label !== undefined && previous !== 'follow_up') return 'unasked';
   const awaitingChoice = answer.choices?.[0]?.citation !== undefined;
-  if (answer.choices && (awaitingChoice ? !researchClarification : previous === undefined)) return 'unexpected_choices';
+  if (answer.choices && (awaitingChoice ? !researchClarification || previous === 'ask_again' : previous === undefined)) return 'unexpected_choices';
   if (threads !== undefined && (answer.question === undefined || (previous === undefined && answer.thread === undefined && !awaitingChoice))) return 'unplaced';
   return null;
 }

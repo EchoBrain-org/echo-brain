@@ -342,7 +342,7 @@ function inAskScope(response: PersonAnswerResponseV8, scope: AskScope, previous?
   if (!personAnswerRecallFitsV1(response.recalled, previous?.purpose === 'follow_up' ? previous.messages : undefined)) {
     throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority recalled a message the Ask did not send');
   }
-  const placement = personAnswerThreadsProblemV1(response, threads?.length, previous?.purpose, researchClarification && previous?.purpose !== 'ask_again');
+  const placement = personAnswerThreadsProblemV1(response, threads?.length, previous?.purpose, researchClarification);
   if (placement === 'unexpected_choices') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned clarification choices the Ask did not request');
   if (placement === 'unsent') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority named a thread the Ask did not send');
   if (placement === 'unplaced') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority did not place a question the Ask sent threads for');

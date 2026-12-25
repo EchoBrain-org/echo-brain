@@ -81,7 +81,8 @@ describe('the timeline file (C5)', () => {
     const prior = turn(1, { clarification: ['One.', 'Two.\nAnd three.'] });
     const result = (recalled: number[]) => askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: prior.scope,
       question: 'What did I ask?', outcome: recalled.length ? 'answered' : 'not_found', parts: [], citations: [], recalled });
-    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined, 'follow_up', false, messages);
+    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined,
+      { purpose: 'follow_up', question: prior.text, asked_at: prior.asked_at, statements: [], citations: [], ...(messages === undefined ? {} : { messages }) });
     expect(view([], []).recalled).toEqual([]);
     expect(view([0], ['My question']).recalled).toEqual([0]);
     expect(() => view([], undefined)).toThrow();

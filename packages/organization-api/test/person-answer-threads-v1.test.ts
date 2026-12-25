@@ -106,13 +106,15 @@ describe('where an answer says the question belongs (T2)', () => {
 });
 
 describe('the choices of an answer that asks which one', () => {
-  it('fit an Ask with a previous turn when uncited, and one that takes a question from research when cited', () => {
+  it('fit an Ask with a previous turn when uncited, and one that takes a question from research, never an Ask again, when cited', () => {
     const which = { question: 'Did the Apollo launch date change?', choices };
     const cited = { ...which, choices: choices.map(choice => ({ ...choice, citation: ticket.citation })) };
     expect(personAnswerThreadsProblemV1(which, undefined, 'follow_up')).toBeNull();
     expect(personAnswerThreadsProblemV1(which, undefined, undefined)).toBe('unexpected_choices');
     expect(personAnswerThreadsProblemV1(cited, undefined, undefined, true)).toBeNull();
     expect(personAnswerThreadsProblemV1(cited, undefined, 'follow_up')).toBe('unexpected_choices');
+    expect(personAnswerThreadsProblemV1(cited, undefined, 'follow_up', true)).toBeNull();
+    expect(personAnswerThreadsProblemV1(cited, undefined, 'ask_again', true)).toBe('unexpected_choices');
   });
 });
 
