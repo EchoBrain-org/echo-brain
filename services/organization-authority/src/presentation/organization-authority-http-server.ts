@@ -15,7 +15,7 @@ import {
   validateProjectMemberAddV1, validateProjectMemberSetV1, validateProjectMemberRemoveV1, validateProjectMutationReceiptV1,
   validateProjectContextAssociateV1, validateProjectContextDissociateV1,
   validatePersonUpdateRequestId,
-  validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateStatusResultV3,
+  validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3,
   type ProjectPageRequestV2,
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
@@ -752,7 +752,7 @@ async function projectRoute(
     return response => projectResponse(response, 200, application.readProjectV2(token, project), validateProjectSummaryV2);
   }
   const id = projectInput(validatePersonUpdateRequestId, uploadPath[0]);
-  return response => projectResponse(response, 200, application.uploadStatusV3(token, id), validatePersonUpdateStatusResultV3);
+  return response => projectResponse(response, 200, application.uploadStatusV3(token, id), validatePersonUpdateSavedV3);
 }
 
 export function createOrganizationAuthorityHttpServer(

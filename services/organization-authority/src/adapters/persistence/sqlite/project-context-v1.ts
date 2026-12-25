@@ -4,12 +4,12 @@ import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
 import { canonicalJson, canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateStatusV3, validatePersonUpdateSubmitV3,
+  validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateSubmitV3,
   validateProjectCreateReceiptV1, validateProjectMembersV1,
   validateProjectDirectoryV1, validateProjectMutationReceiptV1, validateProjectListV2,
   validateProjectSettingsReceiptV1, validateProjectSummaryV2, validateOrganizationDirectoryV1,
   type OrganizationDirectorySearchV1, type OrganizationDirectoryV1,
-  type PersonUpdateReceiptV3, type PersonUpdateStatusResultV3, type PersonUpdateSubmitV3,
+  type PersonUpdateReceiptV3, type PersonUpdateSavedV3, type PersonUpdateSubmitV3,
   type ProjectContextAssociateV1, type ProjectContextBrowseV1, type ProjectContextDissociateV1,
   type ProjectCreateReceiptV1, type ProjectCreateV1,
   type ProjectDirectorySearchV1, type ProjectDirectoryV1, type ProjectIdV1,
@@ -314,16 +314,9 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
     const page = remaining.slice(0, limit);
     return { items: page, next_cursor: next(remaining, page, limit) ? encodeProjectCursorV1(scope, [page.at(-1)!.display_name, page.at(-1)!.membership_id]) : null };
   }
-  /** The full receipt names projects, so the caller needs a current grant on every one of them. */
-  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateStatusResultV3 {
+  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateSavedV3 {
     this.open(); this.require(snapshot, 'upload_status_v3'); if (snapshot.scope.operation !== 'upload_status_v3' || snapshot.scope.request_id !== requestId) throw new Error('project context scope mismatch'); const row = this.store.sourceOwned(snapshot.person, requestId); if (row === undefined) denied();
-    const association_project_ids = storedProjectIdsV1(row.submitted_association_project_ids_json); const audience = storedUploadAudienceV3(row);
-    const named = [...association_project_ids, ...(audience.kind === 'projects' ? audience.project_ids : audience.kind === 'project' ? [audience.project_id] : [])];
-    if (!named.every((project_id) => snapshot.grants.some((grant) => grant.project_id === project_id))) {
-      return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateSavedV3({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, status: 'stored' }));
-    }
-    // Wire shape: released clients require the `metadata` key, so it stays as a constant.
-    return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateStatusV3({ schema_version: 3, kind: 'echo-person-update-status-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, association_project_ids, audience, status: 'stored', metadata: 'ready' }));
+    return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateSavedV3({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, status: 'stored' }));
   }
   revalidateAndAuditRelease<Response extends ProjectReadResponseV1>(snapshot: ProjectAuthorizationSnapshotV1, currentActor: PersonAccessAuthorization, response: Response): Response { this.open(); this.known(snapshot); return this.store.release(snapshot, currentActor, response); }
 

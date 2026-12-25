@@ -159,9 +159,8 @@ describe('real CLI -> loopback HTTP -> application -> Authority state, fixture a
     const alpha = await create('Synthetic Alpha'); await member(alpha, 'bob', 'lead');
     const receipt = await ok<PersonUpdateReceiptV3>('alice', uploadArgv(alpha, 'project', alpha));
     expect(readable('bob', receipt.context_id)).toBe(true);
-    expect((await ok('alice', ['updates', 'status-v3', '--request-id', receipt.request_id])).metadata).toBe('ready');
     await ok('bob', ['projects', 'member-remove', '--request-id', h.requestId(), '--project-id', alpha, '--membership-id', PEOPLE.alice.membership_id]);
-    // Alice has left the note's project, so her status is the saved-only proof with no metadata (ADR-0023); Bob still reads it.
+    // Alice has left the note's project, and still reads that it is stored (ADR-0023); Bob still reads it.
     expect(await ok('alice', ['updates', 'status-v3', '--request-id', receipt.request_id])).toMatchObject({ kind: 'echo-person-update-saved-v3', context_id: receipt.context_id });
     expect(readable('bob', receipt.context_id)).toBe(true);
     // Alice leaves the organization as well: Bob still reads it.

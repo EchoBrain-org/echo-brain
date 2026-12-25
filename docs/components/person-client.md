@@ -131,7 +131,7 @@ The `person updates` commands submit and inspect original text uploads, and
 `person open --ref note:<context-id>` reads one.
 `submit-v3 --audience only-me|team|project|projects` selects access at upload
 (`project` requires `--audience-project-id`, `projects` requires
-`--audience-project-ids-json`); `status-v3` reports the saved receipt. Only me
+`--audience-project-ids-json`); `status-v3` reports only that the note is stored. Only me
 is the default. No Slack approval, provider code, background upload, or local
 queue is required. Exact reads return only authorized originals;
 submit-v3/status-v3 remain content-free. The V2 `updates search` and the

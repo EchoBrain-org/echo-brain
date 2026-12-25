@@ -1817,9 +1817,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'GET' && noteStatus) {
       const saved = join(home, `saved-${noteStatus[1]}.json`);
       if (!existsSync(saved)) return failure('not_found', 404);
-      const receipt = JSON.parse(readFileSync(saved, 'utf8')) as Record<string, unknown>;
-      delete receipt.state;
-      return json({ ...receipt, kind: 'echo-person-update-status-v3', status: 'stored', metadata: 'ready' });
+      const { request_id, context_id, received_at } = JSON.parse(readFileSync(saved, 'utf8')) as Record<string, unknown>;
+      return json({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id, context_id, received_at, status: 'stored' });
     }
     const upload = /^\/v2\/person\/documents\/([0-9a-f-]{36})$/.exec(path);
     if (method === 'PUT' && upload) {

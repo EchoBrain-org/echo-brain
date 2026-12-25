@@ -430,7 +430,7 @@ Saves one UTF-8 text original (of any size that fits one 1 MiB request) with ind
 `,
   "updates-status-v3": `usage: echo-brain person updates status-v3 --request-id <uuid>
 
-Shows the saved V3 receipt, selected audience union and immutable initial association set; its metadata is always ready. Later association changes do not alter this receipt.
+Shows that your note is stored: its request ID, its context ID and when it was received. It names no project and no audience; person open --ref note:<context-id> shows its visibility and the projects of yours it is filed in.
 `,
   employee: `usage: echo-brain person employee <list|invite|reissue|revoke> [options]
 

@@ -420,15 +420,13 @@ export function abandonView(raw: unknown, requestId: string): null {
   return null;
 }
 
-/** The saved-only status is sent once you leave a project the note names. */
-const NOTE_STATUS: ReadonlySet<unknown> = new Set(['echo-person-update-status-v3', 'echo-person-update-saved-v3']);
 function receivedNoteAt(value: Json): { received_at?: string } {
   return typeof value.received_at === 'string' && !Number.isNaN(Date.parse(value.received_at)) ? { received_at: value.received_at } : {};
 }
 
 export function writeStatusView(raw: unknown, kind: 'note' | 'document'): WriteStatus {
   const value = object(kind === 'document' ? unwrap(raw) : raw);
-  if (kind === 'note') return NOTE_STATUS.has(value.kind) && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
+  if (kind === 'note') return value.kind === 'echo-person-update-saved-v3' && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
   return value.state === 'saved' ? { state: 'saved', ...extraction(value) } : { state: 'unknown' };
 }
 

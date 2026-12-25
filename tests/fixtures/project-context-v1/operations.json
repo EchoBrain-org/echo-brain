@@ -60,7 +60,7 @@
     {
       "id": "updates-status-v3",
       "argv": ["updates", "status-v3", "--request-id", "00000000-0000-4000-8000-000000000006"],
-      "http": { "method": "GET", "path": "/v3/person/updates/00000000-0000-4000-8000-000000000006", "status": 200, "response": { "schema_version": 3, "kind": "echo-person-update-status-v3", "request_id": "00000000-0000-4000-8000-000000000006", "context_id": "ctx_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "received_at": "2026-09-21T22:01:00.000Z", "association_project_ids": ["prj_11111111-1111-4111-8111-111111111111"], "audience": { "kind": "project", "project_id": "prj_11111111-1111-4111-8111-111111111111" }, "status": "stored", "metadata": "pending" } }
+      "http": { "method": "GET", "path": "/v3/person/updates/00000000-0000-4000-8000-000000000006", "status": 200, "response": { "schema_version": 3, "kind": "echo-person-update-saved-v3", "request_id": "00000000-0000-4000-8000-000000000006", "context_id": "ctx_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "received_at": "2026-09-21T22:01:00.000Z", "status": "stored" } }
     },
     {
       "id": "person-directory",

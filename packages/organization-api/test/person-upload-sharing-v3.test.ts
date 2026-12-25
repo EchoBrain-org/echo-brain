@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   validatePersonDocumentMetadataV2, validatePersonDocumentReceiptV2, validatePersonDocumentSavedV2, validatePersonDocumentSearchV2,
-  validatePersonDocumentUploadMetadataV2, validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateStatusResultV3, validatePersonUpdateSubmitV3,
+  validatePersonDocumentUploadMetadataV2, validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateSubmitV3,
 } from '../src/index.js';
 
 const first = 'prj_00000000-0000-4000-8000-000000000001';
@@ -51,12 +51,10 @@ describe('reader-scoped upload releases (ADR-0023)', () => {
     expect(() => validatePersonDocumentSavedV2({ schema_version: 2, kind: 'echo-person-document-saved-v2', request_id: null, document_id: document.document_id, received_at, state: 'saved' })).toThrow();
   });
 
-  it('serves a note status in full or as a saved proof with no project coordinates', () => {
+  it('serves a note status as a saved proof with no project coordinates', () => {
     const saved = { schema_version: 3, kind: 'echo-person-update-saved-v3', request_id, context_id, received_at, status: 'stored' };
-    expect(validatePersonUpdateStatusResultV3(saved)).toEqual(saved);
-    expect(validatePersonUpdateStatusResultV3({ ...saved, kind: 'echo-person-update-status-v3', association_project_ids: associations, audience, metadata: 'ready' }))
-      .toMatchObject({ kind: 'echo-person-update-status-v3', audience });
-    for (const extra of [{ audience }, { association_project_ids: [] }, { metadata: 'ready' }]) expect(() => validatePersonUpdateSavedV3({ ...saved, ...extra })).toThrow();
+    expect(validatePersonUpdateSavedV3(saved)).toEqual(saved);
+    for (const extra of [{ audience }, { association_project_ids: associations }]) expect(() => validatePersonUpdateSavedV3({ ...saved, ...extra })).toThrow();
     expect(() => validatePersonUpdateSavedV3({ ...saved, status: 'pending' })).toThrow();
   });
 });

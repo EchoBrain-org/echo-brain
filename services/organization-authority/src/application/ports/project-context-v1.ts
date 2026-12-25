@@ -1,7 +1,7 @@
 import type { Sha256Digest } from '@echo-brain/federation-protocol';
 import type {
   PersonUpdateReceiptV3,
-  PersonUpdateStatusResultV3,
+  PersonUpdateSavedV3,
   PersonUpdateSubmitV3,
   OrganizationDirectorySearchV1,
   OrganizationDirectoryV1,
@@ -47,7 +47,7 @@ export interface ProjectContextApplicationV1 {
   archiveProject(accessToken: string, request: ProjectArchiveV1): ProjectSettingsReceiptV1;
   leaveProject(accessToken: string, request: ProjectLeaveV1): ProjectSettingsReceiptV1;
   submitUploadV3(accessToken: string, request: PersonUpdateSubmitV3): PersonUpdateReceiptV3;
-  uploadStatusV3(accessToken: string, requestId: string): PersonUpdateStatusResultV3;
+  uploadStatusV3(accessToken: string, requestId: string): PersonUpdateSavedV3;
 }
 
 /** `project_list` only captures grants; no route may release it. */
@@ -95,7 +95,7 @@ export interface ProjectAuthorizationSnapshotV1 {
 
 export type ProjectReadResponseV1 =
   | ProjectListV2 | ProjectSummaryV2 | ProjectMembersV1 | ProjectDirectoryV1 | OrganizationDirectoryV1
-  | PersonUpdateStatusResultV3;
+  | PersonUpdateSavedV3;
 
 /** Select permitted candidates before matching or paging. Missing and inaccessible ids give the same not_found. */
 export interface ProjectContextReadTransactionV1 {
@@ -105,7 +105,7 @@ export interface ProjectContextReadTransactionV1 {
   listMembers(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectContextBrowseV1): ProjectMembersV1;
   searchDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectDirectorySearchV1): ProjectDirectoryV1;
   searchOrganizationDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1;
-  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateStatusResultV3;
+  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateSavedV3;
   /**
    * Commits the audit, derived from this exact response, before it returns the copy to release. No await or provider
    * call may intervene, and the caller resolves `currentActor` here, not before selection.

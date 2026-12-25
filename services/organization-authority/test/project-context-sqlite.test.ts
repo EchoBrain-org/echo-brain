@@ -320,11 +320,10 @@ describe("SQLite project context V1", () => {
       ]));
       expect(transaction.searchDirectory(snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, query: "member", limit: 10 }).items).toContainEqual(expect.objectContaining({ membership_id: MEMBER.membership_id }));
 
-      // The status keeps the receipt's initial coordinates; the association edits changed only the current association.
       const statusSnapshot = snapshot(transaction, OWNER, { operation: "upload_status_v3", request_id: receipt.request_id });
       const status = transaction.uploadStatusV3(statusSnapshot, receipt.request_id);
       expect(() => transaction.uploadStatusV3(statusSnapshot, requestId(999))).toThrow("project context scope mismatch");
-      expect(status).toMatchObject({ context_id: receipt.context_id, association_project_ids: [], audience: { kind: "project", project_id: project.project_id } });
+      expect(status).toMatchObject({ context_id: receipt.context_id, status: "stored" });
       expect(transaction.revalidateAndAuditRelease(statusSnapshot, authorization(), status)).toEqual(status);
     });
     expect(database.prepare("SELECT project_id FROM authority_project_context_associations_v1 WHERE context_id = ?").all(receipt.context_id)).toEqual([{ project_id: project.project_id }]);
@@ -357,14 +356,14 @@ describe("SQLite project context V1", () => {
     expect(() => submit(recovered, project.project_id, { kind: "team" }, 22, MEMBER)).toThrow();
     expect(recovered.withReadTransaction(transaction => transaction.uploadStatusV3(
       snapshot(transaction, OWNER, { operation: "upload_status_v3", request_id: receipt.request_id }), receipt.request_id,
-    ))).toEqual(expect.objectContaining({
+    ))).toEqual({
+      schema_version: 3,
+      kind: "echo-person-update-saved-v3",
       request_id: receipt.request_id,
       context_id: receipt.context_id,
-      association_project_ids: receipt.association_project_ids,
-      audience: receipt.audience,
-      kind: "echo-person-update-status-v3",
+      received_at: receipt.received_at,
       status: "stored",
-    }));
+    });
   });
 
   it("keeps tenure and audience checks ahead of candidate release", () => {

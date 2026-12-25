@@ -74,7 +74,7 @@ it('runs submit/status from the exact packed Person CLI without an admitted meet
     expect(await runPersonClientCli(['updates', 'submit-v3', '--request-id', requestId, '--title', 'Release', '--file', path], dependencies), errors).toBe(0);
     expect(JSON.parse(output)).toMatchObject({ kind: 'echo-person-update-receipt-v3', state: 'received', request_id: requestId }); output = '';
     expect(await runPersonClientCli(['updates', 'status-v3', '--request-id', requestId], dependencies), errors).toBe(0);
-    expect(JSON.parse(output)).toMatchObject({ kind: 'echo-person-update-status-v3', status: 'stored', request_id: requestId });
+    expect(JSON.parse(output)).toMatchObject({ kind: 'echo-person-update-saved-v3', status: 'stored', request_id: requestId });
     expect(output).not.toContain('We agreed');
     const found = JSON.parse(output) as { context_id: string }; output = '';
     expect(await runPersonClientCli(['open', '--ref', `note:${found.context_id}`], dependencies), errors).toBe(0);

@@ -252,15 +252,6 @@ describe('frozen project context CLI contract', () => {
     }
   });
 
-  it('prints the saved-only V3 note status an uploader gets after leaving a named project', async () => {
-    const requestId = '00000000-0000-4000-8000-000000000031';
-    const saved = { schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: requestId, context_id: `ctx_${'d'.repeat(64)}`, received_at: now, status: 'stored' };
-    const result = await run({ argv: ['updates', 'status-v3', '--request-id', requestId] }, async url => {
-      expect(String(url)).toBe(`https://authority.example/v3/person/updates/${requestId}`); return json(saved);
-    });
-    expect(result.code, result.stderr).toBe(0); expect(JSON.parse(result.stdout)).toEqual(saved);
-  });
-
   it('sends a note past 16 KiB: its bound is the Authority\'s note request bound, and past it the note is not sent and says why', async () => {
     const bodies: string[] = [];
     const receipt = (body: PersonUpdateSubmitV3) => ({ ...operation('updates-submit-v3').http.response, request_id: body.request_id,
@@ -294,7 +285,7 @@ describe('frozen project context CLI contract', () => {
     const request: { -readonly [K in keyof PersonUpdateSubmitV3]: PersonUpdateSubmitV3[K] } = { ...validatePersonUpdateSubmitV3(upload.http.body),
       association_project_ids: [otherProject as ProjectIdV1], audience: { kind: 'project', project_id: projectId as ProjectIdV1 } };
     const original = structuredClone(request);
-    const status = { ...operation('updates-status-v3').http.response, association_project_ids: [otherProject] };
+    const status = operation('updates-status-v3').http.response;
     const paths: string[] = [];
     const client = new PersonClient({ home_directory: home, now: () => now, fetch: async (url, init) => {
       paths.push(new URL(String(url)).pathname);
