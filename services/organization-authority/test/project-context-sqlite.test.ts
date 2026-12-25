@@ -258,6 +258,24 @@ describe("SQLite project context V1", () => {
     });
   });
 
+  it("leaves a removed member, and a person who left the organization, off the member list", () => {
+    const { database, repository } = open();
+    const { project_id } = createProject(repository);
+    const LEFT: AuthorityPersonMembershipBinding = { ...OWNER, principal_id: "prn_left", membership_id: "mem_44444444-4444-4444-8444-444444444444", membership_type: "employee" };
+    addMembership(database, LEFT, "Left Person", "left@example.test");
+    setMember(repository, project_id, OWNER, MEMBER, "member", 2);
+    setMember(repository, project_id, OWNER, LEFT, "member", 3);
+    const names = () => repository.withReadTransaction(transaction => transaction.listMembers(
+      snapshot(transaction, OWNER, { operation: "members", project_id }), { project_id },
+    ).items.map(item => item.display_name));
+    expect(names()).toEqual(["Left Person", "Member", "Owner"]);
+    const remove = { schema_version: 1 as const, kind: "echo-project-member-remove-v1" as const, request_id: requestId(4), project_id, membership_id: MEMBER.membership_id };
+    repository.withWriteTransaction(transaction => transaction.removeMember(snapshot(transaction, OWNER, { operation: "member_remove", request: remove }), remove));
+    expect(names()).toEqual(["Left Person", "Owner"]);
+    revokeMembership(database, LEFT);
+    expect(names()).toEqual(["Owner"]);
+  });
+
   it("releases and audits an organization directory page as its own operation", () => {
     const { database, repository } = open();
     const released = repository.withReadTransaction(transaction => {
