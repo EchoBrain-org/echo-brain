@@ -138,6 +138,15 @@ describe("Authority approval decision schema", () => {
       .toThrow(/only permits queued-staged-superseded/);
   });
 
+  it("keeps a proposal's candidate and approval id through its freeze", () => {
+    seedCandidate(database);
+    const freezeAs = (column: string, value: string, approval: string) => () => database.prepare(`UPDATE authority_live_approval_outbox_v2 SET ${column} = ?, state = 'staged',
+      approved_snapshot_json = ?, approved_snapshot_sha256 = ?, suggested_projects_json = '[]' WHERE candidate_id = 'cnd_1'`).run(value, JSON.stringify({ approval_id: approval }), DIGEST);
+    expect(freezeAs("candidate_id", "cnd_9", "apr_1")).toThrow(/only permits queued-staged-superseded/);
+    expect(freezeAs("approval_id", "apr_9", "apr_9")).toThrow(/only permits queued-staged-superseded/);
+    expect(freezeAs("approval_id", "apr_1", "apr_1")).not.toThrow();
+  });
+
   it("refuses a decision body that does not match its row, NULL fields included", () => {
     seedCandidate(database);
     freeze(database, "cnd_1", "apr_1", [PROJECT_A]);
