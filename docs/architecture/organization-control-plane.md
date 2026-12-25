@@ -244,7 +244,11 @@ retired ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). No
 configured tool returns an empty list; an unavailable connection returns an
 unavailable row. An active Slack tool reports its workspace separately from
 the member's unlinked, linked, or revoked status. Failed reads return an
-error, never an inferred link status. The desktop app's Account > Connected
+error, never an inferred link status. The Authority checks the sign-in before
+it reads any tool, and again after the tools answer. If the person, the
+membership or the session changed in between, the read fails as
+`unauthorized`. A list that names the same tool twice fails the read.
+The desktop app's Account > Connected
 tools page is bound to the signed-in membership and clears when it changes,
 including between two employees with the same display name. Ask and Sources
 retain their existing Authority permissions without a Slack link. The provider
