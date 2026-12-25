@@ -188,7 +188,7 @@ describe("the writer's view", () => {
   it("shows a member's row facts and never its text", () => {
     const member = agenticWriterListMemberV1({ short: "E3", item: { ...pageRow("1441793", "Gate reviews — EVT pass, DVT hold, PVT pending"), text: "Released section text" } }, false);
     expect(member).toEqual({
-      id: "E3", kind: "page", title: "Gate reviews — EVT pass, DVT hold, PVT pending", status: "current",
+      id: "E3", kind: "page", title: "Gate reviews — EVT pass, DVT hold, PVT pending", status: "current", private: true,
       dates: { created: "2026-10-04T23:12:00.000Z", updated: "2026-10-04T23:38:00.000Z" }, date: "2026-10-04", date_kind: "version_created", checked: false,
     });
     // @ts-expect-error a writer member never carries text

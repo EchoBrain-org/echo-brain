@@ -501,7 +501,12 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
       notice: partialNotice("Decisions"), lists: [{ id: "L1", members: ids(1, 3), filter_applied: { kind: "applied", status: "partial" } }],
       check: ({ steps }) => expect(steps[1]!.last_results[0].note).toContain("some items do not record open or done; they are included") },
     { id: "X35c", name: "makes a writer's sentence citing E2 and E3 private: it cites the approver_only row it saw beside team text", ...x35([SHARED, RESTRICTED], "E3"), w: [say(DRAWINGS, ["E2", "E3"])], says: [cite(DRAWINGS, 2)],
-      check: run => { expect(run.writer[0]!.lists[0].members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label }); visibilities(["decision", "team"], ["action", "approver_only"])(run); } },
+      check: run => {
+        const members = run.writer[0]!.lists[0].members;
+        expect(members[0]).not.toHaveProperty("private");
+        expect(members[1]).toMatchObject({ id: "E2", title: RESTRICTED.list_label, private: true });
+        visibilities(["decision", "team"], ["action", "approver_only"])(run);
+      } },
     // Visibility follows citations (ADR-0054): a sentence on text and a list carries every row of the list, whatever its
     // visibility, so losing access to any row hides the sentence.
     { id: "X35c", name: "cites a project row of a list the writer saw beside the text it read", ...x35([PROJECT_ROW], "E2"), w: [say(DRAWINGS, ["E2", "L1"])], says: [cite(DRAWINGS, 2, true)], check: visibilities(["decision", "team"], ["action", "project"]) },

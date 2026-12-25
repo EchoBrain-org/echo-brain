@@ -71,6 +71,43 @@ describe('Ask answers that draft follow-ups (ADR-0053)', () => {
     expect(h.audit[0]!.answer_sha256).not.toBeNull();
   });
 
+  it('marks private evidence for the writer and saves separate, self-contained follow-ups for a mixed handoff', async () => {
+    const question = 'What do I know privately about event EV-82 and what should the stage crew do? Draft the follow-ups.';
+    const note = (id: string, text: string, visibility: 'only_me' | 'project') => record(id, text, {
+      kind: 'note', label: 'EV-82', visibility, occurred_at: '2026-11-18',
+      citation: { kind: 'source_revision', source_id: `source:${id.repeat(64)}`, revision_id: 'r1',
+        source_sha256: canonicalSha256(id), representation_sha256: canonicalSha256(text), anchor_sha256: canonicalSha256({ id }) },
+    });
+    const personal = note('a', 'Call the sponsor tomorrow morning about the budget cap.', 'only_me');
+    const project = note('b', 'Stage crew to test 3 M72 microphones on Stage 2 before Nov 20 at 10 AM.', 'project');
+    const call = 'Call the sponsor about the EV-82 budget cap on the morning of Nov 19';
+    const check = 'Test 3 M72 microphones for EV-82 on Stage 2 before Nov 20 at 10 AM';
+    const h = harness({
+      desk: { search: async () => result([personal, project]) },
+      research: async session => {
+        await admit(session);
+        await session.call('search', { query: 'EV-82' });
+        await admit(session, 'observed');
+        expect(await session.call('finish', { ...found, parts: [{ question, notes: '', needs: [
+          { need: 'private and crew actions', kind: 'content', status: 'found', evidence: ['E1', 'E2'] },
+        ] }] })).toMatchObject({ accepted: true });
+      },
+      reply: { ...writerReply([{ text: call, evidence: ['E1'] }, { text: check, evidence: ['E2'] }]),
+        follow_ups: [{ task: call, due_on: '2026-11-19', about: 'E1' }, { task: check, due_on: '2026-11-20', about: 'E2' }] },
+    });
+    const { response } = await h.ask.answerWithResearch({ question });
+    const writer = h.inputs[0]!;
+    const { evidence } = JSON.parse(writer.user_prompt);
+    expect(evidence).toMatchObject([{ id: 'E1', text: personal.text, private: true }, { id: 'E2', text: project.text }]);
+    expect(evidence[1]).not.toHaveProperty('private');
+    expect(writer.user_prompt).not.toMatch(/only_me|source:[0-9a-f]{64}|receipt_sha256/u);
+    expect(response.parts[0]!.statements).toMatchObject([{ private: true, citation_indexes: [0] }, { private: false, citation_indexes: [1] }]);
+    expect(h.saved).toEqual([[
+      { item_id: askFollowUpItemIdV1(REQUEST, 0), task: call, due_on: '2026-11-19', about: personal.citation },
+      { item_id: askFollowUpItemIdV1(REQUEST, 1), task: check, due_on: '2026-11-20', about: project.citation },
+    ]]);
+  });
+
   it('runs the writer with no evidence for a follow-up about nothing ECHO knows, and saves what it drafted', async () => {
     const search = vi.fn(async () => result([]));
     const h = harness({

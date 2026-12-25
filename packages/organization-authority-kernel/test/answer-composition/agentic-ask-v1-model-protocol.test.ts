@@ -262,11 +262,15 @@ describe("agentic Ask model protocol parity", () => {
       expect((schema.properties as { follow_ups: object }).follow_ups).not.toHaveProperty("maxItems");
       expect((schema.properties as { follow_ups: { items: { properties: { task: object } } } }).follow_ups.items.properties.task).not.toHaveProperty("maxLength");
     }
-    // The prompt shows the key it adds, with an example draft the parser keeps.
     const last = ANSWER_FOLLOW_UPS_PROMPT.split("\n").at(-1)!;
     const shape = JSON.parse(last.slice(last.indexOf("{"))) as Schema;
     expect(Object.keys(shape)).toEqual(["follow_ups"]);
-    expect(parseBlocksAnswer({ ...reply, ...shape }).follow_ups).toEqual(shape.follow_ups);
+    const examples = parseBlocksAnswer({ ...reply, ...shape }).follow_ups;
+    expect(examples).toEqual(shape.follow_ups);
+    expect(examples).toHaveLength(2);
+    expect(examples![0]).not.toHaveProperty("owner");
+    expect(examples![0]!.task).toMatch(/\d+ (AM|PM)/u);
+    expect(examples![1]!.task).toMatch(/morning|afternoon|evening/u);
   });
 
   it("names the actual keys when the root shape is wrong", () => {

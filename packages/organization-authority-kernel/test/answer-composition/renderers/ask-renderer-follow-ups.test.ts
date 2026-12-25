@@ -81,6 +81,32 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     expect(again.inputs[0]!.schema).toBe(answerBlocksSinceFollowUpsSchema);
   });
 
+  it("shows the two-draft example only when the writer has both private and shared evidence", async () => {
+    const privateRecord = record("r2", "Review the estimate.", { visibility: "approver_only" });
+    for (const items of [[decided], [ticket, privateRecord]]) {
+      const run = alone({ bundle: bundle(items), replies: [answered([])], request_id: REQUEST });
+      await run.render();
+      const prompt = run.inputs[0]!.system_prompt;
+      expect(prompt).not.toContain("For a mixed request");
+      expect(prompt).toContain('"owner":"<who does it>"');
+    }
+    const run = alone({ bundle: bundle([privateRecord, decided]), replies: [answered([])], request_id: REQUEST });
+    await run.render();
+    expect(run.inputs[0]!.system_prompt).toContain("For a mixed request");
+    expect(run.inputs[0]!.schema).toBe(answerBlocksFollowUpsSchema);
+  });
+
+  it("ignores a private search hit the writer never sees when choosing the draft example", async () => {
+    const research = bundle([decided]);
+    for (const item of [ticketRow(2), ticketBody(2, "Too long to fit. ".repeat(5_000))]) {
+      const hit = { short: "E2", source: "tickets", item, full: false, opened: false, preloaded: false, touched: 2, cited_by_plan: false };
+      const run = alone({ bundle: { ...research, items: [...research.items, hit] }, replies: [answered([])], request_id: REQUEST });
+      const { result } = await run.render();
+      expect(result.writer_evidence).toEqual(["E1"]);
+      expect(run.inputs[0]!.system_prompt.endsWith(ANSWER_FOLLOW_UPS_PROMPT)).toBe(true);
+    }
+  });
+
   it("drops what a writer drafts when the request saves no follow-ups, so the answer lists none", async () => {
     const { rendered, corrections } = await observed(() => alone({ bundle: bundle([decided]), replies: [answered([{ task: "Call the vendor", owner: "Sam Lee" }])] }).render());
     expect(rendered.result.response).not.toHaveProperty("follow_ups");
@@ -151,6 +177,7 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
     }] });
     const { rendered, corrections } = await observed(() => run.render());
     expect(JSON.parse(run.inputs[0]!.user_prompt).lists[0].members.map((member: { id: string }) => member.id)).not.toContain(last);
+    expect(run.inputs[0]!.system_prompt.endsWith(ANSWER_MIXED_FOLLOW_UPS_PROMPT)).toBe(true);
     expect(rendered.result.response.citations).toHaveLength(rows.length + 1);
     expect(rendered.result.follow_ups[0]).toMatchObject({ task: "Check the last ticket" });
     expect(rendered.result.follow_ups[0]).not.toHaveProperty("about");
@@ -256,6 +283,14 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
   // Seen live on 2026-12-03: "also ask Maya to send the slides" was drafted as the asker's own task to ask her.
   it("tells the writer a request to ask someone to do something is that person's task", () => {
     expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/to ask, tell or have someone do something is that person's task/u);
+  });
+
+  it("keeps private steps out of handoffs and preserves actionable details outside the answer", () => {
+    expect(ANSWER_PROMPT).toMatch(/"private": true.*handoff/u);
+    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/separate.*private.*handoff/iu);
+    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/"task".*identifiers.*locations.*dates.*times.*timing/iu);
+    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/"owner".*role.*group/iu);
+    expect(ANSWER_FOLLOW_UPS_PROMPT).toMatch(/status question.*\[\]/iu);
   });
 
   it("drafts a follow-up about nothing ECHO knows: the writer runs with no evidence, and the answer says it drafted one", async () => {
