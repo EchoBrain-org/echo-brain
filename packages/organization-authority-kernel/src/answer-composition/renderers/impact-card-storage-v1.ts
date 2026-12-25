@@ -155,7 +155,7 @@ export function refreshImpactCardV1(stored: StoredImpactCardV1, fresh: readonly 
     if (item === null) return false;
     const named = itemOf(stored.citations[index]);
     if (named === undefined || named !== itemOf(item.citation.citation)) return false;
-    const pointer = canonicalJson(item.citation.citation as never);
+    const pointer = canonicalJson(item.citation.citation);
     if (shown.has(pointer)) return false;
     shown.add(pointer);
     return true;

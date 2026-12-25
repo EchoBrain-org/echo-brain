@@ -766,7 +766,7 @@ export function createPersonRecordSearchRouteV1(
       result_count: input.response.items.length,
       response_sha256: canonicalSha256(JSON.parse(canonicalJson(input.desk_items === undefined
         ? input.response
-        : { response: input.response, desk_items: input.desk_items, ...(input.unchecked === undefined ? {} : { unchecked: input.unchecked }) })) as never),
+        : { response: input.response, desk_items: input.desk_items, ...(input.unchecked === undefined ? {} : { unchecked: input.unchecked }) }))),
       checked_at: input.current.checked_at,
     });
     const release: PersonRecordSearchBatchReleaseV1 = Object.freeze({

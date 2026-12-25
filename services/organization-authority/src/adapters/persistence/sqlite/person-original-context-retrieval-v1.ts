@@ -640,7 +640,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
 
   private representationChunks(row: Pick<DocumentRow, "representation_json" | "representation_sha256">): readonly unknown[] {
     try {
-      if (canonicalSha256(JSON.parse(row.representation_json) as never) !== row.representation_sha256) unavailable();
+      if (canonicalSha256(JSON.parse(row.representation_json)) !== row.representation_sha256) unavailable();
       const content = JSON.parse(row.representation_json) as { readonly kind?: unknown; readonly chunks?: unknown };
       if (content.kind !== "document-text" || !Array.isArray(content.chunks)) unavailable();
       return Object.freeze([...content.chunks]);

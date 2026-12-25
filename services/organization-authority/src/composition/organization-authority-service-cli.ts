@@ -41,13 +41,13 @@ const PROCESS_IO: OrganizationAuthorityServiceCliIo = {
 const CLEAN_LIVE_WORKER_FAILURE_EVENT_V1 = canonicalJson({
   schema_version: 1,
   kind: "echo-clean-live-worker-failed-v1",
-} as never);
+});
 
 // Must never carry the failure.
 const CLEAN_LIVE_STARTUP_FAILURE_EVENT_V1 = canonicalJson({
   schema_version: 1,
   kind: "echo-clean-live-startup-failed-v1",
-} as never);
+});
 
 function flags(
   argv: readonly string[],
@@ -140,7 +140,7 @@ export async function runOrganizationAuthorityServiceCli(
       const receipt = await requestStagingSyntheticPrivateDmCanaryV1({
         release_id: stagingCanaryReleaseId(argv.slice(1)),
       });
-      io.stdout(`${canonicalJson(receipt as never)}\n`);
+      io.stdout(`${canonicalJson(receipt)}\n`);
       return 0;
     }
     if (argv[0] !== "serve") throw new Error(USAGE);
@@ -301,10 +301,10 @@ export async function runOrganizationAuthorityServiceCli(
         io.stderr(`${CLEAN_LIVE_WORKER_FAILURE_EVENT_V1}\n`);
       },
       on_worker_telemetry: (event) => {
-        io.stderr(`${canonicalJson(event as never)}\n`);
+        io.stderr(`${canonicalJson(event)}\n`);
       },
       on_search_capacity: (event) => {
-        io.stderr(`${canonicalJson({ schema_version: 1, kind: "echo-clean-live-search-capacity-v1", ...event } as never)}\n`);
+        io.stderr(`${canonicalJson({ schema_version: 1, kind: "echo-clean-live-search-capacity-v1", ...event })}\n`);
       },
       ...(parsed["--worker-interval-ms"] === undefined
         ? {}
@@ -334,7 +334,7 @@ export async function runOrganizationAuthorityServiceCli(
         schema_version: 1,
         kind: "echo-clean-live-runtime-ready-v1",
         processing: runtime.processing,
-      } as never)}\n`,
+      })}\n`,
     );
     // Liveness starts only now: a failed or pending runtime open must not make staging look alive.
     journeyTelemetry.start();

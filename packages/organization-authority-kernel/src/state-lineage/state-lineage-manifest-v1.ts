@@ -7,7 +7,6 @@ import {
 } from "@echo-brain/federation-protocol";
 import type {
   FederationIdPrefix,
-  JsonValue,
   Sha256Digest,
 } from "@echo-brain/federation-protocol";
 
@@ -326,7 +325,7 @@ function assertRole(
 function boundedDocument<T>(value: T, label: string): T {
   let bytes;
   try {
-    bytes = canonicalJsonBytes(value as unknown as JsonValue);
+    bytes = canonicalJsonBytes(value);
   } catch {
     fail(`${label} must be an I-JSON document`);
   }
@@ -364,8 +363,8 @@ function validateLocation(
     label,
   );
   if (
-    canonicalJson(record as unknown as JsonValue) !==
-    canonicalJson(expected as unknown as JsonValue)
+    canonicalJson(record) !==
+    canonicalJson(expected)
   ) {
     fail(`${label} does not match the canonical location for ${role}`);
   }
@@ -413,7 +412,7 @@ function validateSlots(
 }
 
 export function stateLineageRootManifestSha256V2(value: unknown): Sha256Digest {
-  return canonicalSha256(validateStateLineageRootManifestV2(value) as unknown as JsonValue);
+  return canonicalSha256(validateStateLineageRootManifestV2(value));
 }
 
 export function validateStateLineageRootManifestV2(value: unknown): StateLineageRootManifestV2 {
@@ -502,7 +501,7 @@ export function stateLineageDatabaseManifestSha256V1(
   value: unknown,
 ): Sha256Digest {
   return canonicalSha256(
-    validateStateLineageDatabaseManifestV1(value) as unknown as JsonValue,
+    validateStateLineageDatabaseManifestV1(value),
   );
 }
 
@@ -529,10 +528,10 @@ export function validateStoredStateLineageDatabaseManifestV1(
     fail(`${label} manifest_json is not JSON`);
   }
   const body = validateStateLineageDatabaseManifestV1(parsed);
-  if (record.manifest_json !== canonicalJson(body as unknown as JsonValue)) {
+  if (record.manifest_json !== canonicalJson(body)) {
     fail(`${label} manifest_json is not canonical`);
   }
-  const digest = canonicalSha256(body as unknown as JsonValue);
+  const digest = canonicalSha256(body);
   if (record.manifest_sha256 !== digest) {
     fail(`${label} manifest_sha256 does not match its body`);
   }

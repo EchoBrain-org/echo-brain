@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
-import { canonicalJson, canonicalSha256, type JsonValue, type Sha256Digest } from '@echo-brain/federation-protocol';
+import { canonicalJson, canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
   APPROVAL_DECISION_SNAPSHOT_SURFACE_V1, isApprovalOwnerTextV1, isApprovalSignalIdV1, validateApprovedDecisionSnapshotV2,
 } from '@echo-brain/organization-protocol';
@@ -260,8 +260,8 @@ export async function createApprovalCoreV1(database: Database.Database, context:
   }
   function extractionOf(row: ProposalRow): { readonly meeting: MeetingDocument; readonly decisions: DecisionSet } {
     const meeting = JSON.parse(row.meeting_json) as MeetingDocument, decisions = JSON.parse(row.decisions_json) as DecisionSet;
-    if (canonicalJson(meeting as unknown as JsonValue) !== row.meeting_json || canonicalSha256(meeting as unknown as JsonValue) !== row.meeting_sha256
-      || canonicalJson(decisions as unknown as JsonValue) !== row.decisions_json || canonicalSha256(decisions as unknown as JsonValue) !== row.decisions_sha256) {
+    if (canonicalJson(meeting) !== row.meeting_json || canonicalSha256(meeting) !== row.meeting_sha256
+      || canonicalJson(decisions) !== row.decisions_json || canonicalSha256(decisions) !== row.decisions_sha256) {
       throw new Error('approval proposal extraction digest is invalid');
     }
     return { meeting, decisions };
@@ -290,7 +290,7 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       const payload = { brief, source: { adapter_id: meeting.provenance.source.adapter_id, instance_id: meeting.provenance.source.instance_id, external_id: meeting.provenance.external_id },
         alternatives: [], links: null, reviewed_at: decisions.generated_at, surface: APPROVAL_SNAPSHOT_SURFACE_V1 };
       const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id,
-        staged_content_sha256: canonicalSha256({ meeting, decisions } as unknown as JsonValue), final_content_sha256: canonicalSha256(payload as unknown as JsonValue),
+        staged_content_sha256: canonicalSha256({ meeting, decisions }), final_content_sha256: canonicalSha256(payload),
         payload_contract_id: 'organization-record-approval-payload-v1', approved_payload: payload };
       // A snapshot the record codec would refuse never reaches a person.
       validateApprovedDecisionSnapshotV2(snapshot);
@@ -326,7 +326,7 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     if (decided !== undefined) {
       const status = classify(decided);
       const same = decided.command_id === req.command_id && decided.surface === surface
-        && canonicalJson((JSON.parse(decided.body_json) as ApprovalDecisionBodyV1).request as unknown as JsonValue) === canonicalJson(req as unknown as JsonValue);
+        && canonicalJson((JSON.parse(decided.body_json) as ApprovalDecisionBodyV1).request) === canonicalJson(req);
       return { kind: same ? 'replayed' : 'already_decided', status, surface: decided.surface };
     }
     if (rows.length > 0) invalid('Command id was already used for another meeting review');
@@ -379,9 +379,9 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         const transcript_source = req.action === 'approve' ? retained! : null;
         const body: ApprovalDecisionBodyV1 = { request: req, surface, actor: first.actor, evidence: first.evidence, transcript_source, decided_at };
         const second = checkAuthorization(surface, organizationId, authorize());
-        if (canonicalJson(second as unknown as JsonValue) !== canonicalJson(first as unknown as JsonValue)) throw new AuthorityOperationError('stale_access_state', 'Approval access changed');
+        if (canonicalJson(second) !== canonicalJson(first)) throw new AuthorityOperationError('stale_access_state', 'Approval access changed');
         database.prepare('INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json) VALUES (?,?,?,?,?)')
-          .run(req.approval_id, req.command_id, surface, req.action, canonicalJson(body as unknown as JsonValue));
+          .run(req.approval_id, req.command_id, surface, req.action, canonicalJson(body));
         return { kind: 'decided', status: req.action === 'approve' ? 'publishing' : 'rejected', surface };
       }).immediate();
     } catch (error) {
@@ -427,7 +427,7 @@ export async function createApprovalCoreV1(database: Database.Database, context:
   function readableCheck() {
     const memo = new Map<string, boolean>();
     return (reviewer: ApprovalActorV1, projectId: string) => {
-      const key = canonicalJson({ reviewer, projectId } as unknown as JsonValue);
+      const key = canonicalJson({ reviewer, projectId });
       let allowed = memo.get(key);
       if (allowed === undefined) {
         try { options.projects(reviewer, [projectId]); allowed = true; }

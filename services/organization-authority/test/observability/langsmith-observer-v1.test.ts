@@ -362,7 +362,7 @@ function extractor(outcome: StructuredGenerationResult | Error) {
       return outcome;
     } },
   });
-  return { requests, extract: (meeting: MeetingDocument) => processor.extract(meeting, { processor_version: processor.identity.version, input_fingerprint: meeting.provenance.canonical_revision }) };
+  return { requests, extract: (meeting: MeetingDocument) => processor.extract(meeting, { processor_version: processor.identity.version }) };
 }
 /** One meeting's extraction as the meeting runtime runs it: its own span, with which meeting it is and what came out of it. */
 function extraction(meeting: MeetingDocument, extract: (meeting: MeetingDocument) => Promise<{ readonly signals: readonly unknown[] }>) {
