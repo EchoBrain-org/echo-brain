@@ -65,11 +65,6 @@ Schedule one coalesced bounded follow-up, keep the callback synchronous and
 nonblocking, abort and drain during shutdown, and recover durable work without
 consuming new source input.
 
-The `a132c35a` refs pin the original Mac repair and its tests, which covered
-scheduling, timeout, shutdown, concurrency, and no unrelated adapter
-construction. The indexed live evidence records that repair's successful
-recovery. Both tests were deleted in `a254232c`.
-
 At the reviewed ref,
 [`organization-authority-service-lifecycle.ts`](../../services/organization-authority/src/composition/organization-authority-service-lifecycle.ts)
 implements the behavior; `20bb63d2` added the approval follow-up. After the
@@ -84,10 +79,6 @@ handles.
 [`organization-authority-service-lifecycle.test.ts`](../../services/organization-authority/test/organization-authority-service-lifecycle.test.ts)
 proves coalescing, the single follow-up, no source intake on publication,
 recovery before new source input, and cancel-then-drain shutdown.
-[`private-slack-approval-interaction-handler-v1.test.ts`](../../providers/slack/server/test/private-approval/private-slack-approval-interaction-handler-v1.test.ts)
-proves the handler signals only after the receipt is durable, writes the HTTP
-acknowledgement before publication starts, and keeps an accepted tap when the
-signal fails.
 
 The pattern stays `mitigating`. The current repair is source-tested, but no
 linked qualification or live evidence yet covers the Authority path.
