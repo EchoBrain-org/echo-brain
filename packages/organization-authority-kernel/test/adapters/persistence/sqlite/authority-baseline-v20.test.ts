@@ -235,6 +235,65 @@ describe("Authority baseline V20", () => {
     });
   });
 
+  describe("a credential's session", () => {
+    const FAMILY = "psf_11111111-1111-4111-8111-111111111111";
+    const SESSION_END = "2026-10-03T00:00:00.000Z";
+    const AFTER_SESSION_END = "2026-10-03T00:00:00.001Z";
+    const NEEDS_SESSION = "person session credential needs a live session and cannot outlive it";
+    function withFamily(): Database.Database {
+      const database = opened();
+      database.pragma("foreign_keys = OFF");
+      applyAuthorityBaseline(database);
+      // A session needs its finished sign-in to be inserted; that trigger is the session's own provenance, not its
+      // credentials' rule, so it is set aside here.
+      database.exec("DROP TRIGGER authority_person_session_families_provenance_insert");
+      database.prepare(`INSERT INTO authority_person_session_families
+        (session_family_id, organization_id, principal_id, membership_id, membership_type, identity_binding_id, authentication_login_attempt_id, created_at, upstream_assertion_issued_at, tenant_constraint_sha256, oidc_configuration_sha256, hard_reauthentication_at, status)
+        VALUES (?, ?, ?, ?, 'owner', 'oib_11111111-1111-4111-8111-111111111111', 'ola_11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, 'active')`)
+        .run(FAMILY, ORG, PRINCIPAL, MEMBERSHIP, NOW, NOW, SHA, SHA, SESSION_END);
+      return database;
+    }
+    function insert(database: Database.Database, kind: "access" | "refresh", expiresAt: string, issuedAt = NOW, familyID = FAMILY): void {
+      const digit = kind === "access" ? "1" : "2";
+      database.prepare(`INSERT INTO authority_person_session_credentials
+        (session_credential_id, session_family_id, credential_kind, rotation_sequence, token_sha256, issued_at, expires_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?)`)
+        .run(`psc_${digit.repeat(8)}-1111-4111-8111-111111111111`, familyID, kind, `sha256:${digit.repeat(64)}`, issuedAt, expiresAt);
+    }
+
+    it.each(["2026-09-26T00:00:00.001Z", "2026-09-26T12:00:00.000Z", "2026-09-30T00:00:00.000Z", SESSION_END])("admits access that ends at %s beside refresh that ends with the session", accessEnd => {
+      const database = withFamily();
+      insert(database, "access", accessEnd);
+      insert(database, "refresh", SESSION_END);
+      expect(database.prepare("SELECT credential_kind, expires_at FROM authority_person_session_credentials ORDER BY credential_kind").all())
+        .toEqual([{ credential_kind: "access", expires_at: accessEnd }, { credential_kind: "refresh", expires_at: SESSION_END }]);
+    });
+
+    describe.each(["access", "refresh"] as const)("refuses to issue %s", kind => {
+      it("for a revoked session", () => {
+        const database = withFamily();
+        database.prepare("UPDATE authority_person_session_families SET status = 'revoked', revoked_at = ?, revocation_reason = 'signed out'").run(NOW);
+        expect(() => insert(database, kind, SESSION_END)).toThrow(NEEDS_SESSION);
+      });
+
+      it("for a session no row holds", () => {
+        expect(() => insert(withFamily(), kind, SESSION_END, NOW, "psf_22222222-2222-4222-8222-222222222222")).toThrow(NEEDS_SESSION);
+      });
+
+      it.each([SESSION_END, AFTER_SESSION_END])("at %s, once the session is over", issuedAt => {
+        expect(() => insert(withFamily(), kind, SESSION_END, issuedAt)).toThrow(NEEDS_SESSION);
+      });
+    });
+
+    it("refuses an access credential that outlives its session", () => {
+      expect(() => insert(withFamily(), "access", AFTER_SESSION_END)).toThrow(NEEDS_SESSION);
+    });
+
+    it.each(["2026-10-02T23:59:59.999Z", AFTER_SESSION_END])("refuses a refresh credential that ends at %s and not with its session", refreshEnd => {
+      expect(() => insert(withFamily(), "refresh", refreshEnd)).toThrow(NEEDS_SESSION);
+    });
+  });
+
   it("refuses a nonempty database without mutating it", () => {
     const database = opened();
     database.exec("CREATE TABLE prior_state (id INTEGER PRIMARY KEY)");
