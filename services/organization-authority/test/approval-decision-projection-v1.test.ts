@@ -32,7 +32,7 @@ async function appendRaw(f: ApprovalCoreFixtureV1, human_act_record_input: { rea
   const frozen = f.context.state.readFrozenCandidateForApproval(f.approvalId)!;
   const provenance = frozen.meeting.provenance, processor = frozen.decisions.processor;
   return f.context.record_append.append({ approval_id: human_act_record_input[APPROVAL_DECISION_FIELD_V2].approval_id as string, action: 'approve', semantic_idempotency_key: key,
-    receipt_issued_at: '2026-10-07T09:00:00.000Z', authorization_witness: witness as JsonValue,
+    approved_at: '2026-10-07T09:00:00.000Z', authorization_witness: witness as JsonValue,
     envelope_factory: createRecordEnvelopeFactoryV4(options, { issued_at: '2026-10-07T09:00:00.000Z', human_act_record_input: human_act_record_input as never,
       source_provenance: { schema_version: 1, kind: 'echo-meeting-source-provenance-v1', ...f.context.coordinates, source_adapter_kind: 'meeting-source', source_adapter_id: provenance.source.adapter_id,
         source_adapter_instance_id: provenance.source.instance_id, source_adapter_version: provenance.source.version, external_id: provenance.external_id,

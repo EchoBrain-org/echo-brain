@@ -94,7 +94,7 @@ describe("V4 organization-record append", () => {
       const app = new OrganizationRecordAppenderV4(db, COORDINATES, projectors);
       const append = (appended: V4RecordEnvelopeView & JsonObject) => app.append({
         approval_id: "approval-project-facts", action: "approve", semantic_idempotency_key: semantic,
-        receipt_issued_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
+        approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
         envelope_factory: { create: async () => appended, verify: () => appended },
         receipt_factory: {
           createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: semantic, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: null, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
@@ -162,7 +162,7 @@ describe("V4 organization-record append", () => {
       const append = (envelope: V4RecordEnvelopeView & JsonObject, policy_id: string = RESTRICTED_REVIEWER_PERSON_POLICY_ID) =>
         new OrganizationRecordAppenderV4(db, COORDINATES, projectors(policy_id)).append({
           approval_id: envelope.body.human_act_resolution_ref.approval_id, action: "approve", semantic_idempotency_key: envelope.body.semantic_idempotency_key,
-          receipt_issued_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
+          approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
           envelope_factory: {
             create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never,
             verify: (value) => value as V4RecordEnvelopeView & JsonObject,
@@ -276,7 +276,7 @@ describe("V4 organization-record append", () => {
     try {
       await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority(), approval_id: "approval-time" }));
       const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
-      expect(() => insertLogRow(copy, { ...row, receipt_issued_at: "2026-08-21T12:02:01.000Z" })).toThrow("not bound to its v4 envelope and receipt");
+      expect(() => insertLogRow(copy, { ...row, approved_at: "2026-08-21T12:02:01.000Z" })).toThrow("not bound to its v4 envelope and receipt");
       insertLogRow(copy, row);
     } finally {
       db.close();
@@ -346,7 +346,7 @@ describe("V4 organization-record append", () => {
           approval_id,
           action: "approve",
           semantic_idempotency_key: decision.semantic_idempotency_key,
-          receipt_issued_at: "2026-08-21T12:02:00.000Z",
+          approved_at: "2026-08-21T12:02:00.000Z",
           authorization_witness: {},
           envelope_factory: {
             create: async (allocation) => ({

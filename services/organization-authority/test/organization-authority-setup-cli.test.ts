@@ -344,7 +344,7 @@ function appendApprovedRecords(
            (position, envelope_id, event_kind, approval_id, action,
             semantic_idempotency_key, canonical_envelope, envelope_sha256,
             predecessor_position, predecessor_record_sha256, record_sha256,
-            receipt_payload, receipt_issued_at)
+            receipt_payload, approved_at)
            VALUES (?, ?, 'approved', ?, 'approve', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(

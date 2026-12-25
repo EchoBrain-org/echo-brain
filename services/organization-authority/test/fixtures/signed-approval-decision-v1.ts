@@ -120,7 +120,7 @@ export async function appendSignedApprovalV1(
   const lineage = { authority_id: coordinates.authority_id, organization_id: coordinates.organization_id, state_lineage_id: coordinates.state_lineage_id };
   await app.append({
     approval_id: built!.approval_id, action: "approve", semantic_idempotency_key: built!.semantic_idempotency_key,
-    receipt_issued_at: issued_at, authorization_witness: built!.authorization_witness,
+    approved_at: issued_at, authorization_witness: built!.authorization_witness,
     envelope_factory: {
       create: async (allocation) => createOrganizationRecordEnvelopeV4({
         envelope_id: `envelope-${approval_id}`, issued_at,

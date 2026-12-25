@@ -803,7 +803,7 @@ const EMPTY_SETUP_CANARY_EVIDENCE: SetupCanaryEvidence = Object.freeze({
 interface CurrentRecordHead {
   readonly position: number;
   readonly record_sha256: string | null;
-  readonly receipt_issued_at: string | null;
+  readonly approved_at: string | null;
 }
 
 interface CurrentGenerationPointer {
@@ -879,7 +879,7 @@ async function readInitialOwnerSetupStatus(
 function currentRecordHead(database: Database.Database): CurrentRecordHead {
   const row = database
     .prepare(
-      `SELECT position, record_sha256, receipt_issued_at
+      `SELECT position, record_sha256, approved_at
          FROM organization_record_log
         ORDER BY position DESC
         LIMIT 1`,
@@ -888,27 +888,27 @@ function currentRecordHead(database: Database.Database): CurrentRecordHead {
     | {
         readonly position: unknown;
         readonly record_sha256: unknown;
-        readonly receipt_issued_at: unknown;
+        readonly approved_at: unknown;
       }
     | undefined;
   if (row === undefined) {
     return Object.freeze({
       position: 0,
       record_sha256: null,
-      receipt_issued_at: null,
+      approved_at: null,
     });
   }
   if (
     !Number.isSafeInteger(row.position) ||
     (typeof row.record_sha256 !== "string" && row.record_sha256 !== null) ||
-    typeof row.receipt_issued_at !== "string"
+    typeof row.approved_at !== "string"
   ) {
     throw new Error("organization setup canary record head is invalid");
   }
   return Object.freeze({
     position: row.position as number,
     record_sha256: row.record_sha256,
-    receipt_issued_at: row.receipt_issued_at,
+    approved_at: row.approved_at,
   });
 }
 
@@ -966,7 +966,7 @@ function sameRecordHead(
   return (
     left.position === right.position &&
     left.record_sha256 === right.record_sha256 &&
-    left.receipt_issued_at === right.receipt_issued_at
+    left.approved_at === right.approved_at
   );
 }
 
@@ -1172,12 +1172,12 @@ function setupCanaryEvidence(
         readableSearchGenerationContractV1().retrieval_contract_sha256;
     const ownerLayer1ReadAfterHead =
       activeGenerationCurrent &&
-      initialHead.receipt_issued_at !== null &&
+      initialHead.approved_at !== null &&
       ownerReadAfter(
         authority,
         manifest,
         "layer1",
-        initialHead.receipt_issued_at,
+        initialHead.approved_at,
       );
     const ownerLayer2ReadAfterGeneration =
       activeGenerationCurrent &&

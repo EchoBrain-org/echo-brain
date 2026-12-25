@@ -90,7 +90,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
     for (const record of built) {
       const ref = record.human_act_record_input.approval_decision_ref_v2;
       const result = await context.record_append.append({ approval_id: record.approval_id, action: 'approve', semantic_idempotency_key: record.semantic_idempotency_key,
-        receipt_issued_at: body.decided_at, authorization_witness: record.authorization_witness as unknown as JsonValue,
+        approved_at: body.decided_at, authorization_witness: record.authorization_witness as unknown as JsonValue,
         envelope_factory: createRecordEnvelopeFactoryV4(options, { issued_at: body.decided_at, human_act_record_input: record.human_act_record_input,
           source_provenance: { schema_version: 1, kind: 'echo-meeting-source-provenance-v1', ...context.coordinates, source_adapter_kind: 'meeting-source',
             source_adapter_id: provenance.source.adapter_id, source_adapter_instance_id: provenance.source.instance_id, source_adapter_version: provenance.source.version,

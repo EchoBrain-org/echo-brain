@@ -74,7 +74,7 @@ export interface AppendV4RecordInput {
   readonly approval_id: string;
   readonly action: "approve";
   readonly semantic_idempotency_key: Sha256Digest;
-  readonly receipt_issued_at: string;
+  readonly approved_at: string;
   readonly authorization_witness: unknown;
   readonly envelope_factory: V4RecordEnvelopeFactory;
   readonly receipt_factory: V4ReceiptFactory;
@@ -235,7 +235,7 @@ export class OrganizationRecordAppenderV4 {
       const receipt_seed = input.receipt_factory.createSeed({
         envelope,
         position,
-        issued_at: input.receipt_issued_at,
+        issued_at: input.approved_at,
         policy_fact_outcome: projected.policy_fact_outcome,
       });
       const receipt_payload = canonicalJson(receipt_seed);
@@ -318,7 +318,7 @@ export class OrganizationRecordAppenderV4 {
            position, envelope_id, event_kind, approval_id, action,
            semantic_idempotency_key, canonical_envelope, envelope_sha256,
            predecessor_position, predecessor_record_sha256, record_sha256,
-           receipt_payload, receipt_issued_at
+           receipt_payload, approved_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
@@ -334,7 +334,7 @@ export class OrganizationRecordAppenderV4 {
         input.predecessor_record_sha256,
         input.envelope.record_sha256,
         input.receipt_payload,
-        input.input.receipt_issued_at,
+        input.input.approved_at,
       );
   }
 

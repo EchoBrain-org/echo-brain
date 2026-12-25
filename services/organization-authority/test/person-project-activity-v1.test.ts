@@ -85,7 +85,7 @@ function originalsOf(f: OpenItemsFixtureV1) {
 
 /** When a record arrived: its receipt time, as the log stores it. */
 const arrivalOf = (f: OpenItemsFixtureV1, record: string = f.record): string =>
-  new Date(f.recordLog.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(record) as string).toISOString();
+  new Date(f.recordLog.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(record) as string).toISOString();
 /** The fixture's clock a minute after the approved record arrived, so whatever happens next is newer. */
 function afterArrival(f: OpenItemsFixtureV1): void {
   f.advance(Date.parse(arrivalOf(f)) + 60_000 - f.clock().getTime());
@@ -556,7 +556,7 @@ describe('records route: what was filed in a person\'s projects (Ask timeline v1
       const projectsOf = (access_token: string) => createRecordProjectAuthorizationV1(new SqliteProjectContextRepositoryV1(w.authority))(w.sessions.authenticateAccess({ access_token }));
       const activity = (access_token: string, own: readonly string[] = [], project_ids: readonly string[] = [SHARED, UNJOINED, PROJ_X]) =>
         Object.fromEntries([...route.projectRecordActivity({ access_token, projects: projectsOf(access_token), project_ids, own: new Set(own) })].map(([project, records]) => [project, listed(records)]));
-      const arrival = (name: string) => w.record.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
+      const arrival = (name: string) => w.record.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
       const audits = w.authority.prepare('SELECT count(*) FROM authority_person_read_decision_audit_v2').pluck().get();
       // SHARED holds r4 (approved by EMP_A) and r3 (by OWNER); EMP_A left PROJ_X and never joined UNJOINED, so neither is listed.
       expect(activity('emp_a')).toEqual({ [SHARED]: { meeting_at: arrival('r3'), filed: [w.digest('r4'), w.digest('r3')] } });
@@ -589,7 +589,7 @@ describe('records route: what was filed in a person\'s projects (Ask timeline v1
         listed(route.projectRecordActivity({ access_token, projects: projectsOf(access_token), project_ids: [SHARED], own: new Set(own) }).get(SHARED)!);
       const filed = w.record.prepare('SELECT record_sha256 FROM organization_record_project_association_v1 WHERE project_id = ? ORDER BY record_position DESC').pluck().all(SHARED) as string[];
       const newest = filed.slice(0, 500);
-      const arrival = (name: string) => w.record.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
+      const arrival = (name: string) => w.record.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
       expect(filed.length).toBeGreaterThan(500);
       expect(activity('owner')).toEqual({ meeting_at: arrival('r4'), filed });
       expect(activity('owner', newest)).toEqual({ meeting_at: arrival('r4'), filed });

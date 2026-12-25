@@ -42,7 +42,7 @@ CREATE TABLE organization_record_log (
     substr(record_sha256, 8) NOT GLOB '*[^0-9a-f]*'
   ),
   receipt_payload TEXT NOT NULL CHECK (length(receipt_payload) > 0),
-  receipt_issued_at TEXT NOT NULL CHECK (length(receipt_issued_at) > 0),
+  approved_at TEXT NOT NULL CHECK (length(approved_at) > 0),
   UNIQUE (approval_id, action),
   CHECK (
     (predecessor_position IS NULL AND predecessor_record_sha256 IS NULL) OR
@@ -253,7 +253,7 @@ WHEN NOT EXISTS (
       NEW.predecessor_record_sha256
     AND json_extract(NEW.receipt_payload, '$.record_head_position') = NEW.position
     AND json_extract(NEW.receipt_payload, '$.record_head_sha256') = NEW.record_sha256
-    AND json_extract(NEW.receipt_payload, '$.issued_at') = NEW.receipt_issued_at
+    AND json_extract(NEW.receipt_payload, '$.issued_at') = NEW.approved_at
 )
 BEGIN
   SELECT RAISE(ABORT, 'organization record log row is not bound to its v4 envelope and receipt');

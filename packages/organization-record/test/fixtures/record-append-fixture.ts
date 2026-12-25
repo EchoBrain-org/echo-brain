@@ -488,7 +488,7 @@ export function appendInput(input: {
     action: "approve",
     semantic_idempotency_key:
       input.semantic_idempotency_key ?? decision.semantic_idempotency_key,
-    receipt_issued_at: "2026-08-21T12:02:00.000Z",
+    approved_at: "2026-08-21T12:02:00.000Z",
     // The test projector reads the verified reference alone.
     authorization_witness: {},
     envelope_factory: envelopeFactory(
