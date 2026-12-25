@@ -124,6 +124,31 @@ describe('project tool-read replies', () => {
 
 /** Here a list changed elsewhere moves the projects fingerprint by itself; `moved` moves it by hand. */
 describe('project lists on foreground refresh', () => {
+  it('a role changed elsewhere empties the bar when your projects are asked for again', async () => {
+    const store = await startStore();
+    store.setBarText('apollo');
+    active = [{ ...apollo, role: 'member' }];
+    await store.loadProjects();
+    expect(store.getState().projects.items[0]?.role).toBe('member');
+    expect(store.getState().barText).toBe('');
+  });
+
+  it('a list asked for by one account never lands in another', async () => {
+    const theirs = await rpcFor(new Held(), {}, () => ({ active, archived }))('projects.list', {});
+    const store = await startStore();
+    const reading = held.hold('projects.list');
+    const loading = store.loadProjects();
+    await flush();
+    membership = 'someone-else';
+    active = [];
+    await store.refreshStatus();
+    await flush();
+    reading(theirs);
+    await loading;
+    await flush();
+    expect(store.getState().projects).toMatchObject({ items: [], loading: false });
+  });
+
   it('a role changed elsewhere is a change of access: the refresh empties the bar', async () => {
     const store = await startStore();
     store.setBarText('apollo');

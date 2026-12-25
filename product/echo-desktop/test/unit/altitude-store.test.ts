@@ -261,6 +261,14 @@ describe('one kind of what needs you, as Home zoomed into it (One place to look 
 });
 
 describe('Home altitudes, reading only what each step needs', () => {
+  it('keeps the project it is zoomed on until your projects have been read once', async () => {
+    held.hold('projects.list'); held.hold('projects.list');
+    const store = await startStore();
+    store.zoomTo('project', { project_id: THERMAL.project_id });
+    await flush(40);
+    expect(store.getState().altitude).toMatchObject({ level: 'project', project_id: THERMAL.project_id });
+  });
+
   it('a zoom reads only what is new: the project zoomed into, and nothing on the way back out', async () => {
     const store = await startStore();
     store.zoomTo('projects');

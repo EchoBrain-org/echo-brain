@@ -250,6 +250,18 @@ describe('project permissions and dialogs', () => {
     for (const id of ['people-find', 'member-more', 'candidate-row']) expect(byTestId(shown, id)).toHaveLength(0);
   });
 
+  it('Undo asks before it removes someone who may have been a member before the add', async () => {
+    const store = await startStore();
+    held.hold('projects.members'); held.hold('projects.members'); held.hold('projects.members');
+    await store.openProject(apollo);
+    await store.openPeople(); await flush();
+    store.addPerson(ann); await flush();
+    expect(store.findingSheet()).toMatchObject({ added: { person: ann, created: false } });
+    store.undoAdd();
+    expect(store.findingSheet()).toMatchObject({ confirm: { action: 'remove', person: ann } });
+    expect(rpc.mock.calls.filter(([method]) => method === 'projects.change')).toHaveLength(1);
+  });
+
   it('People reads the role again: a new role empties the bar', async () => {
     const store = await startStore(); await store.openProject(apollo); store.setBarText('apollo');
     held.hold('projects.read')(ok({ ...apollo, role: 'member' }));
