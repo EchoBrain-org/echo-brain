@@ -243,6 +243,11 @@ describe("approval decision record input v2", () => {
     input.event.policy_consequence_sha256 = input.approval_decision_ref_v2.policy_consequence_sha256 = sha256Digest("other");
     refuses(input, "policy consequence is invalid");
   });
+  it("refuses a snapshot digest that is not its snapshot's, even when reference and event agree", () => {
+    const input = validInput();
+    input.event.approved_snapshot_sha256 = input.approval_decision_ref_v2.approved_snapshot_sha256 = sha256Digest("other");
+    refuses(input, "snapshot digest does not match");
+  });
   it("refuses an owner exactly when the shared owner rule does", () => {
     const samples = ["Jules", " Jules", "Jules ", "", "x".repeat(120), "x".repeat(121), "a\u0007b", "a​b", "Ana  Lima", "José", "é", "a\tb", "Zoë"];
     for (const owner of samples) {

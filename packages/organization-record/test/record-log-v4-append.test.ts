@@ -586,6 +586,63 @@ describe("V4 organization-record append", () => {
     }
   });
 
+  it("chains two appends that start together", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const [first, second] = await Promise.all([
+        app.append(appendInput({ authority, approval_id: "approval-first" })),
+        app.append(appendInput({ authority, approval_id: "approval-second" })),
+      ]);
+      expect([first.position, second.position]).toEqual([1, 2]);
+      expect(
+        db.prepare("SELECT predecessor_position, predecessor_record_sha256 FROM organization_record_log WHERE position = 2").get(),
+      ).toEqual({ predecessor_position: 1, predecessor_record_sha256: first.record_sha256 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("writes nothing when the envelope cannot be signed, and appends the same approval later", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const unsigned = appendInput({ authority: { ...authority, sign: () => { throw new Error("signer is unavailable"); } } });
+      await expect(app.append(unsigned)).rejects.toThrow("signer is unavailable");
+      expect(db.inTransaction).toBe(false);
+      expect(db.prepare("SELECT count(*) FROM organization_record_log").pluck().get()).toBe(0);
+      expect(await app.append(appendInput({ authority }))).toMatchObject({ outcome: "appended", position: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("never stores a signed receipt that differs from the committed seed", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const real = receiptFactory(authority, { sign_calls: { value: 0 } });
+      const wrong: V4ReceiptFactory = {
+        ...real,
+        sign: async ({ envelope }) =>
+          (await createOrganizationRecordReceiptV2(
+            { envelope: envelope as never, record_position: 1, issued_at: "2026-08-21T12:04:00.000Z" },
+            authority.pinned,
+            COORDINATES.state_lineage_id,
+            authority.sign, RECORD_INPUT_CODECS,
+          )) as unknown as JsonObject,
+      };
+      await expect(app.append(appendInput({ authority, receipt: wrong }))).rejects.toThrow("committed receipt seed");
+      expect(db.prepare("SELECT count(*) FROM organization_record_signed_receipt").pluck().get()).toBe(0);
+      expect(await app.append(appendInput({ authority }))).toMatchObject({ outcome: "duplicate", position: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
   it("recovers a real Receipt V2 after signer failure without another record or seed", async () => {
     const db = database();
     try {
