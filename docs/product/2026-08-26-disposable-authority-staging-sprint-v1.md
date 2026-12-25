@@ -363,12 +363,9 @@ All three completion levels passed on 2026-08-27:
   volume, required no callback or DNS edit, reached descriptor readiness in
   less than 10 minutes, and ended with expected-only cross-stack drift.
 
-The [qualification matrix](../qualification/authority-staging-host-replacement-v1-matrix.md)
-owns the exact assertion set. The [qualification
-report](../qualification/QUAL-20260827-174106-001-authority-staging-host-replacement-v1.md)
-owns the source and artifact identities, timings, evidence IDs, deviations, and
-test counts for the accepted run. This product specification continues to own
-the lifecycle and safety boundaries, not the exact-run proof.
+The assertion set and the report of the accepted run are in git at `39db068`,
+under `docs/qualification/`. This specification owns the lifecycle and safety
+boundaries, not the proof of that run.
 
 The result does not qualify a snapshot restore, close GAP-01 or issue #20, or
 claim GAP-04 closure.

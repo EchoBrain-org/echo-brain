@@ -1,15 +1,14 @@
 # Authority core evals
 
 Optimize the shared runtime's latency and efficiency as active employees **N**
-and retained history grow. The
-[core metric contract V4](../../../docs/product/2026-09-09-authority-core-capacity-metrics-v4.md)
-defined the boundary and gates. It was never run and no runner was built: its
-executable `metrics.v4.json` and `verify-contract.mjs` left the tree on
-2026-11-08 and remain in Git. The ranking rule it pinned,
-[ADR-0011](../../../docs/decisions/ADR-0011-bm25-lexical-scoring-v1.md)
-fixed-point BM25 over the reader's authorized atoms, is what the oracle
-reimplements; `test/oracle-v1.test.mjs` checks the oracle's analyzer digest
-against the candidate analyzer's source. No baseline or capacity result exists.
+and retained history grow. No capacity target is in force, and no baseline or
+capacity result exists. The last capacity contract, V4, was never run, and its
+text is in git at `39db068`.
+
+The oracle reimplements the ranking rule of
+[ADR-0011](../../../docs/decisions/ADR-0011-bm25-lexical-scoring-v1.md):
+fixed-point BM25 over the reader's authorized atoms. `test/oracle-v1.test.mjs`
+checks the oracle's analyzer digest against the candidate analyzer's source.
 
 No provider clients, HTTP fixtures, simulated network waits, extraction-quality
 scores or nondeterministic model behavior run inside this benchmark. Canonical
@@ -56,10 +55,6 @@ build/warm/search timings. Timings are diagnostics, not capacity qualification
 or a speedup claim. This artificial-vocabulary test cannot establish natural
 language answer quality; the [four-meeting rehearsal pass/fail gate](../../../demo/RUNBOOK.md#passfail-gate)
 remains the acceptance path for captured answers, citations and visibility.
-
-The V4 definition names the test's original location under
-`tools/evals/retrieval-quality/test/`; it now lives at
-`test/oracle-engine-agreement.test.mjs`.
 
 No measurement scorer, run-integrity verifier or milestone protocol is
 implemented; nothing here can issue a qualification or milestone result.

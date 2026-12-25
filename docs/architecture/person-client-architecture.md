@@ -52,26 +52,9 @@ while one is running join it, with at most one follow-up load. A release
 package carries the release's exact Person-client tarball; other packages carry
 one packed from `HEAD` by `tools/pack-person-client.mjs`.
 
-The sidebar's **Only me** row
-([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)) opens a page that
-reads `person list --only-me`: everything only the person can read, filed in a
-project or not (their only-me notes and uploads, the meetings they imported,
-and approved meetings kept for them alone), newest first, one flat row each (a
-shape for its kind, its title, a tile for each project it is filed in, named
-on hover, and how long ago it was added), no row with a lock, and More for the
-next page. A project page reads `person list --project`. The reader opens a
-note, a document or an imported meeting with `person open --ref`, and an
-approved meeting with the read Ask's sources use (under Ask below): the whole
-record at once, each item by its atom id, with no transcript quotes and no
-More. The bar only asks: it runs no search as the person types.
-Only me's bar is Home's (all context); its ⊕, and a file dropped on it, start
-Capture in no project, and a "Saved for you" toast opens it. The desktop has no
-Mine page or Mine scope any more, and the CLI's `--mine`
-([ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md)) is
-retired too. A 401 on a project's list means the person is no longer a member:
-the page says "This is no longer available to you." and status and projects
-are read again once per visit, without signing out. Signing out leaves Only me
-and clears it.
+A 401 on a project's list means that the person is no longer a member. The page
+says "This is no longer available to you." The app then reads the status and the
+projects again, once per visit, and does not sign the person out.
 
 ### Desktop updates
 
@@ -100,7 +83,8 @@ The document client also retains bounded, account-scoped immutable retry
 snapshots for explicitly selected uploads. These are local recovery material,
 not source custody or permission authority. They cannot make a user readable on
 the server, run background processing or redirect a request to another account.
-The 2026-09-23 extension below defines their explicit cleanup/retry lifecycle.
+[Project documents](../features/project-documents-v1.md#cli-and-local-recovery)
+defines their retry and cleanup.
 
 Slack service and model-provider credentials are server-owned. They
 must not enter the Person session, CLI output, or package artifact.
@@ -164,10 +148,8 @@ cited Jira projects and Confluence spaces, open directly in Jira or
 Confluence; they are not retained originals. Project leads configure one Jira project from the project settings menu;
 the server validates it and bounds each project Ask to that stable Jira project ID
 under the asker’s own connection. Unmapped projects never fall back to global Jira.
-Ask keeps the
-[global/project Ask](../features/global-project-ask-v1.md) scope rules: global
-scope includes authorized originals and approved records; explicit project
-scope is restricted to readable associated context. Uploaded sources remain
+The [Ask scope rules](ask-and-research.md#route-and-contract) say what an Ask
+reads from Home and from a project page. Uploaded sources remain
 unapproved evidence. The source-card behavior below describes approved
 records; original evidence uses its exact source/revision/representation
 coordinates and a fresh authorized read.
@@ -200,6 +182,24 @@ coordinates and a fresh authorized read.
   `account_changed`, `signed_out`, `reauthentication_required` or
   `sign_in_required`, and `sent` says whether its request went out.
 
+`person ask --help` gives the exact form of these options:
+
+- `--project <project-id>` names the project page the question is asked on. The
+  client never turns a project request into an Ask from Home.
+- `--previous <json>` carries the previous turn. It can hold the person's
+  earlier wording from this conversation as `messages`. The answer's `recalled`
+  gives indexes into that list, and a follow-up to a quote can send them back
+  in `previous.recalled`. Current facts still need readable evidence.
+- `--threads <json>` carries the person's other threads. The answer to a
+  follow-up may name the conversation it continues as `label`, and a thread or a
+  follow-up's previous turn may carry its `label`
+  ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
+- `--meeting <note-id>` names the meeting page the question is asked from.
+- `--research-clarification` lets research ask which subject the person means,
+  even on the first question. To continue, send the original question again with
+  the selected labels and citations in `--research-subjects <json>`
+  ([clarification during research](../product/2026-11-24-ask-memory-v1.md#milestone-2-clarification-during-research)).
+
 The desktop runs this command, as `person ask --progress`, for every
 Ask. Its host forwards
 the progress lines to the renderer as it already forwards sign-in phases, and
@@ -214,11 +214,6 @@ is no parser of the user's question. Server deadlines, session expiry and
 audits continue to use server clocks. Older clients receive an explicit UTC
 server-time reference. Older Authorities ignore the optional headers, so this
 addition preserves the client-first transition in the release guide.
-
-Ask has no Mine scope any more. The desktop dropped it first
-([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)): its bar asks all
-context or one project. `person ask` now refuses `--mine` as an unknown
-option, and the Authority refuses a request that names it.
 
 The desktop app's **Account** menu uses the same Person client and session
 store. An existing member can sign in through Google without another
@@ -351,8 +346,8 @@ person who runs them; an agent has no membership of its own
   ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md)).
   Documents and imported meetings page with `--cursor` and the same ref. Anything the person cannot read is `not_found`.
 - `person ask --question <text>` answers with citations from everything the
-  person can read, or with `--project` from one joined project; `--only-me` is
-  a `list` scope only.
+  person can read. `--project` names the project page the question is asked on
+  and does not limit it to that project. `--only-me` is a `list` scope only.
 - With a valid session, a 401 on `--project` means the person is not a member
   or the project does not exist.
 
@@ -418,38 +413,15 @@ coordinates on retry; no local queue or automatic upload exists. The V2
 `submit`, `status` and `read` commands and `read-v3` left the CLI on
 2026-09-30.
 
-The current bounded text carrier does not decide the context taxonomy. Uploads
-never become approved decision records; `person records` reads approved
-records only. The
-Ask routes behind `person ask` also retrieve authorized uploads
-and usable document extraction as unapproved original evidence, filtered by
-stored audience. An Ask asked on a project page reads the same as one from
-Home ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md));
-project association still bounds trigger research and `person ask-source
---project`
-([ADR-0015](../decisions/ADR-0015-global-and-project-scoped-person-ask.md)).
-Generic source admission alone grants no access to raw meeting snapshots or
-pending approvals. See the
-[historical upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+Ask reads authorized uploads wherever it is asked. `person ask-source
+--project <project-id>` limits one read to material filed in that
+project.
 
 `person list --only-me` lists the uploads only the person can read from
 custody as soon as they are saved, in every extraction state, before Ask can
 find them, so they appear in the desktop's Only me at once. It is bound to the
 uploading membership: after a person is provisioned again, earlier uploads stay
 readable wherever their audience allows but no longer appear in it.
-
-In the desktop app, **Capture** wraps these commands through the Person
-client. Owners and employees write a note or choose a file, choose where it
-goes (projects, no project or the organization) and, for projects, whether only
-they can read it (the Only me lock), and explicitly save it. Search results
-open through a fresh permission-aware read. The document extension below adds
-persistent, bounded original snapshots and recovery commands. Neither path
-silently uploads files or runs a background uploader.
-
-Each operation runs once, pinned to the page's account. Account changes clear
-fetched content. A save that is still running, or
-whose outcome is unknown, holds sign-out until it settles. Provider diagnostics
-and credentials never reach the app window.
 
 ## 2026-09-23 document recovery extension
 
@@ -471,13 +443,6 @@ A snapshot an older client kept from a V1 upload cannot be resent, because the
 V1 routes are retired
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)):
 `documents pending` lists it as unreadable, and `abandon` removes it.
-
-`documents abandon --request-id` explicitly removes only local retry material.
-It cannot cancel or delete a possibly completed Authority upload. The desktop
-app offers retry and explicit abandonment of a retained upload. A user must
-check status/search before creating a replacement request if the earlier outcome
-remains unknown. Known input/quota/snapshot rejections are presented as known
-non-submissions, not uncertain saves.
 
 Document linking and unlinking keep their exact account-bound request ID, so an
 uncertain change is retried as the same request. Dismissing the local reminder

@@ -59,9 +59,6 @@ invariant_ids:
 failure_pattern_ids:
   - FP-ADAPTERS-002
   - FP-RUNTIME-001
-  - FP-PERMISSIONS-001
-qualification_ids:
-  - QMAT-ADAPTERS-001
 ---
 
 # Person client
@@ -127,26 +124,8 @@ prints it as `session_ended`, so an app restarted meanwhile still knows why.
 pending approval work, and that invariant's diagnostic clause has no current
 enforcement point.
 
-The `person updates` commands submit and inspect original text uploads, and
-`person open --ref note:<context-id>` reads one.
-`submit-v3 --audience only-me|team|project|projects` selects access at upload
-(`project` requires `--audience-project-id`, `projects` requires
-`--audience-project-ids-json`); `status-v3` reports the saved receipt. Only me
-is the default. No Slack approval, provider code, background upload, or local
-queue is required. Exact reads return only authorized originals;
-submit-v3/status-v3 remain content-free. The V2 `updates search` and the
-per-note search hints were retired on 2026-11-08, and `updates search-v3` and
-`projects search-v2` on 2026-11-11. The carrier does not settle the final context shape. See the
-[Person upload scope](../product/2026-09-21-person-update-inbox-v1.md).
-
 The ADRs that specify Ask, and how the Authority composes it, are in
-[CMP-ORGANIZATION-AUTHORITY](organization-authority.md).
-
-`person list` and `person open --ref` read the Authority's
-[ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) routes
-and print one JSON line; their command contract is under
-[Agents](../architecture/person-client-architecture.md#agents), and their
-enforcement in the [served-path table](permissions.md#served-paths).
+[Ask and research](../architecture/ask-and-research.md).
 
 `person changes` takes no options but the
 [account pin](../architecture/person-client-architecture.md#account-and-answer-sources)
@@ -160,7 +139,8 @@ serves the check, so a failure keeps the code the Authority sent, a 404's
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md),
 [`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
 
-`person project-activity` takes no options but the account pin and reads the
+`person project-activity` takes the account pin and `--include-own-notes`, which
+adds the times of the person's own newest notes. It reads the
 Authority's project
 activity ([Ask timeline v1](../product/2026-10-25-ask-timeline-v1.md) C2) under
 the signed-in session. It prints `echo-person-project-activity-v1` (for each
@@ -169,18 +149,3 @@ caller can read, or null) as its last stdout line, exactly as the API validator
 accepts it. As with the change check, a failure keeps the code the Authority
 sent
 ([`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
-
-The shared `person tools <verb> --tool <id>` dispatcher selects client-only
-provider fragments at composition. Slack and the Jira and Confluence flows (Jira
-under accepted [ADR-0026](../decisions/ADR-0026-jira-person-live-evidence-nango.md))
-use the same connect/status/cancel/disconnect vocabulary. Jira and Confluence
-open consent and wait, while `--no-wait` exposes an attempt ID for later
-status/cancel commands. Consent URLs and Nango locators are not printed. Their
-routes remain unavailable without the matching optional live runtime; shipping
-the command fragments does not enable either reader or capture tickets or
-pages. See [the Jira flow](../../providers/jira/README.md).
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

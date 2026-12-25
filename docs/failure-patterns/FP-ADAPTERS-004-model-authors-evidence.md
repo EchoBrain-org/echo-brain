@@ -16,8 +16,6 @@ severity: high
 first_observed: 2026-08-12
 invariant_ids:
   - INV-ADAPTERS-004
-failure_pattern_ids:
-  - FP-ADAPTERS-003
 evidence_ids:
   - EVID-LLM-GROUNDING-RETRY-001
   - EVID-JOB-AB-LEDGER-001
@@ -58,5 +56,6 @@ different outcomes. Tests cover supported paraphrase, mixed valid/invalid
 references, and all-invalid retry. The exact implementation, regression, and
 live evidence scope is fixed by the refs and evidence IDs above.
 
-Remedy shipped in #316 (12a212b): [meeting extraction from numbered units](../product/2026-10-10-meeting-extraction-units-v1.md),
+Remedy shipped in #316 (12a212b):
+[extraction reads numbered units](../architecture/meeting-processing-core-and-adapters.md#how-extraction-reads-a-meeting),
 where the model cites unit IDs and code resolves each one to an exact block span.

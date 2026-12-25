@@ -113,6 +113,34 @@ organization-record submission. The Person client owns none of
 that state. Its provider client fragments use only authenticated Authority ports;
 server adapters remain outside its dependency closure.
 
+## How extraction reads a meeting
+
+`buildMeetingEvidenceV1`
+([`meeting-evidence-units-v1.ts`](../../packages/organization-processing/src/core/processing/meeting-evidence-units-v1.ts))
+splits a meeting into numbered units and never branches on the source. A unit
+is a transcript turn, or one line of notes or of a tool's AI summary, and
+holds at most 600 characters. Its ID starts with `T`, `N` or `S` for those
+three kinds. A meeting with no units makes no model call.
+
+The model cites unit IDs and copies no quotes. The processor
+([`llm-decision-processor.ts`](../../packages/organization-processing/src/llm/llm-decision-processor.ts))
+turns each cited ID into the exact text of its block, so every stored quote is
+the meeting's own words. It checks each item on its own:
+
+- It drops a unit ID that is not in the meeting. An item with no known unit,
+  or with the wrong fields, is set aside.
+- The ID of a unit that was split (`T12`) cites all of its parts (`T12.1`,
+  `T12.2`).
+- A decision marked decided that cites only questions becomes proposed.
+- It clears a due date that it cannot read or that falls before the meeting.
+- It keeps the first of two items that repeat each other.
+- It drops a rationale's link to a decision that was not kept, and keeps the
+  rationale.
+
+The whole reply fails when it is not valid JSON, when its top level has the
+wrong shape, or when it had items and every one was set aside. The cycle then
+holds the meeting.
+
 ## Held meetings, lanes and the writer gate
 
 **Held meetings.** The attempt ledger reserves one paid extraction per review
@@ -136,8 +164,9 @@ move. Success stages it and drops the held row; another failure holds it at the
 new attempt and stage.
 
 **Free retry.** The processor adapter declares which refusals its provider
-does not bill, by marking the `AdapterError` `unbilled` (OpenRouter bills no
-non-2xx reply and marks its 429 and 5xx refusals). A first attempt refused that
+does not bill, by marking the `AdapterError` `unbilled`. Only a 429, a 503, a 529
+or a request that was never delivered counts (`unbilled-refusal-v1.ts`). Any
+other 5xx may have been billed. A first attempt refused that
 way, before any model output, is not parked: the cycle records the failed
 attempt, grants that exact key one retry through the ledger's existing
 `authorizeRetry`, and leaves the meeting at the head of its queue
@@ -146,6 +175,12 @@ re-runs the meeting and the reservation consumes the grant. A failure on a
 later attempt, any failure after model output, a timeout and a shutdown cancel
 all park as above, so a meeting gets at most one automatic retry. While it
 waits there is no held row, so the owner's status names no operator step.
+
+**Known gap: out of credit.** OpenRouter's out-of-credit refusal (402) is not
+marked `unbilled`, so it gets no free retry. While credit is out, the cycle
+parks every meeting it reaches, and each one needs an operator
+`retry-extraction` grant. The missing piece is a provider-unavailable rule that
+spends no attempts.
 
 **Imports during an extraction.** Another import that lands, or an unrelated
 import cancelled, while a meeting is being extracted does not discard the paid
@@ -200,9 +235,10 @@ timeout pauses background admission once per episode, 5 s doubling to 60 s
 until a call succeeds; the limiter never retries. Time spent queued does not
 count against a call's own timeout.
 
-The 660 s lease (`EXTRACTION_IN_FLIGHT_MS`) assumes an extraction's limiter
-wait plus its 600 s request timeout fit inside it. When two processes overlap,
-a longer wait lets the second process park a live extraction as `interrupted`.
+The 660 s lease (`EXTRACTION_IN_FLIGHT_MS`) is longer than one 600 s silence
+period, which each piece of the reply restarts. An extraction that waits long for
+the limiter, or streams for long, can outlive the lease. When two processes
+overlap, the second can then park a live extraction as `interrupted`.
 That never spends twice, but the late result may not stage, and the meeting
 then waits for an operator retry.
 
@@ -239,10 +275,10 @@ side-effect boundary.
   Processing identity also includes processor adapter, instance, and version.
 - Adapter identity names a capability implementation, not a provider account,
   ECHO human, membership, or permission. Consequential provider actions must
-  resolve the separate connection, persisted adapter binding, tenant-scoped
-  provider actor, external identity link, exact principal/membership tenure,
-  and explicit action capability required by
-  [INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md).
+  resolve the verified connection, the tenant-scoped external identity link, and
+  the exact principal and membership tenure, as
+  [INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md)
+  requires.
 - Repeating the same source, processing, or approval operation is idempotent.
 - A cursor returns only to the exact source instance and version that issued
   it.
@@ -269,9 +305,10 @@ Each adapter must:
 - define retry, crash, concurrency, and reconciliation behavior.
 
 The bundled `llm` decision processor owns one canonical prompt/output/evidence
-contract. Its one driver, OpenRouter (`providers/openrouter`), owns only
-provider authentication, wire translation, capability checks, response
-extraction, and error normalization.
+contract. It has two drivers in `providers/openrouter`: OpenRouter, and on staging
+a signed-in Claude account (`authority-decision-processor-v1.ts` selects one). A
+driver owns only provider authentication, wire translation, capability checks,
+response extraction, and error normalization.
 
 The Slack approval adapter owns its narrow Web API transport, click
 verification and identity-link check. It never writes records: a verified click
@@ -306,8 +343,9 @@ exercises the retained meeting pipeline without Granola. It separately
 composes the bounded Person `ask` path above Layer 3 with the pinned OpenRouter
 planner/answer model `anthropic/claude-sonnet-5.5`. On the staging Authority
 only, the connector rehearsal profile also selects the Claude Agent SDK
-research engine, still over OpenRouter, and a host operator may let one
-member's own Claude account research and write that member's Ask answers
+research engine, still over OpenRouter, and a host operator may select one
+signed-in Claude account that does all model work on that Authority: extraction,
+research, impact checks and answers
 ([Staging connector rehearsal](../../services/organization-authority/README.md#staging-connector-rehearsal),
 [Personal Claude staging research](../../deploy/organization-authority/README.md#personal-claude-staging-research)).
 This is an allowed selecting composition profile, not evidence that every
@@ -497,7 +535,7 @@ disclosing content after project access is lost.
 Person documents carry `on_request` analysis policy. Admission and extraction
 do not invoke the meeting decision processor, create approval proposals or publish
 approved records. This implementation adds no requested-analysis API;
-[global/project Ask](../features/global-project-ask-v1.md) answers from
+[Ask](ask-and-research.md#uploaded-originals) answers from
 extracted document evidence. Existing meeting sources retain their explicitly
 composed `automatic` decision workflow; common admission does not imply every
 source executes every downstream stage.
@@ -509,6 +547,5 @@ distinguishes `person-text` from `person-document`; neither invents
 matches a note's title and text only. The V1 and V2 note routes are retired
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), and no
 current Authority holds a V1 or V2 note. See
-[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md),
-[project documents](../features/project-documents-v1.md), and the historical
-[upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md)
+and [project documents](../features/project-documents-v1.md).

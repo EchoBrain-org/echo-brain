@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -72,21 +73,10 @@ function commit(root: string, message: string): void {
   ]);
 }
 
-function build(
-  sourceRoot: string,
-  output: string,
-  extraArguments: readonly string[] = [],
-) {
+function build(sourceRoot: string, output: string) {
   return spawnSync(
     process.execPath,
-    [
-      BUILDER,
-      "--source-root",
-      sourceRoot,
-      "--output",
-      output,
-      ...extraArguments,
-    ],
+    [BUILDER, "--source-root", sourceRoot, "--output", output],
     { encoding: "utf8" },
   );
 }
@@ -166,6 +156,31 @@ describe("Authority staging host bundle", () => {
     expect(existing.stderr).toContain(
       "output and its manifest must be new paths",
     );
+    const manifest = `${output}.manifest.json`;
+    const manifestBytes = readFileSync(manifest);
+    rmSync(manifest);
+    expect(build(subject.root, output).stderr).toContain(
+      "output and its manifest must be new paths",
+    );
+    rmSync(output);
+    writeFileSync(manifest, manifestBytes, { mode: 0o600 });
+    expect(build(subject.root, output).stderr).toContain(
+      "output and its manifest must be new paths",
+    );
+    const extra = spawnSync(
+      process.execPath,
+      [
+        BUILDER,
+        "--source-root",
+        subject.root,
+        "--output",
+        join(subject.output, "other.tar.gz"),
+        "--unknown",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(extra.status).toBe(1);
+    expect(extra.stderr).toContain("usage:");
 
     const publicOutput = mkdtempSync(join(tmpdir(), "echo-public-output-"));
     roots.push(publicOutput);
@@ -175,78 +190,23 @@ describe("Authority staging host bundle", () => {
     expect(mode.stderr).toContain("output directory must not be accessible");
   });
 
-  it("reuses a byte-identical bundle and still refuses a differing one", () => {
+  it.each([
+    ["--src", "--output"],
+    ["--source-root", "--out"],
+  ])("refuses the option names %s and %s", (sourceOption, outputOption) => {
     const subject = fixture();
     const output = join(subject.output, "bundle.tar.gz");
-    const first = build(subject.root, output);
-    expect(first.status).toBe(0);
-    const archiveDigest = sha256(output);
-    const manifestBefore = readFileSync(`${output}.manifest.json`, "utf8");
 
-    // The archive is deterministic for a commit, so a repeat of the same
-    // command is a no-op rather than a reason to hand-clear artifacts first.
-    const again = build(subject.root, output, ["--reuse-identical"]);
-    expect(again.status).toBe(0);
-    expect(JSON.parse(again.stdout)).toMatchObject({
-      kind: "echo-authority-staging-host-bundle-v1",
-      reused: true,
-      archive_sha256: archiveDigest,
-    });
-    expect(sha256(output)).toBe(archiveDigest);
-    expect(readFileSync(`${output}.manifest.json`, "utf8")).toBe(
-      manifestBefore,
+    const result = spawnSync(
+      process.execPath,
+      [BUILDER, sourceOption, subject.root, outputOption, output],
+      { encoding: "utf8" },
     );
 
-    // Reuse must never become overwrite: different bundled content at the same
-    // output path is still a hard failure.
-    const other = fixture();
-    writeFileSync(
-      join(other.root, "deploy/organization-authority/update-clean-v1.sh"),
-      "#!/usr/bin/env bash\nexit 0\n",
-      { mode: 0o755 },
-    );
-    execFileSync("git", ["-C", other.root, "add", "."]);
-    commit(other.root, "changed");
-    const differing = build(other.root, output, ["--reuse-identical"]);
-    expect(differing.status).toBe(1);
-    expect(differing.stderr).toContain(
-      "existing output differs from this source root",
-    );
-    expect(sha256(output)).toBe(archiveDigest);
-  });
-
-  it("recovers an interrupted archive-first publication only after exact safe-byte checks", () => {
-    const subject = fixture();
-    const output = join(subject.output, "bundle.tar.gz");
-    expect(build(subject.root, output).status).toBe(0);
-    const manifest = readFileSync(`${output}.manifest.json`, "utf8");
-    rmSync(`${output}.manifest.json`);
-    chmodSync(output, 0o644);
-    const unsafe = build(subject.root, output, ["--reuse-identical"]);
-    expect(unsafe.status).toBe(1);
-    expect(unsafe.stderr).toContain(
-      "existing output must be a current-user-owned mode 0600 regular file",
-    );
-    expect(lstatSync(`${output}.manifest.json`, { throwIfNoEntry: false })).toBeUndefined();
-
-    chmodSync(output, 0o600);
-    const recovered = build(subject.root, output, ["--reuse-identical"]);
-    expect(recovered.status).toBe(0);
-    expect(JSON.parse(recovered.stdout)).toMatchObject({ reused: true });
-    expect(readFileSync(`${output}.manifest.json`, "utf8")).toBe(manifest);
-  });
-
-  it("refuses a manifest without its archive", () => {
-    const subject = fixture();
-    const output = join(subject.output, "bundle.tar.gz");
-    expect(build(subject.root, output).status).toBe(0);
-    rmSync(output);
-
-    const half = build(subject.root, output, ["--reuse-identical"]);
-    expect(half.status).toBe(1);
-    expect(half.stderr).toContain(
-      "output and its manifest must be a complete matching pair",
-    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("usage:");
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(`${output}.manifest.json`)).toBe(false);
   });
 
   it("rejects a symlinked required asset before it can be archived", () => {

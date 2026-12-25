@@ -12,8 +12,6 @@ reviewed_at: 2026-10-30
 reviewed_ref: aa92138e4a7d8386b2ff51a95c7d2f82e86236be
 decision_ids:
   - ADR-0052
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0007
   - ADR-0022
@@ -33,13 +31,9 @@ invariant_ids:
 failure_pattern_ids:
   - FP-ADAPTERS-001
   - FP-ADAPTERS-002
-  - FP-ADAPTERS-003
   - FP-ADAPTERS-004
   - FP-ADAPTERS-005
   - FP-IDENTITY-001
-  - FP-PERMISSIONS-001
-qualification_ids:
-  - QMAT-ADAPTERS-001
 ---
 
 # Processing adapters
@@ -89,8 +83,8 @@ connection. Meeting processing, approval, revision custody and shared
 connectors remain provider-neutral.
 
 `providers/openrouter` also carries Ask's answer model and, for the staging
-Authority only, the Claude Agent SDK research engine and the transport for one
-member's own Claude account
+Authority only, the Claude Agent SDK research engine and the transport for a
+signed-in Claude account
 ([current composition](../architecture/meeting-processing-core-and-adapters.md#current-composition)).
 
 ## Trust boundary
@@ -114,12 +108,8 @@ defined in [adapter responsibilities](../architecture/meeting-processing-core-an
 - [Failure-pattern registry](../failure-patterns/README.md)
 - [Qualification](../qualification/README.md)
 
-The prior live-evaluation ledger has been converted into the linked sanitized
-[failure-pattern records](../failure-patterns/README.md) and the
-[provider adapter matrix](../qualification/adapter-matrix-v1.md). Raw provider
+[Adding a source](../architecture/connector-contracts.md#adding-a-source) lists
+the provider cases that a new adapter must pass. The sanitized
+[failure-pattern records](../failure-patterns/README.md) come from an earlier
+live evaluation. Raw provider
 payloads and private receipt locators were not copied.
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

@@ -302,14 +302,7 @@ function defaultAwsJson(args) {
         stdio: ["ignore", "pipe", "pipe"],
       }),
     );
-  } catch (error) {
-    if (
-      args[0] === "ssm" &&
-      args[1] === "get-command-invocation" &&
-      String(error?.stderr ?? "").includes("InvocationDoesNotExist")
-    ) {
-      throw new TransferError("ssm_invocation_pending");
-    }
+  } catch {
     refuse("aws_operation_failed");
   }
 }
@@ -1395,7 +1388,7 @@ export function executeOnboardingTransfer(receiptPathname, {
   } catch (error) {
     if (
       error instanceof TransferError &&
-      ["ssm_command_terminal_unproven", "ssm_command_submission_unproven", "ssm_command_submission_quarantined", "remote_prepare_receipt_unproven", "rehearsal_stage_completion_unproven"].includes(error.code)
+      ["ssm_command_terminal_unproven", "ssm_command_submission_unproven", "remote_prepare_receipt_unproven"].includes(error.code)
     )
       throw error;
     transferFailure = error;

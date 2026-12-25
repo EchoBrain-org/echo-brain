@@ -45,8 +45,6 @@ decision_ids:
   - ADR-0012
   - ADR-0001
   - ADR-0002
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0007
   - ADR-0008
@@ -66,31 +64,16 @@ decision_ids:
   - ADR-0024
   - ADR-0025
   - ADR-0027
-  - ADR-0028
-  - ADR-0029
 invariant_ids:
   - INV-IDENTITY-001
-  - INV-IDENTITY-002
-  - INV-IDENTITY-003
-  - INV-IDENTITY-004
   - INV-IDENTITY-005
   - INV-RUNTIME-001
   - INV-OPERATIONS-001
   - INV-PERMISSIONS-015
 failure_pattern_ids:
   - FP-IDENTITY-001
-  - FP-IDENTITY-002
-  - FP-IDENTITY-003
-  - FP-IDENTITY-004
   - FP-RUNTIME-001
   - FP-OPERATIONS-001
-qualification_ids:
-  - QMAT-JOB-A-STOPPED-001
-  - QUAL-20260813-174902-001
-  - QMAT-JOB-B-ACTIVE-MEMBER-001
-  - QUAL-20260814-050326-001
-  - QMAT-READABLE-SEARCH-MINIMUM-V1-001
-  - QUAL-20260814-194049-001
 ---
 
 # Organization Authority
@@ -164,12 +147,11 @@ would weaken the Authority boundary.
 
 The staging connector profile only selects providers inside the ordinary
 composition root; the owner's rehearsal runner and its
-`/v1/staging/connector-rehearsal` route are retired. The dormant connector
-capture composition was removed unused on 2026-10-19
-([ADR-0029](../decisions/ADR-0029-capture-and-derive-foundation.md)).
+`/v1/staging/connector-rehearsal` route are retired.
 
 - [One-organization workspace boundaries](../architecture/organization-workspace-boundaries.md)
 - [Organization control plane](../architecture/organization-control-plane.md)
+- [Ask and research](../architecture/ask-and-research.md)
 - [Permission release-boundary invariant](../invariants/INV-PERMISSIONS-015-layer-3-person-release-boundary.md)
 - [Project context V1 contract](../decisions/ADR-0013-project-context-v1-contract.md)
 - [`services/organization-authority/`](../../services/organization-authority)
@@ -192,45 +174,11 @@ retired ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), as ar
 note searches `POST /v3/person/updates/search` and
 `POST /v2/person/projects/context/search` (2026-11-11). Uploads remain in
 protected Authority custody/backups; they are not appended as approved decision
-records. See the [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md)
-for provisional transport limits and indefinite retention.
-The [PC-01 persistence handoff](../product/2026-09-21-project-context-pc01-persistence.md)
-describes the original V7 project storage. Authority V20 accepts only fresh
-state. It stores private document drafts, revisions, and approval receipts.
+records. The Authority never deletes a saved upload. Authority V20 accepts
+only fresh state. It stores private document drafts, revisions, and approval
+receipts.
 The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)
 exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.
 Local Compose passes the operator's value. On staging, both the connector
 rehearsal and the four synthetic meetings enable reviews. A draft's reply
 is kept alive while the model works.
-
-Ask is specified by [ADR-0019](../decisions/ADR-0019-agentic-ask-v1.md) as
-updated by [ADR-0022](../decisions/ADR-0022-agentic-ask-only.md), on `/v7`
-alone since [ADR-0047](../decisions/ADR-0047-ask-timeline.md) retired the Ask
-routes before it: the `/v7` Ask and the shared evidence desk are always
-composed, with no capability switch. Live
-qualification is separate.
-
-The desk owns Person authorization, the pinned retrieval snapshot and release
-audits. Record coordinates are resolved through that authorized snapshot before
-raw-record metadata is added. Its required ports expose the complete desk
-contract; legacy Ask contracts remain separate.
-
-The answer kernel owns request-local orchestration and budgets. Pure model
-protocol and response helpers handle parsing and canonical V8 validation
-(`validatePersonAnswerResponseV8`), while
-the route binds the Person, desk, model and request audit. It receives no storage
-handle or provider-specific implementation. Architecture tests traverse its
-entire import closure to enforce that separation.
-
-Person list and open by ref
-([ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md), with
-the list-only Only me scope of
-[ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)) are model-free and
-served outside the answer-model gate. Their enforcement and audits are in the
-[served-path table](permissions.md#served-paths), and their command contract
-under [Agents](../architecture/person-client-architecture.md#agents).
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

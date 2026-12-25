@@ -40,11 +40,13 @@ flowchart LR
   and manage the organization from the same app. Operators run the server only
   through the repository's reviewed CLIs and bounded SSM commands
   ([operator playbook](../operations/PB-OPERATIONS-001-authority-operator-lane.md)).
-- **What comes in.** Only each person's own sources: their Granola meetings,
-  and on staging an internal synthetic source for release qualification. There is
-  no organization-wide meeting source. Jira and Confluence are read live, with
-  the asker's own connection, at question time. Slack is an approval surface
-  only; Ask never reads Slack.
+- **What comes in.** Only each person's own sources: their Granola meetings, the
+  meetings they transcribe with the desktop app on a Mac, and on staging an
+  internal synthetic source for release qualification. A Mac meeting becomes an
+  Only me summary, and the Authority keeps its transcript for the recorder alone.
+  There is no organization-wide meeting source. Jira, Confluence and Granola are
+  read live, with the asker's own connection, at question time. Slack is an
+  approval surface only; Ask never reads Slack.
 - **What goes out.** Signed, append-only organization records, each readable by
   exactly the audience its items were approved to; answers with citations; and
   follow-ups that impact checks find.
@@ -112,7 +114,7 @@ migrates: a changed baseline means fresh state.
 | --- | --- | --- |
 | HTTP edge | `src/presentation/organization-authority-http-server.ts` | Routes, request limits, the Ask progress stream; never opens SQLite |
 | Identity and sessions | `src/application/person-identity-sessions.ts`, `adapters/oidc/`, kernel `domain/person-session-rules.ts` | Google OIDC sign-in, rotating sessions (12 h access, re-sign-in after 7 days), membership and revocation on every request |
-| Meeting intake | `composition/person-meeting-runtime-v1.ts` | Personal Granola intake and the internal staging synthetic source |
+| Meeting intake | `composition/person-meeting-runtime-v1.ts` | Personal Granola intake, Mac meeting capture (`desktop-meeting-provider.ts`) and the internal staging synthetic source |
 | Extraction | `packages/organization-processing` (`admitted-meeting-processing/meeting-processing-cycle-v1.ts`, `llm/llm-decision-processor.ts`), `providers/openrouter` | One model extraction per meeting; failures are held, and paid attempts are recorded in `extraction-attempts.sqlite` |
 | Approval and publication | `composition/approval-core-v1.ts`, `composition/approval-publisher-v1.ts`, `providers/slack/server` | One frozen proposal per meeting, first decision wins; one signed record per destination group |
 | Organization record | `packages/organization-record` | Append-only `record-log.sqlite` and the permission-aware Person reader |
@@ -217,7 +219,8 @@ Owner: [meeting processing core and adapters](meeting-processing-core-and-adapte
    through the Person client.
 2. The client sends `POST /v7/person/ask`.
 3. The Authority binds an evidence desk to the asker: records, notes and
-   documents, follow-ups, their workspace, and their own Jira and Confluence.
+   documents, follow-ups, their workspace, and their own Jira, Confluence and
+   Granola.
 4. The research loop searches, lists and opens evidence for as long as it
    makes progress, and checks access again before every model call.
 5. The writer composes the answer. The release step checks access once more,
@@ -282,11 +285,11 @@ Owner: [operator playbook](../operations/PB-OPERATIONS-001-authority-operator-la
 | Location | Store | Contents |
 | --- | --- | --- |
 | Server state directory | `authority.sqlite` | Memberships, sessions, approvals, trigger runs, follow-ups, source custody, audits |
-| | `integrations.sqlite` | Control plane: Slack connection and identity links |
+| | `integrations.sqlite` | Control plane: Slack connection and identity links; no approval state |
 | | `record-log.sqlite` | The append-only organization record |
 | | `record-retrieval/` | Search generations: facts, lexical and content planes |
 | | `granola-`, `jira-`, `confluence-person-connections.sqlite` | Connection bindings and attempts only; Nango holds the tokens |
-| | `desktop-meetings.sqlite` | Meetings recorded in the desktop app and their drafted notes |
+| | `desktop-meetings.sqlite` | Mac meeting transcripts, summaries and draft tasks, each for its recorder |
 | | `extraction-attempts.sqlite` | The paid-extraction ledger |
 | Person machine | `~/.local/share/echo-brain/person/` | Session tokens, retained upload originals, the desktop's Ask timeline |
 | | Desktop app data | Updater state, Chromium data, `desktop.log` |

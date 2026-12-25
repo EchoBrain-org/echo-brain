@@ -362,8 +362,6 @@ def wrapper(root, operation, args):
     if code != 0:
         if b'release environment drifted from the accepted release record' in error:
             return False, 'environment_drift'
-        if b'staging canary delivery is still pending' in error:
-            return False, 'delivery_pending'
         return False, 'wrapper_failed'
     return True, 'verified'
 

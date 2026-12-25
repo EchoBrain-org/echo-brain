@@ -30,10 +30,9 @@ sign-in and the signing secret for inbound-interaction verification
 - Meeting participants remain source observations until explicitly resolved.
 
 [INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md)
-makes the provider/adapter-to-ECHO chain load-bearing. A verified provider
-connection, adapter instance/binding, tenant-scoped external human link,
-principal, membership tenure, and explicit action capability are distinct
-edges. None implies another, and no display name, email, bare provider user ID,
+makes the provider-to-ECHO chain load-bearing. A verified provider connection,
+a tenant-scoped external identity link, a principal and a membership tenure are
+distinct edges. None implies another, and no display name, email, bare provider user ID,
 source owner, or meeting participant substitutes for one. Provider identity is
 resolved into the exact ECHO actor when a consequential human act is admitted;
 permission-aware read later resolves the current Person independently from
@@ -79,9 +78,10 @@ or source admission. Shared meeting admission and approval remain available.
 Meetings enter through each person's own source: a person connects Granola with
 `echo-brain person tools connect --tool granola` (or the desktop Tools page)
 and may turn on automatic import of the meetings they captured or of one
-folder. Imported meetings stay private until their items are approved. Staging
-also has an internal synthetic source for release qualification. Native reviews
-do not require a connected meeting tool
+folder. Imported meetings stay private until their items are approved. On a Mac,
+a person can also transcribe a meeting with the desktop app, which saves an Only
+me summary and needs no connection. Staging also has an internal synthetic source
+for release qualification. Native reviews do not require a connected meeting tool
 ([ADR-0030](../decisions/ADR-0030-personal-meeting-custody-and-review.md),
 [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md); the
 [Personal Granola sprint](../product/2026-10-05-personal-granola-sprint-v1.md)

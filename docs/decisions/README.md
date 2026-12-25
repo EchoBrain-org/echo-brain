@@ -25,9 +25,6 @@ separately.
 | ------------------------------------------------------------------------ | ------------------------------------------------ | ---------- |
 | [ADR-0001](ADR-0001-organization-operated-server-core.md)                | Organization-operated server-core processing     | accepted   |
 | [ADR-0002](ADR-0002-external-oidc-person-sessions.md)                    | External OIDC person sessions                    | accepted   |
-| [ADR-0003](ADR-0003-server-core-lean-authority-contracts.md)             | Server-core lean Authority contracts             | superseded |
-| [ADR-0004](ADR-0004-founder-authority-clean-state-reset.md)              | Founder Authority clean-state reset              | superseded |
-| [ADR-0005](ADR-0005-person-content-policy-v2-lineage.md)                 | Person content-policy v2 lineage                 | superseded |
 | [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md)             | Permission-aware clean V1 completion             | accepted   |
 | [ADR-0007](ADR-0007-lean-layer-4-answer-composition-v1.md)               | Lean Layer 4 answer composition V1               | accepted   |
 | [ADR-0008](ADR-0008-echo-hosted-authority-by-default.md)                 | ECHO-hosted Authority by default                  | accepted   |
@@ -50,8 +47,6 @@ separately.
 | [ADR-0025](ADR-0025-nango-holds-slack-connection-credentials.md) | Nango holds Slack connection credentials | accepted |
 | [ADR-0026](ADR-0026-jira-person-live-evidence-nango.md) | Person-bound Jira live evidence with Nango custody | accepted |
 | [ADR-0027](ADR-0027-rebind-lost-nango-slack-connection.md) | Rebind a lost Nango Slack connection under the same credential handle | accepted |
-| [ADR-0028](ADR-0028-broadened-layer-1-source-captures.md) | Layer 1 holds the people directory, signed record log and source captures | withdrawn |
-| [ADR-0029](ADR-0029-capture-and-derive-foundation.md) | Project-scoped capture and exact derivation inputs | withdrawn |
 | [ADR-0030](ADR-0030-personal-meeting-custody-and-review.md) | Personal Granola custody and shared in-app meeting review | accepted |
 | [ADR-0031](ADR-0031-unified-meeting-approval-core.md) | One meeting approval core with optional surfaces | accepted |
 | [ADR-0032](ADR-0032-stored-trigger-runs.md) | Stored trigger runs keep pointers and judgments, not outside text | accepted |
@@ -74,10 +69,18 @@ separately.
 | [ADR-0049](ADR-0049-only-me-is-a-lock.md) | Only me is a lock on an item, Ask shows one thread per place, and Mine goes | accepted |
 | [ADR-0050](ADR-0050-update-floor-only-rises.md) | The update floor only rises, and the desktop says when updates are off | accepted |
 | [ADR-0051](ADR-0051-ask-answer-layout-v2.md) | The Ask writer arranges an answer from a catalog of seven blocks | accepted |
+| [ADR-0052](ADR-0052-external-meeting-search.md) | Search external meetings independently of extraction and approval | proposed |
+| [ADR-0053](ADR-0053-chat-answers-may-carry-cards.md) | A chat answer may carry a not-sent card, and a card no longer needs a meeting | proposed |
+| [ADR-0054](ADR-0054-research-advises-the-writer-decides.md) | Research advises, the writer decides, the checker verifies | accepted |
+| [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) | The only limits are capability limits | proposed |
+| [ADR-0056](ADR-0056-ask-threads.md) | Ask is one page of threads kept on the device, and ECHO picks the thread | proposed |
+| [ADR-0057](ADR-0057-ask-memory.md) | Ask shows one conversation, threads are memory underneath, and ECHO links instead of moving | proposed |
+| [ADR-0058](ADR-0058-a-project-page-is-where-ask-starts.md) | A project page is where Ask starts, not a fence | proposed |
+| [ADR-0059](ADR-0059-a-task-about-a-meeting-is-filed-on-it.md) | A task Ask drafts about a meeting is filed on that meeting, and the model decides which | proposed |
+| [ADR-0060](ADR-0060-private-document-reviews.md) | Review a private document change from a note | proposed |
 | [ADR-0061](ADR-0061-fresh-state-for-authority-v20.md) | Authority V20 accepts only fresh state and drops storage no code reads | proposed |
 
-Other decisions remain embedded in `docs/product/` design contracts and
-architecture pages. Extract them incrementally when the affected boundary
-changes; do not perform a mechanical rewrite that loses context.
+The numbers ADR-0003, ADR-0004, ADR-0005, ADR-0028 and ADR-0029 stay reserved.
+None of the five is in force. Their text is in git at `39db068`.
 
 Use the [ADR template](../_templates/adr.md).

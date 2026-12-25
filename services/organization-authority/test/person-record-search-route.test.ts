@@ -1014,7 +1014,7 @@ describe("Person Layer 2 route: a desk open reads the anchor's own record", () =
   });
 });
 
-describe("Person Layer 2 route: an approved record's projects (research trigger contract v1)", () => {
+describe("Person Layer 2 route: an approved record's projects", () => {
   it("names only the record's projects the reader can read now, after the exact Layer 1 admission, and audits nothing", async () => {
     const w = await meetingWorld();
     try {
