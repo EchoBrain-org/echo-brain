@@ -16,8 +16,6 @@ severity: high
 first_observed: 2026-08-12
 invariant_ids:
   - INV-ADAPTERS-004
-failure_pattern_ids:
-  - FP-ADAPTERS-003
 evidence_ids:
   - EVID-LLM-GROUNDING-RETRY-001
   - EVID-JOB-AB-LEDGER-001

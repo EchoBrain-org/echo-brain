@@ -49,7 +49,7 @@ assets.
 At this baseline, external restore reconciliation and founder-live rows
 remained operational gates rather than implementation blockers. Those gates
 were later satisfied for exact source `83819a5` by
-[`QUAL-20260814-194049-001`](../qualification/QUAL-20260814-194049-001-readable-search-minimum-v1.md).
+`QUAL-20260814-194049-001`.
 This design records the approved contract; the immutable report records the
 operational qualification and its non-claims.
 

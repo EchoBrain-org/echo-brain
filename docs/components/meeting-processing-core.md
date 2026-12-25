@@ -25,11 +25,8 @@ invariant_ids:
   - INV-ADAPTERS-005
   - INV-IDENTITY-005
 failure_pattern_ids:
-  - FP-ADAPTERS-003
   - FP-ADAPTERS-004
   - FP-ADAPTERS-005
-qualification_ids:
-  - QMAT-ADAPTERS-001
 ---
 
 # Meeting processing core

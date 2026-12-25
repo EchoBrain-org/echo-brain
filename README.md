@@ -303,10 +303,8 @@ claim a snapshot restore, GAP-01/#20 closure, or GAP-04 closure. The
 owns the recovery and safety boundaries. Its Phase 4 check that the host
 bundle's `source_commit` equals the accepted release's source SHA is not
 enforced by the host or the controller; the retained-volume `up` steps below
-say what the operator checks instead. The [assertion
-matrix](docs/qualification/authority-staging-host-replacement-v1-matrix.md) and
-[qualification report](docs/qualification/QUAL-20260827-174106-001-authority-staging-host-replacement-v1.md)
-own the passed assertions and exact-run evidence.
+say what the operator checks instead. The report of that qualification run is in
+git at `39db068`, under `docs/qualification/`.
 
 | Command     | Purpose                                                                                                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

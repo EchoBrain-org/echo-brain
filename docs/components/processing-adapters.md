@@ -33,13 +33,9 @@ invariant_ids:
 failure_pattern_ids:
   - FP-ADAPTERS-001
   - FP-ADAPTERS-002
-  - FP-ADAPTERS-003
   - FP-ADAPTERS-004
   - FP-ADAPTERS-005
   - FP-IDENTITY-001
-  - FP-PERMISSIONS-001
-qualification_ids:
-  - QMAT-ADAPTERS-001
 ---
 
 # Processing adapters
@@ -114,10 +110,8 @@ defined in [adapter responsibilities](../architecture/meeting-processing-core-an
 - [Failure-pattern registry](../failure-patterns/README.md)
 - [Qualification](../qualification/README.md)
 
-The prior live-evaluation ledger has been converted into the linked sanitized
-[failure-pattern records](../failure-patterns/README.md) and the
-[provider adapter matrix](../qualification/adapter-matrix-v1.md). Raw provider
-payloads and private receipt locators were not copied.
+[Adding a source](../architecture/connector-contracts.md#adding-a-source) lists
+the provider cases that a new adapter must pass.
 
 Historical Granola search and project-folder mappings are independent of
 opt-in extraction and review; see

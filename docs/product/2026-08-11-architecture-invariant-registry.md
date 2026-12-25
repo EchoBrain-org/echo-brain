@@ -144,7 +144,7 @@ Two constitutional invariants are not classified as pilot-enforced controls:
 No canonical permission invariant is globally implemented across a general
 retrieval/search/model surface. The bounded implementation below must not be
 generalized. Exact-run proof is indexed once by
-[`QUAL-20260814-194049-001`](../qualification/QUAL-20260814-194049-001-readable-search-minimum-v1.md);
+`QUAL-20260814-194049-001`;
 this registry does not infer live status from it. In particular:
 
 | ID | Missing general implementation |

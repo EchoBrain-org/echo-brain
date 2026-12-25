@@ -21,7 +21,6 @@ invariant_ids:
   - INV-PERMISSIONS-014
 failure_pattern_ids:
   - FP-IDENTITY-001
-  - FP-PERMISSIONS-001
 ---
 
 # INV-IDENTITY-005: Adapter and provider identities confer ECHO authority only through explicit links

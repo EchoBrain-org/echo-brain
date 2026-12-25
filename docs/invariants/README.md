@@ -29,9 +29,6 @@ for provider-to-ECHO identity scope, see
 | [`INV-ADAPTERS-003`](INV-ADAPTERS-003-model-execution-controls.md) | Model execution controls are explicit processing identity | OpenRouter adapters | partial | linked tests |
 | [`INV-ADAPTERS-004`](INV-ADAPTERS-004-source-owned-grounding.md) | Models select source-owned evidence references | Shared LLM processor | partial | linked tests and live evidence |
 | [`INV-ADAPTERS-005`](INV-ADAPTERS-005-provider-semantics-at-boundary.md) | Provider semantics terminate at the adapter boundary | Active provider boundaries and canonical durable contracts | partial | boundary gate; full qualification pending |
-| [`INV-IDENTITY-002`](INV-IDENTITY-002-versioned-lease-duration.md) | Access duration changes are versioned compatibility changes | Access protocol | retired | none; access leases deleted |
-| [`INV-IDENTITY-003`](INV-IDENTITY-003-revocation-windows.md) | Central and offline revocation windows are separate claims | Access and permissions | retired | none; offline leases deleted |
-| [`INV-IDENTITY-004`](INV-IDENTITY-004-provider-identity-migration.md) | Incomplete provider identity is repaired by fresh atomic proof | Provider migrations | retired | none; Slack promotion deleted |
 | [`INV-IDENTITY-005`](INV-IDENTITY-005-adapter-to-echo-identity-chain.md) | Adapter and provider identities confer ECHO authority only through explicit links | Provider approval and Person reads | partial | linked tests; v4 end-to-end qualification open |
 | [`INV-PERMISSIONS-015`](INV-PERMISSIONS-015-layer-3-person-release-boundary.md) | Layer 3 is the sole Authority content-release boundary | Clean V1 Person release, Person list and open, and Layer 4 request boundary | partial | focused boundary and integration tests |
 | [`INV-RELEASE-001`](INV-RELEASE-001-worktree-bound-artifact.md) | Artifact identity is bound to the exact source worktree | Build and release | not implemented systemically | live detection only |
@@ -60,8 +57,6 @@ An invariant cannot be marked globally implemented from one bounded pilot or
 one serving path. Name the narrow enforcement scope until every relevant path
 has proof.
 
-Set `enforcement_status` to `not-implemented`, `partial`, or `retired`. As in
-the [failure-pattern registry](../failure-patterns/README.md), `retired` means
-the enforced boundary no longer exists; the ID and rule stay for history, and
-the record names the removing commit. Reintroducing the boundary reinstates
-the rule with new enforcement and proof.
+Set `enforcement_status` to `not-implemented` or `partial`. An invariant whose
+boundary is gone is deleted; git keeps it. If the boundary comes back, write the
+rule again with new enforcement and proof.

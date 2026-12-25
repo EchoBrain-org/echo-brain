@@ -4,7 +4,7 @@
 below records the implementation state at its named baselines; the founder
 choices remain closed. The shared reviewer-fact path later contributed to the
 exact two-policy readable-search run in
-[`QUAL-20260814-194049-001`](../qualification/QUAL-20260814-194049-001-readable-search-minimum-v1.md).
+`QUAL-20260814-194049-001`.
 That report does not independently qualify the separate reviewer-recent
 operation.
 
