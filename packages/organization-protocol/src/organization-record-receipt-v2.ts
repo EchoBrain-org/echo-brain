@@ -422,13 +422,13 @@ function assertPositionContinuesEnvelope(
   }
 }
 
-export async function createOrganizationRecordReceiptV2(
+export function createOrganizationRecordReceiptV2(
   value: CreateOrganizationRecordReceiptV2Input,
   pinnedAuthority: PinnedOrganizationAuthority,
   expectedStateLineageId: string,
   sign: AuthorityDetachedSigner,
   codecs: RecordInputCodecRegistryV4,
-): Promise<OrganizationRecordReceiptV2> {
+): OrganizationRecordReceiptV2 {
   const input = exactObject(value, CREATE_INPUT_KEYS, "Create record receipt v2 input", MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES);
   const envelope = verifyOrganizationRecordEnvelopeV4(
     input.envelope,
@@ -465,12 +465,11 @@ export async function createOrganizationRecordReceiptV2(
     body,
     signingKeyDescriptor.key_id,
   );
-  // Snapshot every caller-owned value and the exact bytes before the first await.
-  const bytesToSign = Buffer.from(
-    organizationRecordReceiptSignatureInputV2Bytes(signatureInput),
-  );
   const signature = signerRecordSignature(
-    await sign(Buffer.from(bytesToSign), signingKeyDescriptor.key_id),
+    sign(
+      organizationRecordReceiptSignatureInputV2Bytes(signatureInput),
+      signingKeyDescriptor.key_id,
+    ),
     "Record receipt v2",
   );
   return verifyOrganizationRecordReceiptV2(

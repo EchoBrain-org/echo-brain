@@ -92,7 +92,7 @@ export async function seedCrossSourceRecords(
       authority_id: coordinates.authority_id,
       organization_id: coordinates.organization_id,
     });
-    const descriptor = signer.inspectSync();
+    const descriptor = signer.inspect();
     const pinned = verifyOrganizationAuthorityPin(
       descriptor,
       organizationAuthorityPinSha256(descriptor),

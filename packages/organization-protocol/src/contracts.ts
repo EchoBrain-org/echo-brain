@@ -123,16 +123,7 @@ export interface OrganizationRecordDecisionBriefV1 {
   };
 }
 
-interface OrganizationRecordDecisionLinksV1 {
-  parent: string | null;
-  supersedes: string | null;
-}
-
 export interface OrganizationRecordApprovalPayloadV1 {
   brief: OrganizationRecordDecisionBriefV1;
   source: OrganizationRecordSourceLocatorV1;
-  alternatives: readonly JsonObject[];
-  links: OrganizationRecordDecisionLinksV1 | null;
-  reviewed_at: string;
-  surface: string;
 }

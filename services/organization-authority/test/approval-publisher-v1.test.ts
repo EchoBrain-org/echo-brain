@@ -474,7 +474,6 @@ describe('approval publisher: destinations', () => {
       const snapshot = record.body.event.approved_snapshot;
       expect(snapshot.approval_id).toBe(refs[index]!.approval_id);
       expect(refs[index]!.approved_snapshot_sha256).toBe(canonicalSha256(snapshot));
-      expect(snapshot.final_content_sha256).toBe(canonicalSha256(snapshot.approved_payload));
       expect(snapshot.approved_payload.brief.actions.every((action: { owner: unknown }) => action.owner === null)).toBe(true);
     }
     expect(new Set(refs.map(ref => ref.provider_action_sha256)).size).toBe(1);
@@ -660,7 +659,7 @@ describe('approval publisher: failures', () => {
     f.core.decide('desktop', f.approve(), () => f.session);
     let ready = false, inspections = 0;
     const inspect = f.context.signer.inspect.bind(f.context.signer);
-    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: async () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
+    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
     await expect(publisher.appendFinalizedApprovalsToV4(signal())).rejects.toThrow('signer unavailable');
     expect(f.recordCount()).toBe(0);
     ready = true;

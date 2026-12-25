@@ -31,10 +31,6 @@ function assertBrief(brief: unknown): void {
         instance_id: "default",
         external_id: "meeting-2026-08-07-pricing",
       },
-      alternatives: [],
-      links: null,
-      reviewed_at: "2026-08-07T16:00:00.000Z",
-      surface: "slack",
     },
     "approval payload",
   );

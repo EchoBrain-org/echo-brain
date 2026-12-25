@@ -76,8 +76,8 @@ approval-decision proof above and appends only approval-decision records.
 Validation recomputes every joined digest and rejects mismatched
 provenance, event, policy, or predecessor facts.
 
-`record-append-factories-v4.ts` builds and verifies the signed envelope and
-receipt for every approval surface.
+`record-append-factories-v4.ts` builds the signed envelope, and builds and
+verifies the signed receipt, for every approval surface.
 
 `organization-record-receipt-v2.ts` acknowledges the exact envelope, appended
 position, resulting record head, approved event, and the content-policy fact

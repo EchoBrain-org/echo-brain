@@ -77,7 +77,7 @@ export async function approvalContextFixture(options: { readonly path?: string }
   const append = new OrganizationRecordAppenderV4(record, coordinates, authorityRecordPolicyProjectorsV1());
   const state = new SqliteAuthorityMeetingProcessingStateV1(db, fixtureCursorPolicy, 'llm', undefined, FIXTURE_SOURCE_KEY);
   let envelopes = 0;
-  const context: ApprovalWorkflowContextV1 = { coordinates, signer: { inspect: async () => authority.descriptor, sign: authority.sign },
+  const context: ApprovalWorkflowContextV1 = { coordinates, signer: { inspect: () => authority.descriptor, sign: authority.sign },
     record_append: append, next_envelope_id: () => `envelope-approval-${++envelopes}`,
     state: bindApprovalWorkflowStateV1(state, () => { if (db.inTransaction) throw new Error('Shared approval port called inside a transaction'); }) };
   // Pinned by the package build the verifier comes from (the protocol fixture pins with its source build).

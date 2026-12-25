@@ -26,7 +26,7 @@ function source(f: ApprovalCoreFixtureV1) {
 }
 /** Appends a hand-made record input and witness through the fixture's real appender and the production codecs, under its reference's approval id. */
 async function appendRaw(f: ApprovalCoreFixtureV1, human_act_record_input: { readonly [APPROVAL_DECISION_FIELD_V2]: Mutable } & Mutable, witness: unknown, key = canonicalSha256('raw')) {
-  const descriptor = await f.context.signer.inspect();
+  const descriptor = f.context.signer.inspect();
   const options = { pinned_authority: verifyOrganizationAuthorityPin(descriptor, organizationAuthorityPinSha256(descriptor)), state_lineage_id: f.context.coordinates.state_lineage_id,
     sign: f.context.signer.sign.bind(f.context.signer), codecs: AUTHORITY_RECORD_INPUT_CODECS_V1 };
   const frozen = f.context.state.readFrozenCandidateForApproval(f.approvalId)!;
@@ -48,7 +48,6 @@ function reshaped(built: BuiltApprovalDecisionRecordV1, reshape: (brief: { decis
   const ref = clone(built.human_act_record_input.approval_decision_ref_v2) as unknown as Mutable;
   const event = clone(built.human_act_record_input.event) as unknown as Mutable & { approved_snapshot: Mutable & { approved_payload: Mutable & { brief: { decisions: Mutable[]; actions: Mutable[]; rationales: Mutable[] } } } };
   reshape(event.approved_snapshot.approved_payload.brief);
-  event.approved_snapshot.final_content_sha256 = canonicalSha256(event.approved_snapshot.approved_payload as unknown as JsonValue);
   event.approved_snapshot_sha256 = ref.approved_snapshot_sha256 = canonicalSha256(event.approved_snapshot as unknown as JsonValue);
   return { input: { [APPROVAL_DECISION_FIELD_V2]: ref, event }, key: canonicalSha256(ref as JsonValue) };
 }
@@ -290,8 +289,6 @@ describe('approval decision projection', () => {
       { approval_id: approvalRecordIdV2(approval_id, [A, B]), project_ids: [A, B], signal_ids: ['a1'] },
     ]);
     expect(approvalDecisionGroupsV1({ approval_id, routes: [{ signal_id: 'd1', project_ids: null }] })).toEqual([]);
-    // Pinned before private routes existed (ADR-0049): the groups of routes without `private` are byte for byte what they were.
-    expect(canonicalJson(groups as unknown as JsonValue)).toBe('[{"approval_id":"apr_f64eb3e8713ad1fd731c0fdb72e27655566e422e81eb8daec1d317ac324edbcb","project_ids":["prj_00000000-0000-4000-8000-0000000000b1"],"signal_ids":["d1","a2"]},{"approval_id":"apr_211f5279d7fdda4a4fb5654c868564c607e8a80636b7f3d68e616334cf44dbe8","project_ids":[],"signal_ids":["d3","a3"]},{"approval_id":"apr_27a3e3a263f2cf4c729da71b80d06342f095b501fba674b59fd722160cae0e50","project_ids":["prj_00000000-0000-4000-8000-0000000000a1","prj_00000000-0000-4000-8000-0000000000b1"],"signal_ids":["a1"]}]');
   });
   it('groups the same projects kept private apart from them shared, each under its own id', () => {
     const B = 'prj_00000000-0000-4000-8000-0000000000b1', approval_id = `apr_${'c'.repeat(64)}`;

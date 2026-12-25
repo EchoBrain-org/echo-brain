@@ -48,8 +48,8 @@ const published = (records: readonly Pick<ApprovalDecisionReceiptRecordV1, 'appr
   canonicalJson(records.map(({ approval_id, project_ids, private: kept, record_sha256 }) =>
     ({ approval_id, project_ids: [...project_ids], ...(kept === true ? { private: true } : {}), record_sha256 })));
 
-async function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): Promise<RecordAppendFactoryOptionsV4> {
-  const descriptor = await context.signer.inspect();
+function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): RecordAppendFactoryOptionsV4 {
+  const descriptor = context.signer.inspect();
   return Object.freeze({ pinned_authority: verifyOrganizationAuthorityPin(descriptor, organizationAuthorityPinSha256(descriptor)),
     state_lineage_id: context.coordinates.state_lineage_id, sign: (message: Buffer, keyId: Sha256Digest) => context.signer.sign(message, keyId), codecs: WRITER_CODECS });
 }
@@ -60,10 +60,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   if (hook !== undefined && typeof hook !== 'function') throw new TypeError('the after-record hook must be a function');
   // Refused here so an async body never starts: its writes would fall outside the receipt transaction.
   if (hook !== undefined && ASYNC_TAGS.has(Object.prototype.toString.call(hook))) throw new TypeError('the after-record hook must be a synchronous function');
-  let factories: Promise<RecordAppendFactoryOptionsV4> | undefined;
-  const prepared = (): Promise<RecordAppendFactoryOptionsV4> =>
-    factories ??= publisherAppendOptionsV1(context).catch((error: unknown) => { factories = undefined; throw error; });
-  void prepared().catch(() => undefined);
+  let prepared: RecordAppendFactoryOptionsV4 | undefined;
   // The partial index authority_approval_decisions_v1_unpublished serves this page.
   const page = database.prepare(`SELECT sequence, approval_id, command_id, surface, body_json FROM authority_approval_decisions_v1
      WHERE action = 'approve' AND receipt_json IS NULL AND sequence > ? ORDER BY sequence LIMIT 25`);
@@ -109,11 +106,10 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
       appended.push({ approval_id: record.approval_id, project_ids: record.project_ids, ...(record.private === true ? { private: true as const } : {}),
         record_sha256: result.record_sha256 as Sha256Digest, receipt: result.receipt, event });
     }
-    const receipt_json = approvalDecisionReceiptJsonV1(appended);
     // A nested .immediate() would be a savepoint, so the hook would commit with someone else's outer transaction.
     if (database.inTransaction) throw new Error('Approval receipts need an idle Authority transaction');
     const committed = database.transaction(() => {
-      const changes = writeReceipt.run(receipt_json, row.approval_id).changes;
+      const changes = writeReceipt.run(approvalDecisionReceiptJsonV1(appended), row.approval_id).changes;
       if (changes === 1) {
         if (hook !== undefined) for (const { event } of appended) {
           const returned: unknown = hook(database, event);
@@ -145,7 +141,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   }
 
   async function publish(signal: AbortSignal, rethrowRows: boolean): Promise<void> {
-    const options = await prepared();
+    const options = prepared ??= publisherAppendOptionsV1(context);
     let afterSequence = 0, failed = false, first: unknown;
     for (;;) {
       const rows = page.all(afterSequence) as DecisionRowV1[];
