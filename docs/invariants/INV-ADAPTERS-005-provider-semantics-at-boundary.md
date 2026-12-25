@@ -42,9 +42,10 @@ provider and canary are among those entrypoints. Jira constructs a reader from
 the asker's current connection and permissions: global scope has no additional
 project allowlist, and project scope requires its saved mapping. Its provider
 data is request-only and is never admitted into canonical Authority storage.
-Classification, API parsing and cursor grammar stay in providers; Authority fixes organization, disposition and custody policy
-independently of returned data, and provider credentials or opaque author
-references grant no retention or identity.
+Classification, API parsing and cursor grammar stay in providers; Authority
+fixes organization, disposition and custody policy independently of returned
+data, and provider credentials or opaque author references grant no retention or
+identity.
 
 Confluence uses a separate person-bound live reader and connection, with the
 same global permission ceiling and project mapping rule. Its page citations
@@ -87,8 +88,9 @@ workspace cycles are rejected.
 The single architecture gate traverses whole modules, including type imports
 and inline import types, side effects, namespaces, unused barrel exports and
 literal dynamic imports. Runtime assets follow the same ownership direction.
-The native Swift app is retired, and the gate rejects any Swift source under
-`product/` or `providers/`. Checks inspect source instead of stale emitted code.
+The gate rejects Swift source under `product/` or `providers/`, except the Mac
+meeting capture helper, `product/echo-desktop/native/MeetingCapture.swift`, which
+it skips by name. Checks inspect source instead of stale emitted code.
 Architecture mutation tests cover each mechanism with
 positive controls, and an isolated build removes all provider/application
 workspaces before compiling the neutral packages.

@@ -44,7 +44,7 @@ meeting content were not copied.
 | [`FP-RUNTIME-001`](FP-RUNTIME-001-followup-outlives-cycle.md) | Durable resolution is not followed by a fresh bounded sweep | mitigating |
 | [`FP-ADAPTERS-004`](FP-ADAPTERS-004-model-authors-evidence.md) | Model is required to reproduce evidence bytes | mitigating |
 | [`FP-ADAPTERS-005`](FP-ADAPTERS-005-first-provider-becomes-architecture.md) | The first provider becomes the architecture | mitigating |
-| [`FP-RELEASE-001`](FP-RELEASE-001-wrong-worktree-artifact.md) | Packaging builds a different worktree than the claimed source | observed |
+| [`FP-RELEASE-001`](FP-RELEASE-001-wrong-worktree-artifact.md) | Packaging builds a different worktree than the claimed source | mitigating |
 | [`FP-OPERATIONS-001`](FP-OPERATIONS-001-stale-shared-namespace.md) | Dependency restart leaves a proxy in a stale shared namespace | mitigating |
 
 Use the [failure-pattern template](../_templates/failure-pattern.md). A
