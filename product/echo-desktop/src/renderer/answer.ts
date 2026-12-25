@@ -211,17 +211,6 @@ export function cardWord(entity: string): string {
   return words === '' ? 'Card' : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-const DRAWN: ReadonlySet<string> = new Set<ArrangedBlock['kind']>(['answer', 'text', 'points', 'table', 'timeline', 'card', 'quote']);
-
-/** A newer Authority can write a kind of block this page does not know. */
-export function drawnBlocks(blocks: readonly ArrangedBlock[]): ArrangedBlock[] {
-  return blocks.map(block => {
-    if (DRAWN.has(block.kind)) return block;
-    const { statements, title } = block as { readonly statements: readonly number[]; readonly title?: unknown };
-    return { kind: 'text', statements, ...(typeof title === 'string' ? { title } : {}) };
-  });
-}
-
 type CitedText = (text: string, citations: readonly number[]) => string;
 
 function scopedText(text: string, sources: readonly AnswerSource[], citations: readonly number[]): string {
@@ -237,8 +226,7 @@ function tableMarkdown(block: AnswerTable, shows: Shows, cited: CitedText): stri
   ].join('\n')];
 }
 
-function arrangedMarkdown(part: AnswerPart, arranged: readonly ArrangedBlock[], shows: Shows, cited: CitedText): string[] {
-  const blocks = drawnBlocks(arranged);
+function arrangedMarkdown(part: AnswerPart, blocks: readonly ArrangedBlock[], shows: Shows, cited: CitedText): string[] {
   const showing = shownArranged(part, blocks, shows);
   const titles = shownTitles(blocks, showing);
   return blocks.flatMap((block, place) => {
@@ -307,8 +295,7 @@ function openingStatement(answer: TimelineAnswer, shows: Shows): Omit<AnswerLead
   if (answer.direct !== undefined) return shows(answer.direct.citation_indexes) ? { id: 'direct', statement: answer.direct } : null;
   const [part] = answer.parts;
   if (answer.parts.length !== 1 || part?.blocks === undefined) return null;
-  const blocks = drawnBlocks(part.blocks);
-  const block = blocks[shownArranged(part, blocks, shows).indexOf(true)];
+  const block = part.blocks[shownArranged(part, part.blocks, shows).indexOf(true)];
   if (block === undefined || !(block.kind === 'answer' || (block.kind === 'text' && block.title === undefined))) return null;
   const place = block.statements.find(each => shows(part.statements[each]!.citation_indexes));
   return place === undefined ? null : { id: `0.${place}`, statement: part.statements[place]! };

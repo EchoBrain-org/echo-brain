@@ -8,7 +8,7 @@ import type {
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
   validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
-  validateProjectCreateReceiptV1, validateProjectListV2, PERSON_ANSWER_BLOCK_KINDS_V2,
+  validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
   type PersonAnswerCitationV8, type PersonDocumentMediaTypeV1, type PersonListRowV1, type PersonListVisibilityV1, type PersonOpenDocumentV1, type PersonOpenImportedMeetingV1,
@@ -235,14 +235,7 @@ export function recordRead(value: unknown): RecordRead | null {
 }
 
 export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious['purpose'], researchClarification = false, messages?: readonly string[]): Answer {
-  let line: ReturnType<typeof validatePersonAskProgressResultLineV3>;
-  try {
-    line = validatePersonAskProgressResultLineV3(raw);
-  } catch {
-    // An Authority newer than this desktop may arrange a part in a block this contract does not know.
-    line = validated(validatePersonAskProgressResultLineV3, withKnownBlocks(raw));
-  }
-  const { result, receipt } = line;
+  const { result, receipt } = validated(validatePersonAskProgressResultLineV3, raw);
   const { direct, parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
@@ -254,25 +247,6 @@ export function answerView(raw: unknown, scope: AskScope, threads?: number, prev
     ...(result.choices === undefined ? {} : { choices: result.choices }), ...(result.recalled === undefined ? {} : { recalled: result.recalled }),
     ...(result.follow_ups === undefined ? {} : { follow_ups: result.follow_ups }),
     ...(thread === undefined ? {} : { thread }), ...(merge === undefined ? {} : { merge }), ...(label === undefined ? {} : { label }) };
-}
-
-const BLOCK_KINDS: ReadonlySet<unknown> = new Set(PERSON_ANSWER_BLOCK_KINDS_V2);
-
-function withKnownBlocks(raw: unknown): unknown {
-  const line = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Json : {};
-  const result = line.result !== null && typeof line.result === 'object' && !Array.isArray(line.result) ? line.result as Json : undefined;
-  if (result === undefined || !Array.isArray(result.parts)) return raw;
-  const known = (block: Json) => BLOCK_KINDS.has(block.kind);
-  const parts = result.parts.map(part => {
-    if (part === null || typeof part !== 'object' || !Array.isArray((part as Json).blocks)) return part;
-    const blocks = ((part as Json).blocks as unknown[]).map(block => {
-      if (block === null || typeof block !== 'object' || known(block as Json)) return block;
-      const { statements, title } = block as Json;
-      return { kind: 'text', statements, ...(typeof title === 'string' ? { title } : {}) };
-    });
-    return { ...(part as Json), blocks };
-  });
-  return { ...line, result: { ...result, parts } };
 }
 
 const PRIVATE_VISIBILITY: ReadonlySet<string> = new Set(['only_me', 'approver_only']);

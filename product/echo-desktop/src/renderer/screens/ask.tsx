@@ -5,7 +5,7 @@ import type {
   ApprovedRecord, OpenItemView, RecordItem, TimelineTurn, ToolContainerKind,
 } from '../../shared/protocol.js';
 import {
-  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
+  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
   missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, tableDay, type AnswerLead, type AnswerTable, type Inline, type Shows, type SourceGroup,
 } from '../answer.js';
 import { askedStamp, askedWhen, meetingTime, stamped } from '../format.js';
@@ -309,13 +309,12 @@ function ArrangedItems({ view, part, index, block, place, opens }: {
 function Arranged({ view, part, index, blocks, opening }: {
   view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
 }) {
-  const drawn = drawnBlocks(blocks);
-  const showing = shownArranged(part, drawn, view.shows);
-  const titles = shownTitles(drawn, showing);
+  const showing = shownArranged(part, blocks, view.shows);
+  const titles = shownTitles(blocks, showing);
   const left = (block: ArrangedBlock) => (block.kind !== 'answer' && block.kind !== 'text') || shownPlaces(view, part, index, block.statements).length > 0;
   return (
     <div class="answer-layout">
-      {drawn.map((block, place) => {
+      {blocks.map((block, place) => {
         if (!showing[place] || !left(block)) return null;
         const title = titles[place];
         return (

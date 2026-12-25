@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, AnswerSource, ArrangedBlock } from '../../src/shared/protocol.js';
 import {
-  answerLead, answerMarkdown, answerSentences, answerText, cardWord, documentName, drawnBlocks, externalSourceProvider, passageBlocks, shownTitles, sourceGroups, statementGroups,
+  answerLead, answerMarkdown, answerSentences, answerText, cardWord, documentName, externalSourceProvider, passageBlocks, shownTitles, sourceGroups, statementGroups,
   tableDay,
 } from '../../src/renderer/answer.js';
 import { blocksAnswer, paragraphs } from '../fixtures/authority.js';
@@ -342,7 +342,7 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
   });
 
   it('gives a block its own title, but the paragraph right after the answer, which reads on from it, and a card, which names itself', () => {
-    const blocks = drawnBlocks(arranged().parts[0]!.blocks!);
+    const blocks = arranged().parts[0]!.blocks!;
     // The fixture: the answer, a table, a titled timeline, a card, titled steps, titled text, a quote.
     expect(shownTitles(blocks, blocks.map(() => true))).toEqual([undefined, undefined, 'Soak test', undefined, 'Before PVT', 'Open risk', undefined]);
     const reply: ArrangedBlock[] = [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Source', statements: [1] }, { kind: 'text', title: 'Details', statements: [2] }];
@@ -375,19 +375,12 @@ describe('an arranged answer (answer layout v2, ADR-0051)', () => {
   });
 });
 
-describe('an answer from an Authority newer than this desktop', () => {
+describe('a block this desktop has no name for', () => {
   const line = (change: (blocks: Record<string, unknown>[]) => Record<string, unknown>[]) => {
     const result = blocksAnswer(BLOCKS_QUESTION, GLOBAL);
     const [part] = result.parts as Record<string, unknown>[];
     return askLine({ ...result, parts: [{ ...part, blocks: change([...(part!.blocks as Record<string, unknown>[])]) }] });
   };
-
-  it('shows a block of a kind it does not know as text, its sentences and title kept, and the rest as they came', () => {
-    const view = answerView(line(blocks => blocks.map(block => (block.kind === 'points' ? { kind: 'checklist', title: 'Next steps', statements: block.statements, done: [true, false] } : block))), GLOBAL);
-    const blocks = view.parts[0]!.blocks!;
-    expect(blocks.map(block => block.kind)).toEqual(['answer', 'table', 'timeline', 'card', 'text', 'text', 'quote']);
-    expect(blocks[4]).toEqual({ kind: 'text', title: 'Next steps', statements: [6, 7] });
-  });
 
   it('keeps a card of an entity it does not know as a card, named by that entity\'s own name', () => {
     // Card entities are an open set: the contract takes any lowercase word, and the page names it plainly with no icon.
@@ -395,13 +388,10 @@ describe('an answer from an Authority newer than this desktop', () => {
     expect(view.parts[0]!.blocks![3]).toMatchObject({ kind: 'card', entity: 'risk_item', statements: [4, 5] });
     expect(cardWord('risk_item')).toBe('Risk item');
     expect(cardWord('ticket')).toBe('Ticket');
-    // A block the page does not draw, as one a saved turn may hold, reads as its sentences in Copy answer too.
-    const unknown = rearranged(blocks => blocks.map(block => (block.kind === 'quote' ? { kind: 'callout', statements: block.statements } as unknown as ArrangedBlock : block)));
-    expect(drawnBlocks(unknown.parts[0]!.blocks!).at(-1)).toEqual({ kind: 'text', statements: [9] });
-    expect(markdown(unknown, BLOCK_NAMES)).toContain('Noor Haddad, Oct 23 review: “Start PVT once the soak passes.”');
   });
 
-  it('still refuses an answer that is wrong in a way no newer kind explains', () => {
-    expect(() => answerView(line(blocks => blocks.map(block => (block.kind === 'points' ? { kind: 'checklist', statements: [99] } : block))), GLOBAL)).toThrow();
+  it('fails the answer when its kind is not one the contract names', () => {
+    expect(answerView(line(blocks => blocks), GLOBAL).parts[0]!.blocks).toHaveLength(7);
+    expect(() => answerView(line(blocks => blocks.map(block => (block.kind === 'points' ? { kind: 'checklist', statements: block.statements } : block))), GLOBAL)).toThrow();
   });
 });
