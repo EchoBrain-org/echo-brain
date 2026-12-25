@@ -76,8 +76,7 @@ CREATE TABLE authority_person_login_grants (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', issued_at, '+15 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   consumed_at TEXT CHECK (
     consumed_at IS NULL OR (
@@ -224,8 +223,7 @@ CREATE TABLE authority_oidc_login_attempts (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+10 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   redemption_claim_id TEXT UNIQUE CHECK (
     redemption_claim_id IS NULL OR (
@@ -368,9 +366,6 @@ CREATE TABLE authority_person_session_families (
     strftime('%Y-%m-%dT%H:%M:%fZ', hard_reauthentication_at) IS NOT NULL AND
     hard_reauthentication_at = strftime(
       '%Y-%m-%dT%H:%M:%fZ', hard_reauthentication_at
-    ) AND
-    hard_reauthentication_at = strftime(
-      '%Y-%m-%dT%H:%M:%fZ', upstream_assertion_issued_at, '+7 days'
     ) AND
     hard_reauthentication_at > created_at
   ),
@@ -1379,37 +1374,6 @@ BEGIN
      AND principal_id = NEW.principal_id
      AND membership_type = NEW.membership_type
      AND status = 'active';
-END;
-
-CREATE TRIGGER authority_person_session_credentials_policy_insert
-BEFORE INSERT ON authority_person_session_credentials
-WHEN NOT EXISTS (
-  SELECT 1
-    FROM authority_person_session_families family
-   WHERE family.session_family_id = NEW.session_family_id
-     AND family.status = 'active'
-     AND family.hard_reauthentication_at > NEW.issued_at
-     AND (
-       (
-         NEW.credential_kind = 'access' AND
-         NEW.expires_at = CASE
-           WHEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           ) < family.hard_reauthentication_at
-           THEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           )
-           ELSE family.hard_reauthentication_at
-         END
-       ) OR
-       (
-         NEW.credential_kind = 'refresh' AND
-         NEW.expires_at = family.hard_reauthentication_at
-       )
-     )
-)
-BEGIN
-  SELECT RAISE(ABORT, 'person session credential lifetime is invalid');
 END;
 
 CREATE TRIGGER authority_person_session_credentials_initial_state_insert
