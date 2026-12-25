@@ -514,10 +514,9 @@ describe('the timeline file (C5)', () => {
     const changed = (at: number, fields: Record<string, unknown>) => ({ ...arranged, answer: { ...arranged.answer, parts: [{ ...part,
       blocks: blocks.map((block, place) => place === at ? { ...block, ...fields } : block) }] } });
     expect(timelineTurn(changed(4, { ordered: false }))).not.toBeNull();
-    expect(timelineTurn(changed(0, { kind: 'lead' }))).not.toBeNull();
     expect(timelineTurn(changed(3, { entity: 'meeting' }))).not.toBeNull();
     for (const bad of [
-      changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
+      changed(0, { kind: 'lead' }), changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
       changed(1, { rows: [{ cells: 'THERM-52', citation_indexes: [4] }] }),
       // An event, a fact and a quote are each one sentence: the page reads them by its place.
       changed(2, { events: [timeline.events[0]] }), changed(2, { events: [timeline.events[0], { text: 'No day.' }] }),
