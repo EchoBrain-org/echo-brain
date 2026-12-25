@@ -1156,7 +1156,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (reviewsRequest) {
       api.validatePersonReviewRequestV1(body);
       if (!mode.startsWith('granola') && !syntheticReview) {
-        return body?.operation === 'reviews' ? json({ reviews: [] }) : failure('not_found', 404);
+        return body?.operation === 'reviews' ? json({ reviews: [], next_cursor: null }) : failure('not_found', 404);
       }
     }
     if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop') {
@@ -1226,7 +1226,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         case 'cancel_import': offlineImportQueued = false; return json({ status: 'cancelled' });
         case 'import': granolaImported = true; return json({ status: 'queued' });
         case 'reviews':
-          return json({ reviews: granolaImported ? [review] : [] });
+          return json({ reviews: granolaImported ? [review] : [], next_cursor: null });
         case 'review_open': {
           // The proposal, by its own id or by one of its records' (whose proposal the Authority answers).
           if (body?.approval_id !== review.approval_id && !records.some(record => record.approval_id === body?.approval_id)) return failure('not_found', 404);

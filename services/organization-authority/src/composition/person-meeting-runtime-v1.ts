@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { PERSON_MEETINGS_PATH_V2, validatePersonMeetingRequestV2, validatePersonMeetingResultV2,
-  PERSON_REVIEW_RESPONSE_MAX_BYTES_V1, PERSON_REVIEWS_PATH_V1, validatePersonReviewRequestV1, validatePersonReviewResultV1, type PersonReviewOperationV1,
+  PERSON_REVIEWS_PATH_V1, validatePersonReviewRequestV1, validatePersonReviewResultV1, type PersonReviewOperationV1,
   type OrganizationPersonToolV4, type PersonMeetingRequestV2, type PersonMeetingResultsV2, type PersonMeetingReviewV2, type PersonReviewResultsV1, type PersonSubmittedMeetingV2 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
@@ -112,40 +112,8 @@ const TOO_LONG: ReadonlyMap<string, { readonly held: string; readonly again: str
   ['input_too_long', { held: 'is held: it is longer than the extraction model\'s context window, so one extraction call cannot read it',
     again: 'Another attempt would be refused the same way; an operator can still authorize one.' }],
 ]);
-const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
-/**
- * What the rows of one `reviews` page may take: the bound the response is held to (the tool transport's, ADR-0055), less
- * what the page sends around them and no more. That is its `reviews` key and, when a row is left, the `next_cursor` it
- * gives, measured as it is sent. The last page gives no cursor and keeps no room for one, so a list that fits one response
- * is answered in one: a client from before the list paged reads that, and refuses a page with a cursor. The route fills a
- * page up to this, so the bound cannot refuse a list for being long.
- */
-const reviewRowsRoom = (next_cursor?: string): number => PERSON_REVIEW_RESPONSE_MAX_BYTES_V1 - jsonBytes({ reviews: [], next_cursor });
-/** `text` whole when its JSON is at most `bytes` long; else its longest start that is, with the ellipsis that says it was cut, and never half a surrogate pair. */
-function cutToJsonBytes(text: string, bytes: number): string {
-  if (jsonBytes(text) <= bytes) return text;
-  let kept = 0;
-  for (let low = 0, high = text.length; low <= high;) {
-    const middle = (low + high) >> 1;
-    if (jsonBytes(`${text.slice(0, middle)}…`) <= bytes) { kept = middle; low = middle + 1; } else high = middle - 1;
-  }
-  if (/[\uD800-\uDBFF]/.test(text.charAt(kept - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(kept))) kept -= 1;
-  return `${text.slice(0, kept)}…`;
-}
-/**
- * A review row too large for the page it is alone on, made to fit the `room` that page has for its rows (reviewRowsRoom):
- * its title and its first line are cut. The two share what the row's other fields leave. Each may take half, and one
- * shorter than its half leaves the rest to the other, so neither is cut while there is room for it. Every other field
- * stays, and the row stays on the list: a pending proposal that is not listed cannot be decided. Only the list's row is
- * cut; `review_open` still answers from the whole text. The other fields are ids and counts: they would fill a page only
- * with tens of thousands of projects on one proposal, and the response's own check would say so.
- */
-function fitReviewRow(row: PersonMeetingReviewV2, room: number): PersonMeetingReviewV2 {
-  const inside = (text: string | null): number => text === null ? 0 : jsonBytes(text) - 2;
-  const shared = room - jsonBytes({ ...row, title: '', first_line: row.first_line === null ? null : '' });
-  const first_line = row.first_line === null ? null : cutToJsonBytes(row.first_line, 2 + Math.max(Math.floor(shared / 2), shared - inside(row.title)));
-  return { ...row, title: cutToJsonBytes(row.title, 2 + shared - inside(first_line)), first_line };
-}
+/** Rows on one `reviews` page. A client reads every page before it shows one, so this only keeps a response within its bound. */
+const REVIEW_PAGE_ROWS = 100;
 /** Meeting lanes over shared custody/candidates/append, and one approval core for every proposal. */
 export function createPersonMeetingRuntimeV1(options: {
   readonly database: Database.Database; readonly sessions: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>;
@@ -385,31 +353,15 @@ export function createPersonMeetingRuntimeV1(options: {
     return { approval_id: view.approval_id, title: view.title, project_ids: view.project_ids, status: view.status, decided_on: view.decided_on, ...approvalProposalSummaryV1(view.snapshot_json),
       records: view.records.map(record => ({ approval_id: record.approval_id, project_ids: record.project_ids, ...(record.private === true ? { private: true as const } : {}) })) };
   }
-  /**
-   * One page of a reviewer's list, from the start or from just after a cursor's place: rows in the list's order for as long
-   * as they fit the response, so a list of any length is answered and none fails for its size (ADR-0055). `next_cursor` is
-   * there only when a row is left: it names the last row given, and the next page is read after that row. A page keeps room
-   * for the cursor it gives and for nothing else, so the last page, which gives none, may fill the whole response.
-   */
+  /** One page of a reviewer's list, from the start or from just after a cursor's place. `next_cursor` names the last row given while one is left. */
   function reviewPage(core: ApprovalCoreV1, reviewer: MeetingIntakePersonV1, after: ApprovalProposalPlaceV1 | undefined): PersonReviewResultsV1['reviews'] {
-    const reviews: PersonMeetingReviewV2[] = [], places: ApprovalProposalPlaceV1[] = [];
-    // The JSON bytes of the rows taken, commas included, and whether the list has a row this page does not give.
-    let bytes = 0, more = false;
-    // Rows are taken for as long as they fit a last page; a page's first row is always taken. The list builds each view only
-    // as it is asked for, so this reads the page's rows and the one that did not fit, and never the rest of the list to
-    // learn whether the page is the last.
+    const reviews: PersonMeetingReviewV2[] = [];
+    let last = after;
     for (const { place, view } of core.proposalsAfter(reviewer, after)) {
-      const row = reviewView(view), size = jsonBytes(row) + (reviews.length === 0 ? 0 : 1);
-      if (reviews.length > 0 && bytes + size > reviewRowsRoom()) { more = true; break; }
-      bytes += size; reviews.push(row); places.push(place);
+      if (reviews.length === REVIEW_PAGE_ROWS) return { reviews, next_cursor: encodePersonReviewsCursorV1(reviewer, last!) };
+      reviews.push(reviewView(view)); last = place;
     }
-    for (;;) {
-      const next_cursor = more ? encodePersonReviewsCursorV1(reviewer, places.at(-1)!) : undefined, room = reviewRowsRoom(next_cursor);
-      // Rows that leave their cursor no room give up the last of them: it starts the next page, whole, and is read again there.
-      if (bytes > room && reviews.length > 1) { bytes -= jsonBytes(reviews.pop()) + 1; places.pop(); continue; }
-      if (bytes > room) reviews[0] = fitReviewRow(reviews[0]!, room);
-      return next_cursor === undefined ? { reviews } : { reviews, next_cursor };
-    }
+    return { reviews, next_cursor: null };
   }
   /**
    * The card's items: every decision and action in brief order with where it goes. Pending, each starts at the suggestion
@@ -432,7 +384,7 @@ export function createPersonMeetingRuntimeV1(options: {
     // Reviews belong to the person who brought the meeting in, whatever projects it suggests.
     const reviewer = allowed(() => intake.currentPerson(person)) ? person : null;
     if (input.operation === 'reviews') {
-      if (reviewer === null) return { reviews: [] };
+      if (reviewer === null) return { reviews: [], next_cursor: null };
       let after: ApprovalProposalPlaceV1 | undefined;
       // A cursor names a place in this reviewer's own list and nothing else. One that does not read as that is refused
       // with its reason, never guessed at.

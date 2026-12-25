@@ -28,9 +28,8 @@ it('answers the largest review a reviewer could open before items carried a day,
   expect(validatePersonReviewResultV1('review_open', JSON.parse(new TextDecoder().decode(bytes))).items).toHaveLength(500);
 });
 
-// A reviewer's list has no largest size, so it pages at the same bound (ADR-0055): a page is rows and the cursor of the page
-// after it. The fullest page the route could build must get out through both checks, as the largest opened review does;
-// one byte more is refused, which is why the route fits every page to the bound before it answers.
+// A page of a reviewer's list is held to the same bound, which its fixed count of rows keeps it far below. One at the bound
+// must get out through both checks, as the largest opened review does; one byte more is refused.
 it('answers a full page of the reviews list, the next cursor included, at the response bound, through the HTTP server', async () => {
   const row = (index: number, title: string) => ({ approval_id: `apr_${String(index).padStart(64, '0')}`, title, project_ids: [], status: 'pending' as const, decided_on: null,
     first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false, records: [] });
