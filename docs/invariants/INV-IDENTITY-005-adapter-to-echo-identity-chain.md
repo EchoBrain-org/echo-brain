@@ -17,7 +17,7 @@ decision_ids:
   - ADR-0031
 normative: MUST
 enforcement_status: partial
-enforcement_scope: Meeting decisions on the desktop and in Slack, and every Person read
+enforcement_scope: Meeting sources, meeting decisions on the desktop and in Slack, record publication, and every Person read
 invariant_ids:
   - INV-PERMISSIONS-014
 failure_pattern_ids:
@@ -56,11 +56,27 @@ the link's contract digest must equal the ones that the card was posted with.
 
 A written decision stands. Publishing it, rebuilding search and reading the
 record use what is stored. They MUST NOT need the session, the Slack link or the
-provider connection to be active still.
+provider connection to be active still. Publishing it and rebuilding search also
+MUST NOT need the reviewer's membership to be active still. When the reviewer is
+removed after the decision is written, the publisher still appends the record and
+writes its signed receipt.
 
 Before the decision, fetching from a person's meeting source and writing its
 pending work need that person's membership to be active. A fetch that finishes
 after the membership ended writes nothing.
+
+A proposal belongs to one source and one revision of one meeting. A source is one
+membership with one source adapter ID, instance and version. The source's
+admission digest is fixed when the source is first used. It covers the membership,
+the source adapter identity, the tool account if there is one, the normalizer
+version, and the processor's ID, instance, version, configuration digest and
+credential reference digest. A proposal's ID is a digest of that admission digest,
+the meeting's external ID and the meeting's canonical revision.
+
+Another membership or another source adapter identity is another source, with its
+own cursor and proposals. A changed processor on an existing source is refused,
+and the stored admission, queue and proposals stay as they were. A changed source
+or processor MUST NOT resume or inherit an earlier proposal, decision or record.
 
 ### Reading
 
@@ -90,6 +106,12 @@ replaces membership, and an identity link never replaces it.
 
 - A missing, revoked, ambiguous or mismatched link, session, connection or
   membership refuses the act.
+- A Slack identity link, a record and each of a record's policy facts name their
+  Authority, organization and state lineage. A decision names its organization.
+  The Authority takes its own three values from its own state, never from a
+  request. A link, decision, record or fact that names another is refused. The
+  link matches no one, the decision is not written, the record is not appended,
+  and the fact grants no read.
 - A person who leaves and returns gets a new membership. It inherits neither the
   records kept for the old membership nor the old Slack link.
 - Revoking a link stops later clicks. It changes no written decision and makes
@@ -103,13 +125,32 @@ These tests in `services/organization-authority/test/` cover the parts. No singl
 test covers the whole chain.
 
 - `approval-core-v1.test.ts`: another person, another organization, a revoked
-  reviewer, and access that changes between the two proofs.
+  reviewer, and access that changes between the two proofs. A proposal of a
+  removed reviewer is not frozen.
 - `slack-approval-click-v1.test.ts`: a removed or changed link, and a race
   between the desktop and Slack.
 - `person-employee-lifecycle.test.ts`: removal, the end of the Slack link, and a
   new membership.
 - `person-record-read-route.test.ts` and `person-record-read-disclosure.test.ts`:
   the reader is resolved from the session and checked again at release.
+- `person-meeting-intake-v1.test.ts`: a source is keyed by person and tool
+  account, and a changed processor is refused.
+- `source-admission-v1.test.ts` and `person-meeting-runtime-v1.test.ts`: access
+  that ends during a fetch keeps nothing.
+- `approval-decision-projection-v1.test.ts`: a record that names another state
+  lineage has no approver.
+
+Two more are in other packages:
+
+- `sqlite-authority-meeting-processing-state-v1.test.ts` in
+  `packages/organization-processing/test/admitted-meeting-processing/`: a
+  candidate that names another source than its admission is refused, and so is an
+  admission whose source adapter or processor is not the configured one. One source
+  does not read another source's proposals. Custody is checked against the current
+  source identity and the owner's membership inside the transaction.
+- `sqlite-slack-dm-approval-reviewer-target-v1.test.ts` in
+  `providers/slack/server/test/organization-control-plane/persistence/`: a
+  connection of another state lineage is refused.
 
 Update this record when who may decide or read changes, or what proves it.
 

@@ -68,7 +68,9 @@ consuming new source input.
 [`organization-authority-service-lifecycle.ts`](../../services/organization-authority/src/composition/organization-authority-service-lifecycle.ts)
 implements the behavior; `20bb63d2` added the approval follow-up. After the
 decision commits, the approval core (`approval-core-v1.ts`) signals the
-lifecycle. The lifecycle starts one coalesced publication pass that runs only the
+lifecycle. If that signal throws, the decision stays recorded
+(`approval-core-v1.test.ts`) and the next periodic cycle publishes it. The
+lifecycle starts one coalesced publication pass that runs only the
 publisher, schedules exactly one follow-up for a request made mid-publication, and
 leaves anything missed to the next periodic cycle.
 Startup and every periodic cycle first replay decided approvals not yet

@@ -93,7 +93,9 @@ meeting capture helper, `product/echo-desktop/native/MeetingCapture.swift`, whic
 it skips by name. Checks inspect source instead of stale emitted code.
 Architecture mutation tests cover each mechanism with
 positive controls, and an isolated build removes all provider/application
-workspaces before compiling the neutral packages.
+workspaces before compiling the neutral packages. In a workspace that has a
+`source-boundary.v1.json`, every source file must match one of its layer rules.
+The gate fails on a file that matches none.
 
 Provider-name regex discovery, symbol-selected traversal, scattered provider
 roots and coupled exceptions are retired. Unsupported manifest fields fail the
@@ -161,6 +163,11 @@ still encode a provider assumption without importing its implementation. Static
 checks are not a hostile-code sandbox and cannot prove arbitrary runtime code
 generation or data flow. Shared-contract review, meaningful substitution tests
 and provider qualification remain necessary.
+
+The Authority does not start when the Jira flags (`--jira-cloud-id`,
+`--jira-nango-integration`) are set and `--nango-base-url` names anything other
+than Nango Cloud (`https://api.nango.dev`). The Confluence flags follow the same
+rule.
 
 Provider verification and wire/state interpretation are delegated to their
 provider folders. Adding a provider can require a new versioned domain capability,
