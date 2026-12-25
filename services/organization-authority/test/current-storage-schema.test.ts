@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -8,6 +9,19 @@ import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+
+// Staging state made from other bytes is refused at start-up, so an edit to a shipped file is a new version.
+// `control-plane-baseline.test.ts` holds the control plane's digest.
+it.each([
+  ["organization-authority-kernel/baselines/authority-baseline-v20.sql", "f502d8ace9f04cdcd58f5b029b1d9f6e669c0f6aad9921ad48b8989eecb1e16d"],
+  ["organization-record/baselines/organization-record-log-baseline-v7.sql", "2cd78817e5d6c0919896514dff03b54335b95828d9795aba9f0480b1c1f79d00"],
+  ["organization-retrieval/baselines/readable-search-facts-baseline-v4.sql", "b4c16af67c1d7f1b93d953fe59e9984ccc133c41b9b03c32840b9ee5f8426faf"],
+  ["organization-retrieval/baselines/readable-search-content-baseline-v2.sql", "955e6124b0af1a446dc7c3f97532b2caa9f1579e477d640d2d6a83955389e12f"],
+  ["organization-retrieval/baselines/readable-search-lexical-baseline-v2.sql", "3dd73cbd05896ca379f6f765b5f7b07507ea5d66129a408eadb9dbf245003477"],
+])("pins the bytes of %s", (file, digest) => {
+  const sql = readFileSync(new URL(`../../../packages/${file}`, import.meta.url));
+  expect(createHash("sha256").update(sql).digest("hex")).toBe(digest);
+});
 
 it("initializes databases that pass their own foreign-key and integrity checks", () => {
   const root = mkdtempSync(join(tmpdir(), "echo-current-storage-"));
