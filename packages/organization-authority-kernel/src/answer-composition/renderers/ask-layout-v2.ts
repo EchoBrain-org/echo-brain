@@ -4,12 +4,8 @@ import {
 } from "@echo-brain/organization-api";
 import type { AnswerItem } from "../agentic-ask-v1-model-protocol.js";
 
-/**
- * Layout adds no claim and no citation: a block names the statements it shows, and a table row cites what its statement
- * cites.
- */
+/** Layout adds no claim and no citation. */
 
-/** `group`: the statements of one list's use read as one table. */
 export interface AskListShapeV2 {
   readonly kind: "list"; readonly caption: string; readonly columns: readonly string[]; readonly group?: number;
   readonly rows: readonly { readonly cells: readonly string[]; readonly citation_indexes: readonly number[] }[];
@@ -20,12 +16,7 @@ export interface AskBlockStatementV2 {
   readonly shape: AskBlockShapeV2;
 }
 
-/**
- * Reading order: the answer, code's own lists (no `block`), then the writer's blocks, with a list it placed where it put it.
- * In a block its own items come before those that read as text, and events run oldest first. Only when the writer gave no
- * answer at all (`answered`) does its first kept item become the answer, and only untitled text: an answer that code left
- * out is never replaced by one the writer did not choose.
- */
+/** An answer that code left out is never replaced by text the writer did not choose as its answer. */
 export function orderAskBlocksV2<L extends { readonly block?: number }, S extends { readonly item: AnswerItem }>(lists: readonly L[], sentences: readonly S[], answered: boolean): readonly (L | S)[] {
   const first = sentences[0];
   const promoted = !answered && first !== undefined && first.item.kind === "text" && first.item.title === undefined;
@@ -41,7 +32,6 @@ export function orderAskBlocksV2<L extends { readonly block?: number }, S extend
     ...answers, ...own,
     ...blocks.flatMap(block => {
       const items = rest.filter(sentence => sentence.item.block === block);
-      // A stable sort, so events of one day keep the writer's order.
       const shown = items.filter(sentence => sentence.item.kind !== "text").sort((left, right) => day(left) < day(right) ? -1 : day(left) > day(right) ? 1 : 0);
       return [...shown, ...items.filter(sentence => sentence.item.kind === "text"), ...placed.filter(list => list.block === block)];
     }),
@@ -62,7 +52,6 @@ const blockOf = (shape: AskBlockShapeV2) => "block" in shape ? shape.block : und
 const titleOf = (shape: AskBlockShapeV2) => "title" in shape && shape.title !== undefined ? { title: shape.title } : {};
 
 export function buildAskBlocksV2(statements: readonly AskBlockStatementV2[]): readonly PersonAnswerBlockV2[] {
-  // Runs: consecutive statements of one writer block and one kind. A list statement, a quote and plain text are each their own.
   const runs: Run[] = [];
   statements.forEach(({ shape }, at) => {
     const last = runs.at(-1);
@@ -81,7 +70,6 @@ export function buildAskBlocksV2(statements: readonly AskBlockStatementV2[]): re
   for (const run of runs) {
     const { shape } = run;
     const block = blockOf(shape);
-    // A block's title heads its first run only.
     const opens = block !== undefined && !titled.has(block);
     if (block !== undefined) titled.add(block);
     const title = opens ? titleOf(shape) : {};
@@ -111,7 +99,6 @@ function wordsOf(text: string): readonly string[] {
   return text.normalize("NFC").replace(/[‘’]/gu, "'").toLocaleLowerCase("en-US").match(/[\p{L}\p{N}]+(?:['._-][\p{L}\p{N}]+)*/gu) ?? [];
 }
 
-/** Ignores case and punctuation. */
 export function quoteIsWordForWordV2(quote: string, sources: readonly string[]): boolean {
   const wanted = wordsOf(quote);
   if (wanted.length === 0) return false;
@@ -126,19 +113,13 @@ const ISO_DAY = /\b(\d{4})-(\d{2})-(\d{2})\b/gu;
 const MONTH_NAME = String.raw`(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)`;
 const NAMED_DAY = new RegExp(String.raw`\b${MONTH_NAME}\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?`, "gu");
 const DAY_FIRST = new RegExp(String.raw`\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH_NAME}\b\.?(?:,?\s+(\d{4}))?`, "gu");
-/** A numeric day: year first (2026/11/04, 2026.11.04), or day and month either way round with a year (04/11/2026). */
 const YEAR_FIRST_DAY = /\b(\d{4})[/.](\d{1,2})[/.](\d{1,2})\b/gu;
 const NUMERIC_DAY = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/gu;
-/** A day written in Chinese or Japanese: 2026年11月4日, or 11月4日. */
 const CJK_DAY = /(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/gu;
 
 const dayOf = (year: number, month: number, day: number) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 const daysApart = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`));
 
-/**
- * A day with no year is the nearest such day to each of `anchors` (YYYY-MM-DD). A day it cannot read leaves an event undated,
- * never wrongly dated.
- */
 export function daysWrittenV2(text: string, anchors: readonly string[]): ReadonlySet<string> {
   const days = new Set<string>();
   const add = (month: number | undefined, day: number, year?: string) => {
@@ -156,8 +137,7 @@ export function daysWrittenV2(text: string, anchors: readonly string[]): Readonl
   for (const found of text.matchAll(DAY_FIRST)) add(named(found[2]!), Number(found[1]), found[3]);
   for (const found of text.matchAll(YEAR_FIRST_DAY)) add(Number(found[2]), Number(found[3]), found[1]);
   for (const found of text.matchAll(CJK_DAY)) add(Number(found[2]), Number(found[3]), found[1]);
-  // 04/11/2026 is April 11 or November 4: read only when one reading is impossible or both are the same day, so an event
-  // is never dated by a guess.
+  // 04/11/2026 is April 11 or November 4, so it is read only when one reading is possible or both are the same day.
   for (const found of text.matchAll(NUMERIC_DAY)) {
     const [first, second] = [Number(found[1]), Number(found[2])];
     if (first > 12 && second <= 12) add(second, first, found[3]);

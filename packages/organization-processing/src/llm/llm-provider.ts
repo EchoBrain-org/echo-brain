@@ -27,13 +27,7 @@ export interface StructuredGenerationResult {
   stopReason?: string;
 }
 
-/**
- * The small, content-free subset of a provider response that remains useful
- * when the provider reports a completed-but-unsuccessful generation.
- *
- * Do not add request identifiers, prompts, response content, or provider error
- * detail here. This shape can cross the extraction boundary into telemetry.
- */
+/** Crosses into telemetry: never add request identifiers, prompts, response content or provider error detail. */
 export interface StructuredGenerationFailureObservation {
   inputTokens?: number;
   outputTokens?: number;
@@ -43,11 +37,6 @@ export interface StructuredGenerationFailureObservation {
   stopReason?: string;
 }
 
-/**
- * A provider failure that still has safe, chargeable generation metadata.
- * Consumers must treat the observation as optional because transport and
- * malformed-response failures have no trustworthy usage data.
- */
 export class StructuredGenerationAttemptError extends AdapterError {
   constructor(
     code: AdapterErrorCode,
@@ -60,13 +49,6 @@ export class StructuredGenerationAttemptError extends AdapterError {
   }
 }
 
-/**
- * Vendor-neutral port owned by ECHO's semantic decision processor.
- *
- * Implementations translate one schema-constrained generation request to a
- * provider wire protocol. They do not render prompts, interpret decisions, or
- * verify evidence.
- */
 export interface LlmProviderClient {
   readonly provider: LlmProviderId;
   generateStructured(
@@ -77,13 +59,9 @@ export interface LlmProviderClient {
 
 export type LlmCredentialResolver = (reference: string) => string | undefined;
 
-/**
- * A provider call's silence period: a call that receives nothing this long is stalled. A client that streams (OpenRouter)
- * resets it at every piece of the reply, so a reply that keeps arriving runs as long as it needs.
- */
+/** A silence period, not a total time: a streaming client restarts it at every piece of the reply. */
 export const DEFAULT_LLM_REQUEST_TIMEOUT_MS = 120_000;
 export const MAX_LLM_REQUEST_TIMEOUT_MS = 600_000;
-/** A configuration that sets no output allowance gets the extraction model's own maximum; none may ask for more. */
 export const DEFAULT_MAX_OUTPUT_TOKENS = EXTRACTION_MODEL_MAX_OUTPUT_TOKENS_V1;
 export const MAX_OUTPUT_TOKENS = EXTRACTION_MODEL_MAX_OUTPUT_TOKENS_V1;
 
@@ -117,7 +95,6 @@ function statusTaxonomy(provider: string, status: number): {
   return { code: 'permanently_rejected', retryable: false };
 }
 
-/** A non-2xx reply: the provider refused the request before generating anything. */
 class ProviderStatusError extends AdapterError {
   constructor(provider: string, readonly http_status: number, unbilled = false) {
     super(
@@ -137,11 +114,7 @@ export function providerStatusError(
   return new ProviderStatusError(provider, status, unbilled);
 }
 
-/**
- * The provider refused the prompt because it, with the output allowance, passes the model's own context window: the
- * meeting is too long for one extraction call. Nothing was generated, so it is unbilled; the same prompt would be
- * refused again, so it is never retried. The window is the provider's, never an ECHO estimate.
- */
+/** Unbilled and never retried: nothing was generated, and the same prompt would be refused again. */
 export class ExtractionInputTooLongError extends AdapterError {
   constructor(provider: string) {
     super('permanently_rejected', `${provider} refused the meeting: it is longer than the model's context window`, false, { unbilled: true });
@@ -149,10 +122,9 @@ export class ExtractionInputTooLongError extends AdapterError {
   }
 }
 
-/** A provider's own words for a prompt past the model's context window (OpenRouter, and Anthropic through it). */
+/** The provider's own words: OpenRouter's, and Anthropic's through it. */
 const CONTEXT_WINDOW_REFUSAL = /maximum context length|context length exceeded|prompt is too long|context window/iu;
 
-/** True when a 400 reply's error message says the prompt is past the model's context window. */
 export function isContextWindowRefusal(status: number, body: unknown): boolean {
   if (status !== 400 || !isRecord(body)) return false;
   const error = body['error'];

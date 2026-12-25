@@ -139,10 +139,7 @@ export function validateP256SigningKey(
   return canonicalSnapshot(descriptor, label);
 }
 
-/**
- * `maximumBytes` is an explicit per-document exemption, never a global raise:
- * every caller that omits it keeps the shared 16 KiB protocol default.
- */
+/** Raise the bound per document with `maximumBytes`, never the shared default. */
 export function canonicalSnapshot<T>(
   value: T,
   label: string,
@@ -157,12 +154,6 @@ export function canonicalSnapshot<T>(
   return JSON.parse(bytes.toString("utf8")) as T;
 }
 
-/**
- * Rejects every value that cannot be represented as inert, plain JSON data.
- * The approved decision snapshot v2 passes `requireFiniteNumbers = false`: it
- * has always accepted any number here and left NaN and Infinity for
- * canonicalSnapshot to reject.
- */
 export function assertPlainJsonData(
   value: unknown,
   label: string,

@@ -3,7 +3,6 @@ import { sha256Digest } from "@echo-brain/federation-protocol";
 import { isApprovalOwnerTextV1, isApprovalSignalIdV1 } from "@echo-brain/organization-protocol";
 import { slackApprovalActionIdV4, slackApprovalOwnerActionIdV4 } from "./slack-approval-card-v4.js";
 
-/** The largest Slack interactivity request this boundary reads. */
 const PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_BODY_BYTES = 64 * 1024;
 export const PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_AGE_SECONDS = 5 * 60;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -16,7 +15,7 @@ const TS = /^[0-9]{1,16}\.[0-9]{1,9}$/;
 const TRIGGER = /^[A-Za-z0-9._-]{16,512}$/;
 type RecordValue = Record<string, unknown>;
 declare const verified: unique symbol;
-/** Request bytes whose Slack signature was checked. Only `verifyPrivateSlackApprovalRequestV1` makes one. */
+/** Only `verifyPrivateSlackApprovalRequestV1` makes one, after checking Slack's signature. */
 type VerifiedPrivateSlackApprovalRequestV1 = Uint8Array & { readonly [verified]: true };
 export class PrivateSlackApprovalInteractionError extends Error {
   constructor() {
@@ -38,16 +37,11 @@ interface PrivateSlackApprovalLookupHintsV1 {
   readonly message_ts: string;
   readonly message_app_id: string;
 }
-/**
- * A verified Approve or Reject. Slack approves as suggested, so a click chooses no destination: it carries the digest of the
- * one its card showed (slackApprovalDestinationSha256V4) and the owners typed on the card.
- */
 export interface VerifiedSlackApprovalClickV1 {
   readonly schema_version: 4;
   readonly action: "approve" | "reject";
   readonly approval_id: string;
   readonly snapshot_sha256: `sha256:${string}`;
-  /** Where the card said Approve sends every item; an approval decides only while the suggestion is still that. */
   readonly destination_sha256: `sha256:${string}`;
   readonly owners: readonly { readonly signal_id: string; readonly owner: string }[];
   readonly provider_action_key_sha256: `sha256:${string}`;
@@ -81,7 +75,7 @@ function form(body: Uint8Array): unknown {
   }
 }
 
-/** Verifies Slack's v0 HMAC over original bytes before a parser can see the payload. */
+/** Slack signs the original bytes, so they are verified before any parser sees the payload. */
 export function verifyPrivateSlackApprovalRequestV1(input: VerifyPrivateSlackApprovalRequestInputV1): VerifiedPrivateSlackApprovalRequestV1 {
   if (!(input.raw_body instanceof Uint8Array) || input.raw_body.byteLength > PRIVATE_SLACK_APPROVAL_INTERACTION_MAX_BODY_BYTES ||
       typeof input.signing_secret !== "string" || input.signing_secret.length === 0) invalid();
@@ -95,7 +89,7 @@ export function verifyPrivateSlackApprovalRequestV1(input: VerifyPrivateSlackApp
   return input.raw_body as VerifiedPrivateSlackApprovalRequestV1;
 }
 
-/** Reads only the fields a decision needs: Slack adds fields to its own objects, so any other is ignored, never refused. */
+/** Slack adds fields to its own objects, so unknown ones are ignored, never refused. */
 function lookup(payload: RecordValue): PrivateSlackApprovalLookupHintsV1 {
   const user = record(payload.user), container = record(payload.container), message = record(payload.message);
   const workspace_id = string(record(payload.team).id, TEAM);
@@ -131,7 +125,6 @@ function value(action: RecordValue): {
     destination_sha256: destination as `sha256:${string}`,
   });
 }
-/** The owner inputs of the card's state. A reject keeps none; an approval needs no other state, since it sends every item to the suggestion. */
 function state(payload: RecordValue, approval_id: string, action: "approve" | "reject") {
   const values = record(record(payload.state).values);
   const owners: { signal_id: string; owner: string }[] = [];
@@ -146,7 +139,6 @@ function state(payload: RecordValue, approval_id: string, action: "approve" | "r
     if (!isApprovalSignalIdV1(signal_id) || control.type !== "plain_text_input" || (control.value !== null && !isApprovalOwnerTextV1(control.value))) invalid();
     if (control.value !== null) owners.push({ signal_id, owner: control.value });
   }
-  // One owner per action; the card's own blocks bound how many a click can carry.
   if (new Set(owners.map((owner) => owner.signal_id)).size !== owners.length) invalid();
   return Object.freeze({ owners: Object.freeze(action === "reject" ? [] : owners) });
 }
@@ -161,7 +153,7 @@ function providerKey(input: {
     lookup.channel_id, lookup.message_ts, input.trigger_id, input.action_ts, input.action_id].join("\0"));
 }
 
-/** Parses only V4 controls after verification. Provider fields remain lookup hints for the durable click boundary. */
+/** The `lookup` fields are hints: the click still has to match the stored presentation and identity link. */
 export function parseVerifiedPrivateSlackApprovalInteractionV1(body: VerifiedPrivateSlackApprovalRequestV1): VerifiedSlackApprovalClickV1 {
   const payload = record(form(body));
   const hints = lookup(payload);
@@ -183,7 +175,7 @@ export function parseVerifiedPrivateSlackApprovalInteractionV1(body: VerifiedPri
   });
 }
 
-/** Extracted only on the verified, request-local handler path. It is never part of a parsed click or durable record. */
+/** Request-local: never part of a parsed click or a stored record. */
 export function verifiedSlackResponseUrlV1(body: VerifiedPrivateSlackApprovalRequestV1): string | undefined {
   try {
     const value = (form(body) as { readonly response_url?: unknown } | null)?.response_url;

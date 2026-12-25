@@ -2,16 +2,11 @@ import type { AdapterIdentity } from "./adapter.js";
 
 const SOURCE_SCHEMA_VERSION_V1 = 1 as const;
 
-/** meeting-source remains accepted while existing providers use the bridge. */
 export type SourceAdapterIdentityV1 = AdapterIdentity & {
   readonly kind: "source" | "meeting-source";
 };
 
-/**
- * Identity supplied by a source adapter. Organization, custody and audience are
- * bound separately by Authority; an adapter cannot grant access through data.
- * The stable key excludes adapter.version, which describes this observation.
- */
+/** Authority binds organization, custody and audience separately: an adapter cannot grant access through data. */
 export interface SourceItemV1 {
   readonly schema_version: typeof SOURCE_SCHEMA_VERSION_V1;
   readonly source_id: string;
@@ -53,7 +48,7 @@ export interface SourceRevisionV1 {
   };
 }
 
-/** Content is a versioned domain value or descriptor, never provider credentials. */
+/** Content must never hold provider credentials. */
 export interface SourceEnvelopeV1<TContent = unknown> {
   readonly item: SourceItemV1;
   readonly revision: SourceRevisionV1;
@@ -70,10 +65,7 @@ export interface SourceBatchV1<TContent = unknown> {
   readonly next_cursor?: string;
 }
 
-/**
- * Trusted Authority bindings, resolved from accepted commands/admissions. These
- * are references to current policy, not frozen reader lists or adapter claims.
- */
+/** References to current policy, not frozen reader lists or adapter claims. */
 export interface SourceAdmissionScopeV1 {
   readonly organization_id: string;
   readonly custody_ref: string;

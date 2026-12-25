@@ -1,4 +1,3 @@
-/** Stage one only: one meeting per policy through the unchanged real core. */
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
@@ -11,7 +10,6 @@ import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import { analyzeDocument, analyzeQuery } from "./corpus-v1.mjs";
 import { bm25Score, compareCandidates } from "./oracle-v1.mjs";
 
-// The audience a person can choose: the members of a project, or only themselves.
 const POLICIES = ["project-members-readable-person-v1", "restricted-reviewer-person-v2"];
 const directory = realpathSync(mkdtempSync(join(tmpdir(), "echo-core-stage1-")));
 chmodSync(directory, 0o700);
@@ -87,11 +85,7 @@ function meetingInput(identities) {
   return { meeting, decisions };
 }
 
-/**
- * Expected order under the pinned ranking contract, computed independently of
- * the candidate: every atom here is a decision from one record, so log
- * position ties and BM25 length normalization plus atom order decide.
- */
+/** Must not use the candidate's own ranking. Every atom is a decision of one record, so log positions tie. */
 function expectedSearchOrder(texts, query) {
   const terms = analyzeQuery(query);
   const documents = texts.map((text, index) => {
@@ -130,8 +124,6 @@ async function until(read, accepts, label, timeout = 40_000) {
   throw new Error(`checkpoint did not reach ${label}`);
 }
 
-// Minimal checkpoint assertions over stopped on-disk state. This is not the
-// stage-two live observer, crash proof, fsync proof, or milestone verifier.
 function verifyStoppedState(stateDirectory, input, response, answers, policy) {
   const databases = ["authority.sqlite", "integrations.sqlite", "record-log.sqlite"].map((name) =>
     new Database(join(stateDirectory, name), { readonly: true, fileMustExist: true }));
@@ -142,7 +134,6 @@ function verifyStoppedState(stateDirectory, input, response, answers, policy) {
     assert.equal(candidates.length, 1);
     assert.deepEqual(JSON.parse(candidates[0].meeting_json), input.meeting);
     assert.deepEqual(JSON.parse(candidates[0].decisions_json), input.decisions);
-    // Only the owner's action exists: the refused wrong-reviewer attempt left nothing behind.
     const actions = authority.prepare(`SELECT action, (SELECT count(DISTINCT chosen.value) FROM json_each(body_json, '$.request.routes') AS route,
       json_each(route.value, '$.project_ids') AS chosen WHERE json_type(route.value, '$.project_ids') = 'array') AS projects, receipt_json FROM authority_approval_decisions_v1`).all();
     assert.equal(actions.length, 1);
@@ -171,7 +162,6 @@ function verifyStoppedState(stateDirectory, input, response, answers, policy) {
       assert.ok(matches[0].receipt_digests.length > 0, `${actor} answer audit binds no released evidence`);
       assert.equal(matches[0].citation_count, answer.citations.length);
     }
-    // `denied_wrong_reviewer` is the one refused attempt the driver observed; the single action above proves it left no durable trace.
     return { candidates: 1, approved_records: 1, signed_record_receipts: 1, atoms: facts.length, denied_wrong_reviewer: 1, matched_answer_audits: answers.length };
   } finally { for (const database of databases) database.close(); }
 }
@@ -221,7 +211,6 @@ async function scenario(policy, index) {
     const answerOffered = performance.now();
     const ownerAnswer = await candidate.call("answer", { actor: "owner", question: "launch" });
     const answerMs = performance.now() - answerOffered;
-    // Agentic Ask (ADR-0022): one cited statement whose text is the cited approved record item.
     assert.equal(ownerAnswer.outcome, "answered");
     assert.equal(ownerAnswer.citations.length, 1);
     const cited = ownerAnswer.citations[0].citation;
@@ -239,7 +228,7 @@ async function scenario(policy, index) {
     }
     const replay = await candidate.call("approve", { input: approval });
     assert.equal(replay.idempotent, true);
-    // Wait through the same production exclusion boundary before stopping.
+    // Drain through the production exclusion boundary before stopping.
     await candidate.call("drain");
     const exit = once(candidate.child, "exit");
     await candidate.call("close");

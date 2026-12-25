@@ -31,7 +31,6 @@ const ATTEMPT_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 50;
 const IN_PROGRESS = "Slack setup is in progress";
 
-/** What the Authority composition passes for Slack setup. */
 export interface SlackOrganizationSetupOptionsV1 {
   readonly authority_url: string;
   readonly nango: { readonly client: NangoConnectionClientV1; readonly callback_url: string };
@@ -58,24 +57,16 @@ interface InstallAttempt extends InstallState {
   readonly session: PersonAccessAuthorization;
   /** Held only while pending: settling drops the client and signing secrets. */
   credential: FoundSlackAppCredentialsV1 | null;
-  /** A reconnect reuses this exact Nango connection. */
   readonly reconnect: { readonly connection_id: string; readonly state_sha256: `sha256:${string}` } | null;
-  /**
-   * Nango no longer had the active connection's Nango connection at begin: the
-   * attempt runs as a first install, then the bundle is pointed at the new one.
-   */
+  /** Set when Nango no longer had the active connection's Nango connection at begin. */
   readonly rebind: { readonly nango_connection_id: string; readonly state_sha256: `sha256:${string}` } | null;
   readonly connect_link: string;
   readonly expires_at: string;
 }
 
 /**
- * Spike-sensitive: how Nango reports a finished connect is assumed, not
- * observed, since ADR-0025's phase-0 spike is unrecorded; adjust here only.
- * A first install or a rebind is found by its attempt tag. A reconnect keeps
- * its connection id and completes only once that exact connection reports this
- * attempt's tag. Slack may return the same bot token on a reinstall, so the
- * token is no signal; Nango's top-level timestamp is not a completion signal.
+ * A reconnect keeps its connection id, so only this attempt's tag on that connection shows it finished: Slack may
+ * return the same bot token, and Nango's top-level timestamp is no completion signal.
  */
 async function finishedNangoConnectionV1(
   nango: NangoConnectionClientV1,
@@ -89,7 +80,6 @@ async function finishedNangoConnectionV1(
   return connectionId === undefined ? undefined : nango.getSlackConnection({ connection_id: connectionId });
 }
 
-/** Every completed Nango flow must carry the exact organization, owner and attempt tags. */
 function tagsMatch(connection: NangoSlackConnectionV1, attempt: InstallAttempt, organizationId: string): boolean {
   const { tags } = connection;
   return tags.echo_organization_id === organizationId &&
@@ -97,10 +87,7 @@ function tagsMatch(connection: NangoSlackConnectionV1, attempt: InstallAttempt, 
     tags.echo_membership_id === attempt.session.membership_id;
 }
 
-/**
- * Spike-sensitive like the above: a read of a connection id answers 404 once
- * Nango no longer has it. A wrong Nango key or integration answers the same.
- */
+/** A 404 is read as a lost connection, though a wrong Nango key or integration answers 404 too. */
 async function missingNangoConnectionV1(nango: NangoConnectionClientV1, connectionId: string): Promise<boolean> {
   try {
     await nango.getSlackConnection({ connection_id: connectionId });
@@ -152,12 +139,7 @@ function statusResponse(state: InstallState): OrganizationSlackInstallStatusResp
   });
 }
 
-/**
- * Owner-only setup of the organization's private Slack app and its Nango
- * install. Install attempts live only in process memory; the single durable
- * write is the connection activation run by an authenticated status read from
- * the owner session that began the attempt.
- */
+/** Install attempts live only in process memory, so one that is not found reads as expired. */
 export class SlackOrganizationSetupWorkflowV1 {
   private readonly attempts = new Map<string, InstallAttempt>();
   private readonly manifest: Readonly<Record<string, unknown>>;
@@ -169,7 +151,6 @@ export class SlackOrganizationSetupWorkflowV1 {
     this.manifest = buildEchoSlackAppManifestV1({ authority_url: options.authority_url, nango_callback_url: options.nango.callback_url });
   }
 
-  /** Creates or updates the ECHO app; explicit adoption replaces only pending setup. */
   async setup(input: unknown, accessToken: string): Promise<OrganizationSlackSetupResponseV1> {
     this.owner(accessToken);
     const request = this.request(() => validateOrganizationSlackSetupRequestV1(input), "Slack setup request is invalid");
@@ -192,9 +173,7 @@ export class SlackOrganizationSetupWorkflowV1 {
             if (pending === undefined) this.options.secrets.create(replacement);
             else this.options.secrets.replace(pending.reference, replacement);
           } finally {
-            // A store failure can occur after the atomic rename. Retire only
-            // attempts whose credential changed, preserving usable old state
-            // when the write failed before replacing it.
+            // The store can fail before or after its atomic rename: retire only attempts whose credential changed.
             for (const attempt of this.attempts.values()) {
               if (attempt.status === "pending" && attempt.credential !== null && !this.credentialIsCurrent(attempt.credential)) this.settle(attempt, "cancelled");
             }
@@ -263,7 +242,6 @@ export class SlackOrganizationSetupWorkflowV1 {
     });
   }
 
-  /** Polled by the owner; the only call that can activate the connection. */
   async installStatus(input: unknown, accessToken: string): Promise<OrganizationSlackInstallStatusResponseV1> {
     const attempt = this.ownedAttempt(input, this.owner(accessToken));
     if (typeof attempt === "string") return this.expired(attempt);
@@ -278,13 +256,13 @@ export class SlackOrganizationSetupWorkflowV1 {
       try {
         connection = await finishedNangoConnectionV1(this.options.nango.client, attempt);
       } catch (error) {
-        // A Nango blip while looking is not an outcome; the attempt lives until it expires.
+        // Nango being unavailable is not an outcome: the attempt stays pending until it expires.
         if (error instanceof NangoClientErrorV1 && error.code === "unavailable") return statusResponse(attempt);
         throw error;
       }
       if (connection === undefined) return statusResponse(attempt);
       if (!tagsMatch(connection, attempt, this.options.organization_id)) throw new SlackConnectionRefusedErrorV1("attempt_mismatch");
-      // Ownership is re-checked after Slack's auth.test, the last round-trip before the only durable write.
+      // Ownership can end during Slack's auth.test, so it is checked again before the activation write.
       const verifier: SlackConnectionVerifierV1 = { verifyConnection: async (token, signal) => {
         const verified = await this.options.verifier.verifyConnection(token, signal);
         this.owner(accessToken);
@@ -309,8 +287,6 @@ export class SlackOrganizationSetupWorkflowV1 {
               throw new SlackConnectionConflictError("the lost Nango connection is back");
             }
           },
-          // This is synchronous and runs after the final Nango read, just
-          // before the coordinator's state and credential compare-and-swap.
           assert_owner: () => { this.owner(accessToken); },
         });
       this.options.health.clear();
@@ -318,15 +294,13 @@ export class SlackOrganizationSetupWorkflowV1 {
       this.settle(attempt, "complete", null, result);
     } catch (error) {
       if (error instanceof AuthorityOperationError) {
-        // Ownership or the pending credential changed: no activation was written.
+        // Only thrown before the activation write.
         this.settle(attempt, "cancelled");
         throw error;
       }
-      // The rebind's final old-connection read is still provider observation:
-      // a Nango outage leaves the attempt pending, just like the status read.
+      // A rebind reads Nango once more after Slack's check, so an outage can also surface here.
       if (error instanceof NangoClientErrorV1 && error.code === "unavailable") return statusResponse(attempt);
       const reason = failureReason(error);
-      // The active connection's Nango connection now holds another workspace or bot, or is gone.
       const bound = attempt.reconnect ?? attempt.rebind;
       if (bound !== null && (
         disconnectsBoundConnection(reason) ||
@@ -356,17 +330,13 @@ export class SlackOrganizationSetupWorkflowV1 {
     return findPendingSlackAppCredentialsV1(this.options.secrets) === undefined ? "not_set_up" : "app_created";
   }
 
-  /**
-   * The setup status for an owner; null for everyone else. A corrupt or second
-   * pending app bundle reads as needing reinstall, so the tools listing still serves.
-   */
+  /** A corrupt or second pending app bundle reads as needing reinstall, so the tools listing still serves. */
   organizationSetupForCaller(accessToken: string): OrganizationToolSetupStatusV4 | null {
     const caller = this.options.authentication.authenticateAccess({ access_token: accessToken });
     if (caller.organization_id !== this.options.organization_id || caller.membership_type !== "owner") return null;
     try { return this.organizationSetup(); } catch { return "needs_reinstall"; }
   }
 
-  /** Re-checked on every call. */
   private owner(accessToken: string): PersonAccessAuthorization {
     const caller = this.options.authentication.authenticateAccess({ access_token: accessToken });
     if (caller.organization_id !== this.options.organization_id) {
@@ -410,7 +380,6 @@ export class SlackOrganizationSetupWorkflowV1 {
     catch { return false; }
   }
 
-  /** The connected Nango app wins; a pending app is only for the first install. */
   private installCredential(): FoundSlackAppCredentialsV1 {
     const active = this.activeNangoBundle();
     const pending = findPendingSlackAppCredentialsV1(this.options.secrets);
@@ -433,7 +402,6 @@ export class SlackOrganizationSetupWorkflowV1 {
     }
   }
 
-  /** Returns the attempt id alone when process memory no longer holds it. */
   private ownedAttempt(input: unknown, session: PersonAccessAuthorization): InstallAttempt | string {
     const { attempt_id } = this.request(() => validateOrganizationSlackInstallAttemptRequestV1(input), "Slack install attempt is invalid");
     const attempt = this.attempts.get(attempt_id);

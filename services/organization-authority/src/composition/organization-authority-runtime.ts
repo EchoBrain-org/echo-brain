@@ -31,17 +31,13 @@ import type { OrganizationAuthorityApiRuntimeConfig, OrganizationAuthorityApiRun
 import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
 import { createModelCallLimiterV1, limitStructuredGenerationPortV1, limitResearchDriverV1, RESEARCH_SESSION_LIMITS_V1, type ModelCallLimiterV1, type ModelCallPriorityV1 } from "./model-call-limiter-v1.js";
 
-/**
- * Content-free search capacity notices: `near` after publishing a generation at
- * 75% or more of any admission limit, `over` when a rebuild is refused.
- */
 export type ReadableSearchCapacityEventV1 =
   | { readonly status: "near"; readonly atoms: number; readonly segments: number; readonly postings: number }
   | { readonly status: "over"; readonly limit: ReadableSearchAdmissionLimitV1 };
 
 const SEARCH_CAPACITY_WARNING_SHARE = 0.75;
 
-/** The staging release canary's outcome; the deploy receipt reads `approval_outcome = kind` and `approval_id`. */
+/** The deploy receipt reads `kind` as `approval_outcome`, and `approval_id`. */
 export interface StagingSyntheticCanaryOutcomeV1 {
   readonly kind: "staged" | "not_actionable" | "not_staged";
   readonly approval_id: string | null;
@@ -58,36 +54,22 @@ export interface OrganizationAuthorityRuntimeConfig {
   readonly pkce_key_file: string;
   readonly staging_research_eval_v1?: true;
   readonly staging_claude_research_v1?: true;
-  /** Explicit answer-composition bundle. This generic root does not select one. */
   readonly answer_composition_generation_bundle: AnswerCompositionGenerationBundleV1;
-  /** The one model-call limiter, shared with extraction by the root that selects the provider; one is made when absent. */
   readonly model_call_limiter?: ModelCallLimiterV1;
-  /** Exact durable record-resolution protocols admitted into append and retrieval. */
   readonly record_input_codecs: RecordInputCodecRegistryV4;
   readonly record_policy_fact_projectors: RecordPolicyFactProjectorRegistryV1;
   readonly worker_interval_ms?: number;
-  /** Observational only: a failed cycle is retried by the serialized worker. */
   readonly on_worker_error?: (error: Error) => void;
   readonly on_worker_telemetry?: (
     event: import("@echo-brain/organization-processing/admitted-meeting-processing/meeting-processing-worker-lifecycle").MeetingProcessingWorkerTelemetryEventV1,
   ) => void;
   readonly on_search_capacity?: (event: ReadableSearchCapacityEventV1) => void;
-  /**
-   * Staging-selected release canary over the owner's synthetic personal source.
-   * The runtime only runs it one at a time outside the writer gate.
-   */
   readonly run_staging_synthetic_canary?: (release_id: string, signal: AbortSignal) => Promise<StagingSyntheticCanaryOutcomeV1>;
 }
 
 export interface OpenedOrganizationAuthorityRuntime
   extends RunningOrganizationAuthorityServiceLifecycle {
-  /** Active once a personal meeting runtime is composed; meetings only enter through personal sources. */
   readonly processing: "idle_until_finalize" | "active";
-  /**
-   * A staging-guarded rehearsal hook. It runs one at a time outside the writer
-   * gate, appends no records so search keeps running, and stages the release's
-   * canary meeting through the owner's synthetic personal source.
-   */
   readonly run_staging_synthetic_canary?: (
     release_id: string,
     options?: Readonly<{ signal?: AbortSignal }>,
@@ -105,10 +87,6 @@ function stagingSyntheticCanaryHook(
   };
 }
 
-/**
- * Narrow composition seams for deterministic local rehearsals. Production
- * callers leave this absent.
- */
 interface OrganizationAuthorityRuntimeDependencies {
   readonly api?: Partial<OrganizationAuthorityApiRuntimeDependencies>;
 }
@@ -117,11 +95,6 @@ interface ReadableSearchReconcilerV1 {
   reconcile(signal: AbortSignal): Promise<ReadableSearchGenerationReconciliationV1>;
 }
 
-/**
- * The Authority's own worker phase: search maintenance; it has no intake.
- * Meeting intake and approvals belong to the personal meeting runtime, which
- * the lifecycle runs beside this as its additional processing.
- */
 class OrganizationAuthorityProcessingCoordinator
   implements OrganizationAuthorityProcessingCycleV1 {
   constructor(
@@ -154,12 +127,6 @@ class OrganizationAuthorityProcessingCoordinator
   }
 }
 
-/**
- * Provider-neutral Organization Authority runtime composition. API routes,
- * Ask, personal updates and search maintenance are always available. Meetings
- * enter only through personal sources, whose runtime a caller composes through
- * the Person HTTP runtime factory; without one, meeting processing stays idle.
- */
 export async function openOrganizationAuthorityRuntime(
   config: OrganizationAuthorityRuntimeConfig,
   dependencies: OrganizationAuthorityRuntimeDependencies = {},
@@ -179,7 +146,6 @@ export async function openOrganizationAuthorityRuntime(
   const baseApiDependencies: Partial<OrganizationAuthorityApiRuntimeDependencies> = {
     ...dependencies.api,
     record_input_codecs: config.record_input_codecs,
-    // The API runtime composes it only for the staging Authority origin.
     ...(config.staging_research_eval_v1 === true ? { research_eval_v1: true as const } : {}),
     ...(config.core_runtime_observation === undefined ? {} : { core_runtime_observation: config.core_runtime_observation }),
 
@@ -211,7 +177,6 @@ export async function openOrganizationAuthorityRuntime(
       ...(answerGeneration.research_driver === undefined ? {} : { research_driver: limitResearchDriverV1(answerGeneration.research_driver,
         (signal, op) => limiter.run(priority, signal, op), (signal, op) => researchSessions.run(priority, signal, op)) }),
     });
-    // Ask is interactive; trigger research waits behind it.
     preparedPerson = preparePersonHttpRuntimeV1(baseApiDependencies.person_http_runtime_factory, {
       database: authority, record, meeting_generation: limited("interactive"), coordinates: { authority_id: lineage.root.authority_id, organization_id: lineage.root.organization_id, state_lineage_id: lineage.root.state_lineage_id },
       on_processing_queued: () => personalPublication?.(),

@@ -3,29 +3,22 @@ import type { AdapterConfig } from "@echo-brain/organization-processing/core/con
 import type { DecisionProcessorAdapter } from "@echo-brain/organization-processing/core/ports/adapters";
 import type { DecisionProcessorBundleV1 } from "@echo-brain/organization-processing/ports/decision-processor-bundle-v1";
 
-/** One payer's fixed decision processor: what its source admissions commit to, and how it builds that processor. */
 export interface FixedDecisionProcessorPayerV1 {
   readonly label: string;
-  /** One refusal for an invalid configuration or a built identity that differs (Claude account's wording); else each is its own. */
   readonly invalid_processor?: string;
   readonly version: string;
   readonly configuration_sha256: Sha256Digest;
   readonly credential_reference_sha256: Sha256Digest;
   readonly config: (instance_id: string) => AdapterConfig;
-  /** Builds the admitted processor. Only this may read the payer's credential, after every commitment check. */
+  /** Only this may read the payer's credential, after every commitment check. */
   readonly processor: (config: AdapterConfig) => DecisionProcessorAdapter;
 }
 
-/** Hashes a non-secret credential reference of one kind, never the credential bytes behind it. */
+/** `reference` only names a credential; never pass the credential itself. */
 export function credentialReferenceSha256V1(kind: string, reference: string): Sha256Digest {
   return canonicalSha256({ schema_version: 1, kind, reference });
 }
 
-/**
- * The decision-processor bundle both payers use. A source admission's processor commitments must equal the payer's
- * fixed ones before anything reads a credential, and only an instance whose commitments were checked gets a processor:
- * the admitted adapter, version and configuration, validated, with exactly the admitted identity.
- */
 export function createFixedDecisionProcessorBundleV1(payer: FixedDecisionProcessorPayerV1): DecisionProcessorBundleV1 {
   const checkedInstances = new Set<string>();
   return Object.freeze({

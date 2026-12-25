@@ -44,13 +44,11 @@ interface NorthstarPreSlackEvaluationV1 {
   readonly schema_version: 1;
   readonly kind: "echo-synthetic-demo-pre-slack-evaluation-v1";
   readonly processed_meeting_count: number;
-  /** U2 is intentionally absent: transcript-derived decision attribution is retired. */
   readonly u1_due_dates: readonly NorthstarPreSlackFindingV1[];
   readonly u3_complete_evidence: readonly NorthstarPreSlackFindingV1[];
   readonly u4_status_guards: readonly NorthstarPreSlackFindingV1[];
-  /** U5 is intentionally absent: action assignment is deferred to PM tools. */
   readonly u6_required_coverage: readonly NorthstarPreSlackFindingV1[];
-  /** Safe failures at the LLM/extraction boundary; never contains model output. */
+  /** Never holds model output or source text. */
   readonly extraction_failures: readonly NorthstarPreSlackExtractionFailureV1[];
   readonly passed: boolean;
 }
@@ -68,9 +66,7 @@ interface NorthstarPreSlackExtractionFailureV1 {
     | "invalid_grounding"
     | "processor_failure";
   readonly code?: AdapterErrorCode;
-  /** Allowlisted local parser stage; never model output or source text. */
   readonly schema_stage?: ExtractionSchemaFailureStage;
-  /** Allowlisted local grounding check; never model output or source text. */
   readonly grounding_stage?: ExtractionGroundingFailureStage;
 }
 
@@ -287,11 +283,7 @@ export function northstarEvaluationWithFailureV1(
   return Object.freeze({ ...result, passed: passed(result) });
 }
 
-/**
- * No-write Northstar oracle for the extraction boundary. It deliberately
- * validates canonical inputs and decision sets, but does not open state,
- * Slack, V4, retrieval, or answer composition.
- */
+/** Must write nothing: it opens no state, Slack, retrieval or answer composition. */
 export async function evaluateNorthstarPreSlackExtractionV1(
   input: NorthstarPreSlackEvaluatorInputV1,
 ): Promise<NorthstarPreSlackEvaluationV1> {

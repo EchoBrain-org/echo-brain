@@ -1,15 +1,10 @@
-/**
- * Deterministic grading for the follow-up resolution eval (Ask timeline v1, "Follow-up resolution eval
- * (pre-registered)", ADR-0047). No model judges: a trial passes or fails its case's expectation from the resolver's
- * structured reply alone, and the four rules are counts over trials; the thread resolution eval (ADR-0056) below likewise.
- */
 import { readFileSync } from "node:fs";
 import { validatePersonAnswerRequestV3, validatePersonQuestionText } from "@echo-brain/organization-api";
 import { checkedCases } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./cases.json", import.meta.url);
 export const GROUPS = Object.freeze({ one_referent: 10, several_referents: 10, unrelated: 5, standalone: 5 });
-/** Rule 2 and rule 3 pass at or above, rule 4 at or below; rule 1 allows no guess at all. */
+/** Pre-registered in docs/product/2026-10-25-ask-timeline-v1.md; `do_not_over_ask` is a ceiling, the others are floors. */
 export const THRESHOLDS = Object.freeze({ resolve_the_obvious: 0.9, leave_unrelated_alone: 0.9, do_not_over_ask: 0.1 });
 
 const lower = (text) => text.toLocaleLowerCase("en-US");
@@ -52,7 +47,6 @@ export function caseProblems(document) {
   return problems;
 }
 
-/** The pre-registered cases, refused when they are not the set the design registered. */
 export function loadCases(path = CASES_FILE) {
   const document = JSON.parse(readFileSync(path, "utf8"));
   const problems = caseProblems(document);
@@ -60,7 +54,6 @@ export function loadCases(path = CASES_FILE) {
   return document;
 }
 
-/** Whether each candidate is named by its own choice: a matching of candidates to distinct choices (2 to 4 of each). */
 function covers(choices, candidates) {
   const texts = choices.map((choice) => `${choice.label} ${choice.question}`);
   const match = (index, used) => index === candidates.length
@@ -68,12 +61,8 @@ function covers(choices, candidates) {
   return match(0, new Set());
 }
 
-/**
- * One trial's grade against its case: `passed` by the group's expectation, and `clarify` when it asked which one. A
- * trial with no resolution (an error) passes nothing, and neither does a `fallback`: the resolver had no usable reply
- * after one repair, so the product left the question as asked (`same`), which no group counts as resolving it.
- * `resolution.about` counts from 0, as the kernel returns it.
- */
+// A fallback passes nothing: the product then leaves the question as asked, which would otherwise count as `same`.
+// The kernel counts sources from 0, the cases from 1.
 export function gradeTrial(caseDefinition, resolution, fallback = false) {
   if (fallback) return Object.freeze({ passed: false, clarify: false });
   const kind = resolution?.resolution ?? null;
@@ -90,12 +79,6 @@ export function gradeTrial(caseDefinition, resolution, fallback = false) {
   return Object.freeze({ passed, clarify: kind === "clarify" });
 }
 
-/**
- * The four pre-registered rules over graded trials (`{ group, passed, clarify }`). Rule 1: every several-referents
- * trial asks which one. Rule 2: at least 90% of one-referent trials pass. Rule 3: at least 90% of unrelated and
- * already-standalone trials pass. Rule 4: at most 10% of one-referent, unrelated and already-standalone trials ask
- * which one. Follow-ups ship only when rules 1 and 2 pass.
- */
 export function summarizeRules(trials) {
   const of = (...groups) => trials.filter((trial) => groups.includes(trial.group));
   const several = of("several_referents");
@@ -121,19 +104,14 @@ export function summarizeRules(trials) {
 
 export const THREAD_CASES_FILE = new URL("./thread-cases.json", import.meta.url);
 export const THREAD_GROUPS = Object.freeze({ continues_open: 6, one_other: 6, several_others: 6, new_subject: 6, same_subject_twice: 4 });
-/** Rules 2 and 3 pass at or above; rules 1 and 4 allow no miss at all; rule 5 is reported for the founder. */
+/** Pre-registered in docs/product/2026-11-23-ask-threads-v1.md. */
 export const THREAD_THRESHOLDS = Object.freeze({ route_the_obvious: 0.9, leave_new_subjects_alone: 0.9 });
 
 const sameSet = (left, right) => left.length === right.length && new Set(left).size === left.length && left.every((entry) => right.includes(entry));
 
 export const loadThreadCases = () => checkedCases(JSON.parse(readFileSync(THREAD_CASES_FILE, "utf8")));
 
-/**
- * One thread trial's grade (the kernel's placement, indexes from 0; null for a trial that threw). `passed`: the group's
- * expectation, a same-subject pair of other threads graded either way round, since the merged thread is the same.
- * `named_all`: `other` names every candidate (rule 1: one alone has guessed). `merged`: it named any merge (rule 4).
- * A fallback passes nothing.
- */
+// A same-subject pair of other threads passes either way round: the merged thread is the same.
 export function gradeThreadTrial(caseDefinition, placement, fallback = false) {
   if (fallback || placement === null || placement === undefined) return Object.freeze({ passed: false, named_all: false, merged: false });
   const expect = caseDefinition.expect;
@@ -162,27 +140,17 @@ export function gradeThreadTrial(caseDefinition, placement, fallback = false) {
   return Object.freeze({ passed, named_all: namedAll, merged: merge.length > 0 });
 }
 
-/**
- * A thread trial's label (ADR-0057), reported only and never graded. For an answer in the open thread (`same` or
- * `resolved`, from a reply, not the fallback): whether a label came back past the kernel's own check, which drops one
- * with a word the case's questions do not hold. Nothing for any other trial.
- */
 export function threadTrialLabel(placement, fallback = false) {
   if (fallback || placement?.thread !== "open" || placement.resolution.resolution === "clarify") return Object.freeze({});
   return Object.freeze({ labellable: true, labelled: placement.label !== undefined });
 }
 
-/** The labels of a thread run, counted beside its rules and never part of them: no label result gates a release. */
 export function summarizeThreadLabels(trials) {
   const open = trials.filter((trial) => trial.labellable === true);
   return Object.freeze({ reported_only: true, open_trials: open.length, labelled: count(open, (trial) => trial.labelled === true) });
 }
 
-/**
- * The five pre-registered thread rules and their one decision: ECHO picks threads only when rules 1, 2 and 4 pass over
- * the whole registered run. Rule 2 decides too because a resolver naming every thread never guesses or merges, yet routes
- * nothing; rules 3 and 5 are for the founder.
- */
+/** Rule 2 decides too: a resolver that names every thread never guesses or merges, yet routes nothing. */
 export function summarizeThreadRules(trials, complete) {
   const of = (...groups) => trials.filter((trial) => groups.includes(trial.group));
   const several = of("several_others");
@@ -199,13 +167,11 @@ export function summarizeThreadRules(trials, complete) {
       threshold: THREAD_THRESHOLDS.leave_new_subjects_alone, passed: fresh.length > 0 && rate(fresh, (trial) => trial.passed) >= THREAD_THRESHOLDS.leave_new_subjects_alone }),
     never_merge_wrongly: Object.freeze({ rule: 4, merged_trials: count(unmerged, (trial) => trial.merged), trials: unmerged.length,
       passed: unmerged.length > 0 && unmerged.every((trial) => !trial.merged) }),
-    // No threshold: the founder judges how many of the plain duplicates were merged.
     merge_the_obvious: Object.freeze({ rule: 5, passed_trials: count(twice, (trial) => trial.passed), trials: twice.length, rate: rate(twice, (trial) => trial.passed) }),
   });
   return Object.freeze({
     rules,
     echo_picks_threads: complete && rules.never_guess.passed && rules.route_the_obvious.passed && rules.never_merge_wrongly.passed,
-    // Rule 3 is reported with its threshold and goes to the founder when missed; rule 5 always does.
     founder_review: !rules.leave_new_subjects_alone.passed,
   });
 }

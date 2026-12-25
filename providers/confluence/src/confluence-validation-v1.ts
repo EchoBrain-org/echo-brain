@@ -5,18 +5,11 @@ const API_ORIGIN = 'https://api.atlassian.com';
 const validation = createPersonProviderValidationV1('confluence', CONFLUENCE_CLOUD_ID, 'Confluence live evidence operation could not be completed');
 export const { record: confluenceRecord, array: confluenceArray, copyBinding: copyConfluenceBindingV1 } = validation;
 export function confluenceFailure(code: PersonProviderFailureCodeV1): never { return validation.failure(code); }
-/**
- * A Confluence string within `maximum` UTF-16 code units, also as the provider's string the shared Atlassian modules call.
- * The shared check counts UTF-8 bytes, so it allows three per code unit, the most one takes: no string within `maximum`
- * code units is refused.
- */
+/** `maximum` counts UTF-16 code units; the shared check counts UTF-8 bytes, at most three per code unit. */
 export function confluenceString(value: unknown, maximum = 1024, pattern?: RegExp): string {
   return validation.string(value, maximum * 3, pattern);
 }
-/**
- * The opaque cursor of a Confluence next link to `path`, by its public wiki or OAuth proxy path, never the link itself:
- * a next link repeats limit, status and space selectors, and only the cursor goes on to our own pinned request.
- */
+/** Only the cursor may go on to our own pinned request: a next link also carries limit, status and space selectors. */
 export function confluenceNextCursorV1(raw: unknown, cloud: string, path: string, maximum = 4096): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   let url: URL;
@@ -26,13 +19,11 @@ export function confluenceNextCursorV1(raw: unknown, cloud: string, path: string
       url.searchParams.getAll('cursor').length !== 1) confluenceFailure('invalid_output');
   return confluenceString(url.searchParams.get('cursor'), 4096);
 }
-/** A page version's number (`version.number`): a positive safe integer, as text. */
 export function confluenceVersionNumberV1(version: Record<string, unknown>): string {
   const number = version.number;
   if (!Number.isSafeInteger(number) || (number as number) < 1) confluenceFailure('invalid_output');
   return String(number);
 }
-/** A page body's Atlassian document (`body.atlas_doc_format`): the JSON text of its value. */
 export function confluenceAtlasDocumentV1(body: unknown): string {
   const representation = confluenceRecord(confluenceRecord(body).atlas_doc_format);
   if (representation.representation !== undefined && representation.representation !== 'atlas_doc_format') confluenceFailure('invalid_output');
@@ -40,7 +31,6 @@ export function confluenceAtlasDocumentV1(body: unknown): string {
   return representation.value;
 }
 
-/** Fixed server-only policy for shared Atlassian consent and custody. */
 export const CONFLUENCE_PERSON_PROVIDER_V1 = Object.freeze({
   nango_provider_id: 'confluence',
   id: 'confluence' as const,

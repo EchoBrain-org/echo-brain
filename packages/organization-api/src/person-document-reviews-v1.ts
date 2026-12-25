@@ -4,15 +4,14 @@ import { asEnumerableRecord, assertBoundedText, assertExactKeys, assertUnique, b
 
 export const REVIEW_TARGET_PAGE_SIZE_V1 = 20;
 export const PERSON_DOCUMENT_REVIEWS_PATH_V1 = '/v1/person/document-reviews';
-/** Transport: above any file a model reads whole, so the model's window is what limits a review. */
+/** Transport: above any file a model can read whole, so the model's window is the limit. */
 export const DOCUMENT_REVIEW_REPLY_MAX_BYTES_V1 = 4 * 1024 * 1024;
-/** Preparing a draft waits on a model, and a proxy drops a response that stays silent for 100 s. */
+/** A proxy drops a response that stays silent for 100 s, and a draft waits on a model. */
 export const DOCUMENT_REVIEW_KEEP_ALIVE_V1 = ': keep-alive\n\n';
 export const DOCUMENT_REVIEW_KEEP_ALIVE_MS_V1 = 10_000;
 export const DOCUMENT_REVIEW_KEPT_ALIVE_CONTENT_TYPE_V1 = 'text/event-stream';
-/** `line` is one-based. Either side may be empty. */
+/** `line` is one-based. */
 export type ReviewChangeV1 = { line: number; before: string[]; after: string[] };
-/** `old` occurs exactly once in the file. */
 export type ReviewEditV1 = { old: string; new: string };
 export type DocumentReviewRequestV1 = { context_id: string } & (
   | { op: 'open'; cursor?: string }
@@ -81,7 +80,6 @@ function reviewLinesV1(text: string): string[] {
   return records(text).map(line => line.text);
 }
 
-/** The file with every change made. New lines take the line ending of the lines they replace, or of the line they follow; the file's last ending is kept. */
 export function applyReviewChangesV1(original: string, changes: readonly ReviewChangeV1[]): string {
   const lines = records(original);
   const style = lines.find(line => line.sep !== '')?.sep ?? '\n';
@@ -104,13 +102,11 @@ function settled(change: ReviewChangeV1): ReviewChangeV1 | undefined {
   return before.length === 0 && after.length === 0 ? undefined : { line, before, after };
 }
 
-/** A draft's changes with the reviewer's own lines in place of each proposed `after`; a change given its old lines back is dropped. */
 export function correctedReviewChangesV1(changes: readonly ReviewChangeV1[], replacements: readonly (readonly string[])[]): ReviewChangeV1[] {
   if (replacements.length !== changes.length) fail('Give one replacement for each change');
   return changes.flatMap((change, at) => settled({ ...change, after: [...replacements[at]!] }) ?? []);
 }
 
-/** Edits on the same or neighbouring lines become one change. */
 export function reviewChangesFromEditsV1(original: string, edits: readonly ReviewEditV1[]): ReviewChangeV1[] {
   const placed = edits.filter(edit => edit.old !== edit.new).map(edit => {
     const start = edit.old === '' ? -1 : original.indexOf(edit.old);
@@ -146,7 +142,6 @@ export function reviewChangesFromEditsV1(original: string, edits: readonly Revie
   return changes;
 }
 
-/** A text's lines, where each starts, and the line an offset falls in (the count of lines at or past the text's end). */
 function layout(text: string) {
   const lines = records(text);
   const starts: number[] = [];

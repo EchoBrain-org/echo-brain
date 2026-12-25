@@ -7,10 +7,7 @@ import type {
   OrganizationAuthorityDescriptorResponseV1,
 } from './contracts.js';
 
-/**
- * Transport bound on one Person or project request body. The server, the CLI client and the desktop all hold a request to
- * this one figure, so no client refuses what the server accepts.
- */
+/** Transport bound: the server, the CLI and the desktop must hold a request to this one figure. */
 export const MAX_ORGANIZATION_API_BODY_BYTES = 1024 * 1024;
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 const UUID_V4_PATTERN =
@@ -114,7 +111,7 @@ export function exactKeys(
   }
 }
 
-/** Rejects in-memory properties that RFC 8785 would omit, rather than validating a different apparent object. */
+/** RFC 8785 would omit these properties, so the validated value must not hold them. */
 export function assertOnlyEnumerableDataProperties(
   value: unknown,
   label: string,
@@ -198,7 +195,6 @@ export function boundedLine(value: unknown, label: string, maximum = Number.POSI
   return value;
 }
 
-/** Surrounding whitespace is kept. */
 export function assertBoundedText(value: unknown, label: string, maximumBytes: number, multiline = false): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0 ||
       utf8ByteLength(value) > maximumBytes ||
@@ -262,10 +258,7 @@ export function httpsUrl(value: string, label: string): URL {
   return url;
 }
 
-/**
- * A display link, never a fetch target: the provider validates its own tenant host and coordinates. `canonical` also requires
- * the form the URL parser writes, as the desktop opens it.
- */
+/** A display link, never a fetch target: each provider validates its own tenant host. */
 export function assertCitationPermalink(
   value: unknown,
   citation: string,

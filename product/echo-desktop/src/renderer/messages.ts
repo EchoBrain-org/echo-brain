@@ -1,8 +1,6 @@
 import type { Failure, ToolStatus } from '../shared/protocol.js';
 
-// The renderer's own words for every failure code. No server or client text
-// is ever shown: each code a request can fail with has words a person can act
-// on, and only a code truly unknown falls back to the generic line.
+// No server or client text is ever shown: only these words.
 const MESSAGES: Record<string, string> = {
   account_changed: 'Your account changed. Try again.',
   signed_out: 'You are signed out.',
@@ -15,7 +13,6 @@ const MESSAGES: Record<string, string> = {
   // The Authority also says this when what you acted on changed meanwhile, with the session still valid.
   stale_access_state: 'That changed meanwhile, or your access did. Refresh and try again.',
   sign_in_required: 'Sign in again to continue.',
-  // The weekly sign-in passed: the session cannot be refreshed any more.
   reauthentication_required: 'Sign in again: ECHO asks you to sign in once a week.',
   invalid_request: 'That cannot be sent.',
   unsupported_file: 'Choose a TXT, Markdown, PDF or Word file up to 25 MB.',
@@ -36,14 +33,12 @@ const MESSAGES: Record<string, string> = {
   owner_access_required: 'Only an organization owner can manage people.',
   invitation_save_failed: 'The invitation was made, but its file could not be saved. Refresh, then reissue it into another folder.',
   outcome_unknown: 'That was not sent. Check your connection and try again.',
-  // The Ask question rule (the Authority's validatePersonQuestionText).
+  // From validatePersonQuestionText.
   question_empty: 'Type a question first.',
   question_normalization: 'That question has characters ECHO cannot read. Retype it and ask again.',
   question_whitespace: 'Remove the spaces or line breaks at the start or end of the question.',
   question_controls: 'That question has hidden control characters. Retype it and ask again.',
-  // A request past its transport bound (the Ask's 64 KiB request body): the only limit on a question's length.
   request_too_large: 'That is more than ECHO can send in one request. Shorten it and try again.',
-  // ECHO answered with something it could not use, or more than it can show.
   invalid_output: 'ECHO could not put that answer together. Try again.',
   invalid_response: 'ECHO sent back something this app could not read. Try again, or update the app.',
   response_too_large: 'That answer was too large to show. Ask about a narrower part.',
@@ -53,7 +48,6 @@ const MESSAGES: Record<string, string> = {
   busy: 'ECHO is busy with another request. Try again in a moment.',
   quota_exceeded: 'Your organization reached its limit for this. Try again later, or ask your organization owner.',
   timed_out: 'That took too long. Try again.',
-  // An Ask that heard nothing from ECHO for a while (the client's or the host's silence): it has no time limit otherwise.
   stalled: 'ECHO stopped responding while it worked on that. Try again.',
   research_failed: 'ECHO could not finish looking into that. Try again.',
   no_access: 'You do not have access to that.',
@@ -72,7 +66,6 @@ export function message(failure: Failure): string {
   return Object.hasOwn(MESSAGES, failure.code) ? MESSAGES[failure.code]! : 'Something went wrong. Try again.';
 }
 
-/** Where you stand with a tool, in the renderer's words: on its row in Tools. */
 export const TOOL_STATES: Readonly<Record<ToolStatus, string>> = {
   linked: 'Connected',
   unlinked: 'Not connected',
@@ -80,10 +73,6 @@ export const TOOL_STATES: Readonly<Record<ToolStatus, string>> = {
   unavailable: 'Not turned on for your organization.',
 };
 
-/**
- * A tool step that did not finish, in the renderer's words. Every tool reports
- * from the same small set of reasons, so a new tool needs no new copy.
- */
 const TOOL_REASONS: Record<string, (name: string) => string> = {
   provider_rejected: name => `${name} did not confirm the connection. Try again.`,
   provider_unavailable: name => `${name} is unavailable right now. Try again.`,

@@ -13,23 +13,14 @@ export interface SlackBotTokenSourceV1 {
   ): Promise<string>;
 }
 
-/** One use of a bot token; `force_refresh` skips the cached token and reads Nango again. */
 export type SlackBotTokenGetterV1 = (options?: {
   readonly force_refresh?: boolean;
 }) => Promise<string>;
 
 /**
- * Asks Nango for the connection named by the active connection's credential
- * bundle and reuses that token for at most five minutes per connection state.
- * A reconnect or rebind keeps the state and proves the same bot, so a cached
- * token outlives it; a revoked one is re-read through `withSlackBotTokenV1`.
- * A Nango connection that names another workspace, app or bot user than the
- * active connection (say, after a refused reconnect), or a 404 for it, marks
- * that state "needs reinstall" before throwing. A 404 means Nango no longer
- * has the connection under this Authority's Nango key and integration; it does
- * not tell a deleted connection from a misconfigured key. A mark from a read
- * that an install overtook is dropped. There is no bot token in the Authority.
- * Thrown messages never include a token.
+ * A reconnect or rebind keeps the connection state and proves the same bot, so a cached token outlives it.
+ * A Nango 404 does not tell a deleted connection from a wrong Nango key or integration.
+ * The Authority never stores the bot token, and no error carries it.
  */
 export function createSlackBotTokenSourceV1(input: {
   readonly secrets: OrganizationSecretStore;
@@ -90,17 +81,9 @@ export function createSlackBotTokenSourceV1(input: {
 }
 
 /**
- * The one rule for a bot token Slack rejects. The operation runs with a
- * token; on an auth failure it runs once more with a token read again from
- * Nango past the cache, unless that is the very token Slack just rejected (a
- * bot token without rotation stays the same until a reconnect). Only a
- * re-read token that Slack still rejects calls `on_auth_failure` (callers mark
- * the connection "needs reinstall"); a re-read that itself fails reports
- * nothing here: Nango being down proves nothing about the install, and the
- * token source has already marked a connection Nango no longer has or that
- * names another bot. A connection already marked is not re-read until an
- * install clears it. Auth failures are rethrown as Slack's error, other
- * failures untouched.
+ * Without rotation a bot token stays the same until a reconnect, so a re-read that returns the same one is not retried.
+ * A re-read that fails is not reported: Nango being down proves nothing about the install, and the token source has
+ * already marked a connection that Nango lost or that names another bot.
  */
 export async function withSlackBotTokenV1<T>(
   input: {

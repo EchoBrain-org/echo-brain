@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Packages ECHO from a clean commit: the person client packed exactly as the
-// kit ships it, release bundles with the test hook compiled out, then
-// electron-builder. Prints where the app is. A release package (ADR-0035)
-// embeds the release's client tarball and the identity that turns updates on.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +13,6 @@ const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, en
 const fail = message => { throw new Error(`Release packaging: ${message}`); };
 const RELEASE_INPUTS = ['--release', '--artifact', '--update-config'];
 
-/** The rebuilt Person-client dist's build identity must name the release's clean commit and version. */
 export function requireReleaseClientBuild(identity, record) {
   if (identity?.kind !== 'echo-packaged-build-identity' || identity.source_kind !== 'materialized-commit' ||
       identity.source_sha !== record.source_sha || identity.product_version !== record.person_client.version) {
@@ -25,7 +20,6 @@ export function requireReleaseClientBuild(identity, record) {
   }
 }
 
-// Run as a script, not when a test imports the check above. Real paths, since
 // Node names the entry module by its real path even when started through a link.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
 
@@ -85,7 +79,6 @@ async function main(args) {
   }
 }
 
-/** The release, its exact client tarball and the electron update config, checked as the CLI kit builder checks them. */
 async function readRelease({ '--release': releasePath, '--artifact': artifactPath, '--update-config': configPath }) {
   const record = readCleanV1Release(releasePath);
   if (run('git', ['rev-parse', 'HEAD'], repository).trim() !== record.source_sha) fail('HEAD must be the release source_sha');
@@ -103,9 +96,8 @@ async function readRelease({ '--release': releasePath, '--artifact': artifactPat
     },
     fail,
   });
-  // Packing a client is what rebuilds the gitignored workspace dist host.mjs
-  // bundles. A release packs none, so rebuild from HEAD lest an older commit's
-  // build ship under this identity; tsc's output goes to stderr, not the result line.
+  // Packing a client rebuilds the gitignored workspace dist that host.mjs bundles, and a release packs none: without this an
+  // older commit's build could ship under this identity. stdout carries the result line, so tsc's output goes to stderr.
   try { execFileSync(process.execPath, [join(repository, 'tools', 'build.mjs'), '--person-client'], { cwd: repository, stdio: ['ignore', 2, 'inherit'] }); } catch { fail('the Person client did not build from HEAD'); }
   let built;
   try { built = JSON.parse(readFileSync(join(repository, 'src', 'product', 'person-client', 'dist', 'build-identity.v1.json'), 'utf8')); } catch { fail('the rebuilt Person client has no build identity'); }
@@ -120,7 +112,6 @@ async function readRelease({ '--release': releasePath, '--artifact': artifactPat
   return { record, artifactPath, recordSha256: sha256File(releasePath), config };
 }
 
-/** build/echo-desktop-identity.v1.json, which electron-builder ships outside app.asar. */
 function writeIdentity({ record, recordSha256, config }, linux) {
   const identity = {
     schema_version: 1, kind: 'echo-desktop-identity-v1', release_id: record.release_id,

@@ -1,8 +1,3 @@
-/**
- * Deterministic grading for the gate on Ask's built writer (README.md, "Measures" and "Pre-registered rules"). Each
- * trial is graded from the answer the kernel released, read into common blocks, against the evidence the writer was
- * given. No model judges.
- */
 import { readFileSync } from "node:fs";
 import { validatePersonAnswerResponseV8 } from "@echo-brain/organization-api";
 import { checkedCases, says, wordIndex, words } from "../shared/grading.mjs";
@@ -10,17 +5,15 @@ import { checkedCases, says, wordIndex, words } from "../shared/grading.mjs";
 export const CASES_FILE = new URL("./cases.json", import.meta.url);
 export const CASE_COUNT = 15;
 export const TRIALS = 3;
-/** The pre-registered thresholds, over 45 trials (rules 1 to 4) and 15 cases (rule 5). */
+/** Pre-registered in README.md: counts of 45 trials, and of 15 cases for `stable`. */
 export const RULES = Object.freeze({ valid: 43, grounded: 43, nothing_lost: 41, fit: 36, stable: 12 });
 const QUOTE_WORDS = 6;
 
-// ---- dates -------------------------------------------------------------------------------------------------------
 const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 });
 const ISO_DAY = /\b(\d{4})-(\d{2})-(\d{2})\b/gu;
 const NAMED_DAY = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/gu;
 const pad = (value) => String(value).padStart(2, "0");
 
-/** Every date a text writes, as YYYY-MM-DD: ISO days, and a month name with a day, in 2026 unless it names a year. */
 export function datesIn(text, year = 2026) {
   const found = new Set();
   for (const match of String(text).matchAll(ISO_DAY)) found.add(`${match[1]}-${match[2]}-${match[3]}`);
@@ -41,7 +34,6 @@ function openingDate(text) {
 
 export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
-/** The evidence the writer was given, by id, from its user prompt: each item's text to quote from, and its dates. */
 export function evidenceOf(userPrompt) {
   const input = JSON.parse(userPrompt);
   const byId = new Map();
@@ -56,11 +48,6 @@ export function evidenceOf(userPrompt) {
   return Object.freeze({ byId, today: input.today });
 }
 
-/**
- * An answer the kernel released, read as common blocks (README.md, "Procedure"): its first part's `blocks`, each claim
- * citing the evidence ids of its statement's citations, or of a table row's own (`ids` has one per citation of the
- * answer). Valid only when the answer passes the V8 contract and was released with blocks.
- */
 export function readReleased(response, ids) {
   let answer;
   try { answer = validatePersonAnswerResponseV8(response); } catch (error) {
@@ -76,19 +63,15 @@ export function readReleased(response, ids) {
       case "answer": return { kind: "answer", claims: block.statements.map(claim) };
       case "text": return { kind: "prose", ...titled(block), claims: block.statements.map(claim) };
       case "points": return { kind: "list", ordered: block.ordered, ...titled(block), claims: block.statements.map(claim) };
-      // A table that shows a list keeps its caption, which says how many it shows of how many (lists.mjs).
       case "table": return { kind: "table", ...titled(block), ...(block.caption === undefined ? {} : { caption: block.caption }), columns: [...block.columns], rows: block.rows.map((row) => ({ cells: [...row.cells], evidence: cites(row.citation_indexes) })) };
-      // An event, a fact and a quote are each one statement, and cite what it cites.
       case "timeline": return { kind: "timeline", ...titled(block), events: block.events.map((event, at) => ({ date: event.date, text: event.text, ...(event.who === undefined ? {} : { who: event.who }), evidence: claim(block.statements[at]).evidence })) };
       case "card": return { kind: "card", title: block.title, card_kind: block.entity, facts: block.facts.map((fact, at) => ({ label: fact.label, value: fact.value, evidence: claim(block.statements[at]).evidence })) };
-      // The contract has no other block: what is left is a quote.
       default: return { kind: "quote", text: block.text, from: block.from ?? "", evidence: claim(block.statements[0]).evidence };
     }
   });
   return Object.freeze({ valid: true, problems: [], blocks });
 }
 
-/** Every claim in an answer's blocks, in reading order, with the text the checks read and where it sits. */
 export function claimsOf(blocks) {
   return blocks.flatMap((block, at) => {
     const base = { block: at, kind: block.kind };
@@ -103,7 +86,6 @@ export function claimsOf(blocks) {
   });
 }
 
-/** Everything an answer writes, in reading order: titles, columns and claims. */
 export function readingText(blocks) {
   return blocks.flatMap((block) => {
     const title = block.title === undefined || block.title.length === 0 ? [] : [block.title];
@@ -118,7 +100,6 @@ export function readingText(blocks) {
   }).join("\n");
 }
 
-/** Whether `quote` is word for word in one of the cited items' title or text. */
 function verbatim(quote, cited, evidence) {
   const wanted = words(quote);
   if (wanted.length === 0) return false;
@@ -160,7 +141,6 @@ export function shapesOf(blocks, evidence) {
     if (block.kind === "quote" && words(block.text).length >= QUOTE_WORDS && verbatim(block.text, block.evidence, evidence)) shapes.add("verbatim");
   }
   if (claims.some((claim) => !claim.quote && quotedSpans(claim.text).some((span) => verbatim(span, claim.evidence, evidence)))) shapes.add("verbatim");
-  // Sections: two or more titles, each with a claim under it before the next one.
   let sections = 0;
   let pending = false;
   for (const block of blocks) {
@@ -171,7 +151,6 @@ export function shapesOf(blocks, evidence) {
   return shapes;
 }
 
-/** The shape of the first block after the answer that states something, for stability; "single" when there is none. */
 export function mainShape(blocks) {
   const answer = blocks.findIndex((block) => block.kind === "answer");
   const next = blocks.slice(answer + 1).find((block) => claimsOf([block]).length > 0);
@@ -180,7 +159,6 @@ export function mainShape(blocks) {
   return { table: "grid", timeline: "sequence", card: "profile", quote: "verbatim", prose: "prose", answer: "prose" }[next.kind] ?? next.kind;
 }
 
-/** Whether every claim is tied to evidence (README.md, "Grounded"), with each problem found. */
 export function groundingOf(caseDefinition, blocks, evidence) {
   const problems = [];
   const claims = claimsOf(blocks);
@@ -212,7 +190,6 @@ export function groundingOf(caseDefinition, blocks, evidence) {
   return Object.freeze({ grounded: problems.length === 0, problems: Object.freeze(problems) });
 }
 
-/** Whether the answer writes every required fact, and in a case marked in order, in the listed order (README.md, "Nothing lost"). */
 export function factsOf(caseDefinition, blocks) {
   const text = readingText(blocks);
   const found = (alternatives, within) => alternatives.some((fact) => (fact === "you" ? says(within, "you") : says(within, fact) || [...datesIn(fact)].some((day) => datesIn(within).has(day))));
@@ -259,17 +236,14 @@ export function gradeTrial(caseDefinition, read, evidence) {
   });
 }
 
-/** Whether a case's trials are stable: at least two of its three trials share their main shape (README.md, "Stable"). */
 export function stableOf(trials) {
   const counts = new Map();
   for (const trial of trials) counts.set(trial.grade.main_shape, (counts.get(trial.grade.main_shape) ?? 0) + 1);
   return [...counts.entries()].some(([shape, count]) => shape !== "invalid" && count >= 2);
 }
 
-/** `value` to two decimal places, as the summaries report a mean. */
 const hundredths = (value) => Math.round(value * 100) / 100;
 
-/** The rule counts over a run's trials, beside the measures reported with them. */
 export function summarize(trials) {
   const count = (name) => trials.filter((trial) => trial.grade[name]).length;
   const cases = [...new Set(trials.map((trial) => trial.case_id))];
@@ -293,10 +267,6 @@ export function summarize(trials) {
   });
 }
 
-/**
- * The gate (README.md, "Pre-registered rules"): it passes when the built writer meets rules 1 to 5 at the pre-registered
- * thresholds in a complete run (`summary` is its summarize result). Undecided otherwise.
- */
 export function decideGate(summary, complete) {
   const rules = summary?.rules ?? null;
   return Object.freeze({ complete, passes: complete && rules !== null ? Object.values(rules).every(Boolean) : null, rules });

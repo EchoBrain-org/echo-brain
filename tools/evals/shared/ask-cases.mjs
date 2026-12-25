@@ -1,8 +1,3 @@
-/**
- * What the Ask writer gate's two case sets (ask-blocks: its block and wording cases) share about running their synthetic
- * cases: each item as the desk releases it, and Ask over a case's desk as the kernel runs it, research scripted and every
- * writer call passed to the evaluation's own writer. What their graders share is in grading.mjs.
- */
 import { createHash } from "node:crypto";
 import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
 import { validatePersonFollowUpEvidenceV1 } from "@echo-brain/organization-api";
@@ -11,7 +6,6 @@ import { FOLLOW_UPS_SOURCE_DESCRIPTOR_V1, followUpDeskFieldsV1 } from "@echo-bra
 
 const RESEARCH_PROMPT = "You are Echo's research agent";
 const WRITER_PROMPT = "You write Echo's final answer";
-/** A connected Jira as the desk advertises it, so the writer is told what it is told for a person with Jira connected. */
 const TICKETS_SOURCE = Object.freeze({
   source_id: "jira", kind: "ticket", selector: "tickets", description: "Jira issues the asker can read through their own connection.", metadata_only_list: true, tool_id: "jira",
 });
@@ -19,12 +13,6 @@ const TICKETS_SOURCE = Object.freeze({
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const fields = (item, names) => Object.fromEntries(names.filter((name) => Object.hasOwn(item, name)).map((name) => [name, item[name]]));
 
-/**
- * One case item as the desk releases it, its ids and fixtures named for the evaluation `fixture`: a follow-up through the
- * product's own projection, an approved decision record, or a Jira issue the asker reads through their own connection,
- * with its priority when it has one, created on its `created` day (2026-10-19 without one). Every value is synthetic.
- * An item's `listed` is not read here: the desk lists such an item as a row (caseAsk's `hooks.listed`).
- */
 function deskItem(fixture, caseId, index, item) {
   const key = `${caseId}:${index}`;
   const id = `${fixture}-${digest(key).slice(0, 24)}`;
@@ -51,20 +39,13 @@ function deskItem(fixture, caseId, index, item) {
   });
 }
 
-/** One case's items as the desk releases them (deskItem), in the case's order: the order search finds them and research opens them. */
 export const caseItems = (fixture, caseDefinition) => caseDefinition.items.map((item, index) => deskItem(fixture, caseDefinition.id, index, item));
 
-/** An item as a list returns it: a row, its text removed and its citation's text digest that of no text. */
 function listRow(item) {
   const { text: _text, ...row } = item;
   return Object.freeze({ ...row, ...(item.citation.text_sha256 === undefined ? {} : { citation: Object.freeze({ ...item.citation, text_sha256: sha256Digest("") }) }) });
 }
 
-/**
- * A desk over `items`, in a global Ask with Jira and follow-ups bound, checked at `askedAt`. Its list returns `listed` as
- * rows, in order, for any source, read to their end; opening a row returns the item in full under the row's own id. Any
- * search finds every item it does not list, in order, so a listed item is read only by opening it.
- */
 function caseDesk(items, askedAt, listed = []) {
   const result = (values) => Object.freeze({ items: Object.freeze(values), truncated: false, receipt_digests: Object.freeze(values.map((value) => value.receipt_sha256)) });
   const listedIds = new Set(listed.map((item) => item.id));
@@ -79,12 +60,6 @@ function caseDesk(items, askedAt, listed = []) {
   });
 }
 
-/**
- * The scripted research step for `round` (from 1). A case that gives `research.steps` is answered step by step, each
- * step's needs written as the kernel's corpus writes them (research's own wording from `research.needs`, an id from the
- * second step on), and a round past the last step repeats it (a finish). Otherwise: search, then open every item found
- * (E1 to En, in the desk's order), then finish with the one need found on all of them; a later round finishes again.
- */
 export function researchStep(caseDefinition, round) {
   const { steps } = caseDefinition.research;
   if (steps !== undefined) {
@@ -101,10 +76,6 @@ export function researchStep(caseDefinition, round) {
   return { parts: part("found", `${ids.join(", ")} read in full.`), actions: [{ tool: "finish", args: {} }] };
 }
 
-/**
- * The model one case's Ask is given: research answered from the script (researchStep), each writer call answered by
- * `writer(input)`, and any other call refused with the error `refusal`. `rounds()` is how many research steps it gave.
- */
 export function scriptedModel(caseDefinition, writer, refusal) {
   let round = 0;
   const model = Object.freeze({
@@ -121,13 +92,6 @@ export function scriptedModel(caseDefinition, writer, refusal) {
   return Object.freeze({ model, rounds: () => round });
 }
 
-/**
- * Ask over a desk of `items` (caseItems), as the kernel runs it: asked at `askedAt` by the cases document's asker, in its
- * time zone and on its today, with `model`. With `followUps` (`{ request_id, sink }`), the request saves the follow-ups
- * its writer drafts (ADR-0053) through `sink`, as a request bound to the asker's list does. `hooks.listed` are the items
- * (of `items`) the desk's list returns, in order, as rows; `hooks.on_audit` is called with each audit entry the run writes,
- * whose `fallbacks` counts the times code answered in the writer's place.
- */
 export function caseAsk(items, document, askedAt, model, generation, followUps, hooks = {}) {
   return createAgenticAskV5({
     desk: caseDesk(items, askedAt, hooks.listed), model, generation, audit: { append: (entry) => { hooks.on_audit?.(entry); } },

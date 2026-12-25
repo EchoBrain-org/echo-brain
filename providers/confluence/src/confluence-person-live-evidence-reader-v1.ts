@@ -15,25 +15,17 @@ import {
 
 /** Confluence's largest page: 250 results per search or page list, and 250 ids per page-id filter. */
 const CONFLUENCE_PAGE_MAX = 250;
-/** Confluence's largest space-id filter on a page list: 100 ids. More mapped spaces are listed 100 at a time, in turn. */
+/** Confluence's largest space-id filter on a page list. */
 const CONFLUENCE_SPACE_FILTER_MAX = 100;
 const LIST_STATUSES = Object.freeze(['current', 'archived', 'deleted', 'trashed']);
 const STATUSES = Object.freeze([...LIST_STATUSES, 'draft', 'historical']);
 const EMPTY_DIGEST = sha256Digest('');
-/**
- * The dates a page records, by their CQL names, and a window on any of them (research tool contract v1). The Confluence
- * connector's registered capabilities declare exactly these.
- */
+/** By CQL name. The Confluence connector's registered capabilities must declare exactly these fields. */
 const CQL_DATE_FIELDS: Readonly<Partial<Record<EvidenceDateFieldV1, string>>> = Object.freeze({ created: 'created', updated: 'lastmodified' });
 const DATE_SELECTIONS = Object.freeze([...Object.keys(CQL_DATE_FIELDS) as EvidenceDateFieldV1[], EVIDENCE_ANY_DATE_V1]);
-/** A scoped search or dated list that left out a mapped space says so on every page, so it never reads as complete (ADR-0041). */
 const SPACES_LEFT_OUT = "Some of this project's Confluence spaces were not found or are not visible to you, so these results leave out their pages.";
 type Page = Readonly<{ dates: EvidenceDatesV1; id: string; space_id: string; title: string; version: string; status: string; occurred_at?: string; date_kind?: 'created' | 'version_created'; document?: string }>;
 type Item = Readonly<{ page: Page; section: string; offset: number; text?: string }>;
-/**
- * Where a list stands: its query (and so whether it left out a mapped space), Confluence's next page token, and, when
- * the mapped spaces take more than one space-id filter, which group of them it reads.
- */
 type ListState = Readonly<{ path: string; query: Readonly<Record<string, string | readonly string[]>>; left_out: boolean; token?: string; group?: number }>;
 
 function limit(value: number): number {
@@ -73,7 +65,6 @@ function day(value: string): string {
   return value;
 }
 
-/** Metadata-only discovery, followed by bounded text opens, under one current personal grant. */
 export async function createConfluencePersonLiveEvidenceReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;
   readonly transport: ConfluenceCloudTransportV1;
@@ -121,7 +112,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
   function remember(item: Item): PersonLiveEvidenceValueV1<PersonPageCitationV1> {
     const value = valueOf(item);
     const handle = `confluence_item_${randomUUID()}`;
-    // Page bodies are never needed in a handle or audit. Keep only the released section in request memory.
+    // Keep no page body in request memory, only the released section.
     const { document: _document, ...page } = item.page;
     const saved: Item = Object.freeze({ ...item, page: Object.freeze(page) });
     handles.set(handle, saved);
@@ -129,19 +120,15 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     return Object.freeze({ ...value, handle });
   }
   function inventory(page: Page): Item { return Object.freeze({ page, section: 'inventory', offset: 0 }); }
-  /** A released page section has a stable reader coordinate. Inventories and continuations have no text to re-read. */
+  /** Inventory rows and continuations have no text to re-read. */
   function citedSection(page: Page, citation: PersonPageCitationV1): Item {
     const match = /^s([1-9][0-9]*)$/.exec(citation.section_id);
     const number = match === null ? Number.NaN : Number(match[1]);
     if (!Number.isSafeInteger(number)) confluenceFailure('not_found');
     return Object.freeze({ page, section: citation.section_id, offset: number - 1 });
   }
-  /**
-   * The mapped spaces' current keys. Project members can view different mapped spaces, and Confluence answers 404 for a
-   * space that is missing or that the asker cannot view, so only a 404 leaves a space out, and `left_out` says one was.
-   * A refused connection (unauthorized: HTTP 401 or 403) says nothing about one space, so it fails the read rather than
-   * end a search without that space's pages.
-   */
+  // Confluence answers 404 for a space that is missing or hidden from the asker, so only a 404 leaves a space out.
+  // A 401 or 403 refuses the connection, not one space, so it fails the read.
   async function spaceKeys(signal?: AbortSignal): Promise<Readonly<{ keys: readonly string[]; left_out: boolean }> | undefined> {
     if (selected === undefined) return undefined;
     const keys = await parallel(selected, async id => {
@@ -158,7 +145,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     return Object.freeze({ keys: Object.freeze(found), left_out: found.length < keys.length });
   }
   async function cql(query: string | undefined, since: string | undefined, until: string | undefined, signal?: AbortSignal, selection: EvidenceDateFilterV1 = {}): Promise<Readonly<{ expression?: string; left_out: boolean }>> {
-    // A window on any date is an OR of the same window on each date a page records.
     const fields: readonly string[] = selection.date_field === EVIDENCE_ANY_DATE_V1 ? Object.values(CQL_DATE_FIELDS) : [CQL_DATE_FIELDS[selection.date_field ?? 'updated']!];
     const spaces = await spaceKeys(signal);
     const left_out = spaces?.left_out ?? false;
@@ -173,7 +159,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       if (/^\d{4}-\d{2}-\d{2}$/.test(date)) bounds.push(field => `${field} >= ${quote(date)}`);
     }
     if (until !== undefined) {
-      // Provider and client zones may differ by over 24 hours; exact filtering follows discovery.
+      // Confluence's and the asker's time zones may differ by over 24 hours; exact filtering follows discovery.
       const next = new Date(`${day(until)}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 3);
       const date = next.toISOString().slice(0, 10);
       if (/^\d{4}-\d{2}-\d{2}$/.test(date)) bounds.push(field => `${field} < ${quote(date)}`);
@@ -192,8 +178,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
         if (content.type !== 'page') confluenceFailure('invalid_output');
         return confluenceString(content.id, 20, ID);
       });
-      // CQL uses v1 content envelopes. Fetch only v2 metadata, never assume the
-      // v1 fields are the v2 page schema or release a search excerpt as evidence.
+      // CQL search answers with v1 content; read v2 metadata, and never release a search excerpt as evidence.
       pages = await parallel(ids, id => exact(id, false, undefined, signal));
     } else pages = rows.map(row => metadata(row));
     if (new Set(pages.map(page => page.id)).size !== pages.length) confluenceFailure('invalid_output');
@@ -211,8 +196,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       let cursor: string | undefined;
       do {
         signal?.throwIfAborted();
-        // GET /pages applies the asker's current permissions to this exact ID
-        // set. Never retrieve bodies merely to revalidate inventory metadata.
+        // GET /pages applies the asker's current permissions to this exact id set, so no body is needed.
         const response = confluenceRecord(await transport.request({ path: '/api/v2/pages',
           query: { id: [...expected.keys()], limit: String(batch.length), status: LIST_STATUSES,
             ...(cursor === undefined ? {} : { cursor }) }, signal }));
@@ -229,7 +213,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
         const links = response._links === undefined ? {} : confluenceRecord(response._links);
         cursor = confluenceNextCursorV1(links.next, cloud, '/api/v2/pages', 8192);
         if (cursor !== undefined) {
-          // Each continuation must advance within the finite requested set.
           if (rows.length === 0 || returned.size === expected.size || tokens.has(cursor)) confluenceFailure('invalid_output');
           tokens.add(cursor);
         }
@@ -248,7 +231,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     let changed = false;
     if (cited !== undefined && cited.version !== page.version) {
       // Section ids are ordinals, so an edit above the cited section shifts them.
-      // Follow the cited text if it still exists; otherwise show the page from the top.
       const moved = texts.findIndex(text => text.trim() !== '' && sha256Digest(text) === cited.text_sha256);
       if (moved >= 0) offset = moved;
       else { offset = 0; single = false; changed = true; }
@@ -258,7 +240,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
     if (single && cited !== undefined && texts[offset]!.trim() === '') confluenceFailure('not_found');
     const remaining = single ? 1 : texts.length - offset;
     if (remaining > 1 && maximum < 2) confluenceFailure('invalid_request');
-    /** `count` sections from `offset`, then a continuation when more follow. */
     const build = (count: number): Item[] => {
       const items: Item[] = [];
       for (let index = offset; index < offset + count; index += 1) {
@@ -267,7 +248,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       if (!single && offset + count < texts.length) items.push(Object.freeze({ page, section: `continue:${offset + count}`, offset: offset + count }));
       return items;
     };
-    // As many sections as the limit asks for and one result carries; a continuation then opens the rest.
     let count = remaining > maximum ? maximum - 1 : Math.min(remaining, maximum);
     let result = build(count);
     for (let fits = fit(result.map(valueOf)); count > 1 && fits < result.length; fits = fit(result.map(valueOf))) {
@@ -318,7 +298,6 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       if (input.since !== undefined && input.until !== undefined && input.since > input.until) confluenceFailure('invalid_request');
       const selection = canonicalSha256({ container: container ?? null, since: input.since ?? null, until: input.until ?? null, maximum, ...evidenceDateFilterV1(input) });
       const previous = lists.resume(input.cursor, selection);
-      // The mapped spaces are listed a space-id filter's worth at a time, group after group.
       const groups = container === undefined && selected !== undefined ? Math.ceil(selected.length / CONFLUENCE_SPACE_FILTER_MAX) : 1;
       const group = (index: number) => selected!.slice(index * CONFLUENCE_SPACE_FILTER_MAX, (index + 1) * CONFLUENCE_SPACE_FILTER_MAX);
       await verify(input.signal);
@@ -338,7 +317,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
         const result = await discover(at.path, at.token === undefined ? at.query : { ...at.query, cursor: at.token }, maximum, input.signal);
         const nextGroup = at.group !== undefined && at.group + 1 < groups;
         const { token: _token, ...stable } = at;
-        // A last page with no next link can still be exactly full (ADR-0041): counted before ECHO's own date filter.
+        // A last page can be exactly full, so its end is not confirmed; count it before ECHO's own date filter.
         return { rows: result.pages.filter(page => matchesEvidenceDateV1(page.dates, input, "updated")), state: { ...stable, ...(result.token === undefined ? {} : { token: result.token }) },
           more: result.token !== undefined || nextGroup, full: result.token === undefined && !nextGroup && result.pages.length >= maximum };
       } });
@@ -358,17 +337,13 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       try { citation = validatePersonPageCitationV1(input.citation); } catch { confluenceFailure('invalid_request'); }
       if (citation.tool_id !== 'confluence' || citation.external_scope_id !== cloud || !ID.test(citation.page_id)) confluenceFailure('unauthorized');
       await verify(input.signal);
-      // Current metadata through the exact read (space pin and permissions), then
-      // the cited section from the current page: a re-read never trusts an old
-      // version or silently substitutes another section.
+      // Re-read under the space pin and current permissions; the cited version is never trusted.
       const current = await exact(citation.page_id, false, undefined, input.signal);
       if (citation.permalink !== permalink(current)) confluenceFailure('unauthorized');
       return openItem(citedSection(current, citation), maximum, input.signal, citation);
     },
     async revalidate(input): Promise<void> {
-      // An incremental check carries only sections released since the caller's
-      // last successful check (ADR-0038). It reads them and then verifies the
-      // account and site once; a full check also verifies before its reads.
+      // An incremental check carries only sections released since the last one, so it verifies once, after its reads.
       if (input.mode === 'incremental' && origin !== undefined) input.signal?.throwIfAborted();
       else await verify(input.signal);
       const grouped = new Map<string, Item[]>();
@@ -381,8 +356,7 @@ export async function createConfluencePersonLiveEvidenceReaderV1(options: {
       const metadataOnly: Item[][] = [];
       const exactReads: Item[][] = [];
       for (const items of grouped.values()) {
-        // The bulk endpoint does not accept draft/historical statuses. Opened
-        // bodies also keep their exact read and same-version digest check.
+        // The bulk endpoint does not accept draft or historical statuses, and an opened body needs its digest checked.
         (items.every(item => item.text === undefined && LIST_STATUSES.includes(item.page.status)) ? metadataOnly : exactReads).push(items);
       }
       await revalidateMetadata(metadataOnly, input.signal);

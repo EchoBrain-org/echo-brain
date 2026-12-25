@@ -4,12 +4,7 @@ import type { P256SigningKeyDescriptor } from "./protocol-types.js";
 import { p256KeyId } from "./signature-profile.js";
 import { federationProtocolValidationFailure } from "./validation-error.js";
 
-/**
- * Verifies the encoding and fingerprint of a public P-256 signing key.
- *
- * This proves only that the descriptor is internally consistent. It does not
- * prove possession of the private key or establish trust in the descriptor.
- */
+/** Proves only that the descriptor is self-consistent, not possession of the private key or trust. */
 export function verifyP256SigningKeyDescriptor(
   descriptor: P256SigningKeyDescriptor,
   label = "P-256",
@@ -76,11 +71,8 @@ export function verifyP256SigningKeyDescriptor(
       `${label} public key must be P-256 SPKI DER`,
     );
   }
-  // OpenSSL preserves compressed EC points when it re-exports an imported
-  // SPKI. Rebuild through JWK so the comparison is against the one canonical
-  // named-curve SPKI encoding: an uncompressed P-256 point. Without this step,
-  // the same mathematical key could have two accepted byte encodings and two
-  // different key fingerprints.
+  // OpenSSL re-exports a compressed EC point as imported. Rebuilding through JWK gives the one canonical encoding, so
+  // one key cannot have two fingerprints.
   const canonicalSpki = createPublicKey({
     key: parsed.export({ format: "jwk" }),
     format: "jwk",

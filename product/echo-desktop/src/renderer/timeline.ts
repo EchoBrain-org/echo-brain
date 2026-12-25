@@ -52,7 +52,7 @@ export function freshChecks(checks: Readonly<Record<string, TurnCheck>>, now: nu
   return Object.fromEntries(Object.entries(checks).filter(([, check]) => freshStates(check, now) !== undefined));
 }
 
-/** `places[i]` says which sources `items[i]` stands for. `turns` also names a turn that cites nothing a check asks about. */
+/** `places[i]` says which sources `items[i]` stands for. */
 export interface CheckPlan {
   readonly requests: readonly {
     readonly items: readonly AskCheckItem[];
@@ -166,11 +166,8 @@ export function turnReadable(turn: TimelineTurn, known: TurnChecks | undefined):
   return subjectAccess(turn, known) === 'same' && turn.answer.sources.length > 0 && turn.answer.sources.every((_, at) => sourceReadable(turn, known, at));
 }
 
-/**
- * The Authority's model reads `previous`, so a source this person may no longer read must not reach it: a sentence goes only
- * when `known` has every source it cites readable, and with nothing known only the question goes. A turn saved without
- * `citations_complete` carries its question only: a sentence of it may rest on a row it no longer cites.
- */
+// The Authority's model reads `previous`, so a source this person may no longer read must not reach it. Without
+// `citations_complete` a saved sentence may rest on a row it does not cite, so such a turn carries its question only.
 export function previousOf(turn: TimelineTurn, purpose: AskPrevious['purpose'], known: TurnChecks | null, question: string, scope: AskScope,
   earlier: string = askText(turn.question), label?: string, candidate?: true, subjects?: readonly AskResearchSubject[]): AskPrevious {
   const chosen = readableStatements(turn, known);
@@ -185,8 +182,7 @@ export function previousOf(turn: TimelineTurn, purpose: AskPrevious['purpose'], 
 
 function readableStatements(turn: TimelineTurn, known: TurnChecks | null): AnswerStatement[] {
   if (known === null || turn.citations_complete !== true || subjectAccess(turn, known) !== 'same') return [];
-  // The Authority checks a carried sentence’s original citations again. Carry it only if those
-  // citations can also vouch for every selected subject at that final access check.
+  // The Authority checks a carried sentence's citations again, so they must also vouch for every selected subject.
   const dependencies = turn.subject_citations?.map(citation => JSON.stringify(citation));
   const keys = dependencies && turn.answer.sources.map(source => source.cited && JSON.stringify(subjectCitation(source.cited.citation)));
   return [turn.answer.direct, ...turn.answer.parts.flatMap(part => [...part.statements, ...(part.records ?? [])])]
@@ -286,7 +282,6 @@ export interface Thread {
   readonly id: string;
   readonly turns: readonly TimelineTurn[];
   readonly home: AskScope;
-  /** The person's own words; undefined when nothing asked there kept them. */
   readonly own?: string;
   /** For the door only, never sent: it may be a heading a model wrote. */
   readonly name: string;
@@ -334,7 +329,6 @@ export interface Chain {
   readonly home: AskScope;
   /** All an Ask ever sends of it, beside its label: the person's typed questions. */
   readonly questions: readonly string[];
-  /** Its label, when it may be sent. */
   readonly sent?: string;
   readonly own?: string;
   /** For the door only: it may be a heading a model wrote. */
@@ -367,7 +361,6 @@ export function chainsOf(turns: readonly TimelineTurn[], threads: readonly Threa
     const newest = newestFirst(own)[0]!;
     const all = own.flatMap(thread => thread.turns).sort((left, right) => place.get(left.id)! - place.get(right.id)!);
     const home = newest.home;
-    // Only what was asked in its home is ever sent of it, or labels it.
     const here = all.filter(turn => sameScope(turn.scope, home));
     const questions = visibleTurns(here).flatMap(turn => sentWords(turn) ?? []);
     const sent = labelOf(here, questions);
@@ -483,7 +476,6 @@ function selectMessages(question: string, messages: readonly LocalMessage[], roo
   const selected: typeof candidates = [];
   const quoted = newest.filter(item => preceding.some(ref => sameMessage(ref, item.message)));
   const best = topical[0];
-  // A term only one message holds can bring that message along whole, past the 8 KiB an ordinary follow-up spends.
   const long = best && best.bytes > RECALL_ROOM && best.hits.some(term => term.length >= 4 && counts.get(term) === 1);
   const quotedBytes = quoted.reduce((sum, item) => sum + item.bytes, 0);
   let remaining = Math.min(budget, RECALL_ROOM + Math.max(quotedBytes, long ? best.bytes : 0));
@@ -498,11 +490,10 @@ function selectMessages(question: string, messages: readonly LocalMessage[], roo
 
 export interface AskCarries {
   readonly previous?: AskPrevious;
-  /** In the order of the messages sent: the answer names one by its place. */
+  /** The answer names one by its place here. */
   readonly messages?: readonly RecalledMessageRef[];
-  /** Empty, not absent, when the question is to be placed and there is no other conversation. */
   readonly threads?: AskThread[];
-  /** In the order sent: an answer names one by its place here. */
+  /** The answer names one by its place here. */
   readonly sent: readonly string[];
 }
 

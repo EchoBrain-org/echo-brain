@@ -22,9 +22,8 @@ interface SlackApprovalCardInputV4 {
   readonly approval_id: string;
   readonly snapshot_sha256: string;
   readonly review: PrivateSlackApprovalBlockKitCardInputV1;
-  /** Where Approve sends every decision and action: the suggested projects the reviewer can read, by name; [] = only the reviewer. */
+  /** Names only projects the reviewer can read; [] means only the reviewer. */
   readonly destination: readonly string[];
-  /** slackApprovalDestinationSha256V4 of those projects' ids: the buttons carry it, so Approve decides only while it holds. */
   readonly destination_sha256: string;
   readonly owners: readonly SlackApprovalOwnerProposalV4[];
 }
@@ -43,7 +42,7 @@ const key = (id: string) =>
 const id = (approval: string, name: string) =>
   `echo-approval-v4-${key(approval)}-${name}`;
 
-/** Shared with the verified interaction parser. These identifiers bind controls to one approval without exposing card state. */
+/** The interaction parser recomputes these ids, so a change breaks the buttons of cards already posted. */
 export function slackApprovalActionIdV4(
   approvalId: string,
   action: "approve" | "reject",
@@ -53,14 +52,11 @@ export function slackApprovalActionIdV4(
 export function slackApprovalDestinationV4(names: readonly string[]): string {
   return names.length === 0 ? "Only you" : names.join(", ");
 }
-/**
- * Binds a card's buttons to the destination it shows: a digest of the sorted project ids Approve sends every item to
- * ([] = only the reviewer). Shared with the click, which decides nothing when the suggestion it would send to differs.
- */
+/** Posted buttons carry this digest, and a click decides nothing once the current suggestion's digest differs. */
 export function slackApprovalDestinationSha256V4(projectIds: readonly string[]): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(JSON.stringify(["echo-approval-v4-destination", [...projectIds].sort()])).digest("hex")}`;
 }
-/** A signal id remains explicit so a submitted owner can never be re-associated by its rendered position. */
+/** Carries the signal id, so a submitted owner is never matched to an action by its rendered position. */
 export function slackApprovalOwnerActionIdV4(
   approvalId: string,
   signalId: string,
@@ -68,19 +64,13 @@ export function slackApprovalOwnerActionIdV4(
   return id(approvalId, `owner-${signalId}`);
 }
 
-/**
- * Builds the V4 controls below the complete review: owner inputs, one line saying where every item goes, and Approve or
- * Reject. Slack approves as suggested; choosing per item happens in the ECHO desktop app.
- */
 export function buildSlackApprovalCardV4(
   input: SlackApprovalCardInputV4,
 ): SlackApprovalCardV4 {
   const review = buildPrivateSlackApprovalReviewV1(input.review);
   const destination = slackApprovalDestinationV4(input.destination);
   const goesTo = `Goes to: ${destination.length <= 2_900 ? destination : `${destination.slice(0, 2_899).trimEnd()}…`}`;
-  // Slack allows 50 blocks in a message. Owner inputs take what the review and the four closing blocks leave; when that
-  // is not every owner, one block says how many more there are, and the desktop app sets them.
-  // An owner longer than an input can hold is set in the desktop app, and counted with the rest.
+  // Four closing blocks always follow, and one more when an owner is left out.
   const fitting = input.owners.filter((owner) => owner.proposed.length <= SLACK_INPUT_MAX_CHARACTERS);
   const room = SLACK_MAX_BLOCKS - review.blocks.length - 4;
   const shown = fitting.length <= room && fitting.length === input.owners.length ? fitting : fitting.slice(0, Math.max(0, room - 1));
@@ -158,11 +148,6 @@ export function buildSlackApprovalCardV4(
   });
 }
 
-/**
- * The card once decided or replaced. An approval names its destinations, one per destination group in group order (a
- * group's projects joined with " + ", then ", only you" when kept for the reviewer alone inside them, and "Only you" for the
- * reviewer alone), so mixed destinations read as they were chosen.
- */
 export function buildClosedApprovalCardV4(input: {
   readonly title: string;
   readonly outcome: "approved" | "rejected" | "superseded";

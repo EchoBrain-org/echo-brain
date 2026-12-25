@@ -18,10 +18,6 @@ export const ORGANIZATION_API_PERSON_SLACK_IDENTITY_LINK_CHALLENGES_PATH =
 export const ORGANIZATION_API_PERSON_SLACK_IDENTITY_LINK_COMPLETIONS_PATH =
   '/v2/integration-links/slack/completions';
 
-/**
- * A Person-authenticated request to post one Slack identity challenge.
- * Identity and route context come from the bearer credential and matched route.
- */
 export interface OrganizationPersonSlackIdentityLinkBeginRequestV2 {
   /** Delivery hint only; exact Slack reply remains the identity proof. */
   recipient_user_id: string;
@@ -29,11 +25,6 @@ export interface OrganizationPersonSlackIdentityLinkBeginRequestV2 {
   challenge_code_sha256: OrganizationApiSha256Digest;
 }
 
-/**
- * A Person-authenticated request to prove the exact reply to that challenge.
- * The request ID and message timestamp remain replay inputs until persisted
- * challenge state owns the provider coordinate.
- */
 export interface OrganizationPersonSlackIdentityLinkCompleteRequestV2 {
   request_id: string;
   challenge_attempt_id: string;
@@ -52,7 +43,6 @@ export interface OrganizationPersonSlackIdentityLinkBeginResponseV2 {
   expires_at: string;
 }
 
-/** Person linking proves identity only; adapter bindings and grants are absent. */
 export interface OrganizationPersonSlackIdentityLinkResultV2 {
   schema_version: 2;
   kind: 'echo-organization-person-slack-link-result';
@@ -81,7 +71,6 @@ function isCanonicalChallengeCode(value: unknown): value is string {
   );
 }
 
-/** Hashes the decoded 32-byte Person Slack identity-link challenge. */
 export function organizationPersonSlackIdentityLinkChallengeCodeSha256(
   code: string,
 ): Sha256Digest {

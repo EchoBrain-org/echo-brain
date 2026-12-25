@@ -16,23 +16,21 @@ import { FOLLOW_UP_EVIDENCE_KIND_V1 } from "../shared/follow-up-evidence-v1.js";
 import { WORKSPACE_SOURCE_IDS_V1, type WorkspaceSourceIdV1 } from "../shared/workspace-evidence-v1.js";
 import { citationOfAgenticEvidenceItemV8 } from "./agentic-evidence-bundle-v1.js";
 
-/** Every event comes from what the run ran; nothing here reads a prompt, a plan, a note or a query. */
+/** Privacy: events carry only what the run ran, never a prompt, a plan, a note or a query. */
 
 export interface AgenticResearchProgressReporterV1 {
   reads(searching: boolean): void;
-  /** A search's hits or a list's page, never the rows fetched behind it, and the ids of the sources it read. */
   returned(tool: "search" | "list", source_ids: readonly string[], items: readonly EvidenceDeskItemV2[]): void;
   reads_done(): void;
-  /** A research call is about to be given these items' complete text, perhaps none. Its access check has not run yet. */
+  /** Runs before the access check: it may send a count, never a name. */
   before_check(items: readonly EvidenceDeskItemV2[]): void;
-  /** The access check before this call has passed. `shown` is every item the call shows, `items` among them. */
+  /** Runs only after the access check has passed, so names may be sent. */
   given(items: readonly EvidenceDeskItemV2[], shown?: readonly EvidenceDeskItemV2[]): void;
 }
 
 export interface AgenticAskProgressRecorderV1 {
   readonly research: AgenticResearchProgressReporterV1;
   stage(stage: "writing" | "checking_access"): void;
-  /** The audit record's commitments, in naming order. */
   named_citation_digests(): readonly Sha256Digest[];
   /** Built only after the release step passed. */
   receipt(elapsed_ms: number): PersonAskReceiptV3;
@@ -47,7 +45,6 @@ export interface AgenticAskProgressCatalogSourceV1 {
 
 const TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 
-/** A catalog source's progress kind; a source with no displayable kind is never named. */
 function progressSource(source: AgenticAskProgressCatalogSourceV1): PersonAskProgressSourceV3 | undefined {
   if (source.source_id === "meeting") return Object.freeze({ kind: "meetings" });
   if (source.source_id === "document") return Object.freeze({ kind: "documents" });
@@ -69,7 +66,7 @@ export function createAgenticAskProgressRequestV1(now: () => number = () => perf
   return Object.freeze({ named: new Set<string>(), elapsed: () => now() - startedAt });
 }
 
-/** Identity of one released item across reads: its citation's canonical bytes, as the receipt's validator compares them. */
+/** Must match how the receipt's validator compares items. */
 function itemKey(item: EvidenceDeskItemV2): string { return canonicalJson(item.citation); }
 
 function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[] {
@@ -89,11 +86,9 @@ function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[]
 interface AgenticAskProgressRecorderOptionsV1 {
   readonly sources: readonly AgenticAskProgressCatalogSourceV1[];
   readonly signal: AbortSignal;
-  /** What earlier attempts of this request named: none of it is named again. Shared, so this run adds to it. */
   readonly named?: Set<string>;
 }
 
-/** Once the caller cancels or the request stalls, nothing more is sent. A sink's exception is ignored. */
 export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRecorderOptionsV1 & { readonly sink: AgenticAskProgressSinkV3 }): AgenticAskProgressRecorderV1 {
   const { signal, sink } = options;
   const sourcesById = new Map(options.sources.map(source => [source.source_id, progressSource(source)]));
@@ -108,7 +103,6 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
   let batch: { readonly sources: Map<string, PersonAskProgressSourceV3>; found: number } | undefined;
 
   const live = () => !settled && !signal.aborted;
-  /** Validates and sends one event, returning what was sent; an invalid event is dropped, never sent. */
   const send = (event: PersonAskProgressStepEventV3): PersonAskProgressStepEventV3 | undefined => {
     if (!live()) return undefined;
     let valid: PersonAskProgressStepEventV3;
@@ -130,7 +124,6 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
       stage(searching ? "searching" : "reading");
     },
     returned(_tool: "search" | "list", sourceIds: readonly string[], items: readonly EvidenceDeskItemV2[]) {
-      // Found is what searches and lists gave research: neighbours an open brought along count once one of them gives them.
       let fresh = 0;
       for (const item of items) {
         const key = itemKey(item);
@@ -152,9 +145,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
       if (sent !== undefined && sent.type === "searched") rows.push(sent);
     },
     before_check(items: readonly EvidenceDeskItemV2[]) {
-      // A call given nothing in full (the first step's plan) reads nothing: no stage, so it is never said.
       if (items.length === 0) return;
-      // Counts only items whose names can follow: an earlier attempt's names are not sent again.
       const fresh = new Set(items.map(itemKey).filter(key => !readKeys.has(key) && !namedKeys.has(key)));
       stage("reading", fresh.size);
     },
@@ -167,9 +158,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
         const key = itemKey(item);
         if (readKeys.has(key)) continue;
         readKeys.add(key);
-        // Read in this run either way; an earlier attempt's name is never sent twice.
         if (namedKeys.has(key)) continue;
-        // The answer citation's projection: kind, label, visibility and the open ref. One that fails it is read, never named.
         try { fresh.push({ key, item: validatePersonAnswerCitationV8(citationOfAgenticEvidenceItemV8(item)) }); } catch { continue; }
       }
       if (fresh.length === 0) return;
@@ -187,7 +176,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
     receipt(elapsedMs: number): PersonAskReceiptV3 {
       const elapsed = Math.max(0, Math.round(elapsedMs));
       const lookedThrough = shownKeys.size;
-      // Fit the receipt's transport bound by dropping named items from the end; looked_through stays.
+      // The validator enforces the receipt's transport byte bound.
       for (let keep = named.length; ; keep -= 1) {
         let left = keep;
         const kept = rows.flatMap((row): PersonAskReceiptRowV3[] => {

@@ -8,17 +8,6 @@ import {
   READABLE_SEARCH_LEXICAL_DATABASE,
 } from './database-definition.js';
 
-/**
- * State-lineage baselines for the three readable-search plane database roles.
- *
- * One exact baseline per plane replaces the historical migration chain: the
- * applier stamps the plane's role application ID and schema version on an
- * empty database and the committed SQL file creates the complete behavior
- * schema. The legacy migration-ledger objects are deliberately absent. The
- * state-lineage manifest digest and pre-open guard bind each plane to its
- * readable-search runtime generation before it is opened. Builders create fresh
- * planes and never upgrade an existing plane.
- */
 export const READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3 = 3;
 
 export interface ReadableSearchPlaneBaseline {
@@ -28,12 +17,7 @@ export interface ReadableSearchPlaneBaseline {
   readonly baseline_sql_url: URL;
 }
 
-/**
- * Its SQL still creates `retrieval_related_atom_pair`, the table of the
- * retired related-atom projection (ADR-0044). Nothing writes or reads it. The
- * bytes stay frozen: the state-lineage guard checks every stored generation's
- * facts plane against this file's digest, so an edit would refuse existing state.
- */
+/** Frozen, unused `retrieval_related_atom_pair` included: the lineage guard checks stored state against this SQL's digest. */
 export const READABLE_SEARCH_FACTS_BASELINE_V3: ReadableSearchPlaneBaseline = {
   plane: 'facts', application_id: READABLE_SEARCH_FACTS_DATABASE.application_id,
   schema_version: 3,
@@ -62,12 +46,6 @@ export function readableSearchPlaneBaselineSha256(
   return sha256Digest(readableSearchPlaneBaselineSql(baseline));
 }
 
-/**
- * Installs an exact baseline into a completely empty writable
- * database: no schema objects, `user_version = 0`, and `application_id = 0`.
- * Anything else is refused without mutation — a baseline never upgrades,
- * relabels, or claims an existing database, whatever lineage it belongs to.
- */
 export function applyReadableSearchPlaneBaseline(
   database: Database.Database,
   baseline: ReadableSearchPlaneBaseline,

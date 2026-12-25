@@ -7,7 +7,6 @@ export interface ReadableSearchRecordHeadV1 {
   readonly record_sha256: Sha256Digest | null;
 }
 
-/** The record log's current head; position 0 with no digest when the log is empty. */
 export function readReadableSearchRecordHeadV1(record: Database.Database): ReadableSearchRecordHeadV1 {
   const row = record
     .prepare(
@@ -59,15 +58,14 @@ export interface ReadableSearchGenerationReconcilerV1Options<
   readonly authority: Database.Database;
   readonly organization_id: string;
   readonly retrieval_contract_sha256: Sha256Digest;
-  /** Cheap exact-head read used before snapshotting and again before publish. */
   readonly read_record_head: () => ReadableSearchRecordHeadV1;
-  /** Materializes the complete verified Layer 1 input and releases its read transaction. */
+  /** Must release its read transaction before it returns. */
   readonly capture_snapshot: () => Snapshot;
-  /** Builds and atomically renames immutable files, but never mutates the pointer. */
+  /** Must never move the active pointer. */
   readonly build_generation: (
     snapshot: Snapshot,
   ) => BuiltReadableSearchGenerationV1;
-  /** Complete immutable validation must succeed before publication, and before current unless the generation is warm. */
+  /** Must validate the whole generation before it is published. */
   readonly prepare_generation?: (
     generation: BuiltReadableSearchGenerationV1,
   ) => void;
@@ -75,9 +73,7 @@ export interface ReadableSearchGenerationReconcilerV1Options<
     generation: BuiltReadableSearchGenerationV1,
   ) => boolean;
   readonly invalidate_generation?: () => void;
-  /** Deletes every stored generation except the one just published; leftovers wait for the next publication. */
   readonly retire_generations?: (generation_id: Sha256Digest) => void;
-  /** Observational only: deleting replaced generations failed, and the publication stands. */
   readonly on_retire_failure?: (error: unknown) => void;
   readonly now?: () => string;
 }
@@ -138,12 +134,8 @@ function pointerHead(
 }
 
 /**
- * Exact-head reconciler for the admitted-search V1 flow. Callers serialize it.
- *
- * Startup runs before the API binds; the lifecycle search task owns every later
- * invocation. Snapshot capture closes its read transaction before IO, and the
- * final head check and pointer mutation form one non-yielding critical section
- * that fences obsolete generations.
+ * Callers must serialize it. The final head check and the pointer write must stay one synchronous step, or an obsolete
+ * generation could be published.
  */
 export class ReadableSearchGenerationReconcilerV1<
   Snapshot extends ReadableSearchSnapshotV1,
@@ -197,8 +189,7 @@ export class ReadableSearchGenerationReconcilerV1<
         retrieval_contract_sha256: active.retrieval_contract_sha256,
         record_head: pointerHead(active),
       };
-      // Searches never re-read a warm generation's files, so an unchanged head
-      // skips re-validation. Startup clears the handle; builds always validate.
+      // Searches never re-read a warm generation's files, so a warm one needs no new validation.
       if (this.options.is_generation_warm?.(generation) !== true)
         observeCoreRuntimeSyncV1("search_validation", () => this.options.prepare_generation?.(generation));
       annotateCoreRuntimeV1({ result: "current", generation: active.generation_id });
@@ -284,8 +275,7 @@ export class ReadableSearchGenerationReconcilerV1<
           publishedAt,
         );
     })());
-    // Deleting what this publication replaced is housekeeping: a failure never
-    // undoes the publication, and the leftovers wait for the next one.
+    // A failed delete never undoes the publication; the next one deletes the leftovers.
     try {
       this.options.retire_generations?.(built.generation_id);
     } catch (error) {

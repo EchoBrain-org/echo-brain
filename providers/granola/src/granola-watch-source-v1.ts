@@ -6,37 +6,30 @@ import { GRANOLA_ID_V1, GRANOLA_PERSON_PROVIDER_V1, GRANOLA_TIMESTAMP_V1, granol
 import { granolaLegacyWatchRevisionV1, normalizeGranolaMeetingV1 } from './granola-meeting-normalizer-v1.js';
 
 type GranolaWatchModeV1 = 'off' | 'mine' | 'folder';
-/** A watch as the Authority stores it; `folder_id` is set exactly for `folder`. */
+/** As the Authority stores it: `folder_id` is set exactly when `watch` is `folder`. */
 export interface GranolaWatchV1 { readonly watch: GranolaWatchModeV1; readonly folder_id: string | null }
 export interface GranolaCheckpointV1 {
   readonly mode: GranolaWatchModeV1; readonly folder: string | null; readonly baseline: boolean;
-  /** When the watch last changed, as a UTC instant (null before any change): the first pass records only what is older. */
+  /** UTC instant of the last watch change, null before any. */
   readonly since: string | null;
-  /**
-   * Each meeting of the window by id: its `updated_at` as a UTC instant, or its content revision when Granola gives none
-   * (UNREADABLE for an unresolved historical baseline).
-   */
+  /** By meeting id: its `updated_at` as a UTC instant, else its content revision, else UNREADABLE. */
   readonly seen: Readonly<Record<string, string>>;
   readonly manual: readonly string[];
   readonly retry_after?: Readonly<Record<string, string>>;
 }
 const prefix = 'granola-watch-v1:';
-/**
- * The days a watch lists on each pass. A window is needed: each pass lists the whole window, and its seen-set records
- * one mark per meeting in it, so an unbounded window would list and store a person's whole history every pass. It holds
- * any number of meetings; the cursor column has no length of its own.
- */
+/** Each pass lists the whole window and stores one mark per meeting in it, so the window must be bounded. */
 const WINDOW_DAYS = 30;
-/** A meeting changed this recently may still be recording; a later pull takes it. */
+/** A meeting changed this recently may still be recording. */
 const SETTLE_MS = 10 * 60_000;
 const DAY_MS = 86_400_000;
 const MARK = /^sha256:[a-f0-9]{64}$/;
-/** An unreadable historical baseline has no known revision against which to prove an edit. */
+/** Marks a baseline meeting that could not be read: there is no revision to compare a later edit with. */
 const UNREADABLE = `sha256:${'0'.repeat(64)}`;
 const RETRY_MS = 10 * 60_000;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const isInstant = (value: unknown): value is string => typeof value === 'string' && INSTANT.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
-/** A Granola time as a UTC instant, so a changed time zone is no edit; undefined when it is missing or unreadable. */
+/** A UTC instant, so a changed time zone offset is no edit. */
 function instant(value: string | undefined): string | undefined {
   const time = value !== undefined && GRANOLA_TIMESTAMP_V1.test(value) ? Date.parse(value) : Number.NaN;
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
@@ -50,7 +43,6 @@ export function readGranolaCheckpointV1(cursor: string): GranolaCheckpointV1 {
   if (!['baseline,folder,manual,mode,seen,since', 'baseline,folder,manual,mode,retry_after,seen,since'].includes(Object.keys(row).sort().join(',')) || !['off', 'mine', 'folder'].includes(row.mode as string) || typeof row.baseline !== 'boolean'
     || (row.mode === 'folder' ? typeof row.folder !== 'string' || !GRANOLA_ID_V1.test(row.folder) : row.folder !== null) || (row.mode === 'off' && row.baseline)
     || (row.since !== null && !isInstant(row.since))) fail();
-  // A queued import is one id per person's request, with no count of its own.
   const manual = GRANOLA_PERSON_PROVIDER_V1.array(row.manual, Number.MAX_SAFE_INTEGER);
   if (manual.some(id => typeof id !== 'string' || !GRANOLA_ID_V1.test(id)) || new Set(manual).size !== manual.length) fail();
   const seen = Object.entries(GRANOLA_PERSON_PROVIDER_V1.record(row.seen));
@@ -66,10 +58,6 @@ export function writeGranolaCheckpointV1(checkpoint: GranolaCheckpointV1): strin
 export function granolaWatchInitialCursorV1(watch: GranolaWatchV1 = { watch: 'off', folder_id: null }): string {
   return writeGranolaCheckpointV1({ mode: watch.watch, folder: watch.folder_id, baseline: false, since: null, seen: {}, manual: [] });
 }
-/**
- * The personal intake's codec: a changed watch restarts change detection from the time it changed, and the first pass
- * after it marks automatic import active.
- */
 export const GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1 = Object.freeze({
   read: readGranolaCheckpointV1, write: writeGranolaCheckpointV1, initial: () => granolaWatchInitialCursorV1(),
   watch: (checkpoint: GranolaCheckpointV1, watch: GranolaWatchV1, at: string): GranolaCheckpointV1 => ({ mode: watch.watch, folder: watch.folder_id, baseline: false, since: at, seen: {}, manual: checkpoint.manual }),
@@ -86,7 +74,7 @@ export const GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1 = Object.freeze({
   ready: (checkpoint: GranolaCheckpointV1): boolean => checkpoint.baseline,
 });
 const day = (time: number) => new Date(time).toISOString().slice(0, 10);
-/** The days a watch lists at `now`: the last 30, through tomorrow, so that today's meetings are in it in any time zone. */
+/** Through tomorrow, so that today's meetings are in it in any time zone. */
 export function granolaWatchWindowV1(now: number): { readonly from_date: string; readonly to_date: string } {
   return { from_date: day(now - WINDOW_DAYS * DAY_MS), to_date: day(now + DAY_MS) };
 }
@@ -102,11 +90,7 @@ export interface GranolaWatchReadSessionV1 {
   window: FullSession['window'];
 }
 
-/**
- * One meeting per shared processing cycle: a queued import first, else the oldest new or changed meeting of the watch's
- * rolling window that has settled. A meeting Granola cannot give in a readable form is passed over, so it never holds up
- * the ones after it. The durable checkpoint contains no meeting text.
- */
+/** The durable checkpoint must hold no meeting text. */
 export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
   private fence: (() => void) | undefined;
   constructor(readonly identity: MeetingSourceAdapter['identity'], private readonly watch: GranolaWatchV1,
@@ -114,7 +98,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     private readonly now: () => number = Date.now) {
     granolaWatchInitialCursorV1(watch);
   }
-  /** Called again by Authority inside the existing source-custody transaction. */
+  /** Authority calls this again inside its source-custody transaction. */
   requireCurrent(): void {
     this.requireMapping();
     if (this.fence === undefined) throw new Error('Granola observation has not been authorized');
@@ -131,7 +115,6 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     const now = this.now();
     const { retry_after, ...previous } = checkpoint;
     const retry: Record<string, string> = { ...retry_after };
-    // A meeting Granola cannot give is passed over and retried after RETRY_MS; a pull passes over as many as it meets.
     const readEligible = async (id: string, previousMark?: string) => {
       if (Date.parse(retry[id] ?? '') > now) return undefined;
       const read = await this.attempt(session, id, operation, previousMark);
@@ -161,8 +144,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     const seen: Record<string, string> = {};
     let selected: MeetingDocument | undefined;
     if (!checkpoint.baseline) {
-      // The first pass after a watch change imports nothing (ADR-0030): it records what the window held when the watch
-      // changed. A meeting changed since then stays unrecorded, so a later pass imports it once it settles.
+      // Imports nothing: a meeting changed since the watch did stays unrecorded, so a later pass imports it.
       const since = checkpoint.since === null ? Number.POSITIVE_INFINITY : Date.parse(checkpoint.since);
       for (const meeting of listed) {
         const at = instant(meeting.updated_at);
@@ -175,21 +157,19 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
         else if (Date.parse(at) < since) seen[meeting.id] = at;
       }
     } else {
-      // A meeting that left the window, or the folder, is forgotten; one that comes back is new again.
       for (const meeting of listed) { const mark = checkpoint.seen[meeting.id]; if (mark !== undefined) seen[meeting.id] = mark; }
 
       for (const meeting of listed.sort((a, b) => priority(a.id) - priority(b.id))) {
         if (checkpoint.manual.includes(meeting.id)) continue;
         const at = instant(meeting.updated_at);
         if (at !== undefined && (seen[meeting.id] === at || Date.parse(at) > now - SETTLE_MS)) continue;
-        // Without a readable updated_at, only the content tells an edit apart; such a meeting counts as settled.
+        // Without a readable updated_at, only the content tells an edit apart.
         const read = await readEligible(meeting.id, seen[meeting.id]);
         if (read === undefined) continue;
         const mark = at ?? read.document.provenance.canonical_revision;
         const previousMark = seen[meeting.id];
         seen[meeting.id] = mark;
-        // An unreadable historical baseline becomes known without acquiring that history.
-        // A provider timestamp proving a later edit still qualifies for intake.
+        // A meeting unreadable at the baseline is history, unless its timestamp proves a later edit.
         if (read.unchanged || previousMark === read.document.provenance.canonical_revision || previousMark === mark || (previousMark === UNREADABLE &&
           (at === undefined || checkpoint.since === null || at < checkpoint.since))) continue;
         selected = read.document; break;
@@ -197,7 +177,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     }
     return finish({ ...previous, baseline: true, seen }, selected);
   }
-  /** Only a meeting-specific acquisition failure can be deferred. Revocation and service outages fail the pull. */
+  /** Defers only a failure of this one meeting: revocation and outages must fail the pull. */
   private async attempt(session: GranolaWatchReadSessionV1, id: string, operation?: AdapterOperationContext, previousMark?: string) {
     try {
       this.requireCurrent(); operation?.signal.throwIfAborted();
@@ -205,7 +185,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
       const transcript = await session.api.transcript(id, operation?.signal);
       const input = granolaMcpMeetingContentV1(detail, transcript);
       const document = normalizeGranolaMeetingV1(input, this.identity, new Date(this.now()).toISOString());
-      // Older cursors compare the old projection once. Upgrading the mapper cannot count as an edit by the person.
+      // A saved cursor can hold the older projection's revision; a mapper change is not an edit by the person.
       const unchanged = previousMark !== undefined && previousMark !== document.provenance.canonical_revision && previousMark !== UNREADABLE &&
         MARK.test(previousMark) && previousMark === granolaLegacyWatchRevisionV1(input);
       return { document, unchanged };

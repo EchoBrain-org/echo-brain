@@ -9,12 +9,9 @@ import type {
 } from "../contracts/source.js";
 import type { SourceAdapterV1, SourceAdmissionBindingV1 } from "../ports/source.js";
 
-/**
- * Storage: one source's canonical content is one SQLite TEXT value, which SQLite holds to 1,000,000,000 bytes
- * (SQLITE_MAX_LENGTH). Checked here so admission refuses a larger one by name before the store does.
- */
+/** SQLite holds one TEXT value to 1,000,000,000 bytes (SQLITE_MAX_LENGTH). */
 const MAXIMUM_CONTENT_BYTES = 1_000_000_000;
-/** Host: the canonical walk recurses once per level, so a deeper value could exhaust the stack. */
+/** The canonical walk recurses once per level, so a deeper value could exhaust the stack. */
 const MAXIMUM_CONTENT_DEPTH = 64;
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -27,7 +24,6 @@ function keys(value: Record<string, unknown>, allowed: readonly string[], label:
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error(`${label} has an unknown field`);
 }
 
-/** Non-empty text of any length: the content bound above and the store carry it. */
 function text(value: unknown, label: string): asserts value is string {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${label} must be a non-empty string`);
 }
@@ -53,7 +49,6 @@ function canonical(value: unknown, depth: number): string {
   return `{${Object.keys(record).filter((key) => record[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(record[key], depth + 1)}`).join(",")}}`;
 }
 
-/** Object key order is immaterial; array order, text and finite numbers are exact. */
 export function canonicalSourceContentV1(value: unknown): string {
   const encoded = canonical(value, 0);
   if (Buffer.byteLength(encoded, "utf8") > MAXIMUM_CONTENT_BYTES) throw new Error("source content exceeds what one stored value can hold");
@@ -64,7 +59,7 @@ export function sourceContentSha256V1(value: unknown): string {
   return createHash("sha256").update(canonicalSourceContentV1(value)).digest("hex");
 }
 
-/** Organization namespaces this key in storage; adapter version never changes it. */
+/** Organization namespaces this key in storage. It must never depend on the adapter version. */
 export function sourceItemIdV1(adapter: Pick<SourceAdapterIdentityV1, "adapter_id" | "instance_id">, externalId: string): string {
   return `source:${sourceContentSha256V1([adapter.adapter_id, adapter.instance_id, externalId])}`;
 }
@@ -139,9 +134,8 @@ function assertNotAborted(context?: AdapterOperationContext): void {
 }
 
 /**
- * Common pull/admission boundary. Validates the entire batch before persistence,
- * binds Authority policy separately, and never advances a cursor itself. The
- * caller checkpoints only after its required durable work has succeeded.
+ * Validates the whole batch before anything is stored. Never advances a cursor: the caller checkpoints only after its
+ * durable work has succeeded.
  */
 export async function pullAndAdmitSourceBatchV1<TContent>(options: {
   readonly source: SourceAdapterV1<TContent>;
@@ -150,7 +144,6 @@ export async function pullAndAdmitSourceBatchV1<TContent>(options: {
   readonly context?: AdapterOperationContext;
 }): Promise<SourceBatchV1<TContent>> {
   assertNotAborted(options.context);
-  // A pull takes any positive count, or none; a source pages the rest through its cursor.
   const limit = options.request.limit;
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("source pull limit is invalid");
   if (options.request.cursor !== undefined) text(options.request.cursor, "source pull cursor");

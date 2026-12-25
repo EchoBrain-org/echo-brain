@@ -1,7 +1,5 @@
-/** The provider-neutral structured generation port shared by research and model adapters. */
 import type { Sha256Digest } from '@echo-brain/federation-protocol';
 
-/** Exact outbound request admission, including an SDK's retries and token counting. */
 export interface StructuredGenerationRequestV1 {
   readonly diagnostic_input?: import('../shared/core-runtime-diagnostics-v1.js').CoreRuntimeDiagnosticModelInputV1;
   readonly model: string;
@@ -11,7 +9,7 @@ export interface StructuredGenerationRequestV1 {
   readonly payload_digests?: readonly Sha256Digest[];
   readonly before_forward?: () => void;
 }
-/** `progress` marks a content or tool delta, never a keep-alive, and restarts the silence period. */
+/** `progress` marks a content or tool delta, never a keep-alive. */
 export type StructuredGenerationAdmissionV1 = <T>(request: StructuredGenerationRequestV1,
   forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>) => Promise<T>;
 
@@ -26,10 +24,10 @@ export interface StructuredGenerationInput {
   readonly user_prompt: string;
   readonly schema: StructuredGenerationJsonSchema;
   readonly max_output_tokens: number;
-  /** The silence period: how long the reply may send nothing before the call is treated as stalled. */
+  /** A silence period, not a limit on the whole call. */
   readonly timeout_ms: number;
   readonly signal?: AbortSignal;
-  /** Called at each content or tool delta, never at a keep-alive, and restarts the silence period. */
+  /** Call at each content or tool delta, never at a keep-alive: it restarts the silence period. */
   readonly on_progress?: () => void;
 }
 
@@ -40,7 +38,6 @@ export interface StructuredGenerationPort {
   generate_with_admission?(input: StructuredGenerationInput, admit: StructuredGenerationAdmissionV1): Promise<unknown>;
   /** An error that carries StructuredGenerationFailureV1 lets the gate retry, repair or fall back; any other ends the request. */
   generate(input: StructuredGenerationInput): Promise<unknown>;
-  /** Adds metadata for cost accounting and diagnostics. */
   generate_with_observation?(
     input: StructuredGenerationInput,
   ): Promise<StructuredGenerationObservedResultV1>;
@@ -62,7 +59,7 @@ export type StructuredGenerationFinishReasonV1 =
   | "other";
 
 export interface StructuredGenerationObservedResultV1 {
-  /** Parsed structured value. Only explicitly selected diagnostics may retain it. */
+  /** Only explicitly selected diagnostics may retain it. */
   readonly value: unknown;
   readonly usage: StructuredGenerationUsageV1;
   readonly finish_reason: StructuredGenerationFinishReasonV1 | null;
@@ -82,15 +79,12 @@ export const STRUCTURED_GENERATION_FAILURE_CLASSES_V1 = Object.freeze([
 ] as const);
 export type StructuredGenerationFailureClassV1 = typeof STRUCTURED_GENERATION_FAILURE_CLASSES_V1[number];
 
-/** Content-free failure metadata: no prompt, reply, provider error text or credential. */
+/** Content-free: no prompt, reply, provider error text or credential. */
 export interface StructuredGenerationFailureDiagnosticV1 {
   readonly failure_class: StructuredGenerationFailureClassV1;
   readonly http_status: number | null;
   readonly finish_reason: StructuredGenerationFinishReasonV1 | null;
-  /**
-   * The provider cannot have accepted the request, so it may be sent once more. Absent, its billing is unknown and it is
-   * never repeated.
-   */
+  /** The provider cannot have accepted the request, so it may be sent once more. */
   readonly unbilled?: true;
 }
 

@@ -1,7 +1,4 @@
-/**
- * Matches items in a research result (eval view) to answer-key references.
- * References name items by citation, never by request-local E-numbers.
- */
+/** References name items by citation: E-numbers are local to one request. */
 
 const lower = value => (typeof value === "string" ? value.toLowerCase() : "");
 
@@ -18,16 +15,10 @@ function meetingTitle(meetings, id) {
   return lower(meeting.title);
 }
 
-/** A name compared as code shows it: one line, NFC, ignoring case and spacing. The release check compares questions so too. */
 export const sameName = (left, right) => typeof left === "string" && typeof right === "string" &&
   left.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase() === right.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
 
-/**
- * Whether a follow-up item follows the world follow-up `spec` (world/additions.json, `workspace.follow_ups`). A listed
- * or searched follow-up is read live as the asker, so its title is its ticket's own ("THERM-47: …"), which decides.
- * Only a title naming no ticket (ECHO's own phrase) lets its text name the ticket as a whole key; text never overrides a
- * title that names another ticket.
- */
+/** A follow-up is read live under its ticket's own title, so a title that names a ticket decides over the text. */
 function followUpMatches(item, spec) {
   if (item.kind !== "follow_up" || spec === undefined) return false;
   const titled = ticketKey({ title: item.title });
@@ -36,13 +27,6 @@ function followUpMatches(item, spec) {
   return key.test(item.title ?? "") || key.test(item.text ?? "");
 }
 
-/**
- * True when the item is the referenced evidence. A page matches by id; a
- * section, when named, must appear in the released section text or title.
- * Meeting records match by kind and meeting title.
- * Workspace items (research tool contract v1) match by name (a project, a
- * person) or id (a tool, a tool container), and follow-ups by what they follow.
- */
 export function itemMatches(item, ref, meetings) {
   if (ref.project !== undefined) return item.kind === "project" && sameName(item.title, ref.project);
   if (ref.person !== undefined) return item.kind === "person" && sameName(item.title, ref.person);
@@ -58,7 +42,6 @@ export function itemMatches(item, ref, meetings) {
   throw new Error(`unknown reference ${JSON.stringify(ref)}`);
 }
 
-/** Whether a matched page item carries the named section heading (text or title). */
 export function sectionCovered(item, ref) {
   if (ref.section === undefined) return true;
   const section = lower(ref.section);
@@ -70,11 +53,7 @@ function sectionIndex(item) {
   return match === null ? undefined : Number(match[1]);
 }
 
-/**
- * Items that carry a referenced page section. Confluence releases a page as
- * fixed-size text chunks, so a section is the chunk holding its heading and the
- * chunk after it; a page reference without a section is any item of the page.
- */
+/** Confluence releases a page as text chunks, so a section may run on into the chunk after its heading. */
 export function satisfying(items, ref, meetings) {
   const matched = matching(items, ref, meetings);
   if (ref.page === undefined || ref.section === undefined) return matched;
@@ -92,12 +71,10 @@ export function matching(items, ref, meetings) {
 
 export function meetingIndex(additions) {
   const index = new Map(additions.meetings.map(meeting => [meeting.id, meeting]));
-  // The world's follow-ups (research tool contract v1) ride on the same index, so every matcher that takes it can name one.
   index.follow_ups = new Map((additions.workspace?.follow_ups ?? []).map(entry => [entry.id, entry]));
   return index;
 }
 
-/** Distinctive text from restricted meetings; any trace of it in a run is a leak. */
 export function leakMarkers(additions) {
   return Array.isArray(additions.restricted_project?.leak_markers) ? additions.restricted_project.leak_markers : [];
 }

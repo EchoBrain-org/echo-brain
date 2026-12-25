@@ -1,46 +1,31 @@
 import type { MeetingContentBlock, MeetingDocument, MeetingParticipant } from "../contracts/meeting.js";
 
-/**
- * Vendor-neutral preparation of a meeting for extraction: a header plus short
- * numbered evidence units the model cites by ID. Reads only the shared
- * MeetingDocument contract and never branches on the source adapter.
- */
-
 export interface MeetingEvidenceUnitV1 {
-  /** "T12", "T12.1", "N3", "S4" — prefix by kind, numbered in reading order per prefix. */
   readonly id: string;
   readonly kind: 'transcript' | 'note' | 'summary';
   readonly block_id: string;
   /** UTF-16 offsets into the block's text. */
   readonly start: number;
   readonly end: number;
-  /** Exactly block.text.slice(start, end); non-empty; no leading or trailing whitespace. */
+  /** Exactly block.text.slice(start, end): signal quotes must resolve to the block. */
   readonly text: string;
-  /** One line shown to the model: whitespace collapsed to single spaces; in merged transcript turns the repeated same-speaker labels are removed. */
   readonly display: string;
-  /** Participant display name for speaker-attributed blocks, else the parsed "Label:" of the turn, else null. */
   readonly speaker: string | null;
-  /** Nearest preceding markdown heading text inside a note/summary block, else null. */
   readonly section: string | null;
-  /** True when `display` consists only of questions. */
   readonly question: boolean;
 }
 export interface MeetingEvidenceHeaderV1 {
   readonly title: string | null;
-  /** From time.actual_start_at ?? time.scheduled_start_at in time.timezone (UTC when absent); null when no timestamp. */
   readonly date: { readonly local_date: string; readonly weekday: string; readonly time_zone: string } | null;
-  /** Participant display names (fall back to id), de-duplicated, document order, role 'bot' excluded. */
   readonly participants: readonly string[];
 }
 export interface MeetingEvidenceV1 {
   readonly header: MeetingEvidenceHeaderV1;
-  /** Document order (block order, then offset order). */
   readonly units: readonly MeetingEvidenceUnitV1[];
 }
 
 type UnitKind = MeetingEvidenceUnitV1['kind'];
 interface Span { start: number; end: number }
-/** One numbered entry before long-text splitting; `display` is set only for merged turns. */
 interface Entry extends Span { speaker: string | null; section: string | null; display?: string }
 
 const PREFIX: Readonly<Record<UnitKind, string>> = { transcript: 'T', note: 'N', summary: 'S' };
@@ -49,11 +34,11 @@ const SUMMARY_KINDS = new Set<MeetingContentBlock['kind']>(['summary', 'chapter'
 const MERGE_MAX = 400;
 const SPLIT_OVER = 600;
 const PART_TARGET = 400;
-/** `^([^:\n]{1,40}):[ \t]+\S`, with the body's first character in a lookahead so the match ends where the body starts. */
+/** The body's first character is a lookahead, so the match ends where the body starts. */
 const SPEAKER_LABEL = /^([^:\n]{1,40}):[ \t]+(?=\S)/u;
 const HEADING = /^\s{0,3}#{1,6}\s+(\S.*)$/u;
 const LIST_MARKER = /^(?:[-*+•]|\d{1,3}[.)])(?:\s+|$)/u;
-/** ASCII terminators need following whitespace or the end; full-width ones end a sentence on their own. One ASCII character per match keeps long runs linear. */
+/** ASCII terminators need whitespace or the end after them. One ASCII character per match keeps long runs linear. */
 const SENTENCE_END = /[.!?](?=\s|$)|[。！？]+/gu;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -90,7 +75,6 @@ export function buildMeetingEvidenceV1(meeting: MeetingDocument): MeetingEvidenc
   return { header: header(meeting), units };
 }
 
-/** Local YYYY-MM-DD of an ISO timestamp in an IANA zone (UTC fallback on a bad zone); null on a bad timestamp. */
 export function localDateV1(timestamp: string, timeZone: string | undefined): string | null {
   if (timestamp.trim() === '') return null;
   const parsed = new Date(timestamp);
@@ -183,7 +167,6 @@ function transcriptEntries(text: string, attributed: string | null): Entry[] {
       merged.push({ entry: turn, display, count: 1 });
     }
   }
-  // A merged turn shows its bodies without the repeated labels and is never split.
   return merged.map(({ entry, display, count }) => (count === 1 ? entry : { ...entry, display }));
 }
 
@@ -204,7 +187,6 @@ function lineEntries(text: string, speaker: string | null): Entry[] {
   return entries;
 }
 
-/** Non-empty lines as trimmed spans, keeping the raw line start for heading indentation. */
 function lines(text: string): (Span & { lineStart: number })[] {
   const result: (Span & { lineStart: number })[] = [];
   for (let lineStart = 0; lineStart <= text.length;) {
@@ -217,10 +199,6 @@ function lines(text: string): (Span & { lineStart: number })[] {
   return result;
 }
 
-/**
- * Once a span exceeds SPLIT_OVER, greedily packs whole sentences into parts of
- * at most PART_TARGET characters; a part still over SPLIT_OVER is then cut.
- */
 function sentenceParts(text: string, span: Span): Span[] {
   if (span.end - span.start <= SPLIT_OVER) return [{ start: span.start, end: span.end }];
   const sentences: Span[] = [];
@@ -242,7 +220,6 @@ function sentenceParts(text: string, span: Span): Span[] {
   return parts.flatMap((part) => cappedParts(text, part));
 }
 
-/** Cuts a trimmed span over SPLIT_OVER at its last whitespace before PART_TARGET, else at PART_TARGET between code points. */
 function cappedParts(text: string, span: Span): Span[] {
   const parts: Span[] = [];
   let rest = span;
@@ -274,11 +251,7 @@ function collapse(text: string): string {
   return text.replace(/[\s\u0085]+/gu, ' ');
 }
 
-/**
- * Same result as matching `^(?:[^.?!。？！]*[?？]\s*)+$` (no other sentence
- * terminator anywhere, ends with a question mark) without that pattern's
- * exponential backtracking on long text that does not match.
- */
+/** Same result as `^(?:[^.?!。？！]*[?？]\s*)+$`, without its exponential backtracking on text that does not match. */
 function isQuestionsOnly(display: string): boolean {
   return !/[.!。！]/u.test(display) && /[?？]\s*$/u.test(display);
 }

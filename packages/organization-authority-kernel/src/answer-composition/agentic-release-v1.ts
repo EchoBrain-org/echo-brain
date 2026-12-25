@@ -4,10 +4,7 @@ import type { StructuredGenerationUsageV1 } from "./structured-generation-v1.js"
 import { raceAbort, revalidateWithTransientRetryV1, type AgenticAskGenerationObservationV1, type AgenticModelGateStatsV1 } from "./agentic-model-gate-v1.js";
 import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
 
-/**
- * Every trigger's result leaves a request here, in this order: a final access check, one content-free audit record, a second
- * access check, then hand over. A stopped request writes a terminal witness instead and releases nothing.
- */
+/** The order is fixed: access check, content-free audit record, second access check, then hand over. */
 
 export interface AgenticAskAuditEntryV1 {
   readonly kind: "echo-agentic-ask-audit-v1";
@@ -21,18 +18,15 @@ export interface AgenticAskAuditEntryV1 {
   readonly fallbacks: number;
   readonly citation_count: number;
   readonly checked_at: string | null;
-  /** Hashes bind terminal output without retaining question, evidence, or prose. */
+  /** Digests only: the audit never holds the question, evidence or prose. */
   readonly prompt_sha256: Sha256Digest | null;
   readonly answer_sha256: Sha256Digest | null;
   readonly response_sha256: Sha256Digest | null;
-  /** Provider metadata only. It deliberately carries no prompt, output, or evidence. */
+  /** Provider metadata only: no prompt, output or evidence. */
   readonly generations: readonly AgenticAskGenerationObservationV1[];
   readonly generation_usage: { readonly input_tokens: number | null; readonly output_tokens: number | null; readonly total_tokens: number | null };
   readonly finish_reason_counts: Readonly<Record<string, number>>;
-  /**
-   * Present exactly when the request streamed progress, on a witness too: `canonicalSha256` of each named item's citation, in
-   * naming order. Commitments only, never labels.
-   */
+  /** Stored: `canonicalSha256` of each named item's citation, in naming order. Never a label. */
   readonly named_citation_digests?: readonly Sha256Digest[];
 }
 
@@ -43,7 +37,6 @@ export interface AgenticAskAuditPortV1 {
 export interface AgenticAuditContextV1 {
   readonly audit: AgenticAskAuditPortV1;
   readonly generation_adapter_id: string;
-  /** Read when the record is written, after the final check. */
   readonly gate_stats: () => AgenticModelGateStatsV1;
   readonly trigger?: string;
   readonly background: boolean;
@@ -62,12 +55,9 @@ export interface ReleaseAgenticResultV1Options<R> extends AgenticAuditContextV1 
   readonly signal: AbortSignal;
   readonly assert_live: () => void;
   readonly on_checked: (checked_at: string) => void;
-  /** The audit record is durable; the request must not write a terminal witness after this. */
+  /** Once the audit record is durable, no terminal record may follow it. */
   readonly on_audited: () => void;
-  /**
-   * Runs once every check has passed, so a cancelled, refused or failed request saves nothing. What it throws fails the
-   * request.
-   */
+  /** Runs after every check has passed, so a cancelled, refused or failed request saves nothing. */
   readonly on_released?: () => void;
 }
 
@@ -108,7 +98,7 @@ export async function releaseAgenticResultV1<R>(options: ReleaseAgenticResultV1O
   const released = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'after_audit' },
     () => raceAbort(signal, desk.revalidate({ signal })), value => ({ checked_at: value.checked_at })), { signal, assert_live: assertLive });
   options.on_checked(released.checked_at);
-  // An abort that races the terminal audit still suppresses publication.
+  // An abort during the second access check still suppresses release.
   assertLive();
   options.on_released?.();
   return options.result;

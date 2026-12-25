@@ -80,7 +80,6 @@ export type MeetingParticipantRole =
   | 'bot';
 
 export interface MeetingParticipant {
-  /** Stable within this meeting document and used by content-block references. */
   id: string;
   display_name?: string;
   identities?: readonly MeetingParticipantIdentity[];
@@ -126,11 +125,7 @@ export interface MeetingContentBlock {
 }
 
 export interface MeetingContext {
-  /**
-   * The person responsible for this meeting, when the source can establish
-   * that identity. This is deliberately separate from the calendar organizer:
-   * ad-hoc meetings may have an owner without a calendar event.
-   */
+  /** Separate from the calendar organizer: an ad-hoc meeting may have an owner without a calendar event. */
   owner_participant_id?: string;
   calendar?: {
     event_id?: string;
@@ -178,13 +173,7 @@ export interface MeetingProvenance {
   metadata?: Readonly<JsonObject>;
 }
 
-/**
- * Canonical tool-agnostic meeting context baseline.
- *
- * Only identity, provenance, capture state, and the three collections are
- * required. Adapters preserve whichever optional context their
- * source can actually provide; missing source facts remain absent.
- */
+/** Adapters must leave facts their source does not provide absent. */
 export interface MeetingDocument {
   schema_version: typeof MEETING_CONTEXT_SCHEMA_VERSION;
   id: string;
@@ -192,7 +181,7 @@ export interface MeetingDocument {
   capture: MeetingCaptureState;
   participants: readonly MeetingParticipant[];
   content: readonly MeetingContentBlock[];
-  /** No source sends artifacts: every document carries this empty array, which hashes and stored bytes keep. */
+  /** Always empty; it stays because stored bytes and hashes include it. */
   artifacts: readonly never[];
   title?: string;
   description?: string;

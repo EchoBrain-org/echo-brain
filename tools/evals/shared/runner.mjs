@@ -1,10 +1,3 @@
-/**
- * What the opt-in real-model evaluation runners share (ask-follow-up and ask-blocks): the
- * report's hash, JSON, usage, safe-error and code-identity helpers, one generation through any model port and the
- * metadata a report keeps of it, a pool that runs trials a few at a time, integer bounds, the argv loop, the writer route
- * (the OpenRouter bundle or the personal Claude account), the private report directory, and the explicit --run and
- * private credential-file checks made before any request.
- */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -23,18 +16,13 @@ export function usage(value) {
   return Object.freeze({ input_tokens: integer(value.input_tokens), output_tokens: integer(value.output_tokens), total_tokens: integer(value.total_tokens) });
 }
 
-/**
- * One structured generation as an observation (its value, finish reason, usage and provider latency), through whichever
- * method the port offers: its own observation; for a port that admits each outbound request (the personal Claude account
- * writer), every request admitted at once and the usage of all of them added up; or the bare value.
- */
 export async function observedGeneration(structuredOutput, input) {
   if (typeof structuredOutput.generate_with_observation === "function") return structuredOutput.generate_with_observation(input);
   if (typeof structuredOutput.generate_with_admission !== "function") return { value: await structuredOutput.generate(input), finish_reason: null, usage: null, provider_latency_ms: null };
   const usages = [];
   let finishReason = null;
   const value = await structuredOutput.generate_with_admission(input, async (request, forward) => {
-    // The port times silence itself (its timeout_ms); the harness adds no clock of its own.
+    // The port times its own silence (`timeout_ms`), so no clock is added here.
     const result = await forward(request.signal ?? new AbortController().signal);
     usages.push(result.usage ?? null);
     finishReason = result.finish_reason ?? finishReason;
@@ -47,11 +35,7 @@ export async function observedGeneration(structuredOutput, input) {
 export const generationMetadata = (observed) => ({ finish_reason: observed.finish_reason ?? null, usage: usage(observed.usage),
   provider_latency_ms: Number.isSafeInteger(observed.provider_latency_ms) ? observed.provider_latency_ms : null });
 
-/**
- * Runs `tasks` (functions returning promises) `limit` at a time, keeping their order in the results. Once a task fails no
- * other starts, so a run that cannot write its report pays for no more calls: the tasks already running finish, then the
- * first failure is thrown. Without a limit of at least 1 nothing could run, so that throws at once.
- */
+/** Once a task fails no other starts, so a run that cannot write its report pays for no more model calls. */
 export async function pooled(tasks, limit) {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("a pool's limit must be a positive integer");
   const results = new Array(tasks.length);
@@ -72,10 +56,7 @@ export async function pooled(tasks, limit) {
   return results;
 }
 
-/**
- * What a failure may keep: its class and status, never its message, payload or credential. With `withUsage`, also the
- * failed generation's token counts and provider latency.
- */
+/** Keeps a failure's class and status, never its message, payload or credential. */
 export function safeError(error, { withUsage = false } = {}) {
   const detail = error !== null && typeof error === "object" && !Array.isArray(error) ? error : null;
   const diagnostic = detail?.diagnostic !== null && typeof detail?.diagnostic === "object" ? detail.diagnostic : null;
@@ -100,10 +81,6 @@ export function boundedInteger(value, label, minimum, maximum) {
   return value;
 }
 
-/**
- * Reads `argv` into `options`: `--run` takes no value, and every other flag takes the next argument through its setter in
- * `flags`; a missing value or an unknown flag is an error. True when --help was asked for, which stops the reading at once.
- */
 export function readFlags(argv, options, flags) {
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -127,11 +104,7 @@ export function assertWriterRoute(options) {
   if (options.writer === "claude-account" && (options.claudeExecutable === null || !isAbsolute(options.claudeExecutable) || !existsSync(options.claudeExecutable))) throw new Error("--writer claude-account needs --claude-executable, the absolute path of the signed-in claude binary");
 }
 
-/**
- * The route a run writes through and its default generation binding: OpenRouter from the credential file, or with
- * --writer claude-account the native bundle with this machine's home directory and signed-in claude binary.
- * Native Claude Code owns the sign-in; nothing here reads it. `loaded`, a test's, replaces the bundle.
- */
+/** Native Claude Code owns the account sign-in; nothing here may read it. */
 export function writerRoute(options, loaded) {
   const route = options.writer ?? "openrouter";
   return Object.freeze({ route, loaded: loaded ?? (route === "claude-account"
@@ -139,7 +112,6 @@ export function writerRoute(options, loaded) {
     : createOpenRouterAnswerCompositionGenerationBundleV1({ credential_file: options.credentialFile })).load() });
 }
 
-/** Where the report goes: an absolute, private directory outside the repository at `root`, created when missing. */
 export function outputDirectory(root, value) {
   if (typeof value !== "string" || !isAbsolute(value)) throw new Error("--out must be an absolute private directory outside the repository");
   mkdirSync(value, { recursive: true, mode: 0o700 });
@@ -153,12 +125,6 @@ export function outputDirectory(root, value) {
 /** A static import or re-export, or a dynamic import of a literal specifier. */
 const IMPORTS = /(?:^|[\s;])(?:import|export)(?:\s+|(?=[{*"']))(?:[\w$*{},\s]+?from\s*)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gu;
 
-/**
- * Every repository module the modules `entries` (relative to `root`) load, themselves included, relative to `root` and in
- * a stable order, found by following their imports: relative ones and the workspaces' (`@echo-brain/`), never Node's own
- * or an installed package's. A report fingerprints the code that produced it, wherever it lives and whatever its files
- * are named.
- */
 export function importedModules(root, entries) {
   const repository = realpathSync(root);
   const files = new Set();
@@ -176,7 +142,6 @@ export function importedModules(root, entries) {
   return Object.freeze([...files].map((file) => relative(repository, file).split(sep).join("/")).sort());
 }
 
-/** The evaluated code at `root`: its commit, the digest of its uncommitted tracked changes, and each named file's digest. */
 export function codeIdentity(root, files) {
   return Object.freeze({
     source_sha: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
@@ -185,11 +150,10 @@ export function codeIdentity(root, files) {
   });
 }
 
-/** No request without an explicit --run, and a credential file named by an absolute path to a private file, never read here. */
 export function assertExplicitRun(options) {
   if (!options.run) throw new Error("this evaluator makes no network request unless --run is explicit");
   if (typeof options.credentialFile !== "string" || !isAbsolute(options.credentialFile)) throw new Error("--credential-file must be an absolute private file path");
-  // stat verifies that the supplied path exists without reading its contents.
+  // Never read the credential here: stat alone shows that it is private.
   const credentialStat = statSync(options.credentialFile);
   if (!credentialStat.isFile()) throw new Error("--credential-file must name a file");
   if ((credentialStat.mode & 0o077) !== 0) throw new Error("--credential-file must not be readable by group or other users");

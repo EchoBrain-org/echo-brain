@@ -5,7 +5,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { emitCoreRuntimeDiagnosticV1, type CoreRuntimeDiagnosticEventV1, type CoreRuntimeDiagnosticObserverV1 } from './core-runtime-diagnostics-v1.js';
 export { coreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticEventV1, type CoreRuntimeDiagnosticObservationV1, type CoreRuntimeDiagnosticObserverV1 } from './core-runtime-diagnostics-v1.js';
 
-/** Fixed core-runtime boundaries carried by the existing journey transport. */
 const CORE_RUNTIME_PHASES_V1 = [
   "person_tools_status", "person_tool_delivery", "person_tool_completion",
   "worker_request", "worker_execution", "worker_timer", "source_poll", "source_cursor",
@@ -15,9 +14,7 @@ const CORE_RUNTIME_PHASES_V1 = [
   "search_validation", "search_publication", "model_call",
   "model_parse", "model_schema", "model_grounding", "ask_request", "http_request", "ask_planner", "ask_answer",
   "ask_resolve",
-  // A research trigger renderer's model call (research trigger contract v1), such as the impact card's.
   "research_render", "research_run", "research_brief", "research_starting_read", "research_loop", "research_output", "research_output_view", "research_revalidation", "research_audit", "research_release",
-  // One evidence-desk call each (search, open, list, revalidate), from Ask or the evidence doors.
   "evidence_search", "evidence_open", "evidence_list", "evidence_revalidate", "evidence_connection",
 ] as const;
 export type CoreRuntimePhaseV1 = (typeof CORE_RUNTIME_PHASES_V1)[number];
@@ -26,16 +23,14 @@ const CORE_RUNTIME_COUNT_KEYS_V1 = [
   "input_bytes", "output_bytes", "record_count", "atom_count",
   "included_count", "excluded_count",
   "captured_head", "current_head", "published_head", "http_status", "active_http",
-  // Generation response envelope: refusal presence (0/1) and numeric error status, never provider text.
+  // provider_refusal is 0 or 1.
   "provider_refusal", "provider_error_status",
   "input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "reasoning_tokens", "provider_latency_ms",
   "planned_query_count", "query_hit_count", "released_atom_count", "context_atom_count", "citation_count",
-  // Ask's reads (research tool contract v1): refused, refused and sent again, unchecked by a date filter, sources looked at, widest step.
   "refused_read_count", "repeated_refusal_count", "unchecked_item_count", "sources_looked_at", "most_reads_in_a_step",
   "rss_bytes", "heap_used_bytes", "cpu_user_us", "cpu_system_us", "fs_read_count", "fs_write_count",
   "meeting_items", "document_items",
   "ticket_retrieved_items", "ticket_context_items", "ticket_citations",
-  // Bounded rate-limit hints copied from an upstream response, never response headers or text.
   "upstream_retry_after_seconds", "upstream_rate_limit", "upstream_rate_remaining", "upstream_rate_reset_unix_seconds",
 ] as const;
 export type CoreRuntimeCountsV1 = Partial<Record<(typeof CORE_RUNTIME_COUNT_KEYS_V1)[number], number | null>>;
@@ -45,30 +40,21 @@ const CORE_RUNTIME_UPSTREAM_SERVICES_V1 = ["nango", "jira", "confluence", "grano
 const CORE_RUNTIME_UPSTREAM_OPERATIONS_V1 = ["connection_read", "connection_list", "connect_session", "connection_delete", "provider_read"] as const;
 const CORE_RUNTIME_UPSTREAM_RATE_LIMIT_REASONS_V1 = ["burst", "global_quota", "tenant_quota", "per_issue_write", "other"] as const;
 const CORE_RUNTIME_RESEARCH_STOP_REASONS_V1 = Object.freeze(['finished', 'empty_catalog', 'no_progress', 'stalled', 'unusable_step'] as const);
-/**
- * Each name counts how often code changed, dropped or answered for what a model returned.
- * RB-OPERATIONS-001 defines the names.
- * Names and counts only, never the text corrected.
- */
+/** RB-OPERATIONS-001 defines each name. Names and counts only, never the text corrected. */
 export const CORE_RUNTIME_MODEL_CORRECTIONS_V1 = Object.freeze([
   "extraction_item_set_aside", "extraction_repeat_dropped", "extraction_due_cleared", "extraction_due_coerced",
   "extraction_decided_downgraded", "extraction_unit_id_respelled", "extraction_parent_unit_cited", "extraction_unknown_unit_dropped",
   "extraction_confidence_cleared", "extraction_rationale_link_dropped",
-  // A research step's reads as the research loop runs them, and the loop's own guards and stops.
   "step_source_alias",
   "research_repeat_search", "research_repeat_open", "research_repeat_list", "research_repeat_refusal", "research_finish_refused",
   "research_no_progress_stop", "research_empty_catalog_stop", "research_unusable_step_stop",
-  // Any model reply: the model gate's retries and repairs, the adapter's JSON reading, and the reply parsers' cleanup.
   "model_retry", "model_repair_json", "model_repair_unfinished", "model_repair_empty", "model_repair_rejected",
   "model_json_fence_stripped", "model_json_outer_text_dropped",
   "model_text_truncated", "model_items_capped", "model_entry_dropped", "model_repeat_dropped", "model_id_respelled", "model_enum_respelled",
   "model_inline_ids_stripped",
-  // Ask's follow-up resolver (ADR-0047), and the label its thread resolver drops (ADR-0057).
   "resolver_fallback", "resolver_label_dropped",
   "writer_repeat_dropped", "writer_unknown_id_dropped", "writer_uncited_sentence_dropped", "writer_fallback",
   "writer_quote_unquoted", "writer_event_undated",
-  // A block of a writer's answer the layout contract refused, read as text in its place, by the rule it broke; and a part
-  // whose blocks still failed, read as one text block.
   "writer_block_shape_repaired", "writer_block_text_repaired", "writer_block_citations_repaired", "writer_block_order_repaired", "writer_layout_collapsed",
   "follow_up_dropped", "follow_up_task_screened", "follow_up_owner_dropped", "follow_up_date_dropped", "follow_up_link_dropped",
   "card_line_screened", "card_unknown_id_dropped", "card_date_dropped", "card_fallback",
@@ -90,7 +76,6 @@ export interface CoreRuntimeDetailV1 extends CoreRuntimeCorrelationV1 {
   readonly operation_id: string;
   readonly span_id: string;
   readonly parent_span_id: string | null;
-  /** An independent background root may link to the operation that scheduled it. */
   readonly parent_operation_id?: string;
   readonly phase: CoreRuntimePhaseV1;
   readonly root: boolean;
@@ -115,7 +100,7 @@ export interface CoreRuntimeDetailV1 extends CoreRuntimeCorrelationV1 {
   readonly model: string | null;
   readonly finish_reason: "stop" | "length" | "content_filter" | "completed" | "other" | null;
   readonly provider_request: string | null;
-  /** Process-wide counters can overlap other spans; they are not exclusive cost. */
+  /** Process-wide counters overlap other spans, so they are not this span's own cost. */
   readonly resource_scope: "process_overlap";
   readonly sqlite_lock_time: "unavailable";
   readonly disk_io_latency: "unavailable";
@@ -131,10 +116,9 @@ export type CoreRuntimeObserverV1 = (event: CoreRuntimeObservationV1) => void | 
 export interface CoreRuntimeObservationScopeV1 {
   readonly vocabulary?: TelemetryVocabularyV1;
   readonly observer?: CoreRuntimeObserverV1;
-  /** A caller's own private payload sink, set with `withCoreRuntimeDiagnosticsV1`. It is never forwarded to the metadata observer. */
+  /** A caller's private payload sink; never forwarded to the metadata observer. */
   readonly diagnostic_observer?: CoreRuntimeDiagnosticObserverV1;
-  /** Runtime-selected diagnostic destination, independent of `diagnostic_observer`.
-   * The sink owns operation selection and bounded delivery; never forwarded to metadata. */
+  /** The runtime's own payload sink, which selects operations itself; never forwarded to the metadata observer. */
   readonly diagnostic_exporter?: (operation_id: string) => CoreRuntimeDiagnosticObserverV1 | undefined;
   readonly correlation?: CoreRuntimeCorrelationV1;
   readonly parent_operation_id?: string;
@@ -151,7 +135,6 @@ export function coreRuntimeIdentityV1(domain: string, value: string): string {
 function safe(action: () => void | Promise<void>): void {
   try { void Promise.resolve(action()).catch(() => undefined); } catch { /* observation only */ }
 }
-/** Classify source-owned error categories without preserving their messages. */
 function failureResult(error: unknown, detail: CoreRuntimeDetailV1): CoreRuntimeDetailV1["result"] {
   try {
     const value = typeof error === "object" && error !== null ? error as { code?: unknown; diagnostic?: { failure_class?: unknown; http_status?: unknown } } : undefined;
@@ -187,18 +170,15 @@ export function annotateCoreRuntimeV1(input: { counts?: CoreRuntimeCountsV1; res
     if (input.linked_journey_ids !== undefined) Object.assign(detail, { linked_journey_ids: [...new Set([...detail.linked_journey_ids, ...input.linked_journey_ids])] });
   });
 }
-/** Attach a selected sink without creating another span or changing sync/async return behavior. */
 export function withCoreRuntimeDiagnosticsV1<T>(observer: CoreRuntimeDiagnosticObserverV1 | undefined, operation: () => T): T {
   const { diagnostic_observer: _previous, ...parent } = context.getStore() ?? {};
   return context.run({ ...parent, ...(observer === undefined ? {} : { diagnostic_observer: observer }) }, operation);
 }
-/** Correlate nested connector diagnostics without adding operational log entries. */
 export function withCoreRuntimeDiagnosticToolV1<T>(identity: { readonly tool_call_id: number; readonly round: number }, operation: () => T): T {
   const current = context.getStore();
   return current === undefined ? operation() : context.run({ ...current,
     diagnostic_tool: { tool_call_id: identity.tool_call_id, round: identity.round } }, operation);
 }
-/** Exact payloads go only to the selected diagnostic destinations. */
 export function observeCoreRuntimeDiagnosticV1(event: CoreRuntimeDiagnosticEventV1): void {
   const current = context.getStore();
   if (current?.detail === undefined) return;
@@ -249,7 +229,6 @@ function begin(phase: CoreRuntimePhaseV1, scope?: CoreRuntimeObservationScopeV1)
     } };
   } catch { return null; }
 }
-/** Synchronous boundaries remain synchronous; observers never control the result. */
 export function observeCoreRuntimeSyncV1<T>(phase: CoreRuntimePhaseV1, operation: () => T, scope?: CoreRuntimeObservationScopeV1): T {
   const span = begin(phase, scope);
   if (!span) return operation();
@@ -267,11 +246,10 @@ export async function observeCoreRuntimeV1<T>(phase: CoreRuntimePhaseV1, operati
   });
 }
 
-/** A queued worker operation outlives its HTTP caller and owns an independent trace. */
+/** A queued operation outlives its HTTP caller, so it owns an independent trace. */
 export function observeCoreRuntimeRootV1<T>(phase: CoreRuntimePhaseV1, operation: () => Promise<T>, scope?: CoreRuntimeObservationScopeV1): Promise<T> {
   const parent = context.getStore();
-  // Copy only operational observation, safe correlation and the runtime's
-  // exporter; a caller's own payload sink is never inherited by the background run.
+  // A caller's own payload sink must never be inherited by the background run.
   const observer = scope?.observer ?? parent?.observer;
   const vocabulary = scope?.vocabulary ?? parent?.vocabulary;
   const parentOperationId = scope?.parent_operation_id ?? parent?.detail?.operation_id;
@@ -284,7 +262,7 @@ export function observeCoreRuntimeRootV1<T>(phase: CoreRuntimePhaseV1, operation
   return context.exit(() => observeCoreRuntimeV1(phase, operation, detached));
 }
 
-/** Rebuild the finite metadata contract; never admit raw IDs, errors, or content. */
+/** Never admit raw IDs, errors or content. */
 export function normalizeCoreRuntimeDetailV1(input: CoreRuntimeDetailV1, vocabulary: TelemetryVocabularyV1 = EMPTY_TELEMETRY_VOCABULARY_V1): CoreRuntimeDetailV1 {
   const admitted = createTelemetryVocabularyV1(vocabulary);
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -346,7 +324,6 @@ function correlation(input: CoreRuntimeCorrelationV1, vocabulary: TelemetryVocab
   return value;
 }
 
-/** Each correction name the vocabulary admits, with a positive whole count, in vocabulary order; undefined when there is none. */
 function normalizedCorrections(input: CoreRuntimeModelCorrectionsV1 | undefined): CoreRuntimeModelCorrectionsV1 | undefined {
   if (input === undefined) return undefined;
   if (typeof input !== "object" || input === null || Array.isArray(input) ||
