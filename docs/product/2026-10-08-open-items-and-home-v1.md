@@ -368,8 +368,7 @@ opens the item page, follow-ups lists for a meeting and a project, one status
 vocabulary) and
 [desktop refresh and notifications v1](2026-10-15-desktop-refresh-and-notifications-v1.md)
 (the change check, notifications, and Follow-ups as what you sent, own or last
-handed on). The [desktop README](../../product/echo-desktop/README.md)
-describes Home, the follow-ups lists and the item page as built.
+handed on).
 
 ## 9. Delivery
 
