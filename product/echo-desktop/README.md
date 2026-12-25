@@ -156,7 +156,8 @@ throwaway home and app-data directory, deleted on exit; it never reads or
 writes your real ECHO session. `npm start -- <mode>` selects one of the
 fixture's test modes in `test/fixtures/authority.ts`: `npm start -- ask-blocks`,
 for one, answers every Ask with a THERM answer in all seven blocks of answer
-layout v2 (ADR-0051).
+layout v2 (ADR-0051), and `npm start -- ask-follow-ups` answers every Ask with
+one drafted follow-up (ADR-0053).
 
 `npm run typecheck` checks the app's TypeScript. `npm test` builds the app,
 then runs the unit tests (`test/unit`, Vitest) and the Electron end-to-end
