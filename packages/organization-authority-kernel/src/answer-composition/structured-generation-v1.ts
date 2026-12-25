@@ -8,7 +8,6 @@ export interface StructuredGenerationRequestV1 {
   readonly signal?: AbortSignal;
   readonly payload_digests?: readonly Sha256Digest[];
   readonly before_forward?: () => void;
-  /** Runs `admit` when the request's turn under a shared limit comes. */
   readonly in_turn?: <T>(admit: () => Promise<T>) => Promise<T>;
 }
 /** `progress` marks a content or tool delta, never a keep-alive. */
@@ -34,7 +33,7 @@ export interface StructuredGenerationInput {
 }
 
 export interface StructuredGenerationPort {
-  /** Runs `send` when a call's turn under a shared limit comes, with a port that sends at once. The wait is no part of the call. */
+  /** Runs `send` when a call's turn under a shared limit comes, with a port that sends at once. */
   in_turn?<T>(signal: AbortSignal, send: (port: StructuredGenerationPort) => Promise<T>): Promise<T>;
   /** A native harness must admit every outbound request; callers cannot wrap the session as one model call. */
   generate_with_admission?(input: StructuredGenerationInput, admit: StructuredGenerationAdmissionV1): Promise<unknown>;

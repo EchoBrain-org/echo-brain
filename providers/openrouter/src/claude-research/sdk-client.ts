@@ -74,7 +74,7 @@ async function runClaudeSessionV1(input: ClaudeResearchRunV1, schema: Record<str
     CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
     // Each research retry is admitted separately; extraction's durable attempt permits only one generation.
     CLAUDE_CODE_MAX_RETRIES: input.single_generation ? '0' : '1',
-    // Without these the child drops a request that has had no reply for about six minutes, though it may only wait for its turn.
+    // Without these the child drops a request that has had no reply for about six minutes.
     API_FORCE_IDLE_TIMEOUT: '0', API_TIMEOUT_MS: '2147483647',
     ...(maxOutputTokens === undefined ? {} : { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens) }),
   };

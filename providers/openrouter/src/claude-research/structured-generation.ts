@@ -30,7 +30,6 @@ export function createClaudeAccountStructuredGenerationV1(options: {
       let sent = 0;
       const alive = (): void => {
         clearTimeout(silenceTimer);
-        // While every request waits for admission, neither the session nor the provider has anything to send.
         if (signal.aborted || (requests > 0 && sent === 0)) return;
         silenceTimer = setTimeout(() => silence.abort(new DOMException('The native session sent nothing for the silence period', 'TimeoutError')), input.timeout_ms);
       };

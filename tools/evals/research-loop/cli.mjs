@@ -118,7 +118,6 @@ async function runOne(client, testCase, request, budget, trial, model, pollMs) {
     return { ...base, outcome: rejectedAtIngress(testCase, error) ? "rejected" : "error", error: { code: error?.code ?? error?.name ?? "error", message: errorText(error) }, elapsed_ms: Date.now() - started };
   }
   const finished = fields => ({ ...base, run_id: receipt.run_id, ...fields, elapsed_ms: Date.now() - started });
-  // No clock here: only the Authority can tell a slow run from a silent one, and it ends the silent one.
   for (;;) {
     await new Promise(resolve => setTimeout(resolve, pollMs));
     let result;

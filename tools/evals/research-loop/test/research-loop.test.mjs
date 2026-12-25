@@ -331,7 +331,6 @@ test("a slow run is saved with its result and its time, and the next run starts 
     ask: completedRun(askCase, [ticket("THERM-46")], { writer_evidence: ["E1"], response: { outcome: "answered", parts: [{ statements: [{}] }], citations: [{}] } }).result,
     approved_record: t1CardRun().run.result,
   };
-  // An hour is far longer than the Authority lets one model call stay silent. Like the Authority, the client refuses a second run while one is running.
   const minute = 60_000;
   const hour = 60 * minute;
   const runs = new Map();

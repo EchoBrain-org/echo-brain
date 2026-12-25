@@ -329,7 +329,7 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
     }
     finally { if (repairs > admitted) observeCoreModelCorrectionV1(correction); }
   };
-  // SDK retries and auxiliary requests are serialized, so access failures have one order and none holds a shared slot behind another.
+  // SDK retries and auxiliary requests are serialized, so access failures have one order.
   const admitExternal = <T>(request: StructuredGenerationRequestV1, forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>, { role, span }: AgenticModelCallV1, recovery = false): Promise<T> => {
     const requestSignal = request.signal === undefined ? activeSignal : AbortSignal.any([activeSignal, request.signal]);
     const assertRequestLive = () => { assertLive(); requestSignal.throwIfAborted(); };

@@ -138,8 +138,7 @@ function expected(expect: Expect): string[] {
 // network, when the access token would expire within that call's own time limit
 // plus a minute, one explicit refresh runs first, so no call starts with less
 // sign-in time left than it may take. The refresh waits for the calls already
-// running to end (an Ask has no time limit), while calls with enough sign-in
-// time left still start, and runs alone: the Authority revokes the old token on
+// running to end and runs alone: the Authority revokes the old token on
 // rotation, so no call may hold it then.
 // Status is local: it waits out a refresh, never starts one. A refresh past the
 // weekly sign-in, or one the Authority refused, ends the session: the call that

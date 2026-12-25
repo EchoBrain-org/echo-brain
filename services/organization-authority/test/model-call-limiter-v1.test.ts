@@ -24,7 +24,6 @@ function held(limiter = createModelCallLimiterV1()) {
 const SILENCE_MS = 30_000;
 const checked = async () => ({ checked_at: '2026-12-24T00:00:00.000Z' });
 const oneSlot = () => held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
-/** Asks through a limiter with one slot. */
 function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidate?: typeof checked; readonly generate?: StructuredGenerationPort['generate']; readonly signal?: AbortSignal;
   readonly research?: AgenticResearchDriverV1['run']; readonly calls?: ReturnType<typeof held>; readonly sessions?: ReturnType<typeof held> } = {}) {
   const calls = options.calls ?? oneSlot(), sessions = options.sessions ?? oneSlot();
@@ -45,7 +44,6 @@ function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidat
 
 const sdkRequest = <T>(session: AgenticResearchDriverSessionV1, forward: () => Promise<T>, seen: readonly unknown[] = []) => session.model_request(
   { model: 'fixture', body_sha256: canonicalSha256('body'), payload_digests: seen.map(value => canonicalSha256(value)), operation: 'messages' }, async () => ({ value: await forward() }));
-/** SDK research that searches once, reads the result and finishes on it. */
 const sdkResearch = async (session: AgenticResearchDriverSessionV1): Promise<void> => {
   await sdkRequest(session, async () => true);
   const found = await session.call('search', { query: 'launch' });
