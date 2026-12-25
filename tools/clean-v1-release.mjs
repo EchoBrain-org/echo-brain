@@ -222,7 +222,6 @@ function main(argv) {
   }
   const fields = {
     'authority-image': record.authority_image.reference,
-    'baseline-class': record.baseline_compatibility_class,
     'release-id': record.release_id,
     'client-url': record.person_client.artifact_url,
     'client-sha256': record.person_client.artifact_sha256,

@@ -153,14 +153,13 @@ def main(argv):
     # `fields` validates the record once and prints each named field on its own line.
     many = len(argv) >= 3 and argv[0] == "fields"
     if not many and (len(argv) not in (2, 3) or argv[0] not in ("validate", "field") or (argv[0] == "field" and len(argv) != 3)):
-        fail("usage: clean-v1-release.py <validate|field|fields> <record> [authority-image|baseline-class|client-url|client-sha256|client-version|runtime-profile-url|runtime-profile-sha256|runtime-profile-version|agentic-ask-v1|small-scope-shortcut]...")
+        fail("usage: clean-v1-release.py <validate|field|fields> <record> [authority-image|client-url|client-sha256|client-version|runtime-profile-url|runtime-profile-sha256|runtime-profile-version|agentic-ask-v1|small-scope-shortcut]...")
     record = read(argv[1])
     if argv[0] == "validate":
         sys.stdout.write(json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
         return
     fields = {
         "authority-image": record["authority_image"]["reference"],
-        "baseline-class": record["baseline_compatibility_class"],
         "release-id": record["release_id"],
         "client-url": record["person_client"]["artifact_url"],
         "client-sha256": record["person_client"]["artifact_sha256"],
