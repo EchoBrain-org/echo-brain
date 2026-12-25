@@ -175,7 +175,7 @@ describe("Authority baseline V20", () => {
       const update = (set: string, ...values: unknown[]) => database.prepare(`UPDATE authority_impact_items_v1 SET ${set} WHERE item_id = ?`).run(...values, ITEM);
       update("expected = ?, due_on = ?", "Send the vendor the final plan", null);
       update("due_on = ?", "2027-01-15");
-      expect(() => update("owner_set_by = ?", MEMBERSHIP)).toThrow(/CHECK/u);
+      for (const actor of ["owner_set_by", "state_set_by"]) expect(() => update(`${actor} = ?`, MEMBERSHIP)).toThrow(/CHECK/u);
       expect(database.prepare("SELECT expected, due_on FROM authority_impact_items_v1").get()).toEqual({ expected: "Send the vendor the final plan", due_on: "2027-01-15" });
       // A line has no stored length of its own; the request that carries it bounds it.
       const long = `Send the vendor ${"the final plan ".repeat(60)}`.trim();
