@@ -1345,10 +1345,11 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       inFlight += 1; clearTimeout(harnessTimer);
       try { return await work(); } finally { inFlight -= 1; quiet(); }
     };
-    quiet();
-    try {
-      await Promise.race([silentHarness, driver.run({ initial, list_available: listAvailable, question: ask,
-        ...(options.clarification_question !== undefined && ask ? { research_clarification: true as const } : {}), signal: AbortSignal.any([activeSignal, harness.signal]), silence_ms: options.silence_ms,
+    const signal = AbortSignal.any([activeSignal, harness.signal]);
+    const start = (admitted: AgenticResearchDriverV1): Promise<void> => {
+      quiet();
+      return admitted.run({ initial, list_available: listAvailable, question: ask,
+        ...(options.clarification_question !== undefined && ask ? { research_clarification: true as const } : {}), signal, silence_ms: options.silence_ms,
         model_request: (request, forward) => busy(() => gate.external({ ...request, before_forward: () => {
           closeTurn(); steps += 1;
           const present = (request.payload_digests ?? []).map(digest => packets.get(digest)).filter(value => value !== undefined);
@@ -1417,7 +1418,10 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           serial = next.catch(() => undefined);
           return next;
         }),
-      })]);
+      });
+    };
+    try {
+      await Promise.race([silentHarness, driver.in_turn === undefined ? start(driver) : driver.in_turn(signal, start)]);
       await serial;
       if (terminal !== undefined) throw terminal;
       assertLive();

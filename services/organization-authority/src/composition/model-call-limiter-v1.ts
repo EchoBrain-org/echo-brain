@@ -96,15 +96,8 @@ export function limitStructuredGenerationPortV1(port: StructuredGenerationPort, 
   });
 }
 
-/** A session's requests queue one at a time before a call slot, so none holds a slot behind its own session's stream, and before
- *  the access check, so waiting never makes an authorization stale. */
 export function limitResearchDriverV1(driver: AgenticResearchDriverV1, limit: ModelCallLimitV1, sessions: ModelCallLimitV1): AgenticResearchDriverV1 {
-  return { run: session => sessions(session.signal, () => {
-    let queue: Promise<unknown> = Promise.resolve();
-    return driver.run({ ...session, model_request: (request, forward) => {
-      const next = queue.then(() => limit(session.signal, () => session.model_request(request, forward)));
-      queue = next.catch(() => undefined);
-      return next;
-    } });
-  }) };
+  const admitted: AgenticResearchDriverV1 = { run: session => driver.run({ ...session,
+    model_request: (request, forward) => session.model_request({ ...request, in_turn: admit => limit(session.signal, admit) }, forward) }) };
+  return { run: session => sessions(session.signal, () => admitted.run(session)), in_turn: (signal, start) => sessions(signal, () => start(admitted)) };
 }

@@ -329,11 +329,11 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
     }
     finally { if (repairs > admitted) observeCoreModelCorrectionV1(correction); }
   };
-  // SDK retries and auxiliary requests are serialized, so access failures have one order.
+  // SDK retries and auxiliary requests are serialized, so access failures have one order and none holds a shared slot behind another.
   const admitExternal = <T>(request: StructuredGenerationRequestV1, forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>, { role, span }: AgenticModelCallV1, recovery = false): Promise<T> => {
     const requestSignal = request.signal === undefined ? activeSignal : AbortSignal.any([activeSignal, request.signal]);
     const assertRequestLive = () => { assertLive(); requestSignal.throwIfAborted(); };
-    const run = externalQueue.then(async () => {
+    const admitted = async () => {
       if (externalFailure !== undefined) throw externalFailure;
       assertRequestLive();
       if (!/^[a-zA-Z0-9_.:/-]{1,200}$/u.test(request.model) || !/^sha256:[a-f0-9]{64}$/u.test(request.body_sha256)) throw new Error('Invalid external model invocation');
@@ -372,7 +372,8 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
         generations.push(Object.freeze({ role, engine, model: request.model, finish_reason: null, usage: null }));
         throw error;
       } finally { options.on_span?.({ role, phase: 'exit', elapsed_ms: Math.max(0, now() - started) }); }
-    });
+    };
+    const run = externalQueue.then(() => request.in_turn === undefined ? admitted() : request.in_turn(admitted));
     externalQueue = run.catch(() => undefined);
     return run;
   };

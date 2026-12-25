@@ -8,6 +8,8 @@ export interface StructuredGenerationRequestV1 {
   readonly signal?: AbortSignal;
   readonly payload_digests?: readonly Sha256Digest[];
   readonly before_forward?: () => void;
+  /** Runs `admit` when the request's turn under a shared limit comes. */
+  readonly in_turn?: <T>(admit: () => Promise<T>) => Promise<T>;
 }
 /** `progress` marks a content or tool delta, never a keep-alive. */
 export type StructuredGenerationAdmissionV1 = <T>(request: StructuredGenerationRequestV1,
