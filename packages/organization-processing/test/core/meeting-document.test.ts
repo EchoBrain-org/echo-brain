@@ -109,6 +109,22 @@ describe('canonical meeting document validator', () => {
     expect(() => assertCanonicalMeetingDocument(invalid, source)).toThrow(/does not resolve/);
   });
 
+  it.each([
+    ['an empty id', { id: '' }, 'id must be a non-empty string'],
+    ['a blank name', { id: 'ada', display_name: ' ' }, 'display_name must be a non-empty string'],
+    ['an unknown identity kind', { id: 'ada', identities: [{ kind: 'handle', value: 'ada' }] }, 'identities[0].kind is invalid'],
+    ['the same identity twice', { id: 'ada', identities: [{ kind: 'email', value: 'ada@example.test' }, { kind: 'email', value: 'ada@example.test' }] }, 'identities must be unique'],
+    ['an unknown role', { id: 'ada', roles: ['owner'] }, 'roles[0] is invalid'],
+    ['the same role twice', { id: 'ada', roles: ['bot', 'bot'] }, 'roles must be unique'],
+  ])('refuses a participant with %s', (_name, participant, reason) => {
+    expect(() => assertCanonicalMeetingDocument({ ...minimalMeeting, participants: [participant] }, source)).toThrow(`meeting.participants[0].${reason}`);
+  });
+
+  it('refuses two participants with one id', () => {
+    expect(() => assertCanonicalMeetingDocument({ ...minimalMeeting, participants: [{ id: 'ada' }, { id: 'ada' }] }, source))
+      .toThrow('meeting participant ids must be unique');
+  });
+
   it('holds only what a source sends: no artifact, and none of the fields no source fills', () => {
     const block = { id: 'block-1', kind: 'note', text: 'A note.' };
     expect(() => assertCanonicalMeetingDocument({ ...minimalMeeting, artifacts: [{ id: 'artifact-1', kind: 'document', availability: 'available' }] }, source))
