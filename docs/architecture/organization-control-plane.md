@@ -332,10 +332,17 @@ those facts.
   link changes its current row, never its contract. Every read of the active
   connection, and the lookup that picks a reviewer's link for an approval card,
   parse the stored body, require canonical JSON, recompute the digest and
-  compare it with the stored digest and the current row. A body, digest or row
-  that disagrees stops the read with an error. For an approval card, a click or
-  a person's link, a contract that names another Authority, organization or
-  state lineage is not used.
+  compare it with the stored digest and the current row. A body that is not
+  canonical, a digest that does not match its body, or a current row that
+  disagrees with its contract stops these reads with an error. They read a
+  current row with no matching stored contract as no connection or no link. For
+  an approval card or a click, a connection contract that names another
+  Authority, organization or state lineage also stops the read with an error,
+  and a link contract that names another one is not used. A person's own link
+  status checks the connection contract the same way and does not parse the link
+  contract. A repeated DM-code proof also checks the connection contract the
+  same way. It parses the link contract and checks neither its digest nor its
+  lineage.
 - Never reuse a provider event as authorization. A verified Slack click decides
   only when the clicker's active identity link maps to the reviewer's
   membership, read again inside the decision transaction.
