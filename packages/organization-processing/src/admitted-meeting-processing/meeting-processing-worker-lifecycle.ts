@@ -72,9 +72,7 @@ function classifyFailure(error: unknown, cancelled = false): {
   readonly failure_class: MeetingProcessingWorkerFailureClassV1;
   readonly retryable: boolean;
 } {
-  // Never inspect or serialize message, stack, cause, or arbitrary properties.
-  // AdapterError is the core typed failure contract. Everything else remains
-  // unknown rather than deriving an operational claim from opaque text.
+  // Never inspect or serialize the message, stack, cause or arbitrary properties.
   if (cancelled) return { failure_class: "cancelled", retryable: false };
   if (error instanceof AdapterError) {
     const failure_class = {
@@ -89,18 +87,13 @@ function classifyFailure(error: unknown, cancelled = false): {
       typeof error.code,
       Exclude<MeetingProcessingWorkerFailureClassV1, "cancelled">
     >;
-    // The serialized worker always starts a later cycle after every
-    // non-aborted failure, regardless of an adapter's local retry hint.
+    // The serialized worker starts a later cycle after every failure but an abort, whatever the adapter hints.
     return { failure_class: failure_class[error.code], retryable: true };
   }
   return { failure_class: "unknown", retryable: true };
 }
 
-/**
- * In-process, content-free worker lifecycle reporter. It deliberately keeps
- * no durable state: operational detail must not widen the meeting custody
- * boundary.
- */
+/** Keeps no durable state: operational detail must not widen the meeting custody boundary. */
 export class MeetingProcessingWorkerLifecycleV1
   implements MeetingProcessingWorkerPhaseRunnerV1
 {

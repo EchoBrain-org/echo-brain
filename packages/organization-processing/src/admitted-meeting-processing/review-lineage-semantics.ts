@@ -18,25 +18,18 @@ import type {
   MeetingDocument,
 } from "../core/index.js";
 
-/** The policy commitment that changes the human-review boundary. */
 export interface ReviewPolicyCommitmentV1 {
   readonly policy_id: PersonApprovalPolicyId;
   readonly policy_contract_sha256: ApprovalContractSha256;
   readonly policy_consequence_sha256: ApprovalContractSha256;
 }
 
-/** The exact human-facing policy material frozen with one review candidate. */
 export interface ReviewPolicySnapshotV1
   extends ReviewPolicyCommitmentV1 {
   readonly policy_consequence_text: string;
 }
 
-/**
- * Compatibility material retained by the V1 candidate schema until its
- * generic successor lands. It is deliberately independent of a meeting
- * provider: the actual visibility policy is selected and bound by the person
- * who approves the private card. Until then the safe default is Only me.
- */
+/** The V1 candidate schema stores this fixed tuple. The approver picks the real visibility policy. */
 export const legacyRestrictedReviewerReviewPolicySnapshotV1:
   ReviewPolicySnapshotV1 = Object.freeze({
   policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
@@ -45,7 +38,6 @@ export const legacyRestrictedReviewerReviewPolicySnapshotV1:
   policy_consequence_sha256: RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_SHA256,
 });
 
-/** V1 candidates may only carry their provider-neutral compatibility tuple. */
 export function assertLegacyReviewPolicySnapshotV1(
   actual: ReviewPolicySnapshotV1,
 ): void {
@@ -82,7 +74,7 @@ export function reviewLineageIdV1(input: {
   }).slice("sha256:".length)}`;
 }
 
-/** Hashes every independent meeting field supplied to extraction. */
+/** Must cover every meeting field supplied to extraction, or a changed input would reuse an old result. */
 export function reviewInputSha256V1(input: {
   readonly meeting: MeetingDocument;
   readonly processor: ReviewProcessorCommitmentV1;
@@ -110,10 +102,7 @@ export function reviewInputSha256V1(input: {
   });
 }
 
-/**
- * The material a human must reconsider. Provider revisions, timestamps, and
- * extraction/evidence identifiers cannot create work on their own.
- */
+/** Provider revisions, timestamps and extraction ids must stay out: alone they cannot create review work. */
 export function reviewSemanticSha256V1(input: {
   readonly meeting: MeetingDocument;
   readonly decisions: DecisionSet;
@@ -137,7 +126,6 @@ export function reviewSemanticSha256V1(input: {
         const value = semanticSignal(signal, signalsById);
         return {
           value,
-          // This key is intentionally canonical and stable across source order.
           key: canonicalJson(value),
         };
       })
