@@ -10,7 +10,7 @@ const { compileDecisionBrief } = await built('packages/organization-processing/d
   compileDecisionBrief(id: string, meeting: unknown, decisions: unknown): Brief };
 const { validateApprovedDecisionSnapshotV2 } = await built('packages/organization-protocol/dist/index.js') as { validateApprovedDecisionSnapshotV2(snapshot: unknown): unknown };
 const { LlmDecisionProcessor } = await built('packages/organization-processing/dist/llm/llm-decision-processor.js') as { LlmDecisionProcessor: new (config: unknown, options: unknown) => {
-  identity: { version: string }; extract(meeting: unknown, context: { processor_version: string; input_fingerprint: string }): Promise<unknown> } };
+  identity: { version: string }; extract(meeting: unknown, context: { processor_version: string }): Promise<unknown> } };
 
 interface Signal { id: string; text: string; subject?: string | null; status?: string; due_at?: string | null; supports_signal_ids?: string[]; evidence: { quote?: string }[] }
 interface Brief { meeting: { title?: string; participants: { id: string; display_name?: string }[] }; decisions: Signal[]; actions: Signal[]; rationales: Signal[] }
@@ -49,7 +49,7 @@ describe('approvalReviewV1', () => {
     const processor = new LlmDecisionProcessor({ adapter_id: 'llm', instance_id: 'local', settings: { model: 'fixture-model' } }, {
       client: { provider: 'fixture-local', generateStructured: async () => ({ content: output }), verifyModel: async () => undefined },
       validateProviderConfig: () => [], identityEndpoint: null, now: () => AT });
-    const decisions = await processor.extract(meeting, { processor_version: processor.identity.version, input_fingerprint: meeting.provenance.canonical_revision });
+    const decisions = await processor.extract(meeting, { processor_version: processor.identity.version });
     const brief = compileDecisionBrief('brief:therm', meeting, decisions);
     expect(brief.decisions.map(decision => decision.evidence.map(span => span.quote))).toEqual([[meeting.content[0]!.text, meeting.content[1]!.text]]);
 
@@ -77,7 +77,7 @@ describe('approvalReviewV1', () => {
     const processor = new LlmDecisionProcessor({ adapter_id: 'llm', instance_id: 'local', settings: { model: 'fixture-model' } }, {
       client: { provider: 'fixture-local', generateStructured: async () => ({ content: output }), verifyModel: async () => undefined },
       validateProviderConfig: () => [], identityEndpoint: null, now: () => AT });
-    const decisions = await processor.extract(meeting, { processor_version: processor.identity.version, input_fingerprint: meeting.provenance.canonical_revision });
+    const decisions = await processor.extract(meeting, { processor_version: processor.identity.version });
     const brief = compileDecisionBrief('brief:tokyo', meeting, decisions);
     // Noon on November 20 in Tokyo.
     expect(brief.actions.map(action => action.due_at)).toEqual(['2026-11-20T03:00:00.000Z']);

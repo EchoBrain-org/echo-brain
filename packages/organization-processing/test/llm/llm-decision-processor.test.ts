@@ -130,7 +130,6 @@ function processor(
 function extractionContext(instance: LlmDecisionProcessor) {
   return {
     processor_version: instance.identity.version,
-    input_fingerprint: meeting.provenance.canonical_revision,
   };
 }
 

@@ -36,7 +36,6 @@ export type ExtractedSignal = DecisionSignal | ActionSignal | RationaleSignal;
 
 export interface DecisionExtractionContext {
   processor_version: string;
-  input_fingerprint: string;
 }
 
 export interface DecisionSet {

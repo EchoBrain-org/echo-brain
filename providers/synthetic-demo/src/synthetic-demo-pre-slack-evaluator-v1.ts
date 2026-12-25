@@ -310,7 +310,6 @@ export async function evaluateNorthstarPreSlackExtractionV1(
     try {
       decisions = await input.processor.extract(meeting, {
         processor_version: input.processor.identity.version,
-        input_fingerprint: `northstar-pre-slack:${meeting.id}`,
       });
     } catch (error) {
       extractionFailures.push(northstarExtractionFailureV1(meeting.id, "decision_processor.extract", error));
