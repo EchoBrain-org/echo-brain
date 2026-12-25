@@ -48,36 +48,6 @@ of the Authority's model work.
 [Personal Claude staging research](../../../deploy/organization-authority/README.md#personal-claude-staging-research)
 covers sign-in, selection and its limits.
 
-## Personal Claude account selection
-
-The staging selection binds **all Authority model work** to one native Claude
-account: Ask for every member, background research and writing, and meeting
-extraction use `claude-sonnet-5-5`. The account pays for requests; ECHO still
-authenticates each caller and revalidates that caller's evidence permissions.
-There is no per-member provider override or automatic OpenRouter fallback.
-
-The reviewed [personal Claude setup](../../../deploy/organization-authority/README.md#personal-claude-staging-research)
-uses the installed wrapper's `login`, `enable` and `status` actions on a fresh
-staging rehearsal, before source admission. Compose names one private marker
-through `ECHO_STAGING_CLAUDE_ACCOUNT_FILE`; its content is exactly
-`{"kind":"echo-staging-claude-account-v1"}`. The service fixes the native home and
-executable. An absent marker selects OpenRouter. Changing provider after source
-admission requires a fresh rehearsal; existing processing state is not migrated.
-
-Native Claude Code owns sign-in and refresh on the machine running it. A laptop
-login does not sign the host in. Native authentication must report `claude.ai`;
-an absent sign-in or cached API-key route stops model work. Requests use empty
-working directories, ECHO-only tools, disabled settings/plugins and no persisted
-SDK conversation. Every native request passes through ECHO's admission gate
-before reaching `api.anthropic.com`; authentication headers are not retained.
-Follow the [operator playbook](../../../docs/operations/PB-OPERATIONS-001-authority-operator-lane.md)
-for host sign-in, canary approval and release checks.
-
-Claude Agent SDK has no separate harness fee; model access uses the selected
-subscription limits or API billing, and infrastructure has its own costs.
-See Anthropic's [subscription usage guidance](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
-and [native sign-in and hosting conditions](https://code.claude.com/docs/en/legal-and-compliance).
-
 ## Offline package check
 
 From the repository root, after installing the production dependencies:
