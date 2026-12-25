@@ -256,7 +256,6 @@ export interface Thread {
   readonly id: string;
   readonly turns: readonly TimelineTurn[];
   readonly home: AskScope;
-  /** Its first question, as the person typed it. */
   readonly name: string;
   readonly asked_at: string;
 }
@@ -297,7 +296,6 @@ export interface Chain {
   /** All an Ask ever sends of it, beside its label: the person's typed questions. */
   readonly questions: readonly string[];
   readonly sent?: string;
-  /** `sent`, or else the name of its newest thread. */
   readonly label: string;
   readonly asked_at: string;
 }
