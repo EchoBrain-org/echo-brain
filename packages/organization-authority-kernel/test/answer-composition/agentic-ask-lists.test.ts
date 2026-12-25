@@ -320,7 +320,7 @@ describe("Ask's declared kinds: the restructure's scenario corpus (ADR-0041)", (
         expect([writer[0]!.evidence, writer[0]!.research.inventories, writer_evidence]).toEqual([[], undefined, ids(1, 8)]);
         expect(writer[0]!.lists).toEqual([{
           id: "L1", source: "pages", filter: OCT4_FILTER, filter_applied: OCT4_APPLIED, complete: true, count: 8, checked: 0, read_at: LIST_READ_AT,
-          members: PAGES.map((page, index) => ({ id: `E${index + 1}`, kind: "page", title: OCT4_TITLES[index], dates: page.dates, date: page.occurred_at, date_kind: "version_created", status: "current", checked: false })),
+          members: PAGES.map((page, index) => ({ id: `E${index + 1}`, kind: "page", title: OCT4_TITLES[index], private: true, dates: page.dates, date: page.occurred_at, date_kind: "version_created", status: "current", checked: false })),
         }]);
         const prompt = h.inputs.find(input => input.system_prompt.startsWith(ANSWER_PROMPT))!.user_prompt;
         for (const page of PAGES) for (const hidden of [page.id, page.receipt_sha256, (page.citation as { permalink: string }).permalink]) expect(prompt).not.toContain(hidden);

@@ -112,6 +112,10 @@ export function describeAgenticEvidenceItemV1(entry: { readonly short: string; r
   };
 }
 
+export function agenticEvidenceIsPrivateV1(item: EvidenceDeskItemV2): boolean {
+  return item.visibility === "only_me" || item.visibility === "approver_only";
+}
+
 export function citationOfAgenticEvidenceItemV1(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV8 {
   // A workspace item cites only in the V8 answer; a V7 catalog never offers its source (research tool contract v1).
   if (isPersonWorkspaceCitationV1(item.citation)) throw new AuthorityOperationError('invalid_output', 'A workspace item has no V7 citation');

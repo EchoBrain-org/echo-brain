@@ -3,7 +3,7 @@ import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerResponseV8 } f
 import { describe, expect, it } from "vitest";
 import { agenticAskContextBudgetBytesV1 } from "../../../src/answer-composition/agentic-ask-v1.js";
 import {
-  ANSWER_FOLLOW_UPS_PROMPT, ANSWER_PROMPT, answerBlocksFollowUpsSchema, answerBlocksSchema, answerBlocksSinceFollowUpsSchema,
+  ANSWER_FOLLOW_UPS_PROMPT, ANSWER_MIXED_FOLLOW_UPS_PROMPT, ANSWER_PROMPT, answerBlocksFollowUpsSchema, answerBlocksSchema, answerBlocksSinceFollowUpsSchema,
 } from "../../../src/answer-composition/agentic-ask-v1-model-protocol.js";
 import { agenticAskAnswerSha256V1 } from "../../../src/answer-composition/agentic-ask-v1-response.js";
 import type { AgenticEvidenceBundleV1 } from "../../../src/answer-composition/agentic-evidence-bundle-v1.js";
@@ -88,11 +88,11 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
       await run.render();
       const prompt = run.inputs[0]!.system_prompt;
       expect(prompt).not.toContain("For a mixed request");
-      expect(prompt).toContain('"owner":"<who does it>"');
+      expect(prompt.endsWith(ANSWER_FOLLOW_UPS_PROMPT)).toBe(true);
     }
     const run = alone({ bundle: bundle([privateRecord, decided]), replies: [answered([])], request_id: REQUEST });
     await run.render();
-    expect(run.inputs[0]!.system_prompt).toContain("For a mixed request");
+    expect(run.inputs[0]!.system_prompt.endsWith(ANSWER_MIXED_FOLLOW_UPS_PROMPT)).toBe(true);
     expect(run.inputs[0]!.schema).toBe(answerBlocksFollowUpsSchema);
   });
 

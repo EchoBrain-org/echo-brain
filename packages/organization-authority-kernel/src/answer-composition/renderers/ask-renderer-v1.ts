@@ -12,6 +12,7 @@ import {
   ANSWER_BLOCK_CATALOG,
   ANSWER_BLOCKS_PROMPT,
   ANSWER_FOLLOW_UPS_PROMPT,
+  ANSWER_MIXED_FOLLOW_UPS_PROMPT,
   ANSWER_SINCE_PROMPT,
   answerBlocksFollowUpsSchema,
   answerBlocksSchema,
@@ -32,7 +33,7 @@ import {
 } from "../agentic-ask-v1-model-protocol.js";
 import { agenticAskAnswerSha256V1, agenticAskResponseFitsV1 } from "../agentic-ask-v1-response.js";
 import {
-  agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
+  agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceIsPrivateV1, agenticEvidenceLabelV1, citationOfAgenticEvidenceItemV8, describeAgenticEvidenceItemV1, type AgenticEvidenceBundleItemV1,
   type AgenticEvidenceBundleV1,
 } from "../agentic-evidence-bundle-v1.js";
 import {
@@ -166,9 +167,6 @@ function withNote(text: string, note: string): string {
   const end = /[.!?]+$/u.exec(text);
   return end === null ? `${text} ${note}` : `${text.slice(0, end.index).trimEnd()} ${note}${end[0]}`;
 }
-function privateItem(item: Entry["item"]): boolean {
-  return item.visibility === "only_me" || item.visibility === "approver_only";
-}
 
 function folded(value: string): string { return value.toLowerCase().replace(/\s+/gu, " ").trim(); }
 /** A later clean open of the same returned body resolves an earlier limited one. */
@@ -235,7 +233,11 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         const id = cleanId(short);
         return id === null ? undefined : byShort.get(id);
       };
-      const describe = (entry: Entry) => describeAgenticEvidenceItemV1(entry, timeZone);
+      const writerItem = (entry: Entry) => ({
+        ...describeAgenticEvidenceItemV1(entry, timeZone),
+        ...(agenticEvidenceIsPrivateV1(entry.item) ? { private: true } : {}),
+        text: entry.item.text,
+      });
       /** A month and day with no year is the nearest such day to one the item records, or to today when it records none. */
       const daysOf = (entry: Entry): ReadonlySet<string> => {
         const { dates, date } = agenticEvidenceDatesV1(entry.item, timeZone);
@@ -293,9 +295,16 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           notices: [...bundle.coverage.notices], omitted_evidence_items: bundle.items.filter(entry => entry.item.text !== undefined).length,
         },
       };
-      const writerPrompt = [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [ANSWER_FOLLOW_UPS_PROMPT] : [])].join("\n\n");
+      const mixedVisibility = (entries: readonly Entry[]) => entries.some(entry => agenticEvidenceIsPrivateV1(entry.item))
+        && entries.some(entry => !agenticEvidenceIsPrivateV1(entry.item));
+      const promptFor = (mixed: boolean) => {
+        const draftPrompt = mixed ? ANSWER_MIXED_FOLLOW_UPS_PROMPT : ANSWER_FOLLOW_UPS_PROMPT;
+        return [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [draftPrompt] : [])].join("\n\n");
+      };
+      const mayBeMixed = drafting && mixedVisibility(bundle.items);
+      const budgetedPrompt = promptFor(mayBeMixed);
       const writerSchema = earlier === undefined ? (drafting ? answerBlocksFollowUpsSchema : answerBlocksSchema) : (drafting ? answerBlocksSinceFollowUpsSchema : answerBlocksSinceSchema);
-      const promptBudget = input.prompt_budget(writerPrompt);
+      const promptBudget = input.prompt_budget(budgetedPrompt);
       const contextBudget = Math.max(0, promptBudget - bytes(JSON.stringify({ ...answerContext, lists: [], evidence: [] })));
       const fits = (cap: number) => bytes(JSON.stringify(writerListsWith(cap))) <= contextBudget / 2;
       let low = 0, high = Math.max(0, ...writerOrder.map(list => list.members.length));
@@ -306,7 +315,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const cited = [...new Set(bundle.plan.flatMap(part => part.needs.flatMap(need => need.evidence)))].map(short => entryOf(short)).filter((entry): entry is Entry => entry?.cited_by_plan === true);
       const evidence: Entry[] = []; let evidenceBytes = 0;
       const admit = (entry: Entry) => {
-        const cost = bytes(JSON.stringify({ ...describe(entry), text: entry.item.text })) + 1;
+        const cost = bytes(JSON.stringify(writerItem(entry))) + 1;
         if (evidence.includes(entry) || evidenceBytes + cost > writerBudget) return;
         evidence.push(entry); evidenceBytes += cost;
       };
@@ -318,6 +327,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const textGiven = new Set(evidence.map(entry => entry.short));
       const shownRows = new Set(writerLists.flatMap(list => list.members.map(member => member.id)).filter(short => !textGiven.has(short)));
       const writerShown: readonly string[] = Object.freeze([...evidence.map(entry => entry.short), ...shownRows]);
+      const writerPrompt = mayBeMixed && !mixedVisibility(writerShown.map(short => byShort.get(short)!)) ? promptFor(false) : budgetedPrompt;
       input.on_context?.(writerShown);
       const notShown = { lists: lists.length - writerLists.length, list_rows: lists.reduce((sum, list) => { const shown = writerById.get(list.id); return sum + (shown === undefined ? list.members.length : shown.members_omitted ?? 0); }, 0) };
       const noteRoom = writerBudget - evidenceBytes - bytes(`"research_notes":,`);
@@ -356,7 +366,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         ...answerContext,
         ...researchNotes,
         lists: writerLists,
-        evidence: evidence.map(entry => ({ ...describe(entry), text: entry.item.text })),
+        evidence: evidence.map(writerItem),
       }, writerSchema, parse);
       const answer = written === null ? null : written.value ?? last.answer;
       const noReply = written !== null && answer === null;
@@ -433,7 +443,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         };
         const statementOf = (text: string, shorts: readonly string[]): Statement => {
           const indexes = cite(shorts);
-          return { text, citation_indexes: indexes, private: indexes.some(index => privateItem(used[index]!.item)) };
+          return { text, citation_indexes: indexes, private: indexes.some(index => agenticEvidenceIsPrivateV1(used[index]!.item)) };
         };
 
         type Naming = { readonly list: AgenticWriterListV1; readonly noun: AgenticListNounFormsV1; readonly selected: readonly AgenticWriterListMemberV1[]; readonly which: boolean; readonly where?: AgenticListSelectionV1; readonly by_id: boolean };
@@ -513,7 +523,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           return kept === undefined ? [] : [{ text: kept.text, shorts: kept.shorts, read: kept.read, uses: kept.uses, shape: PROSE, item: sentence.item }];
         });
 
-        const statementKeyOf = (sentence: Laid) => JSON.stringify([sentence.text, [...new Set(sentence.shorts.map(keyOf))].sort(), sentence.shorts.some(short => privateItem(byShort.get(short)!.item))]);
+        const statementKeyOf = (sentence: Laid) => JSON.stringify([sentence.text, [...new Set(sentence.shorts.map(keyOf))].sort(), sentence.shorts.some(short => agenticEvidenceIsPrivateV1(byShort.get(short)!.item))]);
         const fallbackLists: { readonly id: AgenticListIdV1; readonly members?: readonly string[] }[] = [];
         if (reply === null && withheld.size > 0) listGaps.push({ text: LIST_DROPPED_GAP, partial: true });
         if (reply === null) {

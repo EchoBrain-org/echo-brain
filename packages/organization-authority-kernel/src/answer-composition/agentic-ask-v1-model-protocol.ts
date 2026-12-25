@@ -820,6 +820,7 @@ export const ANSWER_PROMPT = [
   "Write a direct answer:",
   "- Lead with the direct answer, then the facts that support or qualify it, in plain words a busy reader can scan. Use a compact paragraph for a narrative answer, or checklist-style sentences when the question asks for prerequisites, conditions, or several parallel items. Never leave out something the question asks for to stay short.",
   "- Every factual answer sentence cites the ids that support it, and only those, in \"evidence\". Never write ids such as E4 or L1 in the sentence text. Use only the evidence and lists; never guess or add outside knowledge.",
+  "- Evidence and list rows marked \"private\": true are for the asker's own answer. A handoff can include the asker's explicit instructions and facts independently supported for that audience by non-private evidence. Never turn private context into an instruction for others.",
   "- Answer only what was asked. Do not add facts about other topics, customers or projects. If the question asks about something the evidence does not cover, put that missing fact in \"not_found\"; do not substitute a related answer, and do not guess who or what the question means.",
   "- source_catalog describes source capabilities, not extra questions to answer. Do not report an unrequested discussion, document or approval as missing when the requested fact is already supported.",
   "- Search limitations such as \"I couldn't find a matching decision\" belong in \"not_found\", not in cited \"sentences\". If neither the evidence nor a list answers the question, return {\"blocks\":[{\"block\":\"answer\",\"sentences\":[{\"text\":\"<what could not be found>\",\"evidence\":[]}]}],\"not_found\":[\"<the requested fact>\"]}: that sentence cites nothing, so it is not shown, and the reader is told what \"not_found\" names. Do not attach unrelated citations just because those sources were retrieved.",
@@ -890,17 +891,29 @@ export const ANSWER_SINCE_PROMPT = [
   "Add \"since\" to the JSON object you reply with: {\"since\":[{\"text\":\"<what is different now>\",\"evidence\":[\"E2\"]}]}",
 ].join("\n");
 
-export const ANSWER_FOLLOW_UPS_PROMPT = [
+const ANSWER_FOLLOW_UPS_RULES = [
   "Follow-ups: \"follow_ups\" holds tasks you draft for the person. Each is saved unsent in their own list, where they send, edit or dismiss it. These are new drafts, not the follow-ups the evidence holds.",
-  "- When the person asks for a task to be handed to someone or tracked, or clearly describes a task that still needs doing, draft it. Otherwise give \"follow_ups\": []. Never ask in your answer whether they want one: the draft is the question.",
-  "- \"task\": what needs doing, one short line in your own words that starts with a verb. Never copy a title or a sentence from a ticket, a page or a message into it.",
-  "- \"owner\": the name of the person who should do it, as the question or the evidence gives it; \"me\" or \"I\" is asked_by. Leave it out when no one is named.",
+  "- Draft work the person asks to hand off or track, or clearly describes as needing to be done. For a status question alone or no new task, give \"follow_ups\": []. Never recreate existing follow-ups just because you found them. Never ask whether the person wants a draft.",
+  "- Draft each distinct requested action once. Make separate drafts for private next steps and handoff tasks, even when the handoff has no named owner. Keep private details and links out of drafts for others. Never infer delegation from a private note.",
+  "- Each saved \"task\" must stand alone. Start with a verb. Repeat the subject and item identifiers, quantities, locations, dates, times and timing qualifiers even when they appear in the answer or due_on. Use your own words. Never copy a title or sentence from a ticket, page or message.",
+  "- Set \"owner\" only for a named person the question or evidence identifies as responsible. In the question, \"me\" or \"I\" means asked_by. For a role or group, keep it in the task and omit owner. Omit owner when unknown.",
   "- A request to ask, tell or have someone do something is that person's task: \"ask Maya to send the slides\" is \"Send the slides\" for Maya. The person sends it to her from ECHO.",
-  "- \"due_on\": the day it is due, YYYY-MM-DD; leave it out when no day is given. Turn a relative day into a date from today and time_zone: \"tomorrow\" is the day after today, and a weekday such as \"Friday\" is the next such day after today.",
+  "- Use \"due_on\" for the due day only, YYYY-MM-DD. Resolve relative days in the question from today and time_zone. A weekday such as \"Friday\" means the next such day after today. Resolve relative dates in evidence against the source's stated reference day. If the day is unclear, omit due_on and keep the timing in the task. Never invent a time.",
   "- \"about\": the id of the one evidence item the task is about; leave it out when there is none.",
   "- A request for a follow-up is not a question: never put it in \"not_found\". Your answer still says only what the evidence supports.",
   "",
+];
+
+export const ANSWER_FOLLOW_UPS_PROMPT = [
+  ...ANSWER_FOLLOW_UPS_RULES,
   "Add \"follow_ups\" to the JSON object you reply with: {\"follow_ups\":[{\"task\":\"<what needs doing>\",\"owner\":\"<who does it>\",\"due_on\":\"YYYY-MM-DD\"}]}",
+].join("\n");
+
+export const ANSWER_MIXED_FOLLOW_UPS_PROMPT = [
+  ...ANSWER_FOLLOW_UPS_RULES,
+  "For a mixed request, give the shared summary, then separate \"Handoff\" and \"Private\" blocks with their own citations. Keep personal actions and private details out of the shared summary and handoff.",
+  "Add \"follow_ups\" alongside \"blocks\". Include when and where in each task. For example, if the crew must test equipment at a scheduled event (E3) and Lee has a private call (E7), draft both as follows.",
+  "{\"follow_ups\":[{\"task\":\"Test both M72 microphones for EV-82 on May 6 at 2 PM in Studio B and log results\",\"due_on\":\"2026-05-06\",\"about\":\"E3\"},{\"task\":\"Call the sponsor on the morning of May 5 about the EV-82 budget cap\",\"owner\":\"Lee\",\"due_on\":\"2026-05-05\",\"about\":\"E7\"}]}",
 ].join("\n");
 
 /** Goes last in the repair's user content, never in the system prompt, so the repair keeps the rejected call's cached prefix. */
@@ -931,4 +944,8 @@ export const FOLLOW_UPS_STEP_GUIDANCE = [
   "- A follow-up's dates are ECHO's own: created, sent (to its owner) and reassigned; list follow_ups by them with since, until and date_field. Its due date belongs to the item it follows and is never a filter. Its \"decision\" link names the decision's records: open them for its meeting, participants and approval.",
 ].join("\n");
 
-export const FOLLOW_UPS_ANSWER_GUIDANCE = "Follow-ups (provenance.kind \"follow_up\") are ECHO's shared follow-ups of approved decisions. A follow-up's \"owner\" is the person it is assigned to: the asker's tasks include the follow-ups they own. Its \"status\" is ECHO's state of the follow-up: open, done, not sent yet (not yet sent to its owner) or not relevant; it is not the linked ticket's or page's own status. Name a follow-up by its title, and keep its owner, status and due date with it.";
+export const FOLLOW_UPS_ANSWER_GUIDANCE = [
+  "For each follow-up (provenance.kind \"follow_up\"), keep its title, owner, status and due date together. The status describes the follow-up in ECHO, independent of any linked item's status.",
+  "- \"not sent yet\" means a draft whose named owner is only proposed. \"No owner yet\" means unassigned. A private draft alone establishes neither an assignment nor an approved action.",
+  "- Count an open follow-up as the asker's work only when they own it. Keep drafts, done and not relevant items separate from open work. Report an approved commitment only when the evidence supports it.",
+].join("\n");

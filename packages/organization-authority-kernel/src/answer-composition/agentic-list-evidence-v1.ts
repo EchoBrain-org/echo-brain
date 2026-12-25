@@ -1,7 +1,7 @@
 import type { EvidenceDeskDateKindV1 } from "../shared/evidence-desk-v1.js";
 import type { EvidenceDeskItemV2 } from "../shared/evidence-desk-v2.js";
 import { evidenceDayV1, matchesEvidenceDateV1, type EvidenceDateFieldV1, type EvidenceDateSelectionV1, type EvidenceDatesV1 } from "../shared/temporal-query-v1.js";
-import { agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceLabelV1 } from "./agentic-evidence-bundle-v1.js";
+import { agenticEvidenceAttributesV1, agenticEvidenceDatesV1, agenticEvidenceIsPrivateV1, agenticEvidenceLabelV1 } from "./agentic-evidence-bundle-v1.js";
 import type { AgenticResearchNeedV1 } from "./agentic-research-v1.js";
 
 /**
@@ -278,6 +278,7 @@ export interface AgenticWriterListMemberV1 {
   readonly id: string;
   readonly kind: string;
   readonly title: string;
+  readonly private?: true;
   readonly dates?: EvidenceDatesV1;
   readonly date?: string;
   readonly date_kind?: EvidenceDeskDateKindV1 | "unspecified";
@@ -315,6 +316,7 @@ export function agenticWriterListMemberV1(entry: { readonly short: string; reado
   const attributes = agenticEvidenceAttributesV1(item, timeZone);
   return Object.freeze({
     id: entry.short, kind: item.kind, title: agenticEvidenceLabelV1(item, timeZone, true),
+    ...(agenticEvidenceIsPrivateV1(item) ? { private: true as const } : {}),
     ...agenticEvidenceDatesV1(item, timeZone),
     ...(attributes?.status === undefined ? {} : { status: attributes.status }),
     ...(attributes?.owner === undefined ? {} : { owner: attributes.owner }),
