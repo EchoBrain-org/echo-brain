@@ -427,6 +427,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'documents.save': {
       const { expect, document_id } = params as Params<'documents.save'>;
+      // Main sets `out` to the file the person chose. The page sends only a handle, never a path.
       const out = (params as { out?: unknown }).out;
       if (typeof out !== 'string' || !valid(validatePersonDocumentIdV1, document_id)) return code('invalid_request');
       return forAccount(method, expect, ['documents', 'download-v2', option('document-id', document_id), option('out', out)],
@@ -523,6 +524,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     case 'employees.reissue': {
       const { expect, email } = params as Params<'employees.reissue'>;
       const name = (params as { name?: unknown }).name;
+      // Main sets `out` to a file in the private folder it made. The page never supplies a path.
       const out = (params as { out?: unknown }).out;
       if (typeof out !== 'string' || !employeeText(email, EMAIL_MAX_CHARACTERS) || (method === 'employees.invite' && !employeeText(name))) {
         return code('invalid_request', true);
