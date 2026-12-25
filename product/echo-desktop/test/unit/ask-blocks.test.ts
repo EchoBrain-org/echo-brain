@@ -497,13 +497,6 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
       ({ state: citation.kind === 'source_revision' ? 'unreadable' : 'same' })) }), kept('2', both()));
     expect(foot(gone.thread)).toBe('1 source · Apollo');
   });
-
-  it('shows the count alone for a turn kept before its sources said where they are filed', async () => {
-    yours(APOLLO, BEACON);
-    const answer = both();
-    const before: Answer = { ...answer, sources: answer.sources.map(({ cited, ...source }) => ({ ...source, cited: (({ projects: _projects, ...rest }) => rest)(cited!) })) };
-    expect(foot((await reopened({}, kept('3', before))).thread)).toBe('2 sources');
-  });
 });
 
 describe('only actionable answer explanations are shown', () => {

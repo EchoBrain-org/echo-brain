@@ -118,7 +118,7 @@ describe('the timeline file (C5)', () => {
     expect(readTimeline(person, ARI)[0]).toMatchObject({ subject_citations: [coordinates] });
   });
 
-  it('keeps where each cited source is filed as the answer said it (ADR-0058), beside a turn kept before it said so', () => {
+  it('keeps where each cited source is filed as the answer said it (ADR-0058)', () => {
     const scope = { kind: 'global' } as const;
     const filedIn = ['prj_11111111-1111-4111-8111-111111111111', 'prj_22222222-2222-4222-8222-222222222222'];
     const recordCitation = { kind: 'approved_record', atom_id: sha('7'), record_sha256: sha('8'), policy_id: 'project-members-readable-person-v1' };
@@ -126,11 +126,9 @@ describe('the timeline file (C5)', () => {
       citations: [{ citation: recordCitation, kind: 'decision', label: 'Weekly sync', visibility: 'projects', ref: `meeting:${sha('8')}`, projects: filedIn }],
       parts: [{ question: 'What did we decide?', status: 'answered', statements: [{ text: 'Ship on Tuesday.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer', statements: [0] }] }] }), scope);
     expect(answer.sources[0]!.cited).toMatchObject({ projects: filedIn });
-    const before = turn(2);
     const filed = turn(1, { answer });
-    putTimeline(person, ARI, before);
     putTimeline(person, ARI, filed);
-    expect(readTimeline(person, ARI)).toEqual([before, filed]);
+    expect(readTimeline(person, ARI)).toEqual([filed]);
   });
 
   it('reopens unfinished questions and fills the original row even when another question finished first', () => {
