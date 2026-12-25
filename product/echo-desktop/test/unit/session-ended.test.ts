@@ -35,7 +35,7 @@ describe('a refresh that ended the session', () => {
   });
 
   it.each([
-    ['reauthentication_required', 'ECHO asks you to sign in once a year.'],
+    ['reauthentication_required', 'ECHO asks you to sign in from time to time.'],
     ['sign_in_required', 'Your sign-in ended.'],
   ] as const)('%s: says why, and Sign in again goes straight to the same organization', async (reason, why) => {
     status = { ...signedOut, session_ended: { reason, authority: ACCOUNT.authority } };

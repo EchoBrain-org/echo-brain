@@ -18,7 +18,7 @@ export function SignedOut({ state }: { state: State }) {
       <div class="signin" data-testid="signed-out">
         <p class="lead">{ended ? 'Sign in again to use ECHO' : 'Sign in to use ECHO'}</p>
         {ended && (
-          <p data-testid="signin-reason">{ended.reason === 'reauthentication_required' ? 'ECHO asks you to sign in once a year.' : 'Your sign-in ended.'}</p>
+          <p data-testid="signin-reason">{ended.reason === 'reauthentication_required' ? 'ECHO asks you to sign in from time to time.' : 'Your sign-in ended.'}</p>
         )}
         {ended ? (
           <button type="button" class="primary-button small" data-testid="signin-again" disabled={waiting} onClick={() => void signIn(ended.authority)}>

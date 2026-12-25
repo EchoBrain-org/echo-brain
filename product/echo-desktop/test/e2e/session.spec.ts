@@ -161,7 +161,7 @@ test('past the limit of a session, ECHO asks to sign in again in plain words, ne
   const { page, app, userData } = run;
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByTestId('signed-out')).toContainText('Sign in again to use ECHO');
-  await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in once a year.');
+  await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in from time to time.');
   expect(refreshes()).toHaveLength(0);
   // The call that asked for the refresh says why; the calls waiting behind it say signed out. None says the account changed.
   const log = () => readFileSync(join(userData, 'logs', 'desktop.log'), 'utf8');
@@ -180,7 +180,7 @@ test('past the limit of a session, ECHO asks to sign in again in plain words, ne
   await emit(app, 'echo-test:kill-host');
   await expect.poll(async () => (await host('app.status', {})).value?.session_ended, { timeout: 10_000 })
     .toEqual({ reason: 'reauthentication_required', authority: 'https://authority.example' });
-  await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in once a year.');
+  await expect(page.getByTestId('signin-reason')).toHaveText('ECHO asks you to sign in from time to time.');
   await page.getByTestId('signin-again').click();
   await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
   await expect(page.getByTestId('signin-reason')).toHaveCount(0);
