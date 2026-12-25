@@ -331,10 +331,11 @@ test("a slow run is saved with its result and its time, and the next run starts 
     ask: completedRun(askCase, [ticket("THERM-46")], { writer_evidence: ["E1"], response: { outcome: "answered", parts: [{ statements: [{}] }], citations: [{}] } }).result,
     approved_record: t1CardRun().run.result,
   };
-  // Every run works for ten minutes, and like the Authority the client refuses a second run while one is running.
+  // An hour is far longer than the Authority lets one model call stay silent. Like the Authority, the client refuses a second run while one is running.
   const minute = 60_000;
+  const hour = 60 * minute;
   const runs = new Map();
-  const running = run => Date.now() - run.started < 10 * minute;
+  const running = run => Date.now() - run.started < hour;
   const client = {
     async startResearchEval({ trigger }) {
       if ([...runs.values()].some(running)) throw Object.assign(new Error("A research run is already running for this person"), { code: "conflict" });
@@ -350,10 +351,10 @@ test("a slow run is saved with its result and its time, and the next run starts 
   await main(["run", "--run", "--model", "loop-a", "--split", "development", "--trials", "2", "--out", out, "--only", "bug-fix-dates-vs-dvt-review,approved-record-t1-two-decimal-display"], { client, poll_ms: 0 });
   const saved = savedRunFiles(out).map(({ run }) => [run.trigger, run.budget, run.trial, run.error?.code ?? run.outcome, run.result?.research.stop.reason, run.elapsed_ms]);
   assert.deepEqual(saved, [
-    ["approved_record", "background", 1, "completed", "finished", 10 * minute],
-    ["approved_record", "background", 2, "completed", "finished", 10 * minute],
-    ["ask", "live", 1, "completed", "finished", 10 * minute],
-    ["ask", "live", 2, "completed", "finished", 10 * minute],
+    ["approved_record", "background", 1, "completed", "finished", hour],
+    ["approved_record", "background", 2, "completed", "finished", hour],
+    ["ask", "live", 1, "completed", "finished", hour],
+    ["ask", "live", 2, "completed", "finished", hour],
   ]);
 });
 
