@@ -88,19 +88,21 @@ describe('follow-ups from a chat: the sink and the store', () => {
 });
 
 describe('follow-ups from a chat: Home and who sees them', () => {
-  it('links a meeting task back to its private summary only for its creator and only for a supporting client', async () => {
+  it('links a meeting task back to its private summary only for its creator', async () => {
     const f = await chatFollowUpsFixture();
     const [item_id, typed] = f.draft('ari', [SEND_THE_PLAN, { task: 'Book the pilot room' }]);
     const contextId = 'ctx_' + 'a'.repeat(64);
     const app = createPersonOpenItemsV1({ ...f.openItemsOptions, meetingOrigin: id => id === item_id ? contextId : undefined });
     const request = { schema_version: 1, operation: 'item', item_id: item_id! } as const;
-    expect((await app.item({ access_token: 'ari', request })).item).not.toHaveProperty('meeting_origin');
-    expect((await app.item({ access_token: 'ari', request, meeting_sources: true })).item.meeting_origin).toBe(contextId);
+    expect((await app.item({ access_token: 'ari', request })).item.meeting_origin).toBe(contextId);
     // The page says "from a meeting" when the field is there, so a follow-up from a chat leaves it out.
-    expect((await app.item({ access_token: 'ari', request: { ...request, item_id: typed! }, meeting_sources: true })).item).not.toHaveProperty('meeting_origin');
-    await expect(app.item({ access_token: 'mina', request, meeting_sources: true })).rejects.toMatchObject({ code: 'not_found' });
+    expect((await app.item({ access_token: 'ari', request: { ...request, item_id: typed! } })).item).not.toHaveProperty('meeting_origin');
+    await expect(app.item({ access_token: 'mina', request })).rejects.toMatchObject({ code: 'not_found' });
     await f.sendItem('ari', item_id!, true);
-    expect((await app.item({ access_token: 'mina', request, meeting_sources: true })).item.meeting_origin).toBeNull();
+    expect((await app.item({ access_token: 'mina', request })).item.meeting_origin).toBeNull();
+    await f.finishImpactRun();
+    const fromRun = createPersonOpenItemsV1({ ...f.openItemsOptions, meetingOrigin: () => contextId });
+    expect((await fromRun.item({ access_token: 'ari', request: { ...request, item_id: f.items.forRun(f.runId)[0]!.item_id } })).item).not.toHaveProperty('meeting_origin');
   });
 
   it("lists the creator's unsent ones as Home's drafts, newest first, with the right to edit and send them", async () => {

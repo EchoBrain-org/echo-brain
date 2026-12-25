@@ -843,7 +843,7 @@ export class PersonAuthorityClient {
 
   async runs<K extends PersonRunsRequestV1['operation']>(accessToken: string, value: Extract<PersonRunsRequestV1, { readonly operation: K }>, signal?: AbortSignal): Promise<PersonRunsResultsV1[K]> {
     const request = validatePersonRunsRequestV1(value);
-    return this.json({ path: PERSON_RUNS_PATH_V1, headers: { 'x-echo-meeting-sources': '1' }, body: request, validate_request: validatePersonRunsRequestV1,
+    return this.json({ path: PERSON_RUNS_PATH_V1, body: request, validate_request: validatePersonRunsRequestV1,
       validate_response: value => validatePersonRunsResultV1(request.operation, value), access_token: accessToken,
       maximum_response_bytes: PERSON_RUNS_MAX_RESPONSE_BYTES_V1, timeout_ms: DEFAULT_TIMEOUT_MS, signal }) as Promise<PersonRunsResultsV1[K]>;
   }

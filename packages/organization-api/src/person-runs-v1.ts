@@ -93,7 +93,7 @@ export interface PersonOpenItemCurrentV1 {
   readonly assignee?: string; readonly status?: string; readonly due_at?: string;
 }
 export interface PersonOpenItemV1 {
-  /** Only a creator gets the private meeting link. Other authorized task readers see its origin category. */
+  /** Present only for a follow-up filed from a meeting. The creator gets the private meeting link; any other reader gets null. */
   readonly meeting_origin?: string | null;
   readonly item_id: string;
   /** Null for a follow-up from a chat, which has no run and no decision. */
