@@ -125,8 +125,9 @@ person goes to another page.
   cancel id, renders the answer in the blocks the writer arranged it in, and
   keeps each turn with `timeline.put`. Answer layout v1
   ([ADR-0045](../decisions/ADR-0045-ask-answer-layout.md)) and the plain
-  answer are retired. The timeline file is version 2: `timeline.read` finds no
-  turns in a file of another version, and the next question keeps that file
+  answer are retired. `timeline.read` first deletes the files of every other
+  account. The timeline file is version 2: the read finds no turns in the
+  account's own file of another version, and the next question keeps that file
   aside as `<digest>.unread.json`. A turn the page cannot show stays in the
   file. Opening an old turn runs `ask.check`, a content-free check that its
   sources are still readable.
