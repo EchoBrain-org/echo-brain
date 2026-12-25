@@ -273,5 +273,4 @@ research-loop `trace` command that read them were retired on 2026-11-09; the
 path answers 404 and stays reserved.
 
 See also: [impact checks and open items](impact-checks-and-open-items.md),
-[global and project Ask](../features/global-project-ask-v1.md),
 [permissions](../components/permissions.md).

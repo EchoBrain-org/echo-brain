@@ -1,13 +1,11 @@
 # Project documents V1
 
-Status: source-tested. Release acceptance is a separate claim, and no [qualification record](../qualification/README.md) covers this feature yet. This feature adds file custody and retrieval without approving document contents as decisions. The accepted extension to the earlier text-only scope is [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md). The subsequent [global/project Ask](global-project-ask-v1.md), authorized by ADR-0015, now answers from usable extracted document evidence with source citations.
+Status: source-tested. Release acceptance is a separate claim, and no [qualification record](../qualification/README.md) covers this feature yet. This feature adds file custody and retrieval without approving document contents as decisions. The accepted extension to the earlier text-only scope is [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md). [Ask](../architecture/ask-and-research.md#uploaded-originals) answers from the extracted text with source citations.
 
-The [upload projects and sharing](upload-projects-and-sharing.md) feature
-extends admission to several projects with a separate sharing page, V2 document
-reads and a V9 storage baseline. The V1 routes described here are retired
+The V1 document routes are retired
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). Documents
-uploaded as V1 stay readable through the V2 routes and keep their single
-project link; that singleton behavior does not apply to V2 uploads.
+uploaded as V1 stay readable through the V2 routes and hold at most one project
+link.
 
 ## User behavior
 
@@ -127,4 +125,4 @@ Historical SQL remains in Git history. New bootstrap uses the current fresh-stat
 
 The optional offline V7-to-V8 copier was later removed with the other pre-V10 lanes, since current releases accept only fresh state at the current baseline. Exact candidate release, matched client/Authority installation and a bounded live rehearsal remain required.
 
-Focused proofs cover larger Markdown, exact-limit rejection, real PDF/DOCX extraction, byte-exact download, immutable retry, shared-custody departure, new-member history, private association, minimal receipt recovery, keyset continuation, cross-operation request conflicts, project scope, bounded extraction, restart leases and interrupted transfer. Link/video capture, OCR, legacy `.doc` and cross-document semantic analysis remain outside this release; document Ask shipped separately with [global/project Ask](global-project-ask-v1.md).
+Focused proofs cover larger Markdown, exact-limit rejection, real PDF/DOCX extraction, byte-exact download, immutable retry, shared-custody departure, new-member history, private association, minimal receipt recovery, keyset continuation, cross-operation request conflicts, project scope, bounded extraction, restart leases and interrupted transfer. Link/video capture, OCR, legacy `.doc` and cross-document semantic analysis remain outside this release.

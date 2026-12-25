@@ -347,8 +347,8 @@ tool capture. Jira (tickets, and Jira projects for V8) and Confluence (pages, an
 for V8) are the live readers. Ask reads no Slack, and read status is not
 exposed to clients.
 
-The dispatcher must preserve the [global and project Ask](../features/global-project-ask-v1.md)
-scope rules: an unmapped project excludes live external reads. Provider selection and
+The dispatcher must preserve the [Ask scope rules](ask-and-research.md#route-and-contract):
+an unmapped project excludes live external reads. Provider selection and
 bindings are server-owned. Project/channel mappings and any provider-specific
 retention rules require their own implementation decisions rather than being
 inferred from this generic interface.

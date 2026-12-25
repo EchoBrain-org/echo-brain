@@ -165,7 +165,7 @@ Confluence; they are not retained originals. Project leads configure one Jira pr
 the server validates it and bounds each project Ask to that stable Jira project ID
 under the asker’s own connection. Unmapped projects never fall back to global Jira.
 Ask keeps the
-[global/project Ask](../features/global-project-ask-v1.md) scope rules: global
+[Ask scope rules](ask-and-research.md#route-and-contract): global
 scope includes authorized originals and approved records; explicit project
 scope is restricted to readable associated context. Uploaded sources remain
 unapproved evidence. The source-card behavior below describes approved

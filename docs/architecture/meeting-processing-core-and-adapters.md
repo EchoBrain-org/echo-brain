@@ -497,7 +497,7 @@ disclosing content after project access is lost.
 Person documents carry `on_request` analysis policy. Admission and extraction
 do not invoke the meeting decision processor, create approval proposals or publish
 approved records. This implementation adds no requested-analysis API;
-[global/project Ask](../features/global-project-ask-v1.md) answers from
+[Ask](ask-and-research.md#uploaded-originals) answers from
 extracted document evidence. Existing meeting sources retain their explicitly
 composed `automatic` decision workflow; common admission does not imply every
 source executes every downstream stage.
