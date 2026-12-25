@@ -17,7 +17,7 @@ import type {
   DecisionSet,
   MeetingDocument,
 } from "../../src/core/index.js";
-import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, insertProgress, meeting, NEXT_CUTOFF, nextCursor, REVIEW_POLICY, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
+import { ADMITTED_AT, ADVANCED_AT, assertActionable, database, databases, decisions, FIXTURE_PROCESSOR_VERSION, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, insertProgress, meeting, NEXT_CUTOFF, nextCursor, SHA, sourceCursor } from './fixtures/sqlite-meeting-state.js';
 afterEach(() => { for (const value of databases.splice(0)) value.close(); });
 
 function stateFixture() {
@@ -39,7 +39,6 @@ async function actionableFixture() {
     admission: current,
     meeting,
     decisions,
-    review_policy: REVIEW_POLICY,
   });
   assertActionable(candidate);
   return { value, state, current, candidate };
@@ -69,7 +68,7 @@ function insertDecision(value: Database.Database, approvalId: string, snapshotSh
 async function stageRevision(state: SqliteAuthorityMeetingProcessingStateV1, admission: AdmittedMeetingProcessingAdmissionV1, label: string) {
   const revised: MeetingDocument = { ...meeting, provenance: { ...meeting.provenance, canonical_revision: `sha256:note-${label}` },
     content: [{ id: "block-revised", kind: "note", text: `A ${label} revision.` }] };
-  const successor = await state.stageCandidate({ admission, meeting: revised, review_policy: REVIEW_POLICY, decisions: { ...decisions, meeting_revision: revised.provenance.canonical_revision,
+  const successor = await state.stageCandidate({ admission, meeting: revised, decisions: { ...decisions, meeting_revision: revised.provenance.canonical_revision,
     signals: [{ ...decisions.signals[0]!, text: revised.content[0]!.text, evidence: [{ meeting_id: revised.id, block_id: "block-revised" }] }] } });
   assertActionable(successor);
   return successor;
@@ -77,7 +76,7 @@ async function stageRevision(state: SqliteAuthorityMeetingProcessingStateV1, adm
 /** The fixture meeting and decisions under another source meeting identity. */
 async function stageOtherMeeting(state: SqliteAuthorityMeetingProcessingStateV1, admission: AdmittedMeetingProcessingAdmissionV1, suffix: string) {
   const other: MeetingDocument = { ...meeting, id: `meeting-${suffix}`, provenance: { ...meeting.provenance, external_id: `note-${suffix}`, canonical_revision: `sha256:note-${suffix}` } };
-  const candidate = await state.stageCandidate({ admission, meeting: other, review_policy: REVIEW_POLICY, decisions: { ...decisions, meeting_id: other.id, meeting_revision: other.provenance.canonical_revision,
+  const candidate = await state.stageCandidate({ admission, meeting: other, decisions: { ...decisions, meeting_id: other.id, meeting_revision: other.provenance.canonical_revision,
     signals: [{ ...decisions.signals[0]!, evidence: [{ meeting_id: other.id, block_id: "block-1" }] }] } });
   assertActionable(candidate);
   return candidate;
@@ -152,7 +151,6 @@ describe("SQLite admitted meeting-processing state", () => {
         },
         meeting,
         decisions,
-        review_policy: REVIEW_POLICY,
       }),
     ).rejects.toThrow(
       "meeting-processing candidate differs from the current admitted source state",
@@ -167,7 +165,6 @@ describe("SQLite admitted meeting-processing state", () => {
         admission: current,
         meeting: malformedMeeting,
         decisions,
-        review_policy: REVIEW_POLICY,
       }),
     ).rejects.toThrow("meeting content block ids must be unique");
 
@@ -176,7 +173,6 @@ describe("SQLite admitted meeting-processing state", () => {
         admission: current,
         meeting,
         decisions: { ...decisions, meeting_id: "another-meeting" },
-        review_policy: REVIEW_POLICY,
       }),
     ).rejects.toThrow("a result for a different meeting revision");
 
@@ -304,7 +300,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     });
     const stage = async (suffix: string) => {
       const candidateMeeting = forMeeting(suffix);
-      const candidate = await state.stageCandidate({ admission: current, meeting: candidateMeeting, decisions: forDecisions(candidateMeeting), review_policy: REVIEW_POLICY });
+      const candidate = await state.stageCandidate({ admission: current, meeting: candidateMeeting, decisions: forDecisions(candidateMeeting) });
       assertActionable(candidate);
       return candidate;
     };
@@ -323,7 +319,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         meeting_revision: "sha256:note-stale-revision",
         signals: [{ ...forDecisions(staleRevision).signals[0]!, text: "A changed stale decision." }],
       },
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(staleHead);
     freeze(staleHead);
@@ -335,7 +330,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
       admission: current,
       meeting: { ...coalescedSource, provenance: { ...coalescedSource.provenance, canonical_revision: "sha256:note-coalesced-revision" }, time: { actual_start_at: "2026-08-22T01:04:04.005Z" } },
       decisions: { ...forDecisions(coalescedSource), meeting_revision: "sha256:note-coalesced-revision" },
-      review_policy: REVIEW_POLICY,
     });
 
     expect(state.listPendingApprovalDeliveries().map(({ approval_id }) => approval_id)).toEqual([queued.approval_id, later.approval_id]);
@@ -461,7 +455,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         admission: current,
         meeting,
         decisions,
-        review_policy: REVIEW_POLICY,
       }),
     ).resolves.toEqual(candidate);
     const staged = state.freezeProposal({ candidate_id: candidate.candidate_id, approved_snapshot: snapshotFor(candidate), suggested_project_ids: [] });
@@ -475,25 +468,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     });
   });
 
-  it("rejects a candidate policy that differs from the provider-neutral default", async () => {
-    const { state } = stateFixture();
-    const current = await state.readAdmission();
-
-    await expect(
-      state.stageCandidate({
-        admission: current,
-        meeting,
-        decisions,
-        review_policy: {
-          ...REVIEW_POLICY,
-          policy_consequence_text: "Wrong visibility text.",
-        },
-      }),
-    ).rejects.toThrow(
-      "admitted V1 review policy must equal the fixed restricted default",
-    );
-  });
-
   it("deduplicates retries by admitted configuration and source revision while preserving the first audit snapshot", async () => {
     const { value, state } = stateFixture();
     const initialAdmission = await state.readAdmission();
@@ -501,7 +475,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
       admission: initialAdmission,
       meeting,
       decisions,
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(original);
 
@@ -551,7 +524,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         admission: advancedAdmission,
         meeting: retriedMeeting,
         decisions: retriedDecisions,
-        review_policy: REVIEW_POLICY,
       }),
     ).resolves.toEqual(original);
     expect(rows(value, "authority_live_source_candidates_v2")).toBe(1);
@@ -579,7 +551,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
       admission: advancedAdmission,
       meeting: revisedMeeting,
       decisions: revisedDecisions,
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(revised);
     expect(revised).not.toEqual(original);
@@ -603,7 +574,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         ...decisions,
         meeting_revision: folderOnly.provenance.canonical_revision,
       },
-      review_policy: REVIEW_POLICY,
     });
     state.freezeProposal({ candidate_id: first.candidate_id, approved_snapshot: snapshotFor(first), suggested_project_ids: [] });
     expect(duplicate).toMatchObject({
@@ -631,7 +601,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         ...decisions,
         meeting_revision: timeOnly.provenance.canonical_revision,
       },
-      review_policy: REVIEW_POLICY,
     });
 
     expect(duplicate).toMatchObject({
@@ -659,24 +628,22 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         meeting_revision: edited.provenance.canonical_revision,
         signals: [{ ...decisions.signals[0]!, id: "decision-edit", text: "Changed decision." }],
       },
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(second);
-    const restricted: MeetingDocument = {
+    const reverted: MeetingDocument = {
       ...edited,
       provenance: {
         ...edited.provenance,
-        canonical_revision: "sha256:note-policy",
+        canonical_revision: "sha256:note-reverted",
       },
     };
     const third = await state.stageCandidate({
       admission: current,
-      meeting: restricted,
+      meeting: reverted,
       decisions: {
         ...decisions,
-        meeting_revision: restricted.provenance.canonical_revision,
+        meeting_revision: reverted.provenance.canonical_revision,
       },
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(third);
     expect(second).toMatchObject({
@@ -707,7 +674,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         meeting_revision: noSignalsMeeting.provenance.canonical_revision,
         signals: [],
       },
-      review_policy: REVIEW_POLICY,
     });
     expect(noSignals).toMatchObject({
       disposition: "no_signals",
@@ -740,7 +706,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         signals: [{ id: "reason-1", kind: "rationale", text: "The cohort is ready.", subject: null, confidence: 1,
           evidence: [{ meeting_id: meeting.id, block_id: "block-1" }], supports_signal_ids: [] }],
       },
-      review_policy: REVIEW_POLICY,
     });
     expect(reasonsOnly).toMatchObject({ disposition: "no_signals", state: "no_signals", approval_id: null, stage_command_id: null });
     expect(rows(value, "authority_live_source_candidates_v2")).toBe(1);
@@ -756,7 +721,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         signals: [{ id: "act-1", kind: "action", text: "Send the cohort plan.", subject: null, confidence: 1, owner: null, due_at: null,
           evidence: [{ meeting_id: meeting.id, block_id: "block-1" }] }],
       },
-      review_policy: REVIEW_POLICY,
     });
     assertActionable(actionable);
     expect(rows(value, "authority_live_approval_outbox_v2")).toBe(1);
@@ -798,7 +762,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     const secondAdmission = await second.readAdmission();
     const secondMeeting: MeetingDocument = { ...meeting, id: "meeting-second", provenance: { ...meeting.provenance, source: { ...meeting.provenance.source, adapter_id: "other-source", instance_id: "second-person-source" }, external_id: "note-second" } };
     const secondDecisions: DecisionSet = { ...decisions, meeting_id: secondMeeting.id, signals: [{ ...decisions.signals[0]!, evidence: [{ meeting_id: secondMeeting.id, block_id: "block-1" }] }] };
-    const other = await second.stageCandidate({ admission: secondAdmission, meeting: secondMeeting, decisions: secondDecisions, review_policy: REVIEW_POLICY });
+    const other = await second.stageCandidate({ admission: secondAdmission, meeting: secondMeeting, decisions: secondDecisions });
     assertActionable(other);
 
     expect(() => new SqliteApprovalWorkflowStateV1(value, { source_cursor_policies: [fixtureCursorPolicy, fixtureCursorPolicy], processor_adapter_id: "llm" }))

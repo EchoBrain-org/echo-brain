@@ -13,7 +13,7 @@ import { applyOrganizationRecordLogBaseline, OrganizationRecordAppenderV4, Recor
 import { organizationAuthorityPinSha256, verifyOrganizationAuthorityPin, verifyOrganizationRecordEnvelopeV4 } from '@echo-brain/organization-protocol';
 import type { ApprovalWorkflowContextV1, ApprovalWorkflowProcessingV1 } from '@echo-brain/organization-processing/ports/approval-workflow-bundle-v1';
 import { testAuthority } from '../../../../packages/organization-protocol/test/fixtures/record-v4-fixture.js';
-import { database as sourceFixture, databases as fixtures, decisions as fixtureDecisions, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting as fixtureMeeting, REVIEW_POLICY } from '../../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
+import { database as sourceFixture, databases as fixtures, decisions as fixtureDecisions, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting as fixtureMeeting } from '../../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
 import { createApprovalCoreV1, createApprovalPublisherV1, type AfterApprovedRecordHookV1, type ApprovalAuthorizationV1, type ApprovalCoreOptionsV1, type ApprovalCoreV1, type ApprovalDecisionRequestV1, type ApprovalRouteV1 } from '../../src/composition/approval-core-v1.js';
 import { AUTHORITY_RECORD_INPUT_CODECS_V1, authorityRecordPolicyProjectorsV1 } from '../../src/composition/authority-record-protocols-v1.js';
 import { SqliteSourceAdmissionStoreV1 } from '../../src/adapters/persistence/sqlite/source-admission-v1.js';
@@ -183,7 +183,7 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
     const { meeting, decisions } = build(label, title, external);
     if (retain) admitSource(meeting);
     const admission = await state.readAdmission();
-    const candidate = await state.stageCandidate({ admission, meeting, decisions, review_policy: REVIEW_POLICY });
+    const candidate = await state.stageCandidate({ admission, meeting, decisions });
     if (candidate.disposition !== 'actionable') throw new Error('Expected an approval proposal');
     return { admission, candidate, meeting, decisions };
   };

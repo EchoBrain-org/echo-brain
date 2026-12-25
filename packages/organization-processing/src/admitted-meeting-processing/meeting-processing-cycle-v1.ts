@@ -17,12 +17,7 @@ import {
 import type { AdmittedMeetingSourceCursorPolicyV1 } from "./admitted-meeting-source-cursor-policy-v1.js";
 import type { ExtractionAttemptKeyV1, ExtractionAttemptReservationV1, ExtractionAttemptStoreV1 } from "./extraction-attempt-store-v1.js";
 import { classifyExtractionFailureStageV1, freeRetryExtractionFailureV1, type ExtractionFailureStageV1 } from "./extraction-failure-stage-v1.js";
-import {
-  reviewInputSha256V1,
-  reviewLineageIdV1,
-  legacyRestrictedReviewerReviewPolicySnapshotV1,
-  type ReviewPolicySnapshotV1,
-} from "./review-lineage-semantics.js";
+import { reviewInputSha256V1, reviewLineageIdV1 } from "./review-lineage-semantics.js";
 
 const MAXIMUM_PULL_LIMIT = 1;
 /** Longer than one 600 s extraction silence period; an extraction still streaming past it can be parked as interrupted. */
@@ -101,7 +96,6 @@ export interface MeetingProcessingCandidateSnapshotInputV1 {
   readonly admission: AdmittedMeetingProcessingAdmissionV1;
   readonly meeting: MeetingDocument;
   readonly decisions: DecisionSet;
-  readonly review_policy: ReviewPolicySnapshotV1;
   readonly next_cursor?: string;
 }
 
@@ -512,7 +506,6 @@ export class AdmittedMeetingProcessingCycleV1 {
     signal: AbortSignal | undefined,
     fromCustody = false,
   ): Promise<AdmittedMeetingProcessingCycleResultV1> {
-    const reviewPolicy = legacyRestrictedReviewerReviewPolicySnapshotV1;
     annotateCoreRuntimeV1({ meeting_id: coreRuntimeIdentityV1("meeting", meeting.id), source_revision: coreRuntimeIdentityV1("source_revision", JSON.stringify([meeting.provenance.external_id, meeting.provenance.canonical_revision])) });
     if (frozen !== undefined) {
       if (frozen.disposition === "actionable" && frozen.state === "queued") {
@@ -537,7 +530,6 @@ export class AdmittedMeetingProcessingCycleV1 {
         admission: fromCustody ? await this.options.state.readAdmission() : admission,
         meeting,
         decisions,
-        review_policy: reviewPolicy,
         next_cursor: nextCursor,
       });
       annotateCoreRuntimeV1({ result: saved.disposition === 'no_signals' ? 'empty' : saved.disposition === 'coalesced' ? 'coalesced' : 'published',

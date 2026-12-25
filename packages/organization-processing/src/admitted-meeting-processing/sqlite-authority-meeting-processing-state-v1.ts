@@ -25,7 +25,6 @@ export function retainedMeetingSourceCoordinateV1(database: Database.Database, o
 }
 import type { AdmittedMeetingSourceCursorPolicyV1 } from "./admitted-meeting-source-cursor-policy-v1.js";
 import {
-  assertLegacyReviewPolicySnapshotV1,
   reviewInputSha256V1,
   reviewLineageIdV1,
   reviewSemanticSha256V1,
@@ -248,8 +247,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       const existing = this.candidate(candidateSemanticSha256);
       if (existing !== undefined) return existing as MeetingProcessingCandidateV1;
 
-      assertLegacyReviewPolicySnapshotV1(input.review_policy);
-
       const reviewLineageId = reviewLineageIdV1({
         adapter_id: input.meeting.provenance.source.adapter_id,
         instance_id: input.meeting.provenance.source.instance_id,
@@ -268,7 +265,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
       const reviewSemanticSha256 = reviewSemanticSha256V1({
         meeting: input.meeting,
         decisions: input.decisions,
-        review_policy: input.review_policy,
         processor: reviewProcessor,
       });
       const previous = this.lineageHead(reviewLineageId);
@@ -297,12 +293,10 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
              candidate_id, candidate_semantic_sha256,
              admission_semantic_input_sha256, review_lineage_id,
              review_input_sha256, review_semantic_sha256,
-             review_policy_id, review_policy_contract_sha256,
-             review_policy_consequence_text,
-             review_policy_consequence_sha256, disposition, source_cursor,
+             disposition, source_cursor,
              meeting_sha256, meeting_json, decisions_sha256, decisions_json,
              created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           candidateId,
@@ -311,10 +305,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
           reviewLineageId,
           reviewInputSha256,
           reviewSemanticSha256,
-          input.review_policy.policy_id,
-          input.review_policy.policy_contract_sha256,
-          input.review_policy.policy_consequence_text,
-          input.review_policy.policy_consequence_sha256,
           disposition,
           current.source.cursor,
           canonicalSha256(input.meeting),

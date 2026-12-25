@@ -18,16 +18,14 @@ function seedCandidate(database: ReturnType<typeof openedCurrentDatabase>): void
     `INSERT INTO authority_live_source_candidates_v2 (
       candidate_id, candidate_semantic_sha256, admission_semantic_input_sha256,
       review_lineage_id, review_input_sha256, review_semantic_sha256,
-      review_policy_id, review_policy_contract_sha256,
-      review_policy_consequence_text, review_policy_consequence_sha256,
       disposition, source_cursor, meeting_sha256, meeting_json,
       decisions_sha256, decisions_json, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'restricted', ?, 'Only me', ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
   );
-  // Per candidate: the hex digit of its semantic, review input, review semantic, contract, consequence, meeting and decisions digests.
-  for (const [n, cursor, json, digits] of [[1, "one", "true", "aaaaaaa"], [2, "two", "false", "bcdef12"], [3, "three", "3", "3456789"]] as const) {
-    const [semantic, input, review, contract, consequence, meeting, decisions] = [...digits].map((digit) => `sha256:${digit.repeat(64)}`);
-    insertCandidate.run(`cnd_${n}`, semantic, DIGEST, `rli_${n}`, input, review, contract, consequence, `fixture://cursor/${cursor}`,
+  // Per candidate: the hex digit of its semantic, review input, review semantic, meeting and decisions digests.
+  for (const [n, cursor, json, digits] of [[1, "one", "true", "aaaaa"], [2, "two", "false", "bcd12"], [3, "three", "3", "34589"]] as const) {
+    const [semantic, input, review, meeting, decisions] = [...digits].map((digit) => `sha256:${digit.repeat(64)}`);
+    insertCandidate.run(`cnd_${n}`, semantic, DIGEST, `rli_${n}`, input, review, `fixture://cursor/${cursor}`,
       meeting, `{"meeting":${json}}`, decisions, `{"decisions":${json}}`, NOW);
   }
   for (const [candidate, approval] of [["cnd_1", "apr_1"], ["cnd_2", "apr_2"], ["cnd_3", "apr_3"]]) {

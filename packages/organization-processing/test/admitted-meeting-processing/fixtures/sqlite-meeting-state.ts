@@ -7,7 +7,6 @@ import type {
   ActionableMeetingProcessingCandidateV1,
   MeetingProcessingCandidateV1,
 } from "../../../src/admitted-meeting-processing/meeting-processing-cycle-v1.js";
-import { legacyRestrictedReviewerReviewPolicySnapshotV1 } from "../../../src/admitted-meeting-processing/review-lineage-semantics.js";
 import type {
   DecisionSet,
   MeetingDocument,
@@ -28,8 +27,6 @@ export const ADVANCED_AT = "2026-08-22T02:04:04.005Z";
 export const NEXT_CUTOFF = "2026-08-22T02:05:04.005Z";
 
 export const SHA: Sha256Digest = `sha256:${"a".repeat(64)}`;
-
-export const REVIEW_POLICY = legacyRestrictedReviewerReviewPolicySnapshotV1;
 
 export const sourceCursor = fixtureCursor(ADMITTED_AT);
 

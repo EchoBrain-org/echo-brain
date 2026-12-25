@@ -548,11 +548,9 @@ function insertSyntheticProposal(
       `INSERT INTO authority_live_source_candidates_v2 (
          candidate_id, candidate_semantic_sha256, admission_semantic_input_sha256,
          review_lineage_id, review_input_sha256, review_semantic_sha256,
-         review_policy_id, review_policy_contract_sha256,
-         review_policy_consequence_text, review_policy_consequence_sha256,
          disposition, source_cursor, meeting_sha256, meeting_json,
          decisions_sha256, decisions_json, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       candidateId,
@@ -561,10 +559,6 @@ function insertSyntheticProposal(
       `rli_synthetic_${suffix}`,
       sha256Digest(`synthetic-input-${suffix}`),
       sha256Digest(`synthetic-review-${suffix}`),
-      "restricted-reviewer-v1",
-      sha256Digest("synthetic-policy"),
-      "synthetic proposal",
-      sha256Digest("synthetic-consequence"),
       `synthetic-cursor-${suffix}`,
       canonicalSha256(meeting as never),
       canonicalJson(meeting as never),

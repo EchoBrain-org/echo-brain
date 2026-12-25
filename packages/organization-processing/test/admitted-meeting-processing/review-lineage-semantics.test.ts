@@ -4,7 +4,6 @@ import type {
   MeetingDocument,
 } from "../../src/core/index.js";
 import {
-  legacyRestrictedReviewerReviewPolicySnapshotV1,
   reviewInputSha256V1,
   reviewSemanticSha256V1,
   type ReviewProcessorCommitmentV1,
@@ -16,7 +15,6 @@ const PROCESSOR: ReviewProcessorCommitmentV1 = {
   version: "1.0.0",
   configuration_sha256: `sha256:${"a".repeat(64)}`,
 };
-const REVIEW_POLICY = legacyRestrictedReviewerReviewPolicySnapshotV1;
 
 function meeting(overrides: Partial<MeetingDocument> = {}): MeetingDocument {
   return {
@@ -61,7 +59,7 @@ function decisions(
 const inputHash = (value: MeetingDocument) =>
   reviewInputSha256V1({ meeting: value, processor: PROCESSOR });
 const semanticHash = (value: MeetingDocument, signals: DecisionSet["signals"]) =>
-  reviewSemanticSha256V1({ meeting: value, decisions: decisions(value, signals), processor: PROCESSOR, review_policy: REVIEW_POLICY });
+  reviewSemanticSha256V1({ meeting: value, decisions: decisions(value, signals), processor: PROCESSOR });
 
 const SHIP_DECISION = {
   id: "signal-ship",
