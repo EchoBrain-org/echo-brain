@@ -65,9 +65,9 @@ There is no sequence of per-project uploads or partially completed link updates.
 
 The request retains canonical, sorted, unique initial association and audience
 sets. Idempotent replay binds those sets and the original bytes. Full upload
-receipts report the initial association set. Note and document status report it
-only while the uploader still belongs to every project it names; otherwise they
-return the minimal saved proof. Metadata reads report current authorized
+receipts report the initial association set. A document's status reports it only
+while the uploader still belongs to every project it names; otherwise it returns
+the minimal saved proof. A note's status is always that proof. Metadata reads report current authorized
 associations. A later association change cannot invalidate the
 original, its source provenance, or its original receipt.
 
