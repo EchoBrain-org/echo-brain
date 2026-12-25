@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
-  approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
 } from "../src/approved-decision-snapshot-v2.js";
 
@@ -78,7 +78,7 @@ describe("approved decision snapshot v2", () => {
     expect(validated).not.toBe(input);
     expect(validated.approved_payload.alternatives).toEqual([]);
     expect(validated.approved_payload.links).toBeNull();
-    const baseline = approvedDecisionSnapshotV2Sha256(validated);
+    const baseline = canonicalSha256(validated);
     expect(baseline).toBe(
       "sha256:2a802f8fc219e71dcbb052148c82b775d8348664a8d16d9f84eb4ae9f491d0ed",
     );
@@ -94,7 +94,7 @@ describe("approved decision snapshot v2", () => {
     for (const [key, replacement] of Object.entries(changes)) {
       const changed = mutate(input, key, replacement);
       if (key === "staged_content_sha256" || key === "final_content_sha256" || key === "approval_id" || key === "approved_payload") {
-        expect(approvedDecisionSnapshotV2Sha256(validateApprovedDecisionSnapshotV2(changed))).not.toBe(baseline);
+        expect(canonicalSha256(validateApprovedDecisionSnapshotV2(changed))).not.toBe(baseline);
       } else {
         expect(() => validateApprovedDecisionSnapshotV2(changed)).toThrow();
       }

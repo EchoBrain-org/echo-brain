@@ -37,7 +37,6 @@ import type {
 } from "../../src/approval-decision-record-input-v2.js";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
-  approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
 } from "../../src/approved-decision-snapshot-v2.js";
 import {
@@ -190,7 +189,7 @@ export function approvalDecision(
     payload_contract_id: "organization-record-approval-payload-v1",
     approved_payload: approvedPayload(),
   });
-  const approvedSnapshotSha256 = approvedDecisionSnapshotV2Sha256(snapshot);
+  const approvedSnapshotSha256 = canonicalSha256(snapshot);
   const policyContractSha256 =
     policyId === RESTRICTED_REVIEWER_PERSON_POLICY_ID
       ? restrictedReviewerPersonPolicyContractSha256()

@@ -12,7 +12,7 @@ import {
   validateApprovalDecisionRecordInputV2,
 } from "../src/approval-decision-record-input-v2.js";
 import { isApprovalOwnerTextV1 } from "../src/approval-owner-choice-v1.js";
-import { approvedDecisionSnapshotV2Sha256, validateApprovedDecisionSnapshotV2 } from "../src/approved-decision-snapshot-v2.js";
+import { validateApprovedDecisionSnapshotV2 } from "../src/approved-decision-snapshot-v2.js";
 import {
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
@@ -81,7 +81,7 @@ function validInput(options: Options = {}) {
     : policy_id === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID ? projectMembersReadablePersonPolicyContractSha256() : sha256Digest(TEAM_POLICY_ID);
   const approval_id = approvalRecordIdV2(PROPOSAL_ID, projects, kept);
   const approved = snapshot(options, approval_id);
-  const approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(approved);
+  const approved_snapshot_sha256 = canonicalSha256(approved);
   const brief = approved.approved_payload.brief;
   const consequence = { schema_version: 2, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id, audience_project_ids: audience, association_project_ids: projects };
   const policy_consequence_sha256 = canonicalSha256(consequence as unknown as JsonValue);

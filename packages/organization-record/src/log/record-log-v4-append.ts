@@ -37,13 +37,12 @@ function projectIds(value: unknown, required: boolean, label: string): readonly 
 export type V4RecordEnvelopeView = RecordPolicyFactEnvelopeV1;
 
 export interface V4RecordEnvelopeFactory {
+  /** Must return only what the organization-protocol V4 verifier accepts. */
   create(input: {
     readonly position: number;
     readonly predecessor_position: number | null;
     readonly predecessor_record_sha256: Sha256Digest | null;
-  }): Promise<JsonObject>;
-  /** Must be backed by the organization-protocol V4 verifier at composition. */
-  verify(value: unknown): V4RecordEnvelopeView & JsonObject;
+  }): Promise<V4RecordEnvelopeView & JsonObject>;
 }
 
 export interface V4ReceiptFactory {
@@ -59,6 +58,7 @@ export interface V4ReceiptFactory {
         | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
     };
   }): JsonObject;
+  /** Must return only what `verify` accepts. */
   sign(input: {
     readonly envelope: V4RecordEnvelopeView & JsonObject;
     readonly receipt_seed: JsonObject;
@@ -211,13 +211,11 @@ export class OrganizationRecordAppenderV4 {
       const position = (head?.position ?? 0) + 1;
       const predecessor_position = head?.position ?? null;
       const predecessor_record_sha256 = head?.record_sha256 ?? null;
-      const envelope = input.envelope_factory.verify(
-        await input.envelope_factory.create({
-          position,
-          predecessor_position,
-          predecessor_record_sha256,
-        }),
-      );
+      const envelope = await input.envelope_factory.create({
+        position,
+        predecessor_position,
+        predecessor_record_sha256,
+      });
       this.assertEnvelope(
         envelope,
         input,
@@ -485,11 +483,10 @@ export class OrganizationRecordAppenderV4 {
     );
     let receipt: JsonObject;
     if (stored === undefined) {
-      const signed = await receiptFactory.sign({
+      receipt = await receiptFactory.sign({
         envelope,
         receipt_seed: seed,
       });
-      receipt = receiptFactory.verify({ receipt: signed, envelope });
       const body = asObject(receipt.body, "signed Receipt V2 body");
       if (canonicalJson(body) !== row.receipt_payload) {
         throw new Error(

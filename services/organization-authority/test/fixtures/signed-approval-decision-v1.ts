@@ -1,4 +1,4 @@
-import { canonicalJson, sha256Digest, type JsonObject, type Sha256Digest } from "@echo-brain/federation-protocol";
+import { canonicalJson, canonicalSha256, sha256Digest, type JsonObject, type Sha256Digest } from "@echo-brain/federation-protocol";
 import {
   APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   type OrganizationRecordDecisionBriefV1,
@@ -19,10 +19,7 @@ import {
   type ReadableSearchActiveGenerationV1,
 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import type Database from "better-sqlite3";
-import {
-  approvedDecisionSnapshotV2Sha256,
-  validateApprovedDecisionSnapshotV2,
-} from "../../../../packages/organization-protocol/src/approved-decision-snapshot-v2.js";
+import { validateApprovedDecisionSnapshotV2 } from "../../../../packages/organization-protocol/src/approved-decision-snapshot-v2.js";
 import {
   createOrganizationRecordEnvelopeV4,
   verifyOrganizationRecordEnvelopeV4,
@@ -105,7 +102,7 @@ export async function appendSignedApprovalV1(
   const command_id = `${surface === "slack" ? "slack:" : ""}${SIGNED_APPROVAL_PRIVATE_MARKER}-${approval_id}`;
   const projects = [...input.projects];
   const body: ApprovalDecisionBodyV1 = {
-    request: { approval_id, command_id, snapshot_sha256: approvedDecisionSnapshotV2Sha256(snapshot), action: "approve",
+    request: { approval_id, command_id, snapshot_sha256: canonicalSha256(snapshot), action: "approve",
       routes: [...brief.decisions, ...brief.actions].map((signal) => ({ signal_id: signal.id, project_ids: projects, ...(input.private === true ? { private: true as const } : {}) })),
       owners: input.action_owners ?? [] },
     surface, actor: { organization_id: coordinates.organization_id, ...final_approver },
@@ -129,10 +126,7 @@ export async function appendSignedApprovalV1(
         human_act_record_input,
         source_provenance: { ...sourceProvenance(), ...lineage },
         processor_provenance: { ...processorProvenance(), ...lineage },
-      }, authority.pinned, coordinates.state_lineage_id, authority.sign, SIGNED_APPROVAL_CODECS) as unknown as JsonObject,
-      verify: (value) => verifyOrganizationRecordEnvelopeV4(
-        value, authority.pinned, coordinates.state_lineage_id, SIGNED_APPROVAL_CODECS,
-      ) as unknown as V4RecordEnvelopeView & JsonObject,
+      }, authority.pinned, coordinates.state_lineage_id, authority.sign, SIGNED_APPROVAL_CODECS) as unknown as V4RecordEnvelopeView & JsonObject,
     },
     receipt_factory: receiptFactory(authority, { sign_calls: { value: 0 }, state_lineage_id: coordinates.state_lineage_id }, SIGNED_APPROVAL_CODECS),
   });

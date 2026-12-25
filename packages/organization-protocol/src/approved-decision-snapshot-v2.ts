@@ -1,7 +1,4 @@
-import {
-  canonicalSha256,
-  type Sha256Digest,
-} from "@echo-brain/federation-protocol";
+import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type { OrganizationRecordApprovalPayloadV1 } from "./contracts.js";
 import {
   assertOrganizationRecordApprovalPayload,
@@ -69,10 +66,4 @@ export function validateApprovedDecisionSnapshotV2(
     "Approved decision snapshot v2 approved_payload",
   );
   return snapshot as unknown as ApprovedDecisionSnapshotV2;
-}
-
-export function approvedDecisionSnapshotV2Sha256(
-  snapshot: ApprovedDecisionSnapshotV2,
-): Sha256Digest {
-  return canonicalSha256(validateApprovedDecisionSnapshotV2(snapshot));
 }

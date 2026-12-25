@@ -24,7 +24,6 @@ import {
 } from "../../../organization-protocol/src/approval-decision-record-input-v2.js";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
-  approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
   type ApprovedDecisionSnapshotV2,
 } from "../../../organization-protocol/src/approved-decision-snapshot-v2.js";
@@ -45,7 +44,6 @@ import {
   DECISION_PROCESSOR_PROVENANCE_V1_KIND,
   MEETING_SOURCE_PROVENANCE_V1_KIND,
   createOrganizationRecordEnvelopeV4,
-  verifyOrganizationRecordEnvelopeV4,
 } from "../../../organization-protocol/src/record-envelope-v4.js";
 import { createRecordInputCodecRegistryV4 } from "../../../organization-protocol/src/record-input-codec-v4.js";
 import { projectApprovedMeetingPolicyFactsV1 } from "../../src/application/approved-meeting-policy-projection-v1.js";
@@ -288,7 +286,7 @@ export function approvalDecision(input: {
   const projects = input.policy_id === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID ? [...(input.projects ?? [FIXTURE_PROJECT_ID])] : [];
   const approval_id = recordApprovalId(input.proposal_approval_id, projects);
   const snapshot = approvedSnapshot(approval_id, input.signal_count, input.signal_counts, input.decision_text);
-  const approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(snapshot);
+  const approved_snapshot_sha256 = canonicalSha256(snapshot);
   const policy_contract_sha256 = input.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID
     ? restrictedReviewerPersonPolicyContractSha256()
     : projectMembersReadablePersonPolicyContractSha256();
@@ -378,13 +376,6 @@ function envelopeFactory(
         authority.pinned,
         COORDINATES.state_lineage_id,
         authority.sign, RECORD_INPUT_CODECS,
-      ) as unknown as JsonObject;
-    },
-    verify(value) {
-      return verifyOrganizationRecordEnvelopeV4(
-        value,
-        authority.pinned,
-        COORDINATES.state_lineage_id, RECORD_INPUT_CODECS,
       ) as unknown as V4RecordEnvelopeView & JsonObject;
     },
   };

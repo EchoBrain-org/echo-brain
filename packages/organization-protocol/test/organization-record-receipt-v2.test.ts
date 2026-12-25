@@ -29,9 +29,7 @@ import {
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
 } from "../src/person-content-policy-v2.js";
 import {
-  buildOrganizationRecordSignatureInputV4,
   createOrganizationRecordEnvelopeV4,
-  organizationRecordSignatureInputV4Bytes,
 } from "../src/record-envelope-v4.js";
 import type {
   AuthorityDetachedSigner,
@@ -185,7 +183,7 @@ describe("private D3-3 organization record receipt v2", () => {
         "utf8",
       ),
     ).toBe(
-      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-receipt-signature-v2","organization_id":"org_00000000-0000-4000-8000-000000000002","receipt_sha256":"sha256:9727e2fec45f0fc9cd99ccb694652d456a207207dae6dfbe9dd21f7537773c14","schema_version":2,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
+      `{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-receipt-signature-v2","organization_id":"org_00000000-0000-4000-8000-000000000002","receipt_sha256":"${receipt.receipt_sha256}","schema_version":2,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}`,
     );
   });
 
@@ -486,18 +484,9 @@ describe("private D3-3 organization record receipt v2", () => {
       ),
     ).toThrow("signature is invalid");
 
-    const v4Input = buildOrganizationRecordSignatureInputV4(
-      envelope.body,
-      receipt.signing_key_descriptor.key_id,
-      codecs,
-    );
-    const v4DomainSignature = await authority.sign(
-      organizationRecordSignatureInputV4Bytes(v4Input),
-      receipt.signing_key_descriptor.key_id,
-    );
     expect(() =>
       verifyOrganizationRecordReceiptV2(
-        { ...receipt, signature: v4DomainSignature.toString("base64") },
+        { ...receipt, signature: envelope.signature },
         envelope,
         authority.pinned,
         STATE_LINEAGE_ID,

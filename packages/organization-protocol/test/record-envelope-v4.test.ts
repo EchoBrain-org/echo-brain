@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
 import {
   canonicalJsonBytes,
+  canonicalSha256,
   decodeStrictP256DerSignature,
   encodeP256DerSignature,
 } from "@echo-brain/federation-protocol";
@@ -11,28 +12,18 @@ import type {
   ApprovalDecisionRecordInputV2,
   ApprovalDecisionRefV2,
 } from "../src/approval-decision-record-input-v2.js";
-import {
-  approvedDecisionSnapshotV2Sha256,
-  validateApprovedDecisionSnapshotV2,
-} from "../src/approved-decision-snapshot-v2.js";
+import { validateApprovedDecisionSnapshotV2 } from "../src/approved-decision-snapshot-v2.js";
 import {
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
 } from "../src/person-content-policy-v2.js";
 import {
   ORGANIZATION_RECORD_ENVELOPE_V4_KIND,
-  ORGANIZATION_RECORD_SIGNATURE_V4_KIND,
-  buildOrganizationRecordSignatureInputV4,
   createOrganizationRecordEnvelopeV4,
-  decisionProcessorProvenanceV1Sha256,
-  meetingSourceProvenanceV1Sha256,
-  organizationRecordEnvelopeBodyV4Sha256,
-  organizationRecordSignatureInputV4Bytes,
   validateDecisionProcessorProvenanceV1,
   validateMeetingSourceProvenanceV1,
   validateOrganizationRecordEnvelopeBodyV4,
   validateOrganizationRecordEnvelopeV4,
-  validateOrganizationRecordSignatureInputV4,
   verifyOrganizationRecordEnvelopeV4,
 } from "../src/record-envelope-v4.js";
 import type {
@@ -62,8 +53,6 @@ function recordBody(
   predecessor: { position: number; sha256: Sha256Digest } | null = null,
 ): OrganizationRecordEnvelopeBodyV4 {
   const validated = codecs.validateInput(approvalDecision(policyId));
-  const source = sourceProvenance();
-  const processor = processorProvenance();
   return {
     schema_version: 4,
     kind: ORGANIZATION_RECORD_ENVELOPE_V4_KIND,
@@ -76,11 +65,8 @@ function recordBody(
     predecessor_position: predecessor?.position ?? null,
     predecessor_record_sha256: predecessor?.sha256 ?? null,
     human_act_resolution_ref: validated.human_act_resolution_ref,
-    source_provenance: source,
-    source_provenance_sha256: meetingSourceProvenanceV1Sha256(source),
-    processor_provenance: processor,
-    processor_provenance_sha256:
-      decisionProcessorProvenanceV1Sha256(processor),
+    source_provenance: sourceProvenance(),
+    processor_provenance: processorProvenance(),
     event: validated.event,
   };
 }
@@ -98,12 +84,6 @@ describe("private D3-2 record envelope v4", () => {
     const processor = processorProvenance();
     expect(validateMeetingSourceProvenanceV1(source)).toEqual(source);
     expect(validateDecisionProcessorProvenanceV1(processor)).toEqual(processor);
-    expect(meetingSourceProvenanceV1Sha256(source)).toBe(
-      "sha256:45e3ffb2727b13f9267161d56661aef29e4ab4befce27e7b6a89cc6c69c68758",
-    );
-    expect(decisionProcessorProvenanceV1Sha256(processor)).toBe(
-      "sha256:4fba753375f26b4715b9b7ffcf20b29f95134fdf85273081558f548c60a0da1d",
-    );
     expect(() =>
       validateDecisionProcessorProvenanceV1({
         ...processor,
@@ -119,24 +99,6 @@ describe("private D3-2 record envelope v4", () => {
         kind: "echo-meeting-source-provenance-v1",
       }),
     ).toThrow("unsupported envelope");
-
-    expect(
-      meetingSourceProvenanceV1Sha256(
-        sourceProvenance({ source_revision: "provider-revision-2" }),
-      ),
-    ).not.toBe(meetingSourceProvenanceV1Sha256(source));
-    expect(
-      decisionProcessorProvenanceV1Sha256(
-        processorProvenance({
-          processor_adapter_version: "1.3.0+processing.1111111111111111",
-        }),
-      ),
-    ).not.toBe(decisionProcessorProvenanceV1Sha256(processor));
-    expect(
-      decisionProcessorProvenanceV1Sha256(
-        processorProvenance({ processor_contract_sha256: digest("7") }),
-      ),
-    ).not.toBe(decisionProcessorProvenanceV1Sha256(processor));
   });
 
   it("preserves opaque source values without trimming or control normalization", () => {
@@ -189,11 +151,9 @@ describe("private D3-2 record envelope v4", () => {
         "predecessor_position",
         "predecessor_record_sha256",
         "processor_provenance",
-        "processor_provenance_sha256",
         "schema_version",
         "semantic_idempotency_key",
         "source_provenance",
-        "source_provenance_sha256",
         "state_lineage_id",
       ]);
     }
@@ -240,22 +200,6 @@ describe("private D3-2 record envelope v4", () => {
         codecs,
       ),
     ).toThrow("does not match the record coordinates");
-    expect(() =>
-      validateOrganizationRecordEnvelopeBodyV4(
-        replaceBody(body, {
-          source_provenance_sha256: digest("8"),
-        }),
-        codecs,
-      ),
-    ).toThrow("source provenance digest");
-    expect(() =>
-      validateOrganizationRecordEnvelopeBodyV4(
-        replaceBody(body, {
-          processor_provenance_sha256: digest("8"),
-        }),
-        codecs,
-      ),
-    ).toThrow("processor provenance digest");
 
     for (const [mutatePayload, message] of [
       [
@@ -282,7 +226,7 @@ describe("private D3-2 record envelope v4", () => {
       const broken = structuredClone(body);
       const brokenEvent = mutable(broken.event);
       mutatePayload(mutable(mutable(brokenEvent.approved_snapshot).approved_payload));
-      brokenEvent.approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(
+      brokenEvent.approved_snapshot_sha256 = canonicalSha256(
         validateApprovedDecisionSnapshotV2(brokenEvent.approved_snapshot),
       );
       mutable(broken.human_act_resolution_ref).approved_snapshot_sha256 =
@@ -311,7 +255,7 @@ describe("private D3-2 record envelope v4", () => {
     ).rejects.toThrow("differs from its approved event");
   });
 
-  it("pins genesis/non-genesis pairing and exact signature-input bytes", () => {
+  it("pins genesis/non-genesis pairing and the exact bytes the Authority signs", async () => {
     expect(
       validateOrganizationRecordEnvelopeBodyV4(
         recordBody(RESTRICTED_REVIEWER_PERSON_POLICY_ID, {
@@ -334,37 +278,22 @@ describe("private D3-2 record envelope v4", () => {
       ).toThrow();
     }
 
-    const signatureInput = buildOrganizationRecordSignatureInputV4(
-      recordBody(),
-      digest("9"),
+    const authority = testAuthority();
+    const signed: string[] = [];
+    const envelope = await createOrganizationRecordEnvelopeV4(
+      envelopeInput(),
+      authority.pinned,
+      STATE_LINEAGE_ID,
+      (bytes, keyId) => {
+        signed.push(bytes.toString("utf8"));
+        return authority.sign(bytes, keyId);
+      },
       codecs,
     );
-    expect(signatureInput).toEqual({
-      schema_version: 4,
-      kind: ORGANIZATION_RECORD_SIGNATURE_V4_KIND,
-      authority_id: AUTHORITY_ID,
-      organization_id: ORGANIZATION_ID,
-      state_lineage_id: STATE_LINEAGE_ID,
-      signing_key_id: digest("9"),
-      record_sha256: organizationRecordEnvelopeBodyV4Sha256(recordBody(), codecs),
-    });
-    expect(
-      organizationRecordSignatureInputV4Bytes(signatureInput).toString("utf8"),
-    ).toBe(
-      '{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-signature-v4","organization_id":"org_00000000-0000-4000-8000-000000000002","record_sha256":"sha256:4a5c4719fd08c567df786f0c8a87bea2fadb5892848dcdf4c30b1a80c62a852e","schema_version":4,"signing_key_id":"sha256:9999999999999999999999999999999999999999999999999999999999999999","state_lineage_id":"state-lineage-1"}',
-    );
-    expect(() =>
-      validateOrganizationRecordSignatureInputV4({
-        ...signatureInput,
-        schema_version: 3,
-      }),
-    ).toThrow("unsupported envelope");
-    expect(() =>
-      validateOrganizationRecordSignatureInputV4({
-        ...signatureInput,
-        authorization_proof_sha256: digest("0"),
-      }),
-    ).toThrow("unexpected shape");
+    expect(envelope.record_sha256).toBe(canonicalSha256(recordBody()));
+    expect(signed).toEqual([
+      `{"authority_id":"oau_00000000-0000-4000-8000-000000000001","kind":"echo-organization-record-signature-v4","organization_id":"org_00000000-0000-4000-8000-000000000002","record_sha256":"${envelope.record_sha256}","schema_version":4,"signing_key_id":"${authority.descriptor.signing_key.key_id}","state_lineage_id":"state-lineage-1"}`,
+    ]);
   });
 
   it("creates and verifies both policies with a pinned Authority key and lineage", async () => {
@@ -536,23 +465,16 @@ describe("private D3-2 record envelope v4", () => {
     // A self-consistent embedded key and signature are not trust: the exact
     // Authority descriptor remains independently pinned.
     const alternateSameAuthority = testAuthority();
-    const alternateSignatureInput = buildOrganizationRecordSignatureInputV4(
-      envelope.body,
-      alternateSameAuthority.descriptor.signing_key.key_id,
+    const alternateEnvelope = await createOrganizationRecordEnvelopeV4(
+      envelopeInput(),
+      alternateSameAuthority.pinned,
+      STATE_LINEAGE_ID,
+      alternateSameAuthority.sign,
       codecs,
-    );
-    const alternateSignature = await alternateSameAuthority.sign(
-      organizationRecordSignatureInputV4Bytes(alternateSignatureInput),
-      alternateSameAuthority.descriptor.signing_key.key_id,
     );
     expect(() =>
       verifyOrganizationRecordEnvelopeV4(
-        {
-          ...envelope,
-          signing_key_descriptor:
-            alternateSameAuthority.descriptor.signing_key,
-          signature: alternateSignature.toString("base64"),
-        },
+        alternateEnvelope,
         authority.pinned,
         STATE_LINEAGE_ID,
         codecs,
@@ -566,13 +488,13 @@ describe("private D3-2 record envelope v4", () => {
     ).toThrow("unsupported envelope");
 
     const oldDomainBytes = canonicalJsonBytes({
-      ...buildOrganizationRecordSignatureInputV4(
-        envelope.body,
-        envelope.signing_key_descriptor.key_id,
-        codecs,
-      ),
       schema_version: 3,
       kind: "echo-organization-record-signature-v3",
+      authority_id: AUTHORITY_ID,
+      organization_id: ORGANIZATION_ID,
+      state_lineage_id: STATE_LINEAGE_ID,
+      signing_key_id: envelope.signing_key_descriptor.key_id,
+      record_sha256: envelope.record_sha256,
     });
     const oldDomainSignature = await authority.sign(
       oldDomainBytes,

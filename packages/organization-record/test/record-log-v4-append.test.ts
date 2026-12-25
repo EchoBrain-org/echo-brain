@@ -95,7 +95,7 @@ describe("V4 organization-record append", () => {
       const append = (appended: V4RecordEnvelopeView & JsonObject) => app.append({
         approval_id: "approval-project-facts", action: "approve", semantic_idempotency_key: semantic,
         approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-        envelope_factory: { create: async () => appended, verify: () => appended },
+        envelope_factory: { create: async () => appended },
         receipt_factory: {
           createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: semantic, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: null, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
           sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
@@ -163,10 +163,7 @@ describe("V4 organization-record append", () => {
         new OrganizationRecordAppenderV4(db, COORDINATES, projectors(policy_id)).append({
           approval_id: envelope.body.human_act_resolution_ref.approval_id, action: "approve", semantic_idempotency_key: envelope.body.semantic_idempotency_key,
           approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-          envelope_factory: {
-            create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never,
-            verify: (value) => value as V4RecordEnvelopeView & JsonObject,
-          },
+          envelope_factory: { create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never },
           receipt_factory: {
             createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: receiptEnvelope.body.semantic_idempotency_key, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: receiptEnvelope.body.predecessor_record_sha256, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
             sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
@@ -382,8 +379,7 @@ describe("V4 organization-record append", () => {
                 human_act_resolution_ref: decision.approval_decision_ref_v2,
                 event: decision.event,
               },
-            }) as unknown as JsonObject,
-            verify: (value) => value as V4RecordEnvelopeView & JsonObject,
+            }) as unknown as V4RecordEnvelopeView & JsonObject,
           },
           receipt_factory: unsignedReceipt,
         });

@@ -2,7 +2,7 @@ import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-proto
 import { asRecord, assertExactKeys, assertDigest, assertPositiveSafeInteger, assertTimestamp, canonicalSnapshot } from './validation-support.js';
 import { organizationProtocolValidationFailure as fail } from './validation-error.js';
 import { MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES } from './record-payload.js';
-import { approvedDecisionSnapshotV2Sha256, validateApprovedDecisionSnapshotV2, type ApprovedDecisionSnapshotV2 } from './approved-decision-snapshot-v2.js';
+import { validateApprovedDecisionSnapshotV2, type ApprovedDecisionSnapshotV2 } from './approved-decision-snapshot-v2.js';
 import {
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID, RESTRICTED_REVIEWER_PERSON_POLICY_ID, projectMembersReadablePersonPolicyContractSha256,
   restrictedReviewerPersonPolicyContractSha256,
@@ -148,7 +148,7 @@ function eventOf(value: unknown): ApprovalDecisionEventV2 {
   if (event.kind !== 'approved') fail('Approval decision event is unsupported');
   const snapshot = validateApprovedDecisionSnapshotV2(event.approved_snapshot);
   assertDigest(event.approved_snapshot_sha256, 'Approval decision event snapshot digest');
-  if (event.approved_snapshot_sha256 !== approvedDecisionSnapshotV2Sha256(snapshot)) fail('Approval decision event snapshot digest does not match');
+  if (event.approved_snapshot_sha256 !== canonicalSha256(snapshot)) fail('Approval decision event snapshot digest does not match');
   const policyId = policy(event.policy_id);
   const consequence = consequenceOf(event.policy_consequence);
   assertDigest(event.policy_consequence_sha256, 'Approval decision event consequence digest');
