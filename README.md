@@ -1,11 +1,13 @@
 # ECHO Brain
 
-ECHO Brain is now a server-owned meeting intelligence system with a thin
-Person client.
+ECHO turns each person's meetings and connected work tools into approved,
+permission-aware organization records, and lets a team ask questions across
+them. The [system overview](docs/architecture/overview.md) shows what comes in,
+what goes out, the runtime pieces and the main flows.
 
-The organization Authority owns identity, policy, meeting processing,
-records, retrieval, and integrations. A person's machine owns only a private
-login session and sends authenticated requests to that Authority.
+The organization Authority is the server. It owns identity, policy, meeting
+processing, records, retrieval and integrations. A person's machine keeps a
+private login session and sends authenticated requests to that Authority.
 
 ## Minimum V1 boundary
 
@@ -17,10 +19,9 @@ command-line kits for macOS arm64 and Linux x64, and the Electron desktop app
 in `product/echo-desktop` for the same platforms, which runs that client in
 process and keeps no other session (see
 [Person client architecture](docs/architecture/person-client-architecture.md)).
-The native Swift app is retired.
 
-It does not run meeting processing, hold provider OAuth or Slack service
-credentials, keep a local product database, or receive fleet update
+Neither client runs meeting processing, holds provider OAuth or Slack service
+credentials, keeps a local product database, or receives fleet update
 directives.
 
 Person session state is stored below
@@ -33,9 +34,10 @@ Tokens are never printed by successful commands.
 
 - external OIDC Person identity and rotating sessions;
 - organization authorization and audit;
-- each person's own meeting sources (Granola and an internal staging-only
-  synthetic source), decision processing, and Slack presentation
-  and identity adapters, plus the per-person live Jira and Confluence readers;
+- each person's own meeting sources (Granola, meetings captured on a Mac, and
+  an internal staging-only synthetic source), decision processing, and Slack
+  presentation and identity adapters, plus the per-person live Jira,
+  Confluence and Granola readers;
 - one approval core for every meeting proposal, decided from a Person client
   or on the optional Slack DM copy;
 - the append-only organization record;

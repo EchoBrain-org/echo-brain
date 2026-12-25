@@ -12,9 +12,10 @@ state; it requires the [current baselines](#state-and-baselines), and existing
 disposable rehearsal state uses the
 [authorized reset](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state).
 
-Meeting intake comes from personal Granola and, on staging only, an internal
-synthetic source for release qualification. The synthetic source is hidden
-from Connected tools. Person clients list, open and decide reviews through
+Meeting intake comes from personal Granola, from meetings captured in the
+desktop app on a Mac and, on staging only, from an internal synthetic source for
+release qualification. Connected tools lists neither the synthetic source nor
+Mac capture. Person clients list, open and decide reviews through
 `POST /v1/person/reviews` only, independently of connector availability;
 `POST /v1/person/meetings` takes no review operation.
 
@@ -84,10 +85,10 @@ echo-organization-authority-state-bootstrap \
   --artifact-revision clean-v1
 ```
 
-Normally use the initial-owner setup below instead: it creates this same clean
-state with a durable setup plan, generated internal IDs, Person credentials,
-and initial-owner invitation; Slack is an optional integration. Do not
-run reset into a directory that already contains state.
+Normally use [`echo-organization-authority-setup`](#hand-run-setup) instead: it
+creates this same clean state with a durable setup plan, generated internal
+IDs, Person credentials, and initial-owner invitation; Slack is an optional
+integration. Do not run reset into a directory that already contains state.
 
 ## Staging connector rehearsal
 
@@ -184,10 +185,9 @@ prints no usage, so read its flags in
   restore that exact plan or start with a new state directory. Do not recreate
   the plan around existing state.
 
-Setup manifests use V3 and setup status uses V2. Earlier manifests require
-fresh setup; pinned Authority baseline SQL remains unchanged. The host release
-health reader accepts matched V1 or V2 status envelopes so rollback to an older
-accepted image can still be checked; this does not select a legacy connector.
+Setup manifests and setup status both use V3. An earlier manifest needs fresh
+setup. The host release health reader also accepts a V2 status, so a rollback to
+an older accepted image can still be checked.
 
 ## Person reads and permissions
 
@@ -199,7 +199,7 @@ releasing results.
 | Path | Client command | Behavior |
 | --- | --- | --- |
 | Record list | `echo-brain person records --limit 20` | Returns each approved record you can read as Ask cites it, with its approval id and which of your projects it is shared with and filed in, never the signed envelope ([ADR-0020](../../docs/decisions/ADR-0020-minimized-person-layer-1-record-projection.md)). It remains available while the search index catches up. |
-| Indexed search | `echo-brain person records --query 'text'` | Searches the current immutable generation and returns its generation/head metadata plus per-item atom, record, and policy identity. It is unavailable until the active generation matches the exact record head. |
+| Indexed search | `echo-brain person records --query 'text'` | Searches the current immutable generation and returns each match's text and kind with its atom, record, and policy identity. It is unavailable until the active generation matches the exact record head. |
 
 The search index is rebuilt at startup and after a coalesced approved-record append; a
 query never triggers a build. A wake whose active generation is unchanged and
@@ -246,12 +246,13 @@ and every row of the fallback card no model assessed make none, and neither
 this record nor a sibling, the same meeting's record for another destination,
 is ever one; the check's research never reads a sibling or the meeting's own
 source, its unapproved notes) and one per action the approved
-meeting decided (kind `action`, at most 20, the first in the brief that have
-text; its line is the action's text and its owner the one the approver
-confirmed, matched to the one active member with the same display name,
-ignoring case and spacing, else the approver). A meeting action is ECHO's own
-data: it is never read live, and is closed by hand. A failed or
-timed-out check writes none of these until Try again succeeds. One access
+meeting decided that has text (kind `action`; its line is the action's text and
+its owner the one the approver confirmed, matched to the one active member with
+the same display name, ignoring case and spacing, else the approver). A meeting
+action is ECHO's own data: it is never read live, and is closed by hand. When
+research times out or is unavailable on a run's last attempt, the check still
+finishes, with the meeting's own actions only. Any other failed check writes
+none of these until Try again succeeds. One access
 policy answers every see and act question about open items, and each item's
 outside words are read live as the viewer
 ([ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md)).
@@ -261,13 +262,13 @@ operations:
 
 | Operation | What it does |
 | --- | --- |
-| `list` | The caller's own impact runs, newest first, at most 100. A running run whose lease has lapsed is listed as pending. |
+| `list` | The caller's own impact runs, newest first. A running run whose lease has lapsed is listed as pending. |
 | `start` | Claims a pending run (or one whose lease expired) and runs it as its actor. While the search index has not caught up with the record log (an impact run's decision is not yet searchable), a pending run is held instead: `start` answers `pending` with no claim, attempt or trace, and the next check-in (`next`) or `start` starts it. A person has one live run; a start that must wait answers `busy`, as does any start while four runs are already running in this Authority process. A run that hits `unauthorized` while its actor's membership is still active (for example, after a token rotation) goes back to pending without counting an attempt; once the membership is revoked it fails as `no_access`. |
 | `next` | The desktop's check-in, sent after each change check and on Try again: starts the caller's oldest queued impact run (pending, or running with a lapsed lease) as `start` would, with this request's token. It answers `idle` when none is queued, `pending` while the search index lags (no claim), `busy` while another of the caller's runs is running or the process runs four, else `running`. |
 | `retry` | Puts the caller's failed impact run back to pending; the desktop then checks in, so the Authority starts it. |
 | `view` | A finished impact run's card, for its approver and anyone who can read its decision, rebuilt with the viewer's access. |
 | `home` | What waits on the caller: Send rows, the open items to update, and the counts under Home. With `read: "rows"`, the same answer with no live read (every item `not_read`). Its items (at most 20) come newest first by handoff time (the latest of when it was sent, its owner set, or its state set by a reopen). Desktop notifications come from the change check (ADR-0036) and a rows-only read of `items` `involved`, independent of this limit. |
-| `items` | The items the caller can see (unsent, open and closed) for `mine`, `involved` (`mine` plus the items the caller last handed on, `owner_set_by`), a run, a record or a project, oldest first, 50 a page (`mine` and `involved` read every row the caller is in, a page at a time, before the policy pass; a run, record or project at most 5000 rows), with a summary of the whole scope (counts by state, and, for each decision the caller can read, up to 100 and most recent first, its unsent and open counts) and each decision's stage. A check whose lease has lapsed is a pending stage, as in `list`. `states` (a non-empty subset of `unsent`, `open`, `done` and `not_relevant`) pages over the items in those states only, its cursor included, while the summary and stages still cover the whole scope. `changed_since` (`mine` and `involved` only, never with `counts`) does the same for the items whose latest send, handoff or state change is at or after that time, so the desktop finds what was sent and closed between two checks without paging through every closed item (the Authority still reads the whole scope to count it). `read` says how much to read: `rows` answers the same page, cursor, summary and stages with no live read and no desk bound, every item `not_read`; `counts` (never beside a cursor or `states`) answers the summary and stages alone. The desktop reads a list's current work (`unsent`, `open`) before its closed items, so current work is never behind a More; it shows each page from a rows read at once and reads live only the rows it shows, and after a change to one item reads that item as rows and the counts again. |
+| `items` | The items the caller can see (unsent, open and closed) for `mine`, `involved` (`mine` plus the items the caller last handed on, `owner_set_by`), a run, a record or a project, oldest first, 50 a page (`mine` and `involved` read every row the caller is in, a page at a time, before the policy pass), with a summary of the whole scope (counts by state, and, for each decision the caller can read, most recent first, its unsent and open counts) and each decision's stage. A check whose lease has lapsed is a pending stage, as in `list`. `states` (a non-empty subset of `unsent`, `open`, `done` and `not_relevant`) pages over the items in those states only, its cursor included, while the summary and stages still cover the whole scope. `changed_since` (`mine` and `involved` only, never with `counts`) does the same for the items whose latest send, handoff or state change is at or after that time, so the desktop finds what was sent and closed between two checks without paging through every closed item (the Authority still reads the whole scope to count it). `read` says how much to read: `rows` answers the same page, cursor, summary and stages with no live read and no desk bound, every item `not_read`; `counts` (never beside a cursor or `states`) answers the summary and stages alone. The desktop reads a list's current work (`unsent`, `open`) before its closed items, so current work is never behind a More; it shows each page from a rows read at once and reads live only the rows it shows, and after a change to one item reads that item as rows and the counts again. |
 | `item` | One open item, rebuilt for the caller; with `read: "rows"`, with no live read. |
 | `send` | The approver sends any of a run's unsent items to their owners, once per command id: a ticked item opens for its owner, an unticked one is dismissed (not relevant), and an unsent item the request does not list stays unsent. A listed item that is no longer unsent makes the whole send a conflict, as does a command id already sent that now lists other items; a retry listing the same items answers what it did. |
 | `set_state` | The approver or the owner sets a sent item to open, done or not relevant. |
@@ -286,12 +287,13 @@ that cannot be read just now count as none, and the other areas still answer.
 
 `GET /v1/person/project-activity` (`echo-brain person project-activity`) is
 project activity ([Ask timeline v1](../../docs/product/2026-10-25-ask-timeline-v1.md)
-C2): for each active project the caller is a member of, at most 500, the
-newest time a note or document was filed into it, a meeting was approved into
-it, or one of its follow-ups was sent, handed on or set, each by someone else
-and readable by the caller under the project page's own policy, else null. It
-reads like the change check: one Authority read transaction, no live tool read
-and no audit row.
+C2): for each active project the caller is a member of, the newest time a note
+or document was filed into it, a meeting was approved into it, or one of its
+follow-ups was sent, handed on or set, each by someone else and readable by the
+caller under the project page's own policy, else null. With
+`--include-own-notes` it also gives the newest note the caller captured in each
+project and the newest one only the caller can read. It reads like the change
+check: one Authority read transaction, no live tool read and no audit row.
 
 Sweeps, which re-checked open items, were retired on 2026-11-08
 ([ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md), amended):
