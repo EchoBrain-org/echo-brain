@@ -100,6 +100,24 @@ describe('shared Atlassian custody with separate product identities', () => {
     } finally { database.close(); }
   });
 
+  it.each([
+    ['another person', { person: { ...person, principal_id: 'prn_other' } }],
+    ['an unknown status', { status: 'paused' }],
+    ['an unknown failure reason', { failure_reason: 'tired' }],
+  ])('refuses an attempt row that names %s', (_name, change) => {
+    const database = new Database(':memory:');
+    try {
+      const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
+      const { attempt, expires } = store.begin(person);
+      const row = (body: object) => database.prepare('UPDATE jira_person_attempt_v1 SET body_json=? WHERE attempt=?')
+        .run(JSON.stringify({ person, expires, status: 'pending', failure_reason: null, ...body }), attempt);
+      row({});
+      expect(store.status(person, attempt).status).toBe('pending');
+      row(change);
+      expect(() => store.status(person, attempt)).toThrow(expect.objectContaining({ code: 'unauthorized' }));
+    } finally { database.close(); }
+  });
+
   it('keeps grants and consent attempts independent even for the same person and reference', () => {
     const database = new Database(':memory:');
     try {
