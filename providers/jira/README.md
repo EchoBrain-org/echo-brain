@@ -59,7 +59,9 @@ the ticket in Jira, and it does not authorize sharing.
   text matches. When nothing matches, the search tries once more with a looser
   match, and the result says that it matched only some of the words.
 - **List** takes a Jira project key or ID, or no project for everything the
-  person can see. It is a live walk, not a snapshot of Jira.
+  person can see. It is a live walk, not a snapshot of Jira. If Jira returns the
+  same page token or the same ticket a second time in one search or list, the
+  read fails and releases nothing from that page.
 - **Open** takes only a handle that this reader issued in this request. It
   returns the ticket's text in sections, and then its linked tickets as rows when
   the whole text fits. A linked ticket that is hidden, deleted or outside the

@@ -77,11 +77,22 @@ it directly would see every record that is kept for one reviewer alone.
    search build.
 3. The same Person, session and project grants are checked again before release.
 4. An audit row with digests and counts is committed. It never holds the query
-   or any text. Then the bytes leave.
+   or any text. Then the bytes leave. A committed audit row is never changed or
+   deleted. The read audit tables (`authority_person_read_decision_audit_v2`,
+   `authority_project_read_audit_v1`, `authority_person_upload_read_audit_v1` and
+   `authority_person_document_read_audit_v1`) refuse every update and every
+   delete, and the Authority's code writes to them only by appending a row.
 
 Missing, stale, mismatched or non-Person authority MUST release no content.
-[Permissions](../components/permissions.md#served-paths) lists each served path,
-how it refuses, and its audit. It also names the paths that write no audit row.
+[Permissions](../components/permissions.md#served-paths) lists the paths it
+covers, how each one refuses, and its audit. Those paths are list and open, the
+change check, project activity, the Ask source check, Ask, runs and open items,
+and meeting reviews. It also names the paths that write no audit row. For any
+other path in the table below, start at the record that its row names.
+
+Every response that the Authority sends to a client carries
+`Cache-Control: no-store`: an answer, an error, a stream or a file download. No
+proxy or browser may keep a copy.
 
 ## Ask
 
@@ -106,14 +117,20 @@ answer.
 
 ## Release paths
 
-Every path below follows the four checks unless its row says otherwise. The
+Every path below follows the four checks unless its row or
+[Permissions](../components/permissions.md#served-paths) says otherwise. The
 record in the last column owns the details.
+
+Open items, saved cards and stored runs pass the session check and their own
+access rule, and write no audit row of their own. Each item they open goes
+through a desk bound to the viewer, which audits the release and checks access
+again.
 
 | Path | What holds on it | Record |
 | --- | --- | --- |
 | Records | Releases a minimized projection, never the signed envelope, a log position or a project that the reader has not joined | [ADR-0020](../decisions/ADR-0020-minimized-person-layer-1-record-projection.md) |
 | Uploads | Names only the reader's current projects as the audience | [ADR-0023](../decisions/ADR-0023-reader-scoped-upload-releases.md) |
-| List and open | Calls no model. Takes exactly one of a joined project and Only me. What the reader cannot open is one fixed `not_found`. A cursor is bound to its person, scope and operation | [ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) |
+| List and open | Calls no model. Takes exactly one of a joined project and Only me. What the reader cannot open is one fixed `not_found`. A cursor is bound to its person, scope and operation. While the search index is behind the record log, the list holds its approved meetings and says `meetings_unavailable` only when a record that the reader may read in that scope is waiting to be indexed. Under Only me, that is a record kept for the reader alone. An approval that the reader cannot read never holds the list or adds the notice | [ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) |
 | Only me | An item kept for its owner alone may be filed in a project. No other member lists it, finds it or cites it | [ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md) |
 | Imported meetings | Only the importer reads the unapproved notes, and never through a project's list. No path releases the stored transcript | [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md) |
 | Ask progress | Names an item only after the access check before the model call that reads it, and only by its citation | [ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md) |
@@ -167,6 +184,9 @@ In `packages/organization-authority-kernel/test/`,
 `tests/architecture/retrieval-answer-composition-boundary.test.ts` rejects an
 import of records, search, storage or a provider anywhere under the answer
 kernel. It does not check `person-live-answer-route-v1.ts`, which binds the desk.
+The same test rejects an import of a provider, of the meeting model code or of the
+answer kernel from the code that reads and searches records, from the code that
+lists and opens items, and from the evidence desk.
 
 Enforcement stays `partial` until one deployed artifact completes the live
 rehearsal with two people. A new release path needs an accepted ADR, a row in the

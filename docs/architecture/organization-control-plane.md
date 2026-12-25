@@ -221,6 +221,14 @@ code reply, then rechecks the current session, connection, DM, and recipient
 before it creates or reuses that membership's external identity link. No
 shared-channel fallback is supported.
 
+A DM-code proof belongs to the session that began it. With the challenge, the
+Authority stores a digest of the principal, the membership, the sign-in binding
+and the session family, and a digest of the active connection. A completion
+under another session or member, or with another code, is refused as a conflict
+and makes no link. A request ID that is sent again with other input is refused.
+An exact repeat of a finished completion returns the same link while that link
+is active, and does not read Slack again.
+
 Both paths prove one exact Slack `U...` or Enterprise Grid `W...` human in the
 exact workspace of the active connection. Provider issuer, tenant, subject,
 and granted scopes are derived from the authenticated provider lookup, never
@@ -315,6 +323,15 @@ those facts.
   handle, never token bytes, authorization codes, or raw OAuth state, nonce, or
   PKCE material.
 - Commit the link before publishing success.
+- A stored Slack connection contract and a stored identity-link contract are
+  written once. The database refuses an update or a delete of either. Revoking a
+  link changes its current row, never its contract. Every read of the active
+  connection, and the lookup that picks a reviewer's link for an approval card,
+  parse the stored body, require canonical JSON, recompute the digest and
+  compare it with the stored digest and the current row. A body, digest or row
+  that disagrees stops the read with an error. For an approval card, a click or
+  a person's link, a contract that names another Authority, organization or
+  state lineage is not used.
 - Never reuse a provider event as authorization. A verified Slack click decides
   only when the clicker's active identity link maps to the reviewer's
   membership, read again inside the decision transaction.

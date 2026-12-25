@@ -67,8 +67,10 @@ switching accounts clears them. A failed check leaves existing dots in place.
 When an Ask answer or a recorded meeting has several follow-ups you can
 dismiss, choose **Select follow-ups** to review them together. In any
 follow-ups list, **Select all shown** selects the loaded follow-ups you can
-dismiss under the current owner filter. A meeting's list preselects drafts that
-are ready to send. **Send N** counts only selected drafts ready to send.
+dismiss under the current owner filter. Send and Dismiss act only on the
+selected follow-ups that the owner filter shows. A selected follow-up that the
+filter hides is neither sent nor dismissed. A meeting's list preselects drafts
+that are ready to send. **Send N** counts only selected drafts ready to send.
 **Dismiss N** also includes selected open tasks and drafts without owners.
 
 ECHO stops the batch at the first failure and reports what changed. **Reopen

@@ -132,7 +132,7 @@ function replaceBody(
   } as OrganizationRecordReceiptBodyV2;
 }
 
-describe("private D3-3 organization record receipt v2", () => {
+describe("organization record receipt v2", () => {
   it("freezes exact body, wrapper, digest, and signature-input shapes", () => {
     const { envelope, receipt } = genesisReceipt();
     expect(Object.keys(receipt).sort()).toEqual([
