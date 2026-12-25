@@ -16,44 +16,6 @@ import type {
 } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
 import type { PersonMembershipWriteTransaction } from "./person-membership-write.js";
 
-/**
- * Stored shape: the frozen schema has no retry column, so the first UUID nibble of a claim id marks it `0` ordinary,
- * `1` claimed retry or `2` pending reservation. The id must still satisfy the schema's `olc_<uuid-v4>` CHECK.
- */
-const OIDC_REDEMPTION_CLAIM_ID_PATTERN =
-  /^olc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-type OidcRedemptionClaimNamespace = "ordinary" | "retry" | "reservation";
-
-function claimNamespaceNibble(namespace: OidcRedemptionClaimNamespace): string {
-  return namespace === "ordinary" ? "0" : namespace === "retry" ? "1" : "2";
-}
-
-export function namespaceOidcRedemptionClaimId(
-  redemptionClaimId: string,
-  namespace: OidcRedemptionClaimNamespace,
-): string {
-  if (!OIDC_REDEMPTION_CLAIM_ID_PATTERN.test(redemptionClaimId)) {
-    throw new Error("OIDC redemption claim id is invalid");
-  }
-  return `${redemptionClaimId.slice(0, 4)}${claimNamespaceNibble(namespace)}${redemptionClaimId.slice(5)}`;
-}
-
-export function isOidcRedemptionClaimInNamespace(
-  redemptionClaimId: string,
-  namespace: OidcRedemptionClaimNamespace,
-): boolean {
-  return (
-    OIDC_REDEMPTION_CLAIM_ID_PATTERN.test(redemptionClaimId) &&
-    redemptionClaimId[4] === claimNamespaceNibble(namespace)
-  );
-}
-
-export interface ClaimedOidcLoginAttempt {
-  attempt: StoredOidcLoginAttempt;
-  bootstrap_email_mismatch_retry_reserved: boolean;
-}
-
 export interface PersonSessionReadTransaction {
   metadata(): StoredAuthorityMetadata;
   membership(membershipId: string): StoredAuthorityMembership | undefined;
@@ -93,16 +55,12 @@ export interface PersonSessionWriteTransaction extends PersonSessionReadTransact
   claimOidcLoginAttempt(
     stateSha256: Sha256Digest,
     redemptionClaimId: string,
-  ): ClaimedOidcLoginAttempt | undefined;
+  ): StoredOidcLoginAttempt | undefined;
+  /** Opens the attempt to one more redemption. `wrong_account` also spends its one wrong-account retry. */
   releaseOidcLoginAttemptClaim(
     stateSha256: Sha256Digest,
     redemptionClaimId: string,
-    preserveBootstrapEmailMismatchRetryReservation: boolean,
-  ): boolean;
-  /** Allows the one wrong-account retry: the repository tags the next claim as that retry. */
-  reserveOidcLoginAttemptBootstrapEmailMismatchRetry(
-    stateSha256: Sha256Digest,
-    redemptionClaimId: string,
+    reason: "provider_retry" | "wrong_account",
   ): boolean;
   completeOidcLoginAttempt(
     stateSha256: Sha256Digest,

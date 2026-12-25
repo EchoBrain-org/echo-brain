@@ -246,6 +246,9 @@ CREATE TABLE authority_oidc_login_attempts (
       redemption_claimed_at < expires_at
     )
   ),
+  wrong_account_retry_used INTEGER NOT NULL DEFAULT 0 CHECK (
+    wrong_account_retry_used IN (0, 1)
+  ),
   terminal_outcome TEXT CHECK (
     terminal_outcome IS NULL OR
     terminal_outcome IN ('succeeded', 'denied', 'expired')
@@ -1190,6 +1193,7 @@ WHEN NOT (
   NEW.state_sha256 IS OLD.state_sha256 AND
   NEW.nonce_sha256 IS OLD.nonce_sha256 AND
   NEW.created_at IS OLD.created_at AND NEW.expires_at IS OLD.expires_at AND
+  NEW.wrong_account_retry_used >= OLD.wrong_account_retry_used AND
   (
     (
       OLD.terminal_outcome IS NULL AND NEW.terminal_outcome IS NULL AND

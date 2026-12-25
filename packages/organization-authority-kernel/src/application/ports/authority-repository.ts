@@ -81,6 +81,7 @@ export interface StoredOidcLoginAttempt {
   expires_at: string;
   redemption_claim_id: string | null;
   redemption_claimed_at: string | null;
+  wrong_account_retry_used: 0 | 1;
   terminal_outcome: OidcLoginAttemptTerminalOutcome | null;
   completed_at: string | null;
   resolved_identity_binding_id: string | null;
@@ -93,6 +94,7 @@ export type NewOidcLoginAttempt = Omit<
   | 'terminal_outcome'
   | 'redemption_claim_id'
   | 'redemption_claimed_at'
+  | 'wrong_account_retry_used'
   | 'completed_at'
   | 'resolved_identity_binding_id'
   | 'upstream_assertion_issued_at'

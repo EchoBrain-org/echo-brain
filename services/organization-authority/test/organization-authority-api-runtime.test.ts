@@ -20,7 +20,6 @@ import { SqlitePersonSessionRepository } from "../src/adapters/persistence/sqlit
 import { openAuthorityDatabase } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database";
 import { NodePersonSessionCrypto } from "../src/adapters/security/node-person-session-crypto.js";
 import { SystemAuthorityClock } from "../src/adapters/system/system-authority-clock.js";
-import { isOidcRedemptionClaimInNamespace } from "../src/application/ports/person-session-repository.js";
 import { bootstrapOrganizationAuthorityState } from "../src/composition/organization-authority-state-bootstrap.js";
 import {
   initializePersonSessionCredentials,
@@ -293,19 +292,23 @@ describe("Organization Authority API runtime", () => {
           .pluck()
           .get(),
       ).toBeNull();
-      expect(
-        isOidcRedemptionClaimInNamespace(
-          database
-            .prepare(
-              "SELECT redemption_claim_id FROM authority_oidc_login_attempts",
-            )
-            .pluck()
-            .get() as string,
-          "reservation",
-        ),
-      ).toBe(true);
+      const retriesUsed = () =>
+        database
+          .prepare(
+            "SELECT wrong_account_retry_used FROM authority_oidc_login_attempts WHERE terminal_outcome IS NULL",
+          )
+          .pluck()
+          .all();
+      expect(retriesUsed()).toEqual([1]);
+      expect(() =>
+        database
+          .prepare(
+            "UPDATE authority_oidc_login_attempts SET wrong_account_retry_used = 0, redemption_claim_id = ?, redemption_claimed_at = created_at",
+          )
+          .run("olc_00000000-0000-4000-8000-000000000001"),
+      ).toThrow("OIDC login attempt mutation is denied");
 
-      // The retry marker must survive a real Authority process restart. A
+      // The used retry must survive a real Authority process restart. A
       // fresh repository and application then reattach the exact attempt.
       database.close();
       database = openAuthorityDatabase(databasePath, { fileMustExist: true });
@@ -322,8 +325,7 @@ describe("Organization Authority API runtime", () => {
         nonce: begun.nonce,
       });
 
-      // The marker retains each attempt's UUID body. Two reservations may be
-      // pending together without violating the frozen UNIQUE claim column.
+      // Each attempt has its own retry, and both may be pending together.
       const parallelBegun = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
         login_grant: parallelInvitation.login_grant,
@@ -335,19 +337,7 @@ describe("Organization Authority API runtime", () => {
           authorization_code: "parallel-wrong-email-code",
         }),
       ).rejects.toBeInstanceOf(PersonOidcRetryableError);
-      const reservationClaims = database
-        .prepare(
-          "SELECT redemption_claim_id FROM authority_oidc_login_attempts WHERE terminal_outcome IS NULL ORDER BY login_attempt_id",
-        )
-        .pluck()
-        .all() as string[];
-      expect(reservationClaims).toHaveLength(2);
-      expect(
-        reservationClaims.every((claim) =>
-          isOidcRedemptionClaimInNamespace(claim, "reservation"),
-        ),
-      ).toBe(true);
-      expect(new Set(reservationClaims).size).toBe(2);
+      expect(retriesUsed()).toEqual([1, 1]);
 
       const parallelProviderRetry = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -359,8 +349,8 @@ describe("Organization Authority API runtime", () => {
         nonce: parallelBegun.nonce,
       });
       provider.begun(parallelProviderRetry);
-      // A provider failure known before code redemption must restore the same
-      // reservation, not silently buy another wrong-account attempt.
+      // A provider failure known before code redemption must not give the
+      // used retry back.
       provider.fail("retryable_before_redemption");
       await expect(
         sessions.completeOidcLogin({
@@ -368,18 +358,7 @@ describe("Organization Authority API runtime", () => {
           authorization_code: "provider-retry-before-redemption",
         }),
       ).rejects.toBeInstanceOf(PersonOidcRetryableError);
-      const parallelReservationAfterProviderRetry = database
-        .prepare(
-          "SELECT redemption_claim_id FROM authority_oidc_login_attempts WHERE login_attempt_id = ?",
-        )
-        .pluck()
-        .get(parallelBegun.login_attempt_id) as string;
-      expect(
-        isOidcRedemptionClaimInNamespace(
-          parallelReservationAfterProviderRetry,
-          "reservation",
-        ),
-      ).toBe(true);
+      expect(retriesUsed()).toEqual([1, 1]);
 
       const parallelSecondWrongAccount = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -455,8 +434,7 @@ describe("Organization Authority API runtime", () => {
       ).rejects.toBeInstanceOf(PersonOidcIdentityNotBoundError);
       expect(consumedGrants(database)).toBe(3);
 
-      // A second verified wrong account is terminal. The reservation is
-      // durable across the restart, while the grant and attempt remain one-use.
+      // A second verified wrong account is terminal, and it spends the grant.
       const cappedInvitation = invite("capped-retry.invitation.json").body;
       claims = { email: "someone-else@example.com", email_verified: true };
       const cappedFirst = sessions.beginOidcLogin({
@@ -492,8 +470,8 @@ describe("Organization Authority API runtime", () => {
       ).toBe("denied");
 
       // A replayed or otherwise terminally redeemed code after the first
-      // mismatch spends the invitation; it cannot clear the reservation and
-      // turn the next browser return into another wrong-account retry.
+      // mismatch spends the invitation; it cannot turn the next browser
+      // return into another wrong-account retry.
       const replayedInvitation = invite("replayed-code.invitation.json").body;
       const replayedFirst = sessions.beginOidcLogin({
         kind: "identity_bootstrap",
@@ -610,7 +588,7 @@ describe("Organization Authority API runtime", () => {
       expect(
         database
           .prepare(
-            "SELECT redemption_claim_id IS NULL AND terminal_outcome IS NULL FROM authority_oidc_login_attempts",
+            "SELECT redemption_claim_id IS NULL AND terminal_outcome IS NULL AND wrong_account_retry_used = 0 FROM authority_oidc_login_attempts",
           )
           .pluck()
           .get(),
@@ -757,7 +735,7 @@ describe("Organization Authority API runtime", () => {
         oidc_provider: {
           async redeemAuthorizationCode() {
             redemptions += 1;
-            await waiting;
+            if (redemptions === 1) await waiting;
             return provider.redeemAuthorizationCode();
           },
         },
