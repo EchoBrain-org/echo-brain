@@ -186,6 +186,23 @@ describe('SQLite trigger runs v1', () => {
     expect(f.runs.read(f.owner, run.run_id)).toMatchObject({ state: 'pending', attempts: 0, error_code: null });
   });
 
+  it('retries only a failed run: one that waits, runs or is done stays as it is', async () => {
+    const f = await approvedRunFixture();
+    const { run_id } = f.runs.list(f.owner, 1)[0]!;
+    const refused = (state: string) => {
+      const before = f.runs.read(f.owner, run_id);
+      expect(before).toMatchObject({ state });
+      f.advance(1_000);
+      expect(f.runs.retry(f.owner, run_id)).toBe(false);
+      expect(f.runs.read(f.owner, run_id)).toEqual(before);
+    };
+    refused('pending');
+    f.runs.claim(f.owner, run_id);
+    refused('running');
+    f.runs.finish(run_id, card());
+    refused('done');
+  });
+
   it('lets only a running run be released, failed or finished, and calls the finishing callback for no other', async () => {
     const f = await approvedRunFixture();
     const { run_id } = f.runs.list(f.owner, 1)[0]!;
