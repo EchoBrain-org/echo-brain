@@ -12,8 +12,6 @@ reviewed_at: 2026-10-30
 reviewed_ref: aa92138e4a7d8386b2ff51a95c7d2f82e86236be
 decision_ids:
   - ADR-0052
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0007
   - ADR-0022

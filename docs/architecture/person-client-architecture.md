@@ -416,19 +416,9 @@ coordinates on retry; no local queue or automatic upload exists. The V2
 `submit`, `status` and `read` commands and `read-v3` left the CLI on
 2026-09-30.
 
-The current bounded text carrier does not decide the context taxonomy. Uploads
-never become approved decision records; `person records` reads approved
-records only. The
-Ask routes behind `person ask` also retrieve authorized uploads
-and usable document extraction as unapproved original evidence, filtered by
-stored audience. An Ask asked on a project page reads the same as one from
-Home ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md));
-project association still bounds trigger research and `person ask-source
---project`
-([ADR-0015](../decisions/ADR-0015-global-and-project-scoped-person-ask.md)).
-Generic source admission alone grants no access to raw meeting snapshots or
-pending approvals. See the
-[historical upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+Ask reads authorized uploads wherever it is asked. `person ask-source
+--project <project-id>` limits one read to material filed in that
+project.
 
 `person list --only-me` lists the uploads only the person can read from
 custody as soon as they are saved, in every extraction state, before Ask can

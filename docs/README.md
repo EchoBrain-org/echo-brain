@@ -35,10 +35,11 @@ failures, operations, and proof for exact runs.
 - Claiming readiness: use [qualification](qualification/README.md). Source,
   deployment, and qualification are separate claims.
 
-Dated sprint, migration, and rollout documents under `docs/product/` are
-historical context. Start from the system maps and operation index above;
-follow a dated document only when a current record links to it for rationale or
-exact evidence.
+A dated note stays under `docs/product/` while a decision, a page, the code or
+a test cites it. Some notes are the spec for current behavior, and some are
+finished plans. A later decision wins over an older note. Start from the system
+maps and the operations index above, and open a dated note when one of those
+sources points to it.
 
 Components are the navigation layer. Cross-cutting records are written once,
 linked by stable ID, and not copied between component pages.

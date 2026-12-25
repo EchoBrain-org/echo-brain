@@ -15,9 +15,6 @@ decision_ids:
   - ADR-0026
   - ADR-0012
   - ADR-0002
-  - ADR-0003
-  - ADR-0004
-  - ADR-0005
   - ADR-0006
   - ADR-0007
   - ADR-0013

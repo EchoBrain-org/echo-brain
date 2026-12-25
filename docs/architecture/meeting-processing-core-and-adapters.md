@@ -113,6 +113,34 @@ organization-record submission. The Person client owns none of
 that state. Its provider client fragments use only authenticated Authority ports;
 server adapters remain outside its dependency closure.
 
+## How extraction reads a meeting
+
+`buildMeetingEvidenceV1`
+([`meeting-evidence-units-v1.ts`](../../packages/organization-processing/src/core/processing/meeting-evidence-units-v1.ts))
+splits a meeting into numbered units and never branches on the source. A unit
+is a transcript turn, or one line of notes or of a tool's AI summary, and
+holds at most 600 characters. Its ID starts with `T`, `N` or `S` for those
+three kinds. A meeting with no units makes no model call.
+
+The model cites unit IDs and copies no quotes. The processor
+([`llm-decision-processor.ts`](../../packages/organization-processing/src/llm/llm-decision-processor.ts))
+turns each cited ID into the exact text of its block, so every stored quote is
+the meeting's own words. It checks each item on its own:
+
+- It drops a unit ID that is not in the meeting. An item with no known unit,
+  or with the wrong fields, is set aside.
+- The ID of a unit that was split (`T12`) cites all of its parts (`T12.1`,
+  `T12.2`).
+- A decision marked decided that cites only questions becomes proposed.
+- It clears a due date that it cannot read or that falls before the meeting.
+- It keeps the first of two items that repeat each other.
+- It drops a rationale's link to a decision that was not kept, and keeps the
+  rationale.
+
+The whole reply fails when it is not valid JSON, when its top level has the
+wrong shape, or when it had items and every one was set aside. The cycle then
+holds the meeting.
+
 ## Held meetings, lanes and the writer gate
 
 **Held meetings.** The attempt ledger reserves one paid extraction per review
@@ -146,6 +174,12 @@ re-runs the meeting and the reservation consumes the grant. A failure on a
 later attempt, any failure after model output, a timeout and a shutdown cancel
 all park as above, so a meeting gets at most one automatic retry. While it
 waits there is no held row, so the owner's status names no operator step.
+
+**Known gap: out of credit.** OpenRouter's out-of-credit refusal (402) is not
+marked `unbilled`, so it gets no free retry. While credit is out, the cycle
+parks every meeting it reaches, and each one needs an operator
+`retry-extraction` grant. The missing piece is a provider-unavailable rule that
+spends no attempts.
 
 **Imports during an extraction.** Another import that lands, or an unrelated
 import cancelled, while a meeting is being extracted does not discard the paid
@@ -517,6 +551,5 @@ distinguishes `person-text` from `person-document`; neither invents
 `MeetingDocument` facts. Saving a note makes no model call: the per-note search
 hints and their worker were retired on 2026-11-08, so note searches match a
 note's title and text only, and hints stored before are never read. See
-[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md),
-[project documents](../features/project-documents-v1.md), and the historical
-[upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md)
+and [project documents](../features/project-documents-v1.md).

@@ -6,13 +6,10 @@ remain in their provider workspaces. The contracts are additive: existing Person
 tools, Ask responses, source admission and Slack onboarding continue through
 their current interfaces.
 
-The [connector/context integration](../product/2026-10-01-connector-context-integration-v1.md)
-left personal live-read verification. The
-organization Granola capture route is retired. Jira and Slack capture requests
-are refused, and their
-pointers, metadata and bodies are not admitted to Layer 1. The dormant shared
-capture contracts, intake and provider capture mapping were removed unused on
-2026-10-19.
+Connectors read tools live. The text of a ticket or a page stays in the memory
+of the request that read it and is not admitted to Layer 1. The one exception
+is the diagnostic path that [Live evidence](#live-evidence) names. Only Person
+uploads and a person's own meetings are admitted as sources.
 
 ## Adding a source
 
