@@ -739,6 +739,49 @@ describe("Organization Authority API runtime", () => {
     }
   });
 
+  it("lets one browser return redeem an attempt at a time", async () => {
+    const { initialized, pkce, invite } = founder("person-session-in-flight-test");
+    const { login_grant } = invite("founder.invitation.json").body;
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      const provider = founderOidc();
+      let redeem = () => {};
+      const waiting = new Promise<void>((resolve) => {
+        redeem = resolve;
+      });
+      let redemptions = 0;
+      const sessions = sessionsFor(database, pkce, {
+        oidc_provider: {
+          async redeemAuthorizationCode() {
+            redemptions += 1;
+            await waiting;
+            return provider.redeemAuthorizationCode();
+          },
+        },
+      });
+      const begun = sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant });
+      provider.begun(begun);
+      const callback = { state: begun.state, authorization_code: "founder-code" };
+      const first = sessions.completeOidcLogin(callback);
+      expect(() =>
+        sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant }),
+      ).toThrow(expect.objectContaining({ code: "unauthorized" }));
+      await expect(sessions.completeOidcLogin(callback)).rejects.toMatchObject({
+        code: "unauthorized",
+      });
+      redeem();
+      await expect(first).resolves.toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      expect(redemptions).toBe(1);
+    } finally {
+      database.close();
+    }
+  });
+
   it("caps unauthenticated OIDC begins durably and releases expired capacity", () => {
     const { initialized, pkce } = founder("clean-person-oidc-capacity-test");
     const database = openAuthorityDatabase(
