@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { OrganizationApiValidationError } from '@echo-brain/organization-api';
+import { isOrganizationApiValidationError } from '@echo-brain/organization-api';
 import type { ProviderHttpRequestV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { createPersonToolHttpApplicationV1 } from '../src/person-tool-http-application-v1.js';
 
@@ -68,7 +68,7 @@ it('refuses a mapping or a choices page with a field the contract does not have'
   const mapping = { ...f.connection.projectRead(), ...extra }, page = { ...await f.connection.projectChoices(), ...extra };
   f.connection.projectRead.mockReturnValue(mapping); f.connection.projectSet.mockResolvedValue(mapping); f.connection.projectChoices.mockResolvedValue(page);
   for (const [verb, value] of [['project-read', { schema_version: 1, project_id: project }], ['project-set', set], ['project-choices', { schema_version: 1 }]] as const) {
-    await expect(f.application.accept(request(verb, value))).rejects.toBeInstanceOf(OrganizationApiValidationError);
+    await expect(f.application.accept(request(verb, value))).rejects.toSatisfy(isOrganizationApiValidationError);
   }
 });
 
