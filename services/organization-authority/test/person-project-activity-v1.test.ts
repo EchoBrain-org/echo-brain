@@ -127,10 +127,9 @@ async function approveWithFollowUps(f: OpenItemsFixtureV1, projectIds: readonly 
   await f.publisher(enqueueApprovedRecordRunV1(f.runs)).appendFinalizedApprovalsToV4(new AbortController().signal);
   const record = f.recordLog.prepare('SELECT record_sha256 FROM organization_record_log ORDER BY position DESC LIMIT 1').pluck().get() as Sha256Digest;
   const [run] = f.runs.impactRunsFor([record]);
-  const lease = f.runs.claim(f.person, run!.run_id, 60_000);
-  if (lease.kind !== 'claimed') throw new Error('expected to claim the impact run');
+  if (f.runs.claim(f.person, run!.run_id) !== 'claimed') throw new Error('expected to claim the impact run');
   const drafts = followUpDrafts(f, external, count);
-  if (!f.runs.finish(run!.run_id, lease.lease_token, { json: '{}', sha256: canonicalSha256({}) }, transaction => f.items.insertForRun(transaction, run!, drafts))) throw new Error('expected to finish the impact run');
+  f.runs.finish(run!.run_id, { json: '{}', sha256: canonicalSha256({}) }, transaction => f.items.insertForRun(transaction, run!, drafts));
   return { record, items: itemIdsOf(f, drafts) };
 }
 /** Moves as the open-items store records them, at the given (canonical) times: Ari's send, and a state or an owner set by someone. */

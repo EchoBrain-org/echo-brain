@@ -28,11 +28,10 @@ async function finishedRunsFixture(keys: readonly (readonly string[])[]) {
   const items = new SqliteImpactItemsV1(f.db, f.clock);
   const runs = [...f.runs.list(f.owner, keys.length)].reverse();
   for (const [index, run] of runs.entries()) {
-    const lease = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (lease.kind !== 'claimed') throw new Error('expected lease');
+    if (f.runs.claim(f.owner, run.run_id) !== 'claimed') throw new Error('expected to claim the run');
     f.advance(60_000);
     const drafts = keys[index]!.map(key => draft(key));
-    if (!f.runs.finish(run.run_id, lease.lease_token, card(), drafts.length === 0 ? undefined : transaction => items.insertForRun(transaction, run, drafts))) throw new Error('expected finish');
+    f.runs.finish(run.run_id, card(), drafts.length === 0 ? undefined : transaction => items.insertForRun(transaction, run, drafts));
   }
   return {
     ...f, items, mina: MINA.membership_id, rafael: RAFAEL.membership_id,

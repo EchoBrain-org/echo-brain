@@ -6,7 +6,7 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
 import type { SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import type { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item-people-v1.js';
 import type { SqliteProjectContextRepositoryV1 } from '../adapters/persistence/sqlite/project-context-v1.js';
-import { triggerRunStateAtV1, type SqliteTriggerRunsV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
+import type { SqliteTriggerRunsV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
 import type { PersonChangesHttpApplicationV1 } from '../presentation/person-changes-http-application.js';
 import type { PersonReviewStatusesV1 } from './person-meeting-runtime-v1.js';
 import { errorCodeV1, observeEventV1, openItemIsFromChatV1, openItemViewerV1, visiblePersonalOpenItemsV1 } from './person-open-items-v1.js';
@@ -27,7 +27,6 @@ export interface CreatePersonChangesV1Options {
   readonly reviews?: () => Promise<PersonReviewStatusesV1>;
   readonly on_reviews_failure?: (event: PersonChangesReviewsFailureV1) => void;
   readonly runs?: Pick<SqliteTriggerRunsV1, 'list'>;
-  readonly now?: () => Date;
 }
 /** Content-free: `code` is an error code, never a message. */
 export interface PersonChangesReviewsFailureV1 { readonly kind: 'person_changes_reviews'; readonly reason: 'ready' | 'read'; readonly code: string }
@@ -37,7 +36,6 @@ function fingerprint(tuples: readonly (readonly (string | null)[])[]): Sha256Dig
 }
 
 export function createPersonChangesV1(options: CreatePersonChangesV1Options): PersonChangesHttpApplicationV1 {
-  const now = options.now ?? (() => new Date());
   const report = (reason: PersonChangesReviewsFailureV1['reason'], error: unknown): void =>
     observeEventV1(options.on_reviews_failure, Object.freeze({ kind: 'person_changes_reviews' as const, reason, code: errorCodeV1(error) }));
   const reviewsReader = async (): Promise<PersonReviewStatusesV1 | undefined> => {
@@ -64,8 +62,7 @@ export function createPersonChangesV1(options: CreatePersonChangesV1Options): Pe
         const viewer = openItemViewerV1(input.access_token, authorization);
         const involved = visiblePersonalOpenItemsV1({ items: options.items, records, people: options.people }, viewer, 'involved').assessed;
         const reviews = reviewTuples(reviewsOf, authorization);
-        const at = now().toISOString();
-        const checks = (options.runs?.list(authorization) ?? []).map(run => [run.run_id, triggerRunStateAtV1(run, at)] as const);
+        const checks = (options.runs?.list(authorization) ?? []).map(run => [run.run_id, run.state] as const);
         return {
           areas: {
             projects: fingerprint(view.projects.map(project => [project.project_id, project.name, project.status, project.role])),

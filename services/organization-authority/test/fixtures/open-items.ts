@@ -228,9 +228,9 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
     ...connector, application: { source: async () => undefined },
   }));
   const runsApp = createPersonTriggerRunsV1({ runs, sessions, records, bindDesk: bindDesk as never, bind_options, research: research as never,
-    items, people: directory, owners, lease_ms: 60_000, now: clock, live_sources });
+    items, people: directory, owners, live_sources });
   const liveFailures: OpenItemsLiveFailureV1[] = [];
-  const openItemsOptions = { sessions, runs, items, people: directory, records, bindDesk: bindDesk as never, bind_options, now: clock, live_sources,
+  const openItemsOptions = { sessions, runs, items, people: directory, records, bindDesk: bindDesk as never, bind_options, live_sources,
     on_live_failure: options.on_live_failure ?? ((event: OpenItemsLiveFailureV1) => { liveFailures.push(event); }) };
   const openItemsApp = createPersonOpenItemsV1(openItemsOptions);
   /** Every response passes the API's own result validator, as the desktop's client would apply it. */

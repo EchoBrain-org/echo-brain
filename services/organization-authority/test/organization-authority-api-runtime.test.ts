@@ -839,6 +839,7 @@ describe("Organization Authority API runtime", () => {
     };
     // A personal HTTP runtime that only lists reviews, so the change check's reviews wiring is exercised (ADR-0036).
     const REVIEW = `apr_${"a".repeat(64)}`;
+    const INTERRUPTED = "run_00000000-0000-4000-8000-000000000009";
     const apiDependencies = {
       oidc_provider: founderOidc(),
       answer_composition_generation: UNUSED_ANSWER_MODEL,
@@ -1056,10 +1057,21 @@ describe("Organization Authority API runtime", () => {
         } finally { checksRead.mockRestore(); }
         // Project activity (Ask timeline v1, C2) is composed beside it: the owner's own note is no news to the owner.
         expect(await get("/v1/person/project-activity")).toEqual({ schema_version: 1, kind: "echo-person-project-activity-v1", items: [{ project_id, latest_at: null }] });
+        // An impact check runs as the Authority stops. No approval stands behind this one, so its insert guard is lifted and restored.
+        const guard = inspection.prepare("SELECT sql FROM sqlite_master WHERE name='authority_trigger_run_approved_record_v1'").pluck().get() as string;
+        inspection.transaction(() => {
+          inspection.exec("DROP TRIGGER authority_trigger_run_approved_record_v1");
+          inspection.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)
+            VALUES (?, 'approved_record', 'apr_interrupted', ?, ?, ?, ?, 'running', 0, ?, ?)`).run(INTERRUPTED, initialized.organization_id, initialized.owner_principal_id,
+            initialized.owner_membership_id, canonicalSha256("record"), "2026-10-07T10:00:00.000Z", "2026-10-07T10:00:00.000Z");
+          inspection.exec(guard);
+        })();
       } finally { inspection.close(); }
       await runtime.close();
       runtime = await startOrganizationAuthorityApiRuntime({ ...apiConfig, port: await availablePort() }, apiDependencies);
       origin = `http://127.0.0.1:${runtime.address.port}`;
+      // Nothing is left running for the next process to wait on: the interrupted check is queued again at once.
+      expect(await post("/v1/person/runs", { schema_version: 1, operation: "list" })).toMatchObject({ runs: [{ run_id: INTERRUPTED, state: "pending" }] });
       expect(await post("/v1/person/projects", create, 201)).toEqual(created);
       expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { visibility: "project", projects: [{ project_id }] } });
 
