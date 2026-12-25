@@ -92,7 +92,7 @@ describe("Authority baseline V20", () => {
     const OTHER = "mem_22222222-2222-4222-8222-222222222222";
     const columns = ["item_id", "run_id", "item_key", "pointer_json", "record_sha256", "organization_id", "approver_principal_id", "approver_membership_id",
       "relation", "expected", "due_on", "owner_membership_id", "owner_match", "state", "created_at", "updated_at"] as const;
-    type Row = Partial<Record<(typeof columns)[number] | "state_set_by" | "state_set_at" | "owner_set_by" | "owner_set_at", unknown>>;
+    type Row = Partial<Record<(typeof columns)[number] | "state_set_by" | "state_set_at" | "owner_set_by" | "owner_set_at" | "sent_at" | "send_command_id" | "send_included", unknown>>;
     function chatRow(overrides: Row = {}): Row {
       return {
         item_id: ITEM, run_id: null, item_key: SHA, pointer_json: JSON.stringify({ kind: "chat_action", id: ITEM }), record_sha256: null,
@@ -139,8 +139,9 @@ describe("Authority baseline V20", () => {
       expect(() => insert(database, chatRow({ expected: null }))).toThrow(/CHECK/u);
       expect(() => insert(database, chatRow({ expected: "" }))).toThrow(/CHECK/u);
       for (const due_on of ["2026-02-30", "2026-1-01", "tomorrow", "2026-12-01T00:00:00Z", ""]) expect(() => insert(database, chatRow({ due_on }))).toThrow(/CHECK/u);
-      expect(() => insert(database, chatRow({ state: "open" }))).toThrow(/CHECK|starts unsent/u);
+      expect(() => insert(database, chatRow({ state: "open", sent_at: NOW, send_command_id: "send-1", send_included: 1 }))).toThrow("starts unsent with its creator");
       expect(() => insert(database, chatRow({ state: "unsent", state_set_by: MEMBERSHIP, state_set_at: NOW }))).toThrow("starts unsent with its creator");
+      expect(() => insert(database, chatRow({ owner_set_by: MEMBERSHIP, owner_set_at: NOW }))).toThrow("starts unsent with its creator");
       expect(() => insert(database, chatRow({ owner_match: "picked" }))).toThrow("starts unsent with its creator");
       expect(() => insert(database, chatRow({ owner_match: "jira_account" }))).toThrow("starts unsent with its creator");
       // Nobody owns it yet: it stays with its creator.
@@ -175,6 +176,7 @@ describe("Authority baseline V20", () => {
       const update = (set: string, ...values: unknown[]) => database.prepare(`UPDATE authority_impact_items_v1 SET ${set} WHERE item_id = ?`).run(...values, ITEM);
       update("expected = ?, due_on = ?", "Send the vendor the final plan", null);
       update("due_on = ?", "2027-01-15");
+      expect(() => update("owner_set_by = ?", MEMBERSHIP)).toThrow(/CHECK/u);
       expect(database.prepare("SELECT expected, due_on FROM authority_impact_items_v1").get()).toEqual({ expected: "Send the vendor the final plan", due_on: "2027-01-15" });
       // A line has no stored length of its own; the request that carries it bounds it.
       const long = `Send the vendor ${"the final plan ".repeat(60)}`.trim();

@@ -65,6 +65,13 @@ describe('SQLite open items v1', () => {
     expect(() => f.db.transaction(() => f.items.insertForRun(f.db, { ...f.run, actor: f.stranger }, [draft('48')]))()).toThrow('starts unsent');
     expect(() => f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('48', { owner_match: 'picked' as never })]))()).toThrow('starts unsent');
     expect(() => f.items.insertForRun(f.db, f.run, [draft('48')])).toThrow('transaction');
+    // Nor may a row arrive already sent, set or handed on.
+    const at = f.clock().toISOString();
+    const row = f.db.prepare('SELECT * FROM authority_impact_items_v1 LIMIT 1').get() as Record<string, unknown>;
+    for (const set of [{ state: 'open', sent_at: at, send_command_id: 'cmd-1', send_included: 1 }, { state_set_by: ARI, state_set_at: at }, { owner_set_by: ARI, owner_set_at: at }]) {
+      const next = { ...row, item_id: 'itm_started0001', item_key: canonicalSha256('another item'), ...set };
+      expect(() => f.db.prepare(`INSERT INTO authority_impact_items_v1 (${Object.keys(next).join(', ')}) VALUES (${Object.keys(next).map(() => '?').join(', ')})`).run(...Object.values(next)), JSON.stringify(set)).toThrow('starts unsent');
+    }
   });
 
   it('stores the pointer, relation, phrase and owner, and an expected phrase only with a relation', async () => {

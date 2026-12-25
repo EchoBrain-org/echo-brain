@@ -53,14 +53,18 @@ describe('SQLite trigger runs v1', () => {
     f.core.decide('desktop', f.approve({ routes: f.routes(id => id === 'act-2' ? [f.projectA] : []) }), () => f.session);
     await f.publisher(null).appendFinalizedApprovalsToV4(signal());
     const [first, second] = (JSON.parse(f.receipt()!) as { records: { approval_id: string; record_sha256: string }[] }).records;
-    const insert = (event_ref: string, record_sha256: string) => () => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
+    const insert = (event_ref: string, record_sha256: string, trigger = 'approved_record') => () => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
       (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)
-      VALUES (?, 'approved_record', ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`).run(`run_${randomUUID()}`, event_ref, f.person.organization_id, f.person.principal_id, f.person.membership_id, record_sha256, NOW, NOW);
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`).run(`run_${randomUUID()}`, trigger, event_ref, f.person.organization_id, f.person.principal_id, f.person.membership_id, record_sha256, NOW, NOW);
     expect(insert(first!.approval_id, second!.record_sha256)).toThrow('approved-record run needs its published approval');
     expect(insert(f.approvalId, first!.record_sha256)).toThrow('approved-record run needs its published approval');
     expect(insert(first!.approval_id, canonicalSha256('another record'))).toThrow('approved-record run needs its published approval');
+    // No other kind of run exists, so none is spared that check.
+    expect(insert(first!.approval_id, first!.record_sha256, 'sweep')).toThrow('CHECK constraint failed');
     insert(first!.approval_id, first!.record_sha256)();
     insert(second!.approval_id, second!.record_sha256)();
+    expect(() => f.db.prepare('UPDATE authority_trigger_runs_v1 SET record_sha256=?').run(canonicalSha256('another record'))).toThrow('identity is immutable');
+    expect(() => f.db.prepare('UPDATE authority_trigger_runs_v1 SET record_sha256=NULL').run()).toThrow(/NOT NULL|immutable/u);
     expect(f.db.prepare('SELECT count(*) FROM authority_trigger_runs_v1').pluck().get()).toBe(2);
   });
 
