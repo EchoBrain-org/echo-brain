@@ -255,6 +255,14 @@ describe("V4 organization-record append", () => {
       expect(
         db.prepare("SELECT count(*) AS count FROM organization_record_log").get(),
       ).toEqual({ count: 0 });
+      // The log itself refuses one, even past the trigger that binds a row to its envelope.
+      await app.append(approval);
+      db.exec("DROP TRIGGER organization_record_log_v4_bound_insert");
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      for (const kind of [{ event_kind: "rejected" }, { action: "reject" }]) {
+        const next = { ...row, position: 2, predecessor_position: 1, predecessor_record_sha256: row.record_sha256, ...kind };
+        expect(() => db.prepare(`INSERT INTO organization_record_log (${Object.keys(next).join(", ")}) VALUES (${Object.keys(next).map(() => "?").join(", ")})`).run(...Object.values(next))).toThrow("CHECK constraint failed");
+      }
     } finally {
       db.close();
     }
