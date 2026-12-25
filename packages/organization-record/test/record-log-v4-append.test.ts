@@ -270,6 +270,28 @@ describe("V4 organization-record append", () => {
     }
   });
 
+  it("logs one approval once, and names a predecessor whole or not at all", async () => {
+    const db = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority() }));
+      // The table refuses both even past the triggers that bind a row to its envelope and to the current head.
+      db.exec("DROP TRIGGER organization_record_log_v4_bound_insert; DROP TRIGGER organization_record_log_chain_link_insert");
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      const next = {
+        ...row, position: 2, envelope_id: "envelope-next", semantic_idempotency_key: sha256Digest("next-semantic-key"),
+        record_sha256: sha256Digest("next-record"), predecessor_position: 1, predecessor_record_sha256: row.record_sha256,
+      };
+      expect(() => insertLogRow(db, next)).toThrow("UNIQUE constraint failed: organization_record_log.approval_id, organization_record_log.action");
+      const other = { ...next, approval_id: "approval-next" };
+      for (const half of [{ predecessor_position: null }, { predecessor_record_sha256: null }]) {
+        expect(() => insertLogRow(db, { ...other, ...half })).toThrow("CHECK constraint failed");
+      }
+      insertLogRow(db, other);
+    } finally {
+      db.close();
+    }
+  });
+
   it("binds a row's time to the one its receipt states", async () => {
     const db = database();
     const copy = database();
