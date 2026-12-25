@@ -17,10 +17,9 @@ root `npm-shrinkwrap.json` retains the production SDK dependencies.
 
 `providers/openrouter/src/claude-research` packages Claude Agent SDK `0.3.305`.
 When no native Claude account is selected, `ECHO_STAGING_CLAUDE_RESEARCH_V1=true`
-selects it for ordinary Ask, evaluation and background research only at the fixed staging Authority origin. The EC2
-connector-rehearsal profile selects it; other Authorities retain the existing
-engine. Trigger dispatch, writers and client contracts remain unchanged. No
-database baseline change is required.
+selects it for ordinary Ask, evaluation and background research, only at the
+fixed staging Authority origin. The EC2 connector-rehearsal profile selects it;
+other Authorities use the kernel's own engine.
 
 The SDK owns the investigation through ECHO's search, list, open and finish
 tools. ECHO retains source visibility, pagination, known-id opens, completion
@@ -38,10 +37,11 @@ and network failures can retry through fresh admission, then fall back to
 writing from released evidence. Access loss and unknown process errors remain
 terminal. Cancellation waits for child closure before temporary-home cleanup.
 
-There is no additional SDK turn/cost or old numerical research-note ceiling.
-Existing request deadlines/call budgets, writer reserve, source bounds and
-answer contracts remain. Writer rows use the actual context budget instead of
-a separate 100-row cutoff; omitted rows remain explicit.
+The SDK adds no turn, cost or note limit of its own, and Ask itself has no
+round, call or time budget
+([ADR-0055](../../../docs/decisions/ADR-0055-a-limit-needs-a-reason.md)). Source
+bounds and answer contracts still apply. The writer gets as many list rows as
+its context holds, and the rows left out stay explicit.
 
 On staging, one native Claude account can take the place of OpenRouter for all
 of the Authority's model work.
