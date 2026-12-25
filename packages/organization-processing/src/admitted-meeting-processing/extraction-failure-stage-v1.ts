@@ -26,7 +26,7 @@ export const EXTRACTION_FAILURE_STAGES_V1 = [
 ] as const;
 export type ExtractionFailureStageV1 = typeof EXTRACTION_FAILURE_STAGES_V1[number];
 
-export interface ExtractionFailureContextV1 {
+interface ExtractionFailureContextV1 {
   readonly aborted: boolean;
   readonly received_output: boolean;
 }

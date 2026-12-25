@@ -27,7 +27,6 @@ export {
 } from "./validation-error.js";
 export type {
   JsonObject,
-  JsonPrimitive,
   JsonValue,
   P256SigningKeyDescriptor,
   Sha256Digest,

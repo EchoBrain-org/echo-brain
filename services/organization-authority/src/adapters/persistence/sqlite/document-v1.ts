@@ -17,7 +17,6 @@ import { personDocumentSourceEnvelopeV1 } from '../../../application/person-docu
 import { SqlitePersonDocumentAssociationRepositoryV1 } from './document-associations-v1.js';
 import { isUploaderV1, releasedUploadAudienceV3 } from './person-upload-release-v1.js';
 import { storedProjectIdsV1, storedUploadAudienceV3, storedUploadCustodyRefV1 } from './person-upload-custody-v1.js';
-export { PERSON_DOCUMENT_MEMBER_QUOTA_BYTES, PERSON_DOCUMENT_ORGANIZATION_QUOTA_BYTES } from './document-quota-v1.js';
 const DOCUMENT_COLUMNS = 'd.*, w.extraction_state,w.extraction_detail,w.extractor,w.extracted_text_bytes';
 const SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;
 const CURRENT_SELECT = `SELECT ${DOCUMENT_COLUMNS} FROM authority_current_person_documents_v1 d JOIN authority_person_document_work_v1 w USING(document_id)`;

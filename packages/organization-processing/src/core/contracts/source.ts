@@ -7,14 +7,14 @@ export type SourceAdapterIdentityV1 = AdapterIdentity & {
 };
 
 /** Authority binds organization, custody and audience separately: an adapter cannot grant access through data. */
-export interface SourceItemV1 {
+interface SourceItemV1 {
   readonly schema_version: typeof SOURCE_SCHEMA_VERSION_V1;
   readonly source_id: string;
   readonly adapter: SourceAdapterIdentityV1;
   readonly external_id: string;
 }
 
-export interface SourceArtifactReferenceV1 {
+interface SourceArtifactReferenceV1 {
   readonly artifact_id: string;
   readonly media_type: string;
   /** SHA-256 of the original bytes, lower-case hex without a prefix. */
@@ -22,7 +22,7 @@ export interface SourceArtifactReferenceV1 {
   readonly byte_length: number;
 }
 
-export interface SourceRepresentationReferenceV1 {
+interface SourceRepresentationReferenceV1 {
   readonly representation_id: string;
   readonly media_type: string;
   readonly schema_version: number;
@@ -31,7 +31,7 @@ export interface SourceRepresentationReferenceV1 {
 }
 
 /** A captured revision is immutable; richer derived content gets its own ref. */
-export interface SourceRevisionV1 {
+interface SourceRevisionV1 {
   readonly schema_version: typeof SOURCE_SCHEMA_VERSION_V1;
   readonly source_id: string;
   readonly revision_id: string;

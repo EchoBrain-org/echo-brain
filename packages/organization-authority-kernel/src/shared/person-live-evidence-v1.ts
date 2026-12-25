@@ -19,7 +19,7 @@ export interface PersonConnectorReadBindingV1 {
   readonly read_grant_sha256: Sha256Digest;
 }
 
-export interface PersonConnectorReadAuthorizationV1 {
+interface PersonConnectorReadAuthorizationV1 {
   /**
    * Checks current membership, identity link, grant commitment and live_evidence permission. Must be synchronous, with no
    * provider I/O.

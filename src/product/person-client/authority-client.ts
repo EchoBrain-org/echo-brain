@@ -55,7 +55,7 @@ export const ASK_CHECK_TIMEOUT_MS = 2 * DEFAULT_TIMEOUT_MS;
 const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
 const MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES = 128 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
-export type { EmployeeRosterV1, PersonRecordListItemV2, PersonRecordListV2, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
+export type { EmployeeRosterV1, PersonRecordListV2, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
 export interface PersonLiveAnswerV3 {
   readonly result: PersonAnswerResponseV8;
@@ -122,7 +122,7 @@ export function unknownDocumentMutation(requestId: string, status: number | null
     'Document submission outcome is unknown. Its exact file snapshot is retained. Check documents status-v2 with the same request ID, or retry the exact command.', requestId, 'unknown');
 }
 
-export interface PersonAuthorityClientOptions {
+interface PersonAuthorityClientOptions {
   readonly authority_origin: string;
   readonly fetch?: typeof fetch;
   readonly timeout_ms?: number;

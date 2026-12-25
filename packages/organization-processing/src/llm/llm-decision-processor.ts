@@ -637,7 +637,7 @@ export function llmProcessingVersion(
   return `${LLM_DECISION_PROCESSOR_ADAPTER_VERSION}+processing.${digest}`;
 }
 
-export interface LlmDecisionProcessorOptions {
+interface LlmDecisionProcessorOptions {
   client: LlmProviderClient;
   validateProviderConfig: (config: AdapterConfig) => readonly string[];
   identityEndpoint: string | null;

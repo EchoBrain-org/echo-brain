@@ -11,7 +11,7 @@ import { assertToolId, fail } from './validation.js';
 
 export const PERSON_ANSWER_PATH_V7 = '/v7/person/ask';
 export type PersonAnswerEvidenceCitationV8 = PersonAnswerCitationV3 | PersonTicketCitationV1 | PersonPageCitationV1 | PersonFollowUpCitationV1 | PersonWorkspaceCitationV1;
-export type PersonWorkspaceRefV1 = `project:prj_${string}` | `tool:${string}`;
+type PersonWorkspaceRefV1 = `project:prj_${string}` | `tool:${string}`;
 export type PersonAnswerOpenRefV8 = PersonItemRefV1 | PersonFollowUpRefV1 | PersonWorkspaceRefV1;
 export interface PersonAnswerCitationV8 {
   readonly citation: PersonAnswerEvidenceCitationV8;

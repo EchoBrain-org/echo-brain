@@ -90,7 +90,7 @@ export interface PersonAnswerStatementV4 {
   readonly private: boolean;
 }
 
-export type PersonAnswerEvidenceFallbackV4 = PersonAnswerStatementV4;
+type PersonAnswerEvidenceFallbackV4 = PersonAnswerStatementV4;
 
 export interface PersonAnswerGapDetailsV1 {
   readonly unsupported_action?: true;
@@ -119,7 +119,7 @@ export interface PersonAnswerPartV4 {
   readonly blocks?: readonly PersonAnswerBlockV2[];
 }
 
-export interface PersonEvidenceOpenRequestV1 {
+interface PersonEvidenceOpenRequestV1 {
   readonly schema_version: 1;
   readonly citation: PersonAnswerCitationV3;
   readonly neighbours?: number;

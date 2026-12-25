@@ -28,7 +28,7 @@ export interface AgenticResearchProgressReporterV1 {
   given(items: readonly EvidenceDeskItemV2[], shown?: readonly EvidenceDeskItemV2[]): void;
 }
 
-export interface AgenticAskProgressRecorderV1 {
+interface AgenticAskProgressRecorderV1 {
   readonly research: AgenticResearchProgressReporterV1;
   stage(stage: "writing" | "checking_access"): void;
   named_citation_digests(): readonly Sha256Digest[];
@@ -37,7 +37,7 @@ export interface AgenticAskProgressRecorderV1 {
   settle(): void;
 }
 
-export interface AgenticAskProgressCatalogSourceV1 {
+interface AgenticAskProgressCatalogSourceV1 {
   readonly source_id: string;
   readonly kinds: readonly string[];
   readonly tool_id?: string;

@@ -31,7 +31,7 @@ import type { OrganizationAuthorityApiRuntimeConfig, OrganizationAuthorityApiRun
 import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
 import { createModelCallLimiterV1, limitStructuredGenerationPortV1, limitResearchDriverV1, RESEARCH_SESSION_LIMITS_V1, type ModelCallLimiterV1, type ModelCallPriorityV1 } from "./model-call-limiter-v1.js";
 
-export type ReadableSearchCapacityEventV1 =
+type ReadableSearchCapacityEventV1 =
   | { readonly status: "near"; readonly atoms: number; readonly segments: number; readonly postings: number }
   | { readonly status: "over"; readonly limit: ReadableSearchAdmissionLimitV1 };
 

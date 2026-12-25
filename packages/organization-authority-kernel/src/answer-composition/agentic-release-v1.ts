@@ -46,7 +46,7 @@ export interface AgenticAuditContextV1 {
   readonly named_citation_digests?: readonly Sha256Digest[];
 }
 
-export interface ReleaseAgenticResultV1Options<R> extends AgenticAuditContextV1 {
+interface ReleaseAgenticResultV1Options<R> extends AgenticAuditContextV1 {
   readonly desk: { revalidate(input: { readonly signal: AbortSignal }): Promise<{ readonly checked_at: string }> };
   readonly outcome: PersonAnswerResponseV8["outcome"];
   readonly citation_count: number;

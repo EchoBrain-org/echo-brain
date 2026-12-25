@@ -17,7 +17,7 @@ interface ClaudeResearchRunV1 {
   readonly single_generation?: true;
 }
 
-export interface ClaudeResultFailureV1 {
+interface ClaudeResultFailureV1 {
   readonly subtype: string;
   readonly stop_reason: string | null;
 }

@@ -3,7 +3,7 @@ import type { PersonProviderV1 } from './person-provider-v1.js';
 
 type AtlassianPersonProviderV1 = PersonProviderV1 & { readonly id: 'jira' | 'confluence' };
 
-export interface AtlassianConnectionCheckInputV1 {
+interface AtlassianConnectionCheckInputV1 {
   readonly signal?: AbortSignal;
   readonly expected_origin?: string;
   readonly require_account?: (account_id: string) => void;

@@ -4,7 +4,7 @@ import type { PersonAccessAuthorization } from '@echo-brain/organization-authori
 import type { ImpactChatItemDraftV1, SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import { activeMemberNamedV1, type ImpactOwnerPeopleV1 } from './impact-owner-matching-v1.js';
 
-export interface CreateAskFollowUpSinksV1Options {
+interface CreateAskFollowUpSinksV1Options {
   readonly items: Pick<SqliteImpactItemsV1, 'insertForAsk'>;
   readonly people: Pick<ImpactOwnerPeopleV1, 'activeByName'>;
 }

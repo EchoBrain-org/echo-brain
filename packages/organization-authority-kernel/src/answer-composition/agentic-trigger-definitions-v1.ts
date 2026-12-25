@@ -13,7 +13,7 @@ import { AGENTIC_RESEARCH_BUDGETS_V1 } from "./agentic-research-v1.js";
 import { DOCUMENT_UPDATE_RENDERER_V1, type DocumentProposalV1, type DocumentUpdateEventV1 } from "./renderers/document-update-renderer-v1.js";
 import { IMPACT_CARD_RENDERER_V1 } from "./renderers/impact-card-renderer-v1.js";
 
-export interface AgenticTriggerDefinitionV1<Event, Result = unknown> {
+interface AgenticTriggerDefinitionV1<Event, Result = unknown> {
   /** Stored in audit records. */
   readonly name: string;
   parseEvent(input: unknown): Event;
@@ -25,7 +25,7 @@ export interface AgenticTriggerDefinitionV1<Event, Result = unknown> {
   readonly scope: "requested" | "record_project" | "starting_only";
 }
 
-export interface AgenticTriggerScopeV1 { readonly kind: EvidenceDeskPortV2["scope"]["kind"] }
+interface AgenticTriggerScopeV1 { readonly kind: EvidenceDeskPortV2["scope"]["kind"] }
 
 function define<Event, Result = unknown>(definition: Omit<AgenticTriggerDefinitionV1<Event, Result>, "brief"> & { brief(event: Event, scope: AgenticTriggerScopeV1): Omit<AgenticBriefV1, "budget"> }): AgenticTriggerDefinitionV1<Event, Result> {
   return Object.freeze({ ...definition, brief: (event: Event, scope: AgenticTriggerScopeV1): AgenticBriefV1 => ({ ...definition.brief(event, scope), budget: AGENTIC_RESEARCH_BUDGETS_V1[definition.budget] }) });

@@ -18,7 +18,7 @@ import type {
   MeetingDocument,
 } from "../core/index.js";
 
-export interface ReviewPolicyCommitmentV1 {
+interface ReviewPolicyCommitmentV1 {
   readonly policy_id: PersonApprovalPolicyId;
   readonly policy_contract_sha256: ApprovalContractSha256;
   readonly policy_consequence_sha256: ApprovalContractSha256;

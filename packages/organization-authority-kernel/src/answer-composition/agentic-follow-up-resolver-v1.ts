@@ -32,25 +32,25 @@ const RESOLVE_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "
 const RESOLUTIONS = ["same", "resolved", "clarify"] as const;
 export const OPENABLE_ASK_CITATION_KINDS_V1: ReadonlySet<string> = new Set(["approved_record", "source_revision", "ticket", "page"]);
 
-export type AgenticFollowUpResolutionV1 =
+type AgenticFollowUpResolutionV1 =
   | { readonly resolution: "same" }
   | { readonly resolution: "resolved"; readonly question: string; readonly about: readonly number[]; readonly recalled?: readonly number[] }
   | { readonly resolution: "recall"; readonly recalled: readonly number[] }
   | { readonly resolution: "clarify"; readonly choices: readonly PersonAnswerChoiceV1[] };
 
-export interface AgenticFollowUpResolvedV1 {
+interface AgenticFollowUpResolvedV1 {
   readonly resolution: AgenticFollowUpResolutionV1;
   readonly fallback: boolean;
 }
 
 const SAME: AgenticFollowUpResolutionV1 = Object.freeze({ resolution: "same" });
 
-export type AgenticThreadPlacementV1 =
+type AgenticThreadPlacementV1 =
   | { readonly thread: "open"; readonly resolution: AgenticFollowUpResolutionV1; readonly merge: readonly number[]; readonly label?: string }
   | { readonly thread: "new" }
   | { readonly thread: "other"; readonly threads: readonly number[]; readonly merge: readonly number[] };
 
-export interface AgenticThreadResolvedV1 {
+interface AgenticThreadResolvedV1 {
   readonly placement: AgenticThreadPlacementV1;
   readonly fallback: boolean;
 }

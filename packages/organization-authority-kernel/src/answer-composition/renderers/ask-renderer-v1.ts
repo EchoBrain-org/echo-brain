@@ -108,11 +108,11 @@ type DraftShape = { readonly kind: "text" } | {
 };
 const PROSE: DraftShape = Object.freeze({ kind: "text" });
 
-export interface AskRendererInputV1 {
+interface AskRendererInputV1 {
   readonly question: string;
   readonly typed_question?: string;
 }
-export interface AskRenderedV1 {
+interface AskRenderedV1 {
   readonly response: PersonAnswerResponseV8;
   readonly writer_evidence: readonly string[];
   readonly follow_ups: readonly AskFollowUpDraftV1[];
@@ -124,7 +124,7 @@ export interface AskEarlierAnswerV1 {
   readonly statements: readonly { readonly text: string; readonly sources: readonly string[] }[];
 }
 
-export interface CreateAskRendererV1Options {
+interface CreateAskRendererV1Options {
   readonly answer_prompt: string;
   readonly selected_subjects?: readonly string[];
   readonly source_catalog: readonly Readonly<Record<string, unknown>>[];

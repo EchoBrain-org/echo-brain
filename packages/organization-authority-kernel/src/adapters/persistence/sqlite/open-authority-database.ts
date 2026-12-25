@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
 
-export interface OpenAuthorityDatabaseOptions {
+interface OpenAuthorityDatabaseOptions {
   fileMustExist?: boolean;
 }
 

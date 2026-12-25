@@ -17,7 +17,7 @@ export function refreshStops(refresh: CliRun, stillDue: boolean): boolean {
   return refresh.exit !== 0 && (sessionEnded(refresh) !== null || stillDue);
 }
 
-export type Lost = SessionEnded['reason'] | 'signed_out' | 'account_changed';
+type Lost = SessionEnded['reason'] | 'signed_out' | 'account_changed';
 
 export function lost(current: AppStatus | null): Lost {
   if (current?.signed_in !== false) return 'account_changed';

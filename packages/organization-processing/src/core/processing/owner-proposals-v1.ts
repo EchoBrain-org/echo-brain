@@ -1,7 +1,7 @@
 import type { DecisionBrief } from "../contracts/delivery.js";
 
 /** A proposal is never approved content: only an owner the approver confirms is recorded. */
-export interface OwnerProposalV1 {
+interface OwnerProposalV1 {
   readonly action_index: number;
   readonly action_text: string;
   readonly owner: string;

@@ -56,7 +56,7 @@ export interface AgenticEvidenceBundleV1 {
 }
 
 /** Says "none recorded" so the model does not infer an owner from who the action mentions. */
-export function attributesOf(item: EvidenceDeskItemV2): EvidenceDeskItemV2["attributes"] {
+function attributesOf(item: EvidenceDeskItemV2): EvidenceDeskItemV2["attributes"] {
   if (item.kind !== "action" || item.attributes?.owner !== undefined) return item.attributes;
   return Object.freeze({ ...item.attributes, owner: "none recorded" });
 }

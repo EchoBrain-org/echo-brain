@@ -20,7 +20,7 @@ import {
 const MAXIMUM_INVITATION_BYTES = 8 * 1024;
 const LOGIN_GRANT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-export interface PersonOnboardingInvitation {
+interface PersonOnboardingInvitation {
   readonly schema_version: 2;
   readonly kind: "echo-person-onboarding-invitation";
   readonly authority_url: string;

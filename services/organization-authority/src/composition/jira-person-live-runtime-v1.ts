@@ -15,7 +15,7 @@ import type { OrganizationPersonToolV4 } from '@echo-brain/organization-api';
 
 export type JiraPersonLiveConfigurationV1 = PersonToolLiveConfigurationV1;
 export type JiraPersonLiveRuntimeSeamsV1 = PersonToolLiveRuntimeSeamsV1<NangoPersonConnectionV1>;
-export interface OpenedJiraPersonLiveRuntimeV1 {
+interface OpenedJiraPersonLiveRuntimeV1 {
   readonly application: JiraPersonConnectionV1;
   readonly connection_http: ProviderHttpApplicationV1;
   /** Read with the caller's own connection. */

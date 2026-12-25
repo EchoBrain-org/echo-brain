@@ -1,6 +1,6 @@
 import type { JsonObject } from "./json.js";
 
-export type AdapterKind =
+type AdapterKind =
   | 'source'
   | 'meeting-source'
   | 'decision-processor';
@@ -45,7 +45,7 @@ export type AdapterErrorCode =
   | 'timeout'
   | 'unknown_outcome';
 
-export interface AdapterErrorOptions {
+interface AdapterErrorOptions {
   /** The adapter declares that its provider refused the call without billing it. */
   readonly unbilled?: boolean;
 }

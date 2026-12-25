@@ -49,13 +49,13 @@ export class StateLineagePreopenRefusal extends Error {
   }
 }
 
-export interface StateLineageExpectedBindingV1 {
+interface StateLineageExpectedBindingV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
 }
 
-export interface StateLineageExpectedSchemaV1 {
+interface StateLineageExpectedSchemaV1 {
   readonly database_schema_version: number;
   readonly schema_sha256: Sha256Digest;
 }
@@ -68,13 +68,13 @@ export interface StateLineagePreopenExpectationV1 {
   >;
 }
 
-export interface VerifiedStateLineageDatabaseV1 {
+interface VerifiedStateLineageDatabaseV1 {
   readonly role: StateLineageRoleV2;
   readonly path: string;
   readonly manifest: StateLineageDatabaseManifestV1;
 }
 
-export interface VerifiedStateLineageRetrievalTreeV1 {
+interface VerifiedStateLineageRetrievalTreeV1 {
   readonly present: boolean;
   readonly generation_count: number;
   readonly segment_count: number;

@@ -21,7 +21,7 @@ interface IssuedPersonOnboardingLoginGrant {
 }
 
 /** Readers reject unknown keys, so any added field needs a new schema_version. */
-export interface PersonOnboardingInvitationV2 {
+interface PersonOnboardingInvitationV2 {
   schema_version: 2;
   kind: "echo-person-onboarding-invitation";
   authority_url: string;

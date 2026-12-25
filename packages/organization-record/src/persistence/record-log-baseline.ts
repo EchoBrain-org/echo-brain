@@ -8,7 +8,7 @@ import { ORGANIZATION_RECORD_LOG_DATABASE } from "./database-definition.js";
 
 export const ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6 = 6;
 
-export function organizationRecordLogBaselineSqlV6(): string {
+function organizationRecordLogBaselineSqlV6(): string {
   return readFileSync(new URL("../../baselines/organization-record-log-baseline-v6.sql", import.meta.url), "utf8");
 }
 

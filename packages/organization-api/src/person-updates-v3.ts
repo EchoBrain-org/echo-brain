@@ -12,9 +12,9 @@ export interface PersonUpdateSubmitV3 {
 export interface PersonUpdateReceiptV3 extends Omit<PersonUpdateSubmitV3, 'kind' | 'title' | 'text'> {
   readonly kind: 'echo-person-update-receipt-v3'; readonly context_id: string; readonly received_at: string; readonly state: 'received';
 }
-export type PersonUpdateStatusV3 = Omit<PersonUpdateReceiptV3, 'kind' | 'state'> & { readonly kind: 'echo-person-update-status-v3'; readonly status: 'stored'; readonly metadata: PersonUploadMetadataStateV1 };
+type PersonUpdateStatusV3 = Omit<PersonUpdateReceiptV3, 'kind' | 'state'> & { readonly kind: 'echo-person-update-status-v3'; readonly status: 'stored'; readonly metadata: PersonUploadMetadataStateV1 };
 /** Own account-scoped proof once the uploader no longer holds every named project; it carries no project coordinates (ADR-0023). */
-export interface PersonUpdateSavedV3 { readonly schema_version: 3; readonly kind: 'echo-person-update-saved-v3'; readonly request_id: string; readonly context_id: string; readonly received_at: string; readonly status: 'stored'; }
+interface PersonUpdateSavedV3 { readonly schema_version: 3; readonly kind: 'echo-person-update-saved-v3'; readonly request_id: string; readonly context_id: string; readonly received_at: string; readonly status: 'stored'; }
 export type PersonUpdateStatusResultV3 = PersonUpdateStatusV3 | PersonUpdateSavedV3;
 
 function coordinates(record: Record<string, unknown>): { readonly association_project_ids: readonly ProjectIdV1[]; readonly audience: UploadAudienceV3 } { return { association_project_ids: validateAssociationProjectIdsV1(record.association_project_ids), audience: validatePersonUploadAudienceV3(record.audience) }; }

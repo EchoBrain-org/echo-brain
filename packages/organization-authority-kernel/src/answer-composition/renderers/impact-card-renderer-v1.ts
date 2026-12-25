@@ -14,7 +14,7 @@ import type { StructuredGenerationJsonSchema } from "../structured-generation-v1
 import { observeCoreModelCorrectionV1 } from "../../shared/core-runtime-observation-v1.js";
 
 type Entry = AgenticEvidenceBundleItemV1;
-export interface ImpactCardTriggerInputV1 { readonly record: unknown }
+interface ImpactCardTriggerInputV1 { readonly record: unknown }
 type Draft = {
   readonly decided: readonly { readonly id: string; readonly text: string }[];
   readonly affected: readonly { readonly id: string; readonly says_now: string; readonly relation: PersonImpactRelationV1; readonly expected?: string; readonly date_at_risk?: { readonly date: string; readonly milestone: string } }[];
@@ -77,7 +77,7 @@ const IMPACT_CARD_SCHEMA: StructuredGenerationJsonSchema = Object.freeze({
 function bytes(value: string): number { return Buffer.byteLength(value, "utf8"); }
 const line = (value: unknown): string => stripEvidenceIds(cleanModelLine(value));
 
-export interface ImpactLineScreenFailureV1 { readonly screen: "edit" | "ownership"; readonly words: string }
+interface ImpactLineScreenFailureV1 { readonly screen: "edit" | "ownership"; readonly words: string }
 const folded = (value: string): string => value.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
 const bare = (value: string): string => value.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 /** "0.01" stays whole. */
@@ -171,7 +171,7 @@ function parseCard(value: unknown, sourcesOf: QuoteSources): Draft {
   return { decided, affected };
 }
 
-export interface ImpactItemFactsV1 {
+interface ImpactItemFactsV1 {
   readonly label: string;
   readonly text?: string;
   readonly attributes?: { readonly owner?: string; readonly due_at?: string; readonly status?: string };
@@ -196,7 +196,7 @@ function approvedLineOf(item: Entry["item"]): string {
   const owned = item.kind === "action" && item.attributes?.owner !== undefined ? ` Owner: ${item.attributes.owner}.` : undefined;
   return cleanLine(owned !== undefined && text.endsWith(owned) ? text.slice(0, -owned.length) : text);
 }
-export function impactUnreadNoteV1(count: number): string {
+function impactUnreadNoteV1(count: number): string {
   return count === 1 ? "1 item could not be read." : `${count} items could not be read.`;
 }
 /** Every viewer of the record reads these notes, so they name no item: some items only the approver can read. */

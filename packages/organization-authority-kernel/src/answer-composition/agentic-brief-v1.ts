@@ -9,7 +9,7 @@ export interface AgenticBriefStartingItemV1 {
   readonly if_unreadable: "fail" | "report" | "skip";
 }
 
-export type AgenticBriefGoalV1 =
+type AgenticBriefGoalV1 =
   | Extract<AgenticResearchGoalV1, { readonly kind: "question" }>
   | { readonly kind: "task"; readonly task: string };
 

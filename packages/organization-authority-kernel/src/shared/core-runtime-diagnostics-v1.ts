@@ -1,7 +1,7 @@
 /** Mirrors the failure classes of answer-composition/structured-generation-v1.ts, which this layer cannot import. */
 const GENERATION_FAILURE_KINDS = Object.freeze(['adapter_timeout', 'adapter_transport', 'adapter_http', 'adapter_provider_error',
   'adapter_finish', 'adapter_refusal', 'adapter_response', 'adapter_json'] as const);
-export type CoreRuntimeDiagnosticErrorKindV1 = 'aborted' | 'deadline' | 'stalled' | 'invalid_output' | 'unavailable' | 'unauthorized' | 'not_found' | 'stale_access_state' | 'rate_limited'
+type CoreRuntimeDiagnosticErrorKindV1 = 'aborted' | 'deadline' | 'stalled' | 'invalid_output' | 'unavailable' | 'unauthorized' | 'not_found' | 'stale_access_state' | 'rate_limited'
   | (typeof GENERATION_FAILURE_KINDS)[number] | 'index_lag' | 'other';
 type ModelIdentity = { readonly call_id: number; readonly role: 'step' | 'answer' | 'extraction' };
 type ToolIdentity = { readonly tool_call_id: number; readonly round: number; readonly tool: 'search' | 'open' | 'list' | 'finish' };
@@ -13,7 +13,7 @@ export interface CoreRuntimeDiagnosticModelInputV1 {
   readonly max_output_tokens: number;
   readonly timeout_ms: number;
 }
-export interface CoreRuntimeDiagnosticUsageV1 {
+interface CoreRuntimeDiagnosticUsageV1 {
   readonly input_tokens: number | null;
   readonly output_tokens: number | null;
   readonly total_tokens: number | null;
@@ -21,7 +21,7 @@ export interface CoreRuntimeDiagnosticUsageV1 {
   readonly reasoning_tokens: number | null;
 }
 
-export type CoreRuntimeDiagnosticModelRoutingV1 = {
+type CoreRuntimeDiagnosticModelRoutingV1 = {
   readonly upstream_provider?: string;
   readonly generation_id?: string;
 };

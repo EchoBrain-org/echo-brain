@@ -6,7 +6,7 @@ import type { AnswerItem } from "../agentic-ask-v1-model-protocol.js";
 
 /** Layout adds no claim and no citation. */
 
-export interface AskListShapeV2 {
+interface AskListShapeV2 {
   readonly kind: "list"; readonly caption: string; readonly columns: readonly string[]; readonly group?: number;
   readonly rows: readonly { readonly cells: readonly string[]; readonly citation_indexes: readonly number[] }[];
 }

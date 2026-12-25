@@ -30,7 +30,7 @@ export interface PersonRecordSearchV2 {
   readonly items: readonly PersonRecordSearchItemV1[];
 }
 
-export interface PersonRecordSearchItemV1 {
+interface PersonRecordSearchItemV1 {
   readonly atom_id: `sha256:${string}`;
   readonly record_sha256: `sha256:${string}`;
   readonly kind: "decision" | "action" | "rationale";

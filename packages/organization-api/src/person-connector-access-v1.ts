@@ -1,8 +1,8 @@
 import { asEnumerableRecord, assertExactKeys, assertPatternString, assertToolId, fail } from './validation.js';
 
-export type PersonConnectorIdentityStatusV1 = 'unlinked' | 'linked' | 'revoked' | 'unavailable';
-export type PersonConnectorReadStatusV1 = 'not_connected' | 'connected' | 'reauthorization_required' | 'revoked' | 'unavailable';
-export type PersonConnectorReadCapabilityV1 = 'live_evidence' | 'source_export';
+type PersonConnectorIdentityStatusV1 = 'unlinked' | 'linked' | 'revoked' | 'unavailable';
+type PersonConnectorReadStatusV1 = 'not_connected' | 'connected' | 'reauthorization_required' | 'revoked' | 'unavailable';
+type PersonConnectorReadCapabilityV1 = 'live_evidence' | 'source_export';
 
 /** Identity linking and permission to read are separate, even when one OAuth flow establishes both. */
 export interface PersonConnectorAccessV1 {

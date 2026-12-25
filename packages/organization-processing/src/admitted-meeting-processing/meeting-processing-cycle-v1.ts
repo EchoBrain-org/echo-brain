@@ -121,7 +121,7 @@ export interface ActionableMeetingProcessingCandidateV1
   readonly state: "queued" | "staged" | "superseded";
 }
 
-export interface NonActionableMeetingProcessingCandidateV1
+interface NonActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "coalesced" | "no_signals";
   readonly approval_id: null;
@@ -163,7 +163,7 @@ export interface ApprovalWorkflowStagerV1 {
   ): Promise<boolean | void>;
 }
 
-export type AdmittedMeetingProcessingCycleResultV1 =
+type AdmittedMeetingProcessingCycleResultV1 =
   | {
       readonly kind: "empty";
       readonly cursor_advanced: false;
@@ -230,7 +230,7 @@ export type AdmittedMeetingProcessingCycleResultV1 =
       readonly cursor_advanced: false;
     };
 
-export interface AdmittedMeetingProcessingCycleV1Options {
+interface AdmittedMeetingProcessingCycleV1Options {
   readonly source: MeetingSourceAdapter;
   readonly source_ingestion: SourceAdmissionBindingV1<MeetingSourceContentV1>;
   readonly processor: DecisionProcessorAdapter;

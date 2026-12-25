@@ -27,7 +27,6 @@ function transientLiveFailure(error: unknown): boolean {
   return error instanceof AuthorityOperationError && (error.code === 'unavailable' || error.code === 'rate_limited');
 }
 
-export type { PersonLiveSourceDescriptorV2 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v2';
 export interface RegisteredPersonLiveEvidenceSourceV2 {
   readonly descriptor: PersonLiveSourceDescriptorV2;
   readonly source: PersonLiveEvidenceSourceV1;

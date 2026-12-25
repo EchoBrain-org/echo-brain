@@ -6,10 +6,10 @@ import { publishedApprovalOfRecordV1 } from './published-approval-records-v1.js'
 /** Structural, because persistence must not import approval composition. */
 export interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
 /** `approval_id` is the record's own; `proposal_approval_id` is the decided proposal its sibling records share. */
-export interface AfterApprovedRecordEventV1 {
+interface AfterApprovedRecordEventV1 {
   readonly approval_id: string; readonly proposal_approval_id: string; readonly record_sha256: Sha256Digest; readonly reviewer: ApprovalActorV1; readonly decided_at: string;
 }
-export type AfterApprovedRecordHookV1 = (transaction: Database.Database, event: AfterApprovedRecordEventV1) => void;
+type AfterApprovedRecordHookV1 = (transaction: Database.Database, event: AfterApprovedRecordEventV1) => void;
 
 type TriggerRunStateV1 = 'pending' | 'running' | 'done' | 'failed';
 type TriggerRunErrorV1 = 'no_access' | 'unavailable' | 'timed_out' | 'research_failed';

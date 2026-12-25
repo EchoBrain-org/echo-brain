@@ -33,7 +33,7 @@ export type PersonOpenPositionV1 =
   | Readonly<{ kind: "document"; from_ordinal: number }>
   | Readonly<{ kind: "imported_meeting" | "note"; offset: number }>;
 /** Must match the approval core's order: undecided first (rank 0), newest first, then by approval id. */
-export type PersonReviewsPositionV1 = Readonly<{ rank: 0 | 1; created_at: string; approval_id: string }>;
+type PersonReviewsPositionV1 = Readonly<{ rank: 0 | 1; created_at: string; approval_id: string }>;
 
 export interface PersonListCursorBindingV1 {
   readonly scope: PersonListScopeV1;

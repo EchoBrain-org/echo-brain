@@ -11,7 +11,7 @@ export interface PersonFollowUpCitationV1 {
 export type PersonFollowUpRefV1 = `follow_up:itm_${string}`;
 
 /** Present only for an asker who can read that decision now. */
-export interface PersonFollowUpDecisionV1 {
+interface PersonFollowUpDecisionV1 {
   readonly title: string;
   readonly first_line?: string;
   /** Server-held: never shown to a model. */

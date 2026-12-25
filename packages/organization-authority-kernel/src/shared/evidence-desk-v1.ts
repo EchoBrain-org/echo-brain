@@ -10,7 +10,7 @@ export class EvidenceDeskSnapshotChangedV1 extends AuthorityOperationError {
 export type EvidenceDeskKindV1 = 'imported_meeting' | 'decision' | 'action' | 'rationale' | 'note' | 'document_passage';
 export type EvidenceDeskVisibilityV1 = 'only_me' | 'team' | 'project' | 'projects' | 'approver_only';
 export type EvidenceDeskCitationV1 = PersonAnswerCitationV3;
-export type EvidenceDeskSourceV1 = 'meeting' | 'document';
+type EvidenceDeskSourceV1 = 'meeting' | 'document';
 /** The provider's own meaning; never inferred from where the item is stored. */
 export type EvidenceDeskDateKindV1 = 'created' | 'version_created' | 'occurred' | 'updated' | 'due' | 'received';
 
