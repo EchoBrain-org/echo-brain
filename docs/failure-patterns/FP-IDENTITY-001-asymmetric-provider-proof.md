@@ -17,10 +17,8 @@ severity: high
 first_observed: 2026-08-12
 invariant_ids:
   - INV-IDENTITY-001
-  - INV-IDENTITY-004
 failure_pattern_ids:
   - FP-ADAPTERS-001
-  - FP-IDENTITY-004
 evidence_ids:
   - EVID-JOB-AB-LEDGER-001
 implementation_refs:

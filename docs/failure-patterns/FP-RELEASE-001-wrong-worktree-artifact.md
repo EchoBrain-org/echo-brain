@@ -6,11 +6,11 @@ title: Packaging command builds a different worktree than the claimed source
 component_ids:
   - CMP-OPERATIONS-RELEASE
 created_at: 2026-08-13
-reviewed_at: 2026-08-13
-reviewed_ref: 5aa7a37de94b8431c8fcb40cdee15ed34c4ba69a
+reviewed_at: 2026-12-25
+reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
 origin: live
 evidence_status: observed-live
-status: observed
+status: mitigating
 severity: critical
 first_observed: 2026-08-12
 invariant_ids:
@@ -18,7 +18,8 @@ invariant_ids:
 evidence_ids:
   - EVID-CANDIDATE-IDENTITY-001
   - EVID-JOB-AB-LEDGER-001
-implementation_refs: []
+implementation_refs:
+  - commit:70062802fc938441151af0e9bf4dfbc09fbb1eda
 regression_test_refs: []
 ---
 
@@ -52,4 +53,7 @@ is stable. A checksum only identifies the wrong bytes consistently.
 Quarantine mismatched bytes, run packaging with the process working directory
 bound to the clean worktree, sanitize inherited Git identity, and verify the
 embedded SHA before install or publication. The live artifact was safely
-rebuilt, but a systemic repository guard and issue remain missing.
+rebuilt. The packaging tools now run in their own repository and refuse a source
+that does not match
+([INV-RELEASE-001](../invariants/INV-RELEASE-001-worktree-bound-artifact.md)).
+Nothing yet clears an inherited Git environment, and no test covers one.

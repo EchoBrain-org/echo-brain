@@ -6,11 +6,11 @@ title: Provider transport is part of the verified contract
 component_ids:
   - CMP-PROCESSING-ADAPTERS
 created_at: 2026-08-13
-reviewed_at: 2026-08-13
-reviewed_ref: 06811c29458b0bf3aac443baf35453d3a2eb27f3
+reviewed_at: 2026-12-25
+reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
 normative: MUST
 enforcement_status: partial
-enforcement_scope: Slack identity verification paths
+enforcement_scope: Slack Web API calls
 failure_pattern_ids:
   - FP-ADAPTERS-001
 ---
@@ -31,6 +31,11 @@ closed and must not produce authorization-grade evidence.
 
 ## Enforcement and verification
 
-Slack `bots.info` transport and response assertions are implemented at the
-reviewed ref. Future providers require equivalent wire-contract tests and a
-sanitized real-provider probe before qualification.
+For Slack, `providers/slack/server/test/shared/slack-web-api-v1.test.ts` pins
+the HTTP method, the parameter placement, the bearer header and the refused
+redirect of each request encoding.
+`providers/slack/server/test/processing/adapters/shared/slack/slack-web-api-client.test.ts`
+pins the object that `conversations.open` and `conversations.history` must
+return. `slack-web-api-client.ts` sends `bots.info` as a GET and checks the
+returned bot, but no test pins that request. A future provider needs the same
+kind of tests and a sanitized real-provider probe before qualification.

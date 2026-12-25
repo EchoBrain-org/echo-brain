@@ -54,9 +54,28 @@ open items with no change to the research loop.
 
 - An accepted ADR for the new release path
   ([INV-PERMISSIONS-015](../invariants/INV-PERMISSIONS-015-layer-3-person-release-boundary.md)).
-- The [adapter qualification matrix](../qualification/adapter-matrix-v1.md).
+- A test for each provider case below. Write down why, if a case does not
+  apply. A fake proves only what you told it to answer, so also run the happy
+  path, and any value the adapter rewrites, against the real provider.
 - A few [research-loop eval](../../tools/evals/research-loop/README.md) cases
   showing research picks the new source when it should.
+
+| Provider case | Required result |
+| --- | --- |
+| The happy path against the real provider | The exact object that was asked for |
+| A wrong HTTP method or parameter encoding | The call fails, and nothing counts as evidence |
+| A success reply whose object is missing or malformed | A bounded error, never success |
+| A redirect or an oversized reply | Refused. Credentials travel only in headers |
+| A timeout, a rate limit or an outage | A classified error. A retry never widens a read or repeats a write |
+| An identity field that is missing, malformed or mismatched | The call fails and names the failed check, without content |
+| Two identity endpoints that disagree | The connection does not become active |
+| A wrong tenant, app, bot or user, a revoked credential, or a missing scope | The call fails before any action that matters |
+| A write whose acknowledgement differs from the stored object | Keep the reference, read the stored object, and do not post again |
+| A write whose reply is lost before its reference is known | Reconcile with the provider, or report the outcome as unknown. Never retry blindly |
+| A crash after the reference is stored and before it is verified | A restart reads the same object and finishes once |
+| Two writers with one idempotency key | One stored winner. The other reads it back |
+
+The last four cases apply only to an adapter that writes.
 
 The rules a provider follows are
 [INV-ADAPTERS-005](../invariants/INV-ADAPTERS-005-provider-semantics-at-boundary.md)

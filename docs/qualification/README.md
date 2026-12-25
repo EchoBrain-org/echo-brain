@@ -21,26 +21,10 @@ and [qualification report template](../_templates/qualification.md). Matrix
 front matter and its table carry the same assertion IDs; completed reports
 must record an outcome and evidence for that exact assertion set.
 
-Minimum-V1 records (bound to each record's `reviewed_ref`; source paths may have
-moved since):
-
-- [Authority staging host-replacement V1 matrix](authority-staging-host-replacement-v1-matrix.md)
-- [Authority staging host-replacement V1 qualification](QUAL-20260827-174106-001-authority-staging-host-replacement-v1.md)
-- [Authority CI efficiency V1 measurement matrix](ci-efficiency-v1-matrix.md)
-- [Authority CI efficiency V1 measurement qualification](QUAL-20260826-034420-001-authority-ci-efficiency-v1.md)
-- [Readable-search minimum-V1 Layers 1-3 matrix](readable-search-minimum-v1-source-readiness-matrix.md)
-- [Readable-search Layers 1-3 founder-live qualification](QUAL-20260814-194049-001-readable-search-minimum-v1.md)
-- [Person-client minimum lean V1 foundation matrix](person-client-foundation-v1-matrix.md)
-- [Person-client minimum lean V1 founder-live qualification](QUAL-20260819-193536-001-person-client-foundation-v1.md)
-
-Supporting matrices and bounded predecessor runs:
+The matrices and reports of August 2026 are in git at `39db068`. The digests of
+their private receipts stay here:
 
 - [Sanitized private evidence index](evidence-index.md)
-- [Provider adapter adversarial matrix V1](adapter-matrix-v1.md)
-- [Job A stopped-state matrix V1](job-a-stopped-matrix-v1.md)
-- [Job A stopped-state proof](QUAL-20260813-174902-001-job-a-stopped.md)
-- [Job B active-member readable-search matrix V1](job-b-active-member-matrix-v1.md)
-- [Job B active-member readable-search proof](QUAL-20260814-050326-001-job-b-active-member.md)
 
 ## Evidence index rules
 
