@@ -274,20 +274,6 @@ describe('SQLite open items v1', () => {
     expect(f.items.read(f.itemId)).toMatchObject({ state: 'open' });
   });
 
-  it('reads no check a sweep left before sweeps were retired (SVC-2)', async () => {
-    const f = await sentItemFixture();
-    const before = f.items.read(f.itemId)!;
-    const at = f.clock().toISOString();
-    // A finished sweep of the approver's and its verdict on the item, as a V16 Authority left them.
-    f.db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts,
-      result_json, result_sha256, created_at, updated_at) VALUES ('run_leftover-sweep', 'sweep', 'sweep_leftover', ?, ?, ?, 'mine', 'done', 1, '{}', ?, ?, ?)`)
-      .run(f.owner.organization_id, f.owner.principal_id, f.owner.membership_id, canonicalSha256({}), at, at);
-    f.db.prepare("UPDATE authority_impact_items_v1 SET checked_verdict='changed', checked_by=?, checked_at=?, checked_run_id='run_leftover-sweep' WHERE item_id=?").run(f.mina, at, f.itemId);
-    expect(f.items.read(f.itemId)).toEqual(before);
-    expect(f.items.forRun(f.run.run_id)).toEqual([before]);
-    expect(before).not.toHaveProperty('check');
-  });
-
   it('finds items by person and by record', async () => {
     const f = await sentItemFixture();
     const org = f.owner.organization_id;

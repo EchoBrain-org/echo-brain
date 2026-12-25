@@ -800,30 +800,4 @@ describe('open items: Home', () => {
     expect((await f.app.home({ access_token: 'rafael' })).items.map(item => item.waits_on)).toEqual(['leads']);
     expect((await f.app.home({ access_token: 'rafael' })).items[0]).toMatchObject({ approver: { name: 'Ari', active: false }, owner: { name: 'Mina Patel', active: false }, can: { set_state: false, assign: true } });
   });
-
-  it('shows no check a sweep left, and the approver no Review row for one (SVC-2)', async () => {
-    const f = await sentFixture({ owner: 'mina' });
-    // Last checks sweeps left before they were retired, on both items Ari sent Mina: the ticket landed, the action changed.
-    f.check(f.ticket.item_id, 'landed');
-    f.advance(60_000);
-    f.check(f.action.item_id, 'changed', 'mina');
-    expect(f.db.prepare('SELECT count(*) FROM authority_impact_items_v1 WHERE checked_verdict IS NOT NULL').pluck().get()).toBe(2);
-    // Nothing waits on Ari, so his Home has no row, not even for the item that changed; both wait on Mina.
-    for (const request of [undefined, { schema_version: 1, operation: 'home', read: 'rows' } as const]) {
-      expect(await f.app.home({ access_token: 'ari', ...(request === undefined ? {} : { request }) })).toEqual({ send: [], items: [], waiting: 2, drafts: [] });
-      const mina = await f.app.home({ access_token: 'mina', ...(request === undefined ? {} : { request }) });
-      expect(mina.items.map(entry => entry.item_id)).toEqual([f.ticket.item_id, f.action.item_id].sort());
-      for (const entry of mina.items) expect(entry).not.toHaveProperty('check');
-      expect(mina.waiting).toBe(0);
-    }
-    expect(await f.app.home({ access_token: 'okafor' })).toEqual({ send: [], items: [], waiting: 0, drafts: [] });
-    // A list, its summary, each decision's counts and one item say nothing of a check either.
-    for (const read of [undefined, 'rows', 'counts'] as const) {
-      const page = await f.app.items({ access_token: 'ari', request: { schema_version: 1, operation: 'items', scope: 'record', id: f.record, ...(read === undefined ? {} : { read }) } });
-      for (const entry of page.items) expect(entry).not.toHaveProperty('check');
-      expect(page.summary).toEqual({ unsent: 0, open: 2, done: 0, not_relevant: 0, decisions: 1,
-        by_decision: [{ record_sha256: f.record, unsent: 0, open: 2 }] });
-    }
-    expect((await f.app.item({ access_token: 'mina', request: { schema_version: 1, operation: 'item', item_id: f.action.item_id } })).item).not.toHaveProperty('check');
-  });
 });

@@ -274,19 +274,6 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
     makeLead(name: FixturePerson) {
       db.prepare("UPDATE authority_project_memberships_v1 SET role='lead' WHERE project_id=? AND membership_id=? AND status='active'").run(f.projectA, people[name].membership_id);
     },
-    /**
-     * Leaves a last check on an item by raw SQL, stamped now, as a sweep of `by` that finished before sweeps were retired
-     * (SVC-2) left one: V18 state no code writes any more.
-     */
-    check(itemId: string, verdict: 'landed' | 'still_open' | 'changed' | 'unreadable', by: FixturePerson = 'ari') {
-      const sweep = `run_${randomUUID()}`;
-      const at = now.toISOString();
-      db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts,
-        result_json, result_sha256, created_at, updated_at) VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', 'done', 1, '{}', ?, ?, ?)`)
-        .run(sweep, `sweep_${randomUUID()}`, organization, people[by].principal_id, people[by].membership_id, canonicalSha256({}), at, at);
-      db.prepare('UPDATE authority_impact_items_v1 SET checked_verdict=?, checked_by=?, checked_at=?, checked_run_id=? WHERE item_id=?')
-        .run(verdict, people[by].membership_id, at, sweep, itemId);
-    },
   };
 }
 export type OpenItemsFixtureV1 = Awaited<ReturnType<typeof openItemsFixture>>;

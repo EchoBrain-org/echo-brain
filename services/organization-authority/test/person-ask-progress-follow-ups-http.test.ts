@@ -59,10 +59,9 @@ describe('follow-ups in an Ask streamed on /v7 (ADR-0039, ADR-0040)', () => {
     expect(audits[0]).toMatchObject({ outcome: 'answered', named_citation_digests: [canonicalSha256(followUp.citation)] });
   });
 
-  it('names a follow-up nothing was read live for by its title, the expected phrase ECHO holds, and still never its owner, decision or check', async () => {
+  it('names a follow-up nothing was read live for by its title, the expected phrase ECHO holds, and still never its owner or decision', async () => {
     // Mina's Jira read fails, so the follow-up's title is the ECHO-held expected phrase, as its citation label is.
     const f = await sentFixture({ openFails: { ticket: new AuthorityOperationError('unavailable', 'Jira is down') } });
-    f.check(f.ticket.item_id, 'still_open');
     const planner = myOpenTasksPlanner();
     const base = await origin(f, planner.model);
     const raw = await (await ask(base)).text();
@@ -73,8 +72,8 @@ describe('follow-ups in an Ask streamed on /v7 (ADR-0039, ADR-0040)', () => {
     expect(events.filter(event => event.type === 'read')).toEqual([{ type: 'read', items: terminal.response.citations }]);
     const progress = raw.slice(0, raw.lastIndexOf('data: '));
     expect(progress).toContain('launch next week');
-    // The citation projection alone: no owner, status, check, due date, decision or tool words.
-    for (const secret of ['Mina Patel', 'Pilot planning', '2026-10-30', 'still_open', 'checked_at', '"status"', '"owner"', f.outsideText, 'PLANNER-CANARY']) {
+    // The citation projection alone: no owner, status, due date, decision or tool words.
+    for (const secret of ['Mina Patel', 'Pilot planning', '2026-10-30', '"status"', '"owner"', f.outsideText, 'PLANNER-CANARY']) {
       expect(progress).not.toContain(secret);
     }
   });

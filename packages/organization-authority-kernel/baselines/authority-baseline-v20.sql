@@ -883,7 +883,7 @@ BEFORE DELETE ON authority_trigger_runs_v1
 BEGIN SELECT RAISE(ABORT, 'trigger run deletion is denied'); END;
 
 -- Open items (ADR-0033): one shared row per item an approved decision affects. Rows hold pointers,
--- ECHO's own expected phrase, member ids and check verdicts; never a word read from outside ECHO.
+-- ECHO's own expected phrase and member ids; never a word read from outside ECHO.
 -- A follow-up from a chat answer (ADR-0053) has no run and no record: the approver columns name its creator, and it
 -- alone may have its one line and due date changed. A meeting action's item keeps the action's day, fixed like its line.
 -- A chat follow-up's id is fixed by the Ask request, so the primary key makes saving it twice one row.
@@ -910,10 +910,6 @@ CREATE TABLE authority_impact_items_v1 (
   sent_at TEXT CHECK (sent_at IS NULL OR unixepoch(sent_at) IS NOT NULL),
   send_command_id TEXT CHECK (send_command_id IS NULL OR length(send_command_id) BETWEEN 1 AND 128),
   send_included INTEGER CHECK (send_included IS NULL OR send_included IN (0, 1)),
-  checked_verdict TEXT CHECK (checked_verdict IS NULL OR checked_verdict IN ('landed', 'still_open', 'changed', 'unreadable')),
-  checked_by TEXT REFERENCES authority_memberships(membership_id),
-  checked_at TEXT CHECK (checked_at IS NULL OR unixepoch(checked_at) IS NOT NULL),
-  checked_run_id TEXT REFERENCES authority_trigger_runs_v1(run_id),
   created_at TEXT NOT NULL CHECK (unixepoch(created_at) IS NOT NULL),
   updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL),
   UNIQUE (run_id, item_key),
@@ -924,15 +920,14 @@ CREATE TABLE authority_impact_items_v1 (
   CHECK ((sent_at IS NULL) = (send_command_id IS NULL)),
   CHECK ((sent_at IS NULL) = (send_included IS NULL)),
   CHECK ((state_set_by IS NULL) = (state_set_at IS NULL)),
-  CHECK ((owner_set_by IS NULL) = (owner_set_at IS NULL)),
-  CHECK ((checked_verdict IS NULL) = (checked_at IS NULL) AND (checked_at IS NULL) = (checked_by IS NULL) AND (checked_by IS NULL) = (checked_run_id IS NULL))
+  CHECK ((owner_set_by IS NULL) = (owner_set_at IS NULL))
 ) STRICT;
 CREATE INDEX authority_impact_items_by_owner_v1 ON authority_impact_items_v1 (organization_id, owner_membership_id, state);
 CREATE INDEX authority_impact_items_by_approver_v1 ON authority_impact_items_v1 (organization_id, approver_membership_id, state);
 CREATE INDEX authority_impact_items_by_record_v1 ON authority_impact_items_v1 (record_sha256, state);
 CREATE TRIGGER authority_impact_item_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
-WHEN NEW.run_id IS NOT NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL OR NEW.checked_at IS NOT NULL
+WHEN NEW.run_id IS NOT NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
   OR NEW.owner_match NOT IN ('jira_account', 'name', 'approver')
   OR NOT EXISTS (SELECT 1 FROM authority_trigger_runs_v1 r WHERE r.run_id = NEW.run_id AND r.trigger = 'approved_record' AND r.state = 'done'
     AND r.record_sha256 = NEW.record_sha256 AND r.organization_id = NEW.organization_id
@@ -942,7 +937,7 @@ BEGIN SELECT RAISE(ABORT, 'an open item starts unsent from its finished impact r
 -- creator. It points at itself or at the one item it is about.
 CREATE TRIGGER authority_impact_item_chat_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
-WHEN NEW.run_id IS NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL OR NEW.checked_at IS NOT NULL
+WHEN NEW.run_id IS NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
   OR NEW.owner_match NOT IN ('name', 'approver')
   OR (NEW.owner_match = 'approver' AND NEW.owner_membership_id != NEW.approver_membership_id)
   OR coalesce(json_extract(NEW.pointer_json, '$.kind'), '') NOT IN ('chat_action', 'ticket', 'page', 'approved_record', 'source_revision')
@@ -966,13 +961,6 @@ WHEN (OLD.state = 'unsent' AND NEW.state NOT IN ('unsent', 'open', 'not_relevant
   OR (OLD.state = 'unsent' AND NEW.state != 'unsent' AND NEW.send_included IS NOT (NEW.state = 'open'))
   OR (OLD.state != 'unsent' AND (NEW.state = 'unsent' OR NEW.sent_at IS NOT OLD.sent_at OR NEW.send_command_id IS NOT OLD.send_command_id OR NEW.send_included IS NOT OLD.send_included))
 BEGIN SELECT RAISE(ABORT, 'open item state move is not allowed'); END;
--- Any change to the last check needs a strictly newer checked_at; the first check comes from NULL.
-CREATE TRIGGER authority_impact_item_check_newer_v1
-BEFORE UPDATE OF checked_verdict, checked_by, checked_at, checked_run_id ON authority_impact_items_v1
-WHEN (NEW.checked_verdict IS NOT OLD.checked_verdict OR NEW.checked_by IS NOT OLD.checked_by
-    OR NEW.checked_at IS NOT OLD.checked_at OR NEW.checked_run_id IS NOT OLD.checked_run_id)
-  AND (NEW.checked_at IS NULL OR (OLD.checked_at IS NOT NULL AND NEW.checked_at <= OLD.checked_at))
-BEGIN SELECT RAISE(ABORT, 'a last check is replaced only by a newer one'); END;
 CREATE TRIGGER authority_impact_item_delete_denied_v1
 BEFORE DELETE ON authority_impact_items_v1
 BEGIN SELECT RAISE(ABORT, 'open item deletion is denied'); END;
