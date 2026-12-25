@@ -221,17 +221,10 @@ function main(argv) {
     return;
   }
   const fields = {
-    'authority-image': record.authority_image.reference,
     'release-id': record.release_id,
-    'client-url': record.person_client.artifact_url,
-    'client-sha256': record.person_client.artifact_sha256,
     'client-version': record.person_client.version,
-    'runtime-profile-url': record.runtime_profile.artifact_url,
-    'runtime-profile-sha256': record.runtime_profile.artifact_sha256,
-    'runtime-profile-version': record.runtime_profile.profile_version,
     'agentic-ask-v1': record.agentic_ask_v1 === true ? 'true' : 'false',
     'small-scope-shortcut': record.small_scope_shortcut === true ? 'true' : 'false',
-    'source-sha': record.source_sha,
   };
   if (!Object.hasOwn(fields, field)) fail(usage());
   process.stdout.write(`${fields[field]}\n`);
