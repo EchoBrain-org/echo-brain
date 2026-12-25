@@ -40,7 +40,7 @@ describe('live release audit in existing Authority immutable storage', () => {
     try {
       const audit = new SqlitePersonAgenticAskAuditV1(db, () => '2026-10-01T00:00:00.000Z').forLiveRequest({ ...context, secret: 'never-context-extra' } as typeof context);
       const receipt = await audit.record({ ...release, text: 'never-body', cursor: 'never-cursor', reference: 'never-nango-ref',
-        binding: { ...release.binding, connection_id: 'never-connection' }, coordinates: [{ ...release.coordinates[0]!, handle: 'never-handle' }] } as PersonLiveEvidenceReleaseV1);
+        binding: { ...release.binding, connection_id: 'never-connection' }, coordinates: [{ ...release.coordinates[0]!, handle: 'never-handle' } as { object_id: string }] } as PersonLiveEvidenceReleaseV1);
       const row = db.prepare('SELECT * FROM authority_person_read_decision_audit_v2 WHERE row_sha256=?').get(receipt) as { body_json: string };
       const body = JSON.parse(row.body_json);
       expect(canonicalSha256(body)).toBe(receipt);
