@@ -44,6 +44,11 @@ Existing request deadlines/call budgets, writer reserve, source bounds and
 answer contracts remain. Writer rows use the actual context budget instead of
 a separate 100-row cutoff; omitted rows remain explicit.
 
+On staging, one native Claude account can take the place of OpenRouter for all
+of the Authority's model work.
+[Personal Claude staging research](../../../deploy/organization-authority/README.md#personal-claude-staging-research)
+covers sign-in, selection and its limits.
+
 ## Personal Claude account selection
 
 The staging selection binds **all Authority model work** to one native Claude

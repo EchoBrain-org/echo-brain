@@ -165,6 +165,25 @@ sidecar directory. The owner-only `status` and `verify-read` runner
 `/v1/staging/connector-rehearsal` route are gone; check Jira with an ordinary
 Ask instead.
 
+## Hand-run setup
+
+`echo-organization-authority-setup` is the lower-level command that the
+deployment wrapper runs. It is not the staging runbook. Run it with no
+arguments to print its commands and flags. `echo-organization-authority-serve`
+prints no usage, so read its flags in
+[its source](src/composition/organization-authority-service-cli.ts).
+
+- Run `bootstrap`, `credentials-install` and `finalize` only while the service
+  is stopped.
+- The OIDC file is JSON with exactly these keys: `issuer`, `client_id`,
+  `redirect_uri`, `tenant`, `id_token_algorithms` and `client_authentication`.
+  Its redirect URI is `<authority-url>/v2/session/oidc/callback`. For
+  `client_secret_basic` or `client_secret_post`, give `serve` the secret with
+  `--client-secret-file`.
+- If the setup plan in the state directory's `onboarding/` folder is missing,
+  restore that exact plan or start with a new state directory. Do not recreate
+  the plan around existing state.
+
 ## Initial-owner setup internals
 
 For deployed staging, use the resumable wrapper in the

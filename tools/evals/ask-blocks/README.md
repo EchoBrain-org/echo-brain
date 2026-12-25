@@ -221,7 +221,10 @@ deterministic: no model judge.
 - **The lead** is the statements of the answer's first part's `answer` block
   (layout v1's `lead` block in the 2026-10-26 result), or, without one, its
   first statement.
-- **The answer's text** is every part's statements and gap.
+- **The answer's text** is every part's statements and gap. It includes the
+  statements code writes for a table row, a timeline event, a card fact and a
+  quote, so a long identifier that titles a card is written once in each of its
+  facts.
 
 1. **Answer, don't restate:** in at least 90% of trials, the lead shares at
    most 4 consecutive words with the question.
@@ -1350,6 +1353,13 @@ back; the block evaluation's README gives the decision.
 - One model route and synthetic items only, and the writer is the only model
   step: research is scripted and reads no list, so code-written list tables
   are not exercised.
+- The Claude account route can show the writer the real date beside the case's
+  own, so an answer can name the wrong today. Run both sides of a comparison on
+  one day.
+- Token and time totals are the route's raw numbers. On the Claude account
+  route some calls report about twice the tokens and the time, on different
+  questions each run, so compare each question with itself.
+- No measure checks whether an answer calls a due date passed that has not.
 - How the desktop draws an answer is not measured; the founder's check on the
   desktop is. Nor are the source labels it shows under an answer, and the
   question above it, which are not the writer's.

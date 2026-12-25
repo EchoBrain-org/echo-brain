@@ -100,6 +100,12 @@ meaning across ADR-0041. The writer answers such a part by selecting the
 member, and code states its row facts, citing the row: Ask leaves out a
 writer's sentence that cites only rows or list ids.
 
+**Compare only runs of one commit**, graded by that commit's `grade`: a change
+to the loop, the dataset or the judge's prompt moves the numbers. Compare
+approved-record runs under one `bindings.json`, because the case starts from
+the citation it binds. A run graded as failed for a missing result is still
+scanned for restricted leaks.
+
 **The `trace` command's retirement (2026-11-09).** `trace`, which saved one
 ordinary Ask's or run's exact payloads from a one-use diagnostic capture
 (`POST /v1/person/diagnostics`), is retired with those captures. A staging run's

@@ -9,6 +9,80 @@ in `src/renderer/styles.css`, whose single signal colour marks only what needs
 you. Its type, Geist and Geist Mono (SIL Open Font License 1.1), comes from npm
 and the build copies it into `build/renderer/fonts`.
 
+## Where each part is described
+
+[Desktop app](../../docs/architecture/desktop-app.md) maps the app's four
+processes, its screens, its background work and what it keeps on the computer.
+These pages hold the rules for each part:
+
+| Part | Rules |
+| --- | --- |
+| Home | [Home you can zoom](../../docs/product/2026-10-29-home-altitude-v1.md) and [One place to look](../../docs/product/2026-10-30-one-place-home-v1.md) |
+| Follow-ups | [Open items and Home](../../docs/product/2026-10-08-open-items-and-home-v1.md), [ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md) and, for drafts from an answer, [ADR-0053](../../docs/decisions/ADR-0053-chat-answers-may-carry-cards.md) |
+| Meeting review, Capture and Only me | [ADR-0046](../../docs/decisions/ADR-0046-private-meetings-and-item-routing.md) and [ADR-0049](../../docs/decisions/ADR-0049-only-me-is-a-lock.md) |
+| Ask | [Ask memory](../../docs/product/2026-11-24-ask-memory-v1.md), [ADR-0047](../../docs/decisions/ADR-0047-ask-timeline.md) for the saved conversation and [ADR-0051](../../docs/decisions/ADR-0051-ask-answer-layout-v2.md) for the answer's blocks |
+| Refresh and notifications | [Desktop refresh and notifications](../../docs/product/2026-10-15-desktop-refresh-and-notifications-v1.md) and [ADR-0036](../../docs/decisions/ADR-0036-person-change-check.md) |
+| A project's Tools | [Project settings](../../docs/features/project-settings-v1.md) |
+| Not built yet | [Known gaps](../../docs/product/2026-09-24-electron-desktop-known-gaps.md) |
+
+The sections from here to **Develop** describe behavior that no other page
+covers.
+
+## Private sources in an answer
+
+Private content carries a visible label in an Ask answer, even when the
+sources are closed: **Only me**, **Approver only** or **Private**, beside each
+statement and table row that uses it. Live Jira and Confluence items carry no
+label. **Copy** keeps the labels and puts the sources at the end of the
+Markdown, so the text reads without citation numbers.
+
+The navigation sidebar starts collapsed in Ask. Use the sidebar button to show
+it. Leaving Ask restores your choice for the other pages.
+
+## Dots for new notes
+
+After the first activity check, a new note from your iPhone or another device
+puts a dot beside its destination in the sidebar. Open **Only me** or the
+project to clear the dot. If the destination is open, its list refreshes in
+place. Saving a note on this desktop stays quiet. A note alone doesn't
+increase the Home task count.
+
+ECHO checks at sign-in, on return to the app, and on wake. Regular refreshes
+share one activity check every two minutes. The first check sets a baseline
+for each destination. ECHO tracks the newest readable note time per
+destination, so multiple arrivals share a dot. A newer desktop save can cover
+an earlier arrival between checks.
+
+The Person client asks for these times with
+`project-activity --include-own-notes`. With an older client or Authority, the
+usual project dots still work for other people's notes, documents, approved
+records and follow-up changes you can read. Live Jira and Confluence edits are
+excluded. Rows added since your previous project visit say **New** for that
+visit.
+
+ECHO keeps visit times per account in the window's storage. Signing out or
+switching accounts clears them. A failed check leaves existing dots in place.
+
+## Change several follow-ups at once
+
+When an Ask answer or a recorded meeting has several follow-ups you can
+dismiss, choose **Select follow-ups** to review them together. In any
+follow-ups list, **Select all shown** selects the loaded follow-ups you can
+dismiss under the current owner filter. A meeting's list preselects drafts that
+are ready to send. **Send N** counts only selected drafts ready to send.
+**Dismiss N** also includes selected open tasks and drafts without owners.
+
+ECHO stops the batch at the first failure and reports what changed. **Reopen
+N** restores previously open tasks if ECHO confirmed the dismissal and the
+owner and state still match. Dismissing a draft from Ask or a recorded meeting
+is final. You can open **Dismissed** and send a draft from an approved record
+later.
+
+Bulk changes to open tasks need a Person client and an Authority that support
+the selection check. ECHO sends the selected state, the owner and their
+timestamps with each change. If either has changed, refresh the list and
+select the tasks again.
+
 Global Ask includes live Jira and Confluence reads through the person's
 connected accounts, with citations that open directly in Jira or Confluence.
 Project Ask includes them only through the project's saved Jira project and
