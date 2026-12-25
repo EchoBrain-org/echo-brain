@@ -14,10 +14,16 @@ superseded_by: []
 updates:
   - ADR-0002
   - ADR-0006
+  - ADR-0011
   - ADR-0013
+  - ADR-0016
+  - ADR-0018
+  - ADR-0023
   - ADR-0024
   - ADR-0033
+  - ADR-0039
   - ADR-0042
+  - ADR-0043
   - ADR-0044
   - ADR-0046
   - ADR-0047
@@ -25,6 +31,7 @@ updates:
   - ADR-0055
   - ADR-0056
   - ADR-0057
+  - ADR-0058
 ---
 
 # ADR-0061: Authority V20 accepts only fresh state and drops storage no code reads
@@ -74,14 +81,16 @@ takes the last one.
    project column, and the quarantine names a note by its organization and
    note id.
 10. Jira's connection file is bound to its Authority lineage, cloud ID and
-    integration, as Confluence's already was, and the Authority does not start
-    with a file that belongs to another.
-11. The meeting capture store no longer repairs files left by older releases.
+    integration, by the same code that binds Confluence's, and the Authority
+    does not start with a file that belongs to another.
+11. The store for meetings recorded in the desktop app makes its tables in an
+    empty file, and no longer repairs files left by older releases.
 12. The decision table keeps its reviewer, audience, immutable and delete
     triggers. The staged, routes, unpublished and receipt triggers are gone.
     `decide()` checks the routes and the staged proposal in the same
     synchronous call that writes the decision, and the publisher checks each
-    receipt in the transaction that writes it.
+    receipt in the transaction that writes it. The database still allows one
+    decision per proposal.
     [ADR-0046](ADR-0046-private-meetings-and-item-routing.md) names the routes
     trigger as evidence; `approval-core-v1.test.ts` now holds that rule.
 13. A record envelope no longer carries `source_provenance_sha256` and
@@ -114,15 +123,18 @@ takes the last one.
 20. The Ask audit store copies named fields and no longer checks an entry or a
     release again, which [ADR-0042](ADR-0042-research-tool-contract.md) says
     it does; it still refuses a live release for another organization, person
-    or membership. A cancelled or timed-out Ask stores null hashes, where
+    or membership. A cancelled or timed-out Ask stores null hashes, where it
+    stored made-up ones before and
     [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md) asks for both
-    on every answer row.
+    on every answer row. Every other answer row must hold both.
 21. The desktop's Ask timeline file is version 2 (kind
     `echo-desktop-ask-timeline-v2`); a file of another version shows an empty
     Ask and is kept aside unread at the next question, a turn the page cannot
     show stays in the file, and this updates
     [ADR-0047](ADR-0047-ask-timeline.md), [ADR-0056](ADR-0056-ask-threads.md)
-    and [ADR-0057](ADR-0057-ask-memory.md).
+    and [ADR-0057](ADR-0057-ask-memory.md). The desktop no longer saves a
+    quote-only answer, or an answer on a selected subject, in a wrapper for
+    older desktops, and no longer filters out turns they saved.
 22. Every saved Ask turn must carry `authored`, `typed`, `follows`, `thread`
     and `carried`, so the desktop no longer guesses a turn's thread or whether
     its question was typed.
@@ -140,10 +152,89 @@ takes the last one.
     `schema_supports`, `schema_evidence_item` and `schema_owner`), so the
     "Failure-stage allowlist" item in the
     [meeting extraction page](../product/2026-10-10-meeting-extraction-units-v1.md)
-    no longer holds.
-27. On the desktop, an answer's untyped gap now never shows.
+    no longer holds. A failed extraction carries its code in the `stage` field
+    of its error, where it was text at the end of the message.
+27. An answer no longer has a `direct` statement, and the audit's answer hash
+    no longer covers one. The desktop puts no heading over an answer's part,
+    and an untyped gap now never shows.
     [ADR-0047](ADR-0047-ask-timeline.md) says that older complete not-found
     answers can show their gap.
+28. The desktop splits a meeting summary only at its own blank lines. The
+    splitter for captures made before the prompt asked for short paragraphs is
+    gone.
+29. A stored meeting holds its id, title, time, participants, content and
+    provenance. The fields nothing read are gone: governance, context, capture,
+    lifecycle, description, artifacts, extensions, and a participant's
+    attendance, response status, organization, external mark and metadata. A
+    meeting that carries one is refused.
+30. A candidate no longer stores a review policy. Every candidate held the same
+    four values, and the approver picks the policy when they decide.
+31. An approval proposal no longer has a stage command id, which only tests
+    read.
+32. The Only me policy text and its digests exist only in
+    `organization-protocol`. The control plane's copy is gone, and
+    `organization-processing` no longer depends on the control-plane package.
+33. A Granola watch hashes a meeting one way, and a stored consent attempt must
+    name its status. The readers of rows saved before 2026-11-17 and
+    2026-10-01 are gone.
+34. The search facts baseline allows only the reviewer and project segments and
+    their policies. The retired Team policy,
+    `organization-member-readable-person-v2`, is gone from it.
+    [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md) names that
+    policy, and [ADR-0011](ADR-0011-bm25-lexical-scoring-v1.md) names its
+    segment. The content and lexical baselines keep their version, so they
+    still list both.
+35. The project ledger no longer allows the operation `upload_submit`, which
+    [ADR-0048](ADR-0048-retire-older-person-routes.md) kept for notes stored
+    as V2.
+36. An Ask request no longer says which reply fields its client can read. A
+    cited record or passage always names the asker's own projects it is filed
+    in, and the answer to a follow-up, never to an Ask again, may carry its
+    conversation's label. [ADR-0057](ADR-0057-ask-memory.md) and
+    [ADR-0058](ADR-0058-a-project-page-is-where-ask-starts.md) send these only
+    when the request asks with `labels` or `places`. `participants_more`, which
+    [ADR-0024](ADR-0024-person-list-open-and-mine-scope.md) lists, is gone,
+    because every participant is named.
+37. The terminal command `person ask` no longer has `--labels` and `--places`.
+    It always prints what they asked for.
+38. The client reads an Ask's stream with the shared decoder alone. The decoder
+    leaves out a progress step it cannot read. An answer block of a kind the
+    contract does not name fails the Ask.
+39. The desktop no longer turns a block of an unknown kind into text, because
+    the desktop and the contract that names the kinds ship together.
+40. A saved Ask turn with a block of an unknown kind is refused, like any other
+    turn the page could not draw.
+41. The code that let an Ask client and an Authority of different releases talk
+    to each other is gone. Nothing was added that makes a server refuse a
+    client of another release by its version.
+42. An answer's receipt is one count, `looked_through`. The searches and names
+    it repeated, and the time taken, are gone. No client read them, and the
+    progress events already sent the names. This changes the receipt in
+    [ADR-0039](ADR-0039-ask-progress-names-after-the-access-check.md), and in
+    [ADR-0043](ADR-0043-ask-receipt-counts-what-research-looked-through.md)
+    the check of the count against the names and what
+    `person ask --progress` prints.
+43. The header `x-echo-meeting-sources` is gone. An open item filed from a
+    meeting always carries `meeting_origin`: the link for its creator, and null
+    for any other reader. Any other open item leaves the field out.
+44. `owner_match` no longer names a tool. An owner ECHO matched, by a ticket's
+    connected account or by a unique name, is stored and sent as `matched`.
+45. A note's status has one form, the saved proof without audience or projects,
+    whether or not the uploader still belongs to every project the note names.
+    [ADR-0023](ADR-0023-reader-scoped-upload-releases.md) gives the full form
+    while they do.
+46. Your projects, a project's members and the two people searches each come
+    whole within the 1 MiB response bound, with no limit and no cursor.
+    [ADR-0016](ADR-0016-organization-people-directory.md) sets ten rows, a
+    limit, a cursor and its binding, and
+    [ADR-0018](ADR-0018-project-settings-v1.md) keeps the cursors of active and
+    archived lists apart.
+47. A display name over 200 bytes no longer makes the list of people or members
+    fail, because no name is written into a cursor.
+48. A page of a reviewer's list holds at most 100 rows. Its `next_cursor` is
+    always there, and null at the end, and no title is cut. This narrows
+    [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) for this one list, because a
+    page whose 100 rows pass 1 MiB is refused whole.
 
 ## Migration, rollback, and evidence
 
