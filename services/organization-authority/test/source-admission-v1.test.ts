@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalJson, canonicalSha256, sha256Digest } from '@echo-brain/federation-protocol';
 import { applyAuthorityBaseline } from '@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline';
-import { MeetingSourceBridgeV1, pullAndAdmitSourceBatchV1, sourceContentSha256V1, type MeetingDocument } from '@echo-brain/organization-processing/core';
+import { MeetingSourceBridgeV1, pullAndAdmitSourceBatchV1, sourceContentSha256V1, sourceItemIdV1, type MeetingDocument } from '@echo-brain/organization-processing/core';
 import { SqliteSourceAdmissionStoreV1 } from '../src/adapters/persistence/sqlite/source-admission-v1.js';
 import { PersonSourceAdapterV1 } from '../src/adapters/sources/person-source-v1.js';
 import { personDocumentSourceEnvelopeV1 } from '../src/application/person-document-source-v1.js';
@@ -91,6 +91,17 @@ describe('durable common source admission',()=>{
     db.exec('DROP TRIGGER authority_person_updates_v2_immutable');
     db.prepare('UPDATE authority_person_updates_v2 SET payload_sha256=? WHERE context_id=?').run(`sha256:${'0'.repeat(64)}`,id);
     expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,pulled.source,pulled.scope))()).toThrow('Person text V3 custody integrity failed');
+  });
+  it('refuses a note moved to an id its own request does not give it',()=>{
+    const {db}=fixture();
+    const id=insertNote(db,seedActor(db),{request_id:'11111111-1111-4111-8111-111111111111',title:'Team note',text:'hardware handoff',audience:'team'});
+    const pulled=new SqlitePersonTextSourceInboxV1(db).next()!;
+    const movedId=`ctx_${'0'.repeat(64)}`;
+    db.exec('DROP TRIGGER authority_person_updates_v2_immutable');
+    db.prepare('UPDATE authority_person_updates_v2 SET context_id=? WHERE context_id=?').run(movedId,id);
+    const {source,scope}=JSON.parse(JSON.stringify(pulled).replaceAll(id,movedId)) as typeof pulled;
+    const moved={...source,item:{...source.item,source_id:sourceItemIdV1(source.item.adapter,movedId)}};
+    expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,moved,scope))()).toThrow('Person text V3 custody integrity failed');
   });
   it('refuses a note no custody row holds',()=>{
     const {db}=fixture();
