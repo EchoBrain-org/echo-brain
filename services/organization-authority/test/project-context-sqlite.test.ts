@@ -368,6 +368,15 @@ describe("SQLite project context V1", () => {
     });
   });
 
+  it("refuses a project list or a directory read under another read's scope", () => {
+    const { repository } = open();
+    repository.withReadTransaction(transaction => {
+      const mismatch = "project context scope mismatch";
+      expect(() => transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "organization_directory" }), {})).toThrow(mismatch);
+      expect(() => transaction.searchOrganizationDirectory(snapshot(transaction, OWNER, { operation: "project_list_v2" }), {})).toThrow(mismatch);
+    });
+  });
+
   it("keeps tenure and audience checks ahead of candidate release", () => {
     const { database, repository } = open();
     const project = createProject(repository, OWNER, 30);
