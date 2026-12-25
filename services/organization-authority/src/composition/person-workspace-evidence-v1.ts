@@ -32,7 +32,7 @@ import type { PersonWorkspaceReleaseAuditV1, PersonWorkspaceReleaseV1 } from '..
 import type { ProjectContextApplicationV1, ProjectContextRepositoryV1, ProjectMembershipGrantV1 } from '../application/ports/project-context-v1.js';
 import { samePersonV1 } from '../application/person-release-authorization-v1.js';
 import {
-  createEvidenceCursorsV1, createReleaseLedgerV1, everyProjectPageV1, evidenceInvalidV1 as invalid, evidenceNotFoundV1 as notFound, evidencePageSizeV1, evidenceTermsV1, evidenceWordsV1, newestFirstV1,
+  createEvidenceCursorsV1, createReleaseLedgerV1, evidenceInvalidV1 as invalid, evidenceNotFoundV1 as notFound, evidencePageSizeV1, evidenceTermsV1, evidenceWordsV1, newestFirstV1,
 } from './person-local-source-helpers-v1.js';
 
 export interface PersonWorkspaceSourcesV1 {
@@ -98,9 +98,9 @@ interface Reads<C, T> {
   readonly filters?: (input: EvidenceDeskListInputV2) => void;
   readonly load?: (signal?: AbortSignal) => Promise<unknown>;
   readonly read: (signal?: AbortSignal) => C;
-  readonly all: (read: C, signal?: AbortSignal) => readonly T[];
+  readonly all: (read: C) => readonly T[];
   readonly keyOf: (value: T) => string;
-  readonly find: (read: C, terms: readonly string[], dates: EvidenceDateFilterV1, signal?: AbortSignal) => readonly T[];
+  readonly find: (read: C, terms: readonly string[], dates: EvidenceDateFilterV1) => readonly T[];
   readonly keeps?: (value: T, input: EvidenceDeskListInputV2) => boolean;
   readonly selection?: (input: EvidenceDeskListInputV2) => string;
   readonly shape: (read: C, chosen: readonly T[]) => { readonly rows: readonly Shaped[]; readonly linked: readonly Shaped[] };
@@ -160,10 +160,10 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const readView = (signal?: AbortSignal): View => {
     const authorization = current(signal);
     if (view !== undefined) return view;
-    const read = (['active', 'archived'] as const).flatMap(status => everyProjectPageV1(paging => sources.projects.listProjectsV2(token, { status, ...paging }), signal));
+    const read = (['active', 'archived'] as const).flatMap(status => sources.projects.listProjectsV2(token, { status }).items);
     const grants = grantsOf(authorization);
     const projects = Object.freeze(read.filter(project => grants.has(project.project_id) && inScope(project.project_id)).sort(newestFirst));
-    const members = new Map(projects.map(project => [project.project_id, Object.freeze(everyProjectPageV1(paging => sources.projects.listMembers(token, { project_id: project.project_id, ...paging }), signal))]));
+    const members = new Map(projects.map(project => [project.project_id, sources.projects.listMembers(token, { project_id: project.project_id }).items]));
     const memberships = new Map<string, { readonly project: ProjectSummaryV2; readonly role: ProjectRoleV1 }[]>();
     for (const project of projects) {
       for (const member of members.get(project.project_id)!) {
@@ -176,9 +176,9 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
     return view;
   };
   let directory: readonly Person[] | undefined;
-  const readPeople = (shown: View, signal?: AbortSignal): readonly Person[] => {
+  const readPeople = (shown: View): readonly Person[] => {
     if (scope.kind === 'project') return shown.members.get(scope.project_id) ?? [];
-    directory ??= Object.freeze(everyProjectPageV1(paging => sources.projects.searchOrganizationDirectory(token, paging), signal));
+    directory ??= sources.projects.searchOrganizationDirectory(token, {}).items;
     return directory;
   };
   let tools: readonly OrganizationPersonToolV4[] | undefined;
@@ -291,7 +291,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         const terms = evidenceTermsV1(input.query);
         if (reads.load !== undefined) await reads.load(input.signal);
         const shown = reads.read(input.signal);
-        const hits = terms.length === 0 ? [] : reads.find(shown, terms, input, input.signal);
+        const hits = terms.length === 0 ? [] : reads.find(shown, terms, input);
         const { rows, linked } = reads.shape(shown, hits.slice(0, limit));
         input.signal?.throwIfAborted();
         return release(source, 'search', rows, linked, { truncated: hits.length > limit });
@@ -302,7 +302,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         const size = evidencePageSizeV1(input.limit);
         if (reads.load !== undefined) await reads.load(input.signal);
         const shown = reads.read(input.signal);
-        const matching = reads.all(shown, input.signal).filter(value => reads.keeps?.(value, input) ?? true);
+        const matching = reads.all(shown).filter(value => reads.keeps?.(value, input) ?? true);
         const { page, next_cursor } = paged(source, matching, reads.keyOf, size, reads.selection?.(input) ?? '{}', input.cursor);
         const { rows, linked } = reads.shape(shown, page);
         input.signal?.throwIfAborted();
@@ -314,7 +314,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
         if (found === undefined || found.kind !== descriptor.kind) return notFound();
         if (reads.load !== undefined) await reads.load(input.signal);
         const shown = reads.read(input.signal);
-        const value = reads.all(shown, input.signal).find(entry => reads.keyOf(entry) === found.key) ?? notFound();
+        const value = reads.all(shown).find(entry => reads.keyOf(entry) === found.key) ?? notFound();
         const { rows, linked } = reads.shape(shown, [value]);
         if (rows.length === 0) notFound();
         input.signal?.throwIfAborted();
@@ -355,7 +355,7 @@ export function createPersonWorkspaceEvidenceSourcesV1(options: CreatePersonWork
   const people: PersonWorkspaceLocalSourceV1 = Object.freeze({
     ...local<View, Person>({
       descriptor: PEOPLE_SOURCE_DESCRIPTOR_V1, read: readView, all: readPeople, keyOf: value => value.membership_id,
-      find: (shown, terms, _dates, signal) => findNamed(readPeople(shown, signal), terms, value => [value.display_name]),
+      find: (shown, terms) => findNamed(readPeople(shown), terms, value => [value.display_name]),
       shape: (shown, chosen) => withLinks(chosen, value => shown.memberships.get(value.membership_id) ?? [], entry => `project_${entry.project.project_id}`,
         entry => project(shown, entry.project), (value, shared) => person(shown, value, shared)),
     }),

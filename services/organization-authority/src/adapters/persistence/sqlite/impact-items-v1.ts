@@ -5,7 +5,7 @@ import { canonicalJson, type Sha256Digest } from '@echo-brain/federation-protoco
 import type { TriggerRunRowV1 } from './trigger-runs-v1.js';
 
 export type ImpactItemStateV1 = 'unsent' | 'open' | 'done' | 'not_relevant';
-type ImpactOwnerMatchV1 = 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned';
+type ImpactOwnerMatchV1 = 'matched' | 'picked' | 'approver' | 'reassigned';
 /** One item an impact run found (an affected item or one of the meeting's own actions), as its finishing transaction stores it. */
 export interface ImpactItemDraftV1 {
   readonly item_key: Sha256Digest;
@@ -14,7 +14,7 @@ export interface ImpactItemDraftV1 {
   readonly relation: 'conflicts' | 'needs_updating' | null;
   readonly expected: string | null;
   readonly owner_membership_id: string;
-  readonly owner_match: 'jira_account' | 'name' | 'approver';
+  readonly owner_match: 'matched' | 'approver';
   /** A meeting action's day (ADR-0053); an item the impact card found has none. */
   readonly due_on?: string;
 }
@@ -32,7 +32,7 @@ export interface ImpactChatItemDraftV1 {
   readonly due_on: string | null;
   readonly owner_membership_id: string;
   /** `approver`: nobody owns it yet, so it stays with its creator. */
-  readonly owner_match: 'name' | 'approver';
+  readonly owner_match: 'matched' | 'approver';
 }
 export interface ImpactItemRowV1 {
   /** `run_id` is the impact run that found it; null, with `record_sha256`, for a follow-up from a chat (ADR-0053). */

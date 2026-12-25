@@ -2,7 +2,7 @@ import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import type { PersonItemRefV1, PersonListScopeV1 } from "@echo-brain/organization-api";
 import { AuthorityOperationError } from "@echo-brain/organization-authority-kernel/domain/errors";
 import { describe, expect, it } from "vitest";
-import { encodeProjectCursorV1, frameCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
+import { frameCursorV1, unframeCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
 import {
   decodePersonListCursorV1,
   decodePersonOpenCursorV1,
@@ -103,8 +103,6 @@ describe("person list and open cursors", () => {
   });
 
   it("refuses a cursor from another operation, version or ref", () => {
-    const projectCursor = encodeProjectCursorV1({ operation: "project_list_v2", status: "active", limit: 10, organization_id: ORGANIZATION, membership_id: MEMBERSHIP }, [TIME, PROJECT_A]);
-    refused(() => decodePersonListCursorV1(projectCursor, list({ kind: "project", project_id: PROJECT_A })));
     // The same fields framed as version 1 under the list binding.
     refused(() => decodePersonListCursorV1(frameCursorV1(1, listDigest(list()), ["", "", "", "", "", ""]), list()));
     const listCursor = encodePersonListCursorV1(list(), WORST);
@@ -212,5 +210,21 @@ describe("reviews list cursors", () => {
     for (const garbage of ["", "not a cursor", "AAAA", `${cursor}=`, cursor.slice(0, -1)]) refused(() => decodePersonReviewsCursorV1(garbage, reviewer()));
     refused(() => encodePersonReviewsCursorV1(reviewer(), { rank: 0, created_at: "2026-09-21", approval_id: APPROVAL }));
     refused(() => encodePersonReviewsCursorV1(reviewer(), { rank: 0, created_at: TIME, approval_id: NOTE }));
+  });
+});
+
+describe("cursor framing", () => {
+  const binding = Buffer.alloc(32, 7);
+
+  it("reads back its own frame and refuses any other spelling, size or text", () => {
+    const cursor = frameCursorV1(9, binding, ["a"]);
+    expect(unframeCursorV1(cursor, 9, binding)).toEqual(["a"]);
+    const strayBits = cursor.slice(0, -1) + String.fromCharCode(cursor.charCodeAt(cursor.length - 1) + 1);
+    expect(Buffer.from(strayBits, "base64url")).toEqual(Buffer.from(cursor, "base64url"));
+    const framed = (position: Buffer) => Buffer.concat([Buffer.from([9]), binding, position]).toString("base64url");
+    for (const other of [strayBits, `${cursor}=`, `${cursor}\n`, framed(Buffer.alloc(0)), framed(Buffer.from([0xff])), framed(Buffer.alloc(400, "a"))]) {
+      refused(() => unframeCursorV1(other, 9, binding));
+    }
+    refused(() => frameCursorV1(9, binding, ["a".repeat(400)]));
   });
 });

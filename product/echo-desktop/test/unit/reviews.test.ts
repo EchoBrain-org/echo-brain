@@ -22,7 +22,7 @@ beforeEach(() => {
     'account.tools': () => tools,
     reviews: params => {
       const request = params.request as { operation: string };
-      if (request.operation === 'reviews') return ok({ reviews: [review] });
+      if (request.operation === 'reviews') return ok({ reviews: [review], next_cursor: null });
       if (request.operation === 'review_open') return ok(proposal);
       if (request.operation === 'review') return ok({ status: 'publishing', decided_on: 'desktop' });
       throw new Error(`Unexpected review operation: ${request.operation}`);
@@ -60,9 +60,8 @@ describe('personal reviews are independent of the connector catalog', () => {
   });
 });
 
-// The Authority answers the list a page at a time, each within one response's bound, and the client reads every page and
-// prints them as one list (ADR-0055). The host reads that list whole: a reviewer with more reviews than one response
-// holds still gets every Approve row on Home.
+// The Authority answers the list in pages, and the client reads every page and prints them as one list. The host reads
+// that list whole: a reviewer with more reviews than one response holds still gets every Approve row on Home.
 describe('the host reads the list of reviews the client printed, however long', () => {
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   const printed = (result: unknown) => ({ ok: true, result });
@@ -70,9 +69,9 @@ describe('the host reads the list of reviews the client printed, however long', 
   it('takes a list longer than one response, each row checked, and nothing that is not a list of reviews', () => {
     const reviews = Array.from({ length: 30 }, (_, index) => ({ ...review, approval_id: `apr_${String(index).padStart(64, '0')}`, title: 'T'.repeat(40_000) }));
     expect(bytes({ reviews })).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(reviewsView('reviews', printed({ reviews }))).toEqual({ reviews });
-    expect(() => reviewsView('reviews', printed({ reviews: [...reviews, { ...review, title: '' }] }))).toThrow();
-    expect(() => reviewsView('reviews', printed({ reviews, tool_id: 'hidden' }))).toThrow();
+    expect(reviewsView('reviews', printed({ reviews, next_cursor: null }))).toEqual({ reviews, next_cursor: null });
+    expect(() => reviewsView('reviews', printed({ reviews: [...reviews, { ...review, title: '' }], next_cursor: null }))).toThrow();
+    expect(() => reviewsView('reviews', printed({ reviews, next_cursor: null, tool_id: 'hidden' }))).toThrow();
     expect(() => reviewsView('reviews', { ok: false, error: 'Person Authority request failed' })).toThrow();
   });
 

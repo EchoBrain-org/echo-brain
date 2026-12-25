@@ -1018,8 +1018,7 @@ describe("Organization Authority API runtime", () => {
       };
       const receipt = await post("/v3/person/updates", upload, 202);
       const context_id = receipt.context_id as string;
-      // No search metadata is made any more: released clients still read the exact-key `metadata`, now always ready.
-      expect(await get(`/v3/person/updates/${upload.request_id}`)).toMatchObject({ status: "stored", metadata: "ready" });
+      expect(await get(`/v3/person/updates/${upload.request_id}`)).toMatchObject({ context_id, status: "stored" });
       const open = { schema_version: 1, ref: `note:${context_id}` };
       expect(await post("/v1/person/open", open)).toMatchObject({ text: upload.text, item: { visibility: "project", projects: [{ project_id }] }, next_cursor: null });
       // A note has no size of its own: a 300 KiB note is stored whole and read back page by page.
@@ -1035,7 +1034,7 @@ describe("Organization Authority API runtime", () => {
       expect(pages).toBeGreaterThan(30);
       expect(await post("/v1/person/projects/members", { project_id })).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id, role: "lead" }] });
       expect(await post("/v1/person/projects/directory", { project_id, query: "Founder" })).toMatchObject({ items: [{ membership_id: initialized.owner_membership_id }] });
-      expect(await post("/v1/person/directory", { query: "Founder" })).toEqual({ schema_version: 1, kind: "echo-organization-directory-v1", items: [{ membership_id: initialized.owner_membership_id, display_name: expect.any(String) }], next_cursor: null });
+      expect(await post("/v1/person/directory", { query: "Founder" })).toEqual({ schema_version: 1, kind: "echo-organization-directory-v1", items: [{ membership_id: initialized.owner_membership_id, display_name: expect.any(String) }] });
       // The composed Ask source check (ADR-0047) needs no answer model: an unknown follow-up is unreadable, and with no tool
       // connected a ticket is unknown.
       expect(await post("/v1/person/ask/check", { schema_version: 1, kind: "echo-person-ask-check-request-v1", items: [

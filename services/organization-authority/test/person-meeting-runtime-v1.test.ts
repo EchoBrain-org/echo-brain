@@ -28,7 +28,7 @@ import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { approvalRecordIdV2 } from '@echo-brain/organization-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import { coreRuntimeIdentityV1, observeCoreRuntimeDiagnosticV1, observeCoreRuntimeRootV1, observeCoreRuntimeV1, type CoreRuntimeObservationV1, type CoreRuntimeObservationScopeV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
-import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, validatePersonReviewResultV1, type PersonMeetingOperationV2, type PersonMeetingResultsV2, type PersonOpenRefV1, type PersonReviewOperationV1, type PersonReviewResultsV1 } from '@echo-brain/organization-api';
+import { validatePersonReviewResultV1, type PersonMeetingOperationV2, type PersonMeetingResultsV2, type PersonOpenRefV1, type PersonReviewOperationV1, type PersonReviewResultsV1 } from '@echo-brain/organization-api';
 import type { MeetingDocument } from '@echo-brain/organization-processing/core';
 import { createGranolaMcpV1 } from '@echo-brain/provider-granola/granola-mcp-v1';
 import { GRANOLA_MEETING_NORMALIZER_VERSION_V1 } from '@echo-brain/provider-granola/granola-meeting-normalizer-v1';
@@ -50,7 +50,7 @@ import { SqlitePersonMeetingIntakeV1 } from '../src/adapters/persistence/sqlite/
 import { approvalContextFixture } from './fixtures/approval-core.js';
 import { validateApprovalDecisionRequestV1, type AfterApprovedRecordEventV1 } from '../src/composition/approval-core-v1.js';
 import { encodePersonListCursorV1, encodePersonReviewsCursorV1, PERSON_LIST_START_V1 } from '../src/composition/person-list-cursor-v1.js';
-import { authorization, addMembership } from './fixtures/project-context-sqlite.js';
+import { authorization, addMembership, revokeMembership } from './fixtures/project-context-sqlite.js';
 import { meeting as original, decisions } from '../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
 const id = '00000000-0000-4000-8000-000000000001';
 const folder = '00000000-0000-4000-8000-000000000002';
@@ -1894,141 +1894,68 @@ describe('personal meeting intake uses the shared processing path', () => {
   });
 });
 
-// ADR-0055: a list that outgrows its response pages, it never fails. The transport bound is one response's, so a reviewer's
-// list is answered a page at a time in its own order: undecided first, then newest.
-describe('the reviews list pages at its transport bound', () => {
+describe('the reviews list pages by a fixed count of rows', () => {
   type Fixture = Awaited<ReturnType<typeof fixture>>;
   type Runtime = ReturnType<Fixture['create']>;
-  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-  /** Imports and processes `count` more meetings, from the `from`-th on: each a proposal titled 'Test meeting' and then `title`. */
-  async function propose(f: Fixture, runtime: Runtime, count: number, title: string, from = 0) {
-    f.revise(title);
-    for (let index = from; index < from + count; index++) {
-      await f.call(runtime, { operation: 'import', meeting_id: `00000000-0000-4000-8000-${String(100_000 + index).padStart(12, '0')}`, project_id: null, retain: true });
-      await f.processUntilIdle(runtime);
-    }
-  }
-  /** Proposals made in one instant: only their approval ids order them, so a page always ends between two of the same time. */
-  async function proposeAt(time: string, f: Fixture, runtime: Runtime, count: number, title: string, from = 0) {
+  const PAGE = 100;
+  /** Imports and processes `count` meetings in one instant: only their approval ids order them, so a page ends between two of the same time. */
+  async function propose(f: Fixture, runtime: Runtime, count: number) {
     vi.useFakeTimers({ toFake: ['Date'] });
-    try { vi.setSystemTime(new Date(time)); await propose(f, runtime, count, title, from); } finally { vi.useRealTimers(); }
+    try {
+      vi.setSystemTime(new Date('2026-11-01T10:00:00.000Z'));
+      for (let index = 0; index < count; index++) {
+        await f.call(runtime, { operation: 'import', meeting_id: `00000000-0000-4000-8000-${String(100_000 + index).padStart(12, '0')}`, project_id: null, retain: true });
+        await f.processUntilIdle(runtime);
+      }
+    } finally { vi.useRealTimers(); }
   }
   const reject = (f: Fixture, runtime: Runtime, approval_id: string) => f.reviewCall(runtime, { operation: 'review', approval_id, command_id: `reject-${approval_id.slice(4, 36)}`,
     snapshot_sha256: f.db.prepare('SELECT approved_snapshot_sha256 FROM authority_live_approval_outbox_v2 WHERE approval_id=?').pluck().get(approval_id) as string,
     action: 'reject', routes: [], owners: [] });
-  /** Every page from the start (or from `cursor`) to the last, each read with the cursor the page before it gave. */
-  async function walk(f: Fixture, runtime: Runtime, cursor?: string) {
-    const pages: PersonReviewResultsV1['reviews'][] = [];
-    do {
-      const page: PersonReviewResultsV1['reviews'] = await f.reviewCall(runtime, { operation: 'reviews', ...(cursor === undefined ? {} : { cursor }) });
-      pages.push(page); cursor = page.next_cursor;
-    } while (cursor !== undefined);
-    return pages;
-  }
-  /** A reviewer whose list is one undecided proposal per length given, in the list's order: each titled 'Test meeting' and that many more characters. */
-  async function listed(...pads: readonly number[]) {
-    const f = await fixture(), runtime = f.create();
-    // The list is newest first, so its first row is the last one made.
-    for (const [index, pad] of pads.entries()) await proposeAt(`2026-11-01T10:00:0${pads.length - index}.000Z`, f, runtime, 1, 'T'.repeat(pad), index);
-    return { f, runtime };
-  }
-  /** The padding `rows` of `listed`'s rows have between them when their `{"reviews":[…]}` is the response bound to the byte. */
-  async function filling(rows: number) {
-    // One row with no padding. Every row is as long before its padding: its id is as long, and the rest is the same.
-    const { f, runtime } = await listed(0), [row] = (await f.reviewCall(runtime, { operation: 'reviews' })).reviews;
-    return PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - bytes({ reviews: [] }) - (rows - 1) - rows * bytes(row);
-  }
-  /** An extraction whose one decision reads `line`: the first line of the proposal's row. */
-  const deciding = (line: string): DecisionProcessorBundleV1 => ({ processor_adapter_id: 'llm', assert_admission_commitments() {},
-    current_commitments: instance_id => ({ adapter_id: 'llm', instance_id, version: '1.0.0', configuration_sha256: canonicalSha256('processor'), credential_reference_sha256: canonicalSha256('ref') }),
-    create_processor(admission) {
-      const identity = { kind: 'decision-processor' as const, adapter_id: 'llm', instance_id: admission.processor.instance_id, version: admission.processor.version };
-      return { identity, validateConfig: () => ({ ok: true, errors: [] }), healthCheck: async () => ({ status: 'healthy', checked_at: new Date().toISOString() }),
-        async extract(meeting) {
-          return { ...decisions, meeting_id: meeting.id, meeting_revision: meeting.provenance.canonical_revision, processor: identity,
-            signals: decisions.signals.map(signal => ({ ...signal, text: line, evidence: signal.evidence.map(evidence => ({ ...evidence, meeting_id: meeting.id })) })) };
-        } };
-    } });
+  const listed = async (runtime: Runtime, f: Fixture) => (await runtime.approvals()).proposals(f.person).map(view => ({ approval_id: view.approval_id, status: view.status }));
+  const brief = (page: PersonReviewResultsV1['reviews']) => page.reviews.map(({ approval_id, status }) => ({ approval_id, status }));
 
-  it("answers a reviewer whose proposals are past the bound in pages, each within it, with every proposal once and in the list's order", async () => {
+  it("gives every proposal once, in the list's order, and never loses one decided between two page reads", async () => {
     const f = await fixture(), runtime = f.create();
-    // 24 rows of 100 KB: ten fit one response, eleven do not.
-    await proposeAt('2026-11-01T10:00:00.000Z', f, runtime, 12, 'T'.repeat(100_000));
-    await proposeAt('2026-11-01T10:00:01.000Z', f, runtime, 12, 'T'.repeat(100_000), 12);
-    const core = await runtime.approvals();
-    // Every third one is decided: a decided one follows every undecided one, whenever it was made.
-    for (const [index, view] of core.proposals(f.person).entries()) if (index % 3 === 0) await reject(f, runtime, view.approval_id);
-    // The one read with no bound, which the pages must add up to.
-    const whole = core.proposals(f.person).map(view => ({ approval_id: view.approval_id, status: view.status }));
-    expect(whole.map(row => row.status)).toEqual([...Array.from({ length: 16 }, () => 'pending'), ...Array.from({ length: 8 }, () => 'rejected')]);
+    await propose(f, runtime, PAGE + 4);
+    const start = await listed(runtime, f);
+    // A decided one follows every undecided one.
+    await reject(f, runtime, start[0]!.approval_id);
+    const whole = await listed(runtime, f);
+    expect(whole.map(row => row.status)).toEqual([...Array.from({ length: PAGE + 3 }, () => 'pending'), 'rejected']);
 
-    const pages = await walk(f, runtime);
-    const rows = pages.flatMap(page => page.reviews);
-    expect(bytes({ reviews: rows })).toBeGreaterThan(2 * PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    // Each page is a whole valid response within the bound, and as full as the bound lets it be.
-    for (const page of pages) {
-      expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
-      expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    }
-    expect(pages.map(page => page.reviews.length)).toEqual([10, 10, 4]);
-    expect(pages[0]!.next_cursor).toMatch(/^[A-Za-z0-9_-]{1,512}$/);
-    expect(pages[0]!.reviews.every(row => row.status === 'pending')).toBe(true);
-    expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews', 'next_cursor'], ['reviews']]);
-    expect(rows.map(row => ({ approval_id: row.approval_id, status: row.status }))).toEqual(whole);
-    expect(new Set(rows.map(row => row.approval_id)).size).toBe(24);
-    await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: pages[0]!.next_cursor! }, 'other')).rejects.toMatchObject({ code: 'invalid_request' });
-  });
-
-  it('never loses a proposal decided between two page reads: it comes again where the list has it now', async () => {
-    const f = await fixture(), runtime = f.create();
-    await proposeAt('2026-11-01T10:00:00.000Z', f, runtime, 14, 'T'.repeat(100_000));
-    const whole = (await runtime.approvals()).proposals(f.person).map(view => view.approval_id);
     const first = await f.reviewCall(runtime, { operation: 'reviews' });
-    expect(first.reviews.map(row => row.approval_id)).toEqual(whole.slice(0, 10));
+    expect(brief(first)).toEqual(whole.slice(0, PAGE));
+    expect(first.next_cursor).toMatch(/^[A-Za-z0-9_-]{1,512}$/);
+    const last = await f.reviewCall(runtime, { operation: 'reviews', cursor: first.next_cursor! });
+    expect(brief(last)).toEqual(whole.slice(PAGE));
+    expect(last.next_cursor).toBeNull();
+    for (const page of [first, last]) expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
+    await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: first.next_cursor! }, 'other')).rejects.toMatchObject({ code: 'invalid_request' });
+
     // One the first page already gave, and one it has not reached, are decided before the next page is read.
-    const [seen, unseen] = [whole[2]!, whole[11]!];
+    const [seen, unseen] = [whole[2]!.approval_id, whole[PAGE + 1]!.approval_id];
     await reject(f, runtime, seen); await reject(f, runtime, unseen);
-    const rest = (await walk(f, runtime, first.next_cursor)).flatMap(page => page.reviews);
-    expect(rest.map(row => [row.approval_id, row.status])).toEqual([[whole[10], 'pending'], [whole[12], 'pending'], [whole[13], 'pending'],
-      ...[seen, unseen].sort().map(approval_id => [approval_id, 'rejected'])]);
-    expect(new Set([...first.reviews, ...rest].map(row => row.approval_id))).toEqual(new Set(whole));
+    const rest = brief(await f.reviewCall(runtime, { operation: 'reviews', cursor: first.next_cursor! }));
+    expect(rest).toEqual((await listed(runtime, f)).filter(row => row.status === 'rejected' || [whole[PAGE]!, whole[PAGE + 2]!].some(left => left.approval_id === row.approval_id)));
+    expect(rest.map(row => row.approval_id)).toEqual(expect.arrayContaining([seen, unseen]));
   });
 
-  it('answers a short list in one page with no cursor key, as it did before the list paged', async () => {
+  it('ends a list of exactly one page with no cursor to follow', async () => {
+    const f = await fixture(), runtime = f.create();
+    await propose(f, runtime, PAGE);
+    const page = await f.reviewCall(runtime, { operation: 'reviews' });
+    expect(page.reviews).toHaveLength(PAGE);
+    expect(page.next_cursor).toBeNull();
+    expect(await f.reviewCall(runtime, { operation: 'reviews' }, 'other')).toEqual({ reviews: [], next_cursor: null });
+  });
+
+  it('gives nothing to a person who is no longer a member, even while their session still answers', async () => {
     const f = await fixture(), runtime = f.create();
     const { pending } = await f.pendingReview(runtime);
-    const page = await f.reviewCall(runtime, { operation: 'reviews' });
-    expect(page).toEqual({ reviews: [pending] });
-    expect(Object.keys(page)).toEqual(['reviews']);
-    expect(Object.keys(await f.reviewCall(runtime, { operation: 'reviews' }, 'other'))).toEqual(['reviews']);
-  });
-
-  // The last page sends no cursor, so it keeps no room for one: what was one response before the list paged still is.
-  it('answers a list that fills one response to the byte in one page, with no cursor key and no row cut', async () => {
-    const padding = await filling(2), { f, runtime } = await listed(500_000, padding - 500_000);
-    const page = await f.reviewCall(runtime, { operation: 'reviews' });
-    expect(Object.keys(page)).toEqual(['reviews']);
-    expect(page.reviews.map(row => row.title.length)).toEqual([500_000, padding - 500_000].map(pad => 'Test meeting'.length + pad));
-    expect(bytes(page)).toBe(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-  });
-
-  it('pages a list one byte past one response: two pages within the bound, a cursor on the first only, each row once and whole', async () => {
-    const padding = await filling(2) + 1, { f, runtime } = await listed(500_000, padding - 500_000);
-    const pages = await walk(f, runtime), rows = pages.flatMap(page => page.reviews);
-    expect(bytes({ reviews: rows })).toBe(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 + 1);
-    expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews']]);
-    for (const page of pages) expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(rows.map(row => row.approval_id)).toEqual((await runtime.approvals()).proposals(f.person).map(view => view.approval_id));
-  });
-
-  it('keeps room for the cursor on a page with a row left: two rows that fill a last page are not one page when a third follows', async () => {
-    const padding = await filling(2), { f, runtime } = await listed(500_000, padding - 500_000, 0);
-    const pages = await walk(f, runtime), rows = pages.flatMap(page => page.reviews);
-    expect(pages.map(page => page.reviews.length)).toEqual([1, 2]);
-    expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews']]);
-    for (const page of pages) expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(bytes({ reviews: rows.slice(0, 2) })).toBe(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(rows.map(row => row.approval_id)).toEqual((await runtime.approvals()).proposals(f.person).map(view => view.approval_id));
+    revokeMembership(f.db, { ...f.person, membership_type: 'owner' });
+    expect(await f.reviewCall(runtime, { operation: 'reviews' })).toEqual({ reviews: [], next_cursor: null });
+    await expect(f.reviewCall(runtime, { operation: 'review_open', approval_id: pending!.approval_id })).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('refuses a cursor it did not write for this reviewer and this list, as an invalid request that says why', async () => {
@@ -2038,100 +1965,14 @@ describe('the reviews list pages at its transport bound', () => {
     for (const cursor of ['not a cursor!', 'not-a-cursor', 'AAAA', 'c'.repeat(512)]) await expect(f.reviewCall(runtime, { operation: 'reviews', cursor })).rejects.toMatchObject(refused);
     // A place before every row of the list: read with the reviewer's own cursor, it gives the list.
     const place = { rank: 0 as const, created_at: '9999-12-31T23:59:59.999Z', approval_id: `apr_${'0'.repeat(64)}` };
-    expect(await f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(f.person, place) })).toEqual({ reviews: [pending] });
+    expect(await f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(f.person, place) })).toEqual({ reviews: [pending], next_cursor: null });
     // The same place under another reviewer's cursor, and another list's cursor, are not this list's.
     const other = { ...f.person, principal_id: 'prn_00000000-0000-4000-8000-000000000011', membership_id: 'mem_00000000-0000-4000-8000-000000000012' };
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(other, place) })).rejects.toMatchObject(refused);
-    expect(await f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(other, place) }, 'other')).toEqual({ reviews: [] });
+    expect(await f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonReviewsCursorV1(other, place) }, 'other')).toEqual({ reviews: [], next_cursor: null });
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: encodePersonListCursorV1({ scope: { kind: 'only_me' }, organization_id: f.person.organization_id, membership_id: f.person.membership_id },
       PERSON_LIST_START_V1) })).rejects.toMatchObject(refused);
     await expect(f.reviewCall(runtime, { operation: 'reviews', cursor: 5 } as never)).rejects.toMatchObject({ code: 'invalid_request', message: 'Invalid review request' });
-  });
-
-  it('leaves a single row that fills the last page to the byte whole', async () => {
-    const pad = await filling(1), { f, runtime } = await listed(pad);
-    const page = await f.reviewCall(runtime, { operation: 'reviews' });
-    expect(Object.keys(page)).toEqual(['reviews']);
-    expect(page.reviews.map(row => row.title.length)).toEqual(['Test meeting'.length + pad]);
-    expect(bytes(page)).toBe(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-  });
-
-  it('cuts a row that fills a last page when a row follows it, by no more than the cursor its page then carries takes', async () => {
-    const pad = await filling(1), { f, runtime } = await listed(pad, 0);
-    const [large, small] = (await runtime.approvals()).proposals(f.person);
-    const pages = await walk(f, runtime);
-    expect(pages.map(page => page.reviews.map(row => row.approval_id))).toEqual([[large!.approval_id], [small!.approval_id]]);
-    expect(pages.map(page => Object.keys(page))).toEqual([['reviews', 'next_cursor'], ['reviews']]);
-    // The row gave up what the cursor takes and no more: its page ends within a character of the bound, and never past it.
-    expect(bytes(pages[0])).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(bytes(pages[0])).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 8);
-    const cut = pages[0]!.reviews[0]!;
-    expect(cut.title.endsWith('…')).toBe(true);
-    expect(large!.title.startsWith(cut.title.slice(0, -1))).toBe(true);
-    expect(cut.first_line).toBe('Ship the cohort onboarding.');
-  });
-
-  it('keeps a proposal whose row alone is past the bound on the list, its title cut to fit a page', async () => {
-    const f = await fixture(), runtime = f.create();
-    // Characters of every JSON width: four bytes, two (escaped) and one. The whole title is past one response by itself.
-    const title = `Test meeting${'😀"\\T'.repeat(130_000)}`;
-    await proposeAt('2026-11-01T10:00:00.000Z', f, runtime, 1, title.slice('Test meeting'.length));
-    await proposeAt('2026-11-01T10:00:01.000Z', f, runtime, 1, '', 1);
-    const core = await runtime.approvals();
-    const [small, large] = core.proposals(f.person);
-    expect([small!.title, large!.title]).toEqual(['Test meeting', title]);
-    expect(bytes(title)).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-
-    const pages = await walk(f, runtime);
-    for (const page of pages) {
-      expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
-      expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    }
-    expect(pages.map(page => page.reviews.map(row => row.approval_id))).toEqual([[small!.approval_id], [large!.approval_id]]);
-    // Its title is the start of the whole one, cut between characters and marked as cut. The first line is short, so the
-    // title has the room it leaves: the page ends within a character of the bound. The rest of the row is whole.
-    const cut = pages[1]!.reviews[0]!;
-    expect(cut.title.endsWith('…')).toBe(true);
-    expect(title.startsWith(cut.title.slice(0, -1))).toBe(true);
-    expect(bytes(pages[1])).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 8);
-    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(cut.title)).toBe(false);
-    expect(cut).toMatchObject({ status: 'pending', first_line: 'Ship the cohort onboarding.', action_count: 0 });
-    expect(core.proposal(large!.approval_id)!.title).toBe(title);
-  });
-
-  it('cuts the first line with the title when the two together are past the bound, and the row fills its page', async () => {
-    const line = 'L'.repeat(600_000), title = `Test meeting${'T'.repeat(600_000)}`;
-    // The one decision is as long as the title: neither is past a page alone, the two together are.
-    const f = await fixture(), runtime = f.create(undefined, { processor: deciding(line) });
-    await propose(f, runtime, 1, title.slice('Test meeting'.length));
-    const [view] = (await runtime.approvals()).proposals(f.person);
-    expect(view!.title).toBe(title);
-
-    const [page, ...more] = await walk(f, runtime);
-    expect(more).toEqual([]);
-    expect(() => validatePersonReviewResultV1('reviews', page)).not.toThrow();
-    expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(bytes(page)).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 1024);
-    const [cut] = page!.reviews;
-    expect(cut).toMatchObject({ approval_id: view!.approval_id, status: 'pending' });
-    for (const [kept, whole] of [[cut!.title, title], [cut!.first_line!, line]] as const) {
-      expect(kept.endsWith('…')).toBe(true);
-      expect(whole.startsWith(kept.slice(0, -1))).toBe(true);
-    }
-  });
-
-  it('cuts only the first line when it alone is past the bound: a short title is whole, and the line has the room it leaves', async () => {
-    const line = 'L'.repeat(1_100_000);
-    const f = await fixture(), runtime = f.create(undefined, { processor: deciding(line) });
-    await propose(f, runtime, 1, '');
-    const [page, ...more] = await walk(f, runtime);
-    expect(more).toEqual([]);
-    const [cut] = page!.reviews;
-    expect(cut!.title).toBe('Test meeting');
-    expect(cut!.first_line!.endsWith('…')).toBe(true);
-    expect(line.startsWith(cut!.first_line!.slice(0, -1))).toBe(true);
-    expect(bytes(page)).toBeLessThanOrEqual(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(bytes(page)).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 - 8);
   });
 });
 

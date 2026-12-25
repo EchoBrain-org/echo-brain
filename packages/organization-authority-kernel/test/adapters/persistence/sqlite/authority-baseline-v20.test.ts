@@ -157,8 +157,9 @@ describe("Authority baseline V20", () => {
       const database = withMember();
       insert(database, chatRow());
       const ticket = "itm_ticket0123456789abcdef0123456789ab";
-      insert(database, chatRow({ item_id: ticket, item_key: `sha256:${"d".repeat(64)}`, due_on: null, owner_membership_id: OTHER, owner_match: "name",
+      insert(database, chatRow({ item_id: ticket, item_key: `sha256:${"d".repeat(64)}`, due_on: null, owner_membership_id: OTHER, owner_match: "matched",
         pointer_json: JSON.stringify({ kind: "ticket", tool_id: "jira", external_scope_id: "site", ticket_id: "10012" }) }));
+      expect(() => database.prepare("UPDATE authority_impact_items_v1 SET owner_match = 'guessed' WHERE item_id = ?").run(ticket)).toThrow(/CHECK/u);
       expect(database.prepare("SELECT item_id, run_id, record_sha256, due_on FROM authority_impact_items_v1 ORDER BY item_id").all())
         .toEqual([{ item_id: ITEM, run_id: null, record_sha256: null, due_on: "2026-12-01" }, { item_id: ticket, run_id: null, record_sha256: null, due_on: null }]);
       // The primary key is the idempotency key: the same follow-up twice is refused, never a second row.
@@ -177,7 +178,6 @@ describe("Authority baseline V20", () => {
       expect(() => insert(database, chatRow({ state: "unsent", state_set_by: MEMBERSHIP, state_set_at: NOW }))).toThrow("starts unsent with its creator");
       expect(() => insert(database, chatRow({ owner_set_by: MEMBERSHIP, owner_set_at: NOW }))).toThrow("starts unsent with its creator");
       expect(() => insert(database, chatRow({ owner_match: "picked" }))).toThrow("starts unsent with its creator");
-      expect(() => insert(database, chatRow({ owner_match: "jira_account" }))).toThrow("starts unsent with its creator");
       // Nobody owns it yet: it stays with its creator.
       expect(() => insert(database, chatRow({ owner_membership_id: OTHER, owner_match: "approver" }))).toThrow("starts unsent with its creator");
       for (const pointer of [{ kind: "meeting_action", record_sha256: SHA, signal_id: "a" }, { kind: "chat_action", id: "itm_another000000" }, { id: ITEM }, { kind: "tool_container" }]) {
@@ -195,7 +195,7 @@ describe("Authority baseline V20", () => {
       database.exec("DROP TRIGGER authority_impact_item_insert_v1");
       database.pragma("foreign_keys = OFF");
       insert(database, chatRow({ run_id: "run_meeting0001", record_sha256: SHA, pointer_json: JSON.stringify({ kind: "meeting_action", record_sha256: SHA, signal_id: "a1" }),
-        owner_match: "name", owner_membership_id: OTHER, due_on: "2026-11-20" }));
+        owner_match: "matched", owner_membership_id: OTHER, due_on: "2026-11-20" }));
       expect(database.prepare("SELECT run_id, due_on FROM authority_impact_items_v1").get()).toEqual({ run_id: "run_meeting0001", due_on: "2026-11-20" });
       const update = (set: string, ...values: unknown[]) => database.prepare(`UPDATE authority_impact_items_v1 SET ${set} WHERE item_id = ?`).run(...values, ITEM);
       expect(() => update("due_on = ?", "2026-11-21")).toThrow("identity is immutable");

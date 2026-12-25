@@ -15,7 +15,6 @@ import { askerOf, runPersonAskV1, scopeOf, type CreatePersonAnswerV3RouteOptions
 import { createPersonEvidenceDeskV1, type PersonEvidenceDeskExclusionsV1 } from './person-evidence-desk-v1.js';
 import { createPersonFollowUpsEvidenceSourceV1, type PersonFollowUpsSourcesV1 } from './person-follow-ups-evidence-v1.js';
 import { createRegisteredPersonLiveEvidenceDeskV2, type RegisteredPersonLiveEvidenceSourceV2 } from './person-live-evidence-desk-v2.js';
-import { everyProjectPageV1 } from './person-local-source-helpers-v1.js';
 import { observePersonLiveEvidenceV1 } from './person-live-evidence-observation-v1.js';
 import { openItemViewerV1 } from './person-open-items-v1.js';
 import { createPersonWorkspaceEvidenceSourcesV1, type PersonWorkspaceSourcesV1 } from './person-workspace-evidence-v1.js';
@@ -85,11 +84,11 @@ export async function bindPersonLiveEvidenceDeskV1(
 }
 
 /** A project the asker's own list does not show goes unnamed. */
-function pageOf(options: CreatePersonLiveAnswerRouteOptionsV1, access_token: string, scope: ReturnType<typeof scopeOf>, signal?: AbortSignal) {
+function pageOf(options: CreatePersonLiveAnswerRouteOptionsV1, access_token: string, scope: ReturnType<typeof scopeOf>) {
   const projects = options.workspace?.projects;
   if (scope.kind !== 'project' || projects === undefined) return undefined;
   const project = (['active', 'archived'] as const)
-    .flatMap(status => everyProjectPageV1(paging => projects.listProjectsV2(access_token, { status, ...paging }), signal))
+    .flatMap(status => projects.listProjectsV2(access_token, { status }).items)
     .find(entry => entry.project_id === scope.project_id);
   return project === undefined ? undefined : Object.freeze({ project_name: project.name });
 }
@@ -145,7 +144,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
       const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal }, context);
       const asker = askerOf(options, authorization);
       const meeting = input.request.meeting === undefined ? undefined : options.meeting_title?.(authorization, input.request.meeting);
-      const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope, signal) : undefined;
+      const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope) : undefined;
       // A briefing is read-only, so it gets no sink to save a card.
       const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
       const sink = brief ? undefined : options.follow_up_drafts?.(authorization);

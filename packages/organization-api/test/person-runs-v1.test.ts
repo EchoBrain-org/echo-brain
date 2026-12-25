@@ -49,7 +49,7 @@ const echo12 = {
 const DECISION = { approval_id: `apr_${'a'.repeat(64)}`, record_sha256: RECORD, title: 'Pilot planning', first_line: 'Launch the pilot next week.', approved_at: NOW, project_ids: [PROJECT] };
 const CURRENT = { citation: echo12, says_now: 'ECHO-12 · Pilot launch: planned for the end of the month.', assignee: 'Mina Patel', status: 'In Progress', due_at: '2026-10-30' };
 const APPROVER = { membership_id: ARI, name: 'Ari', active: true };
-const OWNER = { membership_id: MINA, name: 'Mina Patel', active: true, match: 'jira_account' };
+const OWNER = { membership_id: MINA, name: 'Mina Patel', active: true, match: 'matched' };
 const OWNER_PERSON = { membership_id: MINA, name: 'Mina Patel', active: true };
 /** An item the viewer opened carries what it says now; any other says why it does not. */
 const openItem = (overrides: Record<string, unknown>) => ({
@@ -360,7 +360,7 @@ describe('runs API open-item results', () => {
   /** A follow-up a chat answer drafted (ADR-0053), as its creator sees it before sending: no run, no decision. */
   const draft = (fields: Record<string, unknown> = {}) => openItem({
     run_id: null, kind: 'action', relation: 'needs_updating', expected: 'Update the pricing page for the new tiers', due_on: '2026-11-20', state: 'unsent',
-    sent_at: null, state_set_at: null, state_set_by: null, send_included: null, waits_on: 'approver', owner: { ...OWNER, match: 'name' },
+    sent_at: null, state_set_at: null, state_set_by: null, send_included: null, waits_on: 'approver', owner: { ...OWNER, match: 'matched' },
     can: { set_state: false, assign: true, edit: true, send: true }, reach: 'not_read', ...fields,
   });
   const page = (fields: Record<string, unknown> = {}) => ({ items: [seen], next_cursor: null, summary: summary(), stages: [stage()], ...fields });
@@ -397,7 +397,7 @@ describe('runs API open-item results', () => {
 
   it('carries a meeting action as an item of kind action, and every kind on a send row', () => {
     const action = openItem({ kind: 'action', relation: 'needs_updating', expected: 'Send the pilot plan to the vendor', state: 'unsent', sent_at: null, state_set_at: null,
-      state_set_by: null, send_included: null, owner: { ...OWNER, match: 'name' } });
+      state_set_by: null, send_included: null, owner: { ...OWNER, match: 'matched' } });
     expect(validatePersonRunsResultV1('item', { item: action }).item.kind).toBe('action');
     const kinds = ['action', 'ticket', 'page', 'record', 'document'];
     expect(validatePersonRunsResultV1('home', { send: [sendRow({ kinds, items: 5 })], items: [], waiting: 0, drafts: [] })

@@ -109,7 +109,7 @@ async function approveAnother(f: OpenItemsFixtureV1, projectIds: readonly string
 /** `count` follow-ups of a record's finished impact run, as its finishing transaction stores them: unsent, owned by Mina. */
 const followUpDrafts = (f: OpenItemsFixtureV1, tag: string, count: number): ImpactItemDraftV1[] => Array.from({ length: count }, (_, index) => ({
   item_key: canonicalSha256({ tag, index }), pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: `${tag}-${index}` },
-  relation: null, expected: null, owner_membership_id: f.membership('mina'), owner_match: 'name' as const,
+  relation: null, expected: null, owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
 }));
 /** The item ids of these drafts, in draft order. */
 const itemIdsOf = (f: OpenItemsFixtureV1, drafts: readonly ImpactItemDraftV1[]): string[] =>

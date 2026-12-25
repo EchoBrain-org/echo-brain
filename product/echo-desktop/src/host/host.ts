@@ -21,7 +21,7 @@ import { lost, pinRefusal, refreshStops } from './session.js';
 import { deleteOtherTimelines, deleteTimeline, putTimeline, readTimeline, timelineEntry } from './timeline.js';
 import {
   abandonView, answerView, askCheckView, changeView, createdView, directoryView, employeesView, evidenceView, failureView, homeView, invitationView, listView,
-  membersView, noteTitle, openItemsView, openItemView, openView, projectJiraMappingView, projectConfluenceMappingView, confluenceSpacesView, projectGranolaMappingView, granolaFoldersView, projectPageView, projectView,
+  membersView, noteTitle, openItemsView, openItemView, openView, projectJiraMappingView, projectConfluenceMappingView, confluenceSpacesView, projectGranolaMappingView, granolaFoldersView, projectListView, projectView,
   projectActivityView, receiptView, recordRead, recordView, reviewsView, revokedView, savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolsView, TOOL_ATTEMPT_ID, TOOL_ID, unwrap, ViewError, writeStatusView,
 } from './views.js';
 
@@ -93,7 +93,6 @@ const LOCAL: ReadonlySet<HostMethodName> = new Set<HostMethodName>(['app.status'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const MEMBERSHIP_ID = new RegExp(`^mem_${UUID}$`);
 const ASK_CANCEL_ID = new RegExp(`^${UUID}$`);
-const CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 /** A list's or an opened item's cursor, as person list and open write one. */
 const REF_CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const inFlight = new Set<string>();
@@ -324,14 +323,6 @@ function cursorOk(cursor: unknown): cursor is string | undefined {
   return cursor === undefined || (typeof cursor === 'string' && REF_CURSOR.test(cursor));
 }
 
-function page(cursor: string | undefined): string[] {
-  return cursor === undefined ? ['--limit=10'] : ['--limit=10', option('cursor', cursor)];
-}
-
-function pageable(projectId: unknown, cursor: unknown): boolean {
-  return valid(validateProjectIdV1, projectId) && (cursor === undefined || (typeof cursor === 'string' && CURSOR.test(cursor)));
-}
-
 function changeArgs(change: ProjectChange | undefined, requestId: string): string[] | null {
   if (!change || typeof change !== 'object' || !valid(validateProjectIdV1, change.project_id)) return null;
   const common = [option('project-id', change.project_id), option('request-id', requestId)];
@@ -383,10 +374,10 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return login([option('invitation', invitation)], 'invitation_failed');
     }
     case 'projects.list': {
-      const { expect, cursor, status } = params as Params<'projects.list'>;
+      const { expect, status } = params as Params<'projects.list'>;
       if (status !== undefined && status !== 'active' && status !== 'archived') return code('invalid_request');
-      return forAccount(method, expect, ['projects', 'list-v2', '--limit=10', ...(status ? [option('status', status)] : []), ...(cursor ? [option('cursor', cursor)] : [])],
-        stdout => projectPageView(lastJson(stdout)));
+      return forAccount(method, expect, ['projects', 'list-v2', ...(status ? [option('status', status)] : [])],
+        stdout => projectListView(lastJson(stdout)));
     }
     case 'changes.read': {
       const { expect } = params as Params<'changes.read'>;
@@ -479,18 +470,16 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['projects', 'read-v2', option('project-id', project_id)], stdout => projectView(lastJson(stdout), project_id));
     }
     case 'projects.members': {
-      const { expect, project_id, cursor } = params as Params<'projects.members'>;
-      if (!pageable(project_id, cursor)) return code('invalid_request');
-      return forAccount(method, expect, ['projects', 'members', option('project-id', project_id), ...page(cursor)],
+      const { expect, project_id } = params as Params<'projects.members'>;
+      if (!valid(validateProjectIdV1, project_id)) return code('invalid_request');
+      return forAccount(method, expect, ['projects', 'members', option('project-id', project_id)],
         stdout => membersView(lastJson(stdout), project_id));
     }
     case 'people.directory': {
-      const { expect, query, cursor } = params as Params<'people.directory'>;
-      if ((query !== undefined && typeof query !== 'string') || (cursor !== undefined && (typeof cursor !== 'string' || !CURSOR.test(cursor)))) {
-        return code('invalid_request');
-      }
+      const { expect, query } = params as Params<'people.directory'>;
+      if (query !== undefined && typeof query !== 'string') return code('invalid_request');
       const name = query === undefined ? '' : askText(query);
-      return forAccount(method, expect, ['directory', ...(name === '' ? [] : [option('query', name)]), ...page(cursor)],
+      return forAccount(method, expect, ['directory', ...(name === '' ? [] : [option('query', name)])],
         stdout => directoryView(lastJson(stdout)));
     }
     case 'projects.change': {

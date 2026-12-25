@@ -27,7 +27,7 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(held, {
     'app.status': () => ok(signedIn ? { signed_in: true, account: ACCOUNT }
       : { signed_in: false, account: null }),
-    'people.directory': () => ok({ items: [ann, bob], next_cursor: null }),
+    'people.directory': () => ok([ann, bob]),
     'projects.create': () => ok({ project_id: fresh.project_id }),
     'projects.read': () => ok(fresh),
     'projects.change': () => ok({}),

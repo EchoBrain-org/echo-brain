@@ -383,12 +383,12 @@ describe('open items written when an impact check finishes', () => {
     await f.finishImpactRun();
     const rows = f.db.prepare('SELECT * FROM authority_impact_items_v1').all();
     expect(rows).toHaveLength(2);                                        // the confirms row made none
-    expect(rows.map(row => (row as { owner_match: string }).owner_match).sort()).toEqual(['approver', 'jira_account']);
+    expect(rows.map(row => (row as { owner_match: string }).owner_match).sort()).toEqual(['approver', 'matched']);
     expect(JSON.stringify(rows)).not.toContain('0xC0FFEE');
     expect(JSON.stringify(rows)).not.toContain('acct-mina');
     expect(f.db.prepare('SELECT result_json FROM authority_trigger_runs_v1').pluck().all().join('')).not.toContain('0xC0FFEE');
     const items = f.items.forRun(f.runId);
-    expect(items.find(item => item.pointer.kind === 'ticket')).toMatchObject({ state: 'unsent', relation: 'needs_updating', expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account', record_sha256: f.record });
+    expect(items.find(item => item.pointer.kind === 'ticket')).toMatchObject({ state: 'unsent', relation: 'needs_updating', expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'matched', record_sha256: f.record });
     expect(items.find(item => item.pointer.kind === 'approved_record')).toMatchObject({ state: 'unsent', relation: 'conflicts', expected: 'pilot starts next week', owner_membership_id: f.membership('ari'), owner_match: 'approver' });
     expect(f.owners.assignees).toHaveBeenCalledTimes(1);
     expect(f.owners.assignees).toHaveBeenCalledWith(expect.objectContaining({ access_token: 'ari', ticket_ids: ['10012'] }));
@@ -412,7 +412,7 @@ describe('open items written when an impact check finishes', () => {
   it('matches an ECHO action owner by a name exactly one active member holds', async () => {
     const f = await openItemsFixture({ actionOwner: 'rafael  MORENO' });
     await f.finishImpactRun();
-    expect(f.items.forRun(f.runId).find(item => item.pointer.kind === 'approved_record')).toMatchObject({ owner_membership_id: f.membership('rafael'), owner_match: 'name' });
+    expect(f.items.forRun(f.runId).find(item => item.pointer.kind === 'approved_record')).toMatchObject({ owner_membership_id: f.membership('rafael'), owner_match: 'matched' });
   });
 
   it('writes no item for a row no model assessed: a card not assessed makes only the meeting\'s own actions follow-ups', async () => {
@@ -460,7 +460,7 @@ describe('open items written when an impact check finishes', () => {
     expect([...actions.keys()].sort()).toEqual(['act-1', 'act-2', 'act-4']);
     const first = actions.get('act-1')!;
     expect(first).toMatchObject({ pointer: { kind: 'meeting_action', record_sha256: f.record, signal_id: 'act-1' }, relation: 'needs_updating', expected: 'Send the pilot plan to the vendor',
-      owner_membership_id: f.membership('rafael'), owner_match: 'name', state: 'unsent', record_sha256: f.record });
+      owner_membership_id: f.membership('rafael'), owner_match: 'matched', state: 'unsent', record_sha256: f.record });
     expect(Object.keys(first.pointer).sort()).toEqual(['kind', 'record_sha256', 'signal_id']);
     expect(first.item_key).toBe(impactItemKeyV1(first.pointer));
     // A long action keeps every word on one line; no unique member, or no confirmed owner: the approver.

@@ -5,7 +5,7 @@ import { byDecision, byOwner, byProject, needsAttention, rollup, unowned, waited
 import { identity, initial, initials } from '../format.js';
 import { dueOnWords, itemKind, itemTitle, monthDay } from '../needs.js';
 import {
-  altitudeProjects, awaitingLive, loadProjects, openCategory, openFollowUp, openFollowUps, openNewProject, openProject, shownItem, zoomOut, zoomTo, type AltLevel,
+  awaitingLive, loadProjects, openCategory, openFollowUp, openFollowUps, openNewProject, openProject, shownItem, zoomOut, zoomTo, type AltLevel,
   type NeedCategory, type ProjectRead, type State,
 } from '../store.js';
 import { Calendar, Chevron, Doc, Folder, Grid, HealthDot, KindMark, OnePerson, Page, Plus, Ring, Ticket, Ticks } from './icons.js';
@@ -89,7 +89,7 @@ function Unread({ failed }: { failed: boolean }) {
 
 export function Stops({ state }: { state: State }) {
   const { level, project_id, membership_id, name } = state.altitude;
-  const project = project_id === null ? null : altitudeProjects(state).find(each => each.project_id === project_id) ?? null;
+  const project = project_id === null ? null : state.projects.items.find(each => each.project_id === project_id) ?? null;
   const person = membership_id !== null && name !== null ? { membership_id, name } : null;
   const stop = (at: AltLevel, label: string, words: string, mark: ComponentChildren, disabled: boolean) => (
     <button type="button" class={`alt-stop${level === at ? ' on' : ''}`} data-testid="alt-stop" data-level={at} aria-label={label} title={label}
@@ -139,7 +139,7 @@ function ProjectRow({ state, line: { project, read, up } }: { state: State; line
 }
 
 export function MyProjects({ state }: { state: State }) {
-  const projects = altitudeProjects(state);
+  const projects = state.projects.items;
   const now = Date.now();
   const lines: ProjectLine[] = projects.map(project => {
     const read = state.altitude.reads[project.project_id];
@@ -163,18 +163,15 @@ export function MyProjects({ state }: { state: State }) {
             <span class="ring" aria-hidden="true"><Plus /></span><span>New project</span>
           </button>
         )
-      ) : <>
-        {state.altitude.listFailure && state.projects.next !== null && <div class="alt-unread">Couldn’t read every project just now</div>}
-        {ordered.map(line => <ProjectRow key={line.project.project_id} state={state} line={line} />)}
-      </>}
+      ) : ordered.map(line => <ProjectRow key={line.project.project_id} state={state} line={line} />)}
     </section>
   );
 }
 
 export function ProjectLevel({ state }: { state: State }) {
-  const project = altitudeProjects(state).find(each => each.project_id === state.altitude.project_id);
+  const project = state.projects.items.find(each => each.project_id === state.altitude.project_id);
   if (!project) {
-    const failed = Boolean(state.altitude.listFailure) || (Boolean(state.projects.failure) && altitudeProjects(state).length === 0);
+    const failed = Boolean(state.projects.failure) && state.projects.items.length === 0;
     return (
       <div class="alt-level-body" data-testid="alt-project-level">
         <div class="alt-unread">
@@ -233,7 +230,7 @@ export function ProjectLevel({ state }: { state: State }) {
 
 export function PersonLevel({ state }: { state: State }) {
   const { membership_id, name } = state.altitude;
-  const projects = altitudeProjects(state);
+  const projects = state.projects.items;
   if (membership_id === null || name === null) return <div class="alt-level-body" data-testid="alt-person-level" />;
   const now = Date.now();
   const reads = projects.map(project => state.altitude.reads[project.project_id]);
@@ -242,7 +239,7 @@ export function PersonLevel({ state }: { state: State }) {
   // A follow-up filed in two projects shows in both, and counts once.
   const theirs = [...new Map(groups.flatMap(group => group.rows).map(item => [item.item_id, item])).values()];
   const needs = theirs.filter(item => needsAttention(item, now)).length;
-  const listFailed = (Boolean(state.projects.failure) && projects.length === 0) || (Boolean(state.altitude.listFailure) && state.projects.next !== null);
+  const listFailed = Boolean(state.projects.failure) && projects.length === 0;
   const failed = reads.some(read => read?.failure) || listFailed;
   const read = !failed && (projects.length > 0 || !state.projects.loading) && reads.every(read => read !== undefined && !unknown(read));
   return (

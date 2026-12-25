@@ -25,7 +25,6 @@ import { STAGING_AUTHORITY_ORIGIN_V1 } from "@echo-brain/organization-authority-
 import { createProjectContextApplicationV1 } from '../application/project-context-application-v1.js';
 import { SqliteProjectContextRepositoryV1 } from '../adapters/persistence/sqlite/project-context-v1.js';
 import { createRecordProjectAuthorizationV1 } from './person-record-project-scope-v1.js';
-import { everyProjectPageV1 } from './person-local-source-helpers-v1.js';
 import { createPersonToolsHttpApplicationV4 } from '../presentation/person-tools-http-application.js';
 import type { CoreRuntimeObservationScopeV1 } from "@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1";
 import { once } from "node:events";
@@ -244,7 +243,7 @@ export async function startOrganizationAuthorityApiRuntime(
         const snapshot = transaction.captureAuthorization(person, { operation: 'project_list_v2' });
         const names = new Map<string, string>();
         for (const status of ['active', 'archived'] as const) {
-          for (const project of everyProjectPageV1(paging => transaction.listProjectsV2(snapshot, { status, ...paging }))) {
+          for (const project of transaction.listProjectsV2(snapshot, { status }).items) {
             if (wanted.has(project.project_id)) names.set(project.project_id, project.name);
           }
         }

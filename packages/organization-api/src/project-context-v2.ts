@@ -1,6 +1,6 @@
-import { asEnumerableRecord as object, assertExactKeys, assertTimestamp, fail, pageCursor } from './validation.js';
+import { asEnumerableRecord as object, assertExactKeys, assertTimestamp, fail } from './validation.js';
 import { responseBound } from './person-update-validation.js';
-import { PROJECT_PAGE_MAX_ITEMS, type ProjectIdV1, type ProjectRoleV1, validateProjectIdV1, validateProjectNameV1, validateProjectRoleV1 } from './project-context-v1.js';
+import { type ProjectIdV1, type ProjectRoleV1, validateProjectIdV1, validateProjectNameV1, validateProjectRoleV1 } from './project-context-v1.js';
 
 export const PERSON_PROJECTS_PATH_V2 = '/v2/person/projects';
 
@@ -18,22 +18,18 @@ export interface ProjectListV2 {
   readonly schema_version: 2;
   readonly kind: 'echo-project-list-v2';
   readonly items: readonly ProjectSummaryV2[];
-  readonly next_cursor: string | null;
 }
 /** V2 lists one lifecycle state at a time; omitted status is the active list. */
-export interface ProjectPageRequestV2 {
-  readonly limit?: number;
-  readonly cursor?: string;
+export interface ProjectListRequestV2 {
   readonly status?: ProjectStatusV2;
 }
 
 function status(value: unknown): asserts value is ProjectStatusV2 { if (value !== 'active' && value !== 'archived') fail('Project status is invalid'); }
-export function validateProjectPageRequestV2(value: unknown): ProjectPageRequestV2 {
-  const record = object(value, 'Project page request');
-  assertExactKeys(record, [...(Object.hasOwn(record, 'limit') ? ['limit'] : []), ...(Object.hasOwn(record, 'cursor') ? ['cursor'] : []), ...(Object.hasOwn(record, 'status') ? ['status'] : [])], 'Project page request');
-  if (Object.hasOwn(record, 'limit') && (!Number.isSafeInteger(record.limit) || (record.limit as number) < 1 || (record.limit as number) > PROJECT_PAGE_MAX_ITEMS)) fail('Project page request limit is invalid');
+export function validateProjectListRequestV2(value: unknown): ProjectListRequestV2 {
+  const record = object(value, 'Project list request');
+  assertExactKeys(record, Object.hasOwn(record, 'status') ? ['status'] : [], 'Project list request');
   if (Object.hasOwn(record, 'status')) status(record.status);
-  return { limit: (record.limit as number | undefined) ?? PROJECT_PAGE_MAX_ITEMS, ...(Object.hasOwn(record, 'cursor') ? { cursor: pageCursor(record.cursor, 'Project page request cursor') } : {}), status: (record.status as ProjectStatusV2 | undefined) ?? 'active' };
+  return { status: (record.status as ProjectStatusV2 | undefined) ?? 'active' };
 }
 export function validateProjectSummaryV2(value: unknown): ProjectSummaryV2 {
   const record = object(value, 'Project summary');
@@ -44,10 +40,10 @@ export function validateProjectSummaryV2(value: unknown): ProjectSummaryV2 {
 }
 export function validateProjectListV2(value: unknown): ProjectListV2 {
   const record = object(value, 'Project list');
-  assertExactKeys(record, ['schema_version', 'kind', 'items', 'next_cursor'], 'Project list');
-  if (record.schema_version !== 2 || record.kind !== 'echo-project-list-v2' || !Array.isArray(record.items) || record.items.length > PROJECT_PAGE_MAX_ITEMS) fail('Project list is invalid');
+  assertExactKeys(record, ['schema_version', 'kind', 'items'], 'Project list');
+  if (record.schema_version !== 2 || record.kind !== 'echo-project-list-v2' || !Array.isArray(record.items)) fail('Project list is invalid');
   const items = record.items.map(validateProjectSummaryV2);
   if (new Set(items.map(item => item.project_id)).size !== items.length) fail('Project list contains duplicates');
-  const response = { schema_version: 2 as const, kind: 'echo-project-list-v2' as const, items, next_cursor: record.next_cursor === null ? null : pageCursor(record.next_cursor, 'Project list next_cursor') };
+  const response = { schema_version: 2 as const, kind: 'echo-project-list-v2' as const, items };
   responseBound(response, 'Project list'); return response;
 }

@@ -12,7 +12,7 @@ const followUp: AnswerSource = { kind: 'follow_up', label: 'Ship the launch chec
 const mina = { membership_id: 'mem_00000000-0000-4000-8000-000000000011', name: 'Mina Patel', active: true };
 const row = (owner = mina): OpenItemView => ({
   item_id: ITEM, run_id: 'run_00000001', kind: 'ticket', expected: 'Ship the launch checklist', relation: 'needs_updating',
-  approver: mina, owner: { ...owner, match: 'name' }, waits_on: 'owner', state: 'open',
+  approver: mina, owner: { ...owner, match: 'matched' }, waits_on: 'owner', state: 'open',
   created_at: '2026-10-14T09:00:00.000Z', sent_at: '2026-10-14T10:00:00.000Z', state_set_at: '2026-10-14T10:00:00.000Z',
   state_set_by: mina, owner_set_at: null, owner_set_by: null, send_included: true,
   due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read',

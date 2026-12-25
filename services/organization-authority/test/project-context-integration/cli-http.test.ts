@@ -123,10 +123,6 @@ describe('real CLI -> loopback HTTP -> application -> Authority state, fixture a
     // Bob reads the cross-project note through its audience, never the private one; Carol and Dana read only Team.
     expect([privateNote, team, cross].map(note => readable('bob', note.context_id))).toEqual([false, true, true]);
     for (const person of ['carol', 'dana'] as const) expect([privateNote, team, cross].map(note => readable(person, note.context_id))).toEqual([false, true, false]);
-    const cursor = (await ok('alice', ['projects', 'members', '--project-id', alpha, '--limit', '1'])).next_cursor;
-    expect(cursor).toEqual(expect.any(String));
-    const misuse = await cli('alice', ['projects', 'members', '--project-id', beta, '--limit', '1', '--cursor', cursor]);
-    expect(JSON.parse(misuse.stderr)).toMatchObject({ code: 'invalid_request' });
     const before = requests.length;
     const ask = await cli('alice', ['projects', 'ask', '--project-id', alpha, '--question', 'meridian']);
     expect(ask.code).not.toBe(0); expect(requests).toHaveLength(before);
@@ -159,9 +155,8 @@ describe('real CLI -> loopback HTTP -> application -> Authority state, fixture a
     const alpha = await create('Synthetic Alpha'); await member(alpha, 'bob', 'lead');
     const receipt = await ok<PersonUpdateReceiptV3>('alice', uploadArgv(alpha, 'project', alpha));
     expect(readable('bob', receipt.context_id)).toBe(true);
-    expect((await ok('alice', ['updates', 'status-v3', '--request-id', receipt.request_id])).metadata).toBe('ready');
     await ok('bob', ['projects', 'member-remove', '--request-id', h.requestId(), '--project-id', alpha, '--membership-id', PEOPLE.alice.membership_id]);
-    // Alice has left the note's project, so her status is the saved-only proof with no metadata (ADR-0023); Bob still reads it.
+    // Alice has left the note's project, and still reads that it is stored (ADR-0023); Bob still reads it.
     expect(await ok('alice', ['updates', 'status-v3', '--request-id', receipt.request_id])).toMatchObject({ kind: 'echo-person-update-saved-v3', context_id: receipt.context_id });
     expect(readable('bob', receipt.context_id)).toBe(true);
     // Alice leaves the organization as well: Bob still reads it.

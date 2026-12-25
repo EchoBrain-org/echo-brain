@@ -30,7 +30,7 @@ const reviewItems = [
 const person = (name: string) => ({ membership_id: `mem_00000000-0000-4000-8000-00000000000${name.length}`, name, active: true });
 const item = (id: string): OpenItemView => ({
   item_id: `itm_0000000${id}`, run_id: impactRun('done').run_id, kind: 'ticket', decision, relation: 'conflicts', expected: 'launch next week',
-  approver: person('Mina Patel'), owner: { ...person('Fixture'), match: 'jira_account' }, waits_on: 'owner', state: 'open',
+  approver: person('Mina Patel'), owner: { ...person('Fixture'), match: 'matched' }, waits_on: 'owner', state: 'open',
   created_at: '2026-10-08T10:05:00.000Z', sent_at: '2026-10-08T11:00:00.000Z', state_set_at: '2026-10-08T11:00:00.000Z', state_set_by: person('Mina Patel'),
   owner_set_at: null, owner_set_by: null, send_included: true, due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'no_access',
 });
@@ -127,8 +127,8 @@ async function authority(method: string, params: { project_id?: string; request?
   switch (method) {
     case 'app.status': return ok(fx.signedIn ? { signed_in: true, account: { ...ACCOUNT, membership_id: fx.member } } : { signed_in: false, account: null });
     case 'account.signOut': fx.signedIn = false; return ok({ signed_in: false, account: null, client_version: 'test' });
-    case 'projects.list': return ok({ items: [], next_cursor: null });
-    case 'projects.members': return ok({ items: [], next_cursor: null });
+    case 'projects.list': return ok([]);
+    case 'projects.members': return ok([]);
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'open.ref': case 'ask.record': return unavailable;
     case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
@@ -138,7 +138,7 @@ async function authority(method: string, params: { project_id?: string; request?
     case 'ask.check': return fail('not_supported');
     case 'changes.read': return ok({ kind: 'echo-person-changes-v1', check_again_after_seconds: 60,
       areas: { projects: digest('projects'), follow_ups: digest(`f${fx.moved.follow_ups}`), reviews: digest(`r${fx.moved.reviews}`) } });
-    case 'people.directory': return ok({ items: [RAFAEL], next_cursor: null });
+    case 'people.directory': return ok([RAFAEL]);
     case 'account.tools': return ok({ tools: fx.granola === null ? [] : [{ tool_id: 'granola', status: fx.granola }] });
     case 'reviews': {
       const review = { ...fx.review, records: fx.review.status === 'approved' && fx.review.records.length === 0 ? [{ approval_id: recordApproval, project_ids: fx.review.project_ids }] : fx.review.records };
@@ -1071,7 +1071,7 @@ describe('Follow-up lists and item pages', () => {
     expect(names(unsent('1'), 'Raf')).toEqual(['Rafael Moreno']);
     expect(names({ ...unsent('1'), owner: { ...rafael, match: 'picked' } })).toEqual(['Fixture (me)']);
     expect(names({ ...unsent('1'), owner: { membership_id: 'member', name: 'Fixture', active: true, match: 'approver' } })).toEqual(['Fixture (me)', 'Rafael Moreno']);
-    expect(names({ ...item('1'), owner: { membership_id: 'member', name: 'Fixture', active: true, match: 'name' } })).toEqual(['Rafael Moreno']);
+    expect(names({ ...item('1'), owner: { membership_id: 'member', name: 'Fixture', active: true, match: 'matched' } })).toEqual(['Rafael Moreno']);
   });
 });
 
@@ -1306,7 +1306,7 @@ describe('Follow-up lists: current work first, results in place', () => {
   it('keeps a row on your list once you hand on an item you only owned (you last handed it on), as a meeting\'s list does; drops one someone else handed on meanwhile', async () => {
     const rafael = { membership_id: RAFAEL.membership_id, name: RAFAEL.display_name, active: true };
     const me = { membership_id: 'member', name: 'Fixture', active: true };
-    const yours = (id: string): OpenItemView => ({ ...item(id), owner: { ...me, match: 'jira_account' } });
+    const yours = (id: string): OpenItemView => ({ ...item(id), owner: { ...me, match: 'matched' } });
     const given = { ...yours('1'), owner: { ...rafael, match: 'reassigned' as const }, owner_set_at: '2026-10-08T13:00:00.000Z', owner_set_by: me };
     fx.page = listPage([yours('1'), yours('2')]);
     const store = await start();
@@ -1570,7 +1570,7 @@ describe('Rows first, then what each says now', () => {
     fx.listed = false;
     fx.home = emptyHome();
     rpc.mockImplementation((method, params) => method === 'projects.list'
-      ? ok({ items: params.status === 'archived' ? [] : [project], next_cursor: null }) : authority(method, params));
+      ? ok(params.status === 'archived' ? [] : [project]) : authority(method, params));
     const store = await start();
     const { Home } = await import('../../src/renderer/screens/home.js');
     const line = () => text(byTestId(render(Home({ state: store.getState() })), 'home-clear')[0]);

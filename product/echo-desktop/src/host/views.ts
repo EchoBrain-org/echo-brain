@@ -1,8 +1,8 @@
 // Each view copies only the fields the renderer needs, so nothing else the client prints can reach it.
 import type {
   Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
-  CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, MemberPage, Opened,
-  ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectPage, ProjectSummary, Receipt, RecordPolicy, RecordRead,
+  CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, Member, Opened,
+  ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectSummary, Receipt, RecordPolicy, RecordRead,
   RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
 } from '../shared/protocol.js';
 import {
@@ -74,9 +74,8 @@ function projectSummary({ project_id, name, role, created_at, status }: ProjectS
   return { project_id, name, role, created_at, status };
 }
 
-export function projectPageView(raw: unknown): ProjectPage {
-  const page = validated(validateProjectListV2, raw);
-  return { items: page.items.map(projectSummary), next_cursor: page.next_cursor };
+export function projectListView(raw: unknown): readonly ProjectSummary[] {
+  return validated(validateProjectListV2, raw).items.map(projectSummary);
 }
 
 export function projectView(raw: unknown, projectId: string): ProjectSummary {
@@ -149,15 +148,14 @@ export function savedOriginalView(raw: unknown, documentId: string): null {
   return null;
 }
 
-export function membersView(raw: unknown, projectId: string): MemberPage {
-  const page = validated(validateProjectMembersV1, raw);
-  if (page.project_id !== projectId) throw new ViewError();
-  return { items: page.items.map(({ membership_id, display_name, role }) => ({ membership_id, display_name, role })), next_cursor: page.next_cursor };
+export function membersView(raw: unknown, projectId: string): readonly Member[] {
+  const roster = validated(validateProjectMembersV1, raw);
+  if (roster.project_id !== projectId) throw new ViewError();
+  return roster.items.map(({ membership_id, display_name, role }) => ({ membership_id, display_name, role }));
 }
 
-export function directoryView(raw: unknown): MemberPage {
-  const page = validated(validateOrganizationDirectoryV1, raw);
-  return { items: page.items.map(({ membership_id, display_name }) => ({ membership_id, display_name })), next_cursor: page.next_cursor };
+export function directoryView(raw: unknown): readonly Member[] {
+  return validated(validateOrganizationDirectoryV1, raw).items.map(({ membership_id, display_name }) => ({ membership_id, display_name }));
 }
 
 type ProjectSetting = Extract<ProjectChange, { readonly kind: 'rename' | 'archive' | 'unarchive' | 'leave' }>;
@@ -420,15 +418,13 @@ export function abandonView(raw: unknown, requestId: string): null {
   return null;
 }
 
-/** The saved-only status is sent once you leave a project the note names. */
-const NOTE_STATUS: ReadonlySet<unknown> = new Set(['echo-person-update-status-v3', 'echo-person-update-saved-v3']);
 function receivedNoteAt(value: Json): { received_at?: string } {
   return typeof value.received_at === 'string' && !Number.isNaN(Date.parse(value.received_at)) ? { received_at: value.received_at } : {};
 }
 
 export function writeStatusView(raw: unknown, kind: 'note' | 'document'): WriteStatus {
   const value = object(kind === 'document' ? unwrap(raw) : raw);
-  if (kind === 'note') return NOTE_STATUS.has(value.kind) && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
+  if (kind === 'note') return value.kind === 'echo-person-update-saved-v3' && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
   return value.state === 'saved' ? { state: 'saved', ...extraction(value) } : { state: 'unknown' };
 }
 

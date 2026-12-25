@@ -93,7 +93,7 @@ describe('frozen project context CLI contract', () => {
     const created_at = '2026-09-21T00:00:00.000Z';
     const summary = { schema_version: 2, kind: 'echo-project-summary-v2', project_id: projectId, name: 'Archive', created_at, role: 'lead', status: 'archived' };
     const cases: readonly [string[], string, Record<string, unknown>, number][] = [
-      [['projects', 'list-v2', '--status', 'archived'], '/v2/person/projects?limit=10&status=archived', { schema_version: 2, kind: 'echo-project-list-v2', items: [summary], next_cursor: null }, 200],
+      [['projects', 'list-v2', '--status', 'archived'], '/v2/person/projects?status=archived', { schema_version: 2, kind: 'echo-project-list-v2', items: [summary] }, 200],
       [['projects', 'read-v2', '--project-id', projectId], `/v2/person/projects/${projectId}`, summary, 200],
       [['projects', 'rename', '--request-id', request_id, '--project-id', projectId, '--name', 'Renamed'], '/v1/person/projects/rename', { schema_version: 1, kind: 'echo-project-settings-receipt-v1', request_id, project_id: projectId, operation: 'rename', received_at: created_at, state: 'applied' }, 200],
       [['projects', 'archive', '--request-id', request_id, '--project-id', projectId], '/v1/person/projects/archive', { schema_version: 1, kind: 'echo-project-settings-receipt-v1', request_id, project_id: projectId, operation: 'archive', received_at: created_at, state: 'applied' }, 200],
@@ -208,9 +208,7 @@ describe('frozen project context CLI contract', () => {
   });
 
   const invalidArgv = [
-    ['projects', 'list-v2', '--limit', '0'], ['projects', 'list-v2', '--limit', '11'], ['projects', 'list-v2', '--limit', '1e0'],
-    ['projects', 'list-v2', '--cursor', 'bad cursor'], ['projects', 'list-v2', '--cursor', 'AB'],
-    ['projects', 'list-v2', '--limit', '1', '--limit=2'], ['projects', 'list-v2', '--status', 'deleted'],
+    ['projects', 'list-v2', '--limit', '10'], ['projects', 'list-v2', '--status', 'active', '--status=archived'], ['projects', 'list-v2', '--status', 'deleted'],
     ['projects', 'read-v2', '--project-id', projectId, '--project-id', otherProject],
     ['projects', 'read-v2', '--project-id', '../../updates'],
     ['projects', 'ask', '--question', 'ship'], ['ask', '--question', 'ship', '--project-id', projectId],
@@ -226,8 +224,8 @@ describe('frozen project context CLI contract', () => {
     [...operation('projects-member-set').argv.slice(0, -1), 'owner'],
     [...operation('projects-create').argv, '--organization-id', 'private-input'],
     ['directory', '--project-id', projectId], ['directory', '--membership-id', 'mem_44444444-4444-4444-8444-444444444444'],
-    ['directory', '--query', ''], ['directory', '--query', ' ari'], ['directory', '--limit', '0'], ['directory', '--limit', '11'],
-    ['directory', '--cursor', 'AB'], ['directory', '--query', 'ari', '--query', 'bo'], ['directory', 'private-input'],
+    ['directory', '--query', ''], ['directory', '--query', ' ari'], ['directory', '--limit', '10'],
+    ['directory', '--cursor', 'AQ'], ['directory', '--query', 'ari', '--query', 'bo'], ['directory', 'private-input'],
     ['directory', '--organization-id', 'private-input'],
   ];
   it.each(invalidArgv.map(argv => ({ argv })))('rejects invalid/ambiguous argv before network: $argv', async ({ argv }) => {
@@ -250,15 +248,6 @@ describe('frozen project context CLI contract', () => {
       const result = await run(item, async () => new Response(body, { headers: { 'content-type': 'application/json' } }));
       expect(result.code).toBe(1); expect(result.stdout).toBe('');
     }
-  });
-
-  it('prints the saved-only V3 note status an uploader gets after leaving a named project', async () => {
-    const requestId = '00000000-0000-4000-8000-000000000031';
-    const saved = { schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: requestId, context_id: `ctx_${'d'.repeat(64)}`, received_at: now, status: 'stored' };
-    const result = await run({ argv: ['updates', 'status-v3', '--request-id', requestId] }, async url => {
-      expect(String(url)).toBe(`https://authority.example/v3/person/updates/${requestId}`); return json(saved);
-    });
-    expect(result.code, result.stderr).toBe(0); expect(JSON.parse(result.stdout)).toEqual(saved);
   });
 
   it('sends a note past 16 KiB: its bound is the Authority\'s note request bound, and past it the note is not sent and says why', async () => {
@@ -294,7 +283,7 @@ describe('frozen project context CLI contract', () => {
     const request: { -readonly [K in keyof PersonUpdateSubmitV3]: PersonUpdateSubmitV3[K] } = { ...validatePersonUpdateSubmitV3(upload.http.body),
       association_project_ids: [otherProject as ProjectIdV1], audience: { kind: 'project', project_id: projectId as ProjectIdV1 } };
     const original = structuredClone(request);
-    const status = { ...operation('updates-status-v3').http.response, association_project_ids: [otherProject] };
+    const status = operation('updates-status-v3').http.response;
     const paths: string[] = [];
     const client = new PersonClient({ home_directory: home, now: () => now, fetch: async (url, init) => {
       paths.push(new URL(String(url)).pathname);
@@ -376,19 +365,15 @@ describe('person directory CLI', () => {
   const page = operation('person-directory').http.response;
   const directory = (argv: string[], fetch: typeof globalThis.fetch, home?: string) => run({ argv: ['directory', ...argv] }, fetch, home);
 
-  it('browses the first page with no query or project, then follows the opaque cursor', async () => {
-    const bodies: unknown[] = [];
+  it('reads the whole directory with no query or project', async () => {
     const network = vi.fn<typeof fetch>(async (input, init) => {
       expect(new URL(String(input)).pathname).toBe('/v1/person/directory');
-      bodies.push(JSON.parse(String(init?.body)));
-      return json({ ...page, next_cursor: bodies.length === 1 ? 'AQ' : null });
+      expect(JSON.parse(String(init?.body))).toEqual({});
+      return json(page);
     });
-    const first = await directory([], network);
-    expect(first.code, first.stderr).toBe(0);
-    expect(JSON.parse(first.stdout)).toEqual({ ...page, next_cursor: 'AQ' });
-    const next = await directory(['--limit', '5', '--cursor', 'AQ'], network);
-    expect(next.code, next.stderr).toBe(0);
-    expect(bodies).toEqual([{ limit: 10 }, { limit: 5, cursor: 'AQ' }]);
+    const result = await directory([], network);
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(page);
   });
 
   it('asks for sign-in without a session and never calls the Authority', async () => {
@@ -406,12 +391,9 @@ describe('person directory CLI', () => {
       expect(failure).toEqual({ ok: false, action: 'directory', error: 'Person Authority rejected the request', code, status });
     });
 
-  it('withholds a page longer than the requested limit or carrying a project', async () => {
-    const extra = { membership_id: 'mem_44444444-4444-4444-8444-444444444444', display_name: 'Bo' };
-    for (const response of [{ ...page, items: [...(page.items as unknown[]), extra] }, { ...page, project_id: projectId }]) {
-      const result = await directory(['--limit', '1'], async () => json(response));
-      expect(result.code).toBe(1); expect(result.stdout).toBe('');
-      expect(JSON.parse(result.stderr)).toMatchObject({ action: 'directory', code: 'invalid_response' });
-    }
+  it('withholds a directory that carries a project', async () => {
+    const result = await directory([], async () => json({ ...page, project_id: projectId }));
+    expect(result.code).toBe(1); expect(result.stdout).toBe('');
+    expect(JSON.parse(result.stderr)).toMatchObject({ action: 'directory', code: 'invalid_response' });
   });
 });

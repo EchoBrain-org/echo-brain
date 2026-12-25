@@ -172,7 +172,7 @@ export async function allSourceAskFixture(owned: string[], options: { readonly n
     const card = storableImpactCardV1({ status: 'assessed', decided: [{ text: 'Launchscope rolls out to the pilot group first.', citation_index: 0 }], affected: [], unconfirmed: [], people: [], citations: [decision] }, []);
     const pointer = { kind: 'meeting_action', record_sha256, signal_id: 'a1' };
     runs.finish(run.run_id, { json: canonicalJson(card), sha256: canonicalSha256(card) }, transaction => items.insertForRun(transaction, run, [{
-      item_key: canonicalSha256(pointer), pointer, relation: 'needs_updating', expected, owner_membership_id: owner.membership_id, owner_match: 'name',
+      item_key: canonicalSha256(pointer), pointer, relation: 'needs_updating', expected, owner_membership_id: owner.membership_id, owner_match: 'matched',
     }]));
     const [item] = items.forRun(run.run_id);
     expect(items.send({ run_id: run.run_id, by: owner.membership_id, command_id: 'send-follow-up', choices: [{ item_id: item!.item_id, include: true }] })).toMatchObject({ kind: 'sent', sent: 1 });

@@ -406,8 +406,8 @@ explicitly selected UTF-8 file unchanged, with
 `--audience only-me|team|project|projects` (default Only me; `project` requires
 `--audience-project-id`, `projects` requires `--audience-project-ids-json`) and
 an independent `--association-project-ids-json` set that does not change the
-audience. `status-v3` returns the durable receipt, whose search metadata is
-always `ready`: no per-note search hints are made since 2026-11-08.
+audience. `status-v3` proves to its uploader that a note is stored and names no
+project or audience.
 `person list` finds saved notes and `person open --ref note:<context-id>`
 reads one, under current membership and stored audience, without approval or
 a model dependency; the note searches (`search` on 2026-11-08, `search-v3` and

@@ -1085,10 +1085,10 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
         expect([...inside.entries()]).toEqual([...outside.entries()].map(([record, decision]) => [record, { project_ids: decision.project_ids }]));
         expect(auditCount(w.authority)).toBe(before);
       }
-      // The change view lists every project the V2 list pages through, active and archived, with no audit row.
+      // The change view lists every project of the V2 list, active and archived, with no audit row.
       const projects = createProjectContextApplicationV1({ authenticate: (access_token) => w.sessions.authenticateAccess({ access_token }), repository });
       projects.archiveProject("owner", { schema_version: 1, kind: "echo-project-archive-v1", request_id: randomUUID(), project_id: SHARED, archived: true });
-      const listed = (["active", "archived"] as const).flatMap((status) => projects.listProjectsV2("owner", { limit: 10, status }).items
+      const listed = (["active", "archived"] as const).flatMap((status) => projects.listProjectsV2("owner", { status }).items
         .map(({ project_id, name, status: listedStatus, role }) => ({ project_id, name, status: listedStatus, role })));
       const audits = () => [auditCount(w.authority), w.authority.prepare("SELECT count(*) FROM authority_project_read_audit_v1").pluck().get()];
       const before = audits();
@@ -1101,7 +1101,7 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
       ]);
       expect(audits()).toEqual(before);
       // The list itself is audited, as ever.
-      projects.listProjectsV2("owner", { limit: 10, status: "archived" });
+      projects.listProjectsV2("owner", { status: "archived" });
       expect(audits()[1]).toBe((before[1] as number) + 1);
     } finally { w.close(); }
   });

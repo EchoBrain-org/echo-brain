@@ -384,7 +384,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
   };
 
   /** `live: false` opens nothing and binds no desk: every row is `not_read`. */
-  const present = async (viewer: Viewer, context: Context, shown: readonly Assessed[], view: { readonly signal?: AbortSignal | undefined; readonly live?: boolean; readonly meeting_sources?: true | undefined } = {}): Promise<readonly PersonOpenItemV1[]> => {
+  const present = async (viewer: Viewer, context: Context, shown: readonly Assessed[], view: { readonly signal?: AbortSignal | undefined; readonly live?: boolean } = {}): Promise<readonly PersonOpenItemV1[]> => {
     const reads = view.live !== false ? await openLive(viewer, shown.map(entry => entry.row), view.signal) : new Map<Sha256Digest, LiveRead>();
     const decisionPart = openItemDecisionPartsV1(options, context);
     const unshowable = () => report('open', 'invalid_output');
@@ -398,7 +398,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const reach: PersonOpenItemReachV1 = read === undefined ? 'not_read' : read.reach !== 'opened' ? read.reach
         : !access.see_outside ? 'no_access' : current === undefined ? 'unavailable' : 'opened';
       const decision = decisionPart(entry);
-      const meetingOrigin = view.meeting_sources && row.run_id === null ? options.meetingOrigin?.(row.item_id) : undefined;
+      const meetingOrigin = row.run_id === null ? options.meetingOrigin?.(row.item_id) : undefined;
       return checkedItem({
         ...(meetingOrigin === undefined ? {} : { meeting_origin: viewer.membership === row.approver.membership_id ? meetingOrigin : null }),
         item_id: row.item_id, run_id: row.run_id, kind: openItemKindV1(row.pointer),
@@ -488,7 +488,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .slice(0, PERSON_HOME_ROWS_V1);
       const draftIds = new Set(drafts.map(row => row.item_id));
       const drafted = context.assessed.filter(entry => draftIds.has(entry.row.item_id) && entry.access.send);
-      const presented = await present(viewer, context, [...shown, ...drafted], { signal: input.signal, meeting_sources: input.meeting_sources, live: !rowsOnly });
+      const presented = await present(viewer, context, [...shown, ...drafted], { signal: input.signal, live: !rowsOnly });
       return checked('home', {
         // No live read, so a background check costs no Jira or Confluence call.
         send: send.slice(0, PERSON_HOME_ROWS_V1), items: presented.slice(0, shown.length),
@@ -567,7 +567,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
 
       const countsOnly = request.read === 'counts';
       return checked('items', {
-        items: countsOnly ? [] : await present(viewer, context, page, { signal: input.signal, meeting_sources: input.meeting_sources, live: request.read === undefined }),
+        items: countsOnly ? [] : await present(viewer, context, page, { signal: input.signal, live: request.read === undefined }),
         next_cursor: !countsOnly && following.length > page.length ? cursorOf(page.at(-1)!.row) : null,
         summary, stages,
       });
@@ -580,7 +580,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const context = assess(viewer, [row]);
       const entry = context.assessed[0];
       if (entry === undefined || !entry.access.see_row) throw notFound();
-      return checked('item', { item: (await present(viewer, context, [entry], { signal: input.signal, meeting_sources: input.meeting_sources, live: input.request.read !== 'rows' }))[0] });
+      return checked('item', { item: (await present(viewer, context, [entry], { signal: input.signal, live: input.request.read !== 'rows' }))[0] });
     },
 
     async send(input: Parameters<PersonOpenItemsApplicationV1['send']>[0]) {

@@ -4,18 +4,18 @@ import type Database from 'better-sqlite3';
 import { appendAuditRowV1 } from './audit-row-v1.js';
 import { canonicalJson, canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
-  validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateStatusV3, validatePersonUpdateSubmitV3,
+  validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonUpdateSubmitV3,
   validateProjectCreateReceiptV1, validateProjectMembersV1,
   validateProjectDirectoryV1, validateProjectMutationReceiptV1, validateProjectListV2,
   validateProjectSettingsReceiptV1, validateProjectSummaryV2, validateOrganizationDirectoryV1,
   type OrganizationDirectorySearchV1, type OrganizationDirectoryV1,
-  type PersonUpdateReceiptV3, type PersonUpdateStatusResultV3, type PersonUpdateSubmitV3,
+  type PersonUpdateReceiptV3, type PersonUpdateSavedV3, type PersonUpdateSubmitV3,
   type ProjectContextAssociateV1, type ProjectContextBrowseV1, type ProjectContextDissociateV1,
   type ProjectCreateReceiptV1, type ProjectCreateV1,
   type ProjectDirectorySearchV1, type ProjectDirectoryV1, type ProjectIdV1,
   type ProjectMembersV1, type ProjectMemberAddV1, type ProjectMemberRemoveV1, type ProjectMemberSetV1,
   type ProjectMutationReceiptV1, type ProjectRoleV1,
-  type ProjectArchiveV1, type ProjectLeaveV1, type ProjectListV2, type ProjectPageRequestV2,
+  type ProjectArchiveV1, type ProjectLeaveV1, type ProjectListV2, type ProjectListRequestV2,
   type ProjectRenameV1, type ProjectSettingsReceiptV1, type ProjectStatusV2, type ProjectSummaryV2,
 } from '@echo-brain/organization-api';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
@@ -29,10 +29,7 @@ import type {
   ProjectContextRepositoryV1, ProjectContextWriteTransactionV1, ProjectMembershipGrantV1,
   ProjectMutationV1, ProjectReadOperationV1, ProjectReadResponseV1,
 } from '../../../application/ports/project-context-v1.js';
-import {
-  decodeProjectCursorV1, encodeProjectCursorV1, normalizeProjectSearchQueryV1,
-  projectSearchTermsV1, type ProjectCursorScopeV1,
-} from './project-context-cursor-v1.js';
+import { normalizeProjectSearchQueryV1, projectSearchTermsV1 } from './project-context-cursor-v1.js';
 
 type ProjectRow = {
   project_id: ProjectIdV1; organization_id: string; name: string; created_at: string;
@@ -78,7 +75,6 @@ function withoutCheckedAt(actor: PersonAccessAuthorization): string {
   const { checked_at: _checked, ...rest } = actor;
   return canonicalJson(rest);
 }
-function binary(a: string, b: string): number { return Buffer.compare(Buffer.from(a), Buffer.from(b)); }
 function memberProjects(database: Database.Database, person: AuthorityPersonMembershipBinding, statuses: readonly ProjectStatusV2[]): ProjectRow[] {
   return database.prepare(`SELECT project.project_id, project.organization_id, project.name, project.created_at, project.status, grant.role
     FROM authority_projects_v1 AS project JOIN authority_project_memberships_v1 AS grant
@@ -275,13 +271,10 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
     return snapshot;
   }
   activeMembership(membershipId: string): AuthorityPersonMembershipBinding | undefined { this.writable(); return this.store.activeMembership(membershipId); }
-  listProjectsV2(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectPageRequestV2): ProjectListV2 {
+  listProjectsV2(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectListRequestV2): ProjectListV2 {
     this.open(); this.require(snapshot, 'project_list_v2');
-    const status = request.status ?? 'active'; const limit = request.limit ?? 10; const scope = cursorScope(snapshot, limit, undefined, status);
-    const position = decodeProjectCursorV1(request.cursor, scope);
-    const rows = memberProjects(this.store.database, snapshot.person, [status]);
-    const remaining = after(rows, position, row => [row.created_at, row.project_id]); const page = remaining.slice(0, limit);
-    return this.store.issue(snapshot, 'project_list_v2', validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: page.map(row => ({ schema_version: 2, kind: 'echo-project-summary-v2', project_id: row.project_id, name: row.name, created_at: row.created_at, role: row.role, status: row.status })), next_cursor: next(remaining, page, limit) ? encodeProjectCursorV1(scope, [page.at(-1)!.created_at, page.at(-1)!.project_id]) : null }));
+    const rows = memberProjects(this.store.database, snapshot.person, [request.status ?? 'active']);
+    return this.store.issue(snapshot, 'project_list_v2', validateProjectListV2({ schema_version: 2, kind: 'echo-project-list-v2', items: rows.map(row => ({ schema_version: 2, kind: 'echo-project-summary-v2', project_id: row.project_id, name: row.name, created_at: row.created_at, role: row.role, status: row.status })) }));
   }
   readProjectV2(snapshot: ProjectAuthorizationSnapshotV1, projectId: ProjectIdV1): ProjectSummaryV2 {
     this.open(); this.require(snapshot, 'project_read_v2', projectId);
@@ -290,40 +283,25 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
   }
   listMembers(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectContextBrowseV1): ProjectMembersV1 {
     this.open(); this.require(snapshot, 'members', request.project_id);
-    const limit = request.limit ?? 10; const scope = cursorScope(snapshot, limit); const position = decodeProjectCursorV1(request.cursor, scope);
-    const rows = this.members(request.project_id);
-    const remaining = after(rows, position, row => [row.display_name, row.membership_id], false);
-    const page = remaining.slice(0, limit);
-    return this.store.issue(snapshot, 'members', validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id: request.project_id, items: page.map(row => ({ membership_id: row.membership_id, display_name: row.display_name, role: row.role })), next_cursor: next(remaining, page, limit) ? encodeProjectCursorV1(scope, [page.at(-1)!.display_name, page.at(-1)!.membership_id]) : null }));
+    return this.store.issue(snapshot, 'members', validateProjectMembersV1({ schema_version: 1, kind: 'echo-project-members-v1', project_id: request.project_id, items: this.members(request.project_id) }));
   }
   searchDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: ProjectDirectorySearchV1): ProjectDirectoryV1 {
     this.open(); this.require(snapshot, 'directory', request.project_id);
-    return this.store.issue(snapshot, 'directory', validateProjectDirectoryV1({ schema_version: 1, kind: 'echo-project-directory-v1', project_id: request.project_id, ...this.directoryPage(snapshot, request) }));
+    return this.store.issue(snapshot, 'directory', validateProjectDirectoryV1({ schema_version: 1, kind: 'echo-project-directory-v1', project_id: request.project_id, items: this.directory(snapshot, request.query) }));
   }
   searchOrganizationDirectory(snapshot: ProjectAuthorizationSnapshotV1, request: OrganizationDirectorySearchV1): OrganizationDirectoryV1 {
     this.open(); this.require(snapshot, 'organization_directory');
-    return this.store.issue(snapshot, 'organization_directory', validateOrganizationDirectoryV1({ schema_version: 1, kind: 'echo-organization-directory-v1', ...this.directoryPage(snapshot, request) }));
+    return this.store.issue(snapshot, 'organization_directory', validateOrganizationDirectoryV1({ schema_version: 1, kind: 'echo-organization-directory-v1', items: this.directory(snapshot, request.query) }));
   }
-  private directoryPage(snapshot: ProjectAuthorizationSnapshotV1, input: { readonly query?: string; readonly limit?: number; readonly cursor?: string }): { items: { membership_id: string; display_name: string }[]; next_cursor: string | null } {
-    const limit = input.limit ?? 10; const scope = cursorScope(snapshot, limit, input.query); const position = decodeProjectCursorV1(input.cursor, scope);
-    const terms = input.query === undefined ? [] : projectSearchTermsV1(input.query);
-    const rows = (this.store.database.prepare(`SELECT membership.membership_id, principal.display_name FROM authority_memberships AS membership JOIN authority_principals AS principal USING (principal_id)
+  private directory(snapshot: ProjectAuthorizationSnapshotV1, query?: string): { membership_id: string; display_name: string }[] {
+    const terms = query === undefined ? [] : projectSearchTermsV1(query);
+    return (this.store.database.prepare(`SELECT membership.membership_id, principal.display_name FROM authority_memberships AS membership JOIN authority_principals AS principal USING (principal_id)
       WHERE membership.organization_id = ? AND membership.status = 'active' ORDER BY principal.display_name ASC, membership.membership_id ASC`).all(snapshot.person.organization_id) as { membership_id: string; display_name: string }[])
       .filter(row => terms.every(term => normalizeProjectSearchQueryV1(row.display_name).includes(term)));
-    const remaining = after(rows, position, row => [row.display_name, row.membership_id], false);
-    const page = remaining.slice(0, limit);
-    return { items: page, next_cursor: next(remaining, page, limit) ? encodeProjectCursorV1(scope, [page.at(-1)!.display_name, page.at(-1)!.membership_id]) : null };
   }
-  /** The full receipt names projects, so the caller needs a current grant on every one of them. */
-  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateStatusResultV3 {
+  uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateSavedV3 {
     this.open(); this.require(snapshot, 'upload_status_v3'); if (snapshot.scope.operation !== 'upload_status_v3' || snapshot.scope.request_id !== requestId) throw new Error('project context scope mismatch'); const row = this.store.sourceOwned(snapshot.person, requestId); if (row === undefined) denied();
-    const association_project_ids = storedProjectIdsV1(row.submitted_association_project_ids_json); const audience = storedUploadAudienceV3(row);
-    const named = [...association_project_ids, ...(audience.kind === 'projects' ? audience.project_ids : audience.kind === 'project' ? [audience.project_id] : [])];
-    if (!named.every((project_id) => snapshot.grants.some((grant) => grant.project_id === project_id))) {
-      return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateSavedV3({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, status: 'stored' }));
-    }
-    // Wire shape: released clients require the `metadata` key, so it stays as a constant.
-    return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateStatusV3({ schema_version: 3, kind: 'echo-person-update-status-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, association_project_ids, audience, status: 'stored', metadata: 'ready' }));
+    return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateSavedV3({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, status: 'stored' }));
   }
   revalidateAndAuditRelease<Response extends ProjectReadResponseV1>(snapshot: ProjectAuthorizationSnapshotV1, currentActor: PersonAccessAuthorization, response: Response): Response { this.open(); this.known(snapshot); return this.store.release(snapshot, currentActor, response); }
 
@@ -515,22 +493,3 @@ function mutationReceipt(request: ProjectMemberAddV1 | ProjectMemberSetV1 | Proj
     state: 'applied',
   });
 }
-function cursorScope(snapshot: ProjectAuthorizationSnapshotV1, limit: number | undefined, query?: string, status?: ProjectStatusV2): ProjectCursorScopeV1 {
-  return { operation: readOperation(snapshot.scope) as ProjectCursorScopeV1['operation'], ...('project_id' in snapshot.scope ? { project_id: snapshot.scope.project_id } : {}), ...(query === undefined ? {} : { canonical_query: normalizeProjectSearchQueryV1(query) }), ...(status === undefined ? {} : { status }), limit: limit ?? 10, organization_id: snapshot.person.organization_id, membership_id: snapshot.person.membership_id };
-}
-function after<T>(rows: readonly T[], position: readonly (string | number)[] | undefined, coordinates: (row: T) => readonly (string | number)[], firstDescending = true): T[] {
-  if (position === undefined) return [...rows];
-  return rows.filter(row => {
-    const keys = coordinates(row);
-    for (let i = 0; i < keys.length; i += 1) {
-      const left = keys[i]!;
-      const right = position[i]!;
-      const comparison = typeof left === 'number' && typeof right === 'number' ? left - right : binary(String(left), String(right));
-      if (comparison === 0) continue;
-      const descending = i === 0 && firstDescending;
-      return descending ? comparison < 0 : comparison > 0;
-    }
-    return false;
-  });
-}
-function next<T>(remaining: readonly T[], page: readonly T[], limit: number): boolean { return page.length === limit && remaining.length > page.length; }

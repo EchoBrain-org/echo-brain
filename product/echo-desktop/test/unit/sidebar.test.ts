@@ -25,7 +25,7 @@ async function projectFailure(archived: boolean): Promise<State> {
   return {
     ...getState(),
     status: { client_version: 'test', signed_in: true, account: ACCOUNT },
-    [archived ? 'archivedProjects' : 'projects']: { items: [], next: null, loading: false, failure: { code: 'unavailable', retryable: true } },
+    [archived ? 'archivedProjects' : 'projects']: { items: [], loading: false, failure: { code: 'unavailable', retryable: true } },
     home: { seq: 1, loading: false, settled: true, reviews: [], runs: [], open: null, live: {}, reading: false },
   };
 }
@@ -57,7 +57,7 @@ describe('New project', () => {
     return {
       ...getState(), route: { page: 'home' },
       status: { client_version: 'test', signed_in: true, account: ACCOUNT },
-      projects: { items: [], next: null, loading: false },
+      projects: { items: [], loading: false },
       home: { seq: 1, loading: false, settled: true, reviews: [], runs: [], open: null, live: {}, reading: false },
     };
   }
@@ -176,7 +176,7 @@ describe('Ask', () => {
     expect(current(await on({ page: 'tools' }, true))).toEqual(['sidebar-ask']);
     const apollo = project(1, 30, { name: 'Apollo' });
     const projectRow = async (open: boolean) => {
-      const state = { ...await on({ page: 'project', project: apollo }, open), projects: { items: [apollo], next: null, loading: false } };
+      const state = { ...await on({ page: 'project', project: apollo }, open), projects: { items: [apollo], loading: false } };
       return elements(Sidebar({ state })).find(node => node.props.project === apollo)?.props.current;
     };
     expect(await projectRow(false)).toBe(true);

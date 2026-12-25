@@ -3,7 +3,7 @@ import type { Member } from '../../shared/protocol.js';
 import { identity, initials } from '../format.js';
 import { message } from '../messages.js';
 import {
-  addPerson, askMemberChange, cancelMemberChange, candidates, canManage, closeSheet, confirmMemberChange, findPeople, moreMembers, openPeople,
+  addPerson, askMemberChange, cancelMemberChange, candidates, canManage, closeSheet, confirmMemberChange, findPeople, openPeople,
   setPeopleQuery, toggleMemberMenu, undoAdd, type PeopleSheet, type State,
 } from '../store.js';
 import { ChangeLine, within } from './change.js';
@@ -85,9 +85,6 @@ function Finder({ state, sheet, field }: { state: State; sheet: PeopleSheet; fie
             <button type="button" class="link-button" onClick={() => { closeSheet(); void openPeople(); }}>Try again</button>
           </div>
         )}
-        {roster?.next && (
-          <button type="button" class="pill center" data-testid="members-more" disabled={roster.loading} onClick={moreMembers}>More</button>
-        )}
         {lead && found.map(person => (
           <div class="person" data-testid="candidate-row" key={person.membership_id}>
             <Face person={person} />
@@ -99,10 +96,6 @@ function Finder({ state, sheet, field }: { state: State; sheet: PeopleSheet; fie
         {lead && sheet.directory?.failure && <div class="error">{message(sheet.directory.failure)}</div>}
         {lead && sheet.directory && !sheet.directory.loading && !sheet.directory.failure && found.length === 0 && sheet.query.trim() !== '' && (
           <div class="notice" data-testid="people-none">No one else by that name</div>
-        )}
-        {lead && sheet.directory?.next && (
-          <button type="button" class="pill center" data-testid="people-more" disabled={sheet.directory.loading || !manage}
-            onClick={() => void findPeople(true)}>More people</button>
         )}
       </div>
       {change && <ChangeLine change={change} />}

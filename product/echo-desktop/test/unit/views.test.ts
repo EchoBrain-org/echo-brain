@@ -68,7 +68,7 @@ describe('view models copy only what the renderer may see', () => {
     const decision = { approval_id: 'apr_1', record_sha256: sha('2'), title: 'Pilot planning', first_line: null, approved_at: '2026-10-07T10:00:00.000Z', project_ids: [] };
     const base = {
       item_id: 'itm_00000001', run_id: 'run_00000001', kind: 'ticket', relation: 'conflicts', expected: 'launch next week', approver: person,
-      owner: { ...person, match: 'jira_account' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
+      owner: { ...person, match: 'matched' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
       state_set_at: '2026-10-07T11:00:00.000Z', state_set_by: person, owner_set_at: '2026-10-07T12:00:00.000Z', owner_set_by: person, send_included: true,
       due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'no_access',
     } as const;
@@ -234,11 +234,9 @@ describe('view models copy only what the renderer may see', () => {
   });
 
   it('reads a stored note or saved document as saved, anything else as unknown', () => {
-    expect(writeStatusView({ kind: 'echo-person-update-status-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
-    // After leaving a project the note names, the Authority returns only the saved proof (ADR-0023).
     expect(writeStatusView({ kind: 'echo-person-update-saved-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
     expect(writeStatusView({ ok: true, result: { state: 'saved' } }, 'document')).toEqual({ state: 'saved' });
-    expect(writeStatusView({ kind: 'echo-person-update-status-v3', status: 'pending' }, 'note')).toEqual({ state: 'unknown' });
+    for (const other of [{ kind: 'echo-person-update-saved-v3', status: 'pending' }, { kind: 'echo-person-update-receipt-v3', status: 'stored' }]) expect(writeStatusView(other, 'note')).toEqual({ state: 'unknown' });
   });
 });
 
@@ -464,9 +462,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('members are only for the project asked for, and a project read only that project', () => {
-    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT, next_cursor: null,
+    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT,
       items: [{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }] };
-    expect(membersView(members, PROJECT).items).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
+    expect(membersView(members, PROJECT)).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
     expect(() => membersView(members, OTHER)).toThrow(ViewError);
     const summary = { schema_version: 2, kind: 'echo-project-summary-v2', project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' };
     expect(projectView(summary, PROJECT)).toEqual({ project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' });
@@ -474,9 +472,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('the organization directory is a name and a membership id for each person', () => {
-    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', next_cursor: 'AQ', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
-    expect(directoryView(people)).toEqual({ items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }], next_cursor: 'AQ' });
-    expect(directoryView({ ...people, items: [], next_cursor: null })).toEqual({ items: [], next_cursor: null });
+    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
+    expect(directoryView(people)).toEqual([{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }]);
+    expect(directoryView({ ...people, items: [] })).toEqual([]);
   });
 
   it('a change is made only by the receipt for exactly that request and change', () => {

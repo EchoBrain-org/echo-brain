@@ -1,17 +1,9 @@
-import type { ProjectSummary } from '../../shared/protocol.js';
 import { useCaptureStatuses } from './meeting-actions.js';
 import { message } from '../messages.js';
-import { altitudeProjects, moreList, openCapturedSummary, openListItem, retryList, type State } from '../store.js';
+import { moreList, openCapturedSummary, openListItem, retryList, type State } from '../store.js';
 import { Caret } from './icons.js';
 import { useKeptPlace } from './items.js';
 import { OnlyMeRow, projectsByName } from './only-me-row.js';
-
-/** The sidebar's rows are read more often than Home's list, so they are laid over it. */
-function knownProjects(state: State): readonly ProjectSummary[] {
-  const byId = new Map(altitudeProjects(state).map(project => [project.project_id, project]));
-  for (const project of state.projects.items) if (project.status === 'active') byId.set(project.project_id, project);
-  return [...byId.values()];
-}
 
 export function OnlyMe({ state }: { state: State }) {
   const list = state.list?.scope.kind === 'only-me' ? state.list : null;
@@ -26,7 +18,7 @@ export function OnlyMe({ state }: { state: State }) {
       </div>
     );
   }
-  const byName = projectsByName(knownProjects(state));
+  const byName = projectsByName(state.projects.items);
   const now = Date.now();
   return (
     <div class="column only-me" data-testid="only-me" aria-busy={list?.loading ?? true} ref={column}>

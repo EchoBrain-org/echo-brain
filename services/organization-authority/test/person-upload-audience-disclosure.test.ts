@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { canonicalJson, sha256Digest } from "@echo-brain/federation-protocol";
 import type { AuthorityPersonMembershipBinding } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
 import {
-  validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateStatusResultV3,
+  validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateSavedV3,
   type PersonUploadAudienceV3,
   type ProjectIdV1,
 } from "@echo-brain/organization-api";
@@ -109,25 +109,23 @@ describe("a document's request ID is released only to its uploader", () => {
   });
 });
 
-describe("a note's V3 status applies the document receipt-visibility check", () => {
-  it("returns only the account-scoped saved status once the uploader loses a named project", () => {
+describe("a note's V3 status", () => {
+  it("proves to its uploader that it is stored and names no project, also once they leave one", () => {
     const f = fixture();
     const note = f.submitV3("owner", [SHARED, OWNER_ONLY]);
-    expect(validatePersonUpdateStatusResultV3(f.updates.uploadStatusV3("owner", note.request_id))).toMatchObject({
-      kind: "echo-person-update-status-v3", association_project_ids: [SHARED, OWNER_ONLY], audience: { kind: "projects", project_ids: [SHARED, OWNER_ONLY] },
-    });
-    f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
-      .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
-    const status = f.updates.uploadStatusV3("owner", note.request_id);
-    expect(validatePersonUpdateStatusResultV3(status)).toEqual({
+    const saved = {
       schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id,
       received_at: note.received_at, status: "stored",
-    });
+    };
+    expect(validatePersonUpdateSavedV3(f.updates.uploadStatusV3("owner", note.request_id))).toEqual(saved);
+    f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
+      .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
+    expect(f.updates.uploadStatusV3("owner", note.request_id)).toEqual(saved);
   });
 });
 
-describe("the served V3 note status releases only the uploader's view", () => {
-  it("serves a saved-only status to a departed uploader", async () => {
+describe("the served V3 note status", () => {
+  it("names no project to its uploader, before and after they leave one", async () => {
     const f = fixture();
     const origin = await serveAuthority({ project_context: f.updates });
     const get = async (path: string, token: string) => {
@@ -137,11 +135,12 @@ describe("the served V3 note status releases only the uploader's view", () => {
     };
     const note = f.submitV3("owner", [SHARED, OWNER_ONLY]);
 
-    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toMatchObject({ kind: "echo-person-update-status-v3", audience: { kind: "projects", project_ids: [SHARED, OWNER_ONLY] } });
+    const saved = {
+      schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id, received_at: note.received_at, status: "stored",
+    };
+    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual(saved);
     f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
       .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
-    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual({
-      schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id, received_at: note.received_at, status: "stored",
-    });
+    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual(saved);
   });
 });

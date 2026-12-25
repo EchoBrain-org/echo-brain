@@ -338,17 +338,14 @@ describe('what a moved area reads again (R3)', () => {
     expect(store.getState().projects.items).toEqual([]);
   });
 
-  it('projects: an open project behind More is read on its own, and stays while it is yours', async () => {
-    // Twenty newer than Apollo: the two pages shown end before it, so it is opened from elsewhere (Home, a notification).
+  it('projects: an open project far down a long list stays while it is yours, with no read of its own', async () => {
     const many: ProjectSummary[] = Array.from({ length: 20 }, (_, index) => project(index + 2, 29, { created_at: `2026-09-29T${String(23 - index).padStart(2, '0')}:00:00.000Z` }));
     authority.active = [...many, apollo];
     const store = await startStore();
-    await store.loadProjects(true);
-    expect(store.getState().projects).toMatchObject({ next: expect.any(String) });
     await store.openProject(apollo);
     authority.active = [project(40, 30), ...authority.active];
     await nextCheck();
-    expect(calls('projects.read').at(-1)?.[1]).toMatchObject({ project_id: apollo.project_id });
+    expect(calls('projects.read')).toEqual([]);
     expect(store.getState().route).toMatchObject({ page: 'project', project: { name: 'Apollo' } });
     authority.active = authority.active.filter(row => row.project_id !== apollo.project_id).concat(project(42, 1));
     await nextCheck();
@@ -611,10 +608,9 @@ describe('the sidebar, and projects you were added to (P2-3)', () => {
     expect(noticeTexts()).toEqual(['You were added to Comet']);
   });
 
-  it('archiving or restoring a project past the loaded pages is never an add', async () => {
+  it('archiving or restoring a project is never an add', async () => {
     authority.active = Array.from({ length: 15 }, (_, index) => project(index + 2, 28 - index));
-    const store = await startStore();
-    expect(store.getState().projects.items).toHaveLength(10);
+    await startStore();
     const last = authority.active.at(-1)!;
     authority.active = authority.active.slice(0, -1);
     authority.archived = [{ ...last, status: 'archived' }];

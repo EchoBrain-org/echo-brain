@@ -6,10 +6,10 @@ const now = '2026-10-31T10:00:00.000Z';
 const cli = (fetch: typeof globalThis.fetch) => personCli({ home_directory: signedInHome({ prefix: 'echo-person-reviews-', now }), now: () => now, fetch });
 describe('person reviews CLI', () => {
   it('lists reviews through the neutral route without choosing a tool', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({ reviews: [] }));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({ reviews: [], next_cursor: null }));
     const { run, output } = cli(fetch);
     expect(await run(['reviews', '--request', JSON.stringify({ schema_version: 1, operation: 'reviews' })])).toBe(0);
-    expect(JSON.parse(output.stdout)).toEqual({ ok: true, result: { reviews: [] } });
+    expect(JSON.parse(output.stdout)).toEqual({ ok: true, result: { reviews: [], next_cursor: null } });
     expect(output.stderr).toBe('');
     expect(new URL(String(fetch.mock.calls[0]![0])).pathname).toBe('/v1/person/reviews');
     expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body))).toEqual({ schema_version: 1, operation: 'reviews' });
@@ -66,14 +66,14 @@ describe('person reviews CLI', () => {
     expect(printed.result.items).toHaveLength(500);
     expect(printed.result.items.every(item => item.due_on === '2026-10-20')).toBe(true);
   });
-  // The Authority pages the list at its transport bound (ADR-0055). The client reads every page, so a person still gets
-  // the whole list, however long: here the pages together are past what one response may carry.
+  // The Authority sends the list in pages. The client reads every page, so a person still gets the whole list, however
+  // long: here the pages together are past what one response may carry.
   it('follows next_cursor to the last page of the list and prints it as one list, each proposal once', async () => {
     const title = 'T'.repeat(300_000);
     const row = (digit: string, status = 'pending') => ({ approval_id: `apr_${digit.repeat(64)}`, title, project_ids: [], status, decided_on: status === 'pending' ? null : 'slack',
       first_line: 'Launch the pilot next week.', action_count: 0, meeting_at: null, all_day: false, records: [] });
     // b was pending on the first page and rejected before the second was read, so it is on both.
-    const pages = [{ reviews: [row('a'), row('b')], next_cursor: 'cursor-1' }, { reviews: [row('c'), row('b', 'rejected')], next_cursor: 'cursor-2' }, { reviews: [row('d', 'rejected')] }];
+    const pages = [{ reviews: [row('a'), row('b')], next_cursor: 'cursor-1' }, { reviews: [row('c'), row('b', 'rejected')], next_cursor: 'cursor-2' }, { reviews: [row('d', 'rejected')], next_cursor: null }];
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => json(pages[fetch.mock.calls.length - 1]));
     const { run, output } = cli(fetch);
     expect(await run(['reviews', '--request', JSON.stringify({ schema_version: 1, operation: 'reviews' })])).toBe(0);
@@ -83,9 +83,9 @@ describe('person reviews CLI', () => {
       ['/v1/person/reviews', { schema_version: 1, operation: 'reviews', cursor: 'cursor-2' }]]);
     const printed = JSON.parse(output.stdout) as { ok: boolean; result: { reviews: { approval_id: string; status: string }[] } };
     expect(printed.ok).toBe(true);
-    // b is printed once, as it was last read; the list carries no cursor, since nothing is left to read.
+    // b is printed once, as it was last read; the cursor is null, since nothing is left to read.
     expect(printed.result.reviews.map(review => [review.approval_id.slice(4, 5), review.status])).toEqual([['a', 'pending'], ['c', 'pending'], ['b', 'rejected'], ['d', 'rejected']]);
-    expect(Object.keys(printed.result)).toEqual(['reviews']);
+    expect(printed.result).toMatchObject({ next_cursor: null });
     expect(new TextEncoder().encode(JSON.stringify(printed.result)).length).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
   });
 });

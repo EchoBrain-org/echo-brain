@@ -164,8 +164,6 @@ evidence still requires current access when opened.
   requested-only analysis policy remains unchanged.
 - Professional role/title/team metadata and Undo of completed uploads or
   approvals are outside this round.
-- The upload project picker pages independently of Home and accepts at most
-  20 selected projects per original.
 - Live tools on a project page read only that project's mappings, even when a
   question names another project's tickets or pages; such a question is asked
   from Home or from that project

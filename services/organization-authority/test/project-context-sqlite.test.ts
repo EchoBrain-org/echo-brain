@@ -7,7 +7,6 @@ import {
   SqliteProjectContextRepositoryV1,
 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { SqlitePersonOriginalItemsV1 } from "../src/adapters/persistence/sqlite/person-original-items-v1.js";
-import { decodeProjectCursorV1 } from "../src/adapters/persistence/sqlite/project-context-cursor-v1.js";
 import { validatePersonUpdateSubmitV3 } from "@echo-brain/organization-api";
 import type { PersonUpdateSubmitV3, PersonUploadAudienceV3, ProjectIdV1 } from "@echo-brain/organization-api";
 import type {
@@ -202,75 +201,87 @@ describe("SQLite project context V1", () => {
 
     addDirectoryMembers(database);
     repository.withReadTransaction(transaction => {
-      const first = transaction.searchDirectory(
-        snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, limit: 10 },
+      const { items } = transaction.searchDirectory(
+        snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id },
       );
-      expect(first.items).toHaveLength(10);
-      expect(first.next_cursor).not.toBeNull();
-      const final = transaction.searchDirectory(
-        snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, limit: 10, cursor: first.next_cursor! },
-      );
-      expect(final.items).toHaveLength(2);
-      expect([...first.items, ...final.items]).toContainEqual(expect.objectContaining({ membership_id: OWNER.membership_id }));
-      expect(final.next_cursor).toBeNull();
+      expect(items).toHaveLength(12);
+      expect(items).toContainEqual(expect.objectContaining({ membership_id: OWNER.membership_id }));
     });
   });
 
-  it("lets any active member page the organization directory with no project, and denies revoked or foreign callers", () => {
+  it("lets any active member read the whole organization directory with no project, and denies revoked or foreign callers", () => {
     const { database, repository } = open();
     addDirectoryMembers(database);
     const LEFT: AuthorityPersonMembershipBinding = { ...OWNER, principal_id: "prn_left", membership_id: "mem_44444444-4444-4444-8444-444444444444", membership_type: "employee" };
     addMembership(database, LEFT, "Left Person", "left@example.test");
     revokeMembership(database, LEFT);
-    const directory = (actor: AuthorityPersonMembershipBinding, request: { query?: string; limit?: number; cursor?: string }) =>
+    const directory = (actor: AuthorityPersonMembershipBinding, request: { query?: string }) =>
       repository.withReadTransaction(transaction => transaction.searchOrganizationDirectory(snapshot(transaction, actor, { operation: "organization_directory" }), request));
 
     expect(database.prepare("SELECT count(*) AS n FROM authority_project_memberships_v1 WHERE membership_id = ?").get(MEMBER.membership_id)).toEqual({ n: 0 });
-    const first = directory(MEMBER, { limit: 10 });
-    expect(first).toMatchObject({ schema_version: 1, kind: "echo-organization-directory-v1" });
-    expect(first.items).toHaveLength(10);
-    expect(first.next_cursor).not.toBeNull();
-    const final = directory(MEMBER, { limit: 10, cursor: first.next_cursor! });
-    expect(final.next_cursor).toBeNull();
-    const everyone = [...first.items, ...final.items];
+    const whole = directory(MEMBER, {});
+    expect(whole).toMatchObject({ schema_version: 1, kind: "echo-organization-directory-v1" });
+    const everyone = whole.items;
     expect(everyone).toHaveLength(12);
     expect(everyone.map(item => item.display_name)).toEqual([...everyone.map(item => item.display_name)].sort());
     expect(everyone).toContainEqual({ membership_id: OWNER.membership_id, display_name: "Owner" });
     expect(everyone).toContainEqual({ membership_id: MEMBER.membership_id, display_name: "Member" });
     expect(everyone.map(item => item.membership_id)).not.toContain(LEFT.membership_id);
-    expect(directory(MEMBER, { query: "member", limit: 10 }).items).toEqual([{ membership_id: MEMBER.membership_id, display_name: "Member" }]);
-    expect(directory(OWNER, { query: "left", limit: 10 }).items).toEqual([]);
-
-    // A cursor is bound to its requesting tenure, query, limit and operation.
-    const invalid = expect.objectContaining({ code: "invalid_request" });
-    expect(() => directory(OWNER, { limit: 10, cursor: first.next_cursor! })).toThrow(invalid);
-    expect(() => directory(MEMBER, { query: "directory", limit: 10, cursor: first.next_cursor! })).toThrow(invalid);
-    expect(() => directory(MEMBER, { limit: 9, cursor: first.next_cursor! })).toThrow(invalid);
-    const project = createProject(repository);
-    const organizationCursor = directory(OWNER, { limit: 10 }).next_cursor!;
-    expect(() => repository.withReadTransaction(transaction => transaction.searchDirectory(
-      snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, limit: 10, cursor: organizationCursor },
-    ))).toThrow(invalid);
-    const projectCursor = repository.withReadTransaction(transaction => transaction.searchDirectory(
-      snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, limit: 10 },
-    )).next_cursor!;
-    expect(() => directory(OWNER, { limit: 10, cursor: projectCursor })).toThrow(invalid);
+    expect(directory(MEMBER, { query: "member" }).items).toEqual([{ membership_id: MEMBER.membership_id, display_name: "Member" }]);
+    expect(directory(OWNER, { query: "left" }).items).toEqual([]);
 
     // Revoked and other-organization callers are denied before any row is read.
     const unauthorized = expect.objectContaining({ code: "unauthorized" });
-    expect(() => directory(LEFT, { limit: 10 })).toThrow(unauthorized);
-    expect(() => directory({ ...MEMBER, organization_id: OUTSIDE_ORGANIZATION }, { limit: 10 })).toThrow(unauthorized);
+    expect(() => directory(LEFT, {})).toThrow(unauthorized);
+    expect(() => directory({ ...MEMBER, organization_id: OUTSIDE_ORGANIZATION }, {})).toThrow(unauthorized);
     revokeMembership(database, MEMBER);
-    expect(() => directory(MEMBER, { limit: 10 })).toThrow(unauthorized);
-    expect(directory(OWNER, { query: "member", limit: 10 }).items).toEqual([]);
+    expect(() => directory(MEMBER, {})).toThrow(unauthorized);
+    expect(directory(OWNER, { query: "member" }).items).toEqual([]);
+  });
+
+  it("lists people and members whose names are long", () => {
+    const { database, repository } = open();
+    const project = createProject(repository);
+    const people = Array.from({ length: 24 }, (_, index) => {
+      const digits = String(index).padStart(12, "0");
+      const person: AuthorityPersonMembershipBinding = { ...OWNER, principal_id: `prn_long_${index}`, membership_id: `mem_99999999-9999-4999-8999-${digits}`, membership_type: "employee" };
+      addMembership(database, person, `Person ${digits} ${"é".repeat(150)}`, `long${index}@example.test`);
+      setMember(repository, project.project_id, OWNER, person, "member", 200 + index);
+      return person.membership_id;
+    });
+    repository.withReadTransaction(transaction => {
+      const listed = [
+        transaction.searchOrganizationDirectory(snapshot(transaction, OWNER, { operation: "organization_directory" }), {}),
+        transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id }),
+      ];
+      for (const list of listed) expect(list.items.map(item => item.membership_id).filter(id => people.includes(id))).toEqual(people);
+    });
+  });
+
+  it("leaves a removed member, and a person who left the organization, off the member list", () => {
+    const { database, repository } = open();
+    const { project_id } = createProject(repository);
+    const LEFT: AuthorityPersonMembershipBinding = { ...OWNER, principal_id: "prn_left", membership_id: "mem_44444444-4444-4444-8444-444444444444", membership_type: "employee" };
+    addMembership(database, LEFT, "Left Person", "left@example.test");
+    setMember(repository, project_id, OWNER, MEMBER, "member", 2);
+    setMember(repository, project_id, OWNER, LEFT, "member", 3);
+    const names = () => repository.withReadTransaction(transaction => transaction.listMembers(
+      snapshot(transaction, OWNER, { operation: "members", project_id }), { project_id },
+    ).items.map(item => item.display_name));
+    expect(names()).toEqual(["Left Person", "Member", "Owner"]);
+    const remove = { schema_version: 1 as const, kind: "echo-project-member-remove-v1" as const, request_id: requestId(4), project_id, membership_id: MEMBER.membership_id };
+    repository.withWriteTransaction(transaction => transaction.removeMember(snapshot(transaction, OWNER, { operation: "member_remove", request: remove }), remove));
+    expect(names()).toEqual(["Left Person", "Owner"]);
+    revokeMembership(database, LEFT);
+    expect(names()).toEqual(["Owner"]);
   });
 
   it("releases and audits an organization directory page as its own operation", () => {
     const { database, repository } = open();
     const released = repository.withReadTransaction(transaction => {
       const scope = snapshot(transaction, MEMBER, { operation: "organization_directory" });
-      expect(() => transaction.searchDirectory(scope, { project_id: "prj_11111111-1111-4111-8111-111111111111", limit: 10 })).toThrow("project context scope mismatch");
-      return transaction.revalidateAndAuditRelease(scope, authorization(MEMBER), transaction.searchOrganizationDirectory(scope, { limit: 10 }));
+      expect(() => transaction.searchDirectory(scope, { project_id: "prj_11111111-1111-4111-8111-111111111111" })).toThrow("project context scope mismatch");
+      return transaction.revalidateAndAuditRelease(scope, authorization(MEMBER), transaction.searchOrganizationDirectory(scope, {}));
     });
     expect(released.items).toHaveLength(2);
     const audit = database.prepare("SELECT body_json FROM authority_project_read_audit_v1").all() as { body_json: string }[];
@@ -313,20 +324,22 @@ describe("SQLite project context V1", () => {
     repository.withReadTransaction(transaction => {
       const projectSnapshot = snapshot(transaction, OWNER, { operation: "project_read_v2", project_id: project.project_id });
       expect(transaction.readProjectV2(projectSnapshot, project.project_id)).toMatchObject({ project_id: project.project_id, role: "lead", status: "active" });
-      expect(transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "project_list_v2" }), { limit: 10 }).items).toContainEqual(expect.objectContaining({ project_id: project.project_id, status: "active" }));
-      expect(transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id, limit: 10 }).items).toEqual(expect.arrayContaining([
+      expect(transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "project_list_v2" }), {}).items).toContainEqual(expect.objectContaining({ project_id: project.project_id, status: "active" }));
+      expect(transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id }).items).toEqual(expect.arrayContaining([
         expect.objectContaining({ membership_id: OWNER.membership_id, role: "lead" }),
         expect.objectContaining({ membership_id: MEMBER.membership_id, role: "member" }),
       ]));
-      expect(transaction.searchDirectory(snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, query: "member", limit: 10 }).items).toContainEqual(expect.objectContaining({ membership_id: MEMBER.membership_id }));
+      expect(transaction.searchDirectory(snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id }), { project_id: project.project_id, query: "member" }).items).toContainEqual(expect.objectContaining({ membership_id: MEMBER.membership_id }));
 
-      // The status keeps the receipt's initial coordinates; the association edits changed only the current association.
       const statusSnapshot = snapshot(transaction, OWNER, { operation: "upload_status_v3", request_id: receipt.request_id });
       const status = transaction.uploadStatusV3(statusSnapshot, receipt.request_id);
-      expect(status).toMatchObject({ context_id: receipt.context_id, association_project_ids: [], audience: { kind: "project", project_id: project.project_id } });
+      expect(() => transaction.uploadStatusV3(statusSnapshot, requestId(999))).toThrow("project context scope mismatch");
+      expect(status).toMatchObject({ context_id: receipt.context_id, status: "stored" });
       expect(transaction.revalidateAndAuditRelease(statusSnapshot, authorization(), status)).toEqual(status);
     });
     expect(database.prepare("SELECT project_id FROM authority_project_context_associations_v1 WHERE context_id = ?").all(receipt.context_id)).toEqual([{ project_id: project.project_id }]);
+    // The same submission again answers the first receipt: association edits change only the current association.
+    expect(submit(repository, null, { kind: "project", project_id: project.project_id }, 3)).toEqual(receipt);
     expect(openNote(database, MEMBER, receipt.context_id)).toBe("The durable context 3 is searchable.");
   });
 
@@ -356,14 +369,23 @@ describe("SQLite project context V1", () => {
     expect(() => submit(recovered, project.project_id, { kind: "team" }, 22, MEMBER)).toThrow();
     expect(recovered.withReadTransaction(transaction => transaction.uploadStatusV3(
       snapshot(transaction, OWNER, { operation: "upload_status_v3", request_id: receipt.request_id }), receipt.request_id,
-    ))).toEqual(expect.objectContaining({
+    ))).toEqual({
+      schema_version: 3,
+      kind: "echo-person-update-saved-v3",
       request_id: receipt.request_id,
       context_id: receipt.context_id,
-      association_project_ids: receipt.association_project_ids,
-      audience: receipt.audience,
-      kind: "echo-person-update-status-v3",
+      received_at: receipt.received_at,
       status: "stored",
-    }));
+    });
+  });
+
+  it("refuses a project list or a directory read under another read's scope", () => {
+    const { repository } = open();
+    repository.withReadTransaction(transaction => {
+      const mismatch = "project context scope mismatch";
+      expect(() => transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "organization_directory" }), {})).toThrow(mismatch);
+      expect(() => transaction.searchOrganizationDirectory(snapshot(transaction, OWNER, { operation: "project_list_v2" }), {})).toThrow(mismatch);
+    });
   });
 
   it("keeps tenure and audience checks ahead of candidate release", () => {
@@ -379,34 +401,9 @@ describe("SQLite project context V1", () => {
     revokeMembership(database, MEMBER);
     addMembership(database, RETURNED_MEMBER, "Member", "member@example.test");
     repository.withReadTransaction(transaction => {
-      expect(() => transaction.listMembers(snapshot(transaction, RETURNED_MEMBER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id, limit: 10 })).toThrow();
+      expect(() => transaction.listMembers(snapshot(transaction, RETURNED_MEMBER, { operation: "members", project_id: project.project_id }), { project_id: project.project_id })).toThrow();
     });
     expectNotFound(() => openNote(database, RETURNED_MEMBER, projectReceipt.context_id));
-  });
-
-  it("binds keysets to their public scope without embedding credential state", () => {
-    const { repository } = open();
-    createProject(repository, OWNER, 40);
-    createProject(repository, OWNER, 41);
-    const page = repository.withReadTransaction(transaction => transaction.listProjectsV2(
-      snapshot(transaction, OWNER, { operation: "project_list_v2" }), { limit: 1 },
-    ));
-    expect(page.next_cursor).not.toBeNull();
-    const cursor = page.next_cursor!;
-    expect(decodeProjectCursorV1(cursor, {
-      operation: "project_list_v2",
-      project_id: undefined,
-      status: "active",
-      canonical_query: undefined,
-      limit: 1,
-      organization_id: OWNER.organization_id,
-      membership_id: OWNER.membership_id,
-    })).toHaveLength(2);
-    const raw = Buffer.from(cursor, "base64url");
-    expect(raw.subarray(33).toString("utf8")).not.toContain("session-fixture");
-    expect(() => repository.withReadTransaction(transaction => transaction.listProjectsV2(
-      snapshot(transaction, OWNER, { operation: "project_list_v2" }), { limit: 2, cursor },
-    ))).toThrow(expect.objectContaining({ code: "invalid_request" }));
   });
 
   it("releases only the issued current response and atomically records minimized audit evidence", () => {
@@ -417,7 +414,7 @@ describe("SQLite project context V1", () => {
     // The project directory: a lead's query read, whose released names and query stay out of the audit.
     const directory = (transaction: ProjectContextReadTransactionV1) => {
       const state = snapshot(transaction, OWNER, { operation: "directory", project_id: project.project_id });
-      return { state, response: transaction.searchDirectory(state, { project_id: project.project_id, query: "member", limit: 10 }) };
+      return { state, response: transaction.searchDirectory(state, { project_id: project.project_id, query: "member" }) };
     };
     repository.withReadTransaction(transaction => {
       const { state, response } = directory(transaction);
@@ -471,13 +468,13 @@ describe("SQLite project context V1", () => {
     const project = createProject(repository, OWNER, 70);
     const read = repository.withReadTransaction(transaction => {
       const state = snapshot(transaction, OWNER, { operation: "members", project_id: project.project_id });
-      const response = transaction.listMembers(state, { project_id: project.project_id, limit: 10 });
+      const response = transaction.listMembers(state, { project_id: project.project_id });
       return { state, response };
     });
     expect(read.response.items.map(item => item.membership_id)).toEqual([OWNER.membership_id]);
     expect(() => ((read.state.grants[0] as { role: string }).role = "member")).toThrow();
     expect(() => repository.withReadTransaction(transaction => transaction.listMembers(
-      read.state, { project_id: project.project_id, limit: 10 },
+      read.state, { project_id: project.project_id },
     ))).toThrow();
 
     const request = {
@@ -503,32 +500,21 @@ describe("SQLite project context V1", () => {
     })).toThrow();
   });
 
-  it("emits a continuation for a full first page and null on the final full project and roster page", () => {
+  it("lists every project newest first, and every member by name", () => {
     const database = projectContextDatabase();
     databases.push(database);
     let tick = 0;
     const repository = new SqliteProjectContextRepositoryV1(database, () =>
       `2026-09-21T22:01:${String(tick++).padStart(2, "0")}.000Z`,
     );
-    const first = createProject(repository, OWNER, 85);
-    const second = createProject(repository, OWNER, 86);
-    setMember(repository, first.project_id, OWNER, MEMBER, "member", 87);
+    const projects = Array.from({ length: 12 }, (_, index) => createProject(repository, OWNER, 85 + index));
+    setMember(repository, projects[0]!.project_id, OWNER, MEMBER, "member", 97);
 
     repository.withReadTransaction(transaction => {
-      const projects = transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "project_list_v2" }), { limit: 1 });
-      expect(projects.items).toHaveLength(1);
-      expect(projects.next_cursor).not.toBeNull();
-      const projectFinal = transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "project_list_v2" }), { limit: 1, cursor: projects.next_cursor! });
-      expect(projectFinal.items).toHaveLength(1);
-      expect(projectFinal.items.map(item => item.project_id)).toContain(first.project_id);
-      expect(projectFinal.next_cursor).toBeNull();
-      expect(projects.items.map(item => item.project_id)).toContain(second.project_id);
-
-      const roster = transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: first.project_id }), { project_id: first.project_id, limit: 1 });
-      expect(roster.next_cursor).not.toBeNull();
-      const rosterFinal = transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: first.project_id }), { project_id: first.project_id, limit: 1, cursor: roster.next_cursor! });
-      expect(rosterFinal.items).toHaveLength(1);
-      expect(rosterFinal.next_cursor).toBeNull();
+      const listed = transaction.listProjectsV2(snapshot(transaction, OWNER, { operation: "project_list_v2" }), {});
+      expect(listed.items.map(item => item.project_id)).toEqual(projects.map(project => project.project_id).reverse());
+      const roster = transaction.listMembers(snapshot(transaction, OWNER, { operation: "members", project_id: projects[0]!.project_id }), { project_id: projects[0]!.project_id });
+      expect(roster.items.map(item => item.display_name)).toEqual(["Member", "Owner"]);
     });
   });
 

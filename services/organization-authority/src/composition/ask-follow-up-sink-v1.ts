@@ -20,7 +20,7 @@ export function createAskFollowUpSinksV1(options: CreateAskFollowUpSinksV1Option
       let named: ((name: string) => readonly string[]) | undefined;
       const ownerOf = (name: string | undefined): Pick<ImpactChatItemDraftV1, 'owner_membership_id' | 'owner_match'> => {
         const member = activeMemberNamedV1(wanted => (named ??= options.people.activeByName(asker.organization_id))(wanted), name);
-        return member === undefined ? { owner_membership_id: asker.membership_id, owner_match: 'approver' } : { owner_membership_id: member, owner_match: 'name' };
+        return member === undefined ? { owner_membership_id: asker.membership_id, owner_match: 'approver' } : { owner_membership_id: member, owner_match: 'matched' };
       };
       const rows = drafts.map((draft): ImpactChatItemDraftV1 => {
         const kind = draft.about?.kind;

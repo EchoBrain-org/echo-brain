@@ -9,7 +9,7 @@ import {
   summaryTotal, taskOrigin, type OwnerFace,
 } from '../needs.js';
 import {
-  altitudeProjects, awaitingLive, closeFollowUp, closeOwnerPicker, canDismissFollowUp, dismissable, editFollowUp, filterOwner, findOwner, listActs, listDecision, moreAfter, moreFollowUps,
+  awaitingLive, closeFollowUp, closeOwnerPicker, canDismissFollowUp, dismissable, editFollowUp, filterOwner, findOwner, listActs, listDecision, moreAfter, moreFollowUps,
   openCapturedSummary, openFollowUp, openFollowUps, openListDecision, ownerChoices, pageActs, pickFollowUpOwner, retryFollowUp, retryFollowUps, selectableRows, selectFollowUps, sendable,
   sendFollowUp, sendTicked, setFollowUpState, shownItem, tickedRows, tickFollowUp, toggleClosedGroup, toggleOwnerPicker, undoFollowUp, type FollowUpList, type ItemPage, type OwnerPicker as Picker, type Said, type State,
 } from '../store.js';
@@ -123,7 +123,7 @@ export function StateMark({ item, now }: { item: OpenItemView; now: number }) {
 }
 
 function projectsOf(state: State, ids: readonly string[]): ProjectSummary[] {
-  const known = [...altitudeProjects(state), ...state.archivedProjects.items];
+  const known = [...state.projects.items, ...state.archivedProjects.items];
   return ids.flatMap(id => known.find(project => project.project_id === id) ?? []);
 }
 

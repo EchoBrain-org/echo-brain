@@ -77,12 +77,8 @@ describe('change check: what it answers', () => {
     for (const who of PEOPLE) {
       const listed: (string | null)[][] = [];
       for (const status of ['active', 'archived'] as const satisfies readonly ProjectStatusV2[]) {
-        let cursor: string | undefined;
-        do {
-          const page = validateProjectListV2(projects.listProjectsV2(who, { limit: 10, status, ...(cursor === undefined ? {} : { cursor }) }));
-          listed.push(...page.items.map(project => [project.project_id, project.name, project.status, project.role]));
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor !== undefined);
+        const list = validateProjectListV2(projects.listProjectsV2(who, { status }));
+        listed.push(...list.items.map(project => [project.project_id, project.name, project.status, project.role]));
       }
       const involved: (string | null)[][] = [];
       let cursor: string | undefined;
@@ -238,7 +234,7 @@ describe('runs items changed_since', () => {
     f.advance(1_000);
     const run = f.runs.read(f.person, f.runId)!;
     f.db.transaction(() => f.items.insertForRun(f.db, run, Array.from({ length: 53 }, (_, index) => ({
-      item_key: canonicalSha256(`changed extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`changed extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(40_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${400 + index}`, text_sha256: canonicalSha256(`changed extra text ${index}`) },
     }))))();
     // More than a page: read from the store, as a run lists them fifty at a time.
@@ -396,7 +392,7 @@ describe('change check: privacy (ADR-0012)', () => {
     f.advance(1_000);
     const run = f.runs.read(f.person, f.runId)!;
     f.db.transaction(() => f.items.insertForRun(f.db, run, Array.from({ length: 3 }, (_, index) => ({
-      item_key: canonicalSha256(`okafor extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('okafor'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`okafor extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('okafor'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(30_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${300 + index}`, text_sha256: canonicalSha256(`okafor extra text ${index}`) },
     }))))();
     const extra = (await f.runItems()).items.filter(item => item.state === 'unsent');

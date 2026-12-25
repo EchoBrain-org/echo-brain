@@ -4,8 +4,7 @@ export interface ImpactOwnerCandidateV1 {
   readonly pointer: Readonly<Record<string, unknown>>;
   readonly owner_name?: string;
 }
-/** `jira_account` is a stored and wire value, whatever the tool. */
-interface ImpactOwnerMatchResultV1 { readonly owner_membership_id: string; readonly owner_match: 'jira_account' | 'name' | 'approver' }
+interface ImpactOwnerMatchResultV1 { readonly owner_membership_id: string; readonly owner_match: 'matched' | 'approver' }
 export interface ImpactOwnerPeopleV1 {
   activeByName(organizationId: string): (name: string) => readonly string[];
   isActiveMember(organizationId: string, membershipId: string): boolean;
@@ -37,9 +36,9 @@ export async function matchImpactOwnersV1(input: {
   const { approver, people, owners } = input;
   const organization = approver.organization_id;
   const fallback: ImpactOwnerMatchResultV1 = Object.freeze({ owner_membership_id: approver.membership_id, owner_match: 'approver' });
-  const theOne = (memberships: readonly string[], owner_match: 'jira_account' | 'name'): ImpactOwnerMatchResultV1 => {
+  const theOne = (memberships: readonly string[]): ImpactOwnerMatchResultV1 => {
     const distinct = [...new Set(memberships)];
-    return distinct.length === 1 ? Object.freeze({ owner_membership_id: distinct[0]!, owner_match }) : fallback;
+    return distinct.length === 1 ? Object.freeze({ owner_membership_id: distinct[0]!, owner_match: 'matched' }) : fallback;
   };
   const tickets = input.candidates.map(candidate => siteTicketId(candidate.pointer, owners));
   const ticketIds = [...new Set(tickets.filter((id): id is string => id !== undefined))];
@@ -59,11 +58,11 @@ export async function matchImpactOwnersV1(input: {
         if (account === undefined) return fallback;
         return theOne(owners!.people(account)
           .filter(person => person.organization_id === organization && people.isActiveMember(organization, person.membership_id))
-          .map(person => person.membership_id), 'jira_account');
+          .map(person => person.membership_id));
       }
       if (!NAMED_OWNER_KINDS.includes(candidate.pointer.kind)) return fallback;
       const member = activeMemberNamedV1(name => (named ??= people.activeByName(organization))(name), candidate.owner_name);
-      return member === undefined ? fallback : Object.freeze({ owner_membership_id: member, owner_match: 'name' });
+      return member === undefined ? fallback : Object.freeze({ owner_membership_id: member, owner_match: 'matched' });
     } catch { return fallback; }
   }));
 }

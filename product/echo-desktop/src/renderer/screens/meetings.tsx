@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PersonMeetingHomeV2, PersonMeetingOperationV2, PersonMeetingResultsV2, PersonMeetingWatchV2 } from '@echo-brain/organization-api';
 import { dateTime } from '../format.js';
-import { loadHome, loadProjects, meetingCommand, useStore } from '../store.js';
+import { loadHome, meetingCommand, useStore } from '../store.js';
 import { Passage } from './ask.js';
 import { Calendar, Caret } from './icons.js';
 
@@ -79,9 +79,8 @@ export function Meetings({ toolId }: { toolId: string }) {
   const projects = state.projects.items;
   const projectName = (id: string | null) => projects.find(p => p.project_id === id)?.name ?? 'Selected project';
   const projectOptions = projects.map(p => <option key={p.project_id} value={p.project_id}>{p.name}</option>);
-  const moreProjects = state.projects.next && <button type="button" class="link-button" disabled={busy || state.projects.loading} onClick={() => void loadProjects(true)}>More projects</button>;
   const watch = home?.sources.find(s => s.watch !== 'off');
-  // The watch's project may be on a page not loaded yet.
+  // The watch's project may be archived, or your projects not read yet.
   const suggestOptions = suggest !== '' && !projects.some(p => p.project_id === suggest)
     ? [...projectOptions, <option key={suggest} value={suggest}>{projectName(suggest)}</option>] : projectOptions;
   const watchState = !watch ? '' : !watch.baseline ? 'Preparing' : watch.checked_at ? `Checked ${dateTime(watch.checked_at)}` : 'Active';
@@ -128,7 +127,7 @@ export function Meetings({ toolId }: { toolId: string }) {
         {mode === 'folder' && <Select label="Folder" value={watchFolder} disabled={busy} onChange={setWatchFolder}>
           <option value="">Choose a folder</option>{home.folders.map(f => <option key={f.id} value={f.id}>{f.title}</option>)}
         </Select>}
-        {mode !== 'off' && <><Select label="Suggest" value={suggest} disabled={busy} onChange={setSuggest}><option value="">None</option>{suggestOptions}</Select>{moreProjects}</>}
+        {mode !== 'off' && <Select label="Suggest" value={suggest} disabled={busy} onChange={setSuggest}><option value="">None</option>{suggestOptions}</Select>}
       </div>
       <label class="check consent"><input type="checkbox" checked={retain} disabled={busy} onChange={e => setRetain(e.currentTarget.checked)} />
         <span>I allow ECHO to retain a processing copy of notes and transcripts for extraction and review. Only approved decisions, actions and rationale are published to my chosen projects.</span></label>
@@ -142,7 +141,6 @@ export function Meetings({ toolId }: { toolId: string }) {
           <option value="">Recent meetings</option>{home.folders.map(f => <option key={f.id} value={f.id}>{f.title} ({f.count})</option>)}
         </Select>
         <Select label="Suggest" value={project} disabled={busy} onChange={setProject}><option value="">None</option>{projectOptions}</Select>
-        {moreProjects}
       </div>
       {!busy && browseState === 'failed' && <div class="error" role="alert">Could not load meetings. Try Refresh.</div>}
       {!busy && browseState === 'ready' && meetings.length === 0 && <div class="notice-line">No meetings.</div>}

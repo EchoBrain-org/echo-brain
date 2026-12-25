@@ -68,7 +68,7 @@ export function UpdateRow({ state }: { state: State }) {
 /** While another app is in front the page is covered, but the project rows stay, so a dropped file lands. */
 export function Sidebar({ state }: { state: State }) {
   const account = state.status?.account ?? null;
-  const { items, next, loading, failure } = state.projects;
+  const { items, loading, failure } = state.projects;
   const askOpen = !state.concealed && askOnScreen(state);
   const page = !state.concealed && !askOpen ? state.route.page : null;
   const current = page === 'project' && state.route.page === 'project' ? state.route.project.project_id : null;
@@ -119,11 +119,6 @@ export function Sidebar({ state }: { state: State }) {
               </button>
             </div>
             {items.filter(project => project.status === 'active').map(project => <SidebarProject key={project.project_id} project={project} current={project.project_id === current} state={state} />)}
-            {next && (
-              <button type="button" class="link-button side-more" data-testid="sidebar-more" disabled={loading} onClick={() => void loadProjects(true)}>
-                More
-              </button>
-            )}
             {failure && <div class="error side-more" data-testid="sidebar-projects-error">{message(failure)} <button type="button" class="link-button"
               disabled={loading} onClick={() => void loadProjects()}>Try again</button></div>}
           </>
@@ -138,10 +133,6 @@ export function Sidebar({ state }: { state: State }) {
                 <span class="label">{project.name}</span>
               </button>
             ))}
-            {archivedOpen && archived.next && (
-              <button type="button" class="link-button side-more" data-testid="more-archived-projects" disabled={archived.loading}
-                onClick={() => void loadArchivedProjects(true)}>More</button>
-            )}
             {archivedOpen && archived.failure && <div class="error side-more" data-testid="archived-projects-error">{message(archived.failure)} <button type="button" class="link-button"
               disabled={archived.loading} onClick={() => void loadArchivedProjects()}>Try again</button></div>}
           </section>
