@@ -311,7 +311,7 @@ describe('what never notifies (N3)', () => {
   it('other activity: items that do not involve you, and one you only own taken back by its sender', async () => {
     const item = followUp(1);
     await signedIn([item]);
-    authority.items = [item, followUp(2, { approver: MINA, owner: { ...RAFAEL, match: 'name' } })];
+    authority.items = [item, followUp(2, { approver: MINA, owner: { ...RAFAEL, match: 'matched' } })];
     await nextCheck();
     authority.items = [owned(item, RAFAEL, MINA, 30)];
     await nextCheck();

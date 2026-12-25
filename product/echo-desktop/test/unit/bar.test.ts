@@ -19,7 +19,7 @@ const decision = (title: string, approved_at: string) => ({
 const person = { membership_id: 'mem_00000000-0000-4000-8000-000000000002', name: 'Mina Patel', active: true };
 const item = (title: string, approved_at: string): OpenItemView => ({
   item_id: `itm_${title.length}`, run_id: 'run_00000000-0000-4000-8000-000000000020', kind: 'ticket', decision: decision(title, approved_at), relation: 'conflicts',
-  expected: 'launch next week', approver: person, owner: { ...person, match: 'jira_account' }, waits_on: 'owner', state: 'open',
+  expected: 'launch next week', approver: person, owner: { ...person, match: 'matched' }, waits_on: 'owner', state: 'open',
   created_at: approved_at, sent_at: approved_at, state_set_at: approved_at, state_set_by: person, owner_set_at: null, owner_set_by: null, send_included: true,
   due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read',
 });

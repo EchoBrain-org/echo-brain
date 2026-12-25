@@ -75,13 +75,13 @@ describe('SQLite open items v1', () => {
 
   it('stores the pointer, relation, phrase and owner, and an expected phrase only with a relation', async () => {
     const f = await doneRunFixture();
-    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46', { owner_membership_id: f.mina, owner_match: 'jira_account' }), draft('47', { relation: 'conflicts', expected: null }), draft('48', { relation: null, expected: null })]))();
+    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46', { owner_membership_id: f.mina, owner_match: 'matched' }), draft('47', { relation: 'conflicts', expected: null }), draft('48', { relation: null, expected: null })]))();
     const rows = f.items.forRun(f.run.run_id);
     expect(rows).toHaveLength(3);
     expect(rows.find(row => row.pointer.ticket_id === '46')).toMatchObject({
       run_id: f.run.run_id, item_key: draft('46').item_key, pointer: draft('46').pointer, record_sha256: f.recordSha256, organization_id: f.owner.organization_id,
       approver: { principal_id: f.owner.principal_id, membership_id: ARI }, relation: 'needs_updating', expected: 'launch next week',
-      owner_membership_id: f.mina, owner_match: 'jira_account', owner_set_by: null, owner_set_at: null, state: 'unsent', state_set_by: null, state_set_at: null, sent_at: null, send_command_id: null,
+      owner_membership_id: f.mina, owner_match: 'matched', owner_set_by: null, owner_set_at: null, state: 'unsent', state_set_by: null, state_set_at: null, sent_at: null, send_command_id: null,
       created_at: f.clock().toISOString(), updated_at: f.clock().toISOString(),
     });
     expect(rows.find(row => row.pointer.ticket_id === '47')).toMatchObject({ relation: 'conflicts', expected: null });
@@ -169,7 +169,7 @@ describe('SQLite open items v1', () => {
 
   it('stores the approver picked at Send over the fallback to them, and writes nothing for a matched owner picked again (F2)', async () => {
     const f = await doneRunFixture();
-    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46'), draft('47', { owner_membership_id: f.mina, owner_match: 'jira_account' })]))();
+    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46'), draft('47', { owner_membership_id: f.mina, owner_match: 'matched' })]))();
     const rows = f.items.forRun(f.run.run_id);
     const fallback = rows.find(row => row.pointer.ticket_id === '46')!;
     const matched = rows.find(row => row.pointer.ticket_id === '47')!;
@@ -179,7 +179,7 @@ describe('SQLite open items v1', () => {
       { item_id: fallback.item_id, include: true, owner_membership_id: ARI }, { item_id: matched.item_id, include: true, owner_membership_id: f.mina },
     ] })).toEqual({ kind: 'sent', sent: 2, not_relevant: 0 });
     expect(f.items.read(fallback.item_id)).toMatchObject({ state: 'open', owner_membership_id: ARI, owner_match: 'picked', owner_set_by: ARI, owner_set_at: f.clock().toISOString() });
-    expect(f.items.read(matched.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'jira_account', owner_set_by: null, owner_set_at: null });
+    expect(f.items.read(matched.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'matched', owner_set_by: null, owner_set_at: null });
   });
 
   it.each([true, false])('replays the original include=%s counts after state and owner changes', async include => {

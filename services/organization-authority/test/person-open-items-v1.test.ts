@@ -35,7 +35,7 @@ describe('open items: who sees what', () => {
       run_id: f.runId, relation: 'needs_updating', expected: 'launch next week', state: 'unsent', waits_on: 'approver', sent_at: null, state_set_at: null,
       state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
       approver: { membership_id: f.membership('ari'), name: 'Ari', active: true },
-      owner: { membership_id: f.membership('mina'), name: 'Mina Patel', active: true, match: 'jira_account' },
+      owner: { membership_id: f.membership('mina'), name: 'Mina Patel', active: true, match: 'matched' },
       decision: { approval_id: f.approvalId, record_sha256: f.record, title: 'Pilot planning', first_line: 'The pilot starts next week.', project_ids: [f.projectA] },
       current: { says_now: `${f.outsideText} ships on Oct 30.`, assignee: 'Mina Patel', status: 'In Progress', due_at: '2026-10-30', citation: { kind: 'ticket', label: `ECHO-12 ${f.outsideText}` } },
       reach: 'opened',
@@ -202,7 +202,7 @@ describe('open items: counts and live reads', () => {
     // Fifty-five more tickets for Mina, sent: a scope of more than one page, and items that are open as well as not sent.
     f.advance(1_000);
     f.db.transaction(() => f.items.insertForRun(f.db, run, Array.from({ length: 55 }, (_, index) => ({
-      item_key: canonicalSha256(`rows ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`rows ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(50_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${500 + index}`, text_sha256: canonicalSha256(`rows text ${index}`) },
     }))))();
     const added = f.items.forRun(f.runId).filter(row => row.pointer.kind === 'ticket' && row.state === 'unsent').slice(-55);
@@ -469,7 +469,7 @@ describe('open items: send, update, reassign', () => {
     f.advance(5_000);
     await expect(assign(f, 'ari', ticket, 'mina')).resolves.toEqual({ owner: { membership_id: f.membership('mina'), name: 'Mina Patel', active: true } });
     expect(f.db.prepare('SELECT * FROM authority_impact_items_v1 WHERE item_id=?').get(ticket)).toEqual(before);
-    expect(f.items.read(ticket)).toMatchObject({ owner_membership_id: f.membership('mina'), owner_match: 'jira_account' });
+    expect(f.items.read(ticket)).toMatchObject({ owner_membership_id: f.membership('mina'), owner_match: 'matched' });
     expect(f.db.prepare('SELECT owner_set_by FROM authority_impact_items_v1 WHERE item_id=?').pluck().get(ticket)).toBeNull();
     // Someone who may not reassign it learns nothing more than before.
     await expect(assign(f, 'rafael', ticket, 'mina')).rejects.toMatchObject({ code: 'not_found' });
@@ -566,7 +566,7 @@ describe('open items: send, update, reassign', () => {
     f.makeLead('rafael');
     await expect(assign(f, 'rafael', ticket!.item_id, 'rafael')).rejects.toMatchObject({ code: 'invalid_request', message: 'Send it first' });
     await expect(assign(f, 'okafor', ticket!.item_id, 'okafor')).rejects.toMatchObject({ code: 'not_found' });
-    expect(f.items.read(ticket!.item_id)).toMatchObject({ state: 'unsent', owner_match: 'jira_account' });
+    expect(f.items.read(ticket!.item_id)).toMatchObject({ state: 'unsent', owner_match: 'matched' });
   });
 
   it('lets the approver pick an owner before sending, stored at once, and kept by Send (F2)', async () => {
@@ -623,7 +623,7 @@ describe('open items: send, update, reassign', () => {
     const ticket = (await scope(f, 'ari', 'run')).items.find(entry => entry.kind === 'ticket')!;
     f.removeProjectMembership(f.projectA);
     await expect(assign(f, 'ari', ticket.item_id, 'rafael')).rejects.toMatchObject({ code: 'not_found' });
-    expect(f.items.read(ticket.item_id)).toMatchObject({ owner_membership_id: f.membership('mina'), owner_match: 'jira_account' });
+    expect(f.items.read(ticket.item_id)).toMatchObject({ owner_membership_id: f.membership('mina'), owner_match: 'matched' });
   });
 
   it('hides an unticked item from an owner who cannot read the decision until it is reopened, and keeps one sent then closed (R13, R54)', async () => {
@@ -665,7 +665,7 @@ describe('open items: meeting actions (follow-ups thread v1)', () => {
     expect(actions.some(entry => Object.hasOwn(entry, 'current'))).toBe(false);
     expect(actions.find(entry => entry.expected === 'Send the vendor the pilot plan')).toMatchObject({
       relation: 'needs_updating', state: 'unsent', waits_on: 'approver', send_included: null,
-      owner: { membership_id: f.membership('rafael'), name: 'Rafael Moreno', match: 'name' }, decision: { title: 'Pilot planning' },
+      owner: { membership_id: f.membership('rafael'), name: 'Rafael Moreno', match: 'matched' }, decision: { title: 'Pilot planning' },
     });
     expect(actions.find(entry => entry.expected === 'Book the lab')).toMatchObject({ owner: { name: 'Ari', match: 'approver' } });
     expect(f.opened.slice(opens).map(open => open.kind).sort()).toEqual(['approved_record', 'ticket']);
@@ -691,7 +691,7 @@ describe('open items: meeting actions (follow-ups thread v1)', () => {
   it('sends a meeting action to its owner, who closes it by hand', async () => {
     const f = await openItemsFixture({ meetingActions: ACTIONS }); await f.finishImpactRun();
     const unsent = (await scope(f, 'ari', 'run')).items;
-    const action = unsent.find(entry => entry.kind === 'action' && entry.owner.match === 'name')!;
+    const action = unsent.find(entry => entry.kind === 'action' && entry.owner.match === 'matched')!;
     await expect(f.app.send({ access_token: 'ari', request: { schema_version: 1, operation: 'send', run_id: f.runId, command_id: 'c1', items: [{ item_id: action.item_id, include: true }] } }))
       .resolves.toEqual({ sent: 1, not_relevant: 0 });
     const opens = f.opened.length;
@@ -748,7 +748,7 @@ describe('open items: Home', () => {
     const f = await openItemsFixture(); await f.finishImpactRun();
     const run = f.runs.read(f.person, f.runId)!;
     const ticket = (index: number) => ({
-      item_key: canonicalSha256(`waiting ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`waiting ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(40_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${400 + index}`, text_sha256: canonicalSha256(`waiting text ${index}`) },
     });
     const sendTo = (rows: readonly { readonly item_id: string }[], command_id: string) => {

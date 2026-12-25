@@ -49,8 +49,8 @@ describe('impact owner matching', () => {
       { pointer: ticket('10047'), owner_name: 'Rafael Moreno' },
     ], approver: ARI, access_token: 'tok', people: people({ 'Rafael Moreno': ['mem_rafael'] }), owners: jira });
     expect(result).toEqual([
-      { owner_membership_id: MINA.membership_id, owner_match: 'jira_account' },
-      { owner_membership_id: 'mem_rafael', owner_match: 'name' },
+      { owner_membership_id: MINA.membership_id, owner_match: 'matched' },
+      { owner_membership_id: 'mem_rafael', owner_match: 'matched' },
       { owner_membership_id: ARI.membership_id, owner_match: 'approver' },
       { owner_membership_id: ARI.membership_id, owner_match: 'approver' },
     ]);
@@ -78,14 +78,14 @@ describe('impact owner matching', () => {
 
     const failed = fakeJira({ assignees: new Error('Jira is unavailable'), people: { 'acct-mina': [MINA] } });
     expect(await matchImpactOwnersV1({ candidates: [{ pointer: ticket('10046') }, { pointer: record(), owner_name: 'Rafael Moreno' }],
-      approver: ARI, access_token: 'tok', people: directory, owners: failed })).toEqual([APPROVER, { owner_membership_id: 'mem_rafael', owner_match: 'name' }]);
+      approver: ARI, access_token: 'tok', people: directory, owners: failed })).toEqual([APPROVER, { owner_membership_id: 'mem_rafael', owner_match: 'matched' }]);
     const brokenStore = { ...fakeJira({ assignees: new Map([['10046', 'acct-mina']]), people: {} }), people: () => { throw new Error('connection store is unavailable'); } };
     const brokenDirectory: ImpactOwnerPeopleV1 = {
       activeByName: () => { throw new Error('directory is unavailable'); },
       isActiveMember: () => { throw new Error('directory is unavailable'); },
     };
     expect(await matchImpactOwnersV1({ candidates: [{ pointer: ticket('10046') }, { pointer: record(), owner_name: 'Rafael Moreno' }],
-      approver: ARI, access_token: 'tok', people: directory, owners: brokenStore })).toEqual([APPROVER, { owner_membership_id: 'mem_rafael', owner_match: 'name' }]);
+      approver: ARI, access_token: 'tok', people: directory, owners: brokenStore })).toEqual([APPROVER, { owner_membership_id: 'mem_rafael', owner_match: 'matched' }]);
     expect(await matchImpactOwnersV1({ candidates: [{ pointer: ticket('10046') }, { pointer: record(), owner_name: 'Rafael Moreno' }],
       approver: ARI, access_token: 'tok', people: brokenDirectory, owners: fakeJira({ assignees: new Map([['10046', 'acct-mina']]), people: { 'acct-mina': [MINA] } }) }))
       .toEqual([APPROVER, APPROVER]);
@@ -102,7 +102,7 @@ describe('impact owner matching', () => {
       { pointer: meetingAction() },
       { pointer: meetingAction(), owner_name: ' ' },
     ], approver: ARI, access_token: 'tok', people: directory })).toEqual([
-      { owner_membership_id: 'mem_rafael', owner_match: 'name' }, { owner_membership_id: 'mem_rafael', owner_match: 'name' },
+      { owner_membership_id: 'mem_rafael', owner_match: 'matched' }, { owner_membership_id: 'mem_rafael', owner_match: 'matched' },
       APPROVER, APPROVER, APPROVER, APPROVER,
     ]);
     expect(roster).toHaveBeenCalledTimes(1);
@@ -118,7 +118,7 @@ describe('impact owner matching', () => {
       { pointer: record(), owner_name: ' ' },
       { pointer: {}, owner_name: 'Rafael Moreno' },
     ], approver: ARI, access_token: 'tok', people: directory })).toEqual([
-      { owner_membership_id: 'mem_rafael', owner_match: 'name' },
+      { owner_membership_id: 'mem_rafael', owner_match: 'matched' },
       APPROVER, APPROVER, APPROVER, APPROVER, APPROVER,
     ]);
     // No ticket on the owner accounts' tool and site: no assignee read at all.

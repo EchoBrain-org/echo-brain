@@ -76,7 +76,7 @@ export interface PersonRunV1 {
 export type PersonOpenItemStateV1 = 'unsent' | 'open' | 'done' | 'not_relevant';
 /** `action`: decided in the approved meeting. The others: existing items the impact check found the meeting affects. */
 export type PersonOpenItemKindV1 = 'action' | 'ticket' | 'page' | 'record' | 'document';
-type PersonOpenItemOwnerMatchV1 = 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned';
+type PersonOpenItemOwnerMatchV1 = 'matched' | 'picked' | 'approver' | 'reassigned';
 /** `no_access`: the viewer's own access refused the read. `unavailable`: it failed otherwise, which says nothing about access. */
 export type PersonOpenItemReachV1 = 'opened' | 'no_access' | 'unavailable' | 'not_read';
 export interface PersonOpenItemPersonV1 { readonly membership_id: string; readonly name: string; readonly active: boolean }
@@ -197,7 +197,7 @@ const SCOPES = ['mine', 'involved', 'run', 'record', 'project'] as const;
 const SET_STATES = ['open', 'done', 'not_relevant'] as const;
 const ITEM_STATES = ['unsent', ...SET_STATES] as const;
 const KINDS = ['action', 'ticket', 'page', 'record', 'document'] as const;
-const OWNER_MATCHES = ['jira_account', 'name', 'picked', 'approver', 'reassigned'] as const;
+const OWNER_MATCHES = ['matched', 'picked', 'approver', 'reassigned'] as const;
 const RELATIONS = ['conflicts', 'needs_updating'] as const;
 const WAITS_ON = ['owner', 'approver', 'leads'] as const;
 const REACHES = ['opened', 'no_access', 'unavailable', 'not_read'] as const;

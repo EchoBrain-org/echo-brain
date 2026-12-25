@@ -187,7 +187,7 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     const { item } = await read('mina');
     expect(item).toMatchObject({
       item_id, run_id: null, kind: 'action', relation: 'needs_updating', expected: 'Call the vendor', due_on: '2026-11-20', state: 'unsent',
-      approver: { name: 'Mina Patel' }, owner: { name: 'Rafael Moreno', match: 'name' }, can: { set_state: false, assign: true, edit: true, send: true },
+      approver: { name: 'Mina Patel' }, owner: { name: 'Rafael Moreno', match: 'matched' }, can: { set_state: false, assign: true, edit: true, send: true },
     });
     expect(item).not.toHaveProperty('decision');
     const home = await f.openItemsApp.home({ access_token: 'mina', request: { schema_version: 1, operation: 'home', read: 'rows' } });

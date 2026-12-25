@@ -21,7 +21,7 @@ function item(id: string, of: ProjectSummary, extra: Partial<OpenItemView> & { d
   return {
     item_id: `itm_${id}`, run_id: 'run_1', kind: 'action',
     decision: { approval_id: 'apr_1', record_sha256: `sha256:${of.name}`, title: `${of.name} sync`, first_line: null, approved_at: ago(10), project_ids: [of.project_id] },
-    relation: null, expected: `Follow-up ${id}`, approver: person('Lin Chen'), owner: { ...person(owner_name), match: 'name' }, waits_on: 'owner', state: 'open',
+    relation: null, expected: `Follow-up ${id}`, approver: person('Lin Chen'), owner: { ...person(owner_name), match: 'matched' }, waits_on: 'owner', state: 'open',
     created_at: ago(days), sent_at: ago(days), state_set_at: ago(days), state_set_by: person('Lin Chen'), owner_set_at: null, owner_set_by: null,
     send_included: true, due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read', ...rest,
   };

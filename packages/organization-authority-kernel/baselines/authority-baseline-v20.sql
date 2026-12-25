@@ -840,7 +840,7 @@ CREATE TABLE authority_impact_items_v1 (
   -- A real calendar day.
   due_on TEXT CHECK (due_on IS NULL OR (due_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(due_on) IS due_on)),
   owner_membership_id TEXT NOT NULL REFERENCES authority_memberships(membership_id),
-  owner_match TEXT NOT NULL CHECK (owner_match IN ('jira_account', 'name', 'picked', 'approver', 'reassigned')),
+  owner_match TEXT NOT NULL CHECK (owner_match IN ('matched', 'picked', 'approver', 'reassigned')),
   owner_set_by TEXT REFERENCES authority_memberships(membership_id),
   owner_set_at TEXT CHECK (owner_set_at IS NULL OR unixepoch(owner_set_at) IS NOT NULL),
   state TEXT NOT NULL CHECK (state IN ('unsent', 'open', 'done', 'not_relevant')),
@@ -867,7 +867,7 @@ CREATE INDEX authority_impact_items_by_record_v1 ON authority_impact_items_v1 (r
 CREATE TRIGGER authority_impact_item_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
 WHEN NEW.run_id IS NOT NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
-  OR NEW.owner_match NOT IN ('jira_account', 'name', 'approver')
+  OR NEW.owner_match NOT IN ('matched', 'approver')
   OR NOT EXISTS (SELECT 1 FROM authority_trigger_runs_v1 r WHERE r.run_id = NEW.run_id AND r.trigger = 'approved_record' AND r.state = 'done'
     AND r.record_sha256 = NEW.record_sha256 AND r.organization_id = NEW.organization_id
     AND r.principal_id = NEW.approver_principal_id AND r.membership_id = NEW.approver_membership_id))
@@ -877,7 +877,7 @@ BEGIN SELECT RAISE(ABORT, 'an open item starts unsent from its finished impact r
 CREATE TRIGGER authority_impact_item_chat_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
 WHEN NEW.run_id IS NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
-  OR NEW.owner_match NOT IN ('name', 'approver')
+  OR NEW.owner_match NOT IN ('matched', 'approver')
   OR (NEW.owner_match = 'approver' AND NEW.owner_membership_id != NEW.approver_membership_id)
   OR coalesce(json_extract(NEW.pointer_json, '$.kind'), '') NOT IN ('chat_action', 'ticket', 'page', 'approved_record', 'source_revision')
   OR (json_extract(NEW.pointer_json, '$.kind') = 'chat_action' AND json_extract(NEW.pointer_json, '$.id') IS NOT NEW.item_id)

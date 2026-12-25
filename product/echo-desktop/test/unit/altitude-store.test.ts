@@ -13,7 +13,7 @@ function row(id: string, of: ProjectSummary, extra: Partial<OpenItemView> = {}):
   return {
     item_id: `itm_${id}`, run_id: 'run_1', kind: 'ticket',
     decision: { approval_id: 'apr_1', record_sha256: 'sha256:1', title: 'Pilot planning', first_line: null, approved_at: '2026-10-20T10:00:00.000Z', project_ids: [of.project_id] },
-    relation: 'conflicts', expected: 'launch next week', approver: MINA, owner: { ...MINA, match: 'name' }, waits_on: 'owner', state: 'open',
+    relation: 'conflicts', expected: 'launch next week', approver: MINA, owner: { ...MINA, match: 'matched' }, waits_on: 'owner', state: 'open',
     created_at: '2026-10-20T10:00:00.000Z', sent_at: '2026-10-20T11:00:00.000Z', state_set_at: '2026-10-20T11:00:00.000Z', state_set_by: MINA,
     owner_set_at: null, owner_set_by: null, send_included: true, due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read', ...extra,
   };
@@ -197,7 +197,7 @@ describe('Home altitudes', () => {
 
 describe('one kind of what needs you, as Home zoomed into it (One place to look v1)', () => {
   let waits: OpenItemView[];
-  const yours = (id: string, of: ProjectSummary) => row(id, of, { owner: { ...MINA, membership_id: ACCOUNT.membership_id, name: ACCOUNT.display_name, match: 'name' } });
+  const yours = (id: string, of: ProjectSummary) => row(id, of, { owner: { ...MINA, membership_id: ACCOUNT.membership_id, name: ACCOUNT.display_name, match: 'matched' } });
   beforeEach(() => {
     waits = [yours('w1', THERMAL), yours('w2', BATTERY)];
     rpc.mockImplementation(rpcFor(held, {

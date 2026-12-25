@@ -21,7 +21,7 @@ describe('follow-ups from a chat: the sink and the store', () => {
     expect(rows.map(row => ({ run_id: row.run_id, record: row.record_sha256, relation: row.relation, expected: row.expected, due_on: row.due_on, state: row.state,
       approver: row.approver.membership_id, owner: row.owner_membership_id, match: row.owner_match, pointer: row.pointer }))).toEqual([
       { run_id: null, record: null, relation: 'needs_updating', expected: 'Send the vendor the pilot plan', due_on: '2026-10-20', state: 'unsent',
-        approver: f.membership('ari'), owner: f.membership('mina'), match: 'name', pointer: askFollowUpPointerV1(planned!) },
+        approver: f.membership('ari'), owner: f.membership('mina'), match: 'matched', pointer: askFollowUpPointerV1(planned!) },
       // Nobody owns it yet: it stays with its creator.
       { run_id: null, record: null, relation: 'needs_updating', expected: 'Book the pilot room', due_on: null, state: 'unsent',
         approver: f.membership('ari'), owner: f.membership('ari'), match: 'approver', pointer: askFollowUpPointerV1(alone!) },
@@ -40,8 +40,8 @@ describe('follow-ups from a chat: the sink and the store', () => {
       { task: 'Four', owner_name: 'Mina' }, { task: 'Five', owner_name: '' }, { task: 'Six', owner_name: 'Ari' },
     ]);
     expect(ids.map(id => { const row = f.items.read(id)!; return [row.owner_membership_id, row.owner_match]; })).toEqual([
-      [f.membership('mina'), 'name'], [f.membership('okafor'), 'name'], [f.membership('mina'), 'approver'],
-      [f.membership('mina'), 'approver'], [f.membership('mina'), 'approver'], [f.membership('ari'), 'name'],
+      [f.membership('mina'), 'matched'], [f.membership('okafor'), 'matched'], [f.membership('mina'), 'approver'],
+      [f.membership('mina'), 'approver'], [f.membership('mina'), 'approver'], [f.membership('ari'), 'matched'],
     ]);
     // A revoked member is never matched.
     f.revoke('okafor');
@@ -117,7 +117,7 @@ describe('follow-ups from a chat: Home and who sees them', () => {
     expect(home.drafts.map(entry => entry.item_id)).toEqual([second, first]);
     expect(home.drafts[1]).toMatchObject({
       run_id: null, kind: 'action', relation: 'needs_updating', expected: 'Send the vendor the pilot plan', due_on: '2026-10-20', state: 'unsent',
-      approver: { membership_id: f.membership('ari'), name: 'Ari' }, owner: { membership_id: f.membership('mina'), name: 'Mina Patel', match: 'name' },
+      approver: { membership_id: f.membership('ari'), name: 'Ari' }, owner: { membership_id: f.membership('mina'), name: 'Mina Patel', match: 'matched' },
       waits_on: 'approver', send_included: null, can: { set_state: false, assign: true, edit: true, send: true }, reach: 'not_read',
     });
     expect(home.drafts[1]).not.toHaveProperty('decision');
