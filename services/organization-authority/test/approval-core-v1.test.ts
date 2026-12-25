@@ -123,6 +123,7 @@ describe('approval core: decide', () => {
       { ...base, routes: f.routes([f.projectB, f.projectA]) }, { ...base, routes: f.routes([f.projectA, f.projectA]) }, { ...base, routes: f.routes(['prj_nope']) },
       { ...base, project_ids: [] }, { ...base, share_transcript: false }, { ...base, routes: 'all' }, { ...base, routes: [...base.routes, base.routes[0]] },
       { ...base, routes: f.routes(null) }, { ...base, routes: [] }, { ...base, routes: [{ signal_id: 'act 1', project_ids: [] }] },
+      { ...base, routes: ['act-1'] }, { ...base, routes: [null] }, { ...base, routes: [{ project_ids: [] }] }, { ...base, routes: [{ signal_id: 7, project_ids: [] }] },
       { ...base, routes: [{ signal_id: 'act-1' }] }, { ...base, routes: [{ signal_id: 'act-1', project_ids: [], note: 'x' }] },
       { ...base, routes: [{ signal_id: 'act-1', project_ids: 'prj_00000000-0000-4000-8000-0000000000a1' }] },
       { ...base, owners: [{ signal_id: 'act-1' }] }, { ...base, owners: [{ signal_id: 'act 1', owner: 'A' }] },
