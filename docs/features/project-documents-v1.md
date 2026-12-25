@@ -54,9 +54,11 @@ New notes use `/v3/person/updates` and new files use `/v2/person/documents`.
   receipt. See [Project settings V1](project-settings-v1.md).
 - A retry must repeat the request ID, the content and the choices. A request ID
   that comes back with anything else conflicts.
-- The receipt keeps the projects named at upload. Status names them only while
-  the uploader still belongs to every one of them, and otherwise returns the
-  minimal saved proof. Metadata names the current links.
+- The receipt keeps the projects named at upload. A document's status names them
+  only while the uploader still belongs to every one of them, and otherwise
+  returns the minimal saved proof. A note's status (`status-v3`) is always the
+  saved proof, and names no project or audience. Metadata names the current
+  links.
 
 ## Permissions and custody
 
