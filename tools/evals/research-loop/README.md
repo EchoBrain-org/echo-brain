@@ -106,70 +106,6 @@ approved-record runs under one `bindings.json`, because the case starts from
 the citation it binds. A run graded as failed for a missing result is still
 scanned for restricted leaks.
 
-**The `trace` command's retirement (2026-11-09).** `trace`, which saved one
-ordinary Ask's or run's exact payloads from a one-use diagnostic capture
-(`POST /v1/person/diagnostics`), is retired with those captures. A staging run's
-exact prompts, replies and tool calls live in its
-[LangSmith trace](../../../deploy/organization-authority/README.md#langsmith-staging-tracing),
-which `release-check` already reads. Runs, grading and reports are unchanged, so
-baselines stay comparable.
-
-**Baselines across always-on gap details (2026-11-09).** The eval endpoint's
-Ask now carries typed `gap_details` on a part with a typed gap, as the
-desktop's Ask already did
-([ADR-0048](../../../docs/decisions/ADR-0048-retire-older-person-routes.md),
-update of 2026-11-09). Research, the writer, the answer's other fields and
-grading are unchanged (the judge never reads `gap_details`), so earlier Ask
-baselines stay comparable. Approved-record runs are unchanged. The same day,
-`bindings` stopped using the retired evidence search: it reads the THERM list
-and each meeting's record (step 4). A `bindings.json` written before stays
-valid; one written after may start the M2, M3 and M4 record cases from another of
-their decisions (the record's first, where the search ranked them), so compare
-approved-record runs under one `bindings.json`.
-
-**Baselines across the sweeps' retirement (2026-11-08).** The Sweep cases and
-the S1 world state went, and the judge's prompt and the report no longer
-cover sweep results or verdicts. The dataset and the judge prompt changed, so
-a report taken before then is not comparable on its cross-case aggregates:
-compare case by case, and regrade an earlier Ask or approved-record baseline
-with the current `grade` first. Ask research changed only where it reads
-follow-ups, which no longer carry a latest check
-([ADR-0040](../../../docs/decisions/ADR-0040-follow-ups-as-ask-evidence.md));
-approved-record runs are unchanged.
-
-**Baselines across the plain answer's retirement (2026-11-05).** The eval
-endpoint's Ask asked for no answer layout, so until then it got the plain
-writer and its answer. It now gets the writer desktops get and its answer in
-blocks ([ADR-0051](../../../docs/decisions/ADR-0051-ask-answer-layout-v2.md),
-amended): the writer's answer first, then code's list statements, which name
-every member in statements of at most 40 citations, with no count of
-statements. Research itself is unchanged, but the writer is handed less
-evidence, to make room for the block catalog and its longer reply. Take Ask
-baselines again on an endpoint built after it before comparing writer
-numbers; grading no longer credits the "and N more" count that only answers
-from before it could end a list statement with. Approved-record runs are
-unchanged.
-
-**Baselines across ADR-0041 (2026-10-17).** Ask's research and writer changed:
-a complete list is evidence, and code names its members. Ask baselines taken
-before it measure the old loop, and their saved runs carry no lists, so a list
-part in them is never read. Take Ask baselines again on an endpoint built
-after ADR-0041, and regrade any earlier one with the current `grade` before
-comparing it. Approved-record runs are unchanged.
-
-**Baselines across the research trigger contract.** Ask is byte-identical
-across that change, so an Ask baseline taken before or after it measures the
-same thing. Grading changed, though: the judge's prompt now covers the impact
-card, and the summary's Ask-writer `gaps_reported` now averages Ask cases only
-(the card's gaps have their own row). Regrade an older Ask baseline with the
-current `grade` before comparing it. Approved-record baselines must be taken
-after the change: their task text changed, and approved-record runs now return
-the impact card (a saved approved-record run without one is graded as
-failed). A run graded as failed for a missing result is still scanned for
-restricted leaks, so regrading an older approved-record run without its card
-can report a leak that grading used to hide (it counts in "runs with
-restricted leaks").
-
 A case whose start request cannot be built (a meeting not bound, or a
 citation of a kind that cannot start research) is saved as a
 `case_not_startable` error and the run goes on; the report counts it in its
@@ -370,5 +306,3 @@ delete traces already uploaded.
   created on October 4 in UTC as well as in the trace's Los Angeles time.
 - History-only facts (when a ticket moved to Done) are expected to be not
   found: Ask cannot read Jira history today.
-- Questions over 240 characters are rejected at ingress, as in the product;
-  the report counts them as rejected rather than skipping them.
