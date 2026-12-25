@@ -133,6 +133,13 @@ describe('project lists on foreground refresh', () => {
     expect(store.getState().barText).toBe('');
   });
 
+  it('says when your projects could not be read, and keeps the ones it has', async () => {
+    const store = await startStore();
+    held.hold('projects.list')(fail('unavailable', { retryable: true }));
+    await store.loadProjects();
+    expect(store.getState().projects).toMatchObject({ items: [apollo], loading: false, failure: { code: 'unavailable' } });
+  });
+
   it('a list asked for by one account never lands in another', async () => {
     const theirs = await rpcFor(new Held(), {}, () => ({ active, archived }))('projects.list', {});
     const store = await startStore();
@@ -145,7 +152,6 @@ describe('project lists on foreground refresh', () => {
     await flush();
     reading(theirs);
     await loading;
-    await flush();
     expect(store.getState().projects).toMatchObject({ items: [], loading: false });
   });
 
