@@ -276,14 +276,13 @@ export interface Answer {
 export type TimelineAnswer = Omit<Answer, 'receipt' | 'question' | 'since' | 'choices' | 'thread' | 'merge' | 'label' | 'recalled'>;
 
 interface TurnClarification {
-  /** Only the person's typed replies. The breaks are offsets of the newlines inserted between them. */
-  readonly clarification?: string;
-  readonly clarification_breaks?: readonly number[];
+  /** The person's typed replies, each as it was sent. */
+  readonly clarification?: readonly string[];
 }
 
 export interface PendingTurn extends TurnClarification {
-  /** Whether the original question was typed, rather than selected or replayed. Older entries have no marker. */
-  readonly authored?: boolean;
+  /** Whether the original question was typed, rather than selected or replayed. */
+  readonly authored: boolean;
   readonly id: string;
   readonly asked_at: string;
   readonly text: string;
@@ -291,7 +290,7 @@ export interface PendingTurn extends TurnClarification {
   readonly follows: string | null;
   readonly needs_clarification?: true;
   /** Repeat the same placement decision when a person resumes an interrupted question. */
-  readonly action?: 'again' | 'everywhere';
+  readonly action?: 'again';
   readonly fixed?: true;
   readonly candidate?: true;
 }
@@ -306,7 +305,7 @@ export interface RecalledMessageRef {
 }
 
 export interface TimelineTurn extends TurnClarification {
-  readonly authored?: boolean;
+  readonly authored: boolean;
   /** Empty: an explicit recall with no match. */
   readonly recalled?: readonly RecalledMessageRef[];
   /** Evidence the person selected to identify the subject. Access to each governs the whole answer. */
@@ -327,28 +326,19 @@ export interface TimelineTurn extends TurnClarification {
    */
   readonly unreadable?: readonly number[];
   /**
-   * Every sentence cites every item it rests on. A turn without this mark may rest on one it does not cite, which no check can ask
-   * about, so a follow-up or Ask again carries its question only.
-   */
-  readonly citations_complete?: true;
-  /**
    * The person's own words. `question` may be model-written, from sources readable then, so it is sent only when a check made just
-   * then finds every source of the turn readable; otherwise these words are. A turn saved before this field has none, and its
-   * `question` counts as model-written.
+   * then finds every source of the turn readable; otherwise these words are.
    */
-  readonly typed?: string;
+  readonly typed: string;
   /**
    * The turn this one's question was derived from, or null. A resolved question may name what that turn's sources said, so it goes
-   * only while every turn back along this chain checks readable. A turn saved before this field has none, and fails that.
+   * only while every turn back along this chain checks readable.
    */
-  readonly follows?: string | null;
-  /** Its first turn's id, never sent. A turn saved before threads belongs to the thread of the turn it followed in the same place. */
-  readonly thread?: string;
-  /**
-   * The turns, by id, its request carried, and for a choice the offering request's: what its full question may have been written
-   * from. `[]` marks a turn saved before threads once it is named.
-   */
-  readonly carried?: readonly string[];
+  readonly follows: string | null;
+  /** Its first turn's id, never sent. */
+  readonly thread: string;
+  /** The turns, by id, its request carried, and for a choice the offering request's: what its full question may have been written from. */
+  readonly carried: readonly string[];
   /** Kept only when every word of it was typed in the conversation. The newest that still passes labels the conversation. */
   readonly label?: string;
   /** Threads, by id, that are one conversation with this turn's. Written with the turn and never changed; nothing else records a link. */

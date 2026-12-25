@@ -152,7 +152,7 @@ test('a first-question research choice is regenerated after restart and finishes
   expect(asks().map(call => call.question)).toEqual([question, question]);
   expect(asks()[0]).not.toHaveProperty('research_subjects');
   expect(asks()[1]!.research_subjects).toEqual([{ label: 'Partner launch', citation: expect.objectContaining({ kind: 'ticket', ticket_id: '10002' }) }]);
-  await expect.poll(() => file()).toEqual([expect.objectContaining({ id: pending.id, text: question, question, typed: question, answer: expect.objectContaining({ reply: expect.objectContaining({ outcome: 'answered' }), subject_citations: [expect.objectContaining({ ticket_id: '10002' })] }) })]);
+  await expect.poll(() => file()).toEqual([expect.objectContaining({ id: pending.id, text: question, question, typed: question, answer: expect.objectContaining({ outcome: 'answered' }), subject_citations: [expect.objectContaining({ ticket_id: '10002' })] })]);
   const completed = readFileSync(join(run.home, TIMELINE_FILE), 'utf8');
   await run.close();
   run = await launch('ask-threads-checked', { [TIMELINE_FILE]: completed });

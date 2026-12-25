@@ -17,7 +17,7 @@ import { answerMarkdown, answerText, documentName, missingEarlierMessage, nothin
 import { suggestedQuestions, weekQuestion } from './bar.js';
 import {
   allOmitted, askCarries, askedSuggestions, chainsOf, CHECK_FRESH_MS, checkedOf, checkPlan, checksHiding, doorChains, earlierOf, earlierTurns, followedTurn, foundUnreadable,
-  freshChecks, freshStates, homeTurns, knownStates, labelOf, messagesThrough, otherChains, turnReadable, previousOf, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, threadActive, threadIds, threadsOf,
+  freshChecks, freshStates, homeTurns, knownStates, labelOf, messagesThrough, otherChains, turnReadable, previousOf, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, threadActive, threadsOf,
   unreadableAfter, turnGroups, UNREADABLE_ANSWER,
   type Chain, type CheckPlan, type Suggestion, type Thread, type TurnCheck, type TurnChecks,
 } from './timeline.js';
@@ -66,9 +66,9 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
   | { readonly kind: 'typed'; readonly suggested?: true; readonly question: string; readonly follows: string | null; readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[];
       /** A live source-derived question these typed words clarify, rechecked after the user's words are saved. */
       readonly selection?: { readonly question: string; readonly carried: readonly string[] } }
-  | { readonly kind: 'again' | 'everywhere'; readonly turn: string }
+  | { readonly kind: 'again'; readonly turn: string }
   /** A choice of "Which one?", model-written, for the follow-up `typed` that continued `follows`, with what its offer carried and the `links` its follow-up had. */
-  | { readonly kind: 'choice'; readonly question: string; readonly typed: string | null; readonly follows: string | null; readonly carried: readonly string[];
+  | { readonly kind: 'choice'; readonly question: string; readonly typed: string; readonly follows: string | null; readonly carried: readonly string[];
       readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[] });
 
 type TopicQuestion = Extract<AskHow, { kind: 'typed' | 'choice' }>;
@@ -3644,7 +3644,7 @@ function stillAsks(failed: NonNullable<AskState['failed']>): boolean {
   const built = 'turn' in failed.how ? failed.how.turn : failed.how.follows;
   const turn = built === null ? undefined : turnOf(built);
   // The thread it was to land in is still part of the conversation of the turn it builds on.
-  const landsThere = (thread: string) => turn !== undefined && chainOf(threadIdOf(turn))?.threads.some(each => each.id === thread) === true;
+  const landsThere = (thread: string) => turn !== undefined && chainOf(turn.thread)?.threads.some(each => each.id === thread) === true;
   return built === null || (turn !== undefined && (failed.thread === null || landsThere(failed.thread)));
 }
 
@@ -3728,27 +3728,24 @@ async function savePending(turn: PendingTurn, account: Expect): Promise<Result<R
 function keepTurns(given: readonly TimelineTurn[], known = false): void {
   const account = expect();
   if (!account || given.length === 0) return;
-  // A turn saved before threads is named when next saved; with no record of what it carried, it carried only its chain.
-  const named = given.map((turn): TimelineTurn => (turn.thread !== undefined ? turn
-    : { ...turn, thread: threadIdOf(turn), ...(turn.carried === undefined ? { carried: [] } : {}) }));
-  updateEntries(named, known);
+  updateEntries(given, known);
   // Said only while the same account is signed in: another's page never hears of it.
   const lost = () => { if (sameAccount(account)) set({ toast: TURN_NOT_SAVED }); };
-  for (const turn of named) {
+  for (const turn of given) {
     void rpc('timeline.put', { expect: account, turn, ...(known ? { known: true as const } : {}) }).then(result => { if (!result.ok) lost(); }, lost);
   }
 }
 
 /** The threads and conversations as last worked out, and the turns they came from: a change of a turn makes new lists. Never stored (ADR-0057). */
 let threadsFor: {
-  readonly turns: readonly TimelineTurn[]; readonly ids: ReadonlyMap<string, string>; readonly threads: readonly Thread[]; readonly chains: readonly Chain[];
+  readonly turns: readonly TimelineTurn[]; readonly threads: readonly Thread[]; readonly chains: readonly Chain[];
 } | null = null;
 
 function threadsAt(current: State): NonNullable<typeof threadsFor> {
   const { turns } = current.timeline;
   if (threadsFor?.turns !== turns) {
     const threads = threadsOf(turns);
-    threadsFor = { turns, ids: threadIds(turns), threads, chains: chainsOf(turns, threads) };
+    threadsFor = { turns, threads, chains: chainsOf(turns, threads) };
   }
   return threadsFor;
 }
@@ -3764,11 +3761,6 @@ export function chains(current: State = state): readonly Chain[] {
 
 function chainOf(thread: string | null | undefined, current: State = state): Chain | undefined {
   return thread == null ? undefined : chains(current).find(chain => chain.threads.some(each => each.id === thread));
-}
-
-/** The thread a turn belongs to (threadIds); one not kept yet starts its own. */
-function threadIdOf(turn: TimelineTurn, current: State = state): string {
-  return threadsAt(current).ids.get(turn.id) ?? turn.thread ?? turn.id;
 }
 
 function threadOf(id: string | null | undefined, current: State = state): Thread | undefined {
@@ -3790,7 +3782,7 @@ export function threadShown(current: State = state): Thread | undefined {
  * lives and for a turn asked there (homeTurns); otherwise none, and its answer starts a conversation of its own.
  */
 function chainAt(turn: TimelineTurn | null, scope: AskScope): Chain | undefined {
-  const chain = turn ? chainOf(threadIdOf(turn)) : undefined;
+  const chain = chainOf(turn?.thread);
   return turn && homeTurns(chain, scope).some(each => each.id === turn.id) ? chain : undefined;
 }
 
@@ -3882,7 +3874,7 @@ function checkTurns(turns: readonly TimelineTurn[], openingScope?: string, renew
 }
 
 interface Derived {
-  /** The earlier question that may go: the turn's own, or the person's typed words; undefined when neither may. */
+  /** The earlier question that may go: the turn's own, or the person's typed words; undefined for a replay whose live question may not. */
   readonly question: string | undefined;
   readonly choiceReadable: boolean;
   readonly checks: TurnChecks | null;
@@ -3891,27 +3883,25 @@ interface Derived {
 
 /** All turns that could have supplied these words. An incomplete or cyclic history cannot vouch for them. */
 function sourceTurns(roots: readonly string[], byId: ReadonlyMap<string, TimelineTurn>): TimelineTurn[] | null {
-  /** Whether a turn says what its question was written from: one that does not predates the record, so nothing a model wrote from it goes. */
-  const recorded = (each: TimelineTurn) => each.follows !== undefined && (each.thread === undefined || each.carried !== undefined);
   const informed = new Map<string, TimelineTurn>();
   let whole = true;
   // Walked depth first: each turn on the way down, with how many of the turns it names are walked. One named again while
   // still on the way down is a history that comes back on itself, which never ends at a first question; one walked
   // already is only reached twice, and counts once.
-  const down: { readonly id: string; readonly names: readonly (string | null | undefined)[]; walked: number }[] = [];
-  const reach = (id: string | null | undefined) => {
-    if (id == null) return;
+  const down: { readonly id: string; readonly names: readonly (string | null)[]; walked: number }[] = [];
+  const reach = (id: string | null) => {
+    if (id === null) return;
     const each = byId.get(id);
-    if (each === undefined || !recorded(each) || down.some(above => above.id === id)) whole = false;
+    if (each === undefined || down.some(above => above.id === id)) whole = false;
     else if (!informed.has(id)) {
       informed.set(id, each);
-      down.push({ id, names: [each.follows, ...(each.carried ?? [])], walked: 0 });
+      down.push({ id, names: [each.follows, ...each.carried], walked: 0 });
     }
   };
   for (const start of roots) {
     reach(start);
     for (let top = down.at(-1); top !== undefined; top = down.at(-1)) {
-      if (top.walked < top.names.length) reach(top.names[top.walked++]);
+      if (top.walked < top.names.length) reach(top.names[top.walked++]!);
       else down.pop();
     }
   }
@@ -3920,21 +3910,20 @@ function sourceTurns(roots: readonly string[], byId: ReadonlyMap<string, Timelin
 
 /** A preceding quote of the person's own words has no organization source to recheck. */
 function replayReadable(turn: TimelineTurn, known: TurnChecks | undefined): boolean {
-  const ownQuote = recallOnly(turn) && turn.answer.sources.length === 0 && !turn.subject_citations?.length && turn.typed !== undefined
+  const ownQuote = recallOnly(turn) && turn.answer.sources.length === 0 && !turn.subject_citations?.length
     && askText(turn.typed) === askText(turn.question);
   return ownQuote || turnReadable(turn, known);
 }
 
-/** The live question of a mixed reply. Earlier clients kept the full submission in question and the live goal in its sole part. */
+/** The live question of a mixed reply. */
 function liveReplayQuestion(turn: TimelineTurn, readable = false): string | undefined {
   const live = turn.answer.parts.length === 1 ? turn.answer.parts[0]!.question : undefined;
-  if (!live || !turn.typed || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
-  if (turn.question !== live && turn.question !== turn.typed) return undefined;
-  return readable || (turn.authored !== false && turn.typed.includes(live)) ? live : undefined;
+  if (!live || turn.question !== live || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
+  return readable || (turn.authored && turn.typed.includes(live)) ? live : undefined;
 }
 
 /** Check the prior question and, separately, the turns that supplied a quick reply. Both use the same access check. */
-async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay?: 'again' | 'everywhere'): Promise<Derived> {
+async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay = false): Promise<Derived> {
   const byId = new Map(state.timeline.turns.map(each => [each.id, each]));
   const context = turn ? sourceTurns([turn.id], byId) : null;
   const offer = offered.length === 1 && offered[0] === turn?.id ? context : offered.length ? sourceTurns(offered, byId) : null;
@@ -3943,15 +3932,14 @@ async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTu
   const checked = await checkTurns([...new Set([...prior, ...(offer ?? []), ...riding])]);
   const found = Date.now() - went < CHECK_FRESH_MS ? checked : null;
   const readable = (sources: TimelineTurn[] | null, check = turnReadable) => found !== null && sources !== null && sources.every(each => check(each, found[each.id]));
-  const own = turn?.follows === null && turn.typed !== undefined && askText(turn.typed) === askText(turn.question);
-  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, replay === 'again' && readable(context, replayReadable))
-    : turn && (own || readable(context)) ? turn.question : turn?.typed;
+  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, readable(context, replayReadable))
+    : turn && readable(context) ? turn.question : turn?.typed;
   return { question: words === undefined ? undefined : askText(words), choiceReadable: readable(offer), checks: turn ? found?.[turn.id] ?? null : null, found };
 }
 
-/** Ordinary asks have a typed fallback. A mixed reply can refresh only its verified live question. */
+/** A mixed reply can refresh only its verified live question. */
 export function askAgainOffered(turn: TimelineTurn, current: State = state): boolean {
-  if (turn.recalled === undefined) return turn.typed !== undefined;
+  if (turn.recalled === undefined) return true;
   if (liveReplayQuestion(turn)) return true;
   if (!liveReplayQuestion(turn, true)) return false;
   const context = sourceTurns([turn.id], new Map(current.timeline.turns.map(each => [each.id, each])));
@@ -4000,7 +3988,7 @@ function newAsk(thread: OpenThread | null): AskState {
 /** Opening the transcript restores its last unanswered prompt. A new submission from Home or a topic pick starts separately. */
 function scopeAsk(entries: readonly TimelineEntry[]): AskState {
   const latest = entries.findLast(isAnswered);
-  const view = newAsk(latest ? { id: threadIdOf(latest), entered: false } : null);
+  const view = newAsk(latest ? { id: latest.thread, entered: false } : null);
   const last = entries.at(-1);
   if (last && !isAnswered(last) && last.needs_clarification) {
     view.clarify = { kind: 'saved', id: last.id };
@@ -4024,10 +4012,7 @@ export function ask(question: string, scope: AskScope = state.barScope, suggeste
   if (open?.fresh) return askAs({ ...asNew(words), suggested }, scope);
   const waiting = open?.clarify && pendingTurn(open.clarify.id);
   if (waiting && sameScope(waiting.scope, scope)) {
-    const previous = waiting.clarification;
-    const known = waiting.clarification_breaks ?? (previous?.includes('\n') ? undefined : []);
-    const cuts = previous && known ? [...known, previous.length] : words.includes('\n') ? known : undefined;
-    const reply = { ...waiting, clarification: [previous, words].filter(Boolean).join('\n'), ...(cuts ? { clarification_breaks: cuts } : {}) };
+    const reply = { ...waiting, clarification: [...(waiting.clarification ?? []), words] };
     const prompt = open.clarify;
     const live = prompt && prompt.kind !== 'saved' ? prompt.how : typedPending(reply);
     // A typed detail can correct an automatic match. An explicit topic stays fixed.
@@ -4046,41 +4031,36 @@ export function ask(question: string, scope: AskScope = state.barScope, suggeste
 /** Persist the submission, check its prior sources, then run research. Retries and resolver continuations reuse the original row. */
 async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promise<void> {
   const authored = pending ? pending.authored : how.kind === 'typed' && !how.suggested;
-  const detail = pending?.clarification === undefined ? {} : { clarification: pending.clarification,
-    ...(pending.clarification_breaks ? { clarification_breaks: pending.clarification_breaks } : {}) };
+  const detail = pending?.clarification === undefined ? {} : { clarification: pending.clarification };
   const started = pending ? Date.parse(pending.asked_at) : Date.now();
   const account = expect();
   if (!account || askBusy()) return;
   const subjects = how.researchSubjects;
   const fromId = 'turn' in how ? how.turn : how.follows;
   const built = fromId === null ? null : turnOf(fromId) ?? null;
-  // Own words and choices continue a turn only in its conversation's home; Ask again and everywhere use the turn itself.
-  const chain = how.kind === 'everywhere' ? undefined : chainAt(built, scope);
+  // Own words and choices continue a turn only in its conversation's home; Ask again uses the turn itself.
+  const chain = chainAt(built, scope);
   const from = 'follows' in how && !chain ? null : built;
   const home = from && (how.kind === 'typed' || (how.kind === 'choice' && how.placed)) ? homeTurns(chain, scope) : [];
   const older = from ? earlierTurns(home, from) : [];
   let derived: Derived | null = null;
-  let text: string | null = how.kind === 'typed' ? how.question : null;
-  let typed: string | null = text;
-  if (how.kind !== 'typed') {
+  let text: string | undefined;
+  let typed: string;
+  if (how.kind === 'typed') text = typed = how.question;
+  else {
     if (!from && how.kind !== 'choice') return;
     const [before, read] = [state.ask?.seq, timelineSeq];
-    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'choice' ? undefined : how.kind);
+    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'again');
     // Asked meanwhile, Ask closed or moved to another thread, the timeline forgotten, or another account: this one is not asked.
     if (state.ask?.seq !== before || read !== timelineSeq || askBusy() || !sameAccount(account)) return;
-    typed = how.kind === 'choice' ? how.typed : from?.typed ?? null;
+    typed = how.kind === 'choice' ? how.typed : from!.typed;
     if (how.kind === 'choice' && !derived.choiceReadable) {
       text = typed;
       // Only the wording lost its source. Keep the live topic, placement, and links for this request and its retry.
-      if (typed !== null) how = { kind: 'typed', question: typed, follows: how.follows, placed: how.placed, candidate: how.candidate, links: how.links, researchSubjects: subjects };
-    } else text = how.kind === 'choice' ? how.question : derived.question ?? null;
-    if (how.kind === 'everywhere' && from?.recalled !== undefined) typed = text;
+      how = { kind: 'typed', question: typed, follows: how.follows, placed: how.placed, candidate: how.candidate, links: how.links, researchSubjects: subjects };
+    } else text = how.kind === 'choice' ? how.question : derived.question;
   }
-  if (!text) {
-    if (how.kind === 'choice' && state.ask) set({ ask: { ...state.ask, clarify: null } });
-    if (from?.recalled !== undefined && (how.kind === 'again' || how.kind === 'everywhere')) set({ toast: 'The live question could not be verified.' });
-    return;
-  }
+  if (!text) { set({ toast: 'The live question could not be verified.' }); return; }
   const again = how.kind === 'again';
   if (!state.ask) void checkTimeline();
   const page = state.ask ? undefined : meetingPage();
@@ -4102,10 +4082,10 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   });
   // Commit the person's submission before starting research. A retry replaces the same row.
   // A clicked choice may name a private source. Its original pending row can regenerate the choices under current access on restart.
-  if (typed !== null && how.kind !== 'choice' && (!subjects || pending?.clarification !== pendingTurn(id)?.clarification)) {
+  if (how.kind !== 'choice' && (!subjects || pending?.clarification !== pendingTurn(id)?.clarification)) {
     pending = { id, asked_at: new Date(started).toISOString(), text: pending?.text ?? typed, scope, follows: from?.id ?? null,
-      ...(authored === undefined ? {} : { authored }),
-      ...(how.kind === 'again' || how.kind === 'everywhere' ? { action: how.kind } : {}),
+      authored,
+      ...(how.kind === 'again' ? { action: how.kind } : {}),
       ...(how.kind === 'typed' && !how.placed ? { fixed: true } : {}),
       ...(how.kind === 'typed' && how.candidate ? { candidate: true } : {}),
       ...detail };
@@ -4129,12 +4109,12 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
       how = { ...own, kind: 'choice', question: text, typed, carried: selection.carried };
     } else how = own;
   }
-  // Ask everywhere carries nothing: its turn is in another scope. A typed follow-up names its conversation's label (R2).
-  const previous = !from || how.kind === 'everywhere' || derived?.question === undefined ? null
+  // A typed follow-up names its conversation's label (R2).
+  const previous = !from || derived?.question === undefined ? null
     : previousOf(from, again ? 'ask_again' : 'follow_up', derived.checks, askText(text), scope, derived.question, how.kind === 'typed' ? chain?.sent : undefined,
       'candidate' in how ? how.candidate : undefined, subjects);
-  // Placed among all conversations but the one it continues; a follow-up none of whose turn may go stays where it was typed.
-  const toPlace = (how.kind === 'typed' || how.kind === 'choice') && how.placed && (from === null || previous !== null);
+  // Placed among all conversations but the one it continues.
+  const toPlace = (how.kind === 'typed' || how.kind === 'choice') && how.placed;
   const carries = askCarries(askText(text), scope, previous, from ? earlierOf(home, from, derived?.found ?? null) : [],
     toPlace ? otherChains(chains(), scope, target?.id ?? null) : null, subjects,
     from && previous?.purpose === 'follow_up' ? messagesThrough(homeTurns(chain, scope), from, state.timeline.entries, pending?.id) : undefined,
@@ -4204,16 +4184,14 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const joins = [...(goesOn !== null && landed === id ? [goesOn] : []), ...linked.map(other => other.newest.id)];
   // Its conversation's label is kept only when every word of it was typed there (R2): in the conversation it goes on,
   // in those it joins, or as this question.
-  const words = [...(chainOf(goesOn)?.questions ?? []), ...linked.flatMap(other => other.questions), ...(typed === null ? [] : [askText(typed)])];
+  const words = [...(chainOf(goesOn)?.questions ?? []), ...linked.flatMap(other => other.questions), askText(typed)];
   const question = subjects && pending ? clarifiedWords(pending) : full ?? text;
   const dependencies = subjects?.map(subject => subjectCitation(subject.citation));
   const quoted = again ? from?.recalled : recalled?.map(index => carries.messages![index]!);
   const turn: TimelineTurn = {
-    id, asked_at: new Date(started).toISOString(), text: pending?.text ?? text, question, scope, answer: kept,
-    ...(authored === undefined ? {} : { authored }),
+    id, asked_at: new Date(started).toISOString(), text: pending?.text ?? typed, question, scope, answer: kept, authored,
     ...(dependencies ? { subject_citations: dependencies } : {}), ...(quoted === undefined ? {} : { recalled: quoted }),
-    ...detail, citations_complete: true,
-    ...(typed === null ? {} : { typed: pending ? clarifiedWords(pending) : typed }), follows: from?.id ?? null,
+    ...detail, typed: pending ? clarifiedWords(pending) : typed, follows: from?.id ?? null,
     ...(since === undefined ? {} : { since }), ...(how.kind === 'again' ? { again_of: how.turn } : {}), thread: landed, carried,
     ...(joins.length === 0 ? {} : { continues: joins }), ...(labelOf([{ label }], words) === undefined ? {} : { label }),
   };
@@ -4264,7 +4242,7 @@ export function askProgress(notice: AskProgressNotice): void {
  */
 export function askAgain(id: string): void {
   const turn = turnOf(id);
-  if (!turn || askBusy() || (turn.recalled !== undefined && !askAgainOffered(turn))) return;
+  if (!turn || askBusy() || !askAgainOffered(turn)) return;
   void askAs({ kind: 'again', turn: id }, turn.scope);
 }
 
@@ -4284,12 +4262,6 @@ export function chooseClarified(choice: AskChoice): void {
   void askAs({ ...how, kind: 'choice', question: choice.question, typed, carried, placed: alternatives }, clarify.scope, pendingTurn(clarify.id));
 }
 
-/**
- * What a line or a quick reply calls a conversation none of whose turns kept the person's words: never its first
- * heading, which a model may have written (R2). Only the door lists one by that heading.
- */
-const UNNAMED_CONVERSATION = 'an earlier conversation';
-
 interface ThreadChoice {
   readonly id: string;
   readonly name: string;
@@ -4300,7 +4272,7 @@ export function clarifyThreads(current: State = state): ThreadChoice[] {
   const clarify = current.ask?.clarify;
   if (clarify?.kind !== 'threads') return [];
   return [...new Set(clarify.threads.flatMap(id => chainOf(id, current) ?? []))]
-    .filter(chain => sameScope(chain.home, clarify.scope)).map(chain => ({ id: chain.id, name: chain.own ?? UNNAMED_CONVERSATION }));
+    .filter(chain => sameScope(chain.home, clarify.scope)).map(chain => ({ id: chain.id, name: chain.label }));
 }
 
 export async function chooseThread(id: string): Promise<void> {
@@ -4335,7 +4307,7 @@ async function markClarification(row: PendingTurn, account: Expect): Promise<voi
 }
 
 function clarifiedWords(turn: PendingTurn): string {
-  return turn.clarification ? [turn.text, turn.clarification].join('\n') : turn.text;
+  return [turn.text, ...(turn.clarification ?? [])].join('\n');
 }
 
 function typedPending(row: PendingTurn): Extract<AskHow, { kind: 'typed' }> {
@@ -4370,7 +4342,7 @@ export function toggleTurn(id: string, anchor = false): void {
   const turn = turnOf(id);
   if (!view || !turn) return;
   const opened = view.opened === id && (!anchor || (!view.clarify && view.openedAt === view.asked.length)) ? null : id;
-  const thread = opened !== null && view.thread?.id === threadIdOf(turn) ? { ...view.thread, entered: true } : view.thread;
+  const thread = opened !== null && view.thread?.id === turn.thread ? { ...view.thread, entered: true } : view.thread;
   set({ ask: { ...view, thread, opened, openedAt: view.asked.length, focus: null, ...(opened ? { fresh: false } : {}), ...(anchor && opened ? { clarify: null } : {}) } });
   const sources = state.sources;
   if (sources?.open != null && !shownTurns().some(turn => turn.id === sources.turn)) {
@@ -4390,7 +4362,7 @@ function openTurn(id: string): void {
   const turn = turnOf(id);
   if (!turn || !expect()) return;
   emptyBar();
-  void openThread(threadIdOf(turn), id);
+  void openThread(turn.thread, id);
 }
 
 /** Open this scope’s transcript, including any interrupted turn. */
@@ -4448,7 +4420,7 @@ function goToHome(home: AskScope, project: ProjectSummary | undefined): void {
 function showThread(id: string, at: string | null, entered: boolean): void {
   const view = newAsk({ id, entered });
   const turn = turnOf(at);
-  const opened = turn !== undefined && threadIdOf(turn) === id && sameScope(turn.scope, state.barScope) ? turn.id : null;
+  const opened = turn !== undefined && turn.thread === id && sameScope(turn.scope, state.barScope) ? turn.id : null;
   set({ ask: { ...view, opened, focus: opened } });
   startSources(opened ?? undefined);
   void checkTimeline(turnOf(opened));
@@ -4589,8 +4561,8 @@ export function answerOfTask(itemId: string, current: State = state): TimelineTu
 export function openAnswerOfTask(itemId: string): void {
   const turn = answerOfTask(itemId);
   if (!turn || askBusy()) return;
-  if (sameScope(turn.scope, state.barScope)) showThread(threadIdOf(turn), turn.id, true);
-  else void openThread(threadIdOf(turn), turn.id);
+  if (sameScope(turn.scope, state.barScope)) showThread(turn.thread, turn.id, true);
+  else void openThread(turn.thread, turn.id);
 }
 
 function activeTurn(current: State = state): TimelineTurn | undefined {

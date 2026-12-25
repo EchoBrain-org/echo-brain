@@ -60,8 +60,9 @@ function sixTurns(): TimelineTurn[] {
 }
 
 function kept(id: string, answer: Answer, days = 1, question = QUESTION): TimelineTurn {
-  return { id: `00000000-0000-4000-8000-${id.padStart(12, '0')}`, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
-    question, scope: GLOBAL, answer };
+  const turn = `00000000-0000-4000-8000-${id.padStart(12, '0')}`;
+  return { id: turn, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
+    question, scope: GLOBAL, answer, authored: true, typed: question, follows: null, thread: turn, carried: [] };
 }
 
 const finding = (states: Readonly<Record<string, string>>): Handler => params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>
@@ -495,13 +496,6 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
     const gone = await reopenedWith(params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>
       ({ state: citation.kind === 'source_revision' ? 'unreadable' : 'same' })) }), kept('2', both()));
     expect(foot(gone.thread)).toBe('1 source · Apollo');
-  });
-
-  it('shows the count alone for a turn kept before its sources said where they are filed', async () => {
-    yours(APOLLO, BEACON);
-    const answer = both();
-    const before: Answer = { ...answer, sources: answer.sources.map(({ cited, ...source }) => ({ ...source, cited: (({ projects: _projects, ...rest }) => rest)(cited!) })) };
-    expect(foot((await reopened({}, kept('3', before))).thread)).toBe('2 sources');
   });
 });
 
