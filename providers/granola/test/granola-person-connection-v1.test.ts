@@ -160,6 +160,17 @@ describe('Granola verified account and meeting listings', () => {
       expect(calls).toHaveLength(before);
     } finally { db.close(); }
   });
+  it.each(['account', 'workspace'] as const)('saves no folder when Granola answers a save as another %s', async change => {
+    const db = new Database(':memory:');
+    try {
+      let signedIn = account();
+      const { service } = await connected(db, name => name === 'get_account_info' ? signedIn : folders, { role: 'lead', revision: 1 });
+      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111' };
+      signedIn = change === 'account' ? account('other@example.test') : account(undefined, '00000000-0000-4000-8000-000000000002');
+      await expect(service.projectSet({ access_token: 'session', request: { ...request, expected_revision: null, containers: [folder] } })).rejects.toMatchObject({ code: 'stale_access_state' });
+      expect(service.projectRead({ access_token: 'session', request }).mapping).toBeNull();
+    } finally { db.close(); }
+  });
   it.each(['account', 'workspace', 'plan', 'full'] as const)('invalidates a read when %s changes', async change => {
     const db = new Database(':memory:');
     try {

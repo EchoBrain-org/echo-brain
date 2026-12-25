@@ -46,7 +46,7 @@ function fixture(previousKeys: readonly string[] = []) {
     if (parsed.pathname === '/oauth/token/accessible-resources') body = [{ id: resourceCloud, url: resourceSite, scopes }];
     else if (parsed.pathname.endsWith('/myself')) body = { accountId: account, active: true, accountType: 'atlassian' };
     else if (parsed.pathname.endsWith('/project/ECHO') || parsed.pathname.endsWith('/project/10000') || previousKeys.some(key => parsed.pathname.endsWith(`/project/${key}`))) body = { id: '10000', key: 'ECHO', name: 'Echo Platform', self: `${site}/rest/api/3/project/10000`, ...(parsed.searchParams.get('expand') === 'projectKeys' ? { projectKeys: [...previousKeys, 'ECHO'] } : {}) };
-    else if (parsed.pathname.endsWith('/project/OTHER') || parsed.pathname.endsWith('/project/99999')) body = { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` };
+    else if (['OTHER', '99999', 'GHOST'].some(key => parsed.pathname.endsWith(`/project/${key}`))) body = { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` };
     else if (parsed.pathname.endsWith('/project/search')) body = { isLast: true, values: [{ id: '10000', key: 'ECHO', name: 'Echo Platform', self: `${site}/rest/api/3/project/10000` }, { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` }] };
     else if (parsed.pathname.endsWith('/search/jql')) body = { issues: [{ id: '10001' }], isLast: true };
     else if (parsed.pathname.endsWith('/issue/10001') || parsed.pathname.endsWith('/issue/bulkfetch')) {
@@ -505,6 +505,13 @@ describe('ECHO project to Jira project setting', () => {
       const changed = await f.service.projectSet({ access_token: f.token, request: command(saved.revision, 'OTHER') });
       expect(read(f).mapping).toEqual(changed.mapping);
       expect(changed.mapping?.containers[0]?.id).toBe('99999');
+    } finally { f.database.close(); }
+  });
+  it('refuses a key Jira answers with another project for', async () => {
+    const f = fixture(); try {
+      await f.connected();
+      await expect(f.service.projectSet({ access_token: f.token, request: command(null, 'GHOST') })).rejects.toMatchObject({ code: 'invalid_output' });
+      expect(read(f).mapping).toBeNull();
     } finally { f.database.close(); }
   });
   it('removes a mapping after Disconnect without Jira access', async () => {
