@@ -174,8 +174,12 @@ re-runs the meeting and the reservation consumes the grant. A failure on a
 later attempt, any failure after model output, a timeout and a shutdown cancel
 all park as above, so a meeting gets at most one automatic retry. While it
 waits there is no held row, so the owner's status names no operator step.
-OpenRouter's out-of-credit refusal (402) is not marked, so it parks the
-meeting.
+
+**Known gap: out of credit.** OpenRouter's out-of-credit refusal (402) is not
+marked `unbilled`, so it gets no free retry. While credit is out, the cycle
+parks every meeting it reaches, and each one needs an operator
+`retry-extraction` grant. The missing piece is a provider-unavailable rule that
+spends no attempts.
 
 **Imports during an extraction.** Another import that lands, or an unrelated
 import cancelled, while a meeting is being extracted does not discard the paid
