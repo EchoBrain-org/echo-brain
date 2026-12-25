@@ -92,6 +92,13 @@ describe('durable common source admission',()=>{
     db.prepare('UPDATE authority_person_updates_v2 SET payload_sha256=? WHERE context_id=?').run(`sha256:${'0'.repeat(64)}`,id);
     expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,pulled.source,pulled.scope))()).toThrow('Person text V3 custody integrity failed');
   });
+  it('refuses a note no custody row holds',()=>{
+    const {db}=fixture();
+    insertNote(db,seedActor(db),{request_id:'11111111-1111-4111-8111-111111111111',title:'Team note',text:'hardware handoff',audience:'team'});
+    const pulled=new SqlitePersonTextSourceInboxV1(db).next()!;
+    const missing={...pulled.source,item:{...pulled.source.item,external_id:`ctx_${'0'.repeat(64)}`}};
+    expect(()=>db.transaction(()=>assertPersonSourceAdmissionV1(db,missing,pulled.scope))()).toThrow('Person text source is not in accepted custody');
+  });
   it('refuses a retired V2 note envelope, even over a V2 row (ADR-0048)',()=>{
     const {db}=fixture();
     const actor=seedActor(db);
@@ -118,6 +125,8 @@ describe('durable common source admission',()=>{
     expect(db.prepare('SELECT content_json FROM authority_source_contents_v1').pluck().all().join(' ')).not.toContain('poison body');
     for(const version of [1,2,3])expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',?,'ctx_missing','invalid_retained_text',?)").run(version,at)).toThrow('must bind');
     expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',2,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('must bind');
+    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_other',3,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('must bind');
+    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',3,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('UNIQUE');
     expect(()=>db.prepare("UPDATE authority_person_text_source_failures_v1 SET disposition='invalid_retained_text'").run()).toThrow('immutable');
     expect(()=>db.prepare('DELETE FROM authority_person_text_source_failures_v1').run()).toThrow('denied');
   });

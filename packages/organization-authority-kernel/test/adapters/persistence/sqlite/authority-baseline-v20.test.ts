@@ -85,6 +85,41 @@ describe("Authority baseline V20", () => {
     expect(AUTHORITY_BASELINE_SCHEMA_VERSION).toBe(20);
   });
 
+  describe.each([
+    ["note", (database: Database.Database, audience: readonly [string, string | null, readonly string[]]) => database.prepare(`INSERT INTO authority_person_updates_v2
+      (organization_id, principal_id, membership_id, membership_type, request_id, request_version, context_id, payload_sha256, title, text, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+      VALUES (?, ?, ?, 'owner', 'text-v3', 3, ?, ?, 'Design note', 'Original text', ?, ?, '[]', ?, ?)`)
+      .run(ORG, PRINCIPAL, MEMBERSHIP, CONTEXT, SHA, audience[0], audience[1], JSON.stringify(audience[2]), NOW)],
+    ["document", (database: Database.Database, audience: readonly [string, string | null, readonly string[]]) => database.prepare(`INSERT INTO authority_person_documents_v1
+      (document_id, organization_id, principal_id, membership_id, membership_type, request_id, request_version, filename, title, detected_media_type, original_size, original_sha256, payload_sha256, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+      VALUES (?, ?, ?, ?, 'owner', 'document-v2', 2, 'brief.txt', 'Brief', 'text/plain', 5, ?, ?, ?, ?, '[]', ?, ?)`)
+      .run(DOCUMENT, ORG, PRINCIPAL, MEMBERSHIP, SHA, SHA, audience[0], audience[1], JSON.stringify(audience[2]), NOW)],
+  ] as const)("the stored audience of a %s", (_kind, store) => {
+    function withProjects(): Database.Database {
+      const database = seeded();
+      seedProject(database, PROJECT_B, "Project B");
+      return database;
+    }
+
+    it.each([
+      ["only_me", null, []], ["team", null, []], ["project", PROJECT, [PROJECT]], ["projects", null, [PROJECT, PROJECT_B]],
+    ] as const)("admits %s with the projects that kind names", (...audience) => {
+      expect(() => store(withProjects(), audience)).not.toThrow();
+    });
+
+    it.each([
+      ["only_me", PROJECT, []], ["team", PROJECT, []], ["only_me", null, [PROJECT]], ["team", null, [PROJECT]],
+      ["project", null, [PROJECT]], ["project", PROJECT, []], ["project", PROJECT, [PROJECT, PROJECT_B]], ["project", PROJECT, [PROJECT_B]],
+      ["projects", PROJECT, [PROJECT, PROJECT_B]], ["projects", null, []],
+    ] as const)("refuses %s with project %s and the set %j", (...audience) => {
+      expect(() => store(withProjects(), audience)).toThrow(/CHECK/u);
+    });
+
+    it("refuses a project no row holds", () => {
+      expect(() => store(withProjects(), ["project", PROJECT_C, [PROJECT_C]])).toThrow(/FOREIGN KEY/u);
+    });
+  });
+
   describe("follow-ups from a chat (ADR-0053)", () => {
     const ITEM = "itm_0123456789abcdef0123456789abcdef";
     const OTHER_PRINCIPAL = "prn_22222222-2222-4222-8222-222222222222";
