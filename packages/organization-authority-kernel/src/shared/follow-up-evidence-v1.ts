@@ -41,9 +41,7 @@ export const FOLLOW_UPS_SOURCE_DESCRIPTOR_V1: FollowUpsSourceDescriptorV1 = Obje
   source_id: FOLLOW_UPS_SOURCE_ID_V1,
   kind: FOLLOW_UP_EVIDENCE_KIND_V1,
   selector: FOLLOW_UPS_SELECTOR_V1,
-  // Content only: what it filters on, and which dates it has, are its capabilities (research tool contract v1). A due date
-  // belongs to the item it follows and shows only once that item is read, so it is not a date a list can filter on.
-  description: "Shared follow-ups of approved decisions: what a decision asked of a ticket, page, record or meeting action, with its owner, status and decision, and the due date its tool shows. Search matches the decision's title and first line, the expected change, a ticket key and the owner's name, never words inside a ticket or page.",
+  description: "Follow-ups from approved decisions and chats, including the asker's unsent drafts. Each shows its status, owner or \"No owner yet\", and any due date. A follow-up may include the expected change, the decision and a link to the item it concerns.",
   metadata_only_list: false,
   capabilities: Object.freeze({
     filters: Object.freeze({ status: Object.freeze(['open', 'done']), owner: 'name' as const }),

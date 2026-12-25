@@ -85,8 +85,8 @@ const ARGUMENT_DESCRIPTIONS = Object.freeze({
   id: "A request-owned evidence id from seen, opened, search, list, or related evidence, such as E8.",
   source: "An exact selector from source_catalog, such as meetings, documents, or a registered source selector; omit for search across available sources.",
   kind: "A kind the source's capabilities.filters.kind allows, such as decision, action or rationale for meetings.",
-  status: "A status the source's capabilities.filters.status allows: open or done for meeting actions and follow-ups, active or archived for projects. To find decisions use kind=decision and omit status; decided is not a status.",
-  owner: "A person's name, for a source whose capabilities.filters has owner (meeting actions, follow-ups). Owner attributes are not indexed as approved-record text; use this filter for assignments.",
+  status: "Use open or done for meeting actions and follow-ups, active or archived for projects. Omit status for drafts and unassigned work. Open excludes unsent drafts. For decisions use kind=decision alone.",
+  owner: "A person's name for assigned meeting actions or follow-ups. For unassigned drafts, follow_ups also accepts \"No owner yet\" without status. Omit owner to find unassigned meeting actions.",
   role: "lead or member, for a source whose capabilities.filters has role (projects: the asker's role in each).",
   channel: "A channel name, without #. Supply it when source_catalog says requires_channel; omit where unsupported.",
   since: "Inclusive lower calendar-day bound, exactly YYYY-MM-DD in the request time_zone, without a time or UTC offset. Use equal since and until for one day.",
@@ -935,13 +935,19 @@ export function repairInput(user: unknown, rejected: unknown, reason: string): R
  */
 export const TASK_RULE_PROMPT = "There is no question from a person; the task below replaces it.";
 
+export const FOLLOW_UP_OWNERSHIP_GUIDANCE_V1 = [
+  "- Use separate which_items needs for a person's commitments and work awaiting an owner. Apply dates only to the part they qualify. Never use since, until or date_field for follow-up deadlines. Check due_at on each returned row.",
+  "- For general unassigned work, use both unfiltered lists below. The status=open filter excludes all unsent drafts. Look for \"No owner yet\" and \"not sent yet\" together in follow_ups and \"none recorded\" in meeting actions. Skip done and not relevant.",
+  "- For unassigned drafts alone, you can list {\"source\":\"follow_ups\",\"owner\":\"No owner yet\"} without a status filter.",
+  "- Example actions for unassigned work plus a person's open follow-ups (use asked_by for \"my\").",
+  "[{\"tool\":\"list\",\"args\":{\"source\":\"follow_ups\"}},{\"tool\":\"list\",\"args\":{\"source\":\"meetings\",\"kind\":\"action\"}},{\"tool\":\"list\",\"args\":{\"source\":\"follow_ups\",\"owner\":\"Jules\",\"status\":\"open\"}}]",
+].join("\n");
+
 export const FOLLOW_UPS_STEP_GUIDANCE = [
-  "Follow-ups (source \"follow_ups\") are ECHO's shared follow-ups of approved decisions: each is what one decision asked of one ticket, page, record or meeting action. A follow-up's attributes give its owner, its status (open, done, not sent yet, or not relevant) and any due date; its text says what it is on, what the decision expects and the decision.",
-  "- For what a person has to do, owns or is waiting on (\"my open tasks\", \"what is Mara working on\"), list follow_ups with \"owner\" set to their name (asked_by for \"I\" and \"my\"), and \"status\": \"open\" when the question is about open work.",
-  "- For who owns a piece of work, search follow_ups for its ticket key (such as THERM-48) unchanged, or for the decision's words.",
-  "- Follow-up search matches only the decision's title and first line, the expected change, a ticket key and the owner's name, never words inside a ticket or page: search the ticket or page source for those.",
-  "- A follow-up's status is ECHO's state of the follow-up, not the status of the ticket or page it is on; when the question asks for that, read the ticket or page itself.",
-  "- A follow-up's dates are ECHO's own: created, sent (to its owner) and reassigned; list follow_ups by them with since, until and date_field. Its due date belongs to the item it follows and is never a filter. Its \"decision\" link names the decision's records: open them for its meeting, participants and approval.",
+  "Follow-ups (source \"follow_ups\") come from approved decisions or chats. Only the creator sees an unsent chat draft.",
+  FOLLOW_UP_OWNERSHIP_GUIDANCE_V1,
+  "- Search follow_ups for the task, expected change, owner's name, exact ticket key (such as THERM-48), the decision's title or first line, or the follow-up's own due day. Open its \"decision\" link when you need the meeting, participants or approval.",
+  "- A follow-up's status describes the follow-up itself. For a ticket's or page's own status or contents, read that source.",
 ].join("\n");
 
 export const FOLLOW_UPS_ANSWER_GUIDANCE = [

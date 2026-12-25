@@ -432,15 +432,22 @@ export function createPersonFollowUpsEvidenceSourceV1(options: CreatePersonFollo
       const owner = input.owner === undefined ? undefined : input.owner.normalize('NFC').trim().replace(/^@/u, '').trim();
       if (owner !== undefined && owner.length === 0) invalid('owner must be a person\'s name such as "Dana", or "me"');
       if (input.status !== undefined && input.status !== 'open' && input.status !== 'done') invalid('status must be "open" or "done"');
-      const selection = JSON.stringify({ owner: owner?.toLowerCase() ?? null, status: input.status ?? null, window: window ?? null });
+      const ownerKey = owner?.toLowerCase();
+      const selection = JSON.stringify({ owner: ownerKey ?? null, status: input.status ?? null, window: window ?? null });
       const after = input.cursor === undefined ? undefined : cursors.after(input.cursor, selection);
       const view = visible(input.signal);
       const { context } = view;
       // By membership, never another member whose name holds theirs.
       const asker = owner !== undefined && (ASKER.has(owner.toLowerCase()) || spelled(owner) === spelled(askerName()));
       const status = input.status;
-      const selected = context.assessed.filter(({ row }) => (status === undefined || followUpInStatusV1(row.state, status)) &&
-        (owner === undefined || (!unowned(row) && (asker ? row.owner_membership_id === viewer.membership : followUpOwnerMatchesV1(openItemNameV1(context.people, row.owner_membership_id), owner)))));
+      const unassigned = !asker && ownerKey === NO_OWNER.toLowerCase();
+      const selected = context.assessed.filter(({ row }) => {
+        if (status !== undefined && !followUpInStatusV1(row.state, status)) return false;
+        if (owner === undefined) return true;
+        if (unassigned) return unowned(row) && row.state === 'unsent';
+        if (unowned(row)) return false;
+        return asker ? row.owner_membership_id === viewer.membership : followUpOwnerMatchesV1(openItemNameV1(context.people, row.owner_membership_id), owner);
+      });
       const matching = selected.filter(({ row }) => inWindow(row, window)).sort((left, right) => newestFirst(left.row, right.row));
       const following = after === undefined ? matching : matching.filter(({ row }) => newestFirst(after, row) < 0);
       const page = following.slice(0, size);
