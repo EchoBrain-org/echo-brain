@@ -40,8 +40,3 @@ export function savedResult(read) {
     ...(read.error === undefined ? {} : { error: read.error }),
   };
 }
-
-/** How long to keep polling: the run's own deadline plus margin for the read. */
-export function pollDeadlineMs(budget) {
-  return (budget === "live" ? 90_000 : 300_000) + 60_000;
-}

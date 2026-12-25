@@ -7,10 +7,15 @@ it was given. Design: [`docs/product/2026-10-06-research-loop-eval-v1.md`](../..
 
 Two triggers run the same loop:
 
-- **Ask**: a typed question, live budget (90 s), graded on the research result
-  and the answer.
+- **Ask**: a typed question, live budget, graded on the research result and the
+  answer.
 - **Approved record** (replaces Check): an approved meeting record, background
-  budget (5 min), graded on the research result and the impact card.
+  budget, graded on the research result and the impact card.
+
+Neither budget sets a time limit
+([Ask and research](../../../docs/architecture/ask-and-research.md)). The
+runner waits until the Authority ends the run, so a slow run is graded on its
+result and its time counts as cost.
 
 Sweeps were retired on 2026-11-08
 ([open items and Home v1](../../../docs/product/2026-10-08-open-items-and-home-v1.md),
