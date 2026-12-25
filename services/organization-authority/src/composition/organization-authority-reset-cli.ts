@@ -60,6 +60,6 @@ export function runOrganizationAuthorityResetCli(
     created_at: flags["--created-at"]!,
     creating_artifact_revision: flags["--artifact-revision"]!,
   });
-  io.stdout(`${canonicalJson(result as never)}\n`);
+  io.stdout(`${canonicalJson(result)}\n`);
   return 0;
 }
