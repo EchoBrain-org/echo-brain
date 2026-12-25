@@ -92,7 +92,7 @@ describe('where a question belongs, on /v7 (ADR-0056)', () => {
       schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'clarify', citations: [], parts: [],
       question: 'when does the Halvorsen quote expire?', ...placed,
     });
-    expect(terminal.receipt).toMatchObject({ looked_through: 0, rows: [] });
+    expect(terminal.receipt).toEqual({ looked_through: 0 });
     expect(calls).toHaveLength(1);
     expect(JSON.parse(resolver[0]!.user_prompt).threads).toEqual(THREADS.map((thread, index) => ({ n: index + 1, questions: thread.questions, last_asked_on: thread.asked_at.slice(0, 10) })));
     // The fixture's own setup opened items as Ari; the asker opened nothing.
@@ -335,22 +335,20 @@ describe('labels on /v7 (ADR-0057)', () => {
   const THREAD_LABEL = 'launch: blocking, tasks';
   const TASKS_QUESTION = 'And what are my open tasks?';
 
-  it.each([true, false])('answers with the open thread\'s label only to a request that reads labels (labels: %s), and keeps none of it', async labels => {
+  it('answers with the open thread\'s label, and keeps none of it', async () => {
     const f = await sentFixture();
     const tasks = myOpenTasksPlanner();
     const { model, resolver } = withThreadResolver([{ thread: 'open', resolution: 'same', label: THREAD_LABEL }], tasks.model);
     const previous = { ...following(latestLaunchTurn, [launchTurn]), label: 'launch: blocking' };
-    const request = { ...body({ previous, threads: [{ ...THREADS[0]!, label: 'Halvorsen quote: expire' }, ...THREADS.slice(1)], question: TASKS_QUESTION }), ...(labels ? { labels: true } : {}) };
+    const request = body({ previous, threads: [{ ...THREADS[0]!, label: 'Halvorsen quote: expire' }, ...THREADS.slice(1)], question: TASKS_QUESTION });
     const answer = await streamedAnswer(await ask(await v7(f, model), { body: request }));
-    expect(answer).toMatchObject({ outcome: 'answered', question: TASKS_QUESTION });
-    if (labels) expect(answer).toMatchObject({ label: THREAD_LABEL });
-    else expect(answer).not.toHaveProperty('label');
+    expect(answer).toMatchObject({ outcome: 'answered', question: TASKS_QUESTION, label: THREAD_LABEL });
     // The checked previous turn keeps its label: the resolver reads both labels the request carried.
     const shown = JSON.parse(resolver[0]!.user_prompt) as { readonly open: { readonly label?: string }; readonly threads: readonly { readonly label?: string }[] };
     expect([shown.open.label, shown.threads[0]!.label]).toEqual(['launch: blocking', 'Halvorsen quote: expire']);
     // Nothing new is stored, logged or audited (T4).
     const written = auditText(f);
-    for (const text of [THREAD_LABEL, 'launch: blocking', 'Halvorsen quote: expire', '"label"', '"labels"']) expect(written, text).not.toContain(text);
+    for (const text of [THREAD_LABEL, 'launch: blocking', 'Halvorsen quote: expire', '"label"']) expect(written, text).not.toContain(text);
   });
 });
 

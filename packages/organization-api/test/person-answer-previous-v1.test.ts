@@ -163,6 +163,7 @@ describe('what an answer to the previous turn carries (ADR-0047)', () => {
       clarified({ recalled: [] }), answered({ recalled: [0], since: { statements: [] } }),
       { ...quote, thread: { kind: 'new' } }, { ...miss, thread: { kind: 'new' } },
       { ...quote, outcome: 'clarify', thread: { kind: 'other', threads: [0] } },
+      { ...quote, notice: 'One meeting was not read.' }, { ...quote, follow_ups: ['itm_0f6c1a2e3b4d4c5e8f90123456789abc'] },
       ...[[0, 0], [-1], [0.5], ['1'], null].map(recalled => answered({ recalled })),
     ]) expect(() => validatePersonAnswerResponseV8(invalid)).toThrow();
   });

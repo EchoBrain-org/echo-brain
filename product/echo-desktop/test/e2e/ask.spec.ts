@@ -27,8 +27,8 @@ test('global Ask reads Jira live and opens its ticket inline', async () => {
   await expect(page.getByTestId('answer')).toBeVisible();
   expect(run.calls().filter(call => call.path.endsWith('/person/ask')).map(call => ({ path: call.path, body: call.body })))
     // A typed question is one to be placed among your conversations (ADR-0056): with none yet, the list it carries is
-    // empty. The desktop requests labels and accepts clarification from research.
-    .toEqual([{ path: '/v7/person/ask', body: { schema_version: 3, question, threads: [], labels: true, places: true, research_clarification: true } }]);
+    // empty. The desktop accepts clarification from research.
+    .toEqual([{ path: '/v7/person/ask', body: { schema_version: 3, question, threads: [], research_clarification: true } }]);
   await expect(page.getByTestId('statement-text')).toHaveText('ECHO-7 is titled Jira launch.');
   await expect(page.getByTestId('citation')).toHaveCount(0);
   await expect(page.getByTestId('statement-private')).toHaveCount(0);

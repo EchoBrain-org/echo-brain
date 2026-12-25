@@ -1,6 +1,6 @@
 // Each view copies only the fields the renderer needs, so nothing else the client prints can reach it.
 import type {
-  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskScope, AskStep, Audience, ConnectedTools,
+  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
   CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, MemberPage, Opened,
   ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectPage, ProjectSummary, Receipt, RecordPolicy, RecordRead,
   RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
@@ -8,7 +8,7 @@ import type {
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
   validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
-  validateProjectCreateReceiptV1, validateProjectListV2, PERSON_ANSWER_BLOCK_KINDS_V2,
+  validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
   type PersonAnswerCitationV8, type PersonDocumentMediaTypeV1, type PersonListRowV1, type PersonListVisibilityV1, type PersonOpenDocumentV1, type PersonOpenImportedMeetingV1,
@@ -234,45 +234,19 @@ export function recordRead(value: unknown): RecordRead | null {
     ? { record_sha256: record.record_sha256, policy_id: record.policy_id as RecordPolicy } : null;
 }
 
-export function answerView(raw: unknown, scope: AskScope, threads?: number, continued = false, labels = false, researchClarification = false, messages?: readonly string[]): Answer {
-  let line: ReturnType<typeof validatePersonAskProgressResultLineV3>;
-  try {
-    line = validatePersonAskProgressResultLineV3(raw);
-  } catch {
-    // An Authority newer than this desktop may arrange a part in a block this contract does not know.
-    line = validated(validatePersonAskProgressResultLineV3, withKnownBlocks(raw));
-  }
-  const { result, receipt } = line;
-  const { direct, parts, outcome } = result;
+export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious): Answer {
+  const { result, receipt } = validated(validatePersonAskProgressResultLineV3, raw);
+  const { parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
-  if (personAnswerThreadsProblemV1(result, threads, continued, labels, researchClarification) !== null
-      || !personAnswerRecallFitsV1(result.recalled, messages)) throw new ViewError();
-  return { scope, sources, ...(direct === undefined ? {} : { direct }), parts, outcome, receipt: { looked_through: receipt.looked_through },
+  if (personAnswerThreadsProblemV1(result, threads, previous?.purpose, true) !== null
+      || !personAnswerRecallFitsV1(result.recalled, previous?.messages)) throw new ViewError();
+  return { scope, sources, parts, outcome, receipt: { looked_through: receipt.looked_through },
     ...(result.question === undefined ? {} : { question: result.question }),
     ...(result.since === undefined ? {} : { since: result.since.statements }),
     ...(result.choices === undefined ? {} : { choices: result.choices }), ...(result.recalled === undefined ? {} : { recalled: result.recalled }),
     ...(result.follow_ups === undefined ? {} : { follow_ups: result.follow_ups }),
     ...(thread === undefined ? {} : { thread }), ...(merge === undefined ? {} : { merge }), ...(label === undefined ? {} : { label }) };
-}
-
-const BLOCK_KINDS: ReadonlySet<unknown> = new Set(PERSON_ANSWER_BLOCK_KINDS_V2);
-
-function withKnownBlocks(raw: unknown): unknown {
-  const line = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Json : {};
-  const result = line.result !== null && typeof line.result === 'object' && !Array.isArray(line.result) ? line.result as Json : undefined;
-  if (result === undefined || !Array.isArray(result.parts)) return raw;
-  const known = (block: Json) => BLOCK_KINDS.has(block.kind);
-  const parts = result.parts.map(part => {
-    if (part === null || typeof part !== 'object' || !Array.isArray((part as Json).blocks)) return part;
-    const blocks = ((part as Json).blocks as unknown[]).map(block => {
-      if (block === null || typeof block !== 'object' || known(block as Json)) return block;
-      const { statements, title } = block as Json;
-      return { kind: 'text', statements, ...(typeof title === 'string' ? { title } : {}) };
-    });
-    return { ...(part as Json), blocks };
-  });
-  return { ...line, result: { ...result, parts } };
 }
 
 const PRIVATE_VISIBILITY: ReadonlySet<string> = new Set(['only_me', 'approver_only']);
@@ -383,7 +357,7 @@ export function recordView(raw: unknown, asked: RecordRead): ApprovedRecord {
     ...(record.timezone === undefined ? {} : { timezone: record.timezone }),
     all_day: record.all_day,
     ...(record.approved_by === undefined ? {} : { approved_by: shown(record.approved_by) }),
-    participants: record.participants.map(shown), participants_more: record.participants_more,
+    participants: record.participants.map(shown),
     visibility: RECORD_VISIBILITY[record.policy_id],
     decisions: section(record.decisions), actions: section(record.actions), rationales: section(record.rationales),
   };

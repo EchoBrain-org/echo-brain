@@ -1,6 +1,6 @@
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import {
-  validatePersonAnswerResponseV8, validatePersonAskProgressStepEventV3, validatePersonAskReceiptV3, validatePersonFollowUpEvidenceV1, type PersonAskProgressStepEventV3,
+  validatePersonAnswerResponseV8, validatePersonAskProgressStepEventV3, validatePersonFollowUpEvidenceV1, type PersonAskProgressStepEventV3,
   type PersonFollowUpEvidenceV1,
 } from '@echo-brain/organization-api';
 import { describe, expect, it, vi } from 'vitest';
@@ -187,7 +187,7 @@ describe('follow-ups in research and the Ask writer (ADR-0040)', () => {
     expect(JSON.stringify(events)).not.toContain('Mara');
     expect(JSON.stringify(events)).not.toContain(decision.first_line);
     expect(validatePersonAnswerResponseV8(response).citations).toEqual([named[0]]);
-    expect(validatePersonAskReceiptV3(receipt)).toEqual({ looked_through: 2, elapsed_ms: receipt.elapsed_ms, rows: [{ type: 'searched', sources: [{ kind: 'follow_ups' }], found: 2 }, { type: 'read', items: named }] });
+    expect(receipt).toEqual({ looked_through: 2 });
     expect(audits.at(-1)).toMatchObject({ named_citation_digests: [fanCurve, thresholds].map(item => canonicalSha256(item.citation)) });
   });
 

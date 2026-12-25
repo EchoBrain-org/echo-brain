@@ -176,16 +176,18 @@ coordinates and a fresh authorized read.
 ([ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md)) in progress V3; every Ask streams, with or without `--progress`.
 
 - **Reading the stream.** The client reads the server-sent events with the
-  shared progress V3 decoder in `@echo-brain/organization-api`.
+  shared progress V3 decoder in `@echo-brain/organization-api`. The decoder
+  leaves out a step it cannot read; an answer outside the contract, such as
+  one with a block of an unknown kind, fails the Ask.
 - **Output.** It prints each stage, searched or read event as its own
   `{"ok": true, "progress": …}` line, valid as V3; a read may name a
   follow-up, a project, a person, a tool or a tool container. The final line
   keeps the plain Ask's `{"ok": true, "result": …}` and adds the answer's
-  `receipt`.
+  `receipt`: how many items research looked through.
 - **Errors.** An error after the stream started becomes the same client
   error the JSON error response would have produced.
-- **No stream.** An Authority that answers with JSON gets the plain Ask's one
-  final line, with no receipt.
+- **No stream.** A reply without a stream is an error from before it started;
+  any other fails the Ask as `invalid_response`.
 - **Flag rules.** Without `--progress`, the output is the plain Ask's.
   `--live` and `--tickets` are retired: the client refuses them as unknown
   options.

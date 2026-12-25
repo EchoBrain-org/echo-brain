@@ -29,7 +29,7 @@ const decode = (text: string) => decodeAll(createPersonAskProgressDecoderV3(), t
 const askAudits = (f: OpenItemsFixtureV1) => auditBodies(f, 'echo-person-agentic-ask-audit-v1');
 
 describe('follow-ups in an Ask streamed on /v7 (ADR-0039, ADR-0040)', () => {
-  it('streams progress V3: searches name follow-ups, the follow-up it read is named and cited, and the receipt lists it', async () => {
+  it('streams progress V3: searches name follow-ups, the follow-up it read is named and cited, and the receipt counts it', async () => {
     const f = await sentFixture();
     const planner = myOpenTasksPlanner();
     const base = await origin(f, planner.model);
@@ -49,7 +49,7 @@ describe('follow-ups in an Ask streamed on /v7 (ADR-0039, ADR-0040)', () => {
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
     expect(terminal.response.citations).toEqual([followUp]);
-    expect(terminal.receipt).toMatchObject({ looked_through: 1, rows: [{ type: 'searched', sources: [{ kind: 'follow_ups' }], found: 1 }, { type: 'read', items: [followUp] }] });
+    expect(terminal.receipt).toEqual({ looked_through: 1 });
     // While it ran, nothing of what the follow-up says left the Authority: not its owner, decision, due date or the planner's words.
     const progress = raw.slice(0, raw.lastIndexOf('data: '));
     for (const secret of ['Mina Patel', 'Pilot planning', '2026-10-30', 'launch next week', 'PLANNER-CANARY', '"E1"']) expect(progress).not.toContain(secret);

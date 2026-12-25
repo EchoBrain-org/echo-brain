@@ -8,7 +8,7 @@ const atom = (signal: string) => personRecordAtomIdV1(RECORD, signal);
 const PROJECT = 'prj_00000000-0000-4000-8000-000000000001';
 const cited = {
   schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256: RECORD, policy_id: 'project-members-readable-person-v1',
-  title: 'Tuesday sync', approved_at: '2026-09-15T18:30:00.000Z', all_day: false, approved_by: 'Maya Chen', participants: ['Maya Chen'], participants_more: false,
+  title: 'Tuesday sync', approved_at: '2026-09-15T18:30:00.000Z', all_day: false, approved_by: 'Maya Chen', participants: ['Maya Chen'],
   decisions: { items: [{ atom_id: atom('d1'), text: 'Ship it.', status: 'decided', quotes: [{ quote: 'Ship.' }] }] },
   actions: { items: [{ atom_id: atom('a1'), text: 'Send it.', owner: 'Priya Shah', quotes: [] }] },
   rationales: { items: [] },

@@ -46,15 +46,12 @@ function rowStatement(row: AnswerTableRow): Sentence {
 }
 
 export function answerSentences(answer: TimelineAnswer): [string, Sentence][] {
-  return [
-    ...(answer.direct ? [['direct', answer.direct] as [string, AnswerStatement]] : []),
-    ...answer.parts.flatMap((part, p) => [
-      ...part.statements.map((statement, i) => [`${p}.${i}`, statement] as [string, AnswerStatement]),
-      ...(part.records ?? []).map((statement, i) => [`${p}.r${i}`, statement] as [string, AnswerStatement]),
-      ...(part.blocks ?? []).flatMap((block, b) => block.kind !== 'table' ? []
-        : block.rows.map((row, r) => [rowId(p, b, r), rowStatement(row)] as [string, Sentence])),
-    ]),
-  ];
+  return answer.parts.flatMap((part, p) => [
+    ...part.statements.map((statement, i) => [`${p}.${i}`, statement] as [string, AnswerStatement]),
+    ...(part.records ?? []).map((statement, i) => [`${p}.r${i}`, statement] as [string, AnswerStatement]),
+    ...(part.blocks ?? []).flatMap((block, b) => block.kind !== 'table' ? []
+      : block.rows.map((row, r) => [rowId(p, b, r), rowStatement(row)] as [string, Sentence])),
+  ]);
 }
 
 export function sourceGroups(sources: readonly AnswerSource[]): SourceGroup[] {
@@ -211,17 +208,6 @@ export function cardWord(entity: string): string {
   return words === '' ? 'Card' : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-const DRAWN: ReadonlySet<string> = new Set<ArrangedBlock['kind']>(['answer', 'text', 'points', 'table', 'timeline', 'card', 'quote']);
-
-/** A newer Authority can write a kind of block this page does not know. */
-export function drawnBlocks(blocks: readonly ArrangedBlock[]): ArrangedBlock[] {
-  return blocks.map(block => {
-    if (DRAWN.has(block.kind)) return block;
-    const { statements, title } = block as { readonly statements: readonly number[]; readonly title?: unknown };
-    return { kind: 'text', statements, ...(typeof title === 'string' ? { title } : {}) };
-  });
-}
-
 type CitedText = (text: string, citations: readonly number[]) => string;
 
 function scopedText(text: string, sources: readonly AnswerSource[], citations: readonly number[]): string {
@@ -237,8 +223,7 @@ function tableMarkdown(block: AnswerTable, shows: Shows, cited: CitedText): stri
   ].join('\n')];
 }
 
-function arrangedMarkdown(part: AnswerPart, arranged: readonly ArrangedBlock[], shows: Shows, cited: CitedText): string[] {
-  const blocks = drawnBlocks(arranged);
+function arrangedMarkdown(part: AnswerPart, blocks: readonly ArrangedBlock[], shows: Shows, cited: CitedText): string[] {
   const showing = shownArranged(part, blocks, shows);
   const titles = shownTitles(blocks, showing);
   return blocks.flatMap((block, place) => {
@@ -269,17 +254,15 @@ export function partShows(part: AnswerPart, shows: Shows): boolean {
   return [...part.statements, ...(part.records ?? [])].some(statement => shows(statement.citation_indexes));
 }
 
-/** An untyped `gap` can be an internal diagnostic, so it shows only where an older answer found nothing. */
+/** An untyped `gap` can be an internal diagnostic, so it never shows. */
 export function answerGaps(answer: TimelineAnswer, shows: Shows): string[] {
   // Only free-text missing facts can contain source content; fixed capability/retry messages remain safe.
   const readable = shows(answer.sources.map((_, index) => index));
-  return [...new Set(answer.parts.flatMap(part => part.gap_details === undefined
-    ? readable && answer.outcome === 'not_found' && part.gap ? [part.gap] : []
-    : [
-      ...(part.gap_details.unsupported_action ? ["Ask can read your sources, but it can't make changes or send messages. Nothing was changed or sent."] : []),
-      ...(part.gap_details.interrupted ? ["I couldn't complete the search. Please try again."] : []),
-      ...(!readable || part.gap_details.not_found === undefined ? [] : [part.gap_details.not_found]),
-    ]))];
+  return [...new Set(answer.parts.flatMap(({ gap_details: gap }) => [
+    ...(gap?.unsupported_action ? ["Ask can read your sources, but it can't make changes or send messages. Nothing was changed or sent."] : []),
+    ...(gap?.interrupted ? ["I couldn't complete the search. Please try again."] : []),
+    ...(!readable || gap?.not_found === undefined ? [] : [gap.not_found]),
+  ]))];
 }
 
 export function nothingMatched(answer: Pick<Answer, 'outcome'>): string {
@@ -287,7 +270,7 @@ export function nothingMatched(answer: Pick<Answer, 'outcome'>): string {
 }
 
 export function answerSays(answer: TimelineAnswer, shows: Shows): boolean {
-  return (answer.direct !== undefined && shows(answer.direct.citation_indexes)) || answer.parts.some(part => partShows(part, shows));
+  return answer.parts.some(part => partShows(part, shows));
 }
 
 export interface AnswerLead {
@@ -304,11 +287,9 @@ export function answerLead(answer: TimelineAnswer, shows: Shows): AnswerLead | n
 }
 
 function openingStatement(answer: TimelineAnswer, shows: Shows): Omit<AnswerLead, 'more'> | null {
-  if (answer.direct !== undefined) return shows(answer.direct.citation_indexes) ? { id: 'direct', statement: answer.direct } : null;
   const [part] = answer.parts;
-  if (answer.parts.length !== 1 || part?.blocks === undefined) return null;
-  const blocks = drawnBlocks(part.blocks);
-  const block = blocks[shownArranged(part, blocks, shows).indexOf(true)];
+  if (part?.blocks === undefined) return null;
+  const block = part.blocks[shownArranged(part, part.blocks, shows).indexOf(true)];
   if (block === undefined || !(block.kind === 'answer' || (block.kind === 'text' && block.title === undefined))) return null;
   const place = block.statements.find(each => shows(part.statements[each]!.citation_indexes));
   return place === undefined ? null : { id: `0.${place}`, statement: part.statements[place]! };
@@ -333,10 +314,7 @@ export function answerMarkdown(answer: TimelineAnswer, names: readonly string[],
   const listed = since === undefined ? [] : shown(since.statements);
   if (since?.statements.length === 0) blocks.push(`Nothing changed since ${markdownText(since.when)}`);
   else if (since !== undefined && listed.length > 0) blocks.push(`**Since ${markdownText(since.when)}**`, listed.map(statement => `- ${claim(statement)}`).join('\n'));
-  if (answer.direct && shows(answer.direct.citation_indexes)) blocks.push(claim(answer.direct));
   for (const part of answer.parts) {
-    if (!partShows(part, shows)) continue;
-    if (answer.parts.length > 1) blocks.push(`## ${markdownText(part.question)}`);
     if (part.blocks) blocks.push(...arrangedMarkdown(part, part.blocks, shows, cited));
     blocks.push(...shown(part.records ?? []).map(claim));
   }
@@ -350,8 +328,7 @@ export function answerText(answer: TimelineAnswer, shows: Shows, since?: CopiedS
   const said = (statements: readonly AnswerStatement[]) => statements.filter(statement => shows(statement.citation_indexes)).map(statement => scopedText(statement.text, answer.sources, statement.citation_indexes));
   const listed = since === undefined ? [] : said(since.statements);
   const changes = since === undefined ? [] : since.statements.length === 0 ? [`Nothing changed since ${since.when}`] : listed.length > 0 ? [`Since ${since.when}`, ...listed] : [];
-  return [...changes, ...said(answer.direct ? [answer.direct] : []), ...answer.parts.filter(part => partShows(part, shows))
-    .flatMap(part => [answer.parts.length > 1 ? part.question : '', ...said(part.statements), ...said(part.records ?? [])]), ...answerEnd(answer, shows, nothing),
+  return [...changes, ...answer.parts.flatMap(part => [...said(part.statements), ...said(part.records ?? [])]), ...answerEnd(answer, shows, nothing),
     ...(followUps.length > 0 ? ['Follow-ups', ...followUps] : [])]
     .filter(line => line !== '').join('\n');
 }

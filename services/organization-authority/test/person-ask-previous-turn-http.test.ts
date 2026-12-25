@@ -84,7 +84,7 @@ describe('the previous turn on /v7 (ADR-0047)', () => {
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
     expect(terminal.response).toEqual({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'clarify', citations: [], parts: [], question: QUESTION, choices: CHOICES });
-    expect(terminal.receipt).toMatchObject({ looked_through: 0, rows: [] });
+    expect(terminal.receipt).toEqual({ looked_through: 0 });
     // The fixture's own setup opened items as Ari; the asker opened nothing.
     expect(f.openCitation.mock.calls.filter(([name]) => name === 'mina')).toEqual([]);
     expect(auditBodies(f, 'echo-person-agentic-ask-audit-v1')).toEqual([expect.objectContaining({ outcome: 'clarify', rounds: 0, model_calls: 1, citation_count: 0, receipt_digests: [] })]);

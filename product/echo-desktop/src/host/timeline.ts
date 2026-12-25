@@ -222,11 +222,10 @@ const ARRANGED: Readonly<Record<ArrangedBlock['kind'], (block: Json) => boolean>
   quote: block => (block.statements as unknown[]).length === 1 && string(block.text) && (block.from === undefined || string(block.from)),
 };
 
-/** A kind the page does not know is kept: it is shown as its sentences' text. */
 function arranged(value: unknown, count: number): boolean {
-  return Array.isArray(value) && value.every(block => record(block) && typeof block.kind === 'string'
+  return Array.isArray(value) && value.every(block => record(block) && string(block.kind) && Object.hasOwn(ARRANGED, block.kind)
     && within(block.statements, count) && (block.title === undefined || string(block.title))
-    && (!Object.hasOwn(ARRANGED, block.kind) || ARRANGED[block.kind as ArrangedBlock['kind']](block)));
+    && ARRANGED[block.kind as ArrangedBlock['kind']](block));
 }
 
 function gapDetails(value: unknown): boolean {
@@ -240,7 +239,6 @@ const followUps = (value: unknown): boolean => Array.isArray(value) && value.len
 function answer(value: unknown): value is TimelineAnswer {
   if (!record(value) || !scope(value.scope) || !OUTCOMES.has(value.outcome)) return false;
   if (!Array.isArray(value.sources) || !value.sources.every(source)) return false;
-  if (value.direct !== undefined && !statement(value.direct)) return false;
   if (value.follow_ups !== undefined && !followUps(value.follow_ups)) return false;
   return Array.isArray(value.parts) && value.parts.every(part => record(part) && string(part.question) && STATUSES.has(part.status)
     && statements(part.statements) && (part.gap === undefined || string(part.gap)) && (part.gap_details === undefined || gapDetails(part.gap_details)) && (part.records === undefined || statements(part.records))

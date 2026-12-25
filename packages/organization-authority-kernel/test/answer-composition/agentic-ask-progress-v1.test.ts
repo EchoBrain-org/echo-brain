@@ -1,7 +1,6 @@
-import { canonicalJsonBytes, canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
+import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
 import {
   PERSON_EVIDENCE_TEXT_MAX_BYTES_V1,
-  PERSON_ASK_RECEIPT_MAX_BYTES_V1,
   validatePersonAnswerCitationV8,
   validatePersonAnswerResponseV8,
   validatePersonAskProgressStepEventV3,
@@ -10,7 +9,7 @@ import {
 } from "@echo-brain/organization-api";
 import { describe, expect, it, vi } from "vitest";
 import { AGENTIC_READ_SILENCE_MS_V1, createAgenticAskV5, type AgenticAskAuditEntryV1 } from "../../src/answer-composition/agentic-ask-v1.js";
-import { createAgenticAskProgressRecorderV1, createAgenticAskProgressRequestV1 } from "../../src/answer-composition/agentic-ask-progress-recorder-v1.js";
+import { createAgenticAskProgressRecorderV1 } from "../../src/answer-composition/agentic-ask-progress-recorder-v1.js";
 import { citationOfAgenticEvidenceItemV8 } from "../../src/answer-composition/agentic-evidence-bundle-v1.js";
 import type { StructuredGenerationInput } from "../../src/answer-composition/structured-generation-v1.js";
 import { AuthorityOperationError } from "../../src/domain/errors.js";
@@ -162,18 +161,8 @@ describe("agentic Ask progress (ADR-0039)", () => {
     expectNoDisclosure(f.events);
 
     expect(validatePersonAnswerResponseV8(response)).toMatchObject({ outcome: "answered" });
-    expect(validatePersonAskReceiptV3(receipt)).toEqual(receipt);
     // Read in full: the launch review and the PRD. Shown as rows only: both metadata-only tickets (ADR-0043).
-    expect(receipt).toMatchObject({
-      looked_through: 4,
-      rows: [
-        { type: "searched", sources: every, found: 3 },
-        { type: "read", items: [named(launch)] },
-        { type: "searched", sources: [{ kind: "tickets", tool_id: "jira" }], found: 1 },
-        { type: "read", items: [named(prd)] },
-      ],
-    });
-    expect(receipt.elapsed_ms).toBeGreaterThanOrEqual(0);
+    expect(validatePersonAskReceiptV3(receipt)).toEqual({ looked_through: 4 });
     // The request's one audit record lists what was named, as citation commitments only.
     expect(f.audit).toEqual([expect.objectContaining({ outcome: "answered", named_citation_digests: [digest(launch), digest(prd)] })]);
     expect(JSON.stringify(f.audit)).not.toContain("Launch review");
@@ -255,22 +244,19 @@ describe("agentic Ask progress (ADR-0039)", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("names nothing an earlier attempt of the request named, audits each attempt's own names, and times the receipt from the request's start", async () => {
-    let clock = 1_000;
-    const request = createAgenticAskProgressRequestV1(() => clock);
+  it("names nothing an earlier attempt of the request named, and audits and counts each attempt's own", async () => {
+    const shared = new Set<string>();
     const first = fixture();
-    await first.ask.answerWithReceipt({ question: "When is launch?", on_progress: first.sink, request });
-    clock += 5_000;
+    await first.ask.answerWithReceipt({ question: "When is launch?", on_progress: first.sink, named: shared });
     // The restarted attempt reads the same two items on the same stream.
     const second = fixture();
-    const { receipt } = await second.ask.answerWithReceipt({ question: "When is launch?", on_progress: second.sink, request });
+    const { receipt } = await second.ask.answerWithReceipt({ question: "When is launch?", on_progress: second.sink, named: shared });
     expect(second.events.filter(event => event.type === "read")).toEqual([]);
     // Each step still reads, with no count of names that will not come.
     expect(second.events.filter(event => event.type === "stage" && event.stage === "reading")).toEqual([{ type: "stage", stage: "reading" }, { type: "stage", stage: "reading" }]);
     expect(first.audit).toEqual([expect.objectContaining({ outcome: "answered", named_citation_digests: [digest(launch), digest(prd)] })]);
     expect(second.audit).toEqual([expect.objectContaining({ outcome: "answered", named_citation_digests: [] })]);
-    // The receipt is this attempt's own: what it looked through, none of the first attempt's names, and the request's time.
-    expect(receipt).toEqual({ looked_through: 4, elapsed_ms: 5_000, rows: [{ type: "searched", sources: every, found: 4 }] });
+    expect(receipt).toEqual({ looked_through: 4 });
   });
 });
 
@@ -310,20 +296,15 @@ describe("the receipt counts what research looked through (ADR-0043)", () => {
     expect(run.list).toHaveBeenCalledTimes(1);
     expect(run.events.filter(event => event.type === "searched")).toEqual([{ type: "searched", sources: jira, found: 30 }]);
     expect(run.events.filter(event => event.type === "read")).toEqual([]);
-    expect(validatePersonAskReceiptV3(receipt)).toEqual(receipt);
-    expect(receipt).toMatchObject({ looked_through: 30, rows: [{ type: "searched", sources: jira, found: 30 }] });
+    expect(receipt).toEqual({ looked_through: 30 });
   });
 
   it("counts the rows and previews research was shown, never the neighbours an open brought along", async () => {
     const f = fixture();
     const { receipt } = await f.ask.answerWithReceipt({ question: "When is launch?", on_progress: f.sink });
-    expect(validatePersonAskReceiptV3(receipt)).toEqual(receipt);
     // Read in full: the launch review and the PRD research opened. Shown as rows only: both metadata-only tickets. Not
-    // counted: the passages around the PRD that its open brought along. Named: only what was read in full.
-    expect(receipt).toMatchObject({ looked_through: 4, rows: [
-      { type: "searched", sources: every, found: 3 }, { type: "read", items: [named(launch)] },
-      { type: "searched", sources: [{ kind: "tickets", tool_id: "jira" }], found: 1 }, { type: "read", items: [named(prd)] },
-    ] });
+    // counted: the passages around the PRD that its open brought along.
+    expect(receipt).toEqual({ looked_through: 4 });
     expectNoDisclosure(f.events);
   });
 });
@@ -356,22 +337,7 @@ describe("agentic Ask progress recorder", () => {
     expect(reads.flatMap(event => event.items).map(item => item.label)).toEqual(items.map(item => item.label));
     expect(events.filter(event => event.type === "stage")).toEqual([{ type: "stage", stage: "reading", pending: 60 }, { type: "stage", stage: "reading", pending: 70 }]);
     expect(recorder.named_citation_digests()).toEqual(items.map(digest));
-    const receipt = recorder.receipt(1234.4);
-    expect(receipt).toMatchObject({ looked_through: 130, elapsed_ms: 1234 });
-    expect(receipt.rows).toHaveLength(1);
-  });
-
-  it("fits the receipt to its byte bound by dropping names from the end, keeping looked_through", () => {
-    const recorder = createAgenticAskProgressRecorderV1({ sink: () => undefined, sources, signal: new AbortController().signal });
-    const items = many(100, index => `Decision ${index} ${"x".repeat(980)}`);
-    recorder.research.given(items);
-    const receipt = recorder.receipt(10);
-    expect(canonicalJsonBytes(receipt).byteLength).toBeLessThanOrEqual(PERSON_ASK_RECEIPT_MAX_BYTES_V1);
-    const listed = receipt.rows.flatMap(row => row.type === "read" ? row.items : []);
-    expect(listed.length).toBeGreaterThan(0);
-    expect(listed.length).toBeLessThan(100);
-    expect(listed.map(item => item.label)).toEqual(items.slice(0, listed.length).map(item => item.label));
-    expect(receipt.looked_through).toBe(100);
+    expect(recorder.receipt()).toEqual({ looked_through: 130 });
   });
 
   it("maps searched sources from the catalog, never a selector, and drops one with no displayable tool id", () => {
@@ -408,10 +374,7 @@ describe("agentic Ask progress recorder", () => {
     recorder.research.given([launch], [launch, ticket("1"), ticket("2")]);
     // The next call shows both rows again and reads the PRD in full.
     recorder.research.given([prd], [launch, prd, ticket("1"), ticket("2")]);
-    const receipt = recorder.receipt(10);
-    expect(validatePersonAskReceiptV3(receipt)).toEqual(receipt);
-    expect(receipt.looked_through).toBe(4);
-    expect(receipt.rows.flatMap(row => row.type === "read" ? row.items.map(item => item.label) : [])).toEqual(["Launch review", "Launch PRD"]);
+    expect(recorder.receipt()).toEqual({ looked_through: 4 });
   });
 
   it("sends nothing after the run's signal aborts or the run settles, and drops an item its projection refuses", () => {
@@ -434,6 +397,25 @@ describe("agentic Ask progress recorder", () => {
     expect(settled.named_citation_digests()).toEqual([]);
   });
 
+  it("sends no count of a search once the run's signal aborts", () => {
+    const events: PersonAskProgressStepEventV3[] = [];
+    const controller = new AbortController();
+    const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: controller.signal });
+    recorder.research.reads(true);
+    recorder.research.returned("search", ["meeting"], [launch]);
+    controller.abort();
+    recorder.research.reads_done();
+    expect(events).toEqual([{ type: "stage", stage: "searching" }]);
+  });
+
+  it("audits no name of a read event too large to send", () => {
+    const events: PersonAskProgressStepEventV3[] = [];
+    const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal });
+    recorder.research.given(many(1_300, index => `Decision ${index} ${"x".repeat(980)}`));
+    expect(events).toEqual([]);
+    expect(recorder.named_citation_digests()).toEqual([]);
+  });
+
   it("names follow-ups and their source (ADR-0040), never their text", () => {
     const withFollowUps = [...sources, { source_id: "follow_ups", kinds: ["follow_up"] }];
     const followUp: EvidenceDeskItemV2 = Object.freeze<EvidenceDeskItemV2>({
@@ -446,7 +428,7 @@ describe("agentic Ask progress recorder", () => {
       recorder.research.reads_done();
       recorder.research.before_check([followUp, launch]);
       recorder.research.given([followUp, launch]);
-      return recorder.receipt(42);
+      return recorder.receipt();
     };
 
     const events: PersonAskProgressStepEventV3[] = [];
@@ -458,16 +440,14 @@ describe("agentic Ask progress recorder", () => {
       { type: "read", items: [named(followUp), named(launch)] },
     ]);
     for (const event of events) expect(validatePersonAskProgressStepEventV3(event)).toEqual(event);
-    expect(validatePersonAskReceiptV3(receipt)).toEqual(receipt);
-    expect(receipt.rows.at(-1)).toEqual({ type: "read", items: [named(followUp), named(launch)] });
     expect(JSON.stringify(events)).not.toContain(CANARY.body);
-    expect(receipt.looked_through).toBe(2);
+    expect(receipt).toEqual({ looked_through: 2 });
   });
 
   it("shares one request's names across its attempts: none named twice, each attempt's digests its own", () => {
-    const request = createAgenticAskProgressRequestV1();
+    const shared = new Set<string>();
     const events: PersonAskProgressStepEventV3[] = [];
-    const attempt = () => createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal, named: request.named });
+    const attempt = () => createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal, named: shared });
     const items = many(120);
     const first = attempt();
     first.research.given(items.slice(0, 90));
@@ -479,10 +459,8 @@ describe("agentic Ask progress recorder", () => {
     expect(events.filter(event => event.type === "stage")).toEqual([{ type: "stage", stage: "reading", pending: 5 }]);
     expect(first.named_citation_digests()).toEqual(items.slice(0, 90).map(digest));
     expect(second.named_citation_digests()).toEqual(items.slice(90, 120).map(digest));
-    expect(request.named.size).toBe(120);
-    // The second attempt read 40, ten of which the first had named; its receipt lists only its own names.
-    const receipt = second.receipt(request.elapsed());
-    expect(receipt.looked_through).toBe(40);
-    expect(receipt.rows.flatMap(row => row.type === "read" ? row.items : []).map(item => item.label)).toEqual(items.slice(90, 120).map(item => item.label));
+    expect(shared.size).toBe(120);
+    // The second attempt read 40, ten of which the first had named.
+    expect(second.receipt()).toEqual({ looked_through: 40 });
   });
 });

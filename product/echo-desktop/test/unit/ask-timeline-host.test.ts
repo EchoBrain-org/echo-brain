@@ -81,7 +81,8 @@ describe('the timeline file (C5)', () => {
     const prior = turn(1, { clarification: ['One.', 'Two.\nAnd three.'] });
     const result = (recalled: number[]) => askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: prior.scope,
       question: 'What did I ask?', outcome: recalled.length ? 'answered' : 'not_found', parts: [], citations: [], recalled });
-    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined, true, false, false, messages);
+    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined,
+      { purpose: 'follow_up', question: prior.text, asked_at: prior.asked_at, statements: [], citations: [], ...(messages === undefined ? {} : { messages }) });
     expect(view([], []).recalled).toEqual([]);
     expect(view([0], ['My question']).recalled).toEqual([0]);
     expect(() => view([], undefined)).toThrow();
@@ -514,10 +515,9 @@ describe('the timeline file (C5)', () => {
     const changed = (at: number, fields: Record<string, unknown>) => ({ ...arranged, answer: { ...arranged.answer, parts: [{ ...part,
       blocks: blocks.map((block, place) => place === at ? { ...block, ...fields } : block) }] } });
     expect(timelineTurn(changed(4, { ordered: false }))).not.toBeNull();
-    expect(timelineTurn(changed(0, { kind: 'lead' }))).not.toBeNull();
     expect(timelineTurn(changed(3, { entity: 'meeting' }))).not.toBeNull();
     for (const bad of [
-      changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
+      changed(0, { kind: 'lead' }), changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
       changed(1, { rows: [{ cells: 'THERM-52', citation_indexes: [4] }] }),
       // An event, a fact and a quote are each one sentence: the page reads them by its place.
       changed(2, { events: [timeline.events[0]] }), changed(2, { events: [timeline.events[0], { text: 'No day.' }] }),
@@ -573,7 +573,7 @@ describe('what the page sends with an Ask and a check', () => {
   it('sends a long natural-language question on two lines whole, as the person typed it', () => {
     const question = 'Can you summarize what the hardware and firmware teams decided about the thermal fix, who owns each follow-up, '
       + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
-    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification', '--labels', '--places']);
+    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification']);
   });
 
   it('waits on liveness: an Ask\'s silence outlasts the client\'s own 40 s stall and two session refreshes; a cited passage its 15 s read and 15 s session', () => {
@@ -584,7 +584,7 @@ describe('what the page sends with an Ask and a check', () => {
 
   it('carries the earlier turn as the client takes it, only on an Ask that has one', () => {
     expect(askArgv('Who owns it?', { kind: 'global' })).not.toContainEqual(expect.stringMatching(/^--previous=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-3)).toBe(`--previous=${JSON.stringify(previous)}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-1)).toBe(`--previous=${JSON.stringify(previous)}`);
   });
 
   it('takes an earlier turn only within C3\'s bounds', () => {
@@ -610,9 +610,9 @@ describe('what the page sends with an Ask and a check', () => {
     const thread = { questions: ['When does Apollo launch?', 'did that change?'], asked_at: '2026-10-24T09:00:00.000Z' };
     const earlier = { question: 'When does Apollo launch?', asked_at: '2026-10-20T09:00:00.000Z', statements: [], citations: [] };
     expect(askArgv('Who owns it?', { kind: 'global' }, previous)).not.toContainEqual(expect.stringMatching(/^--threads=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-4, -2)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
-    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-3)).toBe(`--threads=${JSON.stringify([thread])}`);
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-3)).toBe('--threads=[]');
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-2)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
+    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-1)).toBe(`--threads=${JSON.stringify([thread])}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-1)).toBe('--threads=[]');
     const many = Array.from({ length: 300 }, () => ({ ...thread, questions: Array.from({ length: 20 }, (_, at) => `Question ${at}?`) }));
     for (const [threads, sentWith] of [[[thread], undefined], [[thread], { ...previous, earlier: [earlier] }], [many, previous], [[], previous], [[], undefined]] as const) {
       expect(askThreads(threads, 'Who owns it?', sentWith)).toEqual(threads);

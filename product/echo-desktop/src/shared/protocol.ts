@@ -251,7 +251,6 @@ export type AskResearchSubject = PersonAnswerResearchSubjectV1;
 export interface Answer {
   readonly scope: AskScope;
   readonly sources: readonly AnswerSource[];
-  readonly direct?: AnswerStatement;
   /** Empty when Ask asks which one (`clarify`), or when the reply only recalls earlier messages. */
   readonly parts: readonly AnswerPart[];
   readonly outcome: 'answered' | 'partial' | 'not_found' | 'clarify';
@@ -388,9 +387,7 @@ export interface ApprovedRecord {
   readonly timezone?: string;
   readonly all_day: boolean;
   readonly approved_by?: string;
-  /** `participants_more`: true only from an older Authority, which left some names out. */
   readonly participants: readonly string[];
-  readonly participants_more: boolean;
   readonly visibility: 'project' | 'approver';
   readonly decisions: RecordSection;
   readonly actions: RecordSection;

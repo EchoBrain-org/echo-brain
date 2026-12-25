@@ -31,9 +31,7 @@ const v8 = () => ({ schema_version: 8 as const, kind: 'echo-clean-person-answer-
   parts: [{ question: 'Where is the Jira project for Thermal recovery?', status: 'answered' as const, statements: [{ text: 'Thermal recovery uses the THERM Jira project.', citation_indexes: [0, 1], private: true }], blocks: [{ kind: 'answer' as const, statements: [0] }] }] });
 const decided = () => ({ ...v8(), citations: [decision],
   parts: [{ question: 'What did we decide?', status: 'answered' as const, statements: [{ text: 'The team chose the recovery plan.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer' as const, statements: [0] }] }] });
-const receipt = () => ({ looked_through: 4, elapsed_ms: 31_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, ...sources], found: 9 },
-  { type: 'read' as const, items: [...workspace] }] });
-const decidedReceipt = () => ({ looked_through: 3, elapsed_ms: 48_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'tickets' as const, tool_id: 'jira' }], found: 22 }, { type: 'read' as const, items: [decision, ticket] }] });
+const receipt = () => ({ looked_through: 4 });
 /** Any value as the formatter's argument, which it checks. */
 const asEvent = (value: unknown) => value as PersonAskProgressEventV3;
 
@@ -133,31 +131,20 @@ describe('Ask progress V3 wire contract (/v7, ADR-0039, research tool contract v
     for (const item of workspace) expect(() => validatePersonAskProgressStepEventV3({ type: 'read', items: [{ ...item, text: 'Lead: Mara' }] })).toThrow('unexpected shape');
   });
 
-  it('checks the receipt: merged rows, items once, and a count that covers them', () => {
-    expect(validatePersonAskReceiptV3(receipt())).toEqual(receipt());
-    expect(validatePersonAskReceiptV3(decidedReceipt())).toEqual(decidedReceipt());
-    expect(validatePersonAskReceiptV3({ looked_through: 0, elapsed_ms: 0, rows: [] }).rows).toEqual([]);
-    expect(() => validatePersonAskReceiptV3({ ...decidedReceipt(), rows: [{ type: 'read', items: [decision] }, { type: 'read', items: [ticket] }] })).toThrow('not merged');
-    expect(() => validatePersonAskReceiptV3({ ...decidedReceipt(), rows: [{ type: 'read', items: [decision] }, decidedReceipt().rows[0], { type: 'read', items: [decision] }] })).toThrow('names an item twice');
-    expect(() => validatePersonAskReceiptV3({ ...decidedReceipt(), looked_through: 1 })).toThrow('less than the items');
-    expect(() => validatePersonAskReceiptV3({ ...decidedReceipt(), elapsed_ms: -1 })).toThrow();
-    // A run that keeps making progress has no clock: any elapsed time is carried.
-    expect(validatePersonAskReceiptV3({ ...decidedReceipt(), elapsed_ms: 3_600_000 }).elapsed_ms).toBe(3_600_000);
-    expect(() => validatePersonAskReceiptV3({ ...decidedReceipt(), items: [] })).toThrow('unexpected shape');
-    // A merged read row names every item read, with no count of its own; the receipt's byte bound is its one bound.
-    const many = Array.from({ length: 60 }, (_, n) => passage(n));
-    expect(validatePersonAskReceiptV3({ looked_through: 5_000, elapsed_ms: 1, rows: [{ type: 'read', items: many }] }).rows[0]).toEqual({ type: 'read', items: many });
-    // Its rows may name follow-ups too.
-    expect(validatePersonAskReceiptV3({ looked_through: 1, elapsed_ms: 12_000, rows: [{ type: 'searched', sources: [{ kind: 'follow_ups' }], found: 4 }, { type: 'read', items: [followUp] }] }).rows).toHaveLength(2);
+  it('checks the receipt: one count of items, zero or more, and nothing else', () => {
+    for (const looked_through of [0, 4, 5_000]) expect(validatePersonAskReceiptV3({ looked_through })).toEqual({ looked_through });
+    expect(Object.isFrozen(validatePersonAskReceiptV3(receipt()))).toBe(true);
+    for (const looked_through of [-1, 1.5, '4', null]) expect(() => validatePersonAskReceiptV3({ looked_through }), String(looked_through)).toThrow('looked_through is invalid');
+    for (const extra of [{ elapsed_ms: 1 }, { rows: [] }, { items: [] }]) expect(() => validatePersonAskReceiptV3({ ...receipt(), ...extra })).toThrow('unexpected shape');
   });
 
   it('carries the V8 answer with its receipt beside it, never without one or inside it, and no other answer', () => {
-    expect(createPersonAskProgressDecoderV3().push(formatPersonAskProgressEventV3({ type: 'answer', response: decided(), receipt: decidedReceipt() })))
-      .toEqual([{ type: 'answer', response: decided(), receipt: decidedReceipt() }]);
+    expect(createPersonAskProgressDecoderV3().push(formatPersonAskProgressEventV3({ type: 'answer', response: decided(), receipt: receipt() })))
+      .toEqual([{ type: 'answer', response: decided(), receipt: receipt() }]);
     expect(() => formatPersonAskProgressEventV3(asEvent({ type: 'answer', response: decided() }))).toThrow('unexpected shape');
-    expect(() => formatPersonAskProgressEventV3(asEvent({ type: 'answer', response: { ...decided(), receipt: decidedReceipt() }, receipt: decidedReceipt() }))).toThrow();
+    expect(() => formatPersonAskProgressEventV3(asEvent({ type: 'answer', response: { ...decided(), receipt: receipt() }, receipt: receipt() }))).toThrow();
     for (const version of [5, 6, 7]) {
-      const frame = `data: ${JSON.stringify({ type: 'answer', response: { ...decided(), schema_version: version, kind: `echo-clean-person-answer-v${version}` }, receipt: decidedReceipt() })}\n\n`;
+      const frame = `data: ${JSON.stringify({ type: 'answer', response: { ...decided(), schema_version: version, kind: `echo-clean-person-answer-v${version}` }, receipt: receipt() })}\n\n`;
       expect(() => createPersonAskProgressDecoderV3().push(frame)).toThrow();
     }
   });
@@ -167,7 +154,7 @@ describe('Ask progress V3 wire contract (/v7, ADR-0039, research tool contract v
     expect(createPersonAskProgressDecoderV3().push(formatPersonAskProgressEventV3(error))).toEqual([error]);
     expect(() => formatPersonAskProgressEventV3(asEvent({ ...error, status: 200 }))).toThrow('status');
     expect(() => formatPersonAskProgressEventV3(asEvent({ ...error, error: { ...error.error, detail: 'x' } }))).toThrow();
-    expect(() => formatPersonAskProgressEventV3(asEvent({ ...error, receipt: decidedReceipt() }))).toThrow('unexpected shape');
+    expect(() => formatPersonAskProgressEventV3(asEvent({ ...error, receipt: receipt() }))).toThrow('unexpected shape');
   });
 });
 
@@ -178,7 +165,7 @@ describe('Ask progress V3 stream framing', () => {
     { type: 'stage', stage: 'reading', pending: 2 },
     { type: 'read', items: [project, container] },
     { type: 'stage', stage: 'writing' },
-    { type: 'answer', response: v8(), receipt: { looked_through: 2, elapsed_ms: 20_000, rows: [{ type: 'searched', sources, found: 3 }, { type: 'read', items: [project, container] }] } },
+    { type: 'answer', response: v8(), receipt: receipt() },
   ];
   const stream = events.map((event, index) => `${index === 2 ? PERSON_ASK_PROGRESS_HEARTBEAT_V1 : ''}${formatPersonAskProgressEventV3(event)}`).join('');
 
@@ -216,13 +203,31 @@ describe('Ask progress V3 stream framing', () => {
     expect(() => late.push(`${stream}${formatPersonAskProgressEventV3({ type: 'stage', stage: 'writing' })}`)).toThrow('after its result');
   });
 
+  it('leaves out a step it cannot read, and counts its line, but never an answer, an error or what is no event', () => {
+    const decoder = createPersonAskProgressDecoderV3();
+    const bad = 'data: {"type":"stage","stage":"thinking"}\n\ndata: {"type":"read","items":[{"id":"É5"}]}\n\n';
+    expect(decoder.push(`${bad}${stream}`)).toEqual(events);
+    decoder.end();
+    const lines = `${bad}${stream}`.split('\n').filter(line => line.startsWith('data: '));
+    expect(decoder.bytes()).toBe(lines.reduce((total, line) => total + new TextEncoder().encode(`${line}\n`).byteLength, 0));
+    for (const line of ['{"type":"answer"}', '{"type":"error","status":503}', '[]', '7', 'null']) {
+      expect(() => createPersonAskProgressDecoderV3().push(`data: ${line}\n\n`), line).toThrow();
+    }
+  });
+
+  it('reports each heartbeat and counts none of its bytes', () => {
+    let heartbeats = 0;
+    const decoder = createPersonAskProgressDecoderV3(() => { heartbeats += 1; });
+    expect(decoder.push(PERSON_ASK_PROGRESS_HEARTBEAT_V1.repeat(3))).toEqual([]);
+    expect([heartbeats, decoder.bytes()]).toEqual([3, 0]);
+  });
+
   it('rejects other SSE fields, a second data line, carriage returns, non-JSON and over-long lines', () => {
     expect(() => createPersonAskProgressDecoderV3().push('event: stage\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('id: 1\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"searching"}\ndata: {}\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"searching"}\r\n\r\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: not json\n\n')).toThrow('not JSON');
-    expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"thinking"}\n\n')).toThrow();
     expect(() => createPersonAskProgressDecoderV3().push(`data: "${'x'.repeat(PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1)}`)).toThrow('exceeds its bound');
   });
 });
@@ -243,7 +248,7 @@ describe('person ask --progress lines', () => {
     for (const version of [5, 6, 7]) {
       expect(() => validatePersonAskProgressResultLineV3({ ok: true, result: { ...decided(), schema_version: version, kind: `echo-clean-person-answer-v${version}` }, receipt: receipt() })).toThrow('Ask response is invalid');
     }
-    expect(() => validatePersonAskProgressResultLineV3({ ok: true, result: v8(), receipt: { ...receipt(), looked_through: 1 } })).toThrow('less than the items');
+    expect(() => validatePersonAskProgressResultLineV3({ ok: true, result: v8(), receipt: { ...receipt(), rows: [] } })).toThrow('unexpected shape');
     expect(() => validatePersonAskProgressResultLineV3({ ok: true, result: v8(), receipt: receipt(), progress: {} })).toThrow('unexpected shape');
   });
 });

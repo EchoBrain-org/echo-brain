@@ -12,15 +12,8 @@ export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, t
     ...(scope.kind === 'project' ? [`--project=${scope.project_id}`] : []),
     ...(previous === undefined ? [] : [`--previous=${JSON.stringify(previous)}`]),
     ...(threads === undefined ? [] : [`--threads=${JSON.stringify(threads)}`]),
-    ...(askLabels(previous) ? ['--labels'] : []),
     // The client refuses a meeting that is not a note's id.
-    ...(meeting !== undefined && /^ctx_[0-9a-f]{64}$/u.test(meeting) ? [`--meeting=${meeting}`] : []),
-    '--places'];
-}
-
-/** The request's own rule refuses labels beside an Ask again. */
-export function askLabels(previous: AskPrevious | undefined): boolean {
-  return previous?.purpose !== 'ask_again';
+    ...(meeting !== undefined && /^ctx_[0-9a-f]{64}$/u.test(meeting) ? [`--meeting=${meeting}`] : [])];
 }
 
 const checks = (validate: (value: unknown) => unknown, value: unknown): boolean => { try { validate(value); return true; } catch { return false; } };

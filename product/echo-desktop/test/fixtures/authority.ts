@@ -692,7 +692,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256,
       policy_id: meeting.visibility === 'only_me' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1',
       title: meeting.title, approved_at: meeting.added_at, started_at: meeting.started_at, timezone: meeting.timezone, all_day: false,
-      approved_by: meeting.approved_by, participants: meeting.participants, participants_more: false,
+      approved_by: meeting.approved_by, participants: meeting.participants,
       decisions: section('decision'), actions: section('action'), rationales: section('rationale'),
     }, meeting.project_ids);
   };
@@ -736,7 +736,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     ];
   };
   /** Every Ask streams (ADR-0039), even one that answers at once. */
-  const answered = (response: unknown, lookedThrough = 0): Response => new Response(api.formatPersonAskProgressEventV3({ type: 'answer', response, receipt: { looked_through: lookedThrough, elapsed_ms: 0, rows: [] } }),
+  const answered = (response: unknown, lookedThrough = 0): Response => new Response(api.formatPersonAskProgressEventV3({ type: 'answer', response, receipt: { looked_through: lookedThrough } }),
     { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
   /**
    * A streamed Ask: research progress, then its answer and receipt once the test writes `release-ask`. A client that stops
@@ -749,7 +749,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     const [part] = desktop.answer.parts as Record<string, unknown>[];
     const response = placing({ ...desktop.answer, schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, citations: items.slice(0, 2), parts: [{ ...part, question }] });
     const steps = [{ type: 'stage', stage: 'searching' }, searched, { type: 'stage', stage: 'reading', pending: items.length }, { type: 'read', items }];
-    const receipt = { looked_through: items.length, elapsed_ms: 48_000, rows: [searched, { type: 'read', items }] };
+    const receipt = { looked_through: items.length };
     const encoder = new TextEncoder();
     let cancelled = false;
     const frames = (async function* () {

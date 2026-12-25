@@ -5,7 +5,7 @@ import type {
   ApprovedRecord, OpenItemView, RecordItem, TimelineTurn, ToolContainerKind,
 } from '../../shared/protocol.js';
 import {
-  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
+  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
   missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, tableDay, type AnswerLead, type AnswerTable, type Inline, type Shows, type SourceGroup,
 } from '../answer.js';
 import { askedStamp, askedWhen, meetingTime, stamped } from '../format.js';
@@ -306,22 +306,19 @@ function ArrangedItems({ view, part, index, block, place, opens }: {
   }
 }
 
-function Arranged({ view, part, index, blocks, opening }: {
-  view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
-}) {
-  const drawn = drawnBlocks(blocks);
-  const showing = shownArranged(part, drawn, view.shows);
-  const titles = shownTitles(drawn, showing);
+function Arranged({ view, part, index, blocks }: { view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[] }) {
+  const showing = shownArranged(part, blocks, view.shows);
+  const titles = shownTitles(blocks, showing);
   const left = (block: ArrangedBlock) => (block.kind !== 'answer' && block.kind !== 'text') || shownPlaces(view, part, index, block.statements).length > 0;
   return (
     <div class="answer-layout">
-      {drawn.map((block, place) => {
+      {blocks.map((block, place) => {
         if (!showing[place] || !left(block)) return null;
         const title = titles[place];
         return (
           <Fragment key={place}>
             {title !== undefined && <h3 class="answer-heading">{title}</h3>}
-            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={opening && place === 0} />
+            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={place === 0} />
           </Fragment>
         );
       })}
@@ -332,7 +329,7 @@ function Arranged({ view, part, index, blocks, opening }: {
 function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
-  const parts = answer.parts.map((part, index) => ({ part, index, opening: index === 0 && !answer.direct })).filter(({ part }) => partShows(part, view.shows));
+  const parts = answer.parts.map((part, index) => ({ part, index })).filter(({ part }) => partShows(part, view.shows));
   const said = answerSays(answer, view.shows);
   const opens = view.lead;
   const rest = opens ? opens.more : said || gaps.length > 0 || empty !== null;
@@ -345,11 +342,9 @@ function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string;
       )}
       {rest && (
         <div class="msg echo agentic-answer">
-          {answer.direct && !opens && <Statement view={view} statement={answer.direct} id="direct" />}
-          {parts.map(({ part, index, opening }) => (
+          {parts.map(({ part, index }) => (
             <section class="answer-part" key={index}>
-              {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
-              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
+              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} />}
               {part.records?.map((statement, place) => <Found key={`record-${place}`} view={view} statement={statement} id={`${index}.r${place}`} />)}
             </section>
           ))}
@@ -953,7 +948,6 @@ const SECTIONS = [['decisions', 'Decisions'], ['actions', 'Actions'], ['rational
 const VISIBILITY: Record<ApprovedRecord['visibility'], string> = { project: 'Visible to project members', approver: 'Only the approver' };
 
 export function RecordDetail({ record, headed = true, lit, scrollToCited = true }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string>; scrollToCited?: boolean }) {
-  const participants = [...record.participants, ...(record.participants_more ? ['Additional participants not shown'] : [])];
   const detail = useRef<HTMLDivElement>(null);
   const on = (item: RecordItem) => lit?.has(item.atom_id) === true;
   // Which item is first lit, so the record read again never scrolls back to it.
@@ -967,7 +961,7 @@ export function RecordDetail({ record, headed = true, lit, scrollToCited = true 
       {record.started_at && <div class="meta">{meetingTime(record.started_at, record.timezone, record.all_day)}</div>}
       <dl class="fields">
         {record.approved_by && <><dt>Record approved by</dt><dd>{record.approved_by}</dd></>}
-        {participants.length > 0 && <><dt>Participants</dt><dd>{participants.join(', ')}</dd></>}
+        {record.participants.length > 0 && <><dt>Participants</dt><dd>{record.participants.join(', ')}</dd></>}
         {headed && <><dt>Visibility</dt><dd data-testid="record-visibility">{VISIBILITY[record.visibility]}</dd></>}
       </dl>
       {SECTIONS.map(([key, heading]) => {

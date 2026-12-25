@@ -687,8 +687,8 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
   it('says where each record is filed: the asker\'s own projects, never another, and none on one only its approver reads (ADR-0058)', async () => {
     const w = await meetingWorld();
     closers.push(w.close);
-    const filed = async (token: 'emp_a' | 'owner', reads = true) => {
-      const desk = createPersonEvidenceDeskV1({ access_token: token, scope: { kind: 'project', project_id: SHARED }, reach: 'everything', ...(reads ? { places: true as const } : {}), originals: emptyOriginals(), records: w.route() });
+    const filed = async (token: 'emp_a' | 'owner') => {
+      const desk = createPersonEvidenceDeskV1({ access_token: token, scope: { kind: 'project', project_id: SHARED }, reach: 'everything', originals: emptyOriginals(), records: w.route() });
       const items = [...(await desk.list({ source: 'meeting' })).items, ...(await desk.search({ query: 'Decision' })).items];
       const r3 = items.find((item) => item.citation.kind === 'approved_record' && item.citation.record_sha256 === w.digest('r3'))!;
       items.push(...(await desk.openCitation({ citation: r3.citation as PersonAnswerCitationV3 })).items);
@@ -709,7 +709,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     expect(owner.has(`${w.digest('r2')} approver_only`)).toBe(true);
     expect(owner.get(`${w.digest('r2')} approver_only`)).toBeUndefined();
     expect(owner.get(`${w.digest('r3')} projects`)).toEqual([SHARED]);
-    expect([...(await filed('emp_a', false)).values()].every((projects) => projects === undefined)).toBe(true);
   });
 });
 

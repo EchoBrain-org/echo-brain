@@ -206,7 +206,7 @@ describe("Agentic Ask with stored source evidence", () => {
     expect(member.citations).toHaveLength(0);
     expect(f.prompts.join("\n")).not.toContain("97531");
     const owner = await f.ask();
-    expect(owner.parts[0]!.statements[0]!.private).toBe(true); expect(owner.direct).toBeUndefined();
+    expect(owner.parts[0]!.statements[0]!.private).toBe(true);
   });
 
   it.each([
@@ -222,7 +222,7 @@ describe("Agentic Ask with stored source evidence", () => {
     const f = fixture(); const text = "The launch window is October."; f.upload("Atlas plan", text); f.badAnswer();
     const answer = await f.ask();
     expect(answer.parts[0]!.status).toBe("records_only"); expect(answer.parts[0]!.records?.[0]?.text).toBe(`Atlas plan.md\n${text}`);
-    expect(f.roles.filter(role => role === "answer")).toHaveLength(2); expect(answer.direct).toBeUndefined();
+    expect(f.roles.filter(role => role === "answer")).toHaveLength(2);
   });
 
   it("cancels before publication and records one cancelled terminal audit", async () => {

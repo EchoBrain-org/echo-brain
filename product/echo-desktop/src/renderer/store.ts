@@ -3917,7 +3917,7 @@ function replayReadable(turn: TimelineTurn, known: TurnChecks | undefined): bool
 
 /** The live question of a mixed reply. */
 function liveReplayQuestion(turn: TimelineTurn, readable = false): string | undefined {
-  const live = turn.answer.parts.length === 1 ? turn.answer.parts[0]!.question : undefined;
+  const live = turn.answer.parts[0]?.question;
   if (!live || turn.question !== live || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
   return readable || (turn.authored && turn.typed.includes(live)) ? live : undefined;
 }

@@ -165,7 +165,7 @@ describe('Ask research tool contract v1', () => {
     expect(validatePersonAnswerResponseV8(response)).toEqual(response);
     expect(response.citations).toEqual([{ citation: project.citation, kind: 'project', label: 'THERM', visibility: 'project', ref: 'project:prj_00000000-0000-4000-8000-000000000001' }]);
     expect(events).toContainEqual({ type: 'searched', sources: [{ kind: 'projects' }], found: 1 });
-    expect(receipt.rows).toContainEqual({ type: 'searched', sources: [{ kind: 'projects' }], found: 1 });
+    expect(receipt).toEqual({ looked_through: 1 });
   });
 });
 

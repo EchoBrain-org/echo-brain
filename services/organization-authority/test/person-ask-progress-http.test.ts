@@ -23,7 +23,7 @@ import { askClient, decodeAll, expectJsonAskError } from './fixtures/ask-over-ht
 const BODY = 'The PVT fixture is ready.\nManufacturing approved it.';
 const QUERY = 'pvt fixture';
 
-function fixture(options: { readonly writer?: (attempt: number, written: () => unknown) => Promise<unknown>; readonly silence_ms?: number } = {}) {
+function fixture(options: { readonly writer?: () => Promise<unknown>; readonly silence_ms?: number } = {}) {
   let revoked = false;
   const checked_at = '2026-10-16T20:00:00.000Z';
   const authenticateAccess = vi.fn(({ access_token }: { access_token: string }) => {
@@ -53,8 +53,7 @@ function fixture(options: { readonly writer?: (attempt: number, written: () => u
   const generate = vi.fn(async (input: StructuredGenerationInput) => {
     const prompt = JSON.parse(input.user_prompt) as { question: string; last_results?: { results?: string[] }[]; evidence?: { id: string }[] };
     if ((input.schema.properties as Record<string, unknown>).blocks !== undefined) {
-      const written = () => ({ blocks: [{ block: 'answer', sentences: [{ text: 'The PVT fixture is ready and Manufacturing approved it.', evidence: [prompt.evidence![0]!.id] }] }], not_found: [] });
-      return options.writer === undefined ? written() : options.writer(attempt, written);
+      return options.writer?.() ?? { blocks: [{ block: 'answer', sentences: [{ text: 'The PVT fixture is ready and Manufacturing approved it.', evidence: [prompt.evidence![0]!.id] }] }], not_found: [] };
     }
     const id = prompt.last_results?.[0]?.results?.[0];
     return { parts: [{ question: prompt.question, needs: [{ need: 'PVT fixture readiness', status: id === undefined ? 'open' : 'found', evidence: id === undefined ? [] : [id] }], notes: 'private planner note' }],
@@ -106,7 +105,7 @@ describe('Ask progress over HTTP', () => {
     ]);
     const terminal = events.at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    expect(terminal.receipt).toMatchObject({ looked_through: 1, rows: [{ type: 'searched', found: 1 }, { type: 'read', items: [expect.objectContaining(named)] }] });
+    expect(terminal.receipt).toEqual({ looked_through: 1 });
     // While it ran, no body, query, planner note or scratchpad id left the Authority.
     const progress = raw.slice(0, raw.lastIndexOf('data: '));
     for (const secret of ['PVT fixture is ready', 'Manufacturing', QUERY, 'private planner note', '"E1"']) expect(progress).not.toContain(secret);
@@ -213,16 +212,12 @@ describe('Ask progress across a restarted Ask on /v7', () => {
     expect(f.generate).toHaveBeenCalledTimes(6);
   });
 
-  it("sends only the released attempt's receipt: what it read, the names it sent, and the time since the request started", async () => {
-    // The first attempt's writer takes a while; the second attempt alone is far quicker.
-    const f = fixture({ writer: async (attempt, written) => { if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 250)); return written(); } });
+  it("sends only the released attempt's receipt, which counts what an earlier attempt already named", async () => {
+    const f = fixture();
     f.restartAtCheck(AFTER_AUDIT);
     const terminal = (await streamed(await origin(f))).at(-1)!;
     if (terminal.type !== 'answer') throw new Error('expected the answer event');
-    // It read the note again, so it counts it, but the first attempt named it.
-    expect(terminal.receipt).toMatchObject({ looked_through: 2, rows: [{ type: 'searched', sources, found: 2 }, { type: 'read', items: [named(f.later)] }] });
-    expect(terminal.receipt.rows).toHaveLength(2);
-    expect(terminal.receipt.elapsed_ms).toBeGreaterThanOrEqual(250);
+    expect(terminal.receipt).toEqual({ looked_through: 2 });
   });
 
   it('ends a restarted Ask whose final attempt is refused with one error event and no receipt', async () => {

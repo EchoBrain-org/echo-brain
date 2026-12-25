@@ -1298,6 +1298,17 @@ describe('one Ask transcript per scope', () => {
     expect(original.scrollIntoView).toHaveBeenCalled();
   });
 
+  it.each([
+    ['the live answer beside a quote', {}, 1],
+    ['no answer for a quote alone', { parts: [], sources: [] }, 0],
+  ] as const)('draws %s', async (_name, extra, answers) => {
+    const source = turn('I promised to send the July sheet.', 2 * DAY);
+    seed(source, turn('What did I promise?', DAY, { recalled: [{ turn: source.id }], follows: source.id, thread: source.id, answer: answerOf('What did I promise?', GLOBAL, extra) }));
+    const tree = await page(await opened(source.id));
+    expect(byTestId(tree, 'recalled-message').map(text)).toEqual([source.text]);
+    expect(byTestId(tree, 'answer')).toHaveLength(answers);
+  });
+
   it('copies the visible loss-of-access explanation alongside an independently available quote', async () => {
     const source = turn('I promised to send the July sheet.', 2 * DAY);
     const mixed = turn('What did I promise and did I do it?', DAY, { recalled: [{ turn: source.id }], follows: source.id, thread: source.id });
@@ -1405,8 +1416,9 @@ describe('one Ask transcript per scope', () => {
 
   it('reserves space for an older topical message when ordinary context drops it', async () => {
     const old = turn('Uranium budget? ' + 'extended '.repeat(1800).trimEnd(), 30 * DAY);
-    const ordinary = Array.from({ length: 24 }, (_, i) => turn('Other update ' + i + '?', (24 - i) * DAY,
-      { thread: old.id, follows: old.id, answer: answerOf('Other update?', GLOBAL, { direct: said('z'.repeat(55_000), [0]) }) }));
+    const statements = [said('z'.repeat(55_000), [0])];
+    const answer = answerOf('Other update?', GLOBAL, { parts: [{ question: 'Other update?', status: 'answered', statements, blocks: paragraphs(statements) }] });
+    const ordinary = Array.from({ length: 24 }, (_, i) => turn('Other update ' + i + '?', (24 - i) * DAY, { thread: old.id, follows: old.id, answer }));
     seed(old, ...ordinary);
     const store = await opened(old.id);
     await store.ask('What was my wording about the uranium budget?');

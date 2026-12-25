@@ -43,9 +43,9 @@ flowchart LR
   the previous turn ([ADR-0047](../decisions/ADR-0047-ask-timeline.md)). An Ask may also carry
   the list of the asker's other threads, which may be empty and asks for the question to be
   placed among them, and a follow-up the older turns of its thread
-  ([ADR-0056](../decisions/ADR-0056-ask-threads.md)). A client that reads labels says so
-  (`labels: true`), and the answer may then name the conversation's label: one line in the
-  asker's own words ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
+  ([ADR-0056](../decisions/ADR-0056-ask-threads.md)). The answer to a follow-up, never to
+  an Ask again, may name the conversation's label: one line in the asker's own words
+  ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
 - **Scopes:** asked from Home, or from one project's page. Either way Ask
   reads everything the asker can read in ECHO; a project page is where the
   question starts, not a fence: research is told the project is the likely
