@@ -216,13 +216,31 @@ describe('Ask progress V3 stream framing', () => {
     expect(() => late.push(`${stream}${formatPersonAskProgressEventV3({ type: 'stage', stage: 'writing' })}`)).toThrow('after its result');
   });
 
+  it('leaves out a step it cannot read, and counts its line, but never an answer, an error or what is no event', () => {
+    const decoder = createPersonAskProgressDecoderV3();
+    const bad = 'data: {"type":"stage","stage":"thinking"}\n\ndata: {"type":"read","items":[{"id":"É5"}]}\n\n';
+    expect(decoder.push(`${bad}${stream}`)).toEqual(events);
+    decoder.end();
+    const lines = `${bad}${stream}`.split('\n').filter(line => line.startsWith('data: '));
+    expect(decoder.bytes()).toBe(lines.reduce((total, line) => total + new TextEncoder().encode(`${line}\n`).byteLength, 0));
+    for (const line of ['{"type":"answer"}', '{"type":"error","status":503}', '[]', '7', 'null']) {
+      expect(() => createPersonAskProgressDecoderV3().push(`data: ${line}\n\n`), line).toThrow();
+    }
+  });
+
+  it('reports each heartbeat and counts none of its bytes', () => {
+    let heartbeats = 0;
+    const decoder = createPersonAskProgressDecoderV3(() => { heartbeats += 1; });
+    expect(decoder.push(PERSON_ASK_PROGRESS_HEARTBEAT_V1.repeat(3))).toEqual([]);
+    expect([heartbeats, decoder.bytes()]).toEqual([3, 0]);
+  });
+
   it('rejects other SSE fields, a second data line, carriage returns, non-JSON and over-long lines', () => {
     expect(() => createPersonAskProgressDecoderV3().push('event: stage\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('id: 1\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"searching"}\ndata: {}\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"searching"}\r\n\r\n')).toThrow('line is invalid');
     expect(() => createPersonAskProgressDecoderV3().push('data: not json\n\n')).toThrow('not JSON');
-    expect(() => createPersonAskProgressDecoderV3().push('data: {"type":"stage","stage":"thinking"}\n\n')).toThrow();
     expect(() => createPersonAskProgressDecoderV3().push(`data: "${'x'.repeat(PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1)}`)).toThrow('exceeds its bound');
   });
 });

@@ -2,7 +2,7 @@ import { canonicalJson, canonicalJsonBytes } from '@echo-brain/federation-protoc
 import type { OrganizationApiErrorV1 } from './contracts.js';
 import type { PersonAnswerCitationV8, PersonAnswerResponseV8 } from './person-answer-v8.js';
 import { PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, validatePersonAnswerCitationV8, validatePersonAnswerResponseV8 } from './person-answer-v4.js';
-import { asEnumerableRecord as object, assertExactKeys, assertToolId, fail, validateOrganizationApiError } from './validation.js';
+import { asEnumerableRecord as object, assertExactKeys, assertToolId, fail, utf8ByteLength, validateOrganizationApiError } from './validation.js';
 
 // Privacy: before the answer, an event carries only the stage, source kinds, counts of released items, and citations of
 // items that passed the access check. Never queries, plans, notes, bodies, excerpts, scratchpad ids or hidden counts.
@@ -185,15 +185,25 @@ export function formatPersonAskProgressEventV3(event: PersonAskProgressEventV3):
   return `data: ${JSON.stringify(streamEvent(event))}\n\n`;
 }
 
+/** A step only shows the work, so one that breaks the contract is left out; the result never is. */
+function receivedEvent(value: unknown): PersonAskProgressEventV3 | undefined {
+  const { type } = object(value, 'Ask progress event');
+  if (type === 'answer' || type === 'error') return streamEvent(value);
+  try { return streamEvent(value); } catch { return undefined; }
+}
+
 interface PersonAskProgressDecoderV3 {
   push(text: string): readonly PersonAskProgressEventV3[];
   end(): void;
+  /** The event lines so far, as the Authority counts them against PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1. */
+  bytes(): number;
 }
 
-export function createPersonAskProgressDecoderV3(): PersonAskProgressDecoderV3 {
+export function createPersonAskProgressDecoderV3(onHeartbeat: () => void = () => undefined): PersonAskProgressDecoderV3 {
   let buffered = '';
   let data: string | undefined;
   let terminal = false;
+  let bytes = 0;
   const line = (text: string, events: PersonAskProgressEventV3[]) => {
     if (text.includes('\r')) fail('Ask progress stream line is invalid');
     if (text === '') {
@@ -201,14 +211,16 @@ export function createPersonAskProgressDecoderV3(): PersonAskProgressDecoderV3 {
       let parsed: unknown;
       try { parsed = JSON.parse(data); } catch (error) { fail('Ask progress event is not JSON', error); }
       data = undefined;
-      const event = streamEvent(parsed);
+      const event = receivedEvent(parsed);
+      if (event === undefined) return;
       events.push(event);
       if (event.type === 'answer' || event.type === 'error') terminal = true;
       return;
     }
     if (terminal) fail('Ask progress stream continued after its result');
-    if (text.startsWith(':')) return;
+    if (text.startsWith(':')) return onHeartbeat();
     if (!text.startsWith('data: ') || data !== undefined) fail('Ask progress stream line is invalid');
+    bytes += utf8ByteLength(text) + 1;
     data = text.slice('data: '.length);
   };
   return Object.freeze({
@@ -227,6 +239,7 @@ export function createPersonAskProgressDecoderV3(): PersonAskProgressDecoderV3 {
     end() {
       if (buffered !== '' || data !== undefined || !terminal) fail('Ask progress stream ended without its result');
     },
+    bytes: () => bytes,
   });
 }
 
