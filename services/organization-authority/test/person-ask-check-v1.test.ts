@@ -149,7 +149,7 @@ describe('Ask source check: the database kinds', () => {
       const reopened = f.originals.read({ access_token: 'ari', scope: GLOBAL, citation }).atom;
       expect(reopened).toMatchObject({ ...before, label: `Meeting source: ${before.label}` });
       const searched = f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, kinds: ['imported_meeting'] }).items[0]!;
-      expect(searched.citation).toEqual(citation);
+      expect(searched).toMatchObject({ citation, visibility: 'only_me' });
       expect(searched.label).toBe(reopened.label);
       const matched = f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, query: before.text.split('\n')[0]!, kinds: ['imported_meeting'] }).items[0]!;
       expect(matched).toMatchObject({ citation, label: reopened.label, text: before.text });

@@ -399,6 +399,12 @@ describe("person original items store", () => {
     expect(failure(() => f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, notes: { after: null } })).code).toBe("unavailable");
     expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "note", id: context_id as `ctx_${string}` } })).code).toBe("unavailable");
     expect(f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, documents: { after: null } }).documents).toEqual([]);
+
+    // A whole request, stored under an id that is not its own.
+    const moved = `ctx_${"f".repeat(64)}` as const;
+    f.database.exec("DROP TRIGGER authority_person_updates_v2_immutable");
+    f.database.prepare("UPDATE authority_person_updates_v2 SET context_id=? WHERE context_id=?").run(moved, f.note("member", { kind: "only_me" }));
+    expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "note", id: moved } })).code).toBe("unavailable");
   });
 
   it("audits only committed rows, fences commit, and revalidates grants and rows but not unrelated writes", () => {
