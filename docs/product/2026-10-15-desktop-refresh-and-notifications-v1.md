@@ -2,8 +2,9 @@
 
 Date: 2026-10-15. Status: shipped in #326 (3442c51), Tier 1 and Tier 2; its
 tests sit beside the code they cover. Decision record:
-[ADR-0036](../decisions/ADR-0036-person-change-check.md). The rulings R1–R10
-and N1–N6 below stay because code cites them. Replaces F8 of
+[ADR-0036](../decisions/ADR-0036-person-change-check.md). The rulings
+R1–R10 and N1–N6 below stay because
+code cites them. Replaces F8 of
 [follow-ups thread v1](../archive/2026-10-14-follow-ups-thread-v1.md) and its definition
 of Follow-ups. R8, and R9's `changes unsupported`, were retired on 2026-10-25
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)): a 404 from
