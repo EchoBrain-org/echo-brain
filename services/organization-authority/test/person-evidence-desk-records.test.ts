@@ -6,10 +6,10 @@ import { OrganizationRecordAppenderV4 } from '@echo-brain/organization-record/or
 import {
   buildReadableSearchGenerationV1,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
   warmReadableSearchActiveGenerationV1,
   type BuildReadableSearchGenerationV1Input,
@@ -74,7 +74,7 @@ function atom(input: { readonly record_sha256: Sha256Digest; readonly envelope_s
 }
 
 function generation(state_directory: string, atoms: readonly ReadableSearchAtomV1[]): BuildReadableSearchGenerationV1Input {
-  const plane = (role: string, baseline: Parameters<typeof readableSearchPlaneBaselineSha256>[0], database_schema_version: 1 | 2 | 3) => {
+  const plane = (role: string, baseline: Parameters<typeof readableSearchPlaneBaselineSha256>[0], database_schema_version: 1 | 2 | 4) => {
     const schema_sha256 = readableSearchPlaneBaselineSha256(baseline);
     const manifest_json = canonicalJson({ schema_version: 1, kind: 'echo-state-lineage-database-manifest-v1', role, ...COORDINATES, database_schema_version, schema_sha256, created_at: '2026-09-27T00:00:00.000Z', creating_artifact_revision: 'test' });
     return { database_schema_version, schema_sha256, manifest_json, manifest_sha256: sha256Digest(manifest_json) };
@@ -82,8 +82,8 @@ function generation(state_directory: string, atoms: readonly ReadableSearchAtomV
   return {
     state_directory,
     lineage: { ...COORDINATES, planes: {
-      facts: plane('retrieval-facts', READABLE_SEARCH_FACTS_BASELINE_V3, READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3),
-      content: plane('retrieval-content', READABLE_SEARCH_CONTENT_BASELINE_V2, 2), lexical: plane('retrieval-lexical', READABLE_SEARCH_LEXICAL_BASELINE_V2, 2),
+      facts: plane('retrieval-facts', READABLE_SEARCH_FACTS_BASELINE, READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION),
+      content: plane('retrieval-content', READABLE_SEARCH_CONTENT_BASELINE, 2), lexical: plane('retrieval-lexical', READABLE_SEARCH_LEXICAL_BASELINE, 2),
     } },
     exact_head: { ...COORDINATES, position: 1, record_sha256: atoms[0]!.record_sha256 },
     retrieval_contract_sha256: RETRIEVAL_CONTRACT, restricted_reviewer_policy_contract_sha256: sha256Digest('restricted-policy'),

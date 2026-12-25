@@ -9,10 +9,10 @@ import {
   type V4RecordEnvelopeView,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   buildReadableSearchGenerationV1,
   readableSearchPlaneBaselineSha256,
   warmReadableSearchActiveGenerationV1,
@@ -139,7 +139,7 @@ export async function appendSignedApprovalV1(
   return built!.approval_id;
 }
 
-function plane(role: string, schema_sha256: Sha256Digest, database_schema_version: 1 | 2 | 3) {
+function plane(role: string, schema_sha256: Sha256Digest, database_schema_version: 1 | 2 | 4) {
   const manifest_json = canonicalJson({
     schema_version: 1, kind: "echo-state-lineage-database-manifest-v1", role, ...COORDINATES,
     database_schema_version, schema_sha256, created_at: "2026-08-21T12:00:00.000Z", creating_artifact_revision: "test",
@@ -168,9 +168,9 @@ export function generationFromRecordDatabase(input: {
   const built = buildReadableSearchGenerationV1({
     state_directory: input.state_directory,
     lineage: { ...COORDINATES, planes: {
-      facts: plane("retrieval-facts", readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3), READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3),
-      content: plane("retrieval-content", readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2), READABLE_SEARCH_CONTENT_BASELINE_V2.schema_version),
-      lexical: plane("retrieval-lexical", readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2), READABLE_SEARCH_LEXICAL_BASELINE_V2.schema_version),
+      facts: plane("retrieval-facts", readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE), READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION),
+      content: plane("retrieval-content", readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE), READABLE_SEARCH_CONTENT_BASELINE.schema_version),
+      lexical: plane("retrieval-lexical", readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE), READABLE_SEARCH_LEXICAL_BASELINE.schema_version),
     } },
     exact_head: { ...COORDINATES, position: head.position, record_sha256: head.record_sha256 },
     retrieval_contract_sha256: contract.retrieval_contract_sha256,

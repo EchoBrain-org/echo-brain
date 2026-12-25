@@ -6,10 +6,10 @@ import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ORGANIZATION_CONTROL_BASELINE_APPLICATION_ID,
-  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
-  applyOrganizationControlBaselineV4,
-  organizationControlBaselineSha256V4,
-  organizationControlBaselineSqlV4,
+  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
+  applyOrganizationControlBaseline,
+  organizationControlBaselineSha256,
+  organizationControlBaselineSql,
 } from "../src/persistence/baseline.js";
 import { openOrganizationControlDatabase } from "../src/persistence/open-organization-control-database.js";
 
@@ -69,16 +69,16 @@ describe("organization control state baseline V4", () => {
   const RETIRED_IDENTITY = /enrollment|installation|(?<!re)lease/i;
 
   it("freezes a migration-ledger-free ECOP schema without retired identity objects", () => {
-    const sql = organizationControlBaselineSqlV4();
+    const sql = organizationControlBaselineSql();
     expect(RETIRED_IDENTITY.test(sql)).toBe(false);
     expect(sql).not.toContain("organization_schema_migrations");
-    expect(organizationControlBaselineSha256V4()).toBe(
+    expect(organizationControlBaselineSha256()).toBe(
       "sha256:ba84d1a7e605db91f0aca1319fca9db17fb3f62b004b22a943f89897a2a64825",
     );
 
     const database = openOrganizationControlDatabase(databasePath());
     try {
-      applyOrganizationControlBaselineV4(database);
+      applyOrganizationControlBaseline(database);
       const names = schemaObjects(database).map(({ name }) => name);
       expect(names).not.toContain("organization_schema_migrations");
       expect(names).not.toContain("organization_provider_human_action_evidence");
@@ -91,7 +91,7 @@ describe("organization control state baseline V4", () => {
         ORGANIZATION_CONTROL_BASELINE_APPLICATION_ID,
       );
       expect(database.pragma("user_version", { simple: true })).toBe(
-        ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
+        ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
       );
       expect(database.pragma("foreign_key_check")).toEqual([]);
     } finally {
@@ -102,9 +102,9 @@ describe("organization control state baseline V4", () => {
   it("applies only to a completely empty database and leaves refusal targets untouched", () => {
     const database = openOrganizationControlDatabase(databasePath());
     try {
-      applyOrganizationControlBaselineV4(database);
+      applyOrganizationControlBaseline(database);
       const objects = schemaObjects(database);
-      expect(() => applyOrganizationControlBaselineV4(database)).toThrow(
+      expect(() => applyOrganizationControlBaseline(database)).toThrow(
         /completely empty database/,
       );
       expect(schemaObjects(database)).toEqual(objects);
@@ -115,7 +115,7 @@ describe("organization control state baseline V4", () => {
     const occupied = new Database(":memory:");
     try {
       occupied.exec("CREATE TABLE occupied (value TEXT) STRICT");
-      expect(() => applyOrganizationControlBaselineV4(occupied)).toThrow(
+      expect(() => applyOrganizationControlBaseline(occupied)).toThrow(
         /completely empty database/,
       );
       expect(
@@ -131,7 +131,7 @@ describe("organization control state baseline V4", () => {
   it("does not allow null enterprise IDs to bypass active human-link uniqueness", () => {
     const database = openOrganizationControlDatabase(databasePath());
     try {
-      applyOrganizationControlBaselineV4(database);
+      applyOrganizationControlBaseline(database);
       const contract = database.prepare(
         `INSERT INTO organization_external_human_link_contracts (
            external_identity_link_id, contract_sha256, contract_json, created_at
@@ -160,7 +160,7 @@ describe("organization control state baseline V4", () => {
   it("requires every mutable connection fence to name its exact frozen contract", () => {
     const database = openOrganizationControlDatabase(databasePath());
     try {
-      applyOrganizationControlBaselineV4(database);
+      applyOrganizationControlBaseline(database);
       const first = seedConnection(database, "con_one");
       const second = seedConnection(database, "con_two");
       const fence = database.prepare(
@@ -184,7 +184,7 @@ describe("organization control state baseline V4", () => {
   it("permits only terminal Person Slack challenge transitions", () => {
     const database = openOrganizationControlDatabase(databasePath());
     try {
-      applyOrganizationControlBaselineV4(database);
+      applyOrganizationControlBaseline(database);
       seedConnection(database);
       database
         .prepare(

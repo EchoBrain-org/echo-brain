@@ -25,10 +25,10 @@ import {
   clearReadableSearchActiveGenerationV1,
   READABLE_SEARCH_ADMISSION_BUDGET_V1,
   READABLE_SEARCH_READER_BEHAVIOR_V1,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
   READABLE_SEARCH_BM25_B,
   READABLE_SEARCH_BM25_K1,
   READABLE_SEARCH_SCORE_SCALE,
@@ -204,7 +204,7 @@ function lineagePlane(
     "retrieval-facts" | "retrieval-content" | "retrieval-lexical"
   >,
   schemaSha256: Sha256Digest,
-  databaseSchemaVersion: 2 | 3,
+  databaseSchemaVersion: 2 | 4,
 ): ReadableSearchLineagePlaneV1 {
   const body = validateStateLineageDatabaseManifestV1({
     schema_version: 1,
@@ -249,24 +249,24 @@ export function createReadableSearchGenerationReconcilerV1(input: {
   const facts = lineagePlane(
     input.root,
     "retrieval-facts",
-    readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3),
-    READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+    readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE),
+    READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
   );
   const content = lineagePlane(
     input.root,
     "retrieval-content",
     readableSearchPlaneBaselineSha256(
-      READABLE_SEARCH_CONTENT_BASELINE_V2,
+      READABLE_SEARCH_CONTENT_BASELINE,
     ),
-    READABLE_SEARCH_CONTENT_BASELINE_V2.schema_version,
+    READABLE_SEARCH_CONTENT_BASELINE.schema_version,
   );
   const lexical = lineagePlane(
     input.root,
     "retrieval-lexical",
     readableSearchPlaneBaselineSha256(
-      READABLE_SEARCH_LEXICAL_BASELINE_V2,
+      READABLE_SEARCH_LEXICAL_BASELINE,
     ),
-    READABLE_SEARCH_LEXICAL_BASELINE_V2.schema_version,
+    READABLE_SEARCH_LEXICAL_BASELINE.schema_version,
   );
   const sqliteVersion = (
     input.record.prepare("SELECT sqlite_version() AS version").get() as {

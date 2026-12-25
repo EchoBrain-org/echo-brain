@@ -1,4 +1,4 @@
--- Authority baseline V19: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
+-- Authority baseline V20: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
 -- plus project context, raw Person uploads, and optional search enrichment.
 -- An open item may come from a chat answer (ADR-0053): it has no run and no record, and its creator may change its one
 -- line and its due date until it is closed. Any open item may carry a due date, a calendar day.
@@ -2383,7 +2383,7 @@ BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
 CREATE TRIGGER authority_document_review_receipts_v1_delete_denied BEFORE DELETE ON authority_document_review_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
 
-PRAGMA user_version = 19;
+PRAGMA user_version = 20;
 
 -- A malformed legacy retained note must not pin the source-admission worker.
 -- The disposition carries no title, body, request ID or exception text.

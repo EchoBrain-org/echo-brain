@@ -11,9 +11,9 @@ import {
   readReadableSearchGenerationAtomsV1,
   READABLE_SEARCH_ADMISSION_BUDGET_V1,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchActiveGenerationUsageV1,
   readableSearchExceededLimitV1,
   readableSearchPlaneBaselineSha256,
@@ -61,7 +61,7 @@ function input(
   const plane = (
     role: string,
     schema_sha256: `sha256:${string}`,
-    database_schema_version: 1 | 2 | 3 = 1,
+    database_schema_version: 1 | 2 | 4 = 1,
   ) => {
     const manifest_json = canonicalJson({
       schema_version: 1,
@@ -91,16 +91,16 @@ function input(
       planes: {
         facts: plane(
           "retrieval-facts",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3),
-          3,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE),
+          4,
         ),
         content: plane(
           "retrieval-content",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE), 2,
         ),
         lexical: plane(
           "retrieval-lexical",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE), 2,
         ),
       },
     },

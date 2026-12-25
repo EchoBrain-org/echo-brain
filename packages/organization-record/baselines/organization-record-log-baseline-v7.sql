@@ -1,4 +1,4 @@
--- Record log baseline V6: the V5 schema (V4 without the meeting transcript
+-- Record log baseline V7: the V5 schema (V4 without the meeting transcript
 -- grant, ADR-0046), where a record its approver alone reads may also be filed
 -- in projects (ADR-0049): its association rows are bound to its approval.
 -- Frozen once released. Fresh initialization only; existing state uses the

@@ -353,7 +353,7 @@ items by whether they are private and their exact project set, and writes one
 signed record per group, holding only its items and the reasons that support
 them. A project record's audience is also its association; an Only me record
 carries no project; a private record binds `restricted-reviewer-person-v2`
-with no project audience and its projects as association only (record log V6),
+with no project audience and its projects as association only,
 so it shows in those projects to its approver alone. Its approval id hashes
 `private: true` in, and its receipt entry and record refs say `private`. In
 the Slack DM copy that a reviewer who linked Slack also gets,
@@ -445,8 +445,8 @@ directory atomically and records a lineage root plus role-specific manifests.
 Startup verifies the root and every persisted database identity, schema
 version, and baseline digest before opening the Authority runtime.
 
-Current state uses six byte-pinned baselines, one per role: Authority V19,
-control-plane V4, record-log V6, retrieval facts V3, retrieval lexical V2 and
+Current state uses six byte-pinned baselines, one per role: Authority V20,
+control-plane V4, record-log V7, retrieval facts V4, retrieval lexical V2 and
 retrieval content V2. The V2 root binds exactly these six roles. Per-database manifests remain V1; schema versions and digests identify
 each role's current baseline. Each baseline applies only to a completely empty
 database. Old roots, retired databases, and mismatched schemas refuse before
@@ -458,10 +458,10 @@ creator of such a row change its one line and due date until it is closed. A
 row from an impact run keeps its V16 rules, and may carry a meeting action's
 day as its `due_on`, fixed from its insert. Authority V18 holds no size of
 its own on an open item's line, a note's text or a decision's owners
-(ADR-0055): the request that carries them is their bound. V19 adds immutable
+(ADR-0055): the request that carries them is their bound. V19 added immutable
 document versions and review receipts for the
 [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md).
-V18 and earlier state cannot be upgraded in place. For an approved rehearsal, use the
+Earlier state cannot be upgraded in place. For an approved rehearsal, use the
 [authorized fresh-state setup](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state)
 under the operator playbook.
 

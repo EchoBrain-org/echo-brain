@@ -29,9 +29,9 @@ import {
   type ReadableSearchCorpusStatistics,
 } from "./application/analyzer.js";
 import {
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   applyReadableSearchPlaneBaseline,
   readableSearchPlaneBaselineSha256,
   type ReadableSearchPlaneBaseline,
@@ -81,7 +81,7 @@ export const READABLE_SEARCH_READER_BEHAVIOR_V1 = Object.freeze({
 });
 
 export interface ReadableSearchLineagePlaneV1 {
-  readonly database_schema_version: 1 | 2 | 3;
+  readonly database_schema_version: 1 | 2 | 4;
   readonly schema_sha256: Sha256Digest;
   readonly manifest_json: string;
   readonly manifest_sha256: Sha256Digest;
@@ -314,12 +314,12 @@ function fsyncPath(path: string): void {
   }
 }
 function baselineFor(plane: Plane): ReadableSearchPlaneBaseline {
-  if (plane === "facts") return READABLE_SEARCH_FACTS_BASELINE_V3;
-  if (plane === "content") return READABLE_SEARCH_CONTENT_BASELINE_V2;
-  return READABLE_SEARCH_LEXICAL_BASELINE_V2;
+  if (plane === "facts") return READABLE_SEARCH_FACTS_BASELINE;
+  if (plane === "content") return READABLE_SEARCH_CONTENT_BASELINE;
+  return READABLE_SEARCH_LEXICAL_BASELINE;
 }
 
-function baselineSchemaVersion(plane: Plane): 2 | 3 {
+function baselineSchemaVersion(plane: Plane): 2 | 4 {
   return baselineFor(plane).schema_version;
 }
 
@@ -2244,10 +2244,10 @@ export function readReadableSearchGenerationAtomsV1(
 }
 
 export {
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
   readableSearchPlaneBaselineSha256,
 } from "./persistence/baseline.js";
 export {

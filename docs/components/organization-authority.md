@@ -198,7 +198,7 @@ protected Authority custody/backups; they are not appended as approved decision
 records. See the [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md)
 for provisional transport limits and indefinite retention.
 The [PC-01 persistence handoff](../product/2026-09-21-project-context-pc01-persistence.md)
-describes the original V7 project storage. Authority V19 accepts only fresh
+describes the original V7 project storage. Authority V20 accepts only fresh
 state. It stores private document drafts, revisions, and approval receipts.
 The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)
 exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.

@@ -5,20 +5,19 @@ import Database from "better-sqlite3";
 import { afterEach, expect, it } from "vitest";
 import { bootstrapOrganizationAuthorityState } from "../src/composition/organization-authority-state-bootstrap.js";
 import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
-import { organizationRecordLogBaselineSha256V6 } from "@echo-brain/organization-record/organization-record-api-v1";
-import { READABLE_SEARCH_FACTS_BASELINE_V3, readableSearchPlaneBaselineSha256 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
+import { organizationRecordLogBaselineSha256 } from "@echo-brain/organization-record/organization-record-api-v1";
+import { READABLE_SEARCH_FACTS_BASELINE, readableSearchPlaneBaselineSha256 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 it("pins the current record-log baseline bytes", () => {
-  // V6 lets a record its approver alone reads be filed in projects (ADR-0049).
-  expect(organizationRecordLogBaselineSha256V6()).toBe("sha256:46832643d35713a49c3372c17e07f32d1f86d6ae39f6d80a8b4c37f7d4a74df3");
+  expect(organizationRecordLogBaselineSha256()).toBe("sha256:a4c1d1d2a785c5f7e3949750a4ac609fc0f7e446bfd617c21cd3d4e969988407");
 });
 
 it("pins the readable-search facts baseline bytes, retired related-atom table included", () => {
   // The state-lineage guard checks every stored generation against these bytes (ADR-0044).
-  expect(readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3)).toBe("sha256:0674d0feedc6609a5a7d08059a6ea9ca25f25c73ac31f8429fe6f88e4f87ff46");
+  expect(readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE)).toBe("sha256:c14d07bb535ca7ba98e5f49506eced70b73bc479d187873618df732a322d94f5");
 });
 
 it("initializes only the active storage roles and tables", () => {
@@ -33,7 +32,7 @@ it("initializes only the active storage roles and tables", () => {
   expect(verification.root.schema_version).toBe(2);
   expect(verification.root.databases).toHaveLength(6);
   expect(existsSync(join(state, "record-derived.sqlite"))).toBe(false);
-  for (const [file, count, version] of [["authority.sqlite", 57, 19], ["integrations.sqlite", 7, 4], ["record-log.sqlite", 8, 6]] as const) {
+  for (const [file, count, version] of [["authority.sqlite", 57, 20], ["integrations.sqlite", 7, 4], ["record-log.sqlite", 8, 7]] as const) {
     const db = new Database(join(state, file), { readonly: true, fileMustExist: true });
     try {
       expect(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'echo_state_lineage_manifest'").get()).toEqual({ n: count });
@@ -53,7 +52,7 @@ it("initializes only the active storage roles and tables", () => {
   }
 });
 
-it("refuses a record log whose schema header predates V6", () => {
+it("refuses a record log with an older schema header", () => {
   const root = mkdtempSync(join(tmpdir(), "echo-current-storage-"));
   chmodSync(root, 0o700);
   roots.push(root);
@@ -62,10 +61,10 @@ it("refuses a record log whose schema header predates V6", () => {
     organization_display_name: "Schema fixture", owner_display_name: "Owner",
     created_at: "2026-09-12T00:00:00.000Z", creating_artifact_revision: "current-storage-test" });
   expect(verifyAuthorityStateLineage(state).root.databases).toHaveLength(6);
-  // A V5 record log is fresh state no migration reaches: it is refused before any writable open.
+  // No migration reaches an older record log: it is refused before any writable open.
   const database = new Database(join(state, "record-log.sqlite"), { fileMustExist: true });
   try {
-    database.pragma("user_version = 5");
+    database.pragma("user_version = 6");
   } finally {
     database.close();
   }

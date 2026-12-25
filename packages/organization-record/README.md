@@ -19,7 +19,7 @@ permission-filtered envelope. Unknown or unsupported references have no
 optional approver metadata. Derived metadata never changes canonical records.
 
 Fresh logs use the byte-pinned V6 baseline,
-`baselines/organization-record-log-baseline-v6.sql`, applied only to an empty
+`baselines/organization-record-log-baseline-v7.sql`, applied only to an empty
 database. It keeps immutable project-audience and project-association facts,
 which hold project IDs, never resolved reader identities. V5 dropped V4's
 meeting transcript grant: no record shares a transcript (ADR-0046), and the

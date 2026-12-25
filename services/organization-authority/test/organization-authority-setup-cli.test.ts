@@ -21,9 +21,9 @@ import {
 import { approvalRecordIdV2 } from "@echo-brain/organization-protocol";
 import {
   buildReadableSearchGenerationV1,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import Database from "better-sqlite3";
@@ -223,7 +223,7 @@ function buildInputForCanary(
   const plane = (
     role: string,
     schemaSha256: Sha256Digest,
-    databaseSchemaVersion: 1 | 2 | 3 = 1,
+    databaseSchemaVersion: 1 | 2 | 4 = 1,
   ) => {
     const manifestJson = canonicalJson({
       schema_version: 1,
@@ -253,17 +253,17 @@ function buildInputForCanary(
       planes: {
         facts: plane(
           "retrieval-facts",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3),
-          3,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE),
+          4,
         ),
         content: plane(
           "retrieval-content",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2),
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE),
           2,
         ),
         lexical: plane(
           "retrieval-lexical",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2),
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE),
           2,
         ),
       },

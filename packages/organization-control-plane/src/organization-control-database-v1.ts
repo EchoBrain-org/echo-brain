@@ -1,6 +1,6 @@
 export {
-  applyOrganizationControlBaselineV4,
-  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
-  organizationControlBaselineSha256V4,
+  applyOrganizationControlBaseline,
+  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
+  organizationControlBaselineSha256,
 } from "./persistence/baseline.js";
 export { openOrganizationControlDatabase } from "./persistence/open-organization-control-database.js";

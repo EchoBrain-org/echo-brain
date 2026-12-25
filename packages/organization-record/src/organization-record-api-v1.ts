@@ -1,7 +1,7 @@
 export {
-  applyOrganizationRecordLogBaselineV6,
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-  organizationRecordLogBaselineSha256V6,
+  applyOrganizationRecordLogBaseline,
+  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
+  organizationRecordLogBaselineSha256,
 } from "./persistence/record-log-baseline.js";
 export { openOrganizationRecordDatabase } from "./persistence/open-organization-record-database.js";
 export {

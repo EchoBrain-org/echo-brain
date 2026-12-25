@@ -1,7 +1,7 @@
--- State-lineage baseline v3. Fresh disposable facts only; V2 remains immutable.
+-- State-lineage baseline v4. Fresh disposable facts only; V2 remains immutable.
 CREATE TABLE retrieval_plane_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  schema_version INTEGER NOT NULL CHECK (schema_version = 3),
+  schema_version INTEGER NOT NULL CHECK (schema_version = 4),
   plane TEXT NOT NULL CHECK (plane = 'facts'), organization_id TEXT NOT NULL,
   segment_id TEXT NOT NULL UNIQUE,
   segment_kind TEXT NOT NULL CHECK (segment_kind IN ('organization-member', 'reviewer', 'project-members')),

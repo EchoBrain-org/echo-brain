@@ -32,22 +32,22 @@ import {
   type RecordRetrievalSourceVerifiedEnvelopeV1,
 } from "../src/retrieve/record-retrieval-source-snapshot-v1.js";
 import {
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-  applyOrganizationRecordLogBaselineV6,
-  organizationRecordLogBaselineSha256V6,
+  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
+  applyOrganizationRecordLogBaseline,
+  organizationRecordLogBaselineSha256,
 } from "../src/persistence/record-log-baseline.js";
 import { openOrganizationRecordDatabase } from "../src/persistence/open-organization-record-database.js";
 import { COORDINATES, FIXTURE_PROJECT_ID, RECORD_INPUT_CODECS, RECORD_POLICY_PROJECTORS, appendInput, approvalDecision, database, protocolAuthority, receiptFactory } from './fixtures/record-append-fixture.js';
 
-describe("organization record log baseline V6", () => {
+describe("organization record log baseline V7", () => {
   it("creates fresh immutable project audience and association facts, and no transcript grant", () => {
     const db = openOrganizationRecordDatabase(":memory:");
     try {
-      applyOrganizationRecordLogBaselineV6(db);
+      applyOrganizationRecordLogBaseline(db);
       expect(db.pragma("user_version", { simple: true })).toBe(
-        ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
+        ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
       );
-      expect(organizationRecordLogBaselineSha256V6()).toMatch(
+      expect(organizationRecordLogBaselineSha256()).toMatch(
         /^sha256:[0-9a-f]{64}$/,
       );
       expect(
@@ -71,11 +71,11 @@ describe("organization record log baseline V6", () => {
     try {
       occupied.exec("CREATE TABLE occupied (id INTEGER PRIMARY KEY)");
       occupied.pragma("user_version = 1");
-      expect(() => applyOrganizationRecordLogBaselineV6(occupied)).toThrow(
+      expect(() => applyOrganizationRecordLogBaseline(occupied)).toThrow(
         "completely empty database",
       );
-      applyOrganizationRecordLogBaselineV6(current);
-      expect(() => applyOrganizationRecordLogBaselineV6(current)).toThrow(
+      applyOrganizationRecordLogBaseline(current);
+      expect(() => applyOrganizationRecordLogBaseline(current)).toThrow(
         "completely empty database",
       );
     } finally {

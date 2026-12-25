@@ -82,17 +82,17 @@ it('runs submit/status from the exact packed Person CLI without an admitted meet
   } finally { await runtime.close(); }
 });
 
-it('refuses non-V19 Authority state without touching the record log or integrations, then resumes stopped V19 sessions', async () => {
+it('refuses non-V20 Authority state without touching the record log or integrations, then resumes stopped V20 sessions', async () => {
   const fixture = await sourceFreeService();
   const state = fixture.initialized.state_directory;
   await (await openOrganizationAuthorityService(fixture.config)).close();
   const relabel = (version: number) => { const database = new Database(join(state, 'authority.sqlite')); database.pragma(`user_version = ${version}`); database.close(); };
   const others = () => ['record-log.sqlite', 'integrations.sqlite'].map(name => readFileSync(join(state, name)));
   const before = others();
-  relabel(18);
-  await expect(openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() })).rejects.toThrow('schema version is not exactly 19');
-  expect(others()).toEqual(before);
   relabel(19);
+  await expect(openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() })).rejects.toThrow('schema version is not exactly 20');
+  expect(others()).toEqual(before);
+  relabel(20);
   const runtime = await openOrganizationAuthorityService({ ...fixture.config, port: await availablePort() });
   try {
     await runtime.drain(AbortSignal.timeout(5000));

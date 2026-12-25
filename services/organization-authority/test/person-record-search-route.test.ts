@@ -10,17 +10,17 @@ import {
 } from "@echo-brain/federation-protocol";
 import { approvalRecordIdV2 } from "@echo-brain/organization-protocol";
 import {
-  applyOrganizationRecordLogBaselineV6,
+  applyOrganizationRecordLogBaseline,
   openOrganizationRecordDatabase,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
   buildReadableSearchGenerationV1,
   searchReadableSearchGenerationV1,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2,
   warmReadableSearchActiveGenerationV1,
@@ -106,7 +106,7 @@ function realGenerationInput(
   const plane = (
     role: string,
     schema_sha256: Sha256Digest,
-    database_schema_version: 1 | 2 | 3 = 1,
+    database_schema_version: 1 | 2 | 4 = 1,
   ) => {
     const manifest_json = canonicalJson({
       schema_version: 1,
@@ -136,16 +136,16 @@ function realGenerationInput(
       planes: {
         facts: plane(
           "retrieval-facts",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3),
-          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE),
+          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
         ),
         content: plane(
           "retrieval-content",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE), 2,
         ),
         lexical: plane(
           "retrieval-lexical",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE), 2,
         ),
       },
     },
@@ -282,7 +282,7 @@ function setup(pointer = true) {
       "2026-08-22T11:00:00.000Z",
     );
   const record = openOrganizationRecordDatabase(":memory:");
-  applyOrganizationRecordLogBaselineV6(record);
+  applyOrganizationRecordLogBaseline(record);
   if (pointer) pointAt(authority, { generation_id: digest("generation"), manifest_sha256: digest("manifest"), exact_head: HEAD });
   return { authority, record, state_directory: root() };
 }

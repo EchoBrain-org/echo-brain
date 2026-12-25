@@ -324,17 +324,17 @@ describe("workspace source boundaries", () => {
 
   const expectedByRoot: Record<string, string[]> = {
     "packages/organization-authority-kernel": [
-      "authority-baseline-v19.sql",
+      "authority-baseline-v20.sql",
     ],
     "packages/organization-control-plane": [
       "organization-control-plane-baseline-v4.sql",
     ],
     "packages/organization-record": [
-      "organization-record-log-baseline-v6.sql",
+      "organization-record-log-baseline-v7.sql",
     ],
     "packages/organization-retrieval": [
       "readable-search-content-baseline-v2.sql",
-      "readable-search-facts-baseline-v3.sql",
+      "readable-search-facts-baseline-v4.sql",
       "readable-search-lexical-baseline-v2.sql",
     ],
   };
