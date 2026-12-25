@@ -150,6 +150,7 @@ composition root; the owner's rehearsal runner and its
 
 - [One-organization workspace boundaries](../architecture/organization-workspace-boundaries.md)
 - [Organization control plane](../architecture/organization-control-plane.md)
+- [Ask and research](../architecture/ask-and-research.md)
 - [Permission release-boundary invariant](../invariants/INV-PERMISSIONS-015-layer-3-person-release-boundary.md)
 - [Project context V1 contract](../decisions/ADR-0013-project-context-v1-contract.md)
 - [`services/organization-authority/`](../../services/organization-authority)
@@ -168,8 +169,7 @@ current reader, enforce that audience, and audit before release. No model
 reads a note when it is saved: the per-note search hints were retired on
 2026-11-08. No route searches notes any more; Ask's retrieval matches a note's
 title and text. The V1 upload
-route is retired; V1 originals already retained keep their Only me/Team
-visibility and remain citable by Ask. Every V2 note route and every V1 document
+route is retired, and no code reads a V1 note. Every V2 note route and every V1 document
 route are retired too
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), as are the
 note searches `POST /v3/person/updates/search` and
@@ -184,35 +184,3 @@ exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.
 Local Compose passes the operator's value. On staging, both the connector
 rehearsal and the four synthetic meetings enable reviews. A draft's reply
 is kept alive while the model works.
-
-Ask is specified by [ADR-0019](../decisions/ADR-0019-agentic-ask-v1.md) as
-updated by [ADR-0022](../decisions/ADR-0022-agentic-ask-only.md), on `/v7`
-alone since [ADR-0047](../decisions/ADR-0047-ask-timeline.md) retired the Ask
-routes before it: the `/v7` Ask and the shared evidence desk are always
-composed, with no capability switch. Live
-qualification is separate.
-
-The desk owns Person authorization, the pinned retrieval snapshot and release
-audits. Record coordinates are resolved through that authorized snapshot before
-raw-record metadata is added. Its required ports expose the complete desk
-contract; legacy Ask contracts remain separate.
-
-The answer kernel owns request-local orchestration and budgets. Pure model
-protocol and response helpers handle parsing and canonical V8 validation
-(`validatePersonAnswerResponseV8`), while
-the route binds the Person, desk, model and request audit. It receives no storage
-handle or provider-specific implementation. Architecture tests traverse its
-entire import closure to enforce that separation.
-
-Person list and open by ref
-([ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md), with
-the list-only Only me scope of
-[ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)) are model-free and
-served outside the answer-model gate. Their enforcement and audits are in the
-[served-path table](permissions.md#served-paths), and their command contract
-under [Agents](../architecture/person-client-architecture.md#agents).
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.

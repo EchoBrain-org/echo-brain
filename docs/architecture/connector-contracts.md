@@ -168,8 +168,10 @@ implements the common release boundary:
    read, and after the audit commits. Grant replacement or revocation stops the
    operation. An authorization implementation must check authoritative state;
    the status projection is not proof of permission.
-3. Validate and copy the page before asynchronous auditing. Bounds are 50
-   items, 3 KiB per text, 1 KiB per label and 64 KiB per released result.
+3. Validate and copy the page before asynchronous auditing. A page holds no more
+   items than the request asked for, and a label is at most 1 KiB. The boundary
+   sets no page size and no text limit: each reader cuts a page to its
+   provider's own maximum.
 4. Commit an audit containing the binding, operation and citations/digests.
    It contains no query, text, label, attributes, provider handle or cursor.
    Empty and metadata-only pages also receive a receipt. Audit failure prevents
@@ -290,16 +292,14 @@ internal staging synthetic source are the implemented meeting intake providers.
 `POST /v1/person/reviews` takes `schema_version: 1`
 and `reviews`, `review_open` or `review` operations without a `tool_id`; the
 Person CLI exposes it as `person reviews --request <JSON>`. Reading and deciding
-an existing review requires no connected meeting tool. The older meeting route
-continues to accept its existing review operations.
+an existing review requires no connected meeting tool. The meeting route
+(`POST /v1/person/meetings`) takes no review operation.
 
 Granola network cost is explicit. A watch pass lists its window (one call per
 200 meetings, however many the window holds) and reads in detail only a meeting that is new or
 whose `updated_at` changed and has settled for 10 minutes: one notes call and
 one transcript call per 80,000 characters. Watch setup reads the same window to
-check that it lists completely. Each MCP call also uses one existing Nango connection lookup
-with current tag verification. No request-level token cache hides remote
-revocation.
+check that it lists completely.
 
 ## Ownership and Nango
 
@@ -308,7 +308,7 @@ revocation.
 | OAuth transport, token storage/refresh and reconnect mechanics selected for a connector | Nango, through the provider's implementation |
 | External subject/tenant verification, required OAuth scopes, API parsing, URLs and item permission checks | Provider workspace |
 | Person membership, identity linkage, grant commitments and revocation | ECHO authoritative state and provider state through explicit ports |
-| Audit before release, common item bounds and request-owned handles | Shared live evidence boundary |
+| Audit before release, common item checks and request-owned handles | Shared live evidence boundary |
 | Meeting custody/audience/admission and final approval | Existing ECHO source and approval contracts |
 | Organization API versions, desk source registration and Authority composition | Shared integration work |
 
@@ -316,6 +316,34 @@ These contracts require no Nango SDK or Proxy. A provider may fetch a token
 from Nango and call its API directly. Nango Functions, syncs and webhook
 forwarding are separate implementation choices; they cannot replace ECHO's
 authorization, admission or audit checks.
+
+### Reusing the personal connection lifecycle
+
+For Granola, Jira and Confluence, Nango owns browser consent, credential storage
+and refresh. ECHO stores only the connection reference and the person,
+membership, account and consent attempt that may use it. `providers/shared`
+(`@echo-brain/provider-runtime`) implements that lifecycle, the revocation
+checks, the connection HTTP routes and the bounded authenticated JSON requests.
+The shared client contracts and consent commands are in
+`packages/organization-api`.
+
+A new personal OAuth2 connector supplies:
+
+- its Nango provider ID and scopes, and the destinations its credential may reach;
+- account verification. Jira and Confluence share one Atlassian verifier, and any
+  other provider passes its own through the same `verify` option;
+- its live reader and payload parsing, and a project mapping if it has one; and
+- a fixed local storage namespace, its routes and its label.
+
+The lifecycle checks the connection's tags in Nango before it uses a credential.
+A reader reuses that credential within its own request only, for at most five
+minutes and never in the last minute before expiry. A credential that the
+provider rejects is dropped (`person-connection-lifecycle-v1.ts`).
+
+A connector does not copy the consent state machine or refresh tokens. Shared code cannot
+import a concrete provider, and concrete providers cannot import each other. The
+architecture checks enforce both. Each provider keeps its own grants, settings
+and evidence.
 
 ## Current integration
 
@@ -336,12 +364,12 @@ appears only when the matching Jira or Confluence live runtime is selected.
 accepted; the CLI requires explicit Jira or Confluence configuration. The
 [service guide](../../services/organization-authority/README.md#staging-connector-rehearsal)
 owns the staging selection: each Person reads under their own grant, without
-tool capture. Jira (tickets, and Jira projects for V8) and Confluence (pages, and spaces
-for V8) are the live readers. Ask reads no Slack, and read status is not
+tool capture. The live readers are Jira (tickets and projects), Confluence (pages
+and spaces) and Granola (meetings). Ask reads no Slack, and read status is not
 exposed to clients.
 
-The dispatcher must preserve the [global and project Ask](../features/global-project-ask-v1.md)
-scope rules: an unmapped project excludes live external reads. Provider selection and
+The dispatcher must preserve the [Ask scope rules](ask-and-research.md#route-and-contract):
+an unmapped project excludes live external reads. Provider selection and
 bindings are server-owned. Project/channel mappings and any provider-specific
 retention rules require their own implementation decisions rather than being
 inferred from this generic interface.

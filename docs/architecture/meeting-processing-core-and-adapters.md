@@ -164,8 +164,9 @@ move. Success stages it and drops the held row; another failure holds it at the
 new attempt and stage.
 
 **Free retry.** The processor adapter declares which refusals its provider
-does not bill, by marking the `AdapterError` `unbilled` (OpenRouter bills no
-non-2xx reply and marks its 429 and 5xx refusals). A first attempt refused that
+does not bill, by marking the `AdapterError` `unbilled`. Only a 429, a 503, a 529
+or a request that was never delivered counts (`unbilled-refusal-v1.ts`). Any
+other 5xx may have been billed. A first attempt refused that
 way, before any model output, is not parked: the cycle records the failed
 attempt, grants that exact key one retry through the ledger's existing
 `authorizeRetry`, and leaves the meeting at the head of its queue
@@ -234,9 +235,10 @@ timeout pauses background admission once per episode, 5 s doubling to 60 s
 until a call succeeds; the limiter never retries. Time spent queued does not
 count against a call's own timeout.
 
-The 660 s lease (`EXTRACTION_IN_FLIGHT_MS`) assumes an extraction's limiter
-wait plus its 600 s request timeout fit inside it. When two processes overlap,
-a longer wait lets the second process park a live extraction as `interrupted`.
+The 660 s lease (`EXTRACTION_IN_FLIGHT_MS`) is longer than one 600 s silence
+period, which each piece of the reply restarts. An extraction that waits long for
+the limiter, or streams for long, can outlive the lease. When two processes
+overlap, the second can then park a live extraction as `interrupted`.
 That never spends twice, but the late result may not stage, and the meeting
 then waits for an operator retry.
 
@@ -303,9 +305,10 @@ Each adapter must:
 - define retry, crash, concurrency, and reconciliation behavior.
 
 The bundled `llm` decision processor owns one canonical prompt/output/evidence
-contract. Its one driver, OpenRouter (`providers/openrouter`), owns only
-provider authentication, wire translation, capability checks, response
-extraction, and error normalization.
+contract. It has two drivers in `providers/openrouter`: OpenRouter, and on staging
+a signed-in Claude account (`authority-decision-processor-v1.ts` selects one). A
+driver owns only provider authentication, wire translation, capability checks,
+response extraction, and error normalization.
 
 The Slack approval adapter owns its narrow Web API transport, click
 verification and identity-link check. It never writes records: a verified click
@@ -340,8 +343,9 @@ exercises the retained meeting pipeline without Granola. It separately
 composes the bounded Person `ask` path above Layer 3 with the pinned OpenRouter
 planner/answer model `anthropic/claude-sonnet-5.5`. On the staging Authority
 only, the connector rehearsal profile also selects the Claude Agent SDK
-research engine, still over OpenRouter, and a host operator may let one
-member's own Claude account research and write that member's Ask answers
+research engine, still over OpenRouter, and a host operator may select one
+signed-in Claude account that does all model work on that Authority: extraction,
+research, impact checks and answers
 ([Staging connector rehearsal](../../services/organization-authority/README.md#staging-connector-rehearsal),
 [Personal Claude staging research](../../deploy/organization-authority/README.md#personal-claude-staging-research)).
 This is an allowed selecting composition profile, not evidence that every
@@ -531,7 +535,7 @@ disclosing content after project access is lost.
 Person documents carry `on_request` analysis policy. Admission and extraction
 do not invoke the meeting decision processor, create approval proposals or publish
 approved records. This implementation adds no requested-analysis API;
-[global/project Ask](../features/global-project-ask-v1.md) answers from
+[Ask](ask-and-research.md#uploaded-originals) answers from
 extracted document evidence. Existing meeting sources retain their explicitly
 composed `automatic` decision workflow; common admission does not imply every
 source executes every downstream stage.
@@ -543,10 +547,9 @@ current Authority holds a V2 note. Every note reader selects V3 rows only, so
 a V2 row the V18 table could still hold, admitted or not, is simply absent: the
 inbox never pulls it, source admission refuses it, and the person list and
 open, Ask retrieval and project activity do not find it. The client-less
-`/v1/person/updates` route and its V1 search-hint worker are retired. Retained
-V1 notes stay in custody and remain citable by Ask. Server pull also admits
-accepted text notes, including retained V1 notes, through the same Person
-source capability as documents, without requiring a model. Its typed content
+`/v1/person/updates` route and its V1 search-hint worker are retired, and no
+code reads a V1 note. Server pull admits accepted text notes through the same
+Person source capability as documents, without requiring a model. Its typed content
 distinguishes `person-text` from `person-document`; neither invents
 `MeetingDocument` facts. Saving a note makes no model call: the per-note search
 hints and their worker were retired on 2026-11-08, so note searches match a

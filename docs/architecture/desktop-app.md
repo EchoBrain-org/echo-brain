@@ -36,7 +36,7 @@ flowchart LR
 
 1. The renderer calls `rpc(method, params)`.
 2. Main's broker accepts it only from the app's own main frame, only as plain
-   JSON up to the Authority's 1 MiB Person request bound (1 MiB for `timeline.put`
+   JSON up to the Authority's 1 MiB Person request bound (4 MiB for `timeline.put`
    and Copy answer, which carry one whole answer), and only for an allowlisted
    method. Main answers its own methods (dialogs, clipboard, menus, notices,
    updates) and forwards host methods, swapping file handles for paths on the
@@ -76,6 +76,12 @@ copy that a unit test proves equivalent.
 | Tools | `screens/tools.tsx`, `meetings.tsx` | Personal connections and Granola meetings; Slack is labeled for approval notifications |
 | Organization | `screens/organization.tsx` | People and invitations, for owners |
 | Sign-in | `screens/signin.tsx`, `account.tsx` | Invitation or returning sign-in, sign-out |
+
+**Escape** closes one thing at a time (`escape` and `back` in `main.tsx`): an
+open source, the text in the Ask bar, a sheet, Capture, the answer, a follow-up,
+the reader, and then the page, which returns to Home. Back to a list keeps its
+scroll position. Closing Capture keeps the draft while the app runs. Capture
+cannot be closed while a save is in flight.
 
 ## Background work
 
@@ -151,6 +157,7 @@ unresolved.
 | Updater state | `<appData>/ECHO/desktop/updater/` |
 | Chromium data and log | `<appData>/ECHO/chromium`; `<userData>/logs/desktop.log` (codes only, rotated at 1 MiB) |
 | Renderer conveniences | Three `localStorage` keys: sidebar open, last Authority, projects seen |
+| Document review links | One `localStorage` key per account (`document-reviews.ts`) for the [private document pilot](../decisions/ADR-0060-private-document-reviews.md): review links and pending request IDs, so a person can check an interrupted save. The Authority owns the draft and the document versions. |
 
 ## Tests
 

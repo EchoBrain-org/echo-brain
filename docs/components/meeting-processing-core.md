@@ -63,7 +63,3 @@ own) and receives approved-record policy projectors.
 - [Invariants](../invariants/README.md)
 - [Architecture decisions](../decisions/README.md)
 - [Failure patterns](../failure-patterns/README.md)
-
-Current links cover the LLM execution and source-grounding boundaries. Other
-core invariants remain indexed in the existing permission registry until
-incrementally migrated.

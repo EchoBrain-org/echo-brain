@@ -83,8 +83,8 @@ connection. Meeting processing, approval, revision custody and shared
 connectors remain provider-neutral.
 
 `providers/openrouter` also carries Ask's answer model and, for the staging
-Authority only, the Claude Agent SDK research engine and the transport for one
-member's own Claude account
+Authority only, the Claude Agent SDK research engine and the transport for a
+signed-in Claude account
 ([current composition](../architecture/meeting-processing-core-and-adapters.md#current-composition)).
 
 ## Trust boundary
@@ -113,8 +113,3 @@ the provider cases that a new adapter must pass. The sanitized
 [failure-pattern records](../failure-patterns/README.md) come from an earlier
 live evaluation. Raw provider
 payloads and private receipt locators were not copied.
-
-Historical Granola search and project-folder mappings are independent of
-opt-in extraction and review; see
-[ADR-0052](../decisions/ADR-0052-external-meeting-search.md) for the custody,
-permission, pagination and compatibility boundaries.
