@@ -158,6 +158,7 @@ describe('person ask --research-clarification', () => {
   it.each([
     ['cited choices without opt-in', offer, []],
     ['cited choices for an older follow-up client', offer, [`--previous=${JSON.stringify(PREVIOUS)}`]],
+    ['cited choices beside an Ask again, even with opt-in', offer, ['--research-clarification', `--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again', question: QUESTION })}`]],
     ['uncited choices without previous even with opt-in', choices, ['--research-clarification', '--threads=[]']],
     ['an unsent thread', elsewhere([0]), ['--threads=[]', '--research-clarification']],
     ['an ordinary answer missing its placement', answered({ question: QUESTION }), ['--threads=[]', '--research-clarification']],
