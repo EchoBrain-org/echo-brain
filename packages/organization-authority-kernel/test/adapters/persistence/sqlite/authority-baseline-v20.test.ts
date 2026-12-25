@@ -291,7 +291,7 @@ describe("Authority baseline V20", () => {
     applyAuthorityBaseline(database);
     expect(database.pragma("user_version", { simple: true })).toBe(AUTHORITY_BASELINE_SCHEMA_VERSION);
     for (const id of ["test", "next"]) {
-      database.prepare("INSERT INTO authority_live_approval_outbox_v2(candidate_id,approval_id,stage_command_id,state,updated_at) VALUES (?,?,?,'queued',?)").run(`cnd_${id}`, `apr_${id}`, `pas_${id}`, NOW);
+      database.prepare("INSERT INTO authority_live_approval_outbox_v2(candidate_id,approval_id,state,updated_at) VALUES (?,?,'queued',?)").run(`cnd_${id}`, `apr_${id}`, NOW);
     }
     const freeze = "UPDATE authority_live_approval_outbox_v2 SET state = 'staged', approved_snapshot_json = '{\"approval_id\":\"apr_test\"}', approved_snapshot_sha256 = ?, suggested_projects_json = '[]', updated_at = ? WHERE candidate_id = 'cnd_test'";
     database.prepare(freeze).run(SHA, NOW);

@@ -206,11 +206,11 @@ class FakeState implements AuthorityMeetingProcessingStateV1 {
           candidate_semantic_sha256: `sha256:${"e".repeat(64)}`,
           review_lineage_id: reusable.review_lineage_id,
           review_semantic_sha256: reusable.review_semantic_sha256,
-          disposition: "coalesced", approval_id: null, stage_command_id: null, state: "coalesced",
+          disposition: "coalesced", approval_id: null, state: "coalesced",
         }
       : actionable
-      ? { ...fresh, disposition: "actionable", approval_id: "apr_test", stage_command_id: "pas_test", state: "queued" }
-      : { ...fresh, disposition: "no_signals", approval_id: null, stage_command_id: null, state: "no_signals" };
+      ? { ...fresh, disposition: "actionable", approval_id: "apr_test", state: "queued" }
+      : { ...fresh, disposition: "no_signals", approval_id: null, state: "no_signals" };
     this.sourceRevisions.set(
       `${input.meeting.provenance.external_id}:${input.meeting.provenance.canonical_revision}`,
       { ...candidate, ...input },
@@ -621,7 +621,6 @@ describe("admitted meeting-processing cycle", () => {
       candidate_id: "cnd_frozen",
       disposition: "no_signals",
       approval_id: null,
-      stage_command_id: null,
       state: "no_signals",
     });
     for (let index = 0; index < 2; index += 1) {
@@ -985,7 +984,6 @@ describe("admitted meeting-processing cycle", () => {
       candidate_id: "cnd_queued",
       disposition: "actionable",
       approval_id: "apr_queued",
-      stage_command_id: "pas_queued",
       state: "queued",
     });
     let extracts = 0;
@@ -1041,7 +1039,6 @@ describe("admitted meeting-processing cycle", () => {
       candidate_id: "cnd_staged",
       disposition: "actionable",
       approval_id: "apr_staged",
-      stage_command_id: "pas_staged",
       state: "staged",
     });
     let extracts = 0;

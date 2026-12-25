@@ -65,7 +65,6 @@ interface CandidateRow {
   readonly review_semantic_sha256: string;
   readonly disposition: "actionable" | "coalesced" | "no_signals";
   readonly approval_id: string | null;
-  readonly stage_command_id: string | null;
   readonly state: "queued" | "staged" | "superseded" | "coalesced" | "no_signals";
 }
 
@@ -281,10 +280,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
         disposition === "actionable"
           ? `apr_${candidateSemanticSha256.slice("sha256:".length)}`
           : null;
-      const stageCommandId =
-        disposition === "actionable"
-          ? `pas_${candidateSemanticSha256.slice("sha256:".length)}`
-          : null;
 
       const now = this.canonicalNow();
       this.database
@@ -324,10 +319,10 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
         this.database
           .prepare(
             `INSERT INTO authority_live_approval_outbox_v2 (
-               candidate_id, approval_id, stage_command_id, state, updated_at
-             ) VALUES (?, ?, ?, 'queued', ?)`,
+               candidate_id, approval_id, state, updated_at
+             ) VALUES (?, ?, 'queued', ?)`,
           )
-          .run(candidateId, approvalId, stageCommandId, now);
+          .run(candidateId, approvalId, now);
       }
       this.database
         .prepare("DELETE FROM authority_live_source_held_extractions_v1 WHERE source_key = ? AND review_lineage_id = ?")
@@ -793,7 +788,6 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
                 candidate.review_lineage_id, candidate.review_input_sha256,
                 candidate.review_semantic_sha256,
                 candidate.disposition, outbox.approval_id,
-                outbox.stage_command_id,
                 COALESCE(outbox.state, candidate.disposition) AS state
            FROM authority_live_source_candidates_v2 AS candidate
            LEFT JOIN authority_live_approval_outbox_v2 AS outbox
@@ -858,7 +852,7 @@ export class SqliteAuthorityMeetingProcessingStateV1 implements AuthorityMeeting
                 candidate.review_lineage_id, candidate.review_input_sha256,
                 candidate.review_semantic_sha256,
                 candidate.disposition,
-                outbox.approval_id, outbox.stage_command_id, outbox.state,
+                outbox.approval_id, outbox.state,
                 outbox.approved_snapshot_json, outbox.approved_snapshot_sha256,
                 outbox.suggested_projects_json,
                 outbox.superseded_by_candidate_id, outbox.superseded_at

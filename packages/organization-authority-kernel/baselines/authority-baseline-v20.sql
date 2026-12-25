@@ -624,7 +624,6 @@ CREATE TABLE authority_live_source_review_lineage_heads_v2 (
 CREATE TABLE authority_live_approval_outbox_v2 (
   candidate_id TEXT PRIMARY KEY REFERENCES authority_live_source_candidates_v2(candidate_id),
   approval_id TEXT NOT NULL UNIQUE CHECK (approval_id GLOB 'apr_*'),
-  stage_command_id TEXT NOT NULL UNIQUE CHECK (stage_command_id GLOB 'pas_*'),
   state TEXT NOT NULL CHECK (state IN ('queued', 'staged', 'superseded')),
   approved_snapshot_json TEXT CHECK (approved_snapshot_json IS NULL OR (
     json_valid(approved_snapshot_json) AND json_type(approved_snapshot_json) = 'object'
@@ -1480,7 +1479,6 @@ CREATE TRIGGER authority_live_approval_outbox_v2_ordered_transition
 BEFORE UPDATE ON authority_live_approval_outbox_v2
 WHEN NEW.candidate_id != OLD.candidate_id
   OR NEW.approval_id != OLD.approval_id
-  OR NEW.stage_command_id != OLD.stage_command_id
   OR NOT ((OLD.state = 'queued' AND NEW.state IN ('staged', 'superseded'))
        OR (OLD.state = 'staged' AND NEW.state = 'superseded'))
   OR (OLD.state = 'queued' AND NEW.state = 'superseded' AND NEW.approved_snapshot_json IS NOT NULL)

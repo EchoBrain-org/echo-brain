@@ -32,10 +32,10 @@ function seedCandidate(database: ReturnType<typeof openedCurrentDatabase>): void
     database
       .prepare(
         `INSERT INTO authority_live_approval_outbox_v2 (
-          candidate_id, approval_id, stage_command_id, state, updated_at
-        ) VALUES (?, ?, ?, 'queued', ?)`,
+          candidate_id, approval_id, state, updated_at
+        ) VALUES (?, ?, 'queued', ?)`,
       )
-      .run(candidate, approval, `pas_${approval.slice(4)}`, NOW);
+      .run(candidate, approval, NOW);
   }
   database.prepare("INSERT INTO authority_principals VALUES ('prn_2', 'org_1', 'Other', ?)").run(NOW);
   database.prepare("INSERT INTO authority_memberships (membership_id, organization_id, principal_id, membership_type, status, provisioned_at, employee_email, employee_email_sha256) VALUES ('mem_2', 'org_1', 'prn_2', 'employee', 'active', ?, 'other@example.test', ?)").run(NOW, DIGEST);
@@ -92,7 +92,7 @@ describe("Authority approval decision schema", () => {
   it("retains the current proposal schema", () => {
     const columns = (table: string) => database.prepare(`PRAGMA table_info(${table})`).all().map((row) => (row as { readonly name: string }).name);
     expect(columns("authority_live_approval_outbox_v2")).toEqual([
-      "candidate_id", "approval_id", "stage_command_id", "state", "approved_snapshot_json", "approved_snapshot_sha256",
+      "candidate_id", "approval_id", "state", "approved_snapshot_json", "approved_snapshot_sha256",
       "suggested_projects_json", "superseded_by_candidate_id", "superseded_at", "updated_at",
     ]);
     expect(database.pragma("foreign_key_check")).toEqual([]);

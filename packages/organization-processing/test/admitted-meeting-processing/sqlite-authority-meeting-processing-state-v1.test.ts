@@ -446,7 +446,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
     expect(candidate).toMatchObject({
       candidate_id: expect.stringMatching(/^cnd_/),
       approval_id: expect.stringMatching(/^apr_/),
-      stage_command_id: expect.stringMatching(/^pas_/),
       state: "queued",
     });
     expect(candidate).not.toHaveProperty("durable_staged_at");
@@ -707,7 +706,7 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
           evidence: [{ meeting_id: meeting.id, block_id: "block-1" }], supports_signal_ids: [] }],
       },
     });
-    expect(reasonsOnly).toMatchObject({ disposition: "no_signals", state: "no_signals", approval_id: null, stage_command_id: null });
+    expect(reasonsOnly).toMatchObject({ disposition: "no_signals", state: "no_signals", approval_id: null });
     expect(rows(value, "authority_live_source_candidates_v2")).toBe(1);
     expect(rows(value, "authority_live_approval_outbox_v2")).toBe(0);
     // One action is enough for a card.

@@ -111,7 +111,6 @@ export interface ActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "actionable";
   readonly approval_id: string;
-  readonly stage_command_id: string;
   readonly state: "queued" | "staged" | "superseded";
 }
 
@@ -119,7 +118,6 @@ interface NonActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "coalesced" | "no_signals";
   readonly approval_id: null;
-  readonly stage_command_id: null;
   readonly state: "coalesced" | "no_signals";
 }
 

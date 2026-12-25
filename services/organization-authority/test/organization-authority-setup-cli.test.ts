@@ -569,15 +569,14 @@ function insertSyntheticProposal(
   authority
     .prepare(
       `INSERT INTO authority_live_approval_outbox_v2
-         (candidate_id, approval_id, stage_command_id, state,
+         (candidate_id, approval_id, state,
           approved_snapshot_json, approved_snapshot_sha256,
           suggested_projects_json, updated_at)
-       VALUES (?, ?, ?, 'staged', ?, ?, '[]', ?)`,
+       VALUES (?, ?, 'staged', ?, ?, '[]', ?)`,
     )
     .run(
       candidateId,
       input.approval_id,
-      `pas_synthetic_${suffix}`,
       canonicalJson({ approval_id: input.approval_id, schema_version: 1, kind: "synthetic-snapshot", proposal: input.index }),
       canonicalSha256({ approval_id: input.approval_id, schema_version: 1, kind: "synthetic-snapshot", proposal: input.index } as never),
       SYNTHETIC_ISSUED_AT,
