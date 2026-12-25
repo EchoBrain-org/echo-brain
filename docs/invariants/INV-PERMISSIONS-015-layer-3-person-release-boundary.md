@@ -160,9 +160,10 @@ These tests are in `services/organization-authority/test/`. Each name ends in
   `person-changes-v1`, `person-project-activity-v1`, `person-ask-check-v1`,
   `person-document-reviews-v1`.
 
-In `packages/organization-authority-kernel/test/`, `agentic-model-gate-v1.test.ts`,
-`agentic-release-v1.test.ts` and `audited-person-live-evidence-v1.test.ts` pin the
-checks and their order.
+In `packages/organization-authority-kernel/test/`,
+`answer-composition/agentic-model-gate-v1.test.ts`,
+`answer-composition/agentic-release-v1.test.ts` and
+`shared/audited-person-live-evidence-v1.test.ts` pin the checks and their order.
 `tests/architecture/retrieval-answer-composition-boundary.test.ts` rejects an
 import of records, search, storage or a provider anywhere under the answer
 kernel. It does not check `person-live-answer-route-v1.ts`, which binds the desk.

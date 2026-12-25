@@ -68,8 +68,8 @@ consuming new source input.
 [`organization-authority-service-lifecycle.ts`](../../services/organization-authority/src/composition/organization-authority-service-lifecycle.ts)
 implements the behavior; `20bb63d2` added the approval follow-up. After the
 decision commits, the approval core (`approval-core-v1.ts`) signals the
-lifecycle. The lifecycle runs one coalesced publication pass that only appends
-records, schedules exactly one follow-up for a request made mid-publication, and
+lifecycle. The lifecycle starts one coalesced publication pass that runs only the
+publisher, schedules exactly one follow-up for a request made mid-publication, and
 leaves anything missed to the next periodic cycle.
 Startup and every periodic cycle first replay decided approvals not yet
 appended to V4, before any new source input. Close cancels a deferred pass,
