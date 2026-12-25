@@ -87,6 +87,19 @@ Ask takes one question at a time. While an answer is running, or while this
 account's saved Ask history is still loading, a new question is not sent and does
 not replace the running one.
 
+While another app is in front, ECHO covers the page. Home, a decision, a
+project, Only me, follow-ups and a follow-up's page, an answer, an opened item,
+Tools and People & invites show only the word ECHO. The text in the Ask bar and
+any toast are hidden with it. The sidebar's project rows stay, so a file can
+still be dropped on one. The actions of a covered page are blocked, and live
+reads of connected tools wait. The change check keeps running. When ECHO is in
+front again, the page comes back and is read again. An answer and an opened item
+keep the text they showed.
+
+A toast that confirms something goes away by itself after a few seconds. A toast
+that warns that files or people may not have been saved or added stays until the
+person goes to another page.
+
 ## Background work
 
 - **Change check and notifications**
