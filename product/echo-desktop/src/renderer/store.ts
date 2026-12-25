@@ -66,7 +66,7 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
   | { readonly kind: 'typed'; readonly suggested?: true; readonly question: string; readonly follows: string | null; readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[];
       /** A live source-derived question these typed words clarify, rechecked after the user's words are saved. */
       readonly selection?: { readonly question: string; readonly carried: readonly string[] } }
-  | { readonly kind: 'again' | 'everywhere'; readonly turn: string }
+  | { readonly kind: 'again'; readonly turn: string }
   /** A choice of "Which one?", model-written, for the follow-up `typed` that continued `follows`, with what its offer carried and the `links` its follow-up had. */
   | { readonly kind: 'choice'; readonly question: string; readonly typed: string; readonly follows: string | null; readonly carried: readonly string[];
       readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[] });
@@ -3923,7 +3923,7 @@ function liveReplayQuestion(turn: TimelineTurn, readable = false): string | unde
 }
 
 /** Check the prior question and, separately, the turns that supplied a quick reply. Both use the same access check. */
-async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay?: 'again' | 'everywhere'): Promise<Derived> {
+async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay = false): Promise<Derived> {
   const byId = new Map(state.timeline.turns.map(each => [each.id, each]));
   const context = turn ? sourceTurns([turn.id], byId) : null;
   const offer = offered.length === 1 && offered[0] === turn?.id ? context : offered.length ? sourceTurns(offered, byId) : null;
@@ -3932,7 +3932,7 @@ async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTu
   const checked = await checkTurns([...new Set([...prior, ...(offer ?? []), ...riding])]);
   const found = Date.now() - went < CHECK_FRESH_MS ? checked : null;
   const readable = (sources: TimelineTurn[] | null, check = turnReadable) => found !== null && sources !== null && sources.every(each => check(each, found[each.id]));
-  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, replay === 'again' && readable(context, replayReadable))
+  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, readable(context, replayReadable))
     : turn && readable(context) ? turn.question : turn?.typed;
   return { question: words === undefined ? undefined : askText(words), choiceReadable: readable(offer), checks: turn ? found?.[turn.id] ?? null : null, found };
 }
@@ -4038,8 +4038,8 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const subjects = how.researchSubjects;
   const fromId = 'turn' in how ? how.turn : how.follows;
   const built = fromId === null ? null : turnOf(fromId) ?? null;
-  // Own words and choices continue a turn only in its conversation's home; Ask again and everywhere use the turn itself.
-  const chain = how.kind === 'everywhere' ? undefined : chainAt(built, scope);
+  // Own words and choices continue a turn only in its conversation's home; Ask again uses the turn itself.
+  const chain = chainAt(built, scope);
   const from = 'follows' in how && !chain ? null : built;
   const home = from && (how.kind === 'typed' || (how.kind === 'choice' && how.placed)) ? homeTurns(chain, scope) : [];
   const older = from ? earlierTurns(home, from) : [];
@@ -4050,7 +4050,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   else {
     if (!from && how.kind !== 'choice') return;
     const [before, read] = [state.ask?.seq, timelineSeq];
-    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'choice' ? undefined : how.kind);
+    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'again');
     // Asked meanwhile, Ask closed or moved to another thread, the timeline forgotten, or another account: this one is not asked.
     if (state.ask?.seq !== before || read !== timelineSeq || askBusy() || !sameAccount(account)) return;
     typed = how.kind === 'choice' ? how.typed : from!.typed;
@@ -4061,7 +4061,6 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
     } else text = how.kind === 'choice' ? how.question : derived.question;
   }
   if (!text) { set({ toast: 'The live question could not be verified.' }); return; }
-  if (how.kind === 'everywhere' && from?.recalled !== undefined) typed = text;
   const again = how.kind === 'again';
   if (!state.ask) void checkTimeline();
   const page = state.ask ? undefined : meetingPage();
@@ -4086,7 +4085,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   if (how.kind !== 'choice' && (!subjects || pending?.clarification !== pendingTurn(id)?.clarification)) {
     pending = { id, asked_at: new Date(started).toISOString(), text: pending?.text ?? typed, scope, follows: from?.id ?? null,
       authored,
-      ...(how.kind === 'again' || how.kind === 'everywhere' ? { action: how.kind } : {}),
+      ...(how.kind === 'again' ? { action: how.kind } : {}),
       ...(how.kind === 'typed' && !how.placed ? { fixed: true } : {}),
       ...(how.kind === 'typed' && how.candidate ? { candidate: true } : {}),
       ...detail };
@@ -4110,8 +4109,8 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
       how = { ...own, kind: 'choice', question: text, typed, carried: selection.carried };
     } else how = own;
   }
-  // Ask everywhere carries nothing: its turn is in another scope. A typed follow-up names its conversation's label (R2).
-  const previous = !from || how.kind === 'everywhere' || derived?.question === undefined ? null
+  // A typed follow-up names its conversation's label (R2).
+  const previous = !from || derived?.question === undefined ? null
     : previousOf(from, again ? 'ask_again' : 'follow_up', derived.checks, askText(text), scope, derived.question, how.kind === 'typed' ? chain?.sent : undefined,
       'candidate' in how ? how.candidate : undefined, subjects);
   // Placed among all conversations but the one it continues.

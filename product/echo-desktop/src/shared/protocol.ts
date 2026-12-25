@@ -290,7 +290,7 @@ export interface PendingTurn extends TurnClarification {
   readonly follows: string | null;
   readonly needs_clarification?: true;
   /** Repeat the same placement decision when a person resumes an interrupted question. */
-  readonly action?: 'again' | 'everywhere';
+  readonly action?: 'again';
   readonly fixed?: true;
   readonly candidate?: true;
 }

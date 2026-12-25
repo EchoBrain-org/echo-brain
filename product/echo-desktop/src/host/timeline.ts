@@ -257,11 +257,11 @@ export function timelineEntry(value: unknown): TimelineEntry | null {
   if ('answer' in value) return timelineTurn(value);
   if ('thread' in value || 'question' in value || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !value.text.trim()
       || typeof value.authored !== 'boolean' || !clarification(value.clarification) || !scope(value.scope) || !(value.follows === null || (string(value.follows) && ID.test(value.follows)))
-      || (value.action !== undefined && (value.follows === null || (value.action !== 'again' && value.action !== 'everywhere')))
+      || (value.action !== undefined && (value.follows === null || value.action !== 'again'))
       || ![value.needs_clarification, value.fixed, value.candidate].every(flag => flag === undefined || flag === true)) return null;
   return { id: value.id, asked_at: value.asked_at, text: value.text, scope: value.scope as AskScope, follows: value.follows,
     ...(value.clarification === undefined ? {} : { clarification: value.clarification }),
-    ...(value.action === 'again' || value.action === 'everywhere' ? { action: value.action } : {}), authored: value.authored,
+    ...(value.action === 'again' ? { action: value.action } : {}), authored: value.authored,
     ...(value.fixed === true ? { fixed: true } : {}), ...(value.candidate === true ? { candidate: true } : {}),
     ...(value.needs_clarification === true ? { needs_clarification: true } : {}) };
 }
