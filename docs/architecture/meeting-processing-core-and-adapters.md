@@ -547,6 +547,5 @@ distinguishes `person-text` from `person-document`; neither invents
 `MeetingDocument` facts. Saving a note makes no model call: the per-note search
 hints and their worker were retired on 2026-11-08, so note searches match a
 note's title and text only, and hints stored before are never read. See
-[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md),
-[project documents](../features/project-documents-v1.md), and the historical
-upload scope.
+[ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md)
+and [project documents](../features/project-documents-v1.md).

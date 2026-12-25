@@ -2,9 +2,9 @@
 
 Status: design approved in conversation on 2026-10-07 (sections 1 to 4), and
 shipped with its companion spec in #294 (b4ca880). The founder waived the
-written-spec review. Decisions made while writing are listed at the end under
-"Rulings made while writing", and those made while building both specs under
-"Rulings made while building". Decision record: [ADR-0031](../decisions/ADR-0031-unified-meeting-approval-core.md).
+written-spec review. Decisions made while writing are listed under
+"Rulings made while writing". "Rulings made while building" keeps the two that
+tests cite. Decision record: [ADR-0031](../decisions/ADR-0031-unified-meeting-approval-core.md).
 Companion spec: [runs store and impact card](2026-10-07-runs-store-and-impact-card-v1.md).
 
 Implementation note, 2026-10-08: the current Authority baseline is V13, which
@@ -15,7 +15,7 @@ describes this design as written.
 
 Implementation update, 2026-11-01: the synthetic staging provider remains
 internal to release qualification and no longer appears in the public tools
-catalog, superseding ruling R8's permission to list it. Paste a meeting and
+catalog. Paste a meeting and
 its entire `hand-in` implementation are removed, with no compatibility
 processing or Capture integration. The founder confirmed the feature was
 never used and all existing data is disposable. Removal requires fresh
@@ -411,18 +411,17 @@ change before staging.
 
 ## Rulings made while building
 
-Made while executing the implementation plan for this design and its
-companion, [runs store and impact card v1](2026-10-07-runs-store-and-impact-card-v1.md),
-which shipped together in #294 (b4ca880); the plan was then retired. They are
-kept word for word because code cites them by number (R26, R28 and R30(d),
-for example). A task (Task 1 to Task 16, and the side track Task 13a) is one
-of the plan's steps; spec 1 is this design and spec 2 its companion. These
-R-numbers are the plan's own; open items and Home v1 numbers its rulings
-separately. The code owns what was built, with
-[ADR-0031](../decisions/ADR-0031-unified-meeting-approval-core.md) and
-[ADR-0032](../decisions/ADR-0032-stored-trigger-runs.md).
+Tests cite two rulings made while this design and its companion,
+[runs store and impact card v1](2026-10-07-runs-store-and-impact-card-v1.md),
+were built: R28 and R30(d). Both rulings stay here word for word. Each says
+what was decided, why, and what it costs if wrong. A task is one step of the
+retired build plan. These numbers are separate from the rulings in open items
+and Home v1.
 
-Each ruling says what was decided, why, and what it costs if wrong.
+R28 and R30 also mention R25, R29 and the "Design rulings, Task 7" list. Those,
+and every other ruling of the build, are in git at `39db068`. The code owns
+what was built. `approval-publisher-v1.ts` has since replaced the receipt shape
+in R30(c): `receipt_json` holds `{records: [...]}`, one record per destination.
 
 - Ruling R28: Promote pending import suggestions in the cursor-advance
   transaction that drops the meeting from the queue after processing (both

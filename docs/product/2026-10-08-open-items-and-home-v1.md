@@ -30,7 +30,7 @@ Authority starts the oldest queued one
 Builds on
 [runs store and impact card v1](2026-10-07-runs-store-and-impact-card-v1.md),
 [unified meeting approval v1](2026-10-07-unified-meeting-approval-v1.md) and
-the research trigger contract v1.
+the [trigger definitions](../../packages/organization-authority-kernel/src/answer-composition/agentic-trigger-definitions-v1.ts).
 Design canvas, row 9:
 https://claude.ai/code/artifact/ffa8478f-578d-40d0-bc7a-578a66f4adb0.
 

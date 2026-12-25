@@ -16,7 +16,7 @@ qualification; those require the later stateful and integration tasks.
 
 Related scope: the CLI wiring and contract gaps plan (removed; see Git history)
 and the frozen [PC-00 project context V1 contract](2026-09-21-project-context-v1-contract.md).
-The PC-01 persistence handoff
+The PC-01 persistence handoff (removed; see Git history)
 describes the V7 schema, repository integration and explicit reset boundary.
 The separate native UI implementation is excluded from this combined branch.
 The parallel implementation handoff (removed after merge; see Git history)
@@ -211,8 +211,8 @@ Implemented: fresh Authority V7 bootstrap/pre-open identity, project SQLite
 repository, transaction-scoped authorization witnesses, immutable originals and
 replay receipts, minimized audited reads, and the enrichment eligibility
 adapter. The current V1 upload runtime remains supported on fresh V7 while
-project/V2 runtime wiring waits for PC-02/PC-03. See the
-persistence handoff.
+project/V2 runtime wiring waits for PC-02/PC-03. The
+persistence handoff was removed; see Git history.
 
 Own:
 

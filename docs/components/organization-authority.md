@@ -159,9 +159,7 @@ would weaken the Authority boundary.
 
 The staging connector profile only selects providers inside the ordinary
 composition root; the owner's rehearsal runner and its
-`/v1/staging/connector-rehearsal` route are retired. The dormant connector
-capture composition was removed unused on 2026-10-19
-(ADR-0029).
+`/v1/staging/connector-rehearsal` route are retired.
 
 - [One-organization workspace boundaries](../architecture/organization-workspace-boundaries.md)
 - [Organization control plane](../architecture/organization-control-plane.md)
@@ -191,11 +189,9 @@ note searches `POST /v3/person/updates/search` and
 `POST /v2/person/projects/context/search` (2026-11-11); documents uploaded as V1
 are read through the V2 document routes. Uploads remain in
 protected Authority custody/backups; they are not appended as approved decision
-records. See the Person upload scope
-for provisional transport limits and indefinite retention.
-The PC-01 persistence handoff
-describes the original V7 project storage. Authority V19 accepts only fresh
-state. It stores private document drafts, revisions, and approval receipts.
+records. The Authority never deletes a saved upload. Authority V19 accepts
+only fresh state. It stores private document drafts, revisions, and approval
+receipts.
 The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)
 exposes `POST /v1/person/document-reviews` only with `ECHO_DOCUMENT_REVIEWS=1`.
 Local Compose passes the operator's value. On staging, both the connector

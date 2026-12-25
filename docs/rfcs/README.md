@@ -15,6 +15,8 @@ qualification status separately.
 | [RFC-0002](RFC-0002-agentic-ask-v1.md) | Agentic Ask V1 and the evidence desk | accepted |
 | [RFC-0003](RFC-0003-multi-source-agentic-ask.md) | Multi-source agentic Ask | draft |
 
+RFC-0001 was never accepted. Its text is in git at `39db068`.
+
 ## Required content
 
 - problem, goals, non-goals, and affected components;

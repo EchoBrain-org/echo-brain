@@ -2,9 +2,8 @@
 
 Date: 2026-10-16. Status: shipped in #330 (d2d03c6: progress and links) and
 #331 (6d9e597: follow-ups as an Ask source).
-Ask progress: the quiet line v1
-(#338) later replaced what the person sees while Ask works and when the answer
-arrives.
+A quieter single line (#338) later replaced what the person sees while Ask
+works and when the answer arrives.
 
 Implementation update, 2026-11-08 (lean-down): the desktop lists nothing under
 the line. The live line keeps its pulse, timer, Cancel and changing words,

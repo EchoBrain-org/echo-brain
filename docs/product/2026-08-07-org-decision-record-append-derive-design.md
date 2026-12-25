@@ -5,7 +5,7 @@ after code cross-reference audit, independent efficiency review, industry
 cross-reference, and a minimum-v1 correctness review; minimum v1 implemented
 2026-08-08 across the protocol/API packages, `services/organization-record`,
 the authority host, and the member submitter
-**Builds on:** org-brain-direction.md (direction),
+**Builds on:** the organization brain direction (removed; see Git history),
 `src/product/approval/` (local decision chain), `services/organization-authority`
 (membership, keys, leases), `packages/federation-protocol` (portable trust
 primitives)
@@ -424,7 +424,7 @@ process boundary.
 The future gatekeeper reads graph facts plus authority membership at query
 time — including resolving participant observations to principals.
 **Superseded 2026-08-09 by the
-organization permission architecture:**
+organization permission architecture (removed; see Git history):**
 records ingested before the intent affordance exists resolve by the
 organization floor (its dated policy), not by their protocol-default
 `restricted` flag; visibility defaults are set by the per-organization floor,

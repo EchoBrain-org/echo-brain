@@ -9,7 +9,7 @@ does not rewrite an accepted ADR.
 
 Related scope: [project-context sprint](2026-09-21-project-context-sprint-v1.md),
 CLI wiring and gaps (removed; see Git history), and
-original-upload contract.
+original-upload contract (removed; see Git history).
 
 ## Boundary
 
@@ -378,8 +378,9 @@ coercion.
 ## Invariant and known-failure review
 
 This PC-00 review covered the invariant registry and every stable record in
-[`docs/invariants/`](../invariants/README.md), the permission registry in
-`2026-08-11-architecture-invariant-registry.md`,
+[`docs/invariants/`](../invariants/README.md), the August 2026 permission
+registry (removed; see Git history; its rules `INV-01` to `INV-12` are in the
+[invariant index](../invariants/README.md#permission-rules-cited-by-number)),
 and every record in [`docs/failure-patterns/`](../failure-patterns/README.md).
 The table records applicability to this contract, not a claim that a partial
 existing enforcement becomes global.

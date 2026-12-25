@@ -85,9 +85,6 @@ with a particular action or content boundary.
   and the ADRs this record lists; each served path below names its own
 - [Project context V1 contract](../decisions/ADR-0013-project-context-v1-contract.md)
 
-Historical design (August 2026):
-
-
 ## Documentation rule
 
 Permission claims must name their enforcement scope. A bounded pilot or one

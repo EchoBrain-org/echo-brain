@@ -69,9 +69,17 @@ separately.
 | [ADR-0049](ADR-0049-only-me-is-a-lock.md) | Only me is a lock on an item, Ask shows one thread per place, and Mine goes | accepted |
 | [ADR-0050](ADR-0050-update-floor-only-rises.md) | The update floor only rises, and the desktop says when updates are off | accepted |
 | [ADR-0051](ADR-0051-ask-answer-layout-v2.md) | The Ask writer arranges an answer from a catalog of seven blocks | accepted |
+| [ADR-0052](ADR-0052-external-meeting-search.md) | Search external meetings independently of extraction and approval | proposed |
+| [ADR-0053](ADR-0053-chat-answers-may-carry-cards.md) | A chat answer may carry a not-sent card, and a card no longer needs a meeting | proposed |
+| [ADR-0054](ADR-0054-research-advises-the-writer-decides.md) | Research advises, the writer decides, the checker verifies | accepted |
+| [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) | The only limits are capability limits | proposed |
+| [ADR-0056](ADR-0056-ask-threads.md) | Ask is one page of threads kept on the device, and ECHO picks the thread | proposed |
+| [ADR-0057](ADR-0057-ask-memory.md) | Ask shows one conversation, threads are memory underneath, and ECHO links instead of moving | proposed |
+| [ADR-0058](ADR-0058-a-project-page-is-where-ask-starts.md) | A project page is where Ask starts, not a fence | proposed |
+| [ADR-0059](ADR-0059-a-task-about-a-meeting-is-filed-on-it.md) | A task Ask drafts about a meeting is filed on that meeting, and the model decides which | proposed |
+| [ADR-0060](ADR-0060-private-document-reviews.md) | Review a private document change from a note | proposed |
 
-Other decisions remain embedded in `docs/product/` design contracts and
-architecture pages. Extract them incrementally when the affected boundary
-changes; do not perform a mechanical rewrite that loses context.
+The numbers ADR-0003, ADR-0004, ADR-0005, ADR-0028 and ADR-0029 stay reserved.
+None of the five is in force. Their text is in git at `39db068`.
 
 Use the [ADR template](../_templates/adr.md).

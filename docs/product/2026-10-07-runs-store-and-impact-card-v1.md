@@ -3,12 +3,12 @@
 Status: designed on 2026-10-07 under the founder's instruction to take the
 sprint end to end, and shipped with spec 1 in #294 (b4ca880). Every design
 choice here was made on the founder's behalf and is listed under "Rulings made
-while writing". The rulings made while building both specs are listed in
+while writing". Two rulings made while building both specs are in
 [unified meeting approval v1](2026-10-07-unified-meeting-approval-v1.md#rulings-made-while-building).
 Decision record:
 [ADR-0032](../decisions/ADR-0032-stored-trigger-runs.md). Builds on
 [unified meeting approval v1](2026-10-07-unified-meeting-approval-v1.md) and
-the research trigger contract v1.
+the [trigger definitions](../../packages/organization-authority-kernel/src/answer-composition/agentic-trigger-definitions-v1.ts).
 
 Implementation note, 2026-10-08: open items and Sweep, listed below under "Not
 in this round", are specified in
@@ -76,9 +76,9 @@ impact card shows on the approved meeting in the desktop app.
   approver (section 1): research runs with the approver's access, and only the
   actor may list, start, retry or view the run.
 - **No copies of outside text.** Slack's API terms forbid persistent copies of
-  Slack data, and ECHO keeps no Jira or Confluence excerpts (RFC-0003,
-  connector integration v1). A stored run therefore keeps pointers and ECHO's
-  own judgments, never words read from outside ECHO.
+  Slack data, and ECHO keeps no Jira or Confluence excerpts (ADR-0032). A
+  stored run therefore keeps pointers and ECHO's own judgments, never words
+  read from outside ECHO.
 - **Every view is a fresh release.** Access is checked again each time the
   card is shown; an item the viewer can no longer open is hidden.
 - **Ask stays unstored.** The runs store holds background trigger outputs

@@ -231,8 +231,7 @@ stays below.
     ("3 follow-ups changed", "Added to 2 projects"). A follow-ups summary
     opens a list of exactly the follow-ups it counted, each read again by its
     id under your current access (one you can no longer read is left out);
-    several project adds open the first of those projects. A summary counts
-    and opens at most 100 follow-ups.
+    several project adds open the first of those projects.
   - **An item whose page is open is not notified** while the window is
     visible and uncovered, but its page is refreshed.
   - **The first check after start or sign-in only learns.** After a wake, the

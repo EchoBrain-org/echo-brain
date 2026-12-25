@@ -58,5 +58,6 @@ different outcomes. Tests cover supported paraphrase, mixed valid/invalid
 references, and all-invalid retry. The exact implementation, regression, and
 live evidence scope is fixed by the refs and evidence IDs above.
 
-Remedy shipped in #316 (12a212b): meeting extraction from numbered units,
+Remedy shipped in #316 (12a212b):
+[extraction reads numbered units](../architecture/meeting-processing-core-and-adapters.md#how-extraction-reads-a-meeting),
 where the model cites unit IDs and code resolves each one to an exact block span.
