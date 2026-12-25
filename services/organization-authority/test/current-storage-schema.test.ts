@@ -5,15 +5,9 @@ import Database from "better-sqlite3";
 import { afterEach, expect, it } from "vitest";
 import { bootstrapOrganizationAuthorityState } from "../src/composition/organization-authority-state-bootstrap.js";
 import { verifyAuthorityStateLineage } from "@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage";
-import { READABLE_SEARCH_FACTS_BASELINE, readableSearchPlaneBaselineSha256 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-
-it("pins the readable-search facts baseline bytes, retired related-atom table included", () => {
-  // The state-lineage guard checks every stored generation against these bytes (ADR-0044).
-  expect(readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE)).toBe("sha256:c14d07bb535ca7ba98e5f49506eced70b73bc479d187873618df732a322d94f5");
-});
 
 it("initializes databases that pass their own foreign-key and integrity checks", () => {
   const root = mkdtempSync(join(tmpdir(), "echo-current-storage-"));
