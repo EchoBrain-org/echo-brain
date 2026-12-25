@@ -47,10 +47,10 @@ it.each([
 ])('extracts only the opaque cursor from a pinned spaces next link: %s', async next => {
   const f = fixture(next);
   try {
-    const first = await f.service.spacesList({ access_token: 'session-one' });
+    const first = await f.service.projectChoices({ access_token: 'session-one' });
     expect(first).toMatchObject({ items: [{ id: '100', key: 'ECHO' }] });
     expect(first.next_cursor).toMatch(/^confluence_spaces_/);
-    const second = await f.service.spacesList({ access_token: 'session-one', cursor: first.next_cursor! });
+    const second = await f.service.projectChoices({ access_token: 'session-one', cursor: first.next_cursor! });
     expect(second).toMatchObject({ items: [{ id: '200', key: '~personal' }], next_cursor: null });
     expect(f.requests.some(request => request.pathname.endsWith('/api/v2/spaces') && request.searchParams.get('cursor') === 'next-page')).toBe(true);
     const continued = f.requests.find(request => request.searchParams.get('cursor') === 'next-page')!;
@@ -67,7 +67,7 @@ it.each([
   '/wiki/api/v2/spaces?cursor=one&cursor=two',
 ])('rejects a next link outside the exact spaces resource: %s', async next => {
   const f = fixture(next);
-  try { await expect(f.service.spacesList({ access_token: 'session-one' })).rejects.toMatchObject({ code: 'invalid_output' }); }
+  try { await expect(f.service.projectChoices({ access_token: 'session-one' })).rejects.toMatchObject({ code: 'invalid_output' }); }
   finally { f.db.close(); }
 });
 
@@ -76,11 +76,11 @@ it('lists a space whose CJK key and name fill the 256 UTF-16 code units the pick
   const key = '空间'.repeat(128);
   const name = '需求'.repeat(128);
   const f = fixture(undefined, [{ id: '100', key, name }]);
-  try { expect(await f.service.spacesList({ access_token: 'session-one' })).toMatchObject({ items: [{ id: '100', key, name }] }); }
+  try { expect(await f.service.projectChoices({ access_token: 'session-one' })).toMatchObject({ items: [{ id: '100', key, name }] }); }
   finally { f.db.close(); }
   for (const space of [{ id: '100', key: `${key}空`, name }, { id: '100', key, name: `${name}需` }]) {
     const longer = fixture(undefined, [space]);
-    try { await expect(longer.service.spacesList({ access_token: 'session-one' })).rejects.toMatchObject({ code: 'invalid_output' }); }
+    try { await expect(longer.service.projectChoices({ access_token: 'session-one' })).rejects.toMatchObject({ code: 'invalid_output' }); }
     finally { longer.db.close(); }
   }
 });
@@ -88,7 +88,7 @@ it('lists a space whose CJK key and name fill the 256 UTF-16 code units the pick
 it('does not accept a picker cursor for another authenticated person', async () => {
   const f = fixture();
   try {
-    const first = await f.service.spacesList({ access_token: 'session-one' });
-    await expect(f.service.spacesList({ access_token: 'session-two', cursor: first.next_cursor! })).rejects.toMatchObject({ code: 'invalid_request' });
+    const first = await f.service.projectChoices({ access_token: 'session-one' });
+    await expect(f.service.projectChoices({ access_token: 'session-two', cursor: first.next_cursor! })).rejects.toMatchObject({ code: 'invalid_request' });
   } finally { f.db.close(); }
 });

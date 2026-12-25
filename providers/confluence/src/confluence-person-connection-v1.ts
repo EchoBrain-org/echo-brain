@@ -1,11 +1,10 @@
 import { createPersonConnectionLifecycleV1, type PersonConnectionAuthorizationV1 } from '@echo-brain/provider-runtime/person-connection-lifecycle-v1';
 import type { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
-import { createPersonProjectMappingAccessV1, PersonProjectMappingStoreV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
-import { validateConfluenceProjectMappingV1, validateConfluenceProjectReadV1, validateConfluenceProjectSetV1, validateConfluenceSpacesPageV1, type ConfluenceProjectMappingV1, type ConfluenceSpacesPageV1 } from '@echo-brain/provider-confluence-client/organization-api/confluence-project-mapping-v1';
+import { createPersonProjectMappingAccessV1, type PersonProjectMappingStoreV1, type PersonProjectAuthorizationV1, type PersonProjectNamesV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
 import { randomUUID } from 'node:crypto';
 import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
-import type { PersonPageCitationV1 } from '@echo-brain/organization-api';
+import { validatePersonToolChoicesPageV1, type PersonPageCitationV1, type PersonToolChoicesPageV1, type PersonToolProjectMappingV1 } from '@echo-brain/organization-api';
 import type { PersonLiveEvidenceAuditV1, PersonLiveEvidenceSourceV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import { createConfluenceCloudTransportV1, type ConfluenceCloudTransportV1 } from './confluence-cloud-transport-v1.js';
 import { readConfluencePageVersionsV1 } from './confluence-page-check-v1.js';
@@ -19,7 +18,7 @@ export function createConfluencePersonConnectionV1(options: {
   readonly nango: NangoPersonConnectionV1;
   readonly cloud_id: string;
   readonly fetch: typeof fetch;
-  readonly project_mappings?: PersonProjectMappingStoreV1<ConfluenceProjectMappingV1>;
+  readonly project_mappings?: PersonProjectMappingStoreV1;
   readonly authorize_project?: PersonProjectAuthorizationV1;
   readonly project_names?: PersonProjectNamesV1;
   /** Must check on every call that the session and membership are still current. */
@@ -39,9 +38,8 @@ export function createConfluencePersonConnectionV1(options: {
   }
   return Object.freeze({
     ...shared.application,
-    projectRead: (input: { readonly access_token: string; readonly request: unknown }): ConfluenceProjectMappingV1 =>
-      access.read({ lifecycle: shared, validate: validateConfluenceProjectReadV1 }, input),
-    async spacesList(input: { readonly access_token: string; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<ConfluenceSpacesPageV1> {
+    projectRead: (input: { readonly access_token: string; readonly request: unknown }): PersonToolProjectMappingV1 => access.read(shared, input),
+    async projectChoices(input: { readonly access_token: string; readonly cursor?: string; readonly signal?: AbortSignal }): Promise<PersonToolChoicesPageV1> {
       const { person, requirePerson } = actor(input.access_token);
       const { stored, current, transport: authenticatedFetch } = shared.open(person, requirePerson, input.signal);
       const person_sha256 = canonicalSha256(person);
@@ -68,10 +66,10 @@ export function createConfluencePersonConnectionV1(options: {
         space_cursors.set(next_cursor, Object.freeze({ person_sha256, grant_sha256: stored.binding.read_grant_sha256, provider_cursor }));
       }
       current();
-      return validateConfluenceSpacesPageV1({ schema_version: 1, items: results, next_cursor });
+      return validatePersonToolChoicesPageV1({ schema_version: 1, items: results, next_cursor });
     },
-    projectSet: (input: { readonly access_token: string; readonly request: unknown; readonly signal?: AbortSignal }): Promise<ConfluenceProjectMappingV1> => access.set({
-      lifecycle: shared, validate: validateConfluenceProjectSetV1, selection: request => request.space_ids,
+    projectSet: (input: { readonly access_token: string; readonly request: unknown; readonly signal?: AbortSignal }): Promise<PersonToolProjectMappingV1> => access.set({
+      lifecycle: shared, accepts: space_ids => space_ids.every(id => CONFLUENCE_ID.test(id)),
       async resolve(space_ids, connection, signal) {
         const transport = createConfluenceCloudTransportV1(connection.transport);
         await verifyAtlassianConnectionV1(CONFLUENCE_PERSON_PROVIDER_V1, transport, { expected_origin: connection.stored.site, signal });
@@ -79,14 +77,14 @@ export function createConfluencePersonConnectionV1(options: {
           const space = confluenceRecord(await transport.request({ path: `/api/v2/spaces/${encodeURIComponent(id)}`, signal }));
           if (confluenceString(space.id, 128) !== id) confluenceFailure('invalid_output');
         }
-        return Object.freeze({ cloud_id: cloud, space_ids: Object.freeze([...space_ids]) });
+        return { scope_id: cloud, containers: space_ids.map(id => ({ id, key: null })) };
       },
     }, input),
     source: (input: { readonly project_id?: string; readonly access_token: string; readonly audit: PersonLiveEvidenceAuditV1<PersonPageCitationV1>; readonly signal?: AbortSignal }): Promise<PersonLiveEvidenceSourceV1<PersonPageCitationV1> | undefined> => access.source({
-      scope_id: cloud, validate: validateConfluenceProjectReadV1, lifecycle: shared, store: options.store,
-      reader: ({ binding, fetch: authenticatedFetch, expected_origin, signal }, mapping) => createConfluencePersonLiveEvidenceReaderV1({
+      scope_id: cloud, lifecycle: shared, store: options.store,
+      reader: ({ binding, fetch: authenticatedFetch, expected_origin, signal }, space_ids) => createConfluencePersonLiveEvidenceReaderV1({
         binding, transport: createConfluenceCloudTransportV1(authenticatedFetch), expected_origin, signal,
-        ...(mapping === undefined ? {} : { space_ids: mapping.space_ids }),
+        ...(space_ids === undefined ? {} : { space_ids }),
       }),
     }, input),
     async pageVersions(input: { readonly access_token: string; readonly page_ids: readonly string[]; readonly signal?: AbortSignal }): Promise<ReadonlyMap<string, string>> {
@@ -95,14 +93,10 @@ export function createConfluencePersonConnectionV1(options: {
       return readConfluencePageVersionsV1(checkTransport(input), { cloud_id: cloud, page_ids, signal: input.signal });
     },
     containerSource: (input: Parameters<typeof access.containerSource>[1]) => access.containerSource({
-      scope_id: cloud, validate: validateConfluenceProjectReadV1, lifecycle: shared, store: options.store, containers: mapping => mapping.space_ids,
-      reader: ({ fetch: authenticatedFetch, ...read }, mapping) => createConfluencePersonLiveContainerReaderV1({ ...read, transport: createConfluenceCloudTransportV1(authenticatedFetch),
-        ...(mapping === undefined ? {} : { space_ids: mapping.space_ids }) }),
+      scope_id: cloud, lifecycle: shared, store: options.store,
+      reader: ({ fetch: authenticatedFetch, ...read }, space_ids) => createConfluencePersonLiveContainerReaderV1({ ...read, transport: createConfluenceCloudTransportV1(authenticatedFetch),
+        ...(space_ids === undefined ? {} : { space_ids }) }),
     }, input),
   });
 }
 export type ConfluencePersonConnectionV1 = ReturnType<typeof createConfluencePersonConnectionV1>;
-
-export function createConfluenceProjectMappingStoreV1(database: ConstructorParameters<typeof PersonProjectMappingStoreV1>[0]) {
-  return new PersonProjectMappingStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1, validateConfluenceProjectMappingV1);
-}

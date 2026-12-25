@@ -9,7 +9,9 @@ and the Person client. The root package only orchestrates workspaces.
 `packages/` owns inward contracts and reusable implementations. `services/`
 owns deployable processes and their lifecycle. `providers/<provider>/` owns
 that provider's wire formats, credentials, persistence translations, model
-vocabulary, command/UI fragments, tests, and runtime assets. Slack, Jira and
+vocabulary, command/UI fragments, tests, and runtime assets. What every tool
+shares, such as the setting for what a project reads, has one contract in
+`packages/organization-api`. Slack, Jira and
 Confluence have separate client and server workspaces because the Person
 artifact must remain free of Authority code and native SQLite.
 

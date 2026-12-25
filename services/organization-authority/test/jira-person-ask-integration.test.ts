@@ -134,9 +134,9 @@ it('connects Jira for the authenticated Person, audits tickets before Ask, and r
     const mappingRead = { schema_version: 1, project_id };
     expect(await post('/v1/person/tools/jira/project/read', mappingRead)).toMatchObject({ status: 200, body: { mapping: null, revision: null } });
     expect((await post('/v1/person/tools/jira/project/read', mappingRead, employee)).status).toBe(404);
-    const mappingCommand = { ...mappingRead, request_id: randomUUID(), expected_revision: null, jira_project: 'ECHO' };
+    const mappingCommand = { ...mappingRead, request_id: randomUUID(), expected_revision: null, containers: ['ECHO'] };
     const mapped = await post('/v1/person/tools/jira/project/set', mappingCommand);
-    expect(mapped).toMatchObject({ status: 200, body: { mapping: { project_id: '10000', project_key: 'ECHO' } } });
+    expect(mapped).toMatchObject({ status: 200, body: { mapping: { containers: [{ id: '10000', key: 'ECHO' }] } } });
     jiraFetch.mockClear(); generate.mockClear(); telemetry.length = 0;
     const scoped = await post('/v7/person/ask', { schema_version: 3, question: 'What is the status of Project A?', project_id });
     expect(scoped.status).toBe(200);
@@ -151,14 +151,14 @@ it('connects Jira for the authenticated Person, audits tickets before Ask, and r
     const employeeMembership = audit.prepare('SELECT membership_id FROM authority_memberships WHERE membership_id != ?').get(initialized.owner_membership_id) as { membership_id: string };
     expect((await post('/v1/person/projects/members/add', { schema_version: 1, kind: 'echo-project-member-add-v1', request_id: randomUUID(), project_id, membership_id: employeeMembership.membership_id })).status).toBe(200);
     expect((await post('/v1/person/tools/jira/project/read', mappingRead, employee)).body).toEqual(mapped.body);
-    expect((await post('/v1/person/tools/jira/project/set', { ...mappingCommand, request_id: randomUUID(), expected_revision: mapped.body.revision, jira_project: null }, employee)).status).toBe(401);
+    expect((await post('/v1/person/tools/jira/project/set', { ...mappingCommand, request_id: randomUUID(), expected_revision: mapped.body.revision, containers: null }, employee)).status).toBe(401);
     jiraFetch.mockClear(); telemetry.length = 0;
     const unconnected = await post('/v7/person/ask', { schema_version: 3, question: 'What is the status of Project A?', project_id }, employee);
     expect(unconnected.status).toBe(200);
     expect(validatePersonAnswerResponseV8(unconnected.body).citations).toHaveLength(0);
     expect(jiraFetch).not.toHaveBeenCalled();
     expect(events()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'succeeded', diagnostic: expect.objectContaining({ phase: 'evidence_connection', evidence_source: 'ticket', result: 'unavailable' }) })]));
-    const removed = await post('/v1/person/tools/jira/project/set', { ...mappingCommand, request_id: randomUUID(), expected_revision: mapped.body.revision, jira_project: null });
+    const removed = await post('/v1/person/tools/jira/project/set', { ...mappingCommand, request_id: randomUUID(), expected_revision: mapped.body.revision, containers: null });
     expect(removed).toMatchObject({ status: 200, body: { mapping: null } });
     telemetry.length = 0;
     const unmapped = await post('/v7/person/ask', { schema_version: 3, question: 'What is the status of Project A?', project_id });

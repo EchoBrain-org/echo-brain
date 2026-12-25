@@ -16,10 +16,6 @@
     "./confluence-validation-v1": {
       "types": "./dist/confluence-validation-v1.d.ts",
       "import": "./dist/confluence-validation-v1.js"
-    },
-    "./confluence-person-connection-http-application-v1": {
-      "types": "./dist/confluence-person-connection-http-application-v1.d.ts",
-      "import": "./dist/confluence-person-connection-http-application-v1.js"
     }
   },
   "files": [

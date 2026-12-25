@@ -6,7 +6,7 @@ import { JIRA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-jira/jira-validati
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { createJiraPersonConnectionV1 } from '@echo-brain/provider-jira/jira-person-connection-v1';
 import { createNangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
-import { createJiraPersonConnectionHttpApplicationV1, type JiraPersonConnectionHttpPortV1 } from '@echo-brain/provider-jira/jira-person-connection-http-application-v1';
+import { createPersonConnectionHttpApplicationV1, type PersonConnectionHttpPortV1 } from '@echo-brain/provider-runtime/person-connection-http-application-v1';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { fakeJiraCloudFetchV1, FIXTURE_JIRA_CLOUD_V1, FIXTURE_JIRA_SITE_V1 } from './fixtures/fake-jira-v1.js';
 import { serveAuthority } from './fixtures/authority-http-server.js';
@@ -20,7 +20,7 @@ function state(status: 'pending' | 'complete' | 'cancelled' | 'expired' | 'faile
 
 const server = (application?: ProviderHttpApplicationV1) => serveAuthority(application === undefined ? {} : { person_tool_connections: [application] });
 
-function connection(): JiraPersonConnectionHttpPortV1 {
+function connection(): PersonConnectionHttpPortV1 {
   return {
     connect: vi.fn(async () => ({ schema_version: 1 as const, attempt: ATTEMPT, connect_link: 'https://connect.nango.dev/fixture', expires_at: EXPIRES_AT })),
     status: vi.fn(async () => state('pending')),
@@ -31,7 +31,7 @@ function connection(): JiraPersonConnectionHttpPortV1 {
 
 it('mounts only the selected shared Jira tool routes and refuses client-selected identity fields', async () => {
   const port = connection();
-  const origin = await server(createJiraPersonConnectionHttpApplicationV1(port));
+  const origin = await server(createPersonConnectionHttpApplicationV1(port, JIRA_PERSON_PROVIDER_V1));
   const post = (path: string, body: unknown, auth?: string) => fetch(`${origin}${path}`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...(auth === undefined ? {} : { authorization: auth }) }, body: JSON.stringify(body),
   });
@@ -58,13 +58,13 @@ it('mounts only the selected shared Jira tool routes and refuses client-selected
 it('aborts an in-flight shared Jira connect when its Person HTTP client disconnects', async () => {
   let started!: () => void; const begun = new Promise<void>(resolve => { started = resolve; });
   let aborted!: () => void; const cancelled = new Promise<void>(resolve => { aborted = resolve; });
-  const port: JiraPersonConnectionHttpPortV1 = {
+  const port: PersonConnectionHttpPortV1 = {
     connect: ({ signal }) => new Promise((_resolve, reject) => {
       started(); signal?.addEventListener('abort', () => { aborted(); reject(signal.reason); }, { once: true });
     }),
     status: vi.fn(), cancel: vi.fn(), disconnect: vi.fn(),
   };
-  const origin = await server(createJiraPersonConnectionHttpApplicationV1(port));
+  const origin = await server(createPersonConnectionHttpApplicationV1(port, JIRA_PERSON_PROVIDER_V1));
   const request = httpRequest(`${origin}/v1/person/tools/jira/connect`, {
     method: 'POST', headers: { authorization: 'Bearer fixture', 'content-type': 'application/json' },
   });
@@ -103,7 +103,7 @@ it('disconnects through the Person HTTP routes after a reconnect deleted the Nan
     cloud_id: FIXTURE_JIRA_CLOUD_V1, fetch: fakeJiraCloudFetchV1(),
     authenticate: token => { expect(token).toBe('fixture'); return { ...person, authorization_sha256: canonicalSha256(person) }; },
   });
-  const origin = await server(createJiraPersonConnectionHttpApplicationV1(connection));
+  const origin = await server(createPersonConnectionHttpApplicationV1(connection, JIRA_PERSON_PROVIDER_V1));
   const post = (verb: string, extra = {}) => fetch(`${origin}/v1/person/tools/jira/${verb}`, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer fixture' }, body: JSON.stringify({ schema_version: 1, ...extra }),
   });

@@ -6,7 +6,8 @@ import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-autho
 import { expect, it, vi } from 'vitest';
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { CONFLUENCE_PERSON_PROVIDER_V1 } from '../src/confluence-validation-v1.js';
-import { createConfluencePersonConnectionV1, createConfluenceProjectMappingStoreV1 } from '../src/confluence-person-connection-v1.js';
+import { PersonProjectMappingStoreV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
+import { createConfluencePersonConnectionV1 } from '../src/confluence-person-connection-v1.js';
 import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 
 const cloud = '00000000-0000-4000-8000-000000000007';
@@ -18,7 +19,7 @@ const person = { organization_id: 'org-fixture', principal_id: 'person-fixture',
 function fixture(role: 'lead' | 'member' = 'member') {
   const db = new Database(':memory:');
   const store = new PersonConnectionStoreV1(db, CONFLUENCE_PERSON_PROVIDER_V1);
-  const mappings = createConfluenceProjectMappingStoreV1(db);
+  const mappings = new PersonProjectMappingStoreV1(db, CONFLUENCE_PERSON_PROVIDER_V1);
   const begun = store.begin(person);
   store.complete(person, begun.attempt, 'confluence-reference', cloud, 'account-fixture', site);
   const tags = { organization_id: person.organization_id, end_user_id: person.principal_id, echo_membership: person.membership_id, echo_attempt: begun.attempt };
@@ -43,11 +44,11 @@ function fixture(role: 'lead' | 'member' = 'member') {
     authenticate: token => ({ ...person, authorization_sha256: canonicalSha256({ token }) }) });
   const audit = { record: vi.fn(async (release: PersonLiveEvidenceReleaseV1) => canonicalSha256(release)) };
   return { db, fetch, nango,
-    set: (space_ids: readonly string[]) => service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id: project, request_id: randomUUID(), expected_revision: null, space_ids } }),
+    set: (containers: readonly string[]) => service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id: project, request_id: randomUUID(), expected_revision: null, containers } }),
     read: () => service.projectRead({ access_token: 'session', request: { schema_version: 1, project_id: project } }),
     source: () => service.source({ access_token: 'session', project_id: project, audit }),
     containers: (scoped = false) => service.containerSource({ access_token: 'session', ...(scoped ? { project_id: project } : {}), audit }),
-    map: (cloud_id: string) => mappings.set(person.organization_id, project, mappings.read(person.organization_id, project).revision, canonicalSha256(randomUUID()), { cloud_id, space_ids: ['123'] }),
+    map: (scope_id: string) => mappings.set(person.organization_id, project, mappings.read(person.organization_id, project).revision, canonicalSha256(randomUUID()), { scope_id, containers: [{ id: '123', key: null }] }),
     revoke: () => { member = false; } };
 }
 
@@ -86,12 +87,15 @@ it('reads only the mapped spaces in a project scope, and nothing for an unmapped
   } finally { f.db.close(); }
 });
 
-it('saves a space only when Confluence answers with that same space for the lead', async () => {
+it('saves only a space id, and only when Confluence answers with that same space for the lead', async () => {
   const f = fixture('lead');
   try {
     // Confluence answers 999 with space 123.
     await expect(f.set(['123', '999'])).rejects.toMatchObject({ code: 'invalid_output' });
+    const before = f.fetch.mock.calls.length;
+    await expect(f.set(['ENG'])).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(f.fetch).toHaveBeenCalledTimes(before);
     expect(f.read().mapping).toBeNull();
-    expect((await f.set(['123'])).mapping).toEqual({ cloud_id: cloud, space_ids: ['123'] });
+    expect((await f.set(['123'])).mapping).toEqual({ scope_id: cloud, containers: [{ id: '123', key: null }] });
   } finally { f.db.close(); }
 });

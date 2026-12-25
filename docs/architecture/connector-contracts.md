@@ -324,15 +324,20 @@ and refresh. ECHO stores only the connection reference and the person,
 membership, account and consent attempt that may use it. `providers/shared`
 (`@echo-brain/provider-runtime`) implements that lifecycle, the revocation
 checks, the connection HTTP routes and the bounded authenticated JSON requests.
-The shared client contracts and consent commands are in
-`packages/organization-api`.
+What an ECHO project reads from a tool is one setting for all three: a revision
+and the tool's containers (a Jira project, Confluence spaces, Granola folders).
+`providers/shared` stores it, checks the project grant and serves its routes at
+`/v1/person/tools/<tool>/project/`. The client contracts, the consent commands and
+the `project` command are in `packages/organization-api`.
 
 A new personal OAuth2 connector supplies:
 
 - its Nango provider ID and scopes, and the destinations its credential may reach;
 - account verification. Jira and Confluence share one Atlassian verifier, and any
   other provider passes its own through the same `verify` option;
-- its live reader and payload parsing, and a project mapping if it has one; and
+- its live reader and payload parsing;
+- if a project can read it, the form of its container ids, a check that the lead's
+  own connection can see each one, and a page of choices unless a lead types a key; and
 - a fixed local storage namespace, its routes and its label.
 
 The lifecycle checks the connection's tags in Nango before it uses a credential.

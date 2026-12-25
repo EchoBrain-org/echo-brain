@@ -33,6 +33,10 @@
       "types": "./dist/person-connection-http-application-v1.d.ts",
       "import": "./dist/person-connection-http-application-v1.js"
     },
+    "./person-tool-http-application-v1": {
+      "types": "./dist/person-tool-http-application-v1.d.ts",
+      "import": "./dist/person-tool-http-application-v1.js"
+    },
     "./bounded-json-response-v1": {
       "types": "./dist/bounded-json-response-v1.d.ts",
       "import": "./dist/bounded-json-response-v1.js"

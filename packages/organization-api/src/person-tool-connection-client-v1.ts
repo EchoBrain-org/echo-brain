@@ -12,9 +12,9 @@ import {
 } from './person-tool-connection-v1.js';
 
 /** Uses the host session for every request, including its current-account check. */
-export class PersonToolConnectionClientV1 {
+class PersonToolConnectionClientV1 {
   constructor(
-    protected readonly host: PersonToolHostV1,
+    private readonly host: PersonToolHostV1,
     private readonly display_name: string,
     private readonly tool_id: string,
   ) {}
@@ -61,10 +61,8 @@ function attemptId(context: PersonToolVerbContextV1): string {
   return value;
 }
 
-export function createPersonToolConnectionVerbsV1(
-  display_name: string,
-  client: (host: PersonToolHostV1) => PersonToolConnectionClientV1,
-): PersonToolProviderV1['verbs'] {
+export function createPersonToolConnectionVerbsV1(tool_id: string, display_name: string): PersonToolProviderV1['verbs'] {
+  const client = (host: PersonToolHostV1) => new PersonToolConnectionClientV1(host, display_name, tool_id);
   const messages: Readonly<Record<string, string>> = {
     provider_rejected: `${display_name} did not accept this connection. Try again.`,
     provider_unavailable: `${display_name} is unavailable right now. Try again.`,

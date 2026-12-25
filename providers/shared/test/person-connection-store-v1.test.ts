@@ -160,8 +160,6 @@ describe('people by connected account', () => {
 });
 
 describe('provider registration without shared engine branches', () => {
-  type Mapping = { schema_version: 1; project_id: string; revision: string | null; mapping: null };
-  const validateMapping = (value: unknown): Mapping => value as Mapping;
   function descriptor() {
     return { ...JIRA_PERSON_PROVIDER_V1, id: 'notebook', display_name: 'Notebook', storage_namespace: 'notebook_store',
       copyBinding(binding: PersonConnectorReadBindingV1) {
@@ -176,7 +174,7 @@ describe('provider registration without shared engine branches', () => {
     try {
       const provider = descriptor();
       const connections = new PersonConnectionStoreV1(database, provider);
-      const mappings = new PersonProjectMappingStoreV1(database, provider, validateMapping);
+      const mappings = new PersonProjectMappingStoreV1(database, provider);
       // Configuration objects cannot retarget a constructed store or its grant identity.
       provider.id = 'changed'; provider.storage_namespace = 'changed'; provider.display_name = 'Changed';
       const attempt = connections.begin(person);
@@ -186,9 +184,10 @@ describe('provider registration without shared engine branches', () => {
         cloud, account: 'account-fixture', reference: grant.reference, version: grant.version }));
       expect(connections.requireCurrent(grant.binding)).toEqual(grant);
       expect(mappings.provider).toBe('notebook');
-      const saved = mappings.set(person.organization_id, 'project-fixture', null, 'command-fixture', null);
-      expect(mappings.read(person.organization_id, 'project-fixture')).toEqual(saved);
-      expect(() => mappings.set(person.organization_id, 'project-fixture', null, 'different-command', null)).toThrow('Notebook project setting changed');
+      const project = 'prj_00000000-0000-4000-8000-000000000010';
+      const saved = mappings.set(person.organization_id, project, null, 'command-fixture', null);
+      expect(mappings.read(person.organization_id, project)).toEqual(saved);
+      expect(() => mappings.set(person.organization_id, project, null, 'different-command', null)).toThrow('Notebook project setting changed');
       expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()).toEqual([
         { name: 'notebook_store_person_attempt_v1' }, { name: 'notebook_store_person_binding_v1' }, { name: 'notebook_store_project_mapping_v1' },
       ]);
@@ -200,7 +199,7 @@ describe('provider registration without shared engine branches', () => {
     try {
       const provider = { ...descriptor(), storage_namespace };
       expect(() => new PersonConnectionStoreV1(database, provider)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
-      expect(() => new PersonProjectMappingStoreV1(database, provider, validateMapping)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
+      expect(() => new PersonProjectMappingStoreV1(database, provider)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
       expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).toEqual([]);
     } finally { database.close(); }
   });
