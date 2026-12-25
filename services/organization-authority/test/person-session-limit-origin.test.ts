@@ -2,6 +2,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { PERSON_SESSION_HARD_REAUTHENTICATION_MS } from '@echo-brain/organization-authority-kernel/domain/person-session-rules';
 import { ownerGenesis, signInInProcess, syntheticOidcProvider } from './fixtures/owner-session.js';
 
 const OIDC = {
@@ -16,7 +17,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-it("counts a session's seven days from the identity provider's assertion, not from the callback", async () => {
+it("counts a session's hard limit from the identity provider's assertion, not from the callback", async () => {
   const created = mkdtempSync(join(tmpdir(), 'echo-session-limit-origin-'));
   chmodSync(created, 0o700);
   roots.push(created);
@@ -27,7 +28,7 @@ it("counts a session's seven days from the identity provider's assertion, not fr
   const owner = ownerGenesis({ root: realpathSync(created), oidc: OIDC, email: 'founder@example.com', authority_url: 'https://authority.example', revision: 'person-session-limit-origin-test' });
   expect(await signInInProcess(owner, OIDC, syntheticOidcProvider(OIDC, () => 'founder@example.com'))).toMatchObject({
     access_expires_at: iso(callback + 12 * HOUR),
-    refresh_expires_at: iso(asserted + 7 * 24 * HOUR),
-    hard_reauthentication_at: iso(asserted + 7 * 24 * HOUR),
+    refresh_expires_at: iso(asserted + PERSON_SESSION_HARD_REAUTHENTICATION_MS),
+    hard_reauthentication_at: iso(asserted + PERSON_SESSION_HARD_REAUTHENTICATION_MS),
   });
 });
