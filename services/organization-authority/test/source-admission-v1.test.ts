@@ -38,7 +38,7 @@ function claim(): DocumentExtractionClaimV1 {
   return {document_id:`doc_${'a'.repeat(64)}`,lease_token:'lease',bytes,filename:'MRD.md',source_sha256:sha256Digest(bytes),source_scope:{organization_id:'org_fixture',custody_ref:'project:scout',access_policy_ref:'document-audience:fixture',analysis_policy:'on_request'},received_at:at,contributor:{principal_id:'prn_pm',membership_id:'mem_pm'},media_type:'text/markdown'};
 }
 function meeting(): MeetingDocument {
-  return {schema_version:1,id:'meeting-1',provenance:{source:{kind:'meeting-source',adapter_id:'meeting',instance_id:'connection',version:'1'},external_id:'meeting-1',canonical_revision:'revision-1',observed_at:at,normalizer_version:'1'},capture:{state:'complete',components:[]},participants:[],artifacts:[],content:[{id:'note-1',kind:'note',text:'Hardware needs a software interface.'}]};
+  return {schema_version:1,id:'meeting-1',provenance:{source:{kind:'meeting-source',adapter_id:'meeting',instance_id:'connection',version:'1'},external_id:'meeting-1',canonical_revision:'revision-1',observed_at:at,normalizer_version:'1'},participants:[],content:[{id:'note-1',kind:'note',text:'Hardware needs a software interface.'}]};
 }
 
 describe('durable common source admission',()=>{

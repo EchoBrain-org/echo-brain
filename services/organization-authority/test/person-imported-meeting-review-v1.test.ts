@@ -9,7 +9,7 @@ import { SqlitePersonOriginalContextRetrievalV1 } from '../src/adapters/persiste
 import { SqliteSourceAdmissionStoreV1 } from '../src/adapters/persistence/sqlite/source-admission-v1.js';
 import { createPersonSourceEvidenceRouteV1 } from '../src/composition/person-source-evidence-route.js';
 import type { OriginalContextCitationV1 } from '../src/application/ports/person-original-context-retrieval-v1.js';
-import { assertActionable, meeting as fixtureMeeting, REVIEW_POLICY } from '../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
+import { assertActionable, meeting as fixtureMeeting } from '../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
 import { approvalCoreFixture } from './fixtures/approval-core.js';
 import { addMembership, authorization } from './fixtures/project-context-sqlite.js';
 
@@ -49,7 +49,7 @@ async function world() {
     const decisions: DecisionSet = { ...f.first.decisions, meeting_id: meeting.id, meeting_revision: meeting.provenance.canonical_revision,
       ...(changes.signals === undefined ? {} : { signals: changes.signals }) };
     const admission = await f.state.readAdmission();
-    const candidate = await f.state.stageCandidate({ admission, meeting, decisions, review_policy: REVIEW_POLICY });
+    const candidate = await f.state.stageCandidate({ admission, meeting, decisions });
     return {
       candidate, citation: newest(meeting.provenance.canonical_revision),
       /** Freezes this revision's card, as opening it for review does. */

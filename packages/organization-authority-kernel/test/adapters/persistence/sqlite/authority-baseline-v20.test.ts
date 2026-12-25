@@ -267,6 +267,16 @@ describe("Authority baseline V20", () => {
     expect(() => database.prepare("UPDATE authority_projects_v1 SET status = 'deleted' WHERE project_id = ?").run(PROJECT)).toThrow();
   });
 
+  it("keeps a project command receipt only for an operation a project command has", () => {
+    const database = seeded();
+    const keep = (operation: string) => database.prepare(`INSERT INTO authority_project_command_receipts_v1
+      (organization_id, principal_id, membership_id, membership_type, request_id, operation, command_sha256, receipt_json, receipt_sha256, committed_at)
+      VALUES (?, ?, ?, 'owner', ?, ?, ?, ?, ?, ?)`).run(ORG, PRINCIPAL, MEMBERSHIP, operation, operation, SHA, JSON.stringify({ schema_version: 1,
+      kind: "echo-project-settings-receipt-v1", request_id: operation, project_id: PROJECT, operation, received_at: NOW, state: "applied" }), SHA, NOW);
+    for (const operation of ["create", "member_set", "member_remove", "associate", "dissociate", "upload_submit_v3", "rename", "archive", "leave"]) keep(operation);
+    for (const operation of ["transfer", "upload_submit"]) expect(() => keep(operation)).toThrow("CHECK constraint failed");
+  });
+
   it("requires the V1 settings receipt fields for project setting operations", () => {
     const database = seeded();
     const insert = database.prepare(`INSERT INTO authority_project_command_receipts_v1
@@ -291,7 +301,7 @@ describe("Authority baseline V20", () => {
     applyAuthorityBaseline(database);
     expect(database.pragma("user_version", { simple: true })).toBe(AUTHORITY_BASELINE_SCHEMA_VERSION);
     for (const id of ["test", "next"]) {
-      database.prepare("INSERT INTO authority_live_approval_outbox_v2(candidate_id,approval_id,stage_command_id,state,updated_at) VALUES (?,?,?,'queued',?)").run(`cnd_${id}`, `apr_${id}`, `pas_${id}`, NOW);
+      database.prepare("INSERT INTO authority_live_approval_outbox_v2(candidate_id,approval_id,state,updated_at) VALUES (?,?,'queued',?)").run(`cnd_${id}`, `apr_${id}`, NOW);
     }
     const freeze = "UPDATE authority_live_approval_outbox_v2 SET state = 'staged', approved_snapshot_json = '{\"approval_id\":\"apr_test\"}', approved_snapshot_sha256 = ?, suggested_projects_json = '[]', updated_at = ? WHERE candidate_id = 'cnd_test'";
     database.prepare(freeze).run(SHA, NOW);

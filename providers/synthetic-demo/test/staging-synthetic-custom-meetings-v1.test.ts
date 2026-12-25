@@ -20,7 +20,6 @@ describe('custom synthetic meeting custody', () => {
       const first = new StagingSyntheticMeetingStoreV1(db).get(session.identity.instance_id, input.id)!;
       expect(first.title).toBe('SYNTHETIC STAGING - DVT exception review');
       expect(first.content.map(b => b.kind)).toEqual(['note']);
-      expect(first.capture.components).not.toContainEqual({ kind: 'transcript', state: 'available' });
       db.close(); db = new Database(join(dir, 'meetings.sqlite'));
       provider = createStagingSyntheticPersonalMeetingProviderV1({ custom_store: new StagingSyntheticMeetingStoreV1(db) });
       const reopened = await provider.open(person, () => undefined);

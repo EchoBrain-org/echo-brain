@@ -57,10 +57,9 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
         if (typeof bytes !== 'string') return unavailable();
         const input = validateCapturedMeeting(JSON.parse(bytes));
         const meeting: MeetingDocument = {
-          schema_version: 1, id, title: input.title, lifecycle: 'completed', participants: [], artifacts: [],
+          schema_version: 1, id, title: input.title, participants: [],
           provenance: { source: identity, external_id: id, canonical_revision: canonicalSha256(input), normalizer_version: normalizer, observed_at: input.ended_at },
           time: { actual_start_at: input.started_at, actual_end_at: input.ended_at },
-          capture: { state: 'complete', components: [{ kind: 'transcript', state: 'available' }] },
           content: input.turns.map((turn, index) => ({ id: 'turn-' + index, kind: 'transcript', sequence: index,
             start_offset_ms: turn.offset_ms, text: turn.speaker + ': ' + turn.text })),
         };

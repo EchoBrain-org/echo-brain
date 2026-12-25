@@ -2,8 +2,6 @@
   "schema_version": 1,
   "id": "synthetic-demo-northstar-commercial-exception-2026-08-29",
   "title": "Commercial exception review",
-  "description": "Internal review of the proposed evaluation pricing exception for Echo.",
-  "lifecycle": "completed",
   "provenance": {
     "source": {
       "kind": "meeting-source",
@@ -21,37 +19,6 @@
       "synthetic": true,
       "scenario": "northstar-rollout"
     }
-  },
-  "capture": {
-    "state": "complete",
-    "components": [
-      {
-        "kind": "metadata",
-        "state": "available"
-      },
-      {
-        "kind": "participants",
-        "state": "available"
-      },
-      {
-        "kind": "summary",
-        "state": "available",
-        "metadata": {
-          "provider": "source-ai"
-        }
-      },
-      {
-        "kind": "transcript",
-        "state": "available",
-        "metadata": {
-          "attributed_turns": 14
-        }
-      },
-      {
-        "kind": "artifacts",
-        "state": "empty"
-      }
-    ]
   },
   "participants": [
     {
@@ -72,14 +39,7 @@
         "host",
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false
+      ]
     },
     {
       "id": "alex",
@@ -97,17 +57,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "title": "VP Finance"
-      }
+      ]
     },
     {
       "id": "colin-ellis",
@@ -125,17 +75,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "title": "Account Executive"
-      }
+      ]
     },
     {
       "id": "dana-lewis",
@@ -153,17 +93,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "title": "Sales Operations"
-      }
+      ]
     }
   ],
   "content": [
@@ -388,7 +318,6 @@
       "source_external_id": "demo-northstar-commercial-exception-turn-14"
     }
   ],
-  "artifacts": [],
   "time": {
     "scheduled_start_at": "2026-08-29T17:00:00.000Z",
     "scheduled_end_at": "2026-08-29T17:30:00.000Z",
@@ -396,71 +325,5 @@
     "actual_end_at": "2026-08-29T17:07:30.000Z",
     "timezone": "America/Los_Angeles",
     "all_day": false
-  },
-  "context": {
-    "owner_participant_id": "zhen",
-    "calendar": {
-      "event_id": "demo-calendar-event-northstar-commercial-exception-2026-08-29",
-      "organizer_participant_id": "zhen"
-    },
-    "location": {
-      "kind": "virtual",
-      "name": "ECHO video meeting"
-    },
-    "scopes": [
-      {
-        "kind": "team",
-        "value": "sales",
-        "origin": "source"
-      },
-      {
-        "kind": "project",
-        "value": "northstar-rollout",
-        "origin": "adapter_config"
-      },
-      {
-        "kind": "customer",
-        "value": "northstar",
-        "origin": "source"
-      },
-      {
-        "kind": "topic",
-        "value": "commercial-exception",
-        "origin": "source"
-      }
-    ],
-    "labels": [
-      "synthetic",
-      "customer-demo",
-      "not-a-real-meeting",
-      "northstar",
-      "commercial"
-    ],
-    "language": "en",
-    "meeting_type": "internal-commercial-review",
-    "metadata": {
-      "synthetic": true
-    }
-  },
-  "governance": {
-    "sensitivity": "confidential",
-    "consent": [
-      {
-        "purpose": "transcription",
-        "status": "granted",
-        "recorded_at": "2026-08-29T17:00:00.000Z",
-        "source_reference": "synthetic-demo-consent"
-      },
-      {
-        "purpose": "analysis",
-        "status": "granted",
-        "recorded_at": "2026-08-29T17:00:00.000Z",
-        "source_reference": "synthetic-demo-consent"
-      }
-    ],
-    "redaction_state": "none",
-    "metadata": {
-      "synthetic": true
-    }
   }
 }

@@ -339,10 +339,10 @@ describe('LangSmith projection of the shared observer', () => {
 
 /** A meeting as a person's tool hands it over: a note (unit N1) and one of Ada's turns (T1). */
 const meetingDocument: MeetingDocument = {
-  schema_version: 1, id: 'meeting-1', title: 'Vendor selection sync', artifacts: [],
+  schema_version: 1, id: 'meeting-1', title: 'Vendor selection sync',
   provenance: { source: { kind: 'meeting-source', adapter_id: 'fixture-source', instance_id: 'local', version: '1.0.0' }, external_id: 'note-1',
     canonical_revision: 'sha256:note-1', observed_at: '2026-07-17T17:01:00.000Z', normalizer_version: '1.0.0' },
-  capture: { state: 'complete', components: [] }, participants: [{ id: 'ada', display_name: 'Ada' }],
+  participants: [{ id: 'ada', display_name: 'Ada' }],
   content: [{ id: 'notes-1', kind: 'note', text: 'The team agreed to use vendor X for hosting' },
     { id: 'turn-1', kind: 'transcript', text: 'Should we use vendor X?', speaker_participant_id: 'ada' }],
 };

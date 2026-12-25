@@ -9,10 +9,6 @@
       "types": "./dist/organization-control-database-v1.d.ts",
       "import": "./dist/organization-control-database-v1.js"
     },
-    "./record-visibility-policy-contracts-v1": {
-      "types": "./dist/record-visibility-policy-contracts-v1.d.ts",
-      "import": "./dist/record-visibility-policy-contracts-v1.js"
-    },
     "./security/file-secret-store": {
       "types": "./dist/security/file-secret-store.d.ts",
       "import": "./dist/security/file-secret-store.js"

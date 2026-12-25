@@ -445,7 +445,7 @@ describe("adversarial original-context retrieval", () => {
     const meeting = {
       schema_version: 1 as const, id: "meeting-adversarial-1",
       provenance: { source: { kind: "meeting-source" as const, adapter_id: "meeting", instance_id: "fixture", version: "1" }, external_id: "meeting-adversarial-1", canonical_revision: "revision-1", observed_at: PROJECT_CONTEXT_NOW, normalizer_version: "1" },
-      capture: { state: "complete" as const, components: [] }, participants: [], artifacts: [],
+      participants: [],
       content: [
         { id: "note-1", kind: "note" as const, text: "rawmeetingsecretmarker must never enter Ask originals" },
         { id: "transcript-1", kind: "transcript" as const, text: "rawtranscriptsecretmarker: nor may a transcript (ADR-0046)" },

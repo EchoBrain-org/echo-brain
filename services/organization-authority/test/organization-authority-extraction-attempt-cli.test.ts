@@ -114,10 +114,9 @@ describe("extraction attempt operator recovery", () => {
       // Candidate custody is checked by existence; even an incomplete frozen fixture must refuse spending.
       db.pragma("foreign_keys = OFF");
       db.prepare(`INSERT INTO authority_live_source_candidates_v2 VALUES
-        (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run("cnd_fixture", key.review_input_sha256, key.admission_sha256, key.review_lineage_id,
-          key.review_input_sha256, key.review_input_sha256, "policy", key.review_input_sha256,
-          "Private consequence", key.review_input_sha256, "no_signals", "cursor",
+          key.review_input_sha256, key.review_input_sha256, "no_signals", "cursor",
           key.review_input_sha256, '{"private":"meeting"}', key.review_input_sha256,
           '{"private":"decisions"}', "2026-10-01T00:00:00.000Z");
     } finally { db.close(); }

@@ -606,10 +606,6 @@ CREATE TABLE authority_live_source_candidates_v2 (
   review_lineage_id TEXT NOT NULL CHECK (review_lineage_id GLOB 'rli_*'),
   review_input_sha256 TEXT NOT NULL CHECK (review_input_sha256 LIKE 'sha256:%'),
   review_semantic_sha256 TEXT NOT NULL CHECK (review_semantic_sha256 LIKE 'sha256:%'),
-  review_policy_id TEXT NOT NULL CHECK (length(review_policy_id) BETWEEN 1 AND 256),
-  review_policy_contract_sha256 TEXT NOT NULL CHECK (review_policy_contract_sha256 LIKE 'sha256:%'),
-  review_policy_consequence_text TEXT NOT NULL CHECK (length(review_policy_consequence_text) BETWEEN 1 AND 8192),
-  review_policy_consequence_sha256 TEXT NOT NULL CHECK (review_policy_consequence_sha256 LIKE 'sha256:%'),
   disposition TEXT NOT NULL CHECK (disposition IN ('actionable', 'coalesced', 'no_signals')),
   source_cursor TEXT NOT NULL CHECK (length(source_cursor) >= 1),
   meeting_sha256 TEXT NOT NULL CHECK (meeting_sha256 LIKE 'sha256:%'),
@@ -628,7 +624,6 @@ CREATE TABLE authority_live_source_review_lineage_heads_v2 (
 CREATE TABLE authority_live_approval_outbox_v2 (
   candidate_id TEXT PRIMARY KEY REFERENCES authority_live_source_candidates_v2(candidate_id),
   approval_id TEXT NOT NULL UNIQUE CHECK (approval_id GLOB 'apr_*'),
-  stage_command_id TEXT NOT NULL UNIQUE CHECK (stage_command_id GLOB 'pas_*'),
   state TEXT NOT NULL CHECK (state IN ('queued', 'staged', 'superseded')),
   approved_snapshot_json TEXT CHECK (approved_snapshot_json IS NULL OR (
     json_valid(approved_snapshot_json) AND json_type(approved_snapshot_json) = 'object'
@@ -1484,7 +1479,6 @@ CREATE TRIGGER authority_live_approval_outbox_v2_ordered_transition
 BEFORE UPDATE ON authority_live_approval_outbox_v2
 WHEN NEW.candidate_id != OLD.candidate_id
   OR NEW.approval_id != OLD.approval_id
-  OR NEW.stage_command_id != OLD.stage_command_id
   OR NOT ((OLD.state = 'queued' AND NEW.state IN ('staged', 'superseded'))
        OR (OLD.state = 'staged' AND NEW.state = 'superseded'))
   OR (OLD.state = 'queued' AND NEW.state = 'superseded' AND NEW.approved_snapshot_json IS NOT NULL)
@@ -1667,7 +1661,7 @@ CREATE TABLE authority_project_command_receipts_v1 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit', 'upload_submit_v3', 'rename', 'archive', 'leave')),
+  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit_v3', 'rename', 'archive', 'leave')),
   command_sha256 TEXT NOT NULL CHECK (command_sha256 LIKE 'sha256:%'),
   receipt_json TEXT NOT NULL CHECK (json_valid(receipt_json)),
   receipt_sha256 TEXT NOT NULL CHECK (receipt_sha256 LIKE 'sha256:%'),
@@ -2089,9 +2083,9 @@ CREATE TABLE authority_live_source_held_extractions_v1 (
   review_input_sha256 TEXT NOT NULL CHECK (review_input_sha256 LIKE 'sha256:%'),
   attempt INTEGER NOT NULL CHECK (attempt >= 1),
   failure_stage TEXT NOT NULL CHECK (failure_stage IN (
-    'evidence_id', 'evidence_duplicate', 'evidence_quote', 'due_before_meeting', 'decided_question_only', 'rationale_supports',
-    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status', 'schema_due_at',
-    'schema_confidence', 'schema_supports', 'schema_evidence_shape', 'schema_evidence_item', 'schema_irrelevant_fields', 'schema_owner',
+    'evidence_id',
+    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status',
+    'schema_evidence_shape', 'schema_irrelevant_fields',
     'output_json', 'output_contract', 'output_too_long', 'input_too_long',
     'invalid_config', 'unauthorized', 'rate_limited', 'temporarily_unavailable', 'permanently_rejected', 'timeout',
     'unknown_outcome', 'invalid_output', 'cancelled', 'unknown',

@@ -18,26 +18,24 @@ function seedCandidate(database: ReturnType<typeof openedCurrentDatabase>): void
     `INSERT INTO authority_live_source_candidates_v2 (
       candidate_id, candidate_semantic_sha256, admission_semantic_input_sha256,
       review_lineage_id, review_input_sha256, review_semantic_sha256,
-      review_policy_id, review_policy_contract_sha256,
-      review_policy_consequence_text, review_policy_consequence_sha256,
       disposition, source_cursor, meeting_sha256, meeting_json,
       decisions_sha256, decisions_json, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'restricted', ?, 'Only me', ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
   );
-  // Per candidate: the hex digit of its semantic, review input, review semantic, contract, consequence, meeting and decisions digests.
-  for (const [n, cursor, json, digits] of [[1, "one", "true", "aaaaaaa"], [2, "two", "false", "bcdef12"], [3, "three", "3", "3456789"]] as const) {
-    const [semantic, input, review, contract, consequence, meeting, decisions] = [...digits].map((digit) => `sha256:${digit.repeat(64)}`);
-    insertCandidate.run(`cnd_${n}`, semantic, DIGEST, `rli_${n}`, input, review, contract, consequence, `fixture://cursor/${cursor}`,
+  // Per candidate: the hex digit of its semantic, review input, review semantic, meeting and decisions digests.
+  for (const [n, cursor, json, digits] of [[1, "one", "true", "aaaaa"], [2, "two", "false", "bcd12"], [3, "three", "3", "34589"]] as const) {
+    const [semantic, input, review, meeting, decisions] = [...digits].map((digit) => `sha256:${digit.repeat(64)}`);
+    insertCandidate.run(`cnd_${n}`, semantic, DIGEST, `rli_${n}`, input, review, `fixture://cursor/${cursor}`,
       meeting, `{"meeting":${json}}`, decisions, `{"decisions":${json}}`, NOW);
   }
   for (const [candidate, approval] of [["cnd_1", "apr_1"], ["cnd_2", "apr_2"], ["cnd_3", "apr_3"]]) {
     database
       .prepare(
         `INSERT INTO authority_live_approval_outbox_v2 (
-          candidate_id, approval_id, stage_command_id, state, updated_at
-        ) VALUES (?, ?, ?, 'queued', ?)`,
+          candidate_id, approval_id, state, updated_at
+        ) VALUES (?, ?, 'queued', ?)`,
       )
-      .run(candidate, approval, `pas_${approval.slice(4)}`, NOW);
+      .run(candidate, approval, NOW);
   }
   database.prepare("INSERT INTO authority_principals VALUES ('prn_2', 'org_1', 'Other', ?)").run(NOW);
   database.prepare("INSERT INTO authority_memberships (membership_id, organization_id, principal_id, membership_type, status, provisioned_at, employee_email, employee_email_sha256) VALUES ('mem_2', 'org_1', 'prn_2', 'employee', 'active', ?, 'other@example.test', ?)").run(NOW, DIGEST);
@@ -94,7 +92,7 @@ describe("Authority approval decision schema", () => {
   it("retains the current proposal schema", () => {
     const columns = (table: string) => database.prepare(`PRAGMA table_info(${table})`).all().map((row) => (row as { readonly name: string }).name);
     expect(columns("authority_live_approval_outbox_v2")).toEqual([
-      "candidate_id", "approval_id", "stage_command_id", "state", "approved_snapshot_json", "approved_snapshot_sha256",
+      "candidate_id", "approval_id", "state", "approved_snapshot_json", "approved_snapshot_sha256",
       "suggested_projects_json", "superseded_by_candidate_id", "superseded_at", "updated_at",
     ]);
     expect(database.pragma("foreign_key_check")).toEqual([]);
@@ -136,6 +134,15 @@ describe("Authority approval decision schema", () => {
       .toThrow(/only permits queued-staged-superseded/);
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET updated_at = ? WHERE candidate_id = 'cnd_1'").run(NOW))
       .toThrow(/only permits queued-staged-superseded/);
+  });
+
+  it("keeps a proposal's candidate and approval id through its freeze", () => {
+    seedCandidate(database);
+    const freezeAs = (column: string, value: string, approval: string) => () => database.prepare(`UPDATE authority_live_approval_outbox_v2 SET ${column} = ?, state = 'staged',
+      approved_snapshot_json = ?, approved_snapshot_sha256 = ?, suggested_projects_json = '[]' WHERE candidate_id = 'cnd_1'`).run(value, JSON.stringify({ approval_id: approval }), DIGEST);
+    expect(freezeAs("candidate_id", "cnd_9", "apr_1")).toThrow(/only permits queued-staged-superseded/);
+    expect(freezeAs("approval_id", "apr_9", "apr_9")).toThrow(/only permits queued-staged-superseded/);
+    expect(freezeAs("approval_id", "apr_1", "apr_1")).not.toThrow();
   });
 
   it("refuses a decision body that does not match its row, NULL fields included", () => {

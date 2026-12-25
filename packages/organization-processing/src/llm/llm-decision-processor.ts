@@ -107,7 +107,7 @@ interface CheckedSignal {
   readonly supports: readonly unknown[];
 }
 
-type SetAsideReason = ExtractionSchemaFailureStage | ExtractionGroundingFailureStage;
+type SetAsideReason = ExtractionSchemaFailure | 'evidence_id';
 
 function assertNotCancelled(
   signal: AbortSignal | undefined,
@@ -258,48 +258,30 @@ function checkedDueAt(
   return dueDate !== null && dueDate < header.date.local_date ? null : dueAt;
 }
 
-/** Both stage lists are frozen: the Authority CHECK on held extractions lists them, even stages never produced. */
-export const EXTRACTION_SCHEMA_FAILURE_STAGES = [
+const EXTRACTION_SCHEMA_FAILURES = [
   'top_level',
   'signal_fields',
   'kind',
   'text',
   'status',
-  'due_at',
-  'confidence',
-  'supports',
   'evidence_shape',
-  'evidence_item',
   'irrelevant_fields',
-  'owner',
 ] as const;
+type ExtractionSchemaFailure = (typeof EXTRACTION_SCHEMA_FAILURES)[number];
 
-export type ExtractionSchemaFailureStage =
-  (typeof EXTRACTION_SCHEMA_FAILURE_STAGES)[number];
-
-export const EXTRACTION_GROUNDING_FAILURE_STAGES = [
+/** Structural codes only: never model output, meeting text or credential material. */
+export const EXTRACTION_OUTPUT_FAILURE_STAGES = [
   'evidence_id',
-  'evidence_duplicate',
-  'evidence_quote',
-  'due_before_meeting',
-  'decided_question_only',
-  'rationale_supports',
+  ...EXTRACTION_SCHEMA_FAILURES.map((failure) => `schema_${failure}` as const),
+  'output_json',
 ] as const;
+export type ExtractionOutputFailureStage = (typeof EXTRACTION_OUTPUT_FAILURE_STAGES)[number];
 
-export type ExtractionGroundingFailureStage =
-  (typeof EXTRACTION_GROUNDING_FAILURE_STAGES)[number];
-
-export const EXTRACTION_OUTPUT_JSON_FAILURE_MESSAGE = 'LLM output was not valid JSON';
-const EXTRACTION_SCHEMA_FAILURE_PREFIX =
-  'LLM output did not match the extraction schema at stage: ';
-const EXTRACTION_SCHEMA_FAILURE_STAGE_SET = new Set<string>(
-  EXTRACTION_SCHEMA_FAILURE_STAGES,
-);
-const EXTRACTION_GROUNDING_FAILURE_PREFIX =
-  'LLM output contained invalid or unsupported signal grounding at stage: ';
-const EXTRACTION_GROUNDING_FAILURE_STAGE_SET = new Set<string>(
-  EXTRACTION_GROUNDING_FAILURE_STAGES,
-);
+export class ExtractionOutputError extends AdapterError {
+  constructor(readonly stage: ExtractionOutputFailureStage) {
+    super('temporarily_unavailable', `LLM output was refused at stage: ${stage}`, true);
+  }
+}
 
 const SIGNAL_FIELDS = [
   'kind',
@@ -312,64 +294,6 @@ const SIGNAL_FIELDS = [
   'supports_decision_indexes',
 ] as const;
 
-function isGroundingStage(reason: SetAsideReason): reason is ExtractionGroundingFailureStage {
-  return EXTRACTION_GROUNDING_FAILURE_STAGE_SET.has(reason);
-}
-
-function extractionSchemaFailure(stage: ExtractionSchemaFailureStage): never {
-  throw new AdapterError(
-    'temporarily_unavailable',
-    `${EXTRACTION_SCHEMA_FAILURE_PREFIX}${stage}`,
-    true,
-  );
-}
-
-function extractionGroundingFailure(
-  stage: ExtractionGroundingFailureStage,
-  detail?: Readonly<Record<string, unknown>>,
-): never {
-  annotateCoreRuntimeV1({ grounding_stage: stage });
-  observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'grounding', event: 'failed', error_kind: 'invalid_output', data: { failure_stage: stage, ...detail } });
-  throw new AdapterError(
-    'temporarily_unavailable',
-    `${EXTRACTION_GROUNDING_FAILURE_PREFIX}${stage}`,
-    true,
-  );
-}
-
-function allowlistedFailureStage(
-  error: unknown,
-  prefix: string,
-  stages: ReadonlySet<string>,
-): string | undefined {
-  if (!(error instanceof AdapterError)) return undefined;
-  const stage = error.message.startsWith(prefix)
-    ? error.message.slice(prefix.length)
-    : '';
-  return stages.has(stage) ? stage : undefined;
-}
-
-/** Returns an allowlisted stage only: never model values, source text or credential material. */
-export function extractionSchemaFailureStage(
-  error: unknown,
-): ExtractionSchemaFailureStage | undefined {
-  return allowlistedFailureStage(
-    error,
-    EXTRACTION_SCHEMA_FAILURE_PREFIX,
-    EXTRACTION_SCHEMA_FAILURE_STAGE_SET,
-  ) as ExtractionSchemaFailureStage | undefined;
-}
-
-export function extractionGroundingFailureStage(
-  error: unknown,
-): ExtractionGroundingFailureStage | undefined {
-  return allowlistedFailureStage(
-    error,
-    EXTRACTION_GROUNDING_FAILURE_PREFIX,
-    EXTRACTION_GROUNDING_FAILURE_STAGE_SET,
-  ) as ExtractionGroundingFailureStage | undefined;
-}
-
 function hasExactFields(
   record: Record<string, unknown>,
   fields: readonly string[],
@@ -381,14 +305,14 @@ function hasExactFields(
   );
 }
 
-function exactFieldsFailureStage(
+function exactFieldsFailure(
   record: Record<string, unknown>,
   fields: readonly string[],
-  missingStage: ExtractionSchemaFailureStage,
-): ExtractionSchemaFailureStage {
+  missing: ExtractionSchemaFailure,
+): ExtractionSchemaFailure {
   return fields.every((field) => Object.hasOwn(record, field))
     ? 'irrelevant_fields'
-    : missingStage;
+    : missing;
 }
 
 function outputItems(content: string): readonly unknown[] {
@@ -396,21 +320,17 @@ function outputItems(content: string): readonly unknown[] {
   try {
     parsed = observeCoreRuntimeSyncV1("model_parse", () => JSON.parse(content) as unknown);
   } catch {
-    throw new AdapterError(
-      'temporarily_unavailable',
-      EXTRACTION_OUTPUT_JSON_FAILURE_MESSAGE,
-      true,
-    );
+    throw new ExtractionOutputError('output_json');
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    extractionSchemaFailure('top_level');
+    throw new ExtractionOutputError('schema_top_level');
   }
   const record = parsed as Record<string, unknown>;
   if (!hasExactFields(record, ['signals'])) {
-    extractionSchemaFailure(exactFieldsFailureStage(record, ['signals'], 'top_level'));
+    throw new ExtractionOutputError(`schema_${exactFieldsFailure(record, ['signals'], 'top_level')}`);
   }
   const items = record['signals'];
-  if (!Array.isArray(items)) extractionSchemaFailure('top_level');
+  if (!Array.isArray(items)) throw new ExtractionOutputError('schema_top_level');
   return items;
 }
 
@@ -442,7 +362,7 @@ function checkedSignal(
   if (typeof item !== 'object' || item === null || Array.isArray(item)) return 'signal_fields';
   const record = item as Record<string, unknown>;
   if (!hasExactFields(record, SIGNAL_FIELDS)) {
-    return exactFieldsFailureStage(record, SIGNAL_FIELDS, 'signal_fields');
+    return exactFieldsFailure(record, SIGNAL_FIELDS, 'signal_fields');
   }
   const kind = record['kind'];
   const text = record['text'];
@@ -582,8 +502,10 @@ function groundedSignals(
   if (setAside.length > 0) observeCoreModelCorrectionV1('extraction_item_set_aside', setAside.length);
   const first = setAside[0];
   if (kept.length === 0 && first !== undefined) {
-    if (isGroundingStage(first.reason)) extractionGroundingFailure(first.reason, { signal_index: first.index });
-    extractionSchemaFailure(first.reason);
+    if (first.reason !== 'evidence_id') throw new ExtractionOutputError(`schema_${first.reason}`);
+    annotateCoreRuntimeV1({ grounding_stage: first.reason });
+    observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'grounding', event: 'failed', error_kind: 'invalid_output', data: { failure_stage: first.reason, signal_index: first.index } });
+    throw new ExtractionOutputError(first.reason);
   }
   return kept
     .sort((left, right) => left.signal.index - right.signal.index)

@@ -3,56 +3,10 @@ import {
   canonicalSha256,
 } from "@echo-brain/federation-protocol";
 import type {
-  ApprovalContractSha256,
-  PersonApprovalPolicyId,
-} from "@echo-brain/organization-control-plane/record-visibility-policy-contracts-v1";
-import {
-  RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_SHA256,
-  RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT,
-  RESTRICTED_REVIEWER_PERSON_POLICY_CONTRACT_SHA256,
-  RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-} from "@echo-brain/organization-control-plane/record-visibility-policy-contracts-v1";
-import type {
   DecisionSet,
   ExtractedSignal,
   MeetingDocument,
 } from "../core/index.js";
-
-interface ReviewPolicyCommitmentV1 {
-  readonly policy_id: PersonApprovalPolicyId;
-  readonly policy_contract_sha256: ApprovalContractSha256;
-  readonly policy_consequence_sha256: ApprovalContractSha256;
-}
-
-export interface ReviewPolicySnapshotV1
-  extends ReviewPolicyCommitmentV1 {
-  readonly policy_consequence_text: string;
-}
-
-/** The V1 candidate schema stores this fixed tuple. The approver picks the real visibility policy. */
-export const legacyRestrictedReviewerReviewPolicySnapshotV1:
-  ReviewPolicySnapshotV1 = Object.freeze({
-  policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-  policy_contract_sha256: RESTRICTED_REVIEWER_PERSON_POLICY_CONTRACT_SHA256,
-  policy_consequence_text: RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT,
-  policy_consequence_sha256: RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_SHA256,
-});
-
-export function assertLegacyReviewPolicySnapshotV1(
-  actual: ReviewPolicySnapshotV1,
-): void {
-  const expected = legacyRestrictedReviewerReviewPolicySnapshotV1;
-  if (
-    actual.policy_id !== expected.policy_id ||
-    actual.policy_contract_sha256 !== expected.policy_contract_sha256 ||
-    actual.policy_consequence_text !== expected.policy_consequence_text ||
-    actual.policy_consequence_sha256 !== expected.policy_consequence_sha256
-  ) {
-    throw new Error(
-      "admitted V1 review policy must equal the fixed restricted default",
-    );
-  }
-}
 
 export interface ReviewProcessorCommitmentV1 {
   readonly adapter_id: string;
@@ -106,7 +60,6 @@ export function reviewInputSha256V1(input: {
 export function reviewSemanticSha256V1(input: {
   readonly meeting: MeetingDocument;
   readonly decisions: DecisionSet;
-  readonly review_policy: ReviewPolicySnapshotV1;
   readonly processor: ReviewProcessorCommitmentV1;
 }): string {
   const signalsById = new Map(
@@ -116,7 +69,6 @@ export function reviewSemanticSha256V1(input: {
     schema_version: 1,
     kind: "echo-clean-live-review-semantic-v1",
     processor: input.processor,
-    review_policy: input.review_policy,
     meeting: {
       title: semanticTitle(input.meeting.title),
       participants: semanticParticipantNames(input.meeting),

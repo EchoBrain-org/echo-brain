@@ -12,8 +12,7 @@ import { ClaudeResearchResultErrorV1 } from '../src/claude-research/sdk-client.j
 vi.mock('node:https', async importOriginal => ({ ...await importOriginal<typeof import('node:https')>(), request: vi.fn() }));
 afterEach(() => { vi.resetAllMocks(); });
 const account = { home_directory: '/synthetic/owner', executable_path: '/synthetic/claude' };
-const meeting: MeetingDocument = { schema_version: 1, id: 'synthetic-meeting', title: 'Synthetic', participants: [], artifacts: [],
-  capture: { state: 'complete', components: [{ kind: 'notes', state: 'available' }] },
+const meeting: MeetingDocument = { schema_version: 1, id: 'synthetic-meeting', title: 'Synthetic', participants: [],
   content: [{ id: 'note', kind: 'note', text: 'A synthetic observation.' }],
   provenance: { source: { kind: 'meeting-source', adapter_id: 'synthetic', instance_id: 'synthetic', version: '1.0.0' },
     external_id: 'synthetic', canonical_revision: 'sha256:synthetic', observed_at: '2026-11-03T00:00:00.000Z', normalizer_version: '1.0.0' } };

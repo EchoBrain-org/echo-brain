@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type {
-  AdapterErrorCode,
   DecisionProcessorAdapter,
   ExtractedSignal,
 } from "@echo-brain/organization-processing/core";
-import { AdapterError } from "@echo-brain/organization-processing/core";
+import { ExtractionOutputError } from "@echo-brain/organization-processing/llm/llm-decision-processor";
 import { evaluateNorthstarPreSlackExtractionV1 } from "../src/synthetic-demo-pre-slack-evaluator-v1.js";
 import { fixture, processor } from "./pre-slack-evaluator-fixtures.js";
 
@@ -348,7 +347,11 @@ describe("Echo pre-Slack evaluator", () => {
     expect(groundedRejection.u4_status_guards).toEqual([]);
   });
 
-  it("records a safe per-meeting extraction failure and continues the other meetings", async () => {
+  it.each([
+    ["evidence_id", "invalid_grounding"],
+    ["schema_evidence_shape", "invalid_schema"],
+    ["output_json", "invalid_json"],
+  ] as const)("records a reply refused at %s as %s and continues the other meetings", async (stage, reason) => {
     const { meetings, oracle } = await fixture();
     const base = processor(oracle);
     const attempted: string[] = [];
@@ -356,13 +359,7 @@ describe("Echo pre-Slack evaluator", () => {
       ...base,
       extract: async (meeting, context) => {
         attempted.push(meeting.id);
-        if (meeting.id === "synthetic-demo-northstar-data-handling-review-2026-08-26") {
-          throw new AdapterError(
-            "temporarily_unavailable" satisfies AdapterErrorCode,
-            "LLM output contained invalid or unsupported signal grounding",
-            true,
-          );
-        }
+        if (meeting.id === "synthetic-demo-northstar-data-handling-review-2026-08-26") throw new ExtractionOutputError(stage);
         return base.extract(meeting, context);
       },
     };
@@ -377,76 +374,10 @@ describe("Echo pre-Slack evaluator", () => {
     expect(report.extraction_failures).toEqual([{
       meeting_id: "synthetic-demo-northstar-data-handling-review-2026-08-26",
       step: "decision_processor.extract",
-      reason: "invalid_grounding",
+      reason,
       code: "temporarily_unavailable",
+      stage,
     }]);
-    expect(JSON.stringify(report)).not.toContain("LLM output contained");
-  });
-
-  it("surfaces only an allowlisted parser stage for a schema failure", async () => {
-    const { meetings, oracle } = await fixture();
-    const base = processor(oracle);
-    const failing: DecisionProcessorAdapter = {
-      ...base,
-      extract: async (meeting, context) => {
-        if (meeting.id === "synthetic-demo-northstar-data-handling-review-2026-08-26") {
-          throw new AdapterError(
-            "temporarily_unavailable" satisfies AdapterErrorCode,
-            "LLM output did not match the extraction schema at stage: evidence_shape",
-            true,
-          );
-        }
-        return base.extract(meeting, context);
-      },
-    };
-
-    const report = await evaluateNorthstarPreSlackExtractionV1({
-      meetings,
-      expectations: oracle,
-      processor: failing,
-    });
-
-    expect(report.extraction_failures).toEqual([{
-      meeting_id: "synthetic-demo-northstar-data-handling-review-2026-08-26",
-      step: "decision_processor.extract",
-      reason: "invalid_schema",
-      code: "temporarily_unavailable",
-      schema_stage: "evidence_shape",
-    }]);
-    expect(JSON.stringify(report)).not.toContain("LLM output did not match");
-  });
-
-  it("surfaces only an allowlisted grounding stage", async () => {
-    const { meetings, oracle } = await fixture();
-    const base = processor(oracle);
-    const failing: DecisionProcessorAdapter = {
-      ...base,
-      extract: async (meeting, context) => {
-        if (meeting.id === "synthetic-demo-northstar-commercial-exception-2026-08-29") {
-          throw new AdapterError(
-            "temporarily_unavailable" satisfies AdapterErrorCode,
-            "LLM output contained invalid or unsupported signal grounding at stage: evidence_quote",
-            true,
-          );
-        }
-        return base.extract(meeting, context);
-      },
-    };
-
-    const report = await evaluateNorthstarPreSlackExtractionV1({
-      meetings,
-      expectations: oracle,
-      processor: failing,
-    });
-
-    expect(report.extraction_failures).toEqual([{
-      meeting_id: "synthetic-demo-northstar-commercial-exception-2026-08-29",
-      step: "decision_processor.extract",
-      reason: "invalid_grounding",
-      code: "temporarily_unavailable",
-      grounding_stage: "evidence_quote",
-    }]);
-    expect(JSON.stringify(report)).not.toContain("LLM output contained");
   });
 
   it("records a safe canonical decision-set failure and continues the other meetings", async () => {

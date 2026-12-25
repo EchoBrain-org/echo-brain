@@ -251,6 +251,48 @@ describe("immutable readable-search generation v1", () => {
       .toThrow("reviewer atom must not carry a project audience");
   });
 
+  it("stores a facts plane only for one reviewer's own policy or for a project audience's", () => {
+    const reviewer = { kind: "reviewer", policy: RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2, principal: "prn_a", membership: "mem_a", audience: "[]" };
+    const project = { kind: "project-members", policy: PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1, principal: null, membership: null, audience: '["prj_alpha"]' };
+    const store = (row: { kind: string; policy: string; principal: string | null; membership: string | null; audience: string }) => {
+      const plane = new Database(":memory:");
+      try {
+        plane.exec(readFileSync(READABLE_SEARCH_FACTS_BASELINE.baseline_sql_url, "utf8"));
+        plane.prepare("INSERT INTO retrieval_plane_metadata VALUES (1, 4, 'facts', 'org_test', 'segment', @kind, @policy, 'contract', @principal, @membership, @audience, 'analyzer', 0)").run(row);
+      } finally { plane.close(); }
+    };
+    for (const row of [reviewer, project]) expect(() => store(row)).not.toThrow();
+    for (const row of [
+      { ...reviewer, policy: project.policy }, { ...reviewer, principal: null }, { ...reviewer, membership: null }, { ...reviewer, audience: project.audience },
+      { ...project, policy: reviewer.policy }, { ...project, principal: "prn_a" }, { ...project, membership: "mem_a" }, { ...project, audience: "[]" },
+      { ...reviewer, kind: "organization-member", policy: "organization-member-readable-person-v2", principal: null, membership: null },
+    ]) expect(() => store(row), JSON.stringify(row)).toThrow("CHECK constraint failed");
+  });
+
+  it("stores a permission fact only under the reviewer policy or the project policy", () => {
+    const plane = new Database(":memory:");
+    try {
+      plane.exec(readFileSync(READABLE_SEARCH_FACTS_BASELINE.baseline_sql_url, "utf8"));
+      const fact = (position: number, policy_id: string) => {
+        const row = {
+          atom_id: `atom-${position}`, authority_id: "auth_test", organization_id: "org_test", state_lineage_id: "lineage_test",
+          envelope_sha256: "envelope", log_position: position, record_hash: "record", atom_order: 0, signal_id_sha256: "signal",
+          item_kind: "decision", approval_id: "apr_test", policy_id, policy_contract_sha256: "contract",
+          audience_project_ids_json: "[]", association_project_ids_json: "[]",
+          authorization_audit_event_id: "event", authorization_audit_sequence: 1, authorization_audit_entry_sha256: "entry",
+          provider_action_sha256: "action", authorization_proof_sha256: "proof", content_binding_sha256: "content", provenance_binding_sha256: "provenance",
+        };
+        const columns = Object.keys(row);
+        plane.prepare(`INSERT INTO retrieval_permission_fact (${columns.join(", ")}) VALUES (${columns.map((column) => `@${column}`).join(", ")})`).run(row);
+      };
+      fact(1, RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2);
+      fact(2, PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1);
+      expect(() => fact(3, "organization-member-readable-person-v2")).toThrow("CHECK constraint failed: policy_id");
+      expect(plane.prepare("SELECT policy_id FROM retrieval_permission_fact ORDER BY log_position").pluck().all())
+        .toEqual([RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2, PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1]);
+    } finally { plane.close(); }
+  });
+
   it("fails closed when a project-policy atom lacks the frozen audience or association facts", () => {
     const directory = tempDirectory();
     const projectPolicy = PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1;

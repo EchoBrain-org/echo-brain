@@ -3,7 +3,7 @@ import type { AdapterOperationContext, MeetingDocument, MeetingSourceAdapter } f
 import type { AdmittedMeetingSourceCursorPolicyV1 } from '@echo-brain/organization-processing/admitted-meeting-processing/admitted-meeting-source-cursor-policy-v1';
 import type { GranolaPersonConnectionV1 } from './granola-person-connection-v1.js';
 import { GRANOLA_ID_V1, GRANOLA_PERSON_PROVIDER_V1, GRANOLA_TIMESTAMP_V1, granolaMcpMeetingContentV1, granolaMeetingUnreadableV1, granolaTranscriptPendingV1 } from './granola-mcp-v1.js';
-import { granolaLegacyWatchRevisionV1, normalizeGranolaMeetingV1 } from './granola-meeting-normalizer-v1.js';
+import { normalizeGranolaMeetingV1 } from './granola-meeting-normalizer-v1.js';
 
 type GranolaWatchModeV1 = 'off' | 'mine' | 'folder';
 /** As the Authority stores it: `folder_id` is set exactly when `watch` is `folder`. */
@@ -115,9 +115,9 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     const now = this.now();
     const { retry_after, ...previous } = checkpoint;
     const retry: Record<string, string> = { ...retry_after };
-    const readEligible = async (id: string, previousMark?: string) => {
+    const readEligible = async (id: string) => {
       if (Date.parse(retry[id] ?? '') > now) return undefined;
-      const read = await this.attempt(session, id, operation, previousMark);
+      const read = await this.attempt(session, id, operation);
       if (read === undefined) retry[id] = new Date(now + RETRY_MS).toISOString();
       else delete retry[id];
       return read;
@@ -131,7 +131,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
     const priority = (id: string) => retry[id] === undefined ? 0 : Date.parse(retry[id]!);
     for (const id of [...checkpoint.manual].sort((a, b) => priority(a) - priority(b))) {
       const meeting = await readEligible(id);
-      if (meeting !== undefined) return finish({ ...previous, manual: checkpoint.manual.filter(other => other !== id) }, meeting.document);
+      if (meeting !== undefined) return finish({ ...previous, manual: checkpoint.manual.filter(other => other !== id) }, meeting);
     }
     if (checkpoint.mode === 'off') {
       for (const id of Object.keys(retry)) if (!checkpoint.manual.includes(id)) delete retry[id];
@@ -152,7 +152,7 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
           const created = instant(meeting.created_at);
           if (created !== undefined && Date.parse(created) >= since) continue;
           const read = await readEligible(meeting.id);
-          seen[meeting.id] = read?.document.provenance.canonical_revision ?? UNREADABLE;
+          seen[meeting.id] = read?.provenance.canonical_revision ?? UNREADABLE;
         }
         else if (Date.parse(at) < since) seen[meeting.id] = at;
       }
@@ -164,31 +164,26 @@ export class GranolaWatchSourceV1 implements MeetingSourceAdapter {
         const at = instant(meeting.updated_at);
         if (at !== undefined && (seen[meeting.id] === at || Date.parse(at) > now - SETTLE_MS)) continue;
         // Without a readable updated_at, only the content tells an edit apart.
-        const read = await readEligible(meeting.id, seen[meeting.id]);
+        const read = await readEligible(meeting.id);
         if (read === undefined) continue;
-        const mark = at ?? read.document.provenance.canonical_revision;
+        const revision = read.provenance.canonical_revision;
         const previousMark = seen[meeting.id];
-        seen[meeting.id] = mark;
+        seen[meeting.id] = at ?? revision;
         // A meeting unreadable at the baseline is history, unless its timestamp proves a later edit.
-        if (read.unchanged || previousMark === read.document.provenance.canonical_revision || previousMark === mark || (previousMark === UNREADABLE &&
+        if (previousMark === revision || (previousMark === UNREADABLE &&
           (at === undefined || checkpoint.since === null || at < checkpoint.since))) continue;
-        selected = read.document; break;
+        selected = read; break;
       }
     }
     return finish({ ...previous, baseline: true, seen }, selected);
   }
   /** Defers only a failure of this one meeting: revocation and outages must fail the pull. */
-  private async attempt(session: GranolaWatchReadSessionV1, id: string, operation?: AdapterOperationContext, previousMark?: string) {
+  private async attempt(session: GranolaWatchReadSessionV1, id: string, operation?: AdapterOperationContext) {
     try {
       this.requireCurrent(); operation?.signal.throwIfAborted();
       const detail = await session.api.meeting(id, operation?.signal);
       const transcript = await session.api.transcript(id, operation?.signal);
-      const input = granolaMcpMeetingContentV1(detail, transcript);
-      const document = normalizeGranolaMeetingV1(input, this.identity, new Date(this.now()).toISOString());
-      // A saved cursor can hold the older projection's revision; a mapper change is not an edit by the person.
-      const unchanged = previousMark !== undefined && previousMark !== document.provenance.canonical_revision && previousMark !== UNREADABLE &&
-        MARK.test(previousMark) && previousMark === granolaLegacyWatchRevisionV1(input);
-      return { document, unchanged };
+      return normalizeGranolaMeetingV1(granolaMcpMeetingContentV1(detail, transcript), this.identity, new Date(this.now()).toISOString());
     } catch (error) {
       if (granolaTranscriptPendingV1(error) || granolaMeetingUnreadableV1(error)) return undefined;
       throw error;

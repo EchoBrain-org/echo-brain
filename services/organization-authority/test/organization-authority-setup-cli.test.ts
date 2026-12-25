@@ -548,11 +548,9 @@ function insertSyntheticProposal(
       `INSERT INTO authority_live_source_candidates_v2 (
          candidate_id, candidate_semantic_sha256, admission_semantic_input_sha256,
          review_lineage_id, review_input_sha256, review_semantic_sha256,
-         review_policy_id, review_policy_contract_sha256,
-         review_policy_consequence_text, review_policy_consequence_sha256,
          disposition, source_cursor, meeting_sha256, meeting_json,
          decisions_sha256, decisions_json, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, 'actionable', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       candidateId,
@@ -561,10 +559,6 @@ function insertSyntheticProposal(
       `rli_synthetic_${suffix}`,
       sha256Digest(`synthetic-input-${suffix}`),
       sha256Digest(`synthetic-review-${suffix}`),
-      "restricted-reviewer-v1",
-      sha256Digest("synthetic-policy"),
-      "synthetic proposal",
-      sha256Digest("synthetic-consequence"),
       `synthetic-cursor-${suffix}`,
       canonicalSha256(meeting as never),
       canonicalJson(meeting as never),
@@ -575,15 +569,14 @@ function insertSyntheticProposal(
   authority
     .prepare(
       `INSERT INTO authority_live_approval_outbox_v2
-         (candidate_id, approval_id, stage_command_id, state,
+         (candidate_id, approval_id, state,
           approved_snapshot_json, approved_snapshot_sha256,
           suggested_projects_json, updated_at)
-       VALUES (?, ?, ?, 'staged', ?, ?, '[]', ?)`,
+       VALUES (?, ?, 'staged', ?, ?, '[]', ?)`,
     )
     .run(
       candidateId,
       input.approval_id,
-      `pas_synthetic_${suffix}`,
       canonicalJson({ approval_id: input.approval_id, schema_version: 1, kind: "synthetic-snapshot", proposal: input.index }),
       canonicalSha256({ approval_id: input.approval_id, schema_version: 1, kind: "synthetic-snapshot", proposal: input.index } as never),
       SYNTHETIC_ISSUED_AT,
@@ -684,7 +677,6 @@ function fictionalFixtureDirectory(): string {
     schema_version: 1,
     id,
     title,
-    lifecycle: "completed",
     provenance: {
       source: { kind: "meeting-source", adapter_id: "fictional-fixtures", instance_id: "fixtures", version: "1.0.0" },
       external_id: id,
@@ -692,10 +684,8 @@ function fictionalFixtureDirectory(): string {
       observed_at: "2026-10-01T00:00:00.000Z",
       normalizer_version: "fictional-fixtures-v1",
     },
-    capture: { state: "complete", components: [] },
     participants: [],
     content: [{ id: "note-1", kind: "note", text: `${title}: the team agreed on the next step.` }],
-    artifacts: [],
   });
   writeFileSync(join(directory, "01-roadmap-review.json"), JSON.stringify(meeting("fictional-roadmap-review", "Roadmap review")));
   writeFileSync(join(directory, "02-budget-sync.json"), JSON.stringify(meeting("fictional-budget-sync", "Budget sync")));

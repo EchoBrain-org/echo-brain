@@ -25,7 +25,7 @@ describe("core runtime observations", () => {
     const delivery = events.find(event => event.phase === 'approval_delivery' && event.event === 'succeeded')!;
     expect(delivery).toMatchObject({ meeting_id, approval_id, attempt: 2, approval_surface: 'slack', delivery_step: 'publish_card', result: 'done' });
     expect(JSON.stringify(events)).not.toContain('PRIVATE');
-    expect(() => normalizeCoreRuntimeDetailV1({ ...delivery, grounding_stage: 'PRIVATE QUOTE' as 'evidence_quote' })).toThrow();
+    expect(() => normalizeCoreRuntimeDetailV1({ ...delivery, grounding_stage: 'PRIVATE QUOTE' as 'evidence_id' })).toThrow();
     expect(() => normalizeCoreRuntimeDetailV1({ ...delivery, meeting_id: 'PRIVATE-MEETING' })).toThrow();
     expect(() => normalizeCoreRuntimeDetailV1({ ...delivery, approval_id: 'PRIVATE-APPROVAL' })).toThrow();
     expect(() => normalizeCoreRuntimeDetailV1({ ...delivery, delivery_step: 'PRIVATE' as 'publish_card' })).toThrow();
