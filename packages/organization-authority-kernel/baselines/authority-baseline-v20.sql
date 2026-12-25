@@ -1326,6 +1326,29 @@ BEGIN
      AND status = 'active';
 END;
 
+CREATE TRIGGER authority_person_session_credentials_policy_insert
+BEFORE INSERT ON authority_person_session_credentials
+WHEN NOT EXISTS (
+  SELECT 1
+    FROM authority_person_session_families family
+   WHERE family.session_family_id = NEW.session_family_id
+     AND family.status = 'active'
+     AND family.hard_reauthentication_at > NEW.issued_at
+     AND (
+       (
+         NEW.credential_kind = 'access' AND
+         NEW.expires_at <= family.hard_reauthentication_at
+       ) OR
+       (
+         NEW.credential_kind = 'refresh' AND
+         NEW.expires_at = family.hard_reauthentication_at
+       )
+     )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'person session credential needs a live session and cannot outlive it');
+END;
+
 CREATE TRIGGER authority_person_session_credentials_initial_state_insert
 BEFORE INSERT ON authority_person_session_credentials
 WHEN NOT (
