@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
   validateApprovedDecisionSnapshotV2,
@@ -79,6 +80,12 @@ describe("approved decision snapshot v2", () => {
         approved_payload: zeroSignal,
       }).approved_payload.brief.decisions,
     ).toEqual([]);
+  });
+
+  it("pins the bytes of an approved snapshot", () => {
+    expect(canonicalSha256(validateApprovedDecisionSnapshotV2(snapshot()))).toBe(
+      "sha256:57655c548855c015b8e7f206865c92935ad9b19801c78798f2db926755be3203",
+    );
   });
 
   it("accepts a snapshot whose cited evidence passes 256 KiB: only the record store's capacity bounds it", () => {
