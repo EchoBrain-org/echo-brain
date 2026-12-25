@@ -8,6 +8,7 @@ import {
   rmSync,
 } from "node:fs";
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ import {
   PersonOidcIdentityNotBoundError,
   PersonOidcRetryableError,
 } from "../src/application/person-identity-sessions.js";
+import { PersonEmployeeLifecycleApplication } from "../src/application/person-employee-lifecycle.js";
 import { SqlitePersonSessionRepository } from "../src/adapters/persistence/sqlite/sqlite-person-session-repository.js";
 import { openAuthorityDatabase } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database";
 import { NodePersonSessionCrypto } from "../src/adapters/security/node-person-session-crypto.js";
@@ -723,6 +725,79 @@ describe("Organization Authority API runtime", () => {
       ).toEqual([{ status: "revoked", revocation_reason: "refresh_dependency_inactive" }]);
     } finally {
       vi.useRealTimers();
+      database.close();
+    }
+  });
+
+  it("refuses the access a refresh replaced, and ends the session when a refresh credential is used twice", async () => {
+    const { initialized, pkce, invite } = founder("person-session-rotation-test");
+    const { login_grant } = invite("founder.invitation.json").body;
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      const provider = founderOidc();
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const refused = expect.objectContaining({ code: "unauthorized" });
+      const begun = sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant });
+      provider.begun(begun);
+      const first = await sessions.completeOidcLogin({ state: begun.state, authorization_code: "founder-code" });
+
+      const second = sessions.refresh({ refresh_token: first.refresh_token });
+      expect(() => sessions.authenticateAccess({ access_token: first.access_token })).toThrow(refused);
+      expect(sessions.authenticateAccess({ access_token: second.access_token })).toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+
+      expect(() => sessions.refresh({ refresh_token: first.refresh_token })).toThrow(refused);
+      expect(
+        database
+          .prepare("SELECT status, revocation_reason FROM authority_person_session_families")
+          .all(),
+      ).toEqual([{ status: "revoked", revocation_reason: "refresh_credential_replay" }]);
+      expect(() => sessions.authenticateAccess({ access_token: second.access_token })).toThrow(refused);
+      expect(() => sessions.refresh({ refresh_token: second.refresh_token })).toThrow(refused);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("refuses both credentials of a removed employee", async () => {
+    const { initialized, pkce, invite } = founder("person-session-removal-test");
+    const { login_grant } = invite("founder.invitation.json").body;
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    try {
+      let email = "founder@example.com";
+      const provider = syntheticOidcProvider(OIDC, () => email);
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const employees = new PersonEmployeeLifecycleApplication(
+        sessions,
+        { next: (prefix) => `${prefix}_${randomUUID()}` },
+        { endMembershipLinks() {} },
+      );
+      const signIn = (grant: string) => {
+        const begun = sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant: grant });
+        provider.begun(begun);
+        return sessions.completeOidcLogin({ state: begun.state, authorization_code: "code" });
+      };
+      const owner = await signIn(login_grant);
+      email = "jane@example.com";
+      const jane = await signIn(
+        employees.invite({ access_token: owner.access_token, name: "Jane Doe", email }).login_grant,
+      );
+      expect(sessions.authenticateAccess({ access_token: jane.access_token })).toMatchObject({
+        membership_id: jane.membership_id,
+      });
+
+      employees.revoke({ access_token: owner.access_token, email });
+      const refused = expect.objectContaining({ code: "unauthorized" });
+      expect(() => sessions.authenticateAccess({ access_token: jane.access_token })).toThrow(refused);
+      expect(() => sessions.refresh({ refresh_token: jane.refresh_token })).toThrow(refused);
+    } finally {
       database.close();
     }
   });

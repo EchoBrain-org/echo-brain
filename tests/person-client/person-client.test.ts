@@ -1900,6 +1900,7 @@ describe("Person client", () => {
     ["the session has reached its limit", SESSION.hard_reauthentication_at, () => { throw new Error("no refresh is sent past the limit"); }, "reauthentication_required"],
     ["the Authority refuses it", NOW, () => json({ error: { code: "unauthorized", message: "person authentication failed" } }, 401), "sign_in_required"],
     ["the Authority rotates another identity", NOW, () => json({ ...ROTATED_SESSION, membership_id: fixtureId("mem", 2) }), "sign_in_required"],
+    ["the Authority moves the session's end", NOW, () => json({ ...ROTATED_SESSION, refresh_expires_at: "2026-08-26T00:00:00.000Z", hard_reauthentication_at: "2026-08-26T00:00:00.000Z" }), "sign_in_required"],
   ])("says why a refresh that ends the session failed when %s, so a caller can ask to sign in again", async (_, at, reply, reason) => {
     await withHome(async (home) => {
       await installFixtureSession(home, SESSION);

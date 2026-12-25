@@ -173,6 +173,9 @@ describe('Person session HTTP DTOs', () => {
         refresh_token: SESSION.access_token,
       }),
     ).toThrow(/inconsistent/);
+    for (const outlives of ['access_expires_at', 'refresh_expires_at']) {
+      expect(() => validateOrganizationPersonSession({ ...SESSION, [outlives]: '2026-08-25T00:00:00.001Z' }), outlives).toThrow(/inconsistent/);
+    }
     expect(() =>
       validateOrganizationPersonSession({
         ...SESSION,
