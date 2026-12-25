@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSummary } from '../../src/shared/protocol.js';
-import { ACCOUNT, cover, fail, flush, Held, listed, moved, names, numbered, ok, ordered, project, rpcFor, show, startStore, storeLifecycle, uncover } from './harness.js';
+import { ACCOUNT, cover, fail, flush, Held, listed, moved, names, numbered, ok, ordered, project, reads, rpcFor, show, startStore, storeLifecycle, uncover } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
@@ -26,10 +26,9 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(held, {
     'app.status': () => ok({ signed_in: true, account: { ...ACCOUNT, membership_id: membership } }),
     'account.tools': () => ok({ tools: [{ tool_id: 'jira', status: 'linked' }, { tool_id: 'confluence', status: 'linked' }] }),
-    'projects.jiraRead': () => ok({ revision: 'jira-1', mapping: { project_key: jira } }),
-    'projects.confluenceRead': () => ok({ revision: 'confluence-1', mapping: { space_ids: [...spaces] } }),
-    'projects.confluenceSpaces': () => ok({ items: spaces.map(id => ({ id, name: id, key: id })), next_cursor: null }),
-    'projects.jiraSet': params => { jira = params.jira_project as string; return ok({ revision: 'jira-2', mapping: { project_key: jira } }); },
+    'projects.toolRead': ({ tool_id }) => ok(tool_id === 'jira' ? reads([jira], true) : reads(tool_id === 'confluence' ? spaces : [])),
+    'projects.toolChoices': () => ok({ items: spaces.map(id => ({ id, name: id, key: id })), next_cursor: null }),
+    'projects.toolSet': params => { jira = (params.containers as string[])[0]!; return ok(reads([jira], true)); },
   }, () => ({ active, archived })));
 });
 
@@ -37,48 +36,48 @@ describe('project tool-read replies', () => {
   it('ignores the earlier opening of the same project, for tools and both mappings', async () => {
     const store = await startStore();
     const tools = held.hold('account.tools');
-    const jiraReply = held.hold('projects.jiraRead');
-    const confluence = held.hold('projects.confluenceRead');
+    const jiraReply = held.hold('projects.toolRead:jira');
+    const confluence = held.hold('projects.toolRead:confluence');
     await store.openProject(apollo);
     await store.openProject(apollo);
     await flush();
-    expect(store.getState().projectReads).toMatchObject({ available: true, jira: 'CURRENT', confluence: 2 });
+    expect(store.getState().projectReads).toMatchObject({ available: true, jira: ['CURRENT'], confluence: ['one', 'two'] });
     tools(ok({ tools: [] }));
-    jiraReply(ok({ mapping: { project_key: 'OLD' } }));
-    confluence(ok({ mapping: { space_ids: ['old'] } }));
+    jiraReply(ok(reads(['OLD'], true)));
+    confluence(ok(reads(['old'])));
     await flush();
-    expect(store.getState().projectReads).toMatchObject({ available: true, jira: 'CURRENT', confluence: 2 });
+    expect(store.getState().projectReads).toMatchObject({ available: true, jira: ['CURRENT'], confluence: ['one', 'two'] });
   });
 
   it('ignores the earlier opening while the later one still has its fields unknown', async () => {
     const store = await startStore();
-    const first = ['account.tools', 'projects.jiraRead', 'projects.confluenceRead', 'projects.granolaRead'].map(method => held.hold(method));
+    const first = ['account.tools', 'projects.toolRead:jira', 'projects.toolRead:confluence', 'projects.toolRead:granola'].map(method => held.hold(method));
     await store.openProject(apollo);
-    const second = ['account.tools', 'projects.jiraRead', 'projects.confluenceRead', 'projects.granolaRead'].map(method => held.hold(method));
+    const second = ['account.tools', 'projects.toolRead:jira', 'projects.toolRead:confluence', 'projects.toolRead:granola'].map(method => held.hold(method));
     await store.openProject(apollo);
     first[0]!(ok({ tools: [] }));
-    first[1]!(ok({ revision: 'r', mapping: { project_key: 'OLD' } }));
-    first[2]!(ok({ revision: 'r', mapping: { space_ids: ['9'] } }));
-    first[3]!(ok({ revision: 'r', mapping: { folder_ids: ['old'] } }));
+    first[1]!(ok(reads(['OLD'], true)));
+    first[2]!(ok(reads(['9'])));
+    first[3]!(ok(reads(['old'])));
     await flush();
     expect(store.getState().projectReads).toEqual({ project_id: apollo.project_id, seq: expect.any(Number) });
-    second[1]!(ok({ revision: 'r', mapping: { project_key: 'NEW' } }));
+    second[1]!(ok(reads(['NEW'], true)));
     await flush();
-    expect(store.getState().projectReads).toMatchObject({ jira: 'NEW' });
+    expect(store.getState().projectReads).toMatchObject({ jira: ['NEW'] });
     second[0]!(ok({ tools: [] }));
-    second[2]!(ok({ revision: 'r', mapping: null }));
-    second[3]!(ok({ revision: 'r', mapping: null }));
+    second[2]!(ok(reads([])));
+    second[3]!(ok(reads([])));
   });
 
   it('forgets project reads when the account changes and drops the old replies', async () => {
     const store = await startStore();
-    const jiraReply = held.hold('projects.jiraRead');
+    const jiraReply = held.hold('projects.toolRead:jira');
     await store.openProject(apollo);
     membership = 'someone-else';
     await store.refreshStatus();
     await flush();
     expect(store.getState().projectReads).toBeNull();
-    jiraReply(ok({ mapping: { project_key: 'PRIVATE' } }));
+    jiraReply(ok(reads(['PRIVATE'], true)));
     await flush();
     expect(store.getState().projectReads).toBeNull();
   });
@@ -86,22 +85,22 @@ describe('project tool-read replies', () => {
   it('lets still-unknown tool fields finish after Save without replacing the saved field', async () => {
     const store = await startStore();
     const initialTools = held.hold('account.tools');
-    const initialJira = held.hold('projects.jiraRead');
-    const initialConfluence = held.hold('projects.confluenceRead');
+    const initialJira = held.hold('projects.toolRead:jira');
+    const initialConfluence = held.hold('projects.toolRead:confluence');
     await store.openProject(apollo);
     const sheetTools = held.hold('account.tools');
-    const sheetConfluence = held.hold('projects.confluenceRead');
+    const sheetConfluence = held.hold('projects.toolRead:confluence');
     store.openProjectTools(apollo);
     await flush();
     store.setProjectJira('SAVED');
     await store.saveProjectTools();
     initialTools(ok({ tools: [{ tool_id: 'jira', status: 'linked' }] }));
-    initialJira(ok({ mapping: { project_key: 'OLD' } }));
-    initialConfluence(ok({ mapping: { space_ids: ['one', 'two'] } }));
+    initialJira(ok(reads(['OLD'], true)));
+    initialConfluence(ok(reads(['one', 'two'])));
     sheetTools(ok({ tools: [] }));
-    sheetConfluence(ok({ mapping: null }));
+    sheetConfluence(ok(reads([])));
     await flush();
-    expect(store.getState().projectReads).toMatchObject({ available: true, jira: 'SAVED', confluence: 2 });
+    expect(store.getState().projectReads).toMatchObject({ available: true, jira: ['SAVED'], confluence: ['one', 'two'] });
   });
 
   it('shows what the Authority has after a reload of a setting whose save was not confirmed', async () => {
@@ -111,14 +110,14 @@ describe('project tool-read replies', () => {
     store.openProjectTools(apollo);
     await flush();
     store.setProjectJira('NEW');
-    held.hold('projects.jiraSet')(fail('timeout', { retryable: true, mutation_outcome: 'unknown' }));
+    held.hold('projects.toolSet:jira')(fail('timeout', { retryable: true, mutation_outcome: 'unknown' }));
     jira = 'NEW';
     await store.saveProjectTools();
     expect(store.getState().projectSettings?.jira?.status).toBe('failed');
     store.reloadProjectTool('jira');
     await flush();
     store.cancelProjectSettingsAction();
-    expect(store.getState().projectReads?.jira).toBe('NEW');
+    expect(store.getState().projectReads?.jira).toEqual(['NEW']);
   });
 });
 

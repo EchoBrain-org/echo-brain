@@ -201,7 +201,7 @@ Deeper: [component catalog](../components/README.md),
    failure is held for an operator-authorized retry.
 4. The approval core freezes one proposal for the meeting.
 5. The person decides on the desktop decision page, routing each item to Only
-   me, up to 20 projects, those projects privately, or Don't keep. The CLI can
+   me, one or more projects, those projects privately, or Don't keep. The CLI can
    decide too (`person reviews`, recorded as a desktop decision). The
    optional Slack copy approves everything as suggested. The first decision
    wins.

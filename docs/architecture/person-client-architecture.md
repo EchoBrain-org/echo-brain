@@ -104,7 +104,10 @@ current status identifies an owner, the app shows **People & invites** under
 Organization, in its sidebar and in the menu bar icon's menu. The page lists
 employee membership and invitation status, creates employee invitations,
 replaces pending or expired invitations, and revokes employee access. The
-employee roster does not list owner memberships.
+employee roster does not list owner memberships. The roster has one row for each
+work email. It shows the active membership when there is one, otherwise the most
+recent revoked one. A row holds only the email, the display name, whether the
+membership is active or revoked, and the invitation state.
 
 The desktop host runs the existing `person employee` commands with literal
 arguments. It adds no browser service, alternate session store, role
@@ -354,10 +357,12 @@ person who runs them; an agent has no membership of its own
 ## Artifact boundary
 
 `tools/pack-person-client.mjs` builds the Person client and only its protocol
-and provider-client dependency closure. The Slack, Jira and Confluence client
-fragments own their wire contracts and commands without acquiring server code. The tarball contains no
-Authority service, processing runtime, server provider, native SQLite, LaunchAgent
-code, JSONL outbox, or root product package.
+and provider-client dependency closure. The Slack client fragment owns its wire
+contracts and commands. The Jira and Confluence fragments only select the shared
+commands, whose contracts are in `packages/organization-api`. None of them
+acquires server code. The tarball contains no Authority service, processing
+runtime, server provider, native SQLite, LaunchAgent code, JSONL outbox, or root
+product package.
 
 CI installs the exact tarball offline on macOS arm64 and checks version, help,
 and absent-session behavior. Server deployment is a separate Authority

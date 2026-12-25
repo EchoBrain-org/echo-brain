@@ -1,5 +1,3 @@
--- Authority baseline V20: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
--- plus project context and raw Person uploads.
 -- An open item may come from a chat answer (ADR-0053): it has no run and no record, and its creator may change its one
 -- line and its due date until it is closed. Any open item may carry a due date, a calendar day.
 -- The schema holds no size of its own on follow-up lines, notes or decision owners: the request that carries them bounds them (ADR-0055).
@@ -461,7 +459,6 @@ CREATE TABLE authority_person_read_decision_audit_v2 (
   recorded_at TEXT NOT NULL,
   CHECK (
     (context_kind = 'record_read' AND prompt_sha256 IS NULL AND answer_sha256 IS NULL) OR
-    -- An Ask that was cancelled or timed out has no prompt or answer to commit. Every other row commits both.
     (context_kind = 'answer_composition' AND
       (prompt_sha256 IS NULL) = COALESCE(json_extract(body_json, '$.outcome') IN ('cancelled', 'timed_out'), 0) AND
       (answer_sha256 IS NULL) = (prompt_sha256 IS NULL))
@@ -746,8 +743,7 @@ WHEN NOT EXISTS (
      AND admission.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
      AND admission.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))
 BEGIN SELECT RAISE(ABORT, 'approval decision needs the active reviewer'); END;
--- A route's projects are sorted and unique, and each is active with the reviewer an active member of
--- it. A route that is not an object is read as {} wherever its fields are read, so JSON functions
+-- A route that is not an object is read as {} wherever its fields are read, so JSON functions
 -- never see a bare value.
 CREATE TRIGGER authority_approval_decision_audience_v1
 BEFORE INSERT ON authority_approval_decisions_v1

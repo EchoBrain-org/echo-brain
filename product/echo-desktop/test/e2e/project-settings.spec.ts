@@ -18,7 +18,7 @@ test('a lead maps Granola history for project search without enabling extraction
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('toast')).toHaveText('Apollo now reads 1 Granola folder');
   expect(run.calls().find(call => call.path === '/v1/person/tools/granola/project/set')?.body).toMatchObject({
-    schema_version: 1, project_id: APOLLO, expected_revision: null, folder_ids: ['00000000-0000-4000-8000-000000000011'],
+    schema_version: 1, project_id: APOLLO, expected_revision: null, containers: ['00000000-0000-4000-8000-000000000011'],
   });
   expect(run.calls().filter(call => ['import', 'watch', 'review'].includes(String(call.body?.operation)))).toEqual([]);
   await page.getByTestId('project-tools-change').click();
@@ -26,7 +26,7 @@ test('a lead maps Granola history for project search without enabling extraction
   await row.getByRole('button', { name: 'Stop reading' }).click();
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('toast')).toHaveText('Apollo no longer reads Granola');
-  expect(run.calls().filter(call => call.path === '/v1/person/tools/granola/project/set').at(-1)?.body?.folder_ids).toBeNull();
+  expect(run.calls().filter(call => call.path === '/v1/person/tools/granola/project/set').at(-1)?.body?.containers).toBeNull();
 });
 
 const settingCalls = () => run.calls().filter(call => call.path === '/v1/person/projects/rename' || call.path === '/v1/person/projects/archive' || call.path === '/v1/person/projects/leave');
@@ -118,13 +118,13 @@ test('a lead maps a Jira project on Tools and stops reading it, each as its own 
   await page.getByTestId('project-jira-input').fill('echo');
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('project-tools-line')).toContainText('Reads · Jira ECHO');
-  expect(sets()[0]?.body).toMatchObject({ schema_version: 1, project_id: APOLLO, expected_revision: null, jira_project: 'ECHO' });
+  expect(sets()[0]?.body).toMatchObject({ schema_version: 1, project_id: APOLLO, expected_revision: null, containers: ['ECHO'] });
   await page.getByTestId('project-tools-change').click();
   await page.getByTestId('project-jira-remove').click();
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('toast')).toHaveText('Apollo no longer reads Jira');
   const removed = sets().at(-1)!;
-  expect(removed.body?.jira_project).toBeNull(); expect(removed.body?.expected_revision).toMatch(/^[0-9a-f-]{36}$/);
+  expect(removed.body?.containers).toBeNull(); expect(removed.body?.expected_revision).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 test('a lead maps accessible Confluence spaces, loading another page of them, and stops reading them, each through the client', async () => {
@@ -139,12 +139,12 @@ test('a lead maps accessible Confluence spaces, loading another page of them, an
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('toast')).toHaveText('Apollo now reads 2 Confluence spaces');
   const save = run.calls().find(call => call.path === '/v1/person/tools/confluence/project/set');
-  expect(save?.body).toMatchObject({ schema_version: 1, project_id: APOLLO, expected_revision: null, space_ids: ['100', '300'] });
-  expect(run.calls().filter(call => call.path === '/v1/person/tools/confluence/spaces/list').map(call => call.body)).toEqual([{ schema_version: 1 }, { schema_version: 1, cursor: 'next-spaces' }]);
+  expect(save?.body).toMatchObject({ schema_version: 1, project_id: APOLLO, expected_revision: null, containers: ['100', '300'] });
+  expect(run.calls().filter(call => call.path === '/v1/person/tools/confluence/project/choices').map(call => call.body)).toEqual([{ schema_version: 1 }, { schema_version: 1, cursor: 'next' }]);
   await page.getByTestId('project-tools-change').click();
   await page.getByTestId('project-confluence-remove').click();
   await page.getByTestId('project-tools-save').click();
   await expect(page.getByTestId('toast')).toHaveText('Apollo no longer reads Confluence');
   const removed = run.calls().filter(call => call.path === '/v1/person/tools/confluence/project/set').at(-1)!;
-  expect(removed.body?.space_ids).toBeNull();
+  expect(removed.body?.containers).toBeNull();
 });

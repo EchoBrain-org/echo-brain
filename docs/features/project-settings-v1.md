@@ -54,10 +54,11 @@ projects visible to the asker's connected Jira account. Project Ask applies the
 saved mapping before discovery; there is no additional staging project allowlist.
 
 The equivalent CLI is `person tools project --tool jira --echo-project <id>`.
-A write also supplies `--jira-project <key>` (or `--clear`),
-`--mapping-revision <revision>` (`none` for a new setting), and a fresh UUID in
-`--mapping-request <uuid>`. See [ADR-0026](../decisions/ADR-0026-jira-person-live-evidence-nango.md)
-for the connection, scope and persistence contract.
+A write also supplies `--containers <key>` (or `--clear`) and
+`--mapping-revision <revision>` (`none` for a new setting). A write that expects an
+older revision conflicts, and so does the same write sent twice. See
+[ADR-0026](../decisions/ADR-0026-jira-person-live-evidence-nango.md) for the
+connection and scope contract.
 
 ## Confluence space mapping
 
@@ -77,9 +78,10 @@ Page text stays request-local and citations open the
 original Confluence page.
 
 The CLI equivalent is `person tools project --tool confluence --echo-project <id>`.
-Use `--spaces` without `--echo-project` to list visible spaces, then
-`--space-cursor <cursor>` with `--spaces` to continue. A mapping write supplies
-`--space-ids <comma-separated-ids>` (or `--clear`), `--mapping-revision <revision>`
-(`none` for a new setting), and `--mapping-request <fresh-uuid>`.
+Use `--choices` without `--echo-project` to list visible spaces, then
+`--choices-cursor <cursor>` with `--choices` to continue. A mapping write supplies
+`--containers <comma-separated-ids>` (or `--clear`) and `--mapping-revision <revision>`
+(`none` for a new setting). The same command with `--tool granola` lists and maps
+Granola folders.
 See the [Confluence provider](../../providers/confluence/README.md) for connection
 and content support.

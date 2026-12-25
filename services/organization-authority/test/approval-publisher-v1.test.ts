@@ -8,6 +8,7 @@ import {
   approvalDecisionReceiptJsonV1, createApprovalCoreV1, createApprovalPublisherV1,
   type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1, type ApprovalDecisionBodyV1, type ApprovalDecisionReceiptV1,
 } from '../src/composition/approval-core-v1.js';
+import { SqliteTriggerRunsV1, enqueueApprovedRecordRunV1 } from '../src/adapters/persistence/sqlite/trigger-runs-v1.js';
 import { buildApprovalDecisionRecordsV1 } from '../src/composition/approval-decision-projection-v1.js';
 import { confirmedOwners } from '../src/composition/person-meeting-items-v1.js';
 import { PersonRecordReaderV1 } from '@echo-brain/organization-record/organization-record-api-v1';
@@ -422,6 +423,28 @@ describe('approval publisher: records', () => {
     expect(f.recordCount()).toBe(1);
     expect(f.core.proposal(f.approvalId)!.status).toBe('approved');
     expect(f.core.proposal(next.approvalId)!.status).toBe('pending');
+  });
+  it('publishes a written decision after its reviewer is removed', async () => {
+    const f = await approvalCoreFixture();
+    expect(f.core.decide('desktop', f.approve(), () => f.session)).toMatchObject({ kind: 'decided', status: 'publishing' });
+    f.revokeReviewer();
+    await f.core.processing.appendFinalizedApprovalsToV4(signal());
+    expect(f.recordCount()).toBe(1);
+    const [record, ...others] = receiptRecords(f);
+    expect(others).toEqual([]);
+    expect((record!.receipt as { body: { record_sha256: string } }).body.record_sha256).toBe(record!.record_sha256);
+    expect(f.core.proposal(f.approvalId)).toMatchObject({ status: 'approved', reviewer_active: false });
+  });
+  it('publishes into the chosen project and queues its run after the reviewer loses the project and the membership', async () => {
+    let runs: SqliteTriggerRunsV1 | undefined;
+    const f = await approvalCoreFixture({ after_record: (tx, event) => enqueueApprovedRecordRunV1(runs ??= new SqliteTriggerRunsV1(tx))(tx, event) });
+    expect(f.core.decide('desktop', f.approve({ routes: f.routes([f.projectA]) }), () => f.session)).toMatchObject({ kind: 'decided' });
+    f.removeProjectMembership(f.projectA);
+    f.revokeReviewer();
+    await f.core.processing.appendFinalizedApprovalsToV4(signal());
+    expect(f.recordCount()).toBe(1);
+    expect(receiptRecords(f).map(record => record.project_ids)).toEqual([[f.projectA]]);
+    expect(f.db.prepare('SELECT state FROM authority_trigger_runs_v1').pluck().all()).toEqual(['pending']);
   });
 });
 

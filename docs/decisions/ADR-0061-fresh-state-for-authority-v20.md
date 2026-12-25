@@ -5,6 +5,8 @@ kind: decision
 title: Authority V20 accepts only fresh state and drops storage no code reads
 component_ids:
   - CMP-ORGANIZATION-AUTHORITY
+  - CMP-PERSON-CLIENT
+  - CMP-DESKTOP-APP
 created_at: 2026-12-25
 reviewed_at: 2026-12-25
 reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
@@ -20,7 +22,9 @@ updates:
   - ADR-0018
   - ADR-0023
   - ADR-0024
+  - ADR-0026
   - ADR-0033
+  - ADR-0038
   - ADR-0039
   - ADR-0042
   - ADR-0043
@@ -28,6 +32,8 @@ updates:
   - ADR-0046
   - ADR-0047
   - ADR-0048
+  - ADR-0049
+  - ADR-0052
   - ADR-0055
   - ADR-0056
   - ADR-0057
@@ -73,6 +79,8 @@ takes the last one.
    compared with itself inside one transaction, where nothing could move it. A
    release still checks the session again and reads the caller's project
    grants again, in the same transaction as its audit row.
+   [ADR-0038](ADR-0038-incremental-access-check-before-model-calls.md) still
+   describes how that revision moved.
 8. The record log's `receipt_issued_at` is now `approved_at`. The value and
    its binding to the signed receipt are the same.
    [ADR-0024](ADR-0024-person-list-open-and-mine-scope.md) names the old
@@ -95,17 +103,24 @@ takes the last one.
     trigger as evidence; `approval-core-v1.test.ts` now holds that rule.
 13. A record envelope no longer carries `source_provenance_sha256` and
     `processor_provenance_sha256`. The objects they hashed are in the same
-    signed body.
+    signed body. The envelope is still version 4 under the same kind, so that
+    label now names two sets of fields.
 14. An approved snapshot holds its version, kind, approval id and payload, and
     the payload holds the brief and its source. The payload's `reviewed_at`,
     `alternatives`, `links` and `surface` are gone, and so are the snapshot's
-    `payload_contract_id` and its two content digests.
+    `payload_contract_id` and its two content digests. The snapshot is still
+    version 2 under the same kind. Items 13 and 14 depart from the
+    [rule for agents in `organization-record`](../../packages/organization-record/AGENTS.md),
+    which asks for a new `schema_version` when a record's fields change. No
+    store that a V20 Authority opens holds the older shapes. Accepting this
+    record accepts that departure.
 15. The signer answers without a wait, and an append reads the head, signs the
     record and writes it in one transaction. The receipt is still signed after
     that transaction commits.
-16. The two byte pins from before private routes
-    ([ADR-0049](ADR-0049-only-me-is-a-lock.md)) are gone with the records they
-    protected.
+16. The two byte pins from before private routes are gone with the records they
+    protected. They proved the sentence in
+    [ADR-0049](ADR-0049-only-me-is-a-lock.md) that every other route, record id
+    and decision digest keeps its bytes.
 17. The one retry after a wrong Google account is a column on the sign-in
     attempt, `wrong_account_retry_used`, 0 or 1, and never lowered;
     [ADR-0002](ADR-0002-external-oidc-person-sessions.md) kept it in the
@@ -128,11 +143,13 @@ takes the last one.
     [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md) asks for both
     on every answer row. Every other answer row must hold both.
 21. The desktop's Ask timeline file is version 2 (kind
-    `echo-desktop-ask-timeline-v2`); a file of another version shows an empty
-    Ask and is kept aside unread at the next question, a turn the page cannot
-    show stays in the file, and this updates
-    [ADR-0047](ADR-0047-ask-timeline.md), [ADR-0056](ADR-0056-ask-threads.md)
-    and [ADR-0057](ADR-0057-ask-memory.md). The desktop no longer saves a
+    `echo-desktop-ask-timeline-v2`). An account's file of another version shows
+    an empty Ask and is kept aside unread at that account's next question. The
+    reset makes every account new, so there the older file is deleted instead
+    (see the saved Ask history below). A turn the page cannot show stays in the
+    file. This updates [ADR-0047](ADR-0047-ask-timeline.md),
+    [ADR-0056](ADR-0056-ask-threads.md) and
+    [ADR-0057](ADR-0057-ask-memory.md). The desktop no longer saves a
     quote-only answer, or an answer on a selected subject, in a wrapper for
     older desktops, and no longer filters out turns they saved.
 22. Every saved Ask turn must carry `authored`, `typed`, `follows`, `thread`
@@ -204,7 +221,14 @@ takes the last one.
     turn the page could not draw.
 41. The code that let an Ask client and an Authority of different releases talk
     to each other is gone. Nothing was added that makes a server refuse a
-    client of another release by its version.
+    client of another release by its version. The shapes of your projects, a
+    project's members, the two people searches, reviews, follow-ups, a note's
+    status and what a project reads from a tool changed too, so one side
+    refuses what the other sends. When a desktop from before V20 sends an Ask
+    to a V20 Authority, the person sees "That cannot be sent." When a V20
+    desktop sends one to an older Authority, the whole Ask runs, and then the
+    person sees "ECHO sent back something this app could not read. Try again,
+    or update the app."
 42. An answer's receipt is one count, `looked_through`. The searches and names
     it repeated, and the time taken, are gone. No client read them, and the
     progress events already sent the names. This changes the receipt in
@@ -222,7 +246,8 @@ takes the last one.
     [ADR-0023](ADR-0023-reader-scoped-upload-releases.md) gives the full form
     while they do.
 46. Your projects, a project's members and the two people searches each come
-    whole within the 1 MiB response bound, with no limit and no cursor.
+    whole within the 1 MiB response bound, with no limit and no cursor. A list
+    past that bound fails as `unavailable`, and trying again does not help.
     [ADR-0016](ADR-0016-organization-people-directory.md) sets ten rows, a
     limit, a cursor and its binding, and
     [ADR-0018](ADR-0018-project-settings-v1.md) keeps the cursors of active and
@@ -233,12 +258,50 @@ takes the last one.
     always there, and null at the end, and no title is cut. This narrows
     [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) for this one list, because a
     page whose 100 rows pass 1 MiB is refused whole.
+49. What a project reads from Jira, Confluence or Granola is one setting with
+    one contract: a revision, the tool's scope, and its containers. Every tool
+    serves it at `/v1/person/tools/<tool>/project/read` and `/set`, and
+    Confluence and Granola list what a lead can pick at `/choices`. The older
+    shapes and the `spaces/list` and `folders/list` routes are refused.
+    The Jira fields that
+    [ADR-0026](ADR-0026-jira-person-live-evidence-nango.md) names and the
+    `cloud_id` that [ADR-0052](ADR-0052-external-meeting-search.md) names are
+    now `scope_id` and `containers`.
+50. The Jira, Confluence and Granola providers no longer write their own
+    mapping contract or HTTP application. Each supplies the form of its
+    container ids and a check that the lead's own connection can see each one.
+51. The Granola folder mapping contract is gone, and so are the separate
+    meeting-folder commands that ADR-0052 describes. Granola folders use the
+    shared contract and the shared command, `person tools project`. It takes
+    `--containers` for every tool, in place of `--jira-project`, `--space-ids`
+    and `--folder-ids`. For Confluence and Granola it takes `--choices` and
+    `--choices-cursor`, in place of `--spaces`, `--folders` and their cursors.
+    `--mapping-request` is gone.
+52. The desktop host has three methods for a project's tools,
+    `projects.toolRead`, `projects.toolSet` and `projects.toolChoices`, in
+    place of eight named after vendors.
+53. The desktop keeps one shape for a project's tool setting, and a typed Jira
+    key is a pick like a space or a folder.
+54. Saving what a project reads carries no request id, and the store keeps no
+    command digest. Only the expected revision decides, so the same save sent
+    twice conflicts. The sentence in ADR-0026 that writes "retain only the
+    latest command digest for exact retry" is no longer true.
 
 ## Migration, rollback, and evidence
 
 - **Migration:** none. Staging moves by the authorized reset in the
   [operator playbook](../operations/PB-OPERATIONS-001-authority-operator-lane.md).
-  The reset removes accounts, records, notes, documents and connections.
+  The reset empties the Authority's own state: accounts, records, notes,
+  documents and its connection files. An archive of them stays on the host. The
+  reset does not reach Nango. The tool connections there stay, with their
+  tokens, until a human deletes them in Nango's dashboard
+  ([deploy guide](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state)).
+  Each computer needs the V20 desktop before its first sign-in after the reset.
+- **Saved Ask history:** the desktop keeps the Ask file of the signed-in
+  account and deletes every other. After the reset every account is new, so the
+  first desktop sign-in on a computer deletes the Ask history saved there.
+  Nothing is set aside, and the app does not say so. To keep the history, copy
+  `~/.local/share/echo-brain/person/ask-timeline-v1/` before the reset.
 - **Rollback:** neither release opens the other's state. Going back needs the
   older release with a backup of its own state, or a fresh start.
 - **Evidence:** `state-lineage-preopen-guard.test.ts` and

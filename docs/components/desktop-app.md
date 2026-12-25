@@ -11,6 +11,7 @@ created_at: 2026-10-30
 reviewed_at: 2026-10-30
 reviewed_ref: aa92138e4a7d8386b2ff51a95c7d2f82e86236be
 decision_ids:
+  - ADR-0061
   - ADR-0060
 ---
 

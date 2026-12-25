@@ -1,8 +1,8 @@
 import { readBoundedFile } from './update-file.js';
-import { CAPTURE_REQUEST_BYTES, validateCapturedMeeting, createPersonMeetingProjectVerbV1, createPersonToolConnectionVerbsV1, PersonToolConnectionClientV1, personMeetingCommandV2, validatePersonMeetingRequestV2, type PersonToolProviderV1 } from '@echo-brain/organization-api';
+import { CAPTURE_REQUEST_BYTES, validateCapturedMeeting, createPersonToolProjectVerbV1, createPersonToolConnectionVerbsV1, personMeetingCommandV2, validatePersonMeetingRequestV2, type PersonToolProviderV1 } from '@echo-brain/organization-api';
 function granolaTool(): PersonToolProviderV1 {
-  const connection = createPersonToolConnectionVerbsV1('Granola', host => new PersonToolConnectionClientV1(host, 'Granola', 'granola'));
-  return { tool_id: 'granola', verbs: { project: createPersonMeetingProjectVerbV1('granola', 'Granola'), ...connection, setup: connection.connect,
+  const connection = createPersonToolConnectionVerbsV1('granola', 'Granola');
+  return { tool_id: 'granola', verbs: { project: createPersonToolProjectVerbV1('granola', 'Granola', true), ...connection, setup: connection.connect,
     meetings: { description: 'Browse, import and watch meetings with a versioned JSON request. Reviews go through person reviews.', options: { request: { type: 'string' } }, requires: ['request'],
       async run(context) {
         const request = validatePersonMeetingRequestV2(JSON.parse(String(context.values.request)));

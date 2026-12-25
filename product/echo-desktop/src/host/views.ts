@@ -2,13 +2,13 @@
 import type {
   Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
   CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, Member, Opened,
-  ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectSummary, Receipt, RecordPolicy, RecordRead,
-  RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
+  ProjectActivity, ProjectChange, ProjectSummary, ProjectToolMapping, Receipt, RecordPolicy, RecordRead,
+  RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, ToolChoicesPage, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
 } from '../shared/protocol.js';
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
   validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
-  validateProjectCreateReceiptV1, validateProjectListV2,
+  validatePersonToolChoicesPageV1, validatePersonToolProjectMappingV1, validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
   type PersonAnswerCitationV8, type PersonDocumentMediaTypeV1, type PersonListRowV1, type PersonListVisibilityV1, type PersonOpenDocumentV1, type PersonOpenImportedMeetingV1,
@@ -221,7 +221,6 @@ function sourceRef({ source_id, revision_id, source_sha256, representation_sha25
 }
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
-const REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const POLICIES: ReadonlySet<string> = new Set<RecordPolicy>(['restricted-reviewer-person-v2', 'project-members-readable-person-v1']);
 
 export function recordRead(value: unknown): RecordRead | null {
@@ -459,37 +458,13 @@ export function noteTitle(body: string): string {
   return line.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').trim();
 }
 
-export function projectJiraMappingView(raw: unknown, projectId: string): ProjectJiraMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const selected = value.mapping === null ? null : object(value.mapping);
-  if (selected !== null && (value.revision === null || !/^[1-9][0-9]{0,19}$/.test(text(selected.project_id)) || !/^[A-Z][A-Z0-9_]{0,63}$/.test(text(selected.project_key)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null,
-    mapping: selected === null ? null : { project_id: text(selected.project_id), project_key: text(selected.project_key) } };
+export function projectToolView(raw: unknown, projectId: string): ProjectToolMapping {
+  const { project_id, revision, mapping } = validated(validatePersonToolProjectMappingV1, unwrap(raw));
+  if (project_id !== projectId) throw new ViewError();
+  return { revision, containers: mapping?.containers ?? [] };
 }
 
-export function projectConfluenceMappingView(raw: unknown, projectId: string): ProjectConfluenceMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const mapping = value.mapping === null ? null : object(value.mapping);
-  if (mapping !== null && (value.revision === null || !Array.isArray(mapping.space_ids) || mapping.space_ids.length < 1 || !mapping.space_ids.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null, mapping: mapping === null ? null : { space_ids: [...(mapping.space_ids as string[])] } };
-}
-export function confluenceSpacesView(raw: unknown): ConfluenceSpacesPage {
-  const value = object(unwrap(raw)); if (value.schema_version !== 1 || !Array.isArray(value.items) || (value.next_cursor !== null && (typeof value.next_cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(value.next_cursor)))) throw new ViewError();
-  const items = value.items.map(raw => { const item = object(raw); if (!/^[1-9][0-9]{0,19}$/.test(text(item.id))) throw new ViewError(); return { id: item.id as string, key: text(item.key), name: text(item.name) }; });
-  if (new Set(items.map(item => item.id)).size !== items.length) throw new ViewError(); return { items, next_cursor: value.next_cursor as string | null };
-}
-
-export function projectGranolaMappingView(raw: unknown, projectId: string): ProjectGranolaMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const mapping = value.mapping === null ? null : object(value.mapping);
-  if (mapping !== null && (value.revision === null || !Array.isArray(mapping.folder_ids) || mapping.folder_ids.length < 1 || !mapping.folder_ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null, mapping: mapping === null ? null : { folder_ids: [...(mapping.folder_ids as string[])] } };
-}
-export function granolaFoldersView(raw: unknown): GranolaFoldersPage {
-  const value = object(unwrap(raw)); if (value.schema_version !== 1 || !Array.isArray(value.items) || (value.next_cursor !== null && (typeof value.next_cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(value.next_cursor)))) throw new ViewError();
-  const items = value.items.map(raw => { const item = object(raw); if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(text(item.id))) throw new ViewError(); return { id: item.id as string, key: text(item.key), name: text(item.name) }; });
-  if (new Set(items.map(item => item.id)).size !== items.length) throw new ViewError(); return { items, next_cursor: value.next_cursor as string | null };
+export function toolChoicesView(raw: unknown): ToolChoicesPage {
+  const { items, next_cursor } = validated(validatePersonToolChoicesPageV1, unwrap(raw));
+  return { items, next_cursor };
 }

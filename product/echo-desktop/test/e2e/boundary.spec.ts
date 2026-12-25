@@ -40,6 +40,16 @@ test('the page can never name a file path', async () => {
       reissue: await rpc('employees.reissue', { expect, email: 'raj@example.com', out: '/tmp/echo-anywhere/person-invitation.json' }),
       show: await rpc('invitation.show', { invitation_handle: 'made-up' }),
       inviteName: await rpc('dialog.saveInvitation', { name: 5 }),
+      // The command takes a comma-separated list, so an id must never carry another one in.
+      toolSettings: await Promise.all([{ tool_id: 'confluence', containers: ['100,300'] }, { tool_id: 'confluence --clear', containers: ['100'] }].map(setting => rpc('projects.toolSet', {
+        expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', expected_revision: null, ...setting,
+      }))),
+      toolReads: await Promise.all([
+        rpc('projects.toolRead', { expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', tool_id: 'Confluence' }),
+        rpc('projects.toolRead', { expect, project_id: 'prj_1', tool_id: 'confluence' }),
+        rpc('projects.toolChoices', { expect, tool_id: 'Confluence' }),
+        rpc('projects.toolChoices', { expect, tool_id: 'confluence', cursor: 'https://example.test/' }),
+      ]),
     };
   });
   expect(replies.drop).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
@@ -49,11 +59,12 @@ test('the page can never name a file path', async () => {
   expect(replies.invitation).toMatchObject({ ok: false, failure: { code: 'unsupported_invitation' } });
   expect(replies.save).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   expect(replies.saveName).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
-  for (const reply of [replies.invite, replies.reissue, replies.show, replies.inviteName]) {
+  for (const reply of [replies.invite, replies.reissue, replies.show, replies.inviteName, ...replies.toolSettings, ...replies.toolReads]) {
     expect(reply).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   }
   expect(run.calls().some(call => call.path === '/v1/person/employees')).toBe(false);
   expect(run.calls().some(call => call.path.startsWith('/v2/session/'))).toBe(false);
+  expect(run.calls().some(call => call.path.endsWith('/project/set'))).toBe(false);
   for (const reply of replies.asks) expect(reply).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   expect(run.calls().some(call => call.path === '/v7/person/ask')).toBe(false);
   expect(replies.odd).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });

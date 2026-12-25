@@ -16,7 +16,6 @@ export function organizationRecordLogBaselineSha256(): Sha256Digest {
   return sha256Digest(organizationRecordLogBaselineSql());
 }
 
-/** Fresh lineage only.  Existing state is intentionally never relabelled. */
 export function applyOrganizationRecordLogBaseline(database: Database.Database): void {
   const sql = organizationRecordLogBaselineSql();
   database.exec("BEGIN IMMEDIATE");

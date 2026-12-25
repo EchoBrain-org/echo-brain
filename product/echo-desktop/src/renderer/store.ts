@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type {
   AccountCommand, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskChoice, AskResearchSubject, AskProgressNotice, AskReceipt, AskScope, Audience, ConnectedTool,
   ContextContent, DocumentText, Employee, Expect, Extraction, Failure, FileHandle, HomeView, ItemRef, ListItem, ListScope, Member, OpenItemsView, OpenItemView,
-  ProjectChange, ProjectGranolaMapping, ProjectConfluenceMapping, ConfluenceSpace, GranolaFolder, NoticeTarget, ProjectJiraMapping, ProjectScope, ProjectSummary, Receipt, RecordRef, Result,
+  ProjectChange, NoticeTarget, ProjectScope, ProjectSummary, ProjectToolMapping, ToolChoicesPage, Receipt, RecordRef, Result,
   RunsResults, SourceEvidence, PendingTurn, TimelineEntry, TimelineTurn, ToolAttempt, ExternalAnswerSource, UpdateState,
 } from '../shared/protocol.js';
 import { ACCOUNT_GONE, isWriteCall, MAX_COPY_CHARACTERS, MAX_REQUEST_BYTES, sameExpect, SESSION_ENDED, subjectCitation } from '../shared/protocol.js';
@@ -410,28 +410,23 @@ export interface ChangeState {
   confirmDismiss: boolean;
 }
 
-/** Shared load/save state; an unconfirmed write must be reloaded before editing. */
-interface ProjectToolSetting<Value> {
+/** What the project reads from one tool, and a lead's change to it. An unconfirmed write must be reloaded before editing. */
+interface ProjectToolSetting {
   seq: number;
   status: 'loading' | 'ready' | 'saving' | 'failed';
-  value?: Value;
+  value?: ProjectToolMapping;
   failure?: Failure;
   writeFailed?: boolean;
-}
-interface ProjectJiraSetting extends ProjectToolSetting<ProjectJiraMapping> { key: string }
-interface ProjectContainerSetting<Value> extends ProjectToolSetting<Value> {
-  spaces: readonly (ConfluenceSpace | GranolaFolder)[];
-  next: string | null;
+  /** What Save writes: the ids ticked, or the one key typed. */
   selected: readonly string[];
   /** A lead's own spaces or folders to pick from: read once the mapping is, and the tool is connected. */
+  choices: ToolChoicesPage['items'];
+  next: string | null;
   catalog: 'idle' | 'loading' | 'read';
   loadingMore?: boolean;
-  /** The lead-only space catalog failed; the shared project mapping is still readable. */
+  /** The lead-only choices failed; the shared project mapping is still readable. */
   pickerFailure?: Failure;
 }
-
-type ProjectConfluenceSetting = ProjectContainerSetting<ProjectConfluenceMapping>;
-type ProjectGranolaSetting = ProjectContainerSetting<ProjectGranolaMapping>;
 
 /**
  * A project's Tools: your connection to each tool a project can read, and
@@ -449,22 +444,18 @@ interface ProjectToolsState {
   saving: boolean;
 }
 
-/** What the project on screen reads from its tools: undefined until read, or when the read failed. */
-export interface ProjectReads {
+/** What a project reads from each tool, by the key or id it is set by: undefined until read, or when the read failed. */
+type ToolReads = { readonly [Tool in MappingTool]?: readonly string[] };
+
+export interface ProjectReads extends ToolReads {
   /** This opening: replies from earlier visits cannot replace it. */
   seq: number;
   project_id: string;
   /** The organization has a tool a project can read. */
   available?: boolean;
-  jira?: string | null;
-  confluence?: number | null;
-  granola?: number | null;
 }
 
-export interface ProjectSettingsState {
-  jira?: ProjectJiraSetting;
-  confluence?: ProjectConfluenceSetting;
-  granola?: ProjectGranolaSetting;
+export interface ProjectSettingsState extends Partial<Record<MappingTool, ProjectToolSetting>> {
   tools?: ProjectToolsState;
   project: ProjectSummary;
   menu: boolean;
@@ -1214,7 +1205,6 @@ const refreshing = new Set<ListStatus>();
 
 function listChanged(): void { projectsEdition += 1; }
 
-/** One of the sidebar's lists, shown. */
 function showList(status: ListStatus, list: State['projects']): void {
   set(status === 'active' ? { projects: list } : { archivedProjects: list });
   // Your projects, read: Home reads what it has not read of them yet.
@@ -1248,7 +1238,6 @@ function refreshIfOwed(status: ListStatus): void {
   if (refreshOwed.delete(status)) void (status === 'active' ? refreshSidebar() : refreshProjectList('archived'));
 }
 
-/** Your projects of one status; null when the account changed meanwhile. */
 async function readProjectList(account: Expect, status: ListStatus): Promise<Result<readonly ProjectSummary[]> | null> {
   const result = await rpc('projects.list', { expect: account, status });
   if (!sameAccount(account)) return null;
@@ -1338,7 +1327,7 @@ const PROJECT_GONE = ['not_found', 'unauthorized', 'forbidden'];
  * The project on screen, after the sidebar was read again: its header (name,
  * role, status) from its row; a new role for you in it is a change of access,
  * so the bar's text goes. A project in neither list is one you can no longer
- * open: it sends you Home, saying so (R3).
+ * open: it sends you Home, saying so.
  */
 function followOpenProject(): void {
   const now = state.route.page === 'project' ? state.route.project : null;
@@ -1416,7 +1405,7 @@ async function loadProjectReads(project_id: string): Promise<void> {
   if (!account) return;
   const mine = ++seq;
   set({ projectReads: { project_id, seq: mine } });
-  const settle = <Key extends 'available' | 'jira' | 'confluence' | 'granola'>(key: Key, value: ProjectReads[Key]) => {
+  const settle = <Key extends 'available' | MappingTool>(key: Key, value: ProjectReads[Key]) => {
     const current = state.projectReads;
     // Save may already have confirmed this field while the initial read waited.
     if (current?.seq === mine && current[key] === undefined &&
@@ -1427,12 +1416,8 @@ async function loadProjectReads(project_id: string): Promise<void> {
   await Promise.all([
     rpc('account.tools', { expect: account })
       .then(result => { if (result.ok) settle('available', projectToolsAvailable(result.value.tools)); }),
-    rpc('projects.jiraRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('jira', jiraMapping.reads(result.value)); }),
-    rpc('projects.confluenceRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('confluence', confluenceMapping.reads(result.value)); }),
-    rpc('projects.granolaRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('granola', granolaMapping.reads(result.value)); }),
+    ...PROJECT_MAPPING_TOOLS.map(tool => rpc('projects.toolRead', { expect: account, project_id, tool_id: tool })
+      .then(result => { if (result.ok) settle(tool, readsOf(result.value)); })),
   ]);
 }
 
@@ -2078,8 +2063,6 @@ export function closeProjectSettings(): void {
 
 export const PROJECT_MAPPING_TOOLS = ['jira', 'confluence', 'granola'] as const;
 export type MappingTool = typeof PROJECT_MAPPING_TOOLS[number];
-type MappingSetting<Tool extends MappingTool> = NonNullable<ProjectSettingsState[Tool]>;
-type MappingValue<Tool extends MappingTool> = NonNullable<MappingSetting<Tool>['value']>;
 /** Tools closes: a connection still waiting on the browser is cancelled, so a late approval binds nothing. */
 function clearProjectMappings(settings: ProjectSettingsState, account: Expect | null = expect()): ProjectSettingsState {
   cancelWaitingConnection(settings.tools?.connect, account);
@@ -2088,67 +2071,19 @@ function clearProjectMappings(settings: ProjectSettingsState, account: Expect | 
   delete cleared.tools;
   return cleared;
 }
-interface MappingAdapter<Tool extends MappingTool> {
-  reads(value: MappingValue<Tool>): ProjectReads[Tool];
-  readonly tool: Tool;
-  initial(seq: number): MappingSetting<Tool>;
-  read(account: Expect, project_id: string): Promise<Result<MappingValue<Tool>>>;
-  write(account: Expect, project_id: string, setting: MappingSetting<Tool>, remove: boolean, request_id: string): Promise<Result<MappingValue<Tool>>>;
-  accepted(setting: MappingSetting<Tool>, value: MappingValue<Tool>): MappingSetting<Tool>;
-  change(setting: MappingSetting<Tool>, value: MappingValue<Tool>): ToolChange;
-}
 
-const jiraMapping: MappingAdapter<'jira'> = {
-  reads: value => value.mapping?.project_key ?? null,
-  tool: 'jira', initial: seq => ({ seq, status: 'loading', key: '' }),
-  read: (expect, project_id) => rpc('projects.jiraRead', { expect, project_id }),
-  write: (expect, project_id, setting, remove, request_id) => rpc('projects.jiraSet', { expect, project_id, request_id,
-    expected_revision: setting.value!.revision, jira_project: remove ? null : setting.key.trim() }),
-  accepted: (setting, value) => ({ seq: setting.seq, status: 'ready', key: value.mapping?.project_key ?? '', value }),
-  change: (setting, value) => {
-    const key = setting.key.trim();
-    const current = value.mapping?.project_key ?? null;
-    if (key === '') return current ? 'remove' : null;
-    if (key === current) return null;
-    return /^[A-Z][A-Z0-9_]{0,63}$/.test(key) ? 'set' : 'invalid';
-  },
-};
-/** The tools a lead picks a project's containers from: Confluence spaces, Granola folders. */
-type PickTool = Exclude<MappingTool, 'jira'>;
-/** A picked-containers setting: the ids it reads, and how it is read and written. */
-function pickMapping<Tool extends PickTool>(tool: Tool, picked: (value: MappingValue<Tool>) => readonly string[] | undefined,
-  read: MappingAdapter<Tool>['read'],
-  write: (expect: Expect, project_id: string, request_id: string, expected_revision: string | null, ids: readonly string[] | null) => Promise<Result<MappingValue<Tool>>>): MappingAdapter<Tool> {
-  return {
-    reads: value => picked(value)?.length ?? null,
-    tool, initial: seq => ({ seq, status: 'loading', spaces: [], next: null, selected: [], catalog: 'idle' }),
-    read,
-    write: (expect, project_id, setting, remove, request_id) => write(expect, project_id, request_id, setting.value!.revision, remove ? null : setting.selected),
-    accepted: (setting, value) => ({ ...setting, status: 'ready', value, selected: picked(value) ?? [] }),
-    change: (setting, value) => {
-      const current = picked(value) ?? [];
-      if (current.length === setting.selected.length && current.every(id => setting.selected.includes(id))) return null;
-      if (setting.selected.length === 0) return current.length > 0 ? 'remove' : null;
-      return setting.pickerFailure === undefined ? 'set' : 'invalid';
-    },
-  };
-}
-const confluenceMapping = pickMapping('confluence', value => value.mapping?.space_ids,
-  (expect, project_id) => rpc('projects.confluenceRead', { expect, project_id }),
-  (expect, project_id, request_id, expected_revision, space_ids) => rpc('projects.confluenceSet', { expect, project_id, request_id, expected_revision, space_ids }));
-const granolaMapping = pickMapping('granola', value => value.mapping?.folder_ids,
-  (expect, project_id) => rpc('projects.granolaRead', { expect, project_id }),
-  (expect, project_id, request_id, expected_revision, folder_ids) => rpc('projects.granolaSet', { expect, project_id, request_id, expected_revision, folder_ids }));
-const MAPPINGS: { readonly [Tool in MappingTool]: MappingAdapter<Tool> } = { jira: jiraMapping, confluence: confluenceMapping, granola: granolaMapping };
+const newToolSetting = (): ProjectToolSetting => ({ seq: ++seq, status: 'loading', selected: [], choices: [], next: null, catalog: 'idle' });
+const readsOf = (value: ProjectToolMapping): readonly string[] => value.containers.map(container => container.key ?? container.id);
+const acceptedTool = (setting: ProjectToolSetting, value: ProjectToolMapping): ProjectToolSetting =>
+  ({ ...setting, status: 'ready', value, selected: readsOf(value), failure: undefined });
 
 /** Every reply belongs to this account and this opening of the project sheet. */
-function mappingAt<Tool extends MappingTool>(tool: Tool, account: Expect, opening: number) {
+function mappingAt(tool: MappingTool, account: Expect, opening: number) {
   const settings = state.projectSettings;
   const setting = settings?.[tool];
-  return settings && setting?.seq === opening && sameAccount(account)
-    ? { settings, setting: setting as MappingSetting<Tool> } : undefined;
+  return settings && setting?.seq === opening && sameAccount(account) ? { settings, setting } : undefined;
 }
-function setMapping<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool, setting: MappingSetting<Tool>): void {
+function setMapping(settings: ProjectSettingsState, tool: MappingTool, setting: ProjectToolSetting): void {
   set({ projectSettings: { ...settings, [tool]: setting } });
 }
 function setProjectTools(settings: ProjectSettingsState, patch: Partial<ProjectToolsState>): void {
@@ -2180,16 +2115,12 @@ export function openProjectTools(project: ProjectSummary): void {
   const account = expect();
   if (!account || state.concealed || sheetShown() || (state.compose && !state.compose.hidden) || projectSettingsBlocked()) return;
   const tools: ProjectToolsState = { seq: ++seq, items: null, saving: false };
-  const jira = jiraMapping.initial(++seq);
-  const confluence = confluenceMapping.initial(++seq);
-  const granola = granolaMapping.initial(++seq);
+  const mappings: Record<MappingTool, ProjectToolSetting> = { jira: newToolSetting(), confluence: newToolSetting(), granola: newToolSetting() };
   set({ projectSettings: {
-    project, menu: false, menuOrigin: state.projectSettings?.menuOrigin ?? 'header', rename: null, confirm: null, write: null, tools, jira, confluence, granola,
+    project, menu: false, menuOrigin: state.projectSettings?.menuOrigin ?? 'header', rename: null, confirm: null, write: null, tools, ...mappings,
   } });
   void loadProjectToolList(account, tools.seq);
-  void readProjectMapping(jiraMapping, account, project.project_id, jira.seq);
-  void readProjectMapping(confluenceMapping, account, project.project_id, confluence.seq);
-  void readProjectMapping(granolaMapping, account, project.project_id, granola.seq);
+  for (const tool of PROJECT_MAPPING_TOOLS) void readProjectMapping(tool, account, project.project_id, mappings[tool].seq);
 }
 
 async function loadProjectToolList(account: Expect, opening: number): Promise<void> {
@@ -2199,55 +2130,59 @@ async function loadProjectToolList(account: Expect, opening: number): Promise<vo
   setProjectTools(settings, result.ok ? { items: result.value.tools, failure: undefined } : { failure: result.failure });
   if (!result.ok) accountLost(result.failure);
   // Read or not, the spaces and folders can be read now: without your connections the Authority checks on save.
-  void readPicks(account, 'confluence');
-  void readPicks(account, 'granola');
+  readChoices(account);
 }
 
-async function readProjectMapping<Tool extends MappingTool>(adapter: MappingAdapter<Tool>, account: Expect, project_id: string, opening: number): Promise<void> {
-  const result = await adapter.read(account, project_id);
-  const current = mappingAt(adapter.tool, account, opening);
+async function readProjectMapping(tool: MappingTool, account: Expect, project_id: string, opening: number): Promise<void> {
+  const result = await rpc('projects.toolRead', { expect: account, project_id, tool_id: tool });
+  const current = mappingAt(tool, account, opening);
   if (!current) return;
-  setMapping(current.settings, adapter.tool, result.ok ? adapter.accepted(current.setting, result.value)
-    : { ...current.setting, status: 'failed' as const, failure: result.failure });
+  setMapping(current.settings, tool, result.ok ? acceptedTool(current.setting, result.value)
+    : { ...current.setting, status: 'failed', failure: result.failure });
   if (!result.ok) { accountLost(result.failure); return; }
   // The line above the feed says what was read, even after a save it could not confirm.
-  if (state.projectReads?.project_id === project_id) set({ projectReads: { ...state.projectReads, [adapter.tool]: adapter.reads(result.value) } });
-  if (adapter.tool !== 'jira') void readPicks(account, adapter.tool);
+  if (state.projectReads?.project_id === project_id) set({ projectReads: { ...state.projectReads, [tool]: readsOf(result.value) } });
+  void readToolChoices(account, tool);
 }
 
-/** A lead picks from their own spaces or folders: read once the mapping is, and once the tool is connected. */
-async function readPicks(account: Expect, tool: PickTool): Promise<void> {
+function readChoices(account: Expect): void {
+  for (const tool of PROJECT_MAPPING_TOOLS) void readToolChoices(account, tool);
+}
+
+/** A lead picks from their own spaces or folders: read once the mapping is, and once the tool is connected. Jira's project is typed. */
+async function readToolChoices(account: Expect, tool: MappingTool): Promise<void> {
   const settings = state.projectSettings;
   const setting = settings?.[tool];
-  if (!settings?.tools || !setting || settings.project.role !== 'lead' || setting.status !== 'ready' || setting.catalog !== 'idle') return;
+  if (tool === 'jira' || !settings?.tools || !setting || settings.project.role !== 'lead' || setting.status !== 'ready' || setting.catalog !== 'idle') return;
   if (settings.tools.items === null && settings.tools.failure === undefined) return;
   if (!projectToolUsable(settings, tool)) return;
   setMapping(settings, tool, { ...setting, catalog: 'loading', pickerFailure: undefined });
-  const spaces = await rpc(tool === 'granola' ? 'projects.granolaFolders' : 'projects.confluenceSpaces', { expect: account });
+  const page = await rpc('projects.toolChoices', { expect: account, tool_id: tool });
   const current = mappingAt(tool, account, setting.seq);
   if (!current) return;
-  setMapping(current.settings, tool, spaces.ok
-    ? { ...current.setting, catalog: 'read', spaces: spaces.value.items, next: spaces.value.next_cursor }
-    : { ...current.setting, catalog: 'read', pickerFailure: spaces.failure });
-  if (!spaces.ok) accountLost(spaces.failure);
+  setMapping(current.settings, tool, page.ok
+    ? { ...current.setting, catalog: 'read', choices: page.value.items, next: page.value.next_cursor }
+    : { ...current.setting, catalog: 'read', pickerFailure: page.failure });
+  if (!page.ok) accountLost(page.failure);
 }
 
 /** One setting written; true once the Authority has it. A failure stays on its row until it is read again. */
-async function writeProjectMapping<Tool extends MappingTool>(adapter: MappingAdapter<Tool>, account: Expect, remove: boolean): Promise<boolean> {
+async function writeProjectMapping(tool: MappingTool, account: Expect): Promise<boolean> {
   const settings = state.projectSettings;
-  const setting = settings?.[adapter.tool] as MappingSetting<Tool> | undefined;
+  const setting = settings?.[tool];
   if (!settings || !setting?.value || setting.status !== 'ready') return false;
-  setMapping(settings, adapter.tool, { ...setting, status: 'saving' });
+  setMapping(settings, tool, { ...setting, status: 'saving' });
   unresolvedChanged();
-  const result = await adapter.write(account, settings.project.project_id, setting, remove, crypto.randomUUID());
-  const current = mappingAt(adapter.tool, account, setting.seq);
+  const result = await rpc('projects.toolSet', { expect: account, project_id: settings.project.project_id, tool_id: tool,
+    expected_revision: setting.value.revision, containers: setting.selected.length > 0 ? setting.selected : null });
+  const current = mappingAt(tool, account, setting.seq);
   if (!current) return false;
   // Refused outright (a key the tool has no project for, a connection it did not accept), nothing changed on the
   // Authority: the pick stays, with why, to correct. Unconfirmed or changed meanwhile: it is read again first.
   const refused = !result.ok && result.failure.mutation_outcome !== 'unknown' && result.failure.code !== 'conflict';
-  setMapping(current.settings, adapter.tool, result.ok ? adapter.accepted(current.setting, result.value)
-    : refused ? { ...current.setting, status: 'ready' as const, failure: result.failure, writeFailed: false }
-      : { ...current.setting, status: 'failed' as const, failure: result.failure, writeFailed: true });
+  setMapping(current.settings, tool, result.ok ? acceptedTool(current.setting, result.value)
+    : refused ? { ...current.setting, status: 'ready', failure: result.failure, writeFailed: false }
+      : { ...current.setting, status: 'failed', failure: result.failure, writeFailed: true });
   unresolvedChanged();
   if (!result.ok && SIGN_IN_LOST.includes(result.failure.code)) accountLost(result.failure);
   return result.ok;
@@ -2269,15 +2204,19 @@ export function projectToolFailureWords(settings: ProjectSettingsState, tool: Ma
 }
 
 type ToolChange = 'set' | 'remove' | 'invalid' | null;
-export function projectToolChange<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ToolChange {
-  const setting = settings[tool] as MappingSetting<Tool> | undefined;
-  return setting?.status === 'ready' && setting.value ? MAPPINGS[tool].change(setting, setting.value as MappingValue<Tool>) : null;
+export function projectToolChange(settings: ProjectSettingsState, tool: MappingTool): ToolChange {
+  const setting = settings[tool];
+  if (setting?.status !== 'ready' || !setting.value) return null;
+  const { selected } = setting, current = readsOf(setting.value);
+  if (current.length === selected.length && current.every(name => selected.includes(name))) return null;
+  if (selected.length === 0) return 'remove';
+  return (tool === 'jira' ? /^[A-Z][A-Z0-9_]{0,63}$/.test(selected[0]!) : setting.pickerFailure === undefined) ? 'set' : 'invalid';
 }
 
 /** What a project reads from a tool, as the Authority last said; undefined until it was read. */
-export function projectToolReads<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ProjectReads[Tool] | undefined {
-  const value = settings[tool]?.value as MappingValue<Tool> | undefined;
-  return value ? MAPPINGS[tool].reads(value) : undefined;
+export function projectToolReads(settings: ProjectSettingsState, tool: MappingTool): readonly string[] | undefined {
+  const value = settings[tool]?.value;
+  return value && readsOf(value);
 }
 
 /** Save is offered to a lead with something changed, nothing invalid, and no connection still waiting on the browser. */
@@ -2288,18 +2227,11 @@ export function projectToolsSavable(settings: ProjectSettingsState): boolean {
   return !changes.includes('invalid') && changes.some(change => change === 'set' || change === 'remove');
 }
 
-function readsOf(settings: ProjectSettingsState): Pick<ProjectReads, 'jira' | 'confluence' | 'granola'> {
-  const jira = projectToolReads(settings, 'jira');
-  const confluence = projectToolReads(settings, 'confluence');
-  const granola = projectToolReads(settings, 'granola');
-  return { ...(jira !== undefined ? { jira } : {}), ...(confluence !== undefined ? { confluence } : {}), ...(granola !== undefined ? { granola } : {}) };
-}
-
-export function readsWords(reads: Pick<ProjectReads, 'jira' | 'confluence' | 'granola'>): string[] {
+export function readsWords({ jira, granola, confluence }: ToolReads): string[] {
   return [
-    reads.jira ? `Jira ${reads.jira}` : null,
-    reads.granola ? `${reads.granola} Granola folder${reads.granola === 1 ? '' : 's'}` : null,
-    reads.confluence ? `${reads.confluence} Confluence space${reads.confluence === 1 ? '' : 's'}` : null,
+    jira?.length ? `Jira ${jira[0]}` : null,
+    granola?.length ? `${granola.length} Granola folder${granola.length === 1 ? '' : 's'}` : null,
+    confluence?.length ? `${confluence.length} Confluence space${confluence.length === 1 ? '' : 's'}` : null,
   ].filter((part): part is string => part !== null);
 }
 
@@ -2319,14 +2251,17 @@ export async function saveProjectTools(): Promise<void> {
   let saved = true;
   const done: typeof changes = [];
   for (const [tool, change] of changes) {
-    const ok = await writeProjectMapping(MAPPINGS[tool], account, change === 'remove');
+    const ok = await writeProjectMapping(tool, account);
     saved &&= ok;
     if (ok) done.push([tool, change]);
     if (!toolsAt(account, opening)) return;
   }
   const current = toolsAt(account, opening);
   if (!current) return;
-  const reads = readsOf(current);
+  const reads: ToolReads = Object.fromEntries(PROJECT_MAPPING_TOOLS.flatMap(tool => {
+    const read = projectToolReads(current, tool);
+    return read ? [[tool, read]] : [];
+  }));
   // What did save shows above the feed, even when another row failed. Initial
   // replies may still fill unknown fields, but cannot replace these known values.
   if (state.projectReads?.project_id === current.project.project_id) set({ projectReads: {
@@ -2343,7 +2278,7 @@ export async function saveProjectTools(): Promise<void> {
 }
 
 /** What Save did, and only that: "now reads Jira KAN", "no longer reads Confluence", or both. */
-function savedWords(name: string, done: readonly (readonly [MappingTool, ToolChange])[], reads: Pick<ProjectReads, 'jira' | 'confluence' | 'granola'>): string {
+function savedWords(name: string, done: readonly (readonly [MappingTool, ToolChange])[], reads: ToolReads): string {
   const names: Record<MappingTool, string> = { jira: 'Jira', confluence: 'Confluence', granola: 'Granola' };
   const set = done.filter(([, change]) => change === 'set').map(([tool]) => readsWords({ [tool]: reads[tool] })[0]!);
   const removed = done.filter(([, change]) => change === 'remove').map(([tool]) => names[tool]);
@@ -2363,9 +2298,9 @@ export function reloadProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   const account = expect();
   if (!settings?.tools || !account || settings.tools.saving) return;
-  const initial = MAPPINGS[tool].initial(++seq);
-  setMapping(settings, tool, initial);
-  void readProjectMapping(MAPPINGS[tool], account, settings.project.project_id, initial.seq);
+  const setting = newToolSetting();
+  setMapping(settings, tool, setting);
+  void readProjectMapping(tool, account, settings.project.project_id, setting.seq);
 }
 
 /** Connect, in a row of Tools: the row waits on the browser, then lets you pick. Nothing else on the sheet is lost. */
@@ -2387,8 +2322,7 @@ export async function connectProjectTool(tool: ConnectedTool): Promise<void> {
   if (done === 'cancelled') { setProjectTools(current, { connect: undefined }); return; }
   const items = current.tools.items?.map(item => item.tool_id === tool.tool_id ? { ...item, status: 'linked' as const } : item) ?? null;
   setProjectTools(current, { connect: undefined, connected: tool.tool_id, items });
-  void readPicks(account, 'confluence');
-  void readPicks(account, 'granola');
+  readChoices(account);
 }
 
 /** Cancel, in the row: the attempt is cancelled, so a late approval in the browser binds nothing. */
@@ -2405,37 +2339,37 @@ export function cancelProjectConnect(): void {
 
 export function setProjectJira(key: string): void {
   const settings = state.projectSettings;
-  if (settings?.jira?.status === 'ready' && settings.project.role === 'lead') setMapping(settings, 'jira', { ...settings.jira, key: key.toUpperCase() });
+  if (settings?.jira?.status === 'ready' && settings.project.role === 'lead') setMapping(settings, 'jira', { ...settings.jira, selected: key.trim() === '' ? [] : [key.trim().toUpperCase()] });
 }
 
 export function clearProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   if (!settings?.tools || settings.tools.saving || settings.project.role !== 'lead') return;
-  if (tool === 'jira' && settings.jira?.status === 'ready') setMapping(settings, 'jira', { ...settings.jira, key: '' });
-  if (tool !== 'jira') { const setting = settings[tool]; if (setting?.status === 'ready') setMapping(settings, tool, { ...setting, selected: [] }); }
+  const setting = settings[tool];
+  if (setting?.status === 'ready') setMapping(settings, tool, { ...setting, selected: [] });
 }
 
 /** Spaces or folders the project reads that your own catalog does not show: another lead's, or on a page not read yet. */
-export function hiddenPicks(setting: Pick<ProjectContainerSetting<unknown>, 'selected' | 'spaces'>): string[] {
-  return setting.selected.filter(id => !setting.spaces.some(space => space.id === id));
+export function hiddenPicks(setting: Pick<ProjectToolSetting, 'selected' | 'choices'>): string[] {
+  return setting.selected.filter(id => !setting.choices.some(choice => choice.id === id));
 }
 
-export function toggleProjectPick(id: string, tool: PickTool): void {
+export function toggleProjectPick(id: string, tool: MappingTool): void {
   const settings = state.projectSettings; const setting = settings?.[tool];
   if (!settings || !setting || setting.status !== 'ready' || settings.project.role !== 'lead' ||
-      (!setting.spaces.some(space => space.id === id) && !setting.selected.includes(id))) return;
+      (!setting.choices.some(choice => choice.id === id) && !setting.selected.includes(id))) return;
   const selected = setting.selected.includes(id) ? setting.selected.filter(value => value !== id) : [...setting.selected, id];
   setMapping(settings, tool, { ...setting, selected });
 }
-export async function moreProjectPicks(tool: PickTool): Promise<void> {
+export async function moreProjectPicks(tool: MappingTool): Promise<void> {
   const settings = state.projectSettings; const setting = settings?.[tool]; const account = expect();
   if (!settings || !setting || !account || setting.status !== 'ready' || setting.next === null || setting.loadingMore) return;
   setMapping(settings, tool, { ...setting, loadingMore: true, failure: undefined });
-  const result = await rpc(tool === 'granola' ? 'projects.granolaFolders' : 'projects.confluenceSpaces', { expect: account, cursor: setting.next });
+  const result = await rpc('projects.toolChoices', { expect: account, tool_id: tool, cursor: setting.next });
   const current = mappingAt(tool, account, setting.seq);
   if (!current) return;
   setMapping(current.settings, tool, result.ok
-    ? { ...current.setting, spaces: appendPage(current.setting.spaces, result.value.items, space => space.id), next: result.value.next_cursor, loadingMore: false }
+    ? { ...current.setting, choices: appendPage(current.setting.choices, result.value.items, choice => choice.id), next: result.value.next_cursor, loadingMore: false }
     : { ...current.setting, loadingMore: false, failure: result.failure });
   if (!result.ok) accountLost(result.failure);
 }
@@ -3828,7 +3762,6 @@ function replayReadable(turn: TimelineTurn, known: TurnChecks | undefined): bool
   return ownQuote || turnReadable(turn, known);
 }
 
-/** The live question of a mixed reply. */
 function liveReplayQuestion(turn: TimelineTurn, readable = false): string | undefined {
   const live = turn.answer.parts[0]?.question;
   if (!live || turn.question !== live || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
@@ -4022,7 +3955,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
       how = { ...own, kind: 'choice', question: text, typed, carried: selection.carried };
     } else how = own;
   }
-  // A typed follow-up names its conversation's label (R2).
+  // A typed follow-up names its conversation's label.
   const previous = !from || derived?.question === undefined ? null
     : previousOf(from, again ? 'ask_again' : 'follow_up', derived.checks, askText(text), scope, derived.question, how.kind === 'typed' ? chain?.sent : undefined,
       'candidate' in how ? how.candidate : undefined, subjects);

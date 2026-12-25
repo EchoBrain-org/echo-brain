@@ -29,7 +29,7 @@ export {
 } from './person-session.js';
 export { ORGANIZATION_API_PERSON_TOOLS_PATH_V4, validateOrganizationPersonToolsV4, type OrganizationPersonToolV4, type OrganizationPersonToolsV4, type OrganizationToolSetupStatusV4 } from './person-tools-v4.js';
 export type { PersonToolJsonRequestV1, PersonToolGetRequestV1, PersonToolTransportV1, PersonToolSessionV1, PersonToolHostV1, PersonToolVerbNameV1, PersonToolVerbContextV1, PersonToolVerbV1, PersonToolProviderV1 } from './person-tool-client.js';
-export { PersonToolOutcomeErrorV1, PERSON_TOOL_SMALL_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from './person-tool-client.js';
+export { PersonToolOutcomeErrorV1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from './person-tool-client.js';
 
 export {
   PERSON_QUERY_INPUT_MESSAGES_V1, PersonQueryInputError, personQuestionToSend, validatePersonQueryText, validatePersonQuestionText,
@@ -73,5 +73,5 @@ export * from './person-records-v1.js';
 export * from './person-cited-record-v1.js';
 export * from './person-employees-v1.js';
 
-export * from './person-meeting-projects-v1.js';
-export { createPersonMeetingProjectVerbV1 } from './person-meeting-project-client-v1.js';
+export * from './person-tool-projects-v1.js';
+export { createPersonToolProjectVerbV1 } from './person-tool-project-verb-v1.js';

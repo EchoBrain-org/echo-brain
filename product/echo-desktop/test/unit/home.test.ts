@@ -131,7 +131,7 @@ async function authority(method: string, params: { project_id?: string; request?
     case 'projects.members': return ok([]);
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'open.ref': case 'ask.record': return unavailable;
-    case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
+    case 'projects.toolRead': return ok({ revision: null, containers: [] });
     case 'app.setUnresolved': case 'notice.show': case 'log.changes': return ok(null);
     case 'timeline.read': return ok({ turns: [] });
     case 'projects.activity': return ok({ items: [] });

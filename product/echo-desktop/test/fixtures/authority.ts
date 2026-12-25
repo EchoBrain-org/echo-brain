@@ -496,10 +496,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }));
     for (const id of [LAUNCH_CHECKLIST, SUPPLIER_CALL, ...standups]) ownNotes.add(id);
   }
+  /** What each project reads from each tool, by `tool:project`. */
+  const toolMappings = new Map<string, { revision: string | null; mapping: { scope_id: string; containers: { id: string; key: string | null }[] } | null }>();
   /** Changes applied, by request id: a resend of the same one gets the same receipt, anything else under it conflicts. */
-  const jiraMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; project_id: string; project_key: string } | null }>();
-  const granolaMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; folder_ids: string[] } | null }>();
-  const confluenceMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; space_ids: string[] } | null }>();
   const applied = new Map<string, { command: string; receipt: Record<string, unknown>; status: number }>();
   /** The organization's employees, as their owner lists them. */
   const employees = [
@@ -1592,54 +1591,31 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           operation: 'rename', received_at: NOW, state: 'applied' };
       });
     }
-    if (method === 'POST' && (path === '/v1/person/tools/jira/project/read' || path === '/v1/person/tools/jira/project/set')) {
-      const projectId = String(body?.project_id);
-      const role = roleOf(projectId, session.membership_id);
+    const toolProject = method === 'POST' ? /^\/v1\/person\/tools\/(jira|confluence|granola)\/project\/(read|set|choices)$/.exec(path) : null;
+    if (toolProject) {
+      const [, tool, verb] = toolProject as unknown as [string, 'jira' | 'confluence' | 'granola', string];
+      if (body?.schema_version !== 1) return failure('invalid_request', 400);
+      if (verb === 'choices') {
+        const choices = { jira: null,
+          confluence: [{ id: '100', key: 'ECHO', name: 'ECHO product' }, { id: '200', key: 'OPS', name: 'Operations' }, { id: '300', key: 'ENG', name: 'Engineering' }],
+          granola: [{ id: '00000000-0000-4000-8000-000000000011', key: 'interviews', name: 'User interviews' }, { id: '00000000-0000-4000-8000-000000000012', key: 'OPS', name: 'Operations' },
+            { id: '00000000-0000-4000-8000-000000000013', key: 'ENG', name: 'Engineering' }] }[tool];
+        if (choices === null) return failure('not_found', 404);
+        if (body.cursor !== undefined && body.cursor !== 'next') return failure('invalid_request', 400);
+        return json(body.cursor === 'next' ? { schema_version: 1, items: choices.slice(2), next_cursor: null } : { schema_version: 1, items: choices.slice(0, 2), next_cursor: 'next' });
+      }
+      const projectId = String(body.project_id), role = roleOf(projectId, session.membership_id), key = `${tool}:${projectId}`;
       if (!role) return failure('not_found', 404);
-      const current = jiraMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
+      const current = toolMappings.get(key) ?? { revision: null, mapping: null };
+      if (verb === 'read') return json({ schema_version: 1, project_id: projectId, ...current });
       if (role !== 'lead') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const value = { revision: randomUUID(), mapping: body?.jira_project === null ? null : { cloud_id: JIRA_CLOUD, project_id: '10000', project_key: String(body?.jira_project) } };
-      jiraMappings.set(projectId, value);
-      return json({ schema_version: 1, project_id: projectId, ...value });
-    }
-    if (method === 'POST' && path === '/v1/person/tools/confluence/spaces/list') {
-      if (body?.schema_version !== 1 || (body?.cursor !== undefined && body?.cursor !== 'next-spaces')) return failure('invalid_request', 400);
-      return json(body?.cursor === 'next-spaces'
-        ? { schema_version: 1, items: [{ id: '300', key: 'ENG', name: 'Engineering' }], next_cursor: null }
-        : { schema_version: 1, items: [{ id: '100', key: 'ECHO', name: 'ECHO product' }, { id: '200', key: 'OPS', name: 'Operations' }], next_cursor: 'next-spaces' });
-    }
-    if (method === 'POST' && (path === '/v1/person/tools/confluence/project/read' || path === '/v1/person/tools/confluence/project/set')) {
-      const projectId = String(body?.project_id); const role = roleOf(projectId, session.membership_id);
-      if (!role) return failure('not_found', 404);
-      const current = confluenceMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
-      if (role !== 'lead' || body?.schema_version !== 1 || typeof body?.request_id !== 'string') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const space_ids = body?.space_ids;
-      if (space_ids !== null && (!Array.isArray(space_ids) || space_ids.length < 1 || space_ids.length > 20 || !space_ids.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id)))) return failure('invalid_request', 400);
-      const value = { revision: randomUUID(), mapping: space_ids === null ? null : { cloud_id: CONFLUENCE_CLOUD, space_ids } };
-      confluenceMappings.set(projectId, value);
-      return json({ schema_version: 1, project_id: projectId, ...value });
-    }
-    if (method === 'POST' && path === '/v1/person/tools/granola/folders/list') {
-      if (body?.schema_version !== 1 || (body?.cursor !== undefined && body?.cursor !== 'next-folders')) return failure('invalid_request', 400);
-      return json(body?.cursor === 'next-folders'
-        ? { schema_version: 1, items: [{ id: '00000000-0000-4000-8000-000000000013', key: 'ENG', name: 'Engineering' }], next_cursor: null }
-        : { schema_version: 1, items: [{ id: '00000000-0000-4000-8000-000000000011', key: 'interviews', name: 'User interviews' }, { id: '00000000-0000-4000-8000-000000000012', key: 'OPS', name: 'Operations' }], next_cursor: 'next-folders' });
-    }
-    if (method === 'POST' && (path === '/v1/person/tools/granola/project/read' || path === '/v1/person/tools/granola/project/set')) {
-      const projectId = String(body?.project_id); const role = roleOf(projectId, session.membership_id);
-      if (!role) return failure('not_found', 404);
-      const current = granolaMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
-      if (role !== 'lead' || body?.schema_version !== 1 || typeof body?.request_id !== 'string') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const folder_ids = body?.folder_ids;
-      if (folder_ids !== null && (!Array.isArray(folder_ids) || folder_ids.length < 1 || folder_ids.length > 20 || !folder_ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)))) return failure('invalid_request', 400);
-      const value = { revision: randomUUID(), mapping: folder_ids === null ? null : { cloud_id: CONFLUENCE_CLOUD, folder_ids } };
-      granolaMappings.set(projectId, value);
+      if (body.expected_revision !== current.revision) return failure('conflict', 409);
+      const containers = body.containers as string[] | null;
+      const valid = tool === 'jira' ? /^[A-Z][A-Z0-9_]{0,63}$/ : tool === 'confluence' ? /^[1-9][0-9]{0,19}$/ : /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      if (containers !== null && (!Array.isArray(containers) || containers.length < 1 || !containers.every(id => typeof id === 'string' && valid.test(id)))) return failure('invalid_request', 400);
+      const value = { revision: randomUUID(), mapping: containers === null ? null
+        : { scope_id: tool === 'jira' ? JIRA_CLOUD : CONFLUENCE_CLOUD, containers: containers.map(id => tool === 'jira' ? { id: '10000', key: id } : { id, key: null }) } };
+      toolMappings.set(key, value);
       return json({ schema_version: 1, project_id: projectId, ...value });
     }
     if (method === 'POST' && path === '/v1/person/projects/archive') {

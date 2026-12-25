@@ -59,8 +59,12 @@ The full statements of `INV-01` to `INV-10` are in git at `39db068`, as
 normative invariants 1 to 10 of
 `docs/product/2026-08-09-organization-permission-architecture.md`.
 
-The `AD-*` ids in ADR-0001, ADR-0017 and ADR-0018 name design rules of August
-2026. Their text is in git at `39db068`.
+The `AD-*` ids in ADR-0001, ADR-0017 and ADR-0018 name the eight design
+principles settled in August 2026. `AD-01` to `AD-08` are items 1 to 8 of "Design
+principles (settled)" in
+[the append and derive design](../product/2026-08-07-org-decision-record-append-derive-design.md#design-principles-settled).
+ADR-0001 superseded `AD-05` and `AD-06`. The table that gave the principles these
+ids is in git at `39db068`.
 
 ## Required content
 

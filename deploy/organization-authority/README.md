@@ -404,6 +404,11 @@ Run `prepare` again with the new exact release record. Never use this command
 after the first user release; subsequent baseline-preserving updates use
 the release procedure below.
 
+A reset does not reach Nango. The tool connections of the old rehearsal stay
+there, with the tokens that Nango holds for them. To remove a Jira or Confluence
+connection, the person who made it disconnects the tool before the reset. After
+the reset, a human deletes the connections that are left, in Nango's dashboard.
+
 ### Custom synthetic staging meetings
 
 On an onboarded staging Authority, the owner can submit a custom meeting through
@@ -705,7 +710,7 @@ holds it again at the new attempt.
 The private `state/extraction-attempts.sqlite` file is durable spend history.
 Keep it with the retained Authority state and backups; never delete it to clear
 a hold. Its schema and Authority lineage are checked on open. It is a separate
-versioned sidecar and does not migrate the V18 databases or require onboarding
+versioned sidecar and does not migrate the Authority databases or require onboarding
 to be repeated. Releases predating this guard do not enforce it; rolling back
 to those releases can resume repeated extraction calls.
 

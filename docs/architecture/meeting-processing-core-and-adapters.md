@@ -122,6 +122,12 @@ is a transcript turn, or one line of notes or of a tool's AI summary, and
 holds at most 600 characters. Its ID starts with `T`, `N` or `S` for those
 three kinds. A meeting with no units makes no model call.
 
+The model sees each unit on one line. Line breaks and runs of spaces inside a
+unit are shown as single spaces, so text in a meeting cannot pass for another
+unit. The stored quote is still the exact text of the block. The model is told
+to cite transcript and notes units first, and a unit of a tool's AI summary only
+when nothing else supports the item.
+
 The model cites unit IDs and copies no quotes. The processor
 ([`llm-decision-processor.ts`](../../packages/organization-processing/src/llm/llm-decision-processor.ts))
 turns each cited ID into the exact text of its block, so every stored quote is
@@ -416,7 +422,7 @@ Sharing follows capabilities, so a provider reuses only the layers it needs:
 | --- | --- | --- |
 | Bounded JSON/UTF-8 reads, byte limits, abort/deadline handling and response cleanup | Jira, Confluence, Slack setup clients, Nango broker | URLs, HTTP/media-type policy, error meanings, retries and provider payloads |
 | Personal Nango connection lifecycle, binding store, connection HTTP/client contracts | Granola, Jira and Confluence | OAuth scopes, resource/account verification and API permissions |
-| Project mapping store and current project-grant fence | Jira and Confluence | Mapping shape, project/space discovery and visibility checks |
+| Project mapping contract, store, HTTP routes and current project-grant fence | Granola, Jira and Confluence | The form of a container id, container discovery and visibility checks |
 | Native Atlassian Document Format text normalization | Jira and Confluence | Requested representation and evidence section identity |
 | Registered live-source dispatch and Ask catalog | Jira and Confluence | Reader implementation and declared scope/capabilities |
 
@@ -460,6 +466,12 @@ their own lifecycle. Ask reads no Slack, and an organization approval
 installation grants no read access. This refactor
 does not migrate Slack approval onboarding onto the shared personal Nango
 lifecycle.
+
+Granola's participant list becomes participants with a name and, when Granola
+gives a valid one, an email. They get no role, because the list proves neither
+who a person is nor that they attended. The list is never meeting text, so no
+item can cite it. When the date label has a time zone that ECHO does not know,
+the label gives the meeting no start time.
 
 ## Extension rule
 

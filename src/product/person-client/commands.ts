@@ -326,7 +326,7 @@ Supports UTF-8 text/Markdown, PDF and Word .docx originals up to 25 MiB. Saving 
 `,
   "documents-upload-v2": `usage: echo-brain person documents upload-v2 --file <path> --title <title> --request-id <uuid> [--association-project-ids-json <canonical-project-id-array>] [--audience <only-me|team|project|projects>] [--audience-project-id <id>] [--audience-project-ids-json <canonical-project-id-array>]
 
-Saves one exact original record with an immutable initial association set and independently selected audience. Defaults to Only me and no initial associations. Associations do not change who can read it. Project requires --audience-project-id, while projects requires --audience-project-ids-json. Project ID arrays must be canonical JSON: sorted, unique project IDs, at most 20. If the outcome is unknown, retain and retry the same request through documents retry; later association changes do not alter the saved receipt.
+Saves one exact original record with an immutable initial association set and independently selected audience. Defaults to Only me and no initial associations. Associations do not change who can read it. Project requires --audience-project-id, while projects requires --audience-project-ids-json. Project ID arrays must be canonical JSON: sorted, unique project IDs. If the outcome is unknown, retain and retry the same request through documents retry; later association changes do not alter the saved receipt.
 `,
   "documents-associate": `usage: echo-brain person documents associate --document-id <id> --project-id <id> --request-id <uuid>
 
@@ -426,7 +426,7 @@ Uploads preserve the original text. Only me is the default; Team explicitly shar
 `,
   "updates-submit-v3": `usage: echo-brain person updates submit-v3 --request-id <uuid> --title <title> --file <utf8-text-file> [--association-project-ids-json <canonical-project-id-array>] [--audience <only-me|team|project|projects>] [--audience-project-id <project-id>] [--audience-project-ids-json <canonical-project-id-array>]
 
-Saves one UTF-8 text original (of any size that fits one 1 MiB request) with independent initial association and audience sets. Only me and no association are the defaults. Project requires --audience-project-id; projects requires --audience-project-ids-json. Both project ID arrays are canonical JSON: sorted, unique project IDs, at most 20. An association never widens the audience. Keep the same request ID and immutable fields for exact V3 status/replay after an unknown outcome.
+Saves one UTF-8 text original (of any size that fits one 1 MiB request) with independent initial association and audience sets. Only me and no association are the defaults. Project requires --audience-project-id; projects requires --audience-project-ids-json. Both project ID arrays are canonical JSON: sorted, unique project IDs. An association never widens the audience. Keep the same request ID and immutable fields for exact V3 status/replay after an unknown outcome.
 `,
   "updates-status-v3": `usage: echo-brain person updates status-v3 --request-id <uuid>
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  confluenceSpacesView, granolaFoldersView, projectConfluenceMappingView, projectGranolaMappingView,
+  projectToolView, toolChoicesView,
   abandonView, answerView, askCheckView, askStepView, changeView, createdView, directoryView, employeesView, evidenceView, failureView, homeView, invitationView, listView, membersView,
   noteTitle, openItemsView, openItemView, openView, revokedView, projectActivityView, projectView, receiptView, recordRead, recordView,
   savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolsView, ViewError, writeStatusView,
@@ -793,15 +793,21 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
   });
 });
 
-describe('tool mappings and pickers', () => {
-  it('takes a mapping and a picker page of any length the Authority sends', () => {
-    const project = 'prj_11111111-1111-4111-8111-111111111111';
-    const revision = '11111111-1111-4111-8111-111111111112';
-    const folders = Array.from({ length: 25 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
-    const spaces = Array.from({ length: 25 }, (_, index) => String(index + 1));
-    expect(projectGranolaMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { folder_ids: folders } } }, project).mapping?.folder_ids).toHaveLength(25);
-    expect(projectConfluenceMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { space_ids: spaces } } }, project).mapping?.space_ids).toHaveLength(25);
-    expect(granolaFoldersView({ ok: true, result: { schema_version: 1, items: folders.map(id => ({ id, key: id, name: 'Folder' })), next_cursor: null } }).items).toHaveLength(25);
-    expect(confluenceSpacesView({ ok: true, result: { schema_version: 1, items: spaces.map(id => ({ id, key: `K${id}`, name: 'Space' })), next_cursor: null } }).items).toHaveLength(25);
+describe('what a project reads from a tool', () => {
+  const project = 'prj_11111111-1111-4111-8111-111111111111', revision = '11111111-1111-4111-8111-111111111112';
+  const setting = (mapping: unknown) => ({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping } });
+
+  it('takes a mapping and a page of choices of any length, without the tool\'s site, and only for the project asked for', () => {
+    const containers = Array.from({ length: 25 }, (_, index) => ({ id: `container-${index}`, key: index === 0 ? 'ECHO' : null }));
+    expect(projectToolView(setting({ scope_id: 'scope-1', containers }), project)).toEqual({ revision, containers });
+    expect(projectToolView(setting(null), project)).toEqual({ revision, containers: [] });
+    expect(() => projectToolView(setting({ scope_id: 'scope-1', containers }), 'prj_22222222-2222-4222-8222-222222222222')).toThrow(ViewError);
+    const items = containers.map(({ id }) => ({ id, key: id, name: 'Space' }));
+    expect(toolChoicesView({ ok: true, result: { schema_version: 1, items, next_cursor: 'next' } })).toEqual({ items, next_cursor: 'next' });
+  });
+
+  it('refuses a mapping or a page the contract refuses', () => {
+    expect(() => projectToolView(setting({ scope_id: 'scope-1', containers: [] }), project)).toThrow(ViewError);
+    expect(() => toolChoicesView({ ok: true, result: { schema_version: 1, items: [{ id: '../1', key: 'K', name: 'Space' }], next_cursor: null } })).toThrow(ViewError);
   });
 });
