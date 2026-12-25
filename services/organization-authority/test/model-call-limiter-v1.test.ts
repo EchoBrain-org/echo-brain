@@ -24,18 +24,19 @@ function held(limiter = createModelCallLimiterV1()) {
 const SILENCE_MS = 30_000;
 const checked = async () => ({ checked_at: '2026-12-24T00:00:00.000Z' });
 /** Asks through a limiter with one slot. */
-function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidate?: typeof checked; readonly generate?: StructuredGenerationPort['generate'] } = {}) {
+function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidate?: typeof checked; readonly generate?: StructuredGenerationPort['generate']; readonly signal?: AbortSignal } = {}) {
   const calls = held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
   const item: EvidenceDeskItemV2 = { ...ticket, id: 'desk_ticket', text: 'ECHO-12 ships on Oct 30.', receipt_sha256: canonicalSha256('ticket receipt') };
   const found = async () => ({ items: [item], truncated: false, receipt_digests: [] });
   const generate = vi.fn(options.generate ?? fromOpened().generate);
+  const audit = vi.fn();
   const { answer } = createAgenticAskV5({
     desk: { scope: { kind: 'global' }, search: found, open: found, list: found, revalidate: options.revalidate ?? checked },
-    audit: { append: () => undefined },
+    audit: { append: audit },
     generation: { generation_adapter_id: 'fixture', planner_model: 'fixture', answer_model: 'fixture', timeout_ms: SILENCE_MS, context_tokens: 32_768, max_output_tokens: 8_000 },
     model: limitStructuredGenerationPortV1({ generate }, (signal, op) => calls.limiter.run(priority, signal, op)),
   });
-  return { calls, generate, ask: () => answer({ question: 'When does ECHO-12 ship?' }) };
+  return { calls, generate, audit, ask: () => answer({ question: 'When does ECHO-12 ship?', ...(options.signal === undefined ? {} : { signal: options.signal }) }) };
 }
 
 describe('model call limiter', () => {
@@ -60,6 +61,18 @@ describe('model call limiter', () => {
     await flush(); revoked = true;
     await calls.release('occupied'); await refused;
     expect(generate).not.toHaveBeenCalled();
+  });
+  it.each([['waits for its turn', true], ['is having its access checked', false]] as const)('stops an Ask at once when it is cancelled while its model call %s, and audits no model call', async (_at, waiting) => {
+    const stop = new AbortController();
+    const revalidate = vi.fn(() => new Promise<never>(() => undefined));
+    const { calls, generate, audit, ask } = limitedAsk('interactive', { revalidate, signal: stop.signal });
+    if (waiting) void calls.call('occupied', 'interactive');
+    let stopped: unknown;
+    void ask().catch(error => { stopped = error; });
+    await flush(); stop.abort(); await flush();
+    expect(stopped).toMatchObject({ name: 'AbortError' });
+    expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
+    expect(revalidate).toHaveBeenCalledTimes(waiting ? 0 : 1); expect(generate).not.toHaveBeenCalled();
   });
   it('pauses background calls when the provider refuses a research call with a 429', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
