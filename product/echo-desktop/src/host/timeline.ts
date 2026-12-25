@@ -1,4 +1,4 @@
-// A file that cannot be read is kept aside, never erased by a put: it may be a hand edit, or a newer desktop's. For the same
+// A file that cannot be read is kept aside, never erased by a put: it may be a hand edit, or another desktop's. For the same
 // reason a turn the page cannot show stays in the file as it was.
 import { isPersonAnswerLabelV1, validatePersonAnswerEvidenceCitationV8, validatePersonAnswerGapDetailsV1, validateProjectIdV1 } from '@echo-brain/organization-api';
 import { constants as buffer } from 'node:buffer';
