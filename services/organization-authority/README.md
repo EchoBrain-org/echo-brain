@@ -136,7 +136,7 @@ the profile is present:
   evidence desk, permissions, progress and writer. SDK requests use the
   existing OpenRouter service binding
   and the process-wide model queue; no developer CLI sign-in is needed by the
-  host. See the [service adapter and synthetic package proof](../../tools/evals/headless-research/README.md#staging-service-adapter)
+  host. See the [service adapter and synthetic package proof](../../tools/evals/headless-research/README.md#staging-openrouter-research-adapter)
   for the implementation boundary and remaining live qualification.
 - `ECHO_STAGING_RESEARCH_EVAL_V1=true` serves the staging research evaluation
   (`npm run eval:research-loop`).

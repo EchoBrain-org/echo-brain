@@ -1,9 +1,8 @@
 # Claude SDK research integration
 
-This directory retains the offline package check and a concise
-[experiment summary](REPORT.md). The exploratory runners, fixtures, their tests,
-raw aggregate results and separate dependency lockfile are archived at commit
-`070b6adeb4c1cceccc7b8d309a2f9c4ad17e6601`:
+This directory retains the offline package check. The exploratory runners,
+fixtures, their tests, raw aggregate results and separate dependency lockfile
+are archived at commit `070b6adeb4c1cceccc7b8d309a2f9c4ad17e6601`:
 
 - [Browse the archived experiments](https://github.com/EchoBrain-org/echo-brain/tree/070b6adeb4c1cceccc7b8d309a2f9c4ad17e6601/tools/evals/headless-research).
 - [Download the matching source snapshot](https://github.com/EchoBrain-org/echo-brain/archive/070b6adeb4c1cceccc7b8d309a2f9c4ad17e6601.zip).
