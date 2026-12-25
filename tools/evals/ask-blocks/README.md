@@ -3,12 +3,18 @@
 This opt-in evaluation is the gate on Ask's built writer: the writer of an
 answer in blocks
 ([ADR-0051](../../../docs/decisions/ADR-0051-ask-answer-layout-v2.md)), the
-answer every Ask gets. It has two case sets, each decided on its own: the 15
-block cases (`--case-set main`, the default; rules 1 to 5 below) and the 10
-[wording cases](#wording-cases-pre-registered) (`--case-set wording`, three
-rules). Research is scripted: for each case one search returns
-its synthetic items and research opens them all, so every trial hands the
-writer the same evidence. Ask runs through the kernel end to end; only the
+answer every Ask gets. It has four case sets, each decided on its own:
+
+| `--case-set` | Cases | Decided by |
+| --- | --- | --- |
+| `main`, the default | the 15 block cases | [rules 1 to 5](#pre-registered-rules) |
+| `wording` | the 10 [wording cases](#wording-cases-pre-registered) | three rules |
+| `follow_ups` | the 5 [follow-up cases](#follow-up-cases-pre-registered-2026-11-18) | 90% of trials |
+| `lists` | the 7 [list cases](#list-cases-pre-registered-2026-11-19) | 19 of 21 trials, and 2 of 3 in every case |
+
+Research is scripted, so every trial hands the writer the same evidence. In
+every set but `lists`, one search returns the case's synthetic items and
+research opens them all. Ask runs through the kernel end to end; only the
 writer's call goes to the model, through the product's route (OpenRouter,
 `anthropic/claude-sonnet-5.5`, ADR-0037) or the personal Claude account
 writer. Nothing is read from any tool, and no product code changes.
@@ -21,17 +27,17 @@ node tools/evals/ask-blocks/run.mjs --run --credential-file /absolute/private/cr
 
 `--out` must be a private directory outside the repository. A block run's
 report keeps full traces: every writer prompt, raw reply and repair, and the
-released answer. Every case is synthetic, so the prompts carry no person's
-data; the credential is read only by the product bundle and never written.
-(A wording run keeps less: see below.) `--cases` and `--trials` make a smaller
-diagnostic run, which never decides anything. A block run exits 0 when it
-completes, and 2 on a usage error.
+released answer. A list run keeps the same. Every case is synthetic, so the
+prompts carry no person's data; the credential is read only by the product
+bundle and never written. (A wording or follow-up run keeps less: see below.)
+`--cases` and `--trials` make a smaller diagnostic run, which never decides
+anything. A block run exits 0 when it completes. The other sets exit 0 only
+when a complete run passes. A usage error exits 2.
 
-The evaluation began on 2026-11-02 as a comparison of block catalogs, with a
-model judge, the founder's blind ranking page, held-out quick-lead questions
-and `--resume`. Those were decided and closed (the dated records below); their
-code left the tree on 2026-11-08 and remains in Git, with the full original
-description, at [`1f2e20e`](https://github.com/EchoBrain-org/echo-brain/blob/1f2e20e3627ce2f0e8bedf753f4333526fa8a084/tools/evals/ask-blocks/README.md).
+The dated results up to 2026-11-05, with the closed experiments on block
+catalogs, prompt wording and the quick lead, are in
+[this file at `39db068`](https://github.com/EchoBrain-org/echo-brain/blob/39db06838be3731c31c5d506ca5c16d5cd9bd842/tools/evals/ask-blocks/README.md).
+ADR-0051 cites three of its sections. The code for those experiments is at [`1f2e20e`](https://github.com/EchoBrain-org/echo-brain/blob/1f2e20e3627ce2f0e8bedf753f4333526fa8a084/tools/evals/ask-blocks/README.md).
 
 ## Cases (pre-registered)
 
@@ -65,8 +71,8 @@ people it may name, and, for two cases, a trap.
    the evidence it is given, without a network call.
 2. Each case runs three times through the kernel end to end. Only the
    writer's call goes to the model. The kernel's own prompt, block catalog,
-   reply schema and output room (2,000 tokens), its reading and checks, its
-   one repair and its downgrades decide what is released; the harness adds no
+   reply schema and output room, its reading and checks, its one repair and its
+   downgrades decide what is released; the harness adds no
    repair. The report keeps each writer call's prompts, raw reply and usage,
    and the released answer. Calls run four at a time.
 3. What is graded is the released answer: its part's `blocks`, read into
@@ -157,15 +163,11 @@ node tools/evals/ask-blocks/run.mjs --run --credential-file /absolute/private/cr
   --case-set wording --writer claude-account --claude-executable /absolute/path/to/claude
 ```
 
-They were their own evaluation, `tools/evals/ask-wording`, until 2026-11-08,
-when its runner was folded into this one; its cases moved here byte for byte,
-so their SHA-256 was unchanged until a follow-up lost its check later that day
-(see "Follow-ups without a check"), and its grading is unchanged; its records
-follow the block records below. A wording run's report keeps, as its own did, case
-ids, each trial's statements, lead and grade (synthetic text), the writer
-prompt's SHA-256 and model metadata; never prompts, raw replies, credentials
-or provider payloads. It exits 0 when a complete run passes all three rules
-(the wording ships), 1 otherwise, and 2 on a usage error.
+A wording run's report keeps case ids, each trial's statements, lead and grade
+(synthetic text), the writer prompt's SHA-256 and model metadata. It never keeps
+prompts, raw replies, credentials or provider payloads. It exits 0 when a
+complete run passes all three rules (the wording ships), 1 otherwise, and 2 on a
+usage error.
 
 Written before any run. Cases live in [`wording-cases.json`](wording-cases.json).
 The asker is Noor Haddad; today is 2026-10-26 in America/Los_Angeles.
@@ -195,9 +197,8 @@ deterministic: no model judge.
 - **Words** are runs of letters and digits, joined across an inner hyphen, dot,
   underscore or apostrophe, ignoring case: a release name is one word, quotes
   and punctuation are none.
-- **The lead** is the statements of the answer's first part's `answer` block
-  (layout v1's `lead` block in the 2026-10-26 result), or, without one, its
-  first statement.
+- **The lead** is the statements of the answer's first part's `answer` block,
+  or, without one, its first statement.
 - **The answer's text** is every part's statements and gap. It includes the
   statements code writes for a table row, a timeline event, a card fact and a
   quote, so a long identifier that titles a card is written once in each of its
@@ -221,23 +222,13 @@ on the code before a change is reported beside it, with each trial's mean and
 longest shared run, its lead's length, and how many times long identifiers were
 written.
 
-## Follow-ups without a check, 2026-11-08
-
-With sweeps retired, a follow-up carries no latest check
-([ADR-0040](../../../docs/decisions/ADR-0040-follow-ups-as-ask-evidence.md)).
-The four follow-ups in `cases.json` and the one in `wording-cases.json` lost
-their `check` objects, so both files' SHA-256 changed, and the writer is no
-longer told a follow-up's latest check. A record above is not comparable with
-a later run on a case that holds a follow-up. The rules, measures and
-thresholds are unchanged.
-
 ## Follow-up cases (pre-registered), 2026-11-18
 
 [ADR-0053](../../../docs/decisions/ADR-0053-chat-answers-may-carry-cards.md):
 when the request saves follow-ups, Ask's writer is also told to draft a task
 the person asks to hand on or track, or clearly describes, and to draft none
 otherwise. The model decides; code only checks each draft. This set measures
-that decision and the draft's fields. Nothing here is run yet.
+that decision and the draft's fields.
 
 - Cases: `follow-ups-cases.json`, five, synthetic, asked on Wednesday
   2026-11-18 at 10:00 in America/Los_Angeles by Noor Haddad: a clear request
@@ -273,8 +264,9 @@ research advises, the writer decides. The writer places a `list` block (the
 whole list, narrowed by one row fact with `where`, or hand-picked by
 `members`) and code fills it from the desk; code no longer states a list
 because research labelled a need. This set measures whether the writer
-places the lists a question needs, and only those. It is written before any
-run; nothing here is run yet.
+places the lists a question needs, and only those. It was written before any
+run. The change passed the gate on the Claude account route before ADR-0054 was
+accepted; its OpenRouter half had not been run then.
 
 - Cases: `lists-cases.json`, seven, synthetic, one program (THERM), asked
   on 2026-10-08 at 10:00 in America/Los_Angeles by Noor Haddad. Each lists
@@ -346,9 +338,12 @@ node tools/evals/ask-blocks/run.mjs --run --case-set lists \
 
 ## Limits
 
-- One model route and synthetic items only, and the writer is the only model
-  step: research is scripted and reads no list, so code-written list tables
-  are not exercised.
+- Every item is synthetic, and the writer is the only model step, because
+  research is scripted. Only the list cases exercise the list tables that code
+  fills.
+- Since 2026-11-08 a follow-up in these cases carries no latest check. A result
+  from before then does not compare with a later run on a case that holds a
+  follow-up.
 - The Claude account route can show the writer the real date beside the case's
   own, so an answer can name the wrong today. Run both sides of a comparison on
   one day.
