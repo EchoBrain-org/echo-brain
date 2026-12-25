@@ -82,7 +82,6 @@ const meeting = (): MeetingDocument => ({
     observed_at: "2026-08-22T02:04:04.005Z",
     normalizer_version: SOURCE.version,
   },
-  capture: { state: "complete", components: [] },
   participants: [],
   content: [
     {
@@ -91,7 +90,6 @@ const meeting = (): MeetingDocument => ({
       text: "Keep the live source lean.",
     },
   ],
-  artifacts: [],
 });
 
 const decisions = (value: MeetingDocument): DecisionSet => ({
@@ -529,7 +527,6 @@ describe("admitted meeting-processing cycle", () => {
     const sameInput = {
       ...meeting(),
       provenance: { ...meeting().provenance, canonical_revision: "sha256:folder-change", observed_at: "2026-08-22T03:00:00.000Z" },
-      extensions: { "fixture-source": { folder_membership: [] } },
     };
     await expect(run(sameInput)).resolves.toMatchObject(held);
     Object.assign(admitted.source, { cursor: fixtureCursor("2026-08-22T03:00:00.000Z") });
@@ -889,11 +886,6 @@ describe("admitted meeting-processing cycle", () => {
       provenance: {
         ...original.provenance,
         canonical_revision: "sha256:folder-only",
-      },
-      extensions: {
-        "fixture-source": {
-          folder_membership: [{ id: "folder-notes", name: "notes" }],
-        },
       },
       content: [
         {

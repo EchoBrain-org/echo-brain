@@ -1,4 +1,3 @@
-import { isCanonicalPersonEmail } from "@echo-brain/organization-authority-kernel/shared/person-email-rules";
 import type { AdapterIdentity } from "./adapter.js";
 import type { DecisionSet, ExtractedSignal } from "./decision.js";
 import type {
@@ -122,9 +121,6 @@ const text: Check = (value, label) => nonEmptyString(value, label);
 const optionalText: Check = (value, label) => optionalNonEmptyString(value, label);
 const optionalAt: Check = (value, label) => optionalTimestamp(value, label);
 const json: Check = (value, label) => metadata(value, label);
-const flag: Check = (value, label) => {
-  if (typeof value !== 'boolean') throw new Error(`${label} must be a boolean`);
-};
 
 function among(...allowed: string[]): (value: unknown, label: string) => void {
   return (value, label) => oneOf(value, allowed, label);
@@ -155,22 +151,6 @@ const PARTICIPANT: Readonly<Record<string, Check>> = {
   identities: optional(list(record({ kind: among('source', 'email', 'phone', 'other'), value: text }),
     (identity: MeetingParticipantIdentity) => `${identity.kind}:${identity.value}`)),
   roles: optional(list(among('organizer', 'host', 'invitee', 'attendee', 'speaker', 'note_taker', 'bot'), (role: string) => role)),
-  response_status: optional(among('accepted', 'declined', 'tentative', 'unknown')),
-  attendance: optional(among('attended', 'no_show', 'unknown')),
-  organization: optional(record({ name: optionalText, domain: optionalText })),
-  is_external: optional(flag),
-  metadata: json,
-};
-
-const CAPTURE: Readonly<Record<string, Check>> = {
-  state: among('complete', 'partial', 'processing', 'unavailable', 'deleted'),
-  components: list(record({
-    kind: among('metadata', 'participants', 'agenda', 'summary', 'notes', 'transcript', 'chat', 'recording', 'attachments', 'artifacts', 'other'),
-    state: among('available', 'empty', 'pending', 'not_provided', 'forbidden', 'failed'),
-    reason: optionalText,
-    metadata: json,
-  })),
-  warnings: optional(list((warning, label) => nonEmptyString(warning, label))),
 };
 
 const TIMES = ['scheduled_start_at', 'scheduled_end_at', 'actual_start_at', 'actual_end_at'] as const;
@@ -270,50 +250,6 @@ function provenance(expectedSource: (AdapterIdentity & { kind: 'meeting-source' 
   };
 }
 
-function context(participantsById: ReadonlyMap<string, MeetingParticipant>): Readonly<Record<string, Check>> {
-  return {
-    owner_participant_id: optional((value, label) => {
-      nonEmptyString(value, label);
-      const owner = participantsById.get(value);
-      if (owner === undefined) throw new Error(`${label} does not resolve`);
-      const ownerEmails = (owner.identities ?? []).filter(
-        (identity) => identity.kind === 'email' && isCanonicalPersonEmail(identity.value),
-      );
-      if (ownerEmails.length !== 1) throw new Error(`${label} must resolve to one canonical email identity`);
-    }),
-    calendar: optional(record({
-      event_id: optionalText,
-      organizer_participant_id: optional((value, label) => {
-        nonEmptyString(value, label);
-        if (!participantsById.has(value)) throw new Error(`${label} does not resolve`);
-      }),
-    })),
-    location: optional(record({ kind: optional(among('virtual', 'physical', 'hybrid')), name: optionalText, join_reference: optionalText })),
-    scopes: optional(list(record({
-      kind: among('domain', 'team', 'project', 'customer', 'topic'),
-      value: text,
-      origin: among('source', 'adapter_config'),
-    }))),
-    labels: optional(list((label_, label) => nonEmptyString(label_, label))),
-    language: optionalText,
-    meeting_type: optionalText,
-    metadata: json,
-  };
-}
-
-const GOVERNANCE: Readonly<Record<string, Check>> = {
-  sensitivity: optional(among('public', 'internal', 'confidential', 'restricted')),
-  consent: optional(list(record({
-    purpose: among('recording', 'transcription', 'analysis', 'distribution'),
-    status: among('granted', 'denied', 'unknown', 'not_required'),
-    recorded_at: optionalAt,
-    source_reference: optionalText,
-  }))),
-  retention_until: optionalAt,
-  redaction_state: optional(among('none', 'partial', 'full')),
-  metadata: json,
-};
-
 export function assertCanonicalMeetingDocument(
   value: unknown,
   expectedSource?: AdapterIdentity & { kind: 'meeting-source' },
@@ -326,24 +262,15 @@ export function assertCanonicalMeetingDocument(
     },
     id: text,
     title: optionalText,
-    description: optionalText,
-    lifecycle: optional(among('scheduled', 'active', 'completed', 'cancelled', 'deleted', 'unknown')),
     time: optional(meetingTime),
-    capture: record(CAPTURE),
     participants: list((item, label) => {
       fields(item, label, PARTICIPANT);
       const participant = item as MeetingParticipant;
       if (participantsById.has(participant.id)) throw new Error('meeting participant ids must be unique');
       participantsById.set(participant.id, participant);
     }),
-    artifacts: (artifacts, label) => {
-      if (array(artifacts, label).length !== 0) throw new Error(`${label} must be empty`);
-    },
     content: list(record(contentBlock(participantsById, blockIds))),
     provenance: provenance(expectedSource),
-    context: optional(record(context(participantsById))),
-    governance: optional(record(GOVERNANCE)),
-    extensions: json,
   });
 }
 

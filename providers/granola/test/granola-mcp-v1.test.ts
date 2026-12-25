@@ -118,11 +118,9 @@ describe('verified Granola MCP contract', () => {
       [`${id}:summary`, 'summary', 'source_ai', 'Ship <pilot>.'],
       [`${id}:transcript:0`, 'transcript', 'imported', 'Microphone: agree. System audio: ship.'],
     ]);
-    expect(normalized.capture.components).toContainEqual({ kind: 'notes', state: 'available' });
     expect(normalized.content.find(block => block.kind === 'transcript')?.speaker_participant_id).toBeUndefined();
     const withoutNotes = normalizeMcp({ ...detail, private_notes: '' });
     expect(withoutNotes.content.map(block => block.kind)).toEqual(['summary']);
-    expect(withoutNotes.capture.components).toContainEqual({ kind: 'notes', state: 'empty' });
     expect(normalizeGranolaMeetingV1(content, normalized.provenance.source, '2026-10-07T00:00:00.000Z').provenance.canonical_revision).toBe(normalized.provenance.canonical_revision);
     for (const edited of [{ ...detail, summary: 'Hold the pilot.' }, { ...detail, private_notes: 'Owner notes, revised.' }]) {
       expect(normalizeGranolaMeetingV1(granolaMcpMeetingContentV1(edited, transcript), source, '2026-10-07T00:00:00.000Z').provenance.canonical_revision).not.toBe(normalized.provenance.canonical_revision);
@@ -149,7 +147,6 @@ describe('verified Granola MCP contract', () => {
       ['Dana', [], undefined],
     ]);
     expect(normalized.content).toEqual([expect.objectContaining({ kind: 'summary', text: 'Ship it.' })]);
-    expect(normalized.extensions?.['granola']).toMatchObject({ provider_fields: { mcp_known_participants: known } });
   });
   it('structures known participants written one per line with a trailing (email), as Granola writes them now', () => {
     const known = '\n    Maya Chen (note creator) from Lumen, Inc. (Maya@Lumen.test)\n    Tom Ross from Acme (tom@acme.test)\n    Ops (not an email)\n    Dana, Lee\n    ';

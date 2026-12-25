@@ -38,7 +38,7 @@ function meeting(): MeetingDocument {
     schema_version: 1,
     id: "meeting-1",
     provenance: { source: { kind: "meeting-source", adapter_id: "meeting", instance_id: "connection", version: "1" }, external_id: "meeting-1", canonical_revision: "revision-1", observed_at: at, normalizer_version: "1" },
-    capture: { state: "complete", components: [] }, participants: [], artifacts: [],
+    participants: [],
     content: [{ id: "note-1", kind: "note", text: "Hardware needs the software interface." }],
   };
 }

@@ -32,8 +32,8 @@ different parts of the answer; no single meeting contains the complete truth.
 | Commercial exception review | The first 10 receive a private, time-bounded price exception. | Only me |
 
 Audrey, a team member who attended none of the meetings, asks the hero
-question. Zhen is the canonical meeting owner and reviews the proposals on the
-desktop or in the Slack DM copy. The authenticated human who approves a record is preserved as
+question. Zhen owns the source the meetings come from and reviews the proposals on
+the desktop or in the Slack DM copy. The authenticated human who approves a record is preserved as
 its V4 `final_approver`; ECHO does not infer a decision maker or action assignee
 from transcript speakers.
 

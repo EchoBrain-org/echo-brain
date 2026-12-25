@@ -42,11 +42,8 @@ function fixtureInput(identities) {
       observed_at: now,
       normalizer_version: identities.source.version,
     },
-    capture: { state: "complete", components: [] },
     participants: [{ id: "owner", display_name: "Core Owner", identities: [{ kind: "email", value: "core-owner@example.test" }] }],
     content: [{ id: "block-1", kind: "note", text }],
-    artifacts: [],
-    context: { owner_participant_id: "owner" },
   };
   const decisions = {
     schema_version: 1,

@@ -15,9 +15,9 @@ logs, state databases, indexing commands, or an internal approval dashboard.
 ## Prerequisites
 
 - Run only in the isolated staging environment.
-- Use the runtime containing canonical `context.owner_participant_id`, the
-  approval core (desktop card and Slack DM copy), approved V4 record
-  publication, search reconciliation, and Ask ECHO answer composition.
+- Use the runtime containing the approval core (desktop card and Slack DM
+  copy), approved V4 record publication, search reconciliation, and Ask ECHO
+  answer composition.
 - Configure the synthetic source identity as
   `synthetic-demo-source/customer-demo/1.0.0`.
 - Replace `owner@example.test` in all meetings with one lowercase staging member
@@ -61,8 +61,7 @@ startup result other than `processing: "active"` is a stop condition.
 1. Validate all four JSON documents against the canonical MeetingDocument runtime
    validator and the configured synthetic source identity.
 2. Confirm every transcript block's speaker reference resolves to one participant.
-3. Confirm `zhen` has exactly one canonical email and is the
-   `context.owner_participant_id` in every meeting.
+3. Confirm `zhen` has exactly one lowercase email in every meeting.
 4. Confirm the three team-shared meetings and the Only-me meeting use distinct
    stable external IDs and revisions.
 5. Confirm no expected signal or expected answer from `expectations.json` enters
@@ -251,7 +250,7 @@ The demo passes only when all checks below are true:
 - [ ] Four canonical meetings validate without a demo-only runtime schema.
 - [ ] Every meeting contains 3-5 participants and natural attributed dialogue.
 - [ ] No runtime meeting contains extraction labels or expected outputs.
-- [ ] The correct canonical owner receives each proposal (and its Slack DM copy, if linked).
+- [ ] The owner receives each proposal (and its Slack DM copy, if linked).
 - [ ] Each card displays the complete approval bundle and evidence.
 - [ ] The all-28 suggestions are not represented as approved/current decisions.
 - [ ] Before approval, the main question returns no facts or citations.

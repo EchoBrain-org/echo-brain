@@ -80,8 +80,8 @@ it('runs the unchanged extraction prompt, schema and evidence checks through one
     },
   });
   const meeting: MeetingDocument = { schema_version: 1, id: 'synthetic-meeting', title: 'Synthetic decision',
-    capture: { state: 'complete', components: [{ kind: 'notes', state: 'available' }] }, participants: [],
-    content: [{ id: 'note', kind: 'note', text: 'Use vendor X for hosting' }], artifacts: [],
+    participants: [],
+    content: [{ id: 'note', kind: 'note', text: 'Use vendor X for hosting' }],
     provenance: { source: { kind: 'meeting-source', adapter_id: 'synthetic-source', instance_id: 'synthetic-source', version: '1.0.0' },
       external_id: 'synthetic-meeting', canonical_revision: 'sha256:synthetic', observed_at: '2026-11-03T00:00:00.000Z', normalizer_version: '1.0.0' } };
   const result = await processor.extract(meeting, { processor_version: processor.identity.version });

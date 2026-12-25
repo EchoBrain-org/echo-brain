@@ -2,8 +2,6 @@
   "schema_version": 1,
   "id": "synthetic-demo-northstar-revenue-signal-calibration-2026-08-24",
   "title": "Revenue signal calibration",
-  "description": "Working session to align the Echo evaluation scope with evidence of durable adoption.",
-  "lifecycle": "completed",
   "provenance": {
     "source": {
       "kind": "meeting-source",
@@ -22,31 +20,6 @@
       "synthetic": true,
       "scenario": "northstar-rollout"
     }
-  },
-  "capture": {
-    "state": "complete",
-    "components": [
-      {
-        "kind": "metadata",
-        "state": "available"
-      },
-      {
-        "kind": "participants",
-        "state": "available"
-      },
-      {
-        "kind": "summary",
-        "state": "available"
-      },
-      {
-        "kind": "transcript",
-        "state": "available"
-      },
-      {
-        "kind": "artifacts",
-        "state": "empty"
-      }
-    ]
   },
   "participants": [
     {
@@ -67,14 +40,7 @@
         "host",
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false
+      ]
     },
     {
       "id": "anika-patel",
@@ -92,17 +58,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "VP Product"
-      }
+      ]
     },
     {
       "id": "colin-ellis",
@@ -120,17 +76,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "Account Executive"
-      }
+      ]
     },
     {
       "id": "jules-martin",
@@ -148,17 +94,7 @@
       "roles": [
         "attendee",
         "speaker"
-      ],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "Product Analytics"
-      }
+      ]
     }
   ],
   "content": [
@@ -385,7 +321,6 @@
       "source_external_id": "demo-turn-001-14"
     }
   ],
-  "artifacts": [],
   "time": {
     "scheduled_start_at": "2026-08-24T16:00:00.000Z",
     "scheduled_end_at": "2026-08-24T16:30:00.000Z",
@@ -393,66 +328,5 @@
     "actual_end_at": "2026-08-24T16:05:42.000Z",
     "timezone": "America/Los_Angeles",
     "all_day": false
-  },
-  "context": {
-    "owner_participant_id": "zhen",
-    "calendar": {
-      "event_id": "demo-calendar-event-001",
-      "organizer_participant_id": "zhen"
-    },
-    "location": {
-      "kind": "virtual",
-      "name": "ECHO Video",
-      "join_reference": "demo://northstar/revenue-signal-calibration"
-    },
-    "scopes": [
-      {
-        "kind": "customer",
-        "value": "Echo",
-        "origin": "source"
-      },
-      {
-        "kind": "project",
-        "value": "Echo evaluation",
-        "origin": "source"
-      },
-      {
-        "kind": "team",
-        "value": "Revenue",
-        "origin": "source"
-      }
-    ],
-    "labels": [
-      "synthetic",
-      "customer-demo",
-      "northstar",
-      "not-a-real-meeting"
-    ],
-    "language": "en",
-    "meeting_type": "working-session",
-    "metadata": {
-      "synthetic": true
-    }
-  },
-  "governance": {
-    "sensitivity": "internal",
-    "consent": [
-      {
-        "purpose": "transcription",
-        "status": "granted",
-        "recorded_at": "2026-08-24T16:00:00.000Z",
-        "source_reference": "demo-consent-northstar-001"
-      },
-      {
-        "purpose": "analysis",
-        "status": "granted",
-        "recorded_at": "2026-08-24T16:00:00.000Z",
-        "source_reference": "demo-consent-northstar-001"
-      }
-    ],
-    "redaction_state": "none",
-    "metadata": {
-      "synthetic": true
-    }
   }
 }

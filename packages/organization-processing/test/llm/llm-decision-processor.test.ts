@@ -38,13 +38,6 @@ const meeting: MeetingDocument = {
   schema_version: 1,
   id: 'meeting-llm-1',
   title: 'Vendor selection sync',
-  capture: {
-    state: 'complete',
-    components: [
-      { kind: 'summary', state: 'available' },
-      { kind: 'transcript', state: 'available' },
-    ],
-  },
   participants: [
     { id: 'participant-zhen', display_name: 'Zhen' },
     { id: 'participant-ada', display_name: 'Ada' },
@@ -70,7 +63,6 @@ const meeting: MeetingDocument = {
     },
     { id: 'transcript-2', kind: 'transcript', text: "I'll send the signed copy tonight.", speaker_participant_id: 'participant-zhen' },
   ],
-  artifacts: [],
   provenance: {
     source: {
       kind: 'meeting-source',

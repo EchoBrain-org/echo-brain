@@ -17,10 +17,8 @@ function meeting(content: readonly MeetingContentBlock[], extra: Partial<Meeting
       observed_at: "2026-10-10T00:00:00.000Z",
       normalizer_version: "1.0.0",
     },
-    capture: { state: "complete", components: [] },
     participants: [],
     content,
-    artifacts: [],
     ...extra,
   };
 }

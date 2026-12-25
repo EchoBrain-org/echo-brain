@@ -60,12 +60,10 @@ export const meeting: MeetingDocument = {
     observed_at: ADVANCED_AT,
     normalizer_version: "2.2.0",
   },
-  capture: { state: "complete", components: [] },
   participants: [],
   content: [
     { id: "block-1", kind: "note", text: "Ship the cohort onboarding." },
   ],
-  artifacts: [],
 };
 
 export const decisions: DecisionSet = {

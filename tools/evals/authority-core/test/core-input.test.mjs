@@ -50,8 +50,7 @@ test("statically admits the authenticated owner and replays immutable offered ev
         source: coreInputIdentities.source, external_id: "meeting-1", canonical_revision: canonicalSha256({ text }),
         observed_at: "2026-09-06T00:00:00.000Z", normalizer_version: coreInputIdentities.source.version,
       },
-      capture: { state: "complete", components: [] }, participants: [],
-      content: [{ id: "block-1", kind: "note", text }], artifacts: [],
+      participants: [], content: [{ id: "block-1", kind: "note", text }],
     };
     const decisions = {
       schema_version: 1, meeting_id: meeting.id, meeting_revision: meeting.provenance.canonical_revision,

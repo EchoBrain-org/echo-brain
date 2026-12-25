@@ -38,21 +38,17 @@ export class StagingSyntheticMeetingStoreV1 {
         throw new AuthorityOperationError('invalid_request', 'Synthetic meeting storage limit reached');
       }
       const meeting: MeetingDocument = {
-        schema_version: 1, id: input.id, title: `SYNTHETIC STAGING - ${input.title}`, lifecycle: 'completed',
+        schema_version: 1, id: input.id, title: `SYNTHETIC STAGING - ${input.title}`,
         provenance: { source: identity, external_id: input.id, canonical_revision: digest, observed_at: new Date().toISOString(),
           normalizer_version: 'staging-synthetic-meeting-v1', metadata: { synthetic: true, environment: 'staging' } },
         ...(input.started_at === undefined ? {} : { time: { actual_start_at: input.started_at,
           ...(input.ended_at === undefined ? {} : { actual_end_at: input.ended_at }),
           ...(input.time_zone === undefined ? {} : { timezone: input.time_zone }) } }),
-        capture: { state: 'complete', components: [{ kind: 'metadata', state: 'available' },
-          ...(input.notes.trim() ? [{ kind: 'notes' as const, state: 'available' as const }] : []),
-          ...(input.transcript.trim() ? [{ kind: 'transcript' as const, state: 'available' as const }] : [])] },
-        participants: [], artifacts: [],
+        participants: [],
         content: [
           ...(input.notes.trim() ? [{ id: 'custom-notes', kind: 'note' as const, origin: 'unknown' as const, text: input.notes }] : []),
           ...(input.transcript.trim() ? [{ id: 'custom-transcript', kind: 'transcript' as const, origin: 'unknown' as const, text: input.transcript }] : []),
         ],
-        context: { labels: ['synthetic', 'staging-only', 'not-a-real-meeting'], metadata: { synthetic: true, purpose: 'custom-meeting-rehearsal' } },
       };
       assertCanonicalMeetingDocument(meeting);
       this.db.prepare('INSERT INTO staging_custom_meetings_v1 VALUES (?,?,?,?)').run(identity.instance_id, input.id, digest, canonicalJson(meeting));

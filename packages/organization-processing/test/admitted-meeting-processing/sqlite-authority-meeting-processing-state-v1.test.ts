@@ -595,9 +595,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
         ...meeting.provenance,
         canonical_revision: "sha256:note-folder",
       },
-      extensions: {
-        "fixture-source": { folder_membership: [{ id: "folder-1", name: "notes" }] },
-      },
     };
     const duplicate = await state.stageCandidate({
       admission: current,
@@ -670,11 +667,6 @@ it.each([["desktop", "approve"], ["desktop", "reject"], ["slack", "approve"], ["
       provenance: {
         ...edited.provenance,
         canonical_revision: "sha256:note-policy",
-      },
-      extensions: {
-        "fixture-source": {
-          folder_membership: [{ id: "folder-r", name: "echo-restricted" }],
-        },
       },
     };
     const third = await state.stageCandidate({

@@ -34,14 +34,12 @@ function meeting(overrides: Partial<MeetingDocument> = {}): MeetingDocument {
       observed_at: "2026-08-27T00:00:00.000Z",
       normalizer_version: "1.0.0",
     },
-    capture: { state: "complete", components: [] },
     title: "Planning",
     participants: [
       { id: "person-1", display_name: "Ada" },
       { id: "person-2", display_name: "Grace" },
     ],
     content: [{ id: "block-1", kind: "note", text: "Ship the beta." }],
-    artifacts: [],
     ...overrides,
   };
 }

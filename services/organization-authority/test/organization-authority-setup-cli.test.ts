@@ -684,7 +684,6 @@ function fictionalFixtureDirectory(): string {
     schema_version: 1,
     id,
     title,
-    lifecycle: "completed",
     provenance: {
       source: { kind: "meeting-source", adapter_id: "fictional-fixtures", instance_id: "fixtures", version: "1.0.0" },
       external_id: id,
@@ -692,10 +691,8 @@ function fictionalFixtureDirectory(): string {
       observed_at: "2026-10-01T00:00:00.000Z",
       normalizer_version: "fictional-fixtures-v1",
     },
-    capture: { state: "complete", components: [] },
     participants: [],
     content: [{ id: "note-1", kind: "note", text: `${title}: the team agreed on the next step.` }],
-    artifacts: [],
   });
   writeFileSync(join(directory, "01-roadmap-review.json"), JSON.stringify(meeting("fictional-roadmap-review", "Roadmap review")));
   writeFileSync(join(directory, "02-budget-sync.json"), JSON.stringify(meeting("fictional-budget-sync", "Budget sync")));

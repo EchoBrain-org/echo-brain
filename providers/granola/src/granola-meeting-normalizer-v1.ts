@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
-  JsonObject, JsonValue, MeetingContentBlock,
+  JsonValue, MeetingContentBlock,
   MeetingDocument, MeetingParticipant,
 } from "@echo-brain/organization-processing/core";
 
@@ -230,73 +230,6 @@ function noteContent(note: GranolaMeetingContentInputV1): MeetingContentBlock[] 
   return blocks;
 }
 
-function sourceExtensions(note: GranolaMeetingContentInputV1): JsonObject | undefined {
-  const granola = sanitizeJson({ provider_fields: note.provider_fields });
-  return isPlainObject(granola) && Object.keys(granola).length > 0
-    ? { granola: granola as JsonObject }
-    : undefined;
-}
-
-function captureState(
-  note: GranolaMeetingContentInputV1,
-  participants: readonly MeetingParticipant[],
-  content: readonly MeetingContentBlock[],
-): MeetingDocument["capture"] {
-  const summaryAvailable = content.some((block) => block.kind === "summary");
-  const transcriptAvailable = content.some(
-    (block) => block.kind === "transcript",
-  );
-  const summaryState =
-    note.summary_markdown === undefined
-      ? "not_provided"
-      : summaryAvailable
-        ? "available"
-        : "empty";
-  const transcriptState =
-    note.transcript === undefined
-      ? "not_provided"
-      : transcriptAvailable
-        ? "available"
-        : "empty";
-  const notesState =
-    note.private_notes_markdown === undefined
-      ? "not_provided"
-      : content.some((block) => block.kind === "note")
-        ? "available"
-        : "empty";
-  return {
-    state:
-      summaryState === "available" && transcriptState === "available" && !note.transcript_truncated
-        ? "complete"
-        : "partial",
-    components: [
-      { kind: "metadata", state: "available" },
-      {
-        kind: "participants",
-        state: participants.length === 0 ? "empty" : "available",
-      },
-      {
-        kind: "summary",
-        state: summaryState,
-      },
-      {
-        kind: "transcript",
-        state: transcriptState,
-        ...(note.transcript_truncated ? { reason: "Only the start of the transcript was captured." } : {}),
-      },
-      { kind: "agenda", state: "not_provided" },
-      { kind: "notes", state: notesState },
-      { kind: "chat", state: "not_provided" },
-      { kind: "recording", state: "not_provided" },
-      { kind: "attachments", state: "not_provided" },
-      { kind: "artifacts", state: "empty" },
-    ],
-    ...(transcriptAvailable
-      ? { warnings: [...(note.transcript_truncated ? ["Transcript shortened at the acquisition limit."] : []), "Some Granola transcript turns did not include usable speaker metadata."] }
-      : {}),
-  };
-}
-
 export function normalizeGranolaMeetingV1(
   note: GranolaMeetingContentInputV1,
   source: MeetingDocument["provenance"]["source"],
@@ -307,7 +240,6 @@ export function normalizeGranolaMeetingV1(
   const distinctNames = new Set(names).size < names.length ? participants.map(person => person.id) : undefined;
   const content = noteContent(note);
   const time = meetingTime(note);
-  const extensions = sourceExtensions(note);
   const sourceCreatedAt = normalizedIso(note.created_at) ?? undefined;
   return {
     schema_version: 1,
@@ -316,8 +248,6 @@ export function normalizeGranolaMeetingV1(
     ...(time === undefined ? {} : { time }),
     participants,
     content,
-    artifacts: [],
-    capture: captureState(note, participants, content),
     provenance: {
       source: source,
       external_id: note.id,
@@ -329,6 +259,5 @@ export function normalizeGranolaMeetingV1(
         : { source_created_at: sourceCreatedAt }),
       ...(isNonEmptyString(note.web_url) ? { source_url: note.web_url } : {}),
     },
-    ...(extensions === undefined ? {} : { extensions }),
   };
 }

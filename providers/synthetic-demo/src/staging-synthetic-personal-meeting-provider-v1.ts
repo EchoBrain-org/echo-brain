@@ -90,13 +90,7 @@ export function stagingSyntheticCanaryMeetingV1(releaseId: string): MeetingDocum
   stagingSyntheticCanaryEntryV1(releaseId);
   const body = {
     title: `SYNTHETIC STAGING CANARY ${releaseId} - Release approval check`,
-    lifecycle: "completed" as const,
     time: stagingSyntheticCanaryMeetingTimeV1(releaseId),
-    capture: { state: "complete" as const, components: [
-      { kind: "metadata" as const, state: "available" as const },
-      { kind: "notes" as const, state: "available" as const },
-      { kind: "transcript" as const, state: "available" as const },
-    ] },
     participants: [{ id: "staging-owner", display_name: "Staging canary owner", roles: ["organizer" as const] }],
     content: [
       { id: "synthetic-decision", kind: "note" as const, origin: "unknown" as const,
@@ -108,9 +102,6 @@ export function stagingSyntheticCanaryMeetingV1(releaseId: string): MeetingDocum
       { id: "synthetic-transcript", kind: "transcript" as const, origin: "unknown" as const, speaker_participant_id: "staging-owner",
         text: `Synthetic staging canary transcript. The staging owner confirms release ${releaseId} requires owner approval. This is synthetic and not a real meeting.` },
     ],
-    artifacts: [],
-    context: { labels: ["synthetic-staging-canary", "synthetic", "not-a-real-meeting"],
-      metadata: { synthetic: true, purpose: "release-approval-rehearsal", release_id: releaseId } },
   };
   return {
     schema_version: 1,
