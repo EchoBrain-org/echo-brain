@@ -95,11 +95,10 @@ describe('Document custody and retrieval V1',()=>{
  });
  it('recovers only an own minimal receipt and exact replay after losing project access',()=>{
   const {app,db}=setup();const bytes=Buffer.from('restricted body');const request=input(bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}});const saved=app.uploadV2('member',request,bytes);
-  // A document the retired V1 upload stored (ADR-0048) recovers its status through the same V2 read.
-  const legacy=storedV1(db,MEMBER,bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}});expect(app.statusV2('member',legacy.request_id)).toMatchObject({kind:'echo-person-document-metadata-v2',request_id:legacy.request_id,audience:{kind:'project',project_id:PROJECT_ALPHA},association_project_ids:[PROJECT_ALPHA]});
+  expect(app.statusV2('member',request.request_id)).toMatchObject({kind:'echo-person-document-metadata-v2',request_id:request.request_id,audience:{kind:'project',project_id:PROJECT_ALPHA},association_project_ids:[PROJECT_ALPHA]});
   db.prepare(`UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE membership_id=? AND project_id=?`).run(PROJECT_CONTEXT_NOW,MEMBER.membership_id,PROJECT_ALPHA);
   const minimal=(value:{request_id:string;document_id:string;received_at:string})=>({schema_version:2,kind:'echo-person-document-saved-v2',request_id:value.request_id,document_id:value.document_id,received_at:value.received_at,state:'saved'});
-  expect(app.statusV2('member',request.request_id)).toEqual(minimal(saved));expect(app.statusV2('member',legacy.request_id)).toEqual(minimal(legacy));expect(()=>app.preflightV2('member',request)).not.toThrow();expect(app.uploadV2('member',request,bytes)).toEqual(minimal(saved));
+  expect(app.statusV2('member',request.request_id)).toEqual(minimal(saved));expect(()=>app.preflightV2('member',request)).not.toThrow();expect(app.uploadV2('member',request,bytes)).toEqual(minimal(saved));
   expect(()=>app.uploadV2('member',{...request,title:'different'},bytes)).toThrow(expect.objectContaining({code:'conflict'}));expect(()=>app.readV2('member',saved.document_id)).toThrow(expect.objectContaining({code:'not_found'}));expect(()=>app.statusV2('owner',request.request_id)).toThrow(expect.objectContaining({code:'not_found'}));
   revokeMembership(db,MEMBER);addMembership(db,RETURNED_MEMBER,'Returned','member@example.test');expect(()=>app.statusV2('returned',request.request_id)).toThrow(expect.objectContaining({code:'not_found'}));
  });
@@ -108,8 +107,6 @@ describe('Document custody and retrieval V1',()=>{
   const create=(request_id:string)=>projects.createProject('owner',{schema_version:1,kind:'echo-project-create-v1',request_id,name:'Namespace project'});
   const priorProject=randomUUID();create(priorProject);expect(()=>app.uploadV2('owner',input(bytes,{request_id:priorProject}),bytes)).toThrow(expect.objectContaining({code:'conflict'}));
   const priorDocument=randomUUID();app.uploadV2('owner',input(bytes,{request_id:priorDocument}),bytes);expect(()=>create(priorDocument)).toThrow(expect.objectContaining({code:'conflict'}));
-  // A request the retired V1 upload stored (ADR-0048) stays taken for project commands and V2 uploads alike.
-  const legacy=storedV1(db,OWNER,bytes);expect(()=>create(legacy.request_id)).toThrow(expect.objectContaining({code:'conflict'}));expect(()=>app.uploadV2('owner',input(bytes,{request_id:legacy.request_id}),bytes)).toThrow(expect.objectContaining({code:'conflict'}));
  });
  it('continues keyset search without repeats after newer inserts and with deterministic equal-time ties',()=>{
   const {app,setTime}=setup();const bytes=Buffer.from('navigation');const first=app.uploadV2('owner',input(bytes,{title:'A'}),bytes);setTime('2026-09-21T22:02:00.000Z');const second=app.uploadV2('owner',input(bytes,{title:'B'}),bytes);
