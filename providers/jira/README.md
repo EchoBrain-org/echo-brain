@@ -125,8 +125,9 @@ Nango stores and refreshes the tokens. ECHO reads the access token when a
 request needs it, keeps it only in that request's memory for a few minutes at
 most, and never asks for the refresh token.
 
-The client package in `client/` holds the wire contracts and the command
-fragment. Nango, SQLite and Authority code stay in this server package.
+The client package in `client/` holds the command fragment. The wire contracts
+are the shared ones in `packages/organization-api`. Nango, SQLite and Authority
+code stay in this server package.
 
 ## Configuration
 

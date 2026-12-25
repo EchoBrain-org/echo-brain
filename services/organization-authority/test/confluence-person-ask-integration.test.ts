@@ -56,8 +56,8 @@ it('catalogs, connects, maps, cites, and disconnects Confluence page evidence th
     const project_id = created.body.project_id as string;
     const mappingRead = { schema_version: 1, project_id };
     expect(await post('/v1/person/tools/confluence/project/read', mappingRead)).toMatchObject({ status: 200, body: { mapping: null, revision: null } });
-    const mapped = await post('/v1/person/tools/confluence/project/set', { ...mappingRead, request_id: randomUUID(), expected_revision: null, space_ids: ['123'] });
-    expect(mapped).toMatchObject({ status: 200, body: { mapping: { cloud_id: CLOUD, space_ids: ['123'] } } });
+    const mapped = await post('/v1/person/tools/confluence/project/set', { ...mappingRead, expected_revision: null, containers: ['123'] });
+    expect(mapped).toMatchObject({ status: 200, body: { mapping: { scope_id: CLOUD, containers: [{ id: '123', key: null }] } } });
     generate.mockClear(); confluenceFetch.mockClear(); vi.mocked(confluence.nango.connection).mockClear();
     const answer = await post('/v7/person/ask', { schema_version: 3, question: 'What did we decide for the release?', project_id });
     expect(answer.status).toBe(200);

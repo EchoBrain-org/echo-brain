@@ -6,7 +6,7 @@ import type { ProviderHttpApplicationV1, ProviderHttpRequestV1 } from '@echo-bra
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 
 type Command = { readonly access_token: string; readonly signal?: AbortSignal };
-interface PersonConnectionHttpPortV1 {
+export interface PersonConnectionHttpPortV1 {
   connect(input: Command): Promise<unknown>;
   status(input: Command & { readonly attempt: string }): Promise<unknown>;
   cancel(input: Command & { readonly attempt: string }): Promise<unknown>;
@@ -32,7 +32,6 @@ function personConnectionCommandV1(request: ProviderHttpRequestV1, displayName: 
   catch { throw new AuthorityOperationError('invalid_request', `${displayName} connection request is invalid`); }
 }
 
-/** Four fixed connection verbs; project and source routes remain owned by their provider. */
 export function createPersonConnectionHttpApplicationV1(
   connection: PersonConnectionHttpPortV1,
   provider: Readonly<{ id: string; display_name: string }>,

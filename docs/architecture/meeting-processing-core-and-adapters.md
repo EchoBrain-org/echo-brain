@@ -416,7 +416,7 @@ Sharing follows capabilities, so a provider reuses only the layers it needs:
 | --- | --- | --- |
 | Bounded JSON/UTF-8 reads, byte limits, abort/deadline handling and response cleanup | Jira, Confluence, Slack setup clients, Nango broker | URLs, HTTP/media-type policy, error meanings, retries and provider payloads |
 | Personal Nango connection lifecycle, binding store, connection HTTP/client contracts | Granola, Jira and Confluence | OAuth scopes, resource/account verification and API permissions |
-| Project mapping store and current project-grant fence | Jira and Confluence | Mapping shape, project/space discovery and visibility checks |
+| Project mapping contract, store, HTTP routes and current project-grant fence | Granola, Jira and Confluence | The form of a container id, container discovery and visibility checks |
 | Native Atlassian Document Format text normalization | Jira and Confluence | Requested representation and evidence section identity |
 | Registered live-source dispatch and Ask catalog | Jira and Confluence | Reader implementation and declared scope/capabilities |
 

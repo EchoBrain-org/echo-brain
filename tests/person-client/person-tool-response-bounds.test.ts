@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, validatePersonToolConnectV1, type PersonToolHostV1, type PersonToolVerbContextV1 } from '@echo-brain/organization-api';
+import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, validatePersonToolChoicesPageV1, validatePersonToolConnectV1, type PersonToolHostV1, type PersonToolVerbContextV1 } from '@echo-brain/organization-api';
 import { createConfluencePersonToolProviderV1 } from '@echo-brain/provider-confluence-client/person/confluence-tool-provider';
 import { createJiraPersonToolProviderV1 } from '@echo-brain/provider-jira-client/person/jira-tool-provider';
-import { validateConfluenceSpacesPageV1 } from '@echo-brain/provider-confluence-client/organization-api/confluence-project-mapping-v1';
 import { PersonAuthorityClient } from '../../src/product/person-client/authority-client.js';
 
 const uuid = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
 const spaces = Array.from({ length: 20 }, (_, index) => String(10n ** 19n + BigInt(index)));
-const mapping = (index: number) => ({ schema_version: 1 as const, project_id: `prj_${uuid(index)}`, revision: uuid(1), mapping: { cloud_id: uuid(2), space_ids: spaces } });
 
 /** Uses the production bounded HTTP reader; only the network is substituted. */
 function hostFor(value: unknown, extraBytes = 0) {
@@ -60,28 +58,30 @@ describe('Person tool response byte budgets', () => {
     ['JSON escapes', '\\"'.repeat(128)],
     ['JSON-escaped lone surrogates', '\ud800'.repeat(256)],
   ])('accepts a maximum valid spaces page with %s fields', async (_name, label) => {
-    const response = validateConfluenceSpacesPageV1({ schema_version: 1, next_cursor: 'c'.repeat(4096),
+    const response = validatePersonToolChoicesPageV1({ schema_version: 1, next_cursor: 'c'.repeat(4096),
       items: spaces.map(id => ({ id, key: label, name: label })),
     });
     const fixture = hostFor(response);
     expect(fixture.bytes).toBeGreaterThan(8192);
-    await expect(callTool(fixture.host, 'confluence', 'project', { spaces: true })).resolves.toMatchObject({ printed: [{ ok: true, result: response }] });
+    await expect(callTool(fixture.host, 'confluence', 'project', { choices: true })).resolves.toMatchObject({ printed: [{ ok: true, result: response }] });
     expect(fixture.fetch).toHaveBeenCalledOnce();
   });
 
-  it.each(['jira', 'confluence'] as const)('retains the small budget for maximum valid %s single mappings', async provider => {
-    const confluence = mapping(0);
-    const response = provider === 'confluence' ? confluence : { ...confluence, mapping: { cloud_id: uuid(2), project_id: spaces[0], project_key: 'K'.repeat(64) } };
+  it.each([
+    ['jira', [{ id: spaces[0]!, key: 'K'.repeat(64) }]],
+    ['confluence', Array.from({ length: 300 }, (_, index) => ({ id: String(10n ** 19n + BigInt(index)), key: null }))],
+  ] as const)('reads a %s mapping of any number of containers, and refuses a reply over the budget', async (provider, containers) => {
+    const response = { schema_version: 1 as const, project_id: `prj_${uuid(0)}`, revision: uuid(1), mapping: { scope_id: uuid(2), containers } };
     const fixture = hostFor(response);
     await expect(callTool(fixture.host, provider, 'project', { 'echo-project': response.project_id })).resolves.toMatchObject({ printed: [{ ok: true, result: response }] });
-    const oversized = hostFor(response, 8192);
+    const oversized = hostFor(response, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
     await expect(callTool(oversized.host, provider, 'project', { 'echo-project': response.project_id })).rejects.toMatchObject({ code: 'response_too_large' });
     expect(oversized.fetch).toHaveBeenCalledOnce();
   });
 
   it('rejects oversized collection streams without retrying under a larger budget', async () => {
     const fixture = hostFor({ schema_version: 1, items: [], next_cursor: null }, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    await expect(callTool(fixture.host, 'confluence', 'project', { spaces: true })).rejects.toMatchObject({ code: 'response_too_large' });
+    await expect(callTool(fixture.host, 'confluence', 'project', { choices: true })).rejects.toMatchObject({ code: 'response_too_large' });
     expect(fixture.fetch).toHaveBeenCalledOnce();
   });
 });

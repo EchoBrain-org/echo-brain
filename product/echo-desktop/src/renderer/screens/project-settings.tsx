@@ -7,7 +7,7 @@ import {
   connectProjectTool, dismissProjectSetting, hiddenPicks, keepProjectSetting, moreProjectPicks, openProjectTools, PROJECT_MAPPING_TOOLS, projectRenameValid,
   projectSettingsBlocked, projectToolChange, projectToolEntry, projectToolFailureWords, projectToolReads, projectToolsSavable, projectToolUsable, reloadProjectTool, reloadProjectToolList,
   retryProjectSetting, saveProjectTools, setProjectJira, setProjectRename, sheetShown, toggleProjectPick, toggleProjectSettings,
-  type MappingTool, type ProjectReads, type ProjectSettingsState, type State,
+  type MappingTool, type ProjectSettingsState, type State,
 } from '../store.js';
 import { trapTab } from './compose.js';
 import { Check, Close, Ellipsis, Plug } from './icons.js';
@@ -100,19 +100,17 @@ function ProjectMenu({ settings, anchor }: { settings: ProjectSettingsState; anc
 }
 
 const NAMES: Record<MappingTool, string> = { jira: 'Jira', confluence: 'Confluence', granola: 'Granola' };
-const SCOPE: Record<MappingTool, string> = { jira: 'One project', confluence: 'Up to 20 spaces', granola: 'Up to 20 folders' };
-const READS: { readonly [Tool in MappingTool]: (reads: NonNullable<ProjectReads[Tool]>) => string } = {
-  granola: folders => `Searches ${folders} folder${folders === 1 ? '' : 's'}`,
-  jira: key => `Reads ${key}`, confluence: spaces => `Reads ${spaces} space${spaces === 1 ? '' : 's'}`,
+const READS: Record<MappingTool, (reads: readonly string[]) => string> = {
+  granola: ({ length }) => `Searches ${length} folder${length === 1 ? '' : 's'}`,
+  jira: ([key]) => `Reads ${key}`, confluence: ({ length }) => `Reads ${length} space${length === 1 ? '' : 's'}`,
 };
 
 function currentWords(settings: ProjectSettingsState, tool: MappingTool): string {
   const setting = settings[tool];
   if (!setting || setting.status === 'loading') return 'Loading…';
-  if (setting.status === 'failed' && !setting.value) return 'Could not be read';
-  if (!setting.value) return SCOPE[tool];
   const reads = projectToolReads(settings, tool);
-  return reads ? (READS[tool] as (value: string | number) => string)(reads) : 'Not set';
+  if (!reads) return 'Could not be read';
+  return reads.length > 0 ? READS[tool](reads) : 'Not set';
 }
 
 function Connection({ settings, tool, name }: { settings: ProjectSettingsState; tool: MappingTool; name: string }) {
@@ -165,7 +163,7 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
       <label class="tool-body tool-field">
         <span class="select-label">Project key</span>
         <input class="field small" data-testid="project-jira-input" aria-label="Jira project key" maxLength={64} placeholder="e.g. KAN" autocomplete="off"
-          value={jira.key} disabled={!editing || jira.status !== 'ready'} onInput={event => setProjectJira((event.target as HTMLInputElement).value)}
+          value={jira.selected[0] ?? ''} disabled={!editing || jira.status !== 'ready'} onInput={event => setProjectJira((event.target as HTMLInputElement).value)}
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); onSave(); } }} />
         {invalid && <span class="notice-line">Use the project’s key, like KAN.</span>}
       </label>
@@ -188,11 +186,11 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
       {tool === 'granola' && <p class="notice-line">Search these folders live. Meetings stay in Granola. Extraction and approval are separate.</p>}
       <span class="select-label">{tool === 'granola' ? 'Folders' : 'Spaces'}</span>
       <div class="check-list" data-testid={`project-${tool}-${noun}s`}>
-        {setting.spaces.map(space => (
-          <label key={space.id} class="check">
-            <input type="checkbox" checked={setting.selected.includes(space.id)} disabled={!editing || setting.status !== 'ready'}
-              onChange={() => toggleProjectPick(space.id, tool)} />
-            <span>{space.name} {tool === 'confluence' && <span class="faint">({space.key})</span>}</span>
+        {setting.choices.map(choice => (
+          <label key={choice.id} class="check">
+            <input type="checkbox" checked={setting.selected.includes(choice.id)} disabled={!editing || setting.status !== 'ready'}
+              onChange={() => toggleProjectPick(choice.id, tool)} />
+            <span>{choice.name} {tool === 'confluence' && <span class="faint">({choice.key})</span>}</span>
           </label>
         ))}
         {/* Picked by another lead, or on a page not read yet: it can still be unticked. */}
@@ -202,7 +200,7 @@ function Picker({ settings, tool, name, onSave }: { settings: ProjectSettingsSta
             <span>A {noun} you can’t see <span class="faint">({id})</span></span>
           </label>
         ))}
-        {setting.spaces.length === 0 && hidden.length === 0 && <span class="notice-line">You can’t see any {noun}s in {name}.</span>}
+        {setting.choices.length === 0 && hidden.length === 0 && <span class="notice-line">You can’t see any {noun}s in {name}.</span>}
       </div>
       {setting.status === 'ready' && setting.failure && (
         <span class="error" data-testid={`project-${tool}-more-error`}>More {noun}s could not be read. {message(setting.failure)}</span>
@@ -226,7 +224,7 @@ function ToolSection({ state, tool, onSave }: { state: State; tool: MappingTool;
   const connecting = sheet.connect?.tool.tool_id === tool;
   const failure = projectToolFailureWords(settings, tool, name);
   const off = entry?.status === 'unavailable';
-  const mapped = Boolean(setting.value?.mapping);
+  const mapped = Boolean(setting.value?.containers.length);
   const change = projectToolChange(settings, tool);
   return (
     <section class="tool-section" aria-label={name} data-testid={`project-${tool}`}>
@@ -268,7 +266,7 @@ function ProjectTools({ state }: { state: State }) {
   const save = () => { if (savable) void saveProjectTools(); };
   const tools = PROJECT_MAPPING_TOOLS.filter(tool => {
     const entry = projectToolEntry(settings, tool);
-    return !sheet.items || (entry !== undefined && entry.status !== 'unavailable') || Boolean(settings[tool]?.value?.mapping);
+    return !sheet.items || (entry !== undefined && entry.status !== 'unavailable') || Boolean(settings[tool]?.value?.containers.length);
   });
   return (
     <div class="overlay" onClick={cancelProjectSettingsAction}>

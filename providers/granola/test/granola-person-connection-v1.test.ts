@@ -2,7 +2,8 @@ import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
-import { createGranolaPersonConnectionV1, createGranolaProjectMappingStoreV1 } from '../src/granola-person-connection-v1.js';
+import { PersonProjectMappingStoreV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
+import { createGranolaPersonConnectionV1 } from '../src/granola-person-connection-v1.js';
 import { GRANOLA_PERSON_PROVIDER_V1 } from '../src/granola-mcp-v1.js';
 import { granolaWatchWindowV1 } from '../src/granola-watch-source-v1.js';
 
@@ -17,7 +18,7 @@ async function connected(db: Database.Database, answer: (name: string, args: Rec
   const calls: { name: string; arguments: Record<string, unknown> }[] = [];
   const store = new PersonConnectionStoreV1(db, GRANOLA_PERSON_PROVIDER_V1);
   const service = createGranolaPersonConnectionV1({ store,
-    ...(project === undefined ? {} : { project_mappings: createGranolaProjectMappingStoreV1(db),
+    ...(project === undefined ? {} : { project_mappings: new PersonProjectMappingStoreV1(db, GRANOLA_PERSON_PROVIDER_V1),
       authorize_project: () => {
         if (project.denied === true) GRANOLA_PERSON_PROVIDER_V1.failure('unauthorized');
         return { role: project.role, authorization_sha256: canonicalSha256(project) };
@@ -81,17 +82,18 @@ describe('Granola verified account and meeting listings', () => {
       expect(service.projectRead(input).mapping).toBeNull();
       const audit = { record: async () => canonicalSha256({ receipt: 1 }) };
       expect(await service.source({ access_token: 'session', project_id, audit })).toBeUndefined();
-      const command = { schema_version: 1, project_id, expected_revision: null, request_id: '11111111-1111-4111-8111-111111111112', folder_ids: [folder] };
+      const command = { schema_version: 1, project_id, expected_revision: null, containers: [folder] };
       const saved = await service.projectSet({ access_token: 'session', request: command });
-      expect(saved.mapping).toEqual({ cloud_id: workspace, folder_ids: [folder] });
-      expect(await service.projectSet({ access_token: 'session', request: command })).toEqual(saved);
+      expect(saved.mapping).toEqual({ scope_id: workspace, containers: [{ id: folder, key: null }] });
+      await expect(service.projectSet({ access_token: 'session', request: command })).rejects.toMatchObject({ code: 'conflict' });
+      expect(service.projectRead(input)).toEqual(saved);
       expect(calls.filter(call => call.name === 'search_meetings')).toEqual([]);
       const source = await service.source({ access_token: 'session', project_id, audit });
       expect(source).toBeDefined(); source!.assertCurrent();
       project.revision++;
       expect(() => source!.assertCurrent()).toThrow();
       const current = await service.source({ access_token: 'session', project_id, audit });
-      await service.projectSet({ access_token: 'session', request: { ...command, request_id: '11111111-1111-4111-8111-111111111113', expected_revision: saved.revision, folder_ids: null } });
+      await service.projectSet({ access_token: 'session', request: { ...command, expected_revision: saved.revision, containers: null } });
       expect(() => current!.assertCurrent()).toThrow();
       project.role = 'member';
       expect(service.projectRead(input).mapping).toBeNull();
@@ -109,7 +111,7 @@ describe('Granola verified account and meeting listings', () => {
     try {
       const project_id = 'prj_11111111-1111-4111-8111-111111111111', other = '00000000-0000-4000-8000-000000000002';
       const lead = await connected(db, name => name === 'get_account_info' ? account() : name === 'list_meeting_folders' ? folders : empty, { role: 'lead', revision: 1 });
-      await lead.service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id, expected_revision: null, request_id: '11111111-1111-4111-8111-111111111112', folder_ids: [folder] } });
+      await lead.service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id, expected_revision: null, containers: [folder] } });
       const grant = { role: 'member' as 'lead' | 'member', revision: 1, denied: false };
       const member = await connected(db, name => name === 'get_account_info' ? account('member@example.test', other) : name === 'list_meeting_folders' ? folders : empty,
         grant, { ...person, principal_id: 'person-member', membership_id: 'member-member' });
@@ -150,11 +152,23 @@ describe('Granola verified account and meeting listings', () => {
     const db = new Database(':memory:');
     try {
       const { service, calls } = await connected(db, name => name === 'get_account_info' ? account() : folders, { role: 'lead', revision: 1 });
-      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111', request_id: '11111111-1111-4111-8111-111111111112', expected_revision: null, folder_ids: ['00000000-0000-4000-8000-0000000000f2'] };
+      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111', expected_revision: null, containers: ['00000000-0000-4000-8000-0000000000f2'] };
       await expect(service.projectSet({ access_token: 'session', request })).rejects.toMatchObject({ code: 'unauthorized' });
       const before = calls.length;
       await expect(service.projectSet({ access_token: 'session', request: { ...request, expected_revision: '11111111-1111-4111-8111-111111111113' } })).rejects.toMatchObject({ code: 'conflict' });
+      await expect(service.projectSet({ access_token: 'session', request: { ...request, containers: ['not-a-granola-id'] } })).rejects.toMatchObject({ code: 'invalid_request' });
       expect(calls).toHaveLength(before);
+    } finally { db.close(); }
+  });
+  it.each(['account', 'workspace'] as const)('saves no folder when Granola answers a save as another %s', async change => {
+    const db = new Database(':memory:');
+    try {
+      let signedIn = account();
+      const { service } = await connected(db, name => name === 'get_account_info' ? signedIn : folders, { role: 'lead', revision: 1 });
+      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111' };
+      signedIn = change === 'account' ? account('other@example.test') : account(undefined, '00000000-0000-4000-8000-000000000002');
+      await expect(service.projectSet({ access_token: 'session', request: { ...request, expected_revision: null, containers: [folder] } })).rejects.toMatchObject({ code: 'stale_access_state' });
+      expect(service.projectRead({ access_token: 'session', request }).mapping).toBeNull();
     } finally { db.close(); }
   });
   it.each(['account', 'workspace', 'plan', 'full'] as const)('invalidates a read when %s changes', async change => {

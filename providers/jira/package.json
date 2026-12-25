@@ -16,10 +16,6 @@
     "./jira-validation-v1": {
       "types": "./dist/jira-validation-v1.d.ts",
       "import": "./dist/jira-validation-v1.js"
-    },
-    "./jira-person-connection-http-application-v1": {
-      "types": "./dist/jira-person-connection-http-application-v1.d.ts",
-      "import": "./dist/jira-person-connection-http-application-v1.js"
     }
   },
   "files": [

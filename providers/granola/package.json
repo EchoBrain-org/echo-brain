@@ -20,10 +20,6 @@
     "./granola-watch-source-v1": {
       "types": "./dist/granola-watch-source-v1.d.ts",
       "import": "./dist/granola-watch-source-v1.js"
-    },
-    "./granola-person-connection-http-application-v1": {
-      "types": "./dist/granola-person-connection-http-application-v1.d.ts",
-      "import": "./dist/granola-person-connection-http-application-v1.js"
     }
   },
   "files": [

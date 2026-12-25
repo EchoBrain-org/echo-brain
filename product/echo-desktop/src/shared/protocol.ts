@@ -4,6 +4,7 @@ import type {
   PersonAnswerFactV2, PersonAnswerGapDetailsV1, PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerTableRowV1, PersonAnswerThreadPlacementV1, PersonAnswerThreadV1,
   PersonAskCheckCitationKindV1, PersonAskCheckItemV1, PersonAskCheckRequestItemV1, PersonAskCheckStateV1, PersonChangesAreaV1, PersonChangesV1, PersonMeetingRequestV2,
   PersonMeetingResultsV2, PersonReviewRequestV1, PersonReviewResultsV1, PersonOpenItemCurrentV1, PersonOpenItemV1, PersonProjectActivityItemV1, PersonRunsRequestV1, PersonRunsResultsV1,
+  PersonToolChoicesPageV1, PersonToolMappedContainerV1,
 } from '@echo-brain/organization-api';
 
 export interface Account {
@@ -477,26 +478,12 @@ export const ACCOUNT_GONE: readonly string[] = ['signed_out', 'account_changed',
 
 export const CHANGE_AREAS: readonly PersonChangesAreaV1[] = ['projects', 'follow_ups', 'reviews'];
 
-export interface ProjectJiraMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { project_id: string; project_key: string } | null;
+/** What a project reads from one tool, without the tool's own site: `containers` is empty when it reads nothing. */
+export interface ProjectToolMapping {
+  readonly revision: string | null;
+  readonly containers: readonly PersonToolMappedContainerV1[];
 }
-
-export interface ConfluenceSpace { id: string; key: string; name: string }
-export interface ProjectConfluenceMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { space_ids: readonly string[] } | null;
-}
-export interface ConfluenceSpacesPage { items: readonly ConfluenceSpace[]; next_cursor: string | null }
-export interface GranolaFolder { id: string; key: string; name: string }
-export interface ProjectGranolaMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { folder_ids: readonly string[] } | null;
-}
-export interface GranolaFoldersPage { items: readonly GranolaFolder[]; next_cursor: string | null }
+export type ToolChoicesPage = Pick<PersonToolChoicesPageV1, 'items' | 'next_cursor'>;
 
 interface OpenItemCurrent extends Omit<PersonOpenItemCurrentV1, 'citation'> {
   readonly source: AnswerSource;
@@ -578,14 +565,9 @@ export interface HostMethods {
   'account.signOut': { params: { expect: Expect }; result: AppStatus };
   'account.tools': { params: { expect: Expect }; result: ConnectedTools };
   /** Project members read the mapping; only leads can change it. */
-  'projects.jiraRead': { params: { expect: Expect; project_id: string }; result: ProjectJiraMapping };
-  'projects.jiraSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; jira_project: string | null }; result: ProjectJiraMapping };
-  'projects.confluenceRead': { params: { expect: Expect; project_id: string }; result: ProjectConfluenceMapping };
-  'projects.granolaRead': { params: { expect: Expect; project_id: string }; result: ProjectGranolaMapping };
-  'projects.confluenceSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; space_ids: readonly string[] | null }; result: ProjectConfluenceMapping };
-  'projects.granolaSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; folder_ids: readonly string[] | null }; result: ProjectGranolaMapping };
-  'projects.confluenceSpaces': { params: { expect: Expect; cursor?: string }; result: ConfluenceSpacesPage };
-  'projects.granolaFolders': { params: { expect: Expect; cursor?: string }; result: GranolaFoldersPage };
+  'projects.toolRead': { params: { expect: Expect; project_id: string; tool_id: string }; result: ProjectToolMapping };
+  'projects.toolSet': { params: { expect: Expect; project_id: string; tool_id: string; expected_revision: string | null; containers: readonly string[] | null }; result: ProjectToolMapping };
+  'projects.toolChoices': { params: { expect: Expect; tool_id: string; cursor?: string }; result: ToolChoicesPage };
   'tools.connect': { params: { expect: Expect; tool_id: string }; result: ToolAttempt };
   /** A status read is what completes a started connection. */
   'tools.status': { params: { expect: Expect; tool_id: string; attempt_id: string }; result: ToolAttemptStatus };
@@ -632,7 +614,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
-  'projects.granolaRead': 45_000, 'projects.granolaSet': 90_000, 'projects.granolaFolders': 45_000, 'projects.jiraRead': 45_000, 'projects.jiraSet': 90_000, 'projects.confluenceRead': 45_000, 'projects.confluenceSet': 90_000, 'projects.confluenceSpaces': 45_000,
+  'projects.toolRead': 45_000, 'projects.toolSet': 90_000, 'projects.toolChoices': 45_000,
   'capture.submit': 315_000, 'tools.meetings': 315_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
   'reviews': 90_000,
   'timeline.read': 15_000, 'timeline.put': 15_000, 'ask.check': 30_000, 'projects.activity': 15_000,
@@ -643,7 +625,7 @@ export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
 ];
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
   'notes.submit', 'documents.upload', 'documents.retry', 'projects.change', 'projects.create', 'employees.invite', 'employees.reissue',
-  'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
+  'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.toolSet',
   'reviews', 'documents.review',
 ]);
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
