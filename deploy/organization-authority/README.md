@@ -404,6 +404,11 @@ Run `prepare` again with the new exact release record. Never use this command
 after the first user release; subsequent baseline-preserving updates use
 the release procedure below.
 
+A reset does not reach Nango. The tool connections of the old rehearsal stay
+there, with the tokens that Nango holds for them. To remove a Jira or Confluence
+connection, the person who made it disconnects the tool before the reset. After
+the reset, a human deletes the connections that are left, in Nango's dashboard.
+
 ### Custom synthetic staging meetings
 
 On an onboarded staging Authority, the owner can submit a custom meeting through
