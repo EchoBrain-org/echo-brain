@@ -645,6 +645,100 @@ describe("Organization Authority API runtime", () => {
     }
   });
 
+  it("ends an invitation, a sign-in attempt, an access credential and a session each at its own lifetime", async () => {
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const start = Math.ceil(Date.now() / 1_000) * 1_000;
+    const { initialized, pkce } = founder("person-session-lifetimes-test");
+    const database = openAuthorityDatabase(
+      join(initialized.state_directory, "authority.sqlite"),
+      { fileMustExist: true },
+    );
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      const provider = founderOidc();
+      const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
+      const at = (elapsed: number) => vi.setSystemTime(start + elapsed);
+      const iso = (elapsed: number) => new Date(start + elapsed).toISOString();
+      const invite = () =>
+        sessions.issueBootstrapLoginGrant({
+          target_membership_id: initialized.owner_membership_id,
+          expected_issuer: OIDC.issuer,
+          expected_email: "founder@example.com",
+        });
+      const begin = (login_grant: string) =>
+        sessions.beginOidcLogin({ kind: "identity_bootstrap", login_grant });
+      const complete = (begun: ReturnType<typeof begin>) => {
+        provider.begun(begun);
+        return sessions.completeOidcLogin({
+          state: begun.state,
+          authorization_code: "founder-code",
+        });
+      };
+      const refused = expect.objectContaining({
+        name: "AuthorityOperationError",
+        code: "unauthorized",
+      });
+
+      // Two invitations a millisecond apart: at fifteen minutes only the first has ended.
+      const ended = invite();
+      at(1);
+      const live = invite();
+      expect([ended.expires_at, live.expires_at]).toEqual([
+        iso(15 * MINUTE),
+        iso(15 * MINUTE + 1),
+      ]);
+      at(15 * MINUTE);
+      expect(() => begin(ended.login_grant)).toThrow(refused);
+      expect(begin(live.login_grant).expires_at).toBe(iso(25 * MINUTE));
+
+      // Two attempts a millisecond apart: at ten minutes only the first has ended.
+      const [first, second] = [invite(), invite()];
+      const endedAttempt = begin(first.login_grant);
+      at(15 * MINUTE + 1);
+      const liveAttempt = begin(second.login_grant);
+      at(25 * MINUTE);
+      await expect(complete(endedAttempt)).rejects.toEqual(refused);
+      const session = await complete(liveAttempt);
+
+      const hardEnd = 25 * MINUTE + 7 * 24 * HOUR;
+      expect(session).toMatchObject({
+        access_expires_at: iso(25 * MINUTE + 12 * HOUR),
+        refresh_expires_at: iso(hardEnd),
+        hard_reauthentication_at: iso(hardEnd),
+      });
+      const access = (access_token: string) =>
+        sessions.authenticateAccess({ access_token });
+      at(25 * MINUTE + 12 * HOUR - 1);
+      expect(access(session.access_token)).toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      at(25 * MINUTE + 12 * HOUR);
+      expect(() => access(session.access_token)).toThrow(refused);
+
+      // A refresh renews access but never moves the end of the session, and the last access ends with it.
+      at(hardEnd - HOUR);
+      const renewed = sessions.refresh({ refresh_token: session.refresh_token });
+      expect(renewed).toMatchObject({
+        access_expires_at: iso(hardEnd),
+        refresh_expires_at: iso(hardEnd),
+        hard_reauthentication_at: iso(hardEnd),
+      });
+      at(hardEnd - 1);
+      expect(access(renewed.access_token)).toMatchObject({
+        membership_id: initialized.owner_membership_id,
+      });
+      at(hardEnd);
+      expect(() => access(renewed.access_token)).toThrow(refused);
+      expect(() =>
+        sessions.refresh({ refresh_token: renewed.refresh_token }),
+      ).toThrow(refused);
+    } finally {
+      vi.useRealTimers();
+      database.close();
+    }
+  });
+
   it("caps unauthenticated OIDC begins durably and releases expired capacity", () => {
     const { initialized, pkce } = founder("clean-person-oidc-capacity-test");
     const database = openAuthorityDatabase(
