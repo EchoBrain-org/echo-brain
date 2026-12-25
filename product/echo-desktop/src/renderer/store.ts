@@ -2175,7 +2175,7 @@ async function writeProjectMapping(tool: MappingTool, account: Expect): Promise<
   if (!settings || !setting?.value || setting.status !== 'ready') return false;
   setMapping(settings, tool, { ...setting, status: 'saving' });
   unresolvedChanged();
-  const result = await rpc('projects.toolSet', { expect: account, project_id: settings.project.project_id, tool_id: tool, request_id: crypto.randomUUID(),
+  const result = await rpc('projects.toolSet', { expect: account, project_id: settings.project.project_id, tool_id: tool,
     expected_revision: setting.value.revision, containers: setting.selected.length > 0 ? setting.selected : null });
   const current = mappingAt(tool, account, setting.seq);
   if (!current) return false;

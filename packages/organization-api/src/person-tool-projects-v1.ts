@@ -7,7 +7,6 @@ const CURSOR = /^[A-Za-z0-9_-]{1,4096}$/;
 
 interface PersonToolProjectReadV1 { readonly schema_version: 1; readonly project_id: string }
 interface PersonToolProjectSetV1 extends PersonToolProjectReadV1 {
-  readonly request_id: string;
   readonly expected_revision: string | null;
   /** Container ids, or keys where the provider takes them. null removes the mapping. */
   readonly containers: readonly string[] | null;
@@ -46,8 +45,8 @@ export function validatePersonToolProjectReadV1(value: unknown): PersonToolProje
 }
 export function validatePersonToolProjectSetV1(value: unknown): PersonToolProjectSetV1 {
   const record = asEnumerableRecord(value, 'Tool project setting');
-  assertExactKeys(record, ['schema_version', 'project_id', 'request_id', 'expected_revision', 'containers'], 'Tool project setting');
-  return Object.freeze({ ...base(record), request_id: matching(record.request_id, UUID, 'Tool project request'),
+  assertExactKeys(record, ['schema_version', 'project_id', 'expected_revision', 'containers'], 'Tool project setting');
+  return Object.freeze({ ...base(record),
     expected_revision: record.expected_revision === null ? null : matching(record.expected_revision, UUID, 'Tool project revision'),
     containers: record.containers === null ? null : containers(record.containers, entry => matching(entry, CONTAINER, 'Tool container')) });
 }

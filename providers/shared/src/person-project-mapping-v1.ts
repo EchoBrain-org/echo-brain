@@ -28,8 +28,7 @@ export class PersonProjectMappingStoreV1 {
     const namespace = personProviderStorageNamespaceV1(storage_namespace);
     this.namespace = Object.freeze({ table: `${namespace}_project_mapping_v1`, label: display_name });
     db.exec(`CREATE TABLE IF NOT EXISTS ${this.namespace.table} (
-      organization_id TEXT NOT NULL, project_id TEXT NOT NULL, body_json TEXT NOT NULL,
-      command_sha256 TEXT NOT NULL, PRIMARY KEY(organization_id, project_id));`);
+      organization_id TEXT NOT NULL, project_id TEXT NOT NULL, body_json TEXT NOT NULL, PRIMARY KEY(organization_id, project_id));`);
   }
   read(organization: string, project: string): PersonToolProjectMappingV1 {
     const row = this.db.prepare(`SELECT body_json FROM ${this.namespace.table} WHERE organization_id=? AND project_id=?`).get(organization, project) as { body_json: string } | undefined;
@@ -42,23 +41,15 @@ export class PersonProjectMappingStoreV1 {
     const rows = this.db.prepare(`SELECT body_json FROM ${this.namespace.table} WHERE organization_id=? ORDER BY project_id ASC`).all(organization) as readonly { body_json: string }[];
     return Object.freeze(rows.map(row => validatePersonToolProjectMappingV1(JSON.parse(row.body_json))));
   }
-  replay(organization: string, project: string, command: string): PersonToolProjectMappingV1 | undefined {
-    const row = this.db.prepare(`SELECT command_sha256 FROM ${this.namespace.table} WHERE organization_id=? AND project_id=?`).get(organization, project) as { command_sha256: string } | undefined;
-    return row?.command_sha256 === command ? this.read(organization, project) : undefined;
-  }
   /** Checked before a provider lookup, and again inside the atomic write. */
-  prepare(organization: string, project: string, expected: string | null, command: string): PersonToolProjectMappingV1 | undefined {
-    const replay = this.replay(organization, project, command);
-    if (replay !== undefined) return replay;
+  requireRevision(organization: string, project: string, expected: string | null): void {
     if (this.read(organization, project).revision !== expected) throw new AuthorityOperationError('conflict', `${this.namespace.label} project setting changed; reload it`);
-    return undefined;
   }
-  set(organization: string, project: string, expected: string | null, command: string, mapping: Mapping | null): PersonToolProjectMappingV1 {
+  set(organization: string, project: string, expected: string | null, mapping: Mapping | null): PersonToolProjectMappingV1 {
     return this.db.transaction(() => {
-      const replay = this.prepare(organization, project, expected, command);
-      if (replay !== undefined) return replay;
+      this.requireRevision(organization, project, expected);
       const result = validatePersonToolProjectMappingV1({ schema_version: 1, project_id: project, revision: randomUUID(), mapping });
-      this.db.prepare(`INSERT INTO ${this.namespace.table} VALUES(?,?,?,?) ON CONFLICT(organization_id, project_id) DO UPDATE SET body_json=excluded.body_json, command_sha256=excluded.command_sha256`).run(organization, project, canonicalJson(result), command);
+      this.db.prepare(`INSERT INTO ${this.namespace.table} VALUES(?,?,?) ON CONFLICT(organization_id, project_id) DO UPDATE SET body_json=excluded.body_json`).run(organization, project, canonicalJson(result));
       return result;
     }).immediate();
   }
@@ -152,9 +143,7 @@ export function createPersonProjectMappingAccessV1(provider: Pick<PersonProvider
     const access = projectAccess(input.access_token, request.project_id, true);
     const current = () => { requirePerson(); access.current(); input.signal?.throwIfAborted(); };
     current();
-    const command = canonicalSha256({ person, request });
-    const replay = access.store.prepare(person.organization_id, request.project_id, request.expected_revision, command);
-    if (replay !== undefined) return replay;
+    access.store.requireRevision(person.organization_id, request.project_id, request.expected_revision);
     let mapping: Mapping | null = null;
     if (request.containers !== null) {
       const connection = tool.lifecycle.open(person, current);
@@ -163,7 +152,7 @@ export function createPersonProjectMappingAccessV1(provider: Pick<PersonProvider
     }
     current();
     // No asynchronous work between the final grant check and the atomic CAS.
-    return access.store.set(person.organization_id, request.project_id, request.expected_revision, command, mapping);
+    return access.store.set(person.organization_id, request.project_id, request.expected_revision, mapping);
   }
   async function liveSource<C extends PersonLiveEvidenceCitationV1>(tool: PersonLiveSourceToolV1 & {
     readonly reader: (input: PersonLiveReadV1 & { readonly echo_projects: () => ReadonlyMap<string, readonly string[]> },

@@ -64,7 +64,7 @@ describe('tool container connectors share their tool\'s runtime (research tool c
       registered: [['jira', 'ticket'], ['jira_projects', 'tool_container']], listed: [['tool_container', 'Echo Platform', 'Jira project ECHO: Echo Platform\nECHO projects: Launchscope']],
       connectors(database: Database.Database, fetch: typeof globalThis.fetch) {
         const nango = connected(new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1));
-        new PersonProjectMappingStoreV1(database, JIRA_PERSON_PROVIDER_V1).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { scope_id: CLOUD, containers: [{ id: '10000', key: 'ECHO' }] });
+        new PersonProjectMappingStoreV1(database, JIRA_PERSON_PROVIDER_V1).set(person.organization_id, ECHO_PROJECT, null, { scope_id: CLOUD, containers: [{ id: '10000', key: 'ECHO' }] });
         const runtime = counted(() => openJiraPersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration, seams: { database, nango, fetch }, authorize_project: authorize, project_names: names }));
         return { counts: runtime.counts, definitions: jiraPersonLiveConnectorsV1(() => runtime.open()) };
       } },
@@ -74,7 +74,7 @@ describe('tool container connectors share their tool\'s runtime (research tool c
       registered: [['confluence', 'page'], ['confluence_spaces', 'tool_container']], listed: [['tool_container', 'Engineering', 'Confluence space ENG: Engineering\nECHO projects: Launchscope']],
       connectors(database: Database.Database, fetch: typeof globalThis.fetch) {
         const nango = connected(new PersonConnectionStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1));
-        new PersonProjectMappingStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1).set(person.organization_id, ECHO_PROJECT, null, canonicalSha256({ command: 1 }), { scope_id: CLOUD, containers: [{ id: '42', key: null }] });
+        new PersonProjectMappingStoreV1(database, CONFLUENCE_PERSON_PROVIDER_V1).set(person.organization_id, ECHO_PROJECT, null, { scope_id: CLOUD, containers: [{ id: '42', key: null }] });
         const runtime = counted(() => openConfluencePersonLiveRuntimeV1({ state_directory: '/never-used', sessions, configuration, seams: { database, nango, fetch }, authorize_project: authorize, project_names: names }));
         return { counts: runtime.counts, definitions: confluencePersonLiveConnectorsV1(() => runtime.open()) };
       } },

@@ -426,9 +426,9 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     case 'projects.toolSet': {
       const { expect, tool_id, ...set } = params as Params<'projects.toolSet'>;
       if (!toolId(tool_id) || !valid(validatePersonToolProjectSetV1, { schema_version: 1, ...set })) return code('invalid_request', true);
-      const { project_id, request_id, expected_revision, containers } = set;
-      return forAccount(method, expect, ['tools', 'project', option('tool', tool_id), option('echo-project', project_id), option('mapping-request', request_id), option('mapping-revision', expected_revision ?? 'none'),
-        containers === null ? '--clear' : option('containers', containers.join(','))], stdout => projectToolView(lastJson(stdout), project_id), request_id);
+      const { project_id, expected_revision, containers } = set;
+      return forAccount(method, expect, ['tools', 'project', option('tool', tool_id), option('echo-project', project_id), option('mapping-revision', expected_revision ?? 'none'),
+        containers === null ? '--clear' : option('containers', containers.join(','))], stdout => projectToolView(lastJson(stdout), project_id));
     }
     case 'projects.toolChoices': {
       const { expect, tool_id, ...choices } = params as Params<'projects.toolChoices'>;

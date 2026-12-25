@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -44,11 +43,11 @@ function fixture(role: 'lead' | 'member' = 'member') {
     authenticate: token => ({ ...person, authorization_sha256: canonicalSha256({ token }) }) });
   const audit = { record: vi.fn(async (release: PersonLiveEvidenceReleaseV1) => canonicalSha256(release)) };
   return { db, fetch, nango,
-    set: (containers: readonly string[]) => service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id: project, request_id: randomUUID(), expected_revision: null, containers } }),
+    set: (containers: readonly string[]) => service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id: project, expected_revision: null, containers } }),
     read: () => service.projectRead({ access_token: 'session', request: { schema_version: 1, project_id: project } }),
     source: () => service.source({ access_token: 'session', project_id: project, audit }),
     containers: (scoped = false) => service.containerSource({ access_token: 'session', ...(scoped ? { project_id: project } : {}), audit }),
-    map: (scope_id: string) => mappings.set(person.organization_id, project, mappings.read(person.organization_id, project).revision, canonicalSha256(randomUUID()), { scope_id, containers: [{ id: '123', key: null }] }),
+    map: (scope_id: string) => mappings.set(person.organization_id, project, mappings.read(person.organization_id, project).revision, { scope_id, containers: [{ id: '123', key: null }] }),
     revoke: () => { member = false; } };
 }
 

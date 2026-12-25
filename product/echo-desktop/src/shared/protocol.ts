@@ -566,7 +566,7 @@ export interface HostMethods {
   'account.tools': { params: { expect: Expect }; result: ConnectedTools };
   /** Project members read the mapping; only leads can change it. */
   'projects.toolRead': { params: { expect: Expect; project_id: string; tool_id: string }; result: ProjectToolMapping };
-  'projects.toolSet': { params: { expect: Expect; project_id: string; tool_id: string; request_id: string; expected_revision: string | null; containers: readonly string[] | null }; result: ProjectToolMapping };
+  'projects.toolSet': { params: { expect: Expect; project_id: string; tool_id: string; expected_revision: string | null; containers: readonly string[] | null }; result: ProjectToolMapping };
   'projects.toolChoices': { params: { expect: Expect; tool_id: string; cursor?: string }; result: ToolChoicesPage };
   'tools.connect': { params: { expect: Expect; tool_id: string }; result: ToolAttempt };
   /** A status read is what completes a started connection. */

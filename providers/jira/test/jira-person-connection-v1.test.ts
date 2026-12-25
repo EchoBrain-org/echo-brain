@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -413,7 +412,7 @@ describe('Nango-backed personal Jira connection', () => {
 
 describe('ECHO project to Jira project setting', () => {
   const read = (f: ReturnType<typeof fixture>, token = f.token) => f.service.projectRead({ access_token: token, request: { schema_version: 1, project_id: echoProject } });
-  const command = (revision: string | null = null, target: string | null = 'ECHO') => ({ schema_version: 1, project_id: echoProject, expected_revision: revision, request_id: randomUUID(), containers: target === null ? null : [target] });
+  const command = (revision: string | null = null, target: string | null = 'ECHO') => ({ schema_version: 1, project_id: echoProject, expected_revision: revision, containers: target === null ? null : [target] });
   it('maps by stable Jira ID, bounds Ask, and shares configuration without sharing a lead’s account', async () => {
     const f = fixture(); try {
       expect(read(f)).toMatchObject({ revision: null, mapping: null });
@@ -525,7 +524,7 @@ describe('ECHO project to Jira project setting', () => {
         f.setHook(undefined);
         if (change === 'lead') f.setProjectRole('member');
         if (change === 'connection') f.store.revoke(person);
-        if (change === 'mapping') f.mappings.set(person.organization_id, echoProject, null, canonicalSha256('other-command'), null);
+        if (change === 'mapping') f.mappings.set(person.organization_id, echoProject, null, null);
       });
       await expect(f.service.projectSet({ access_token: f.token, request: command() })).rejects.toBeInstanceOf(AuthorityOperationError);
       expect(read(f).mapping).toBeNull();
@@ -540,7 +539,7 @@ describe('ECHO project to Jira project setting', () => {
         if (!url.endsWith('/search/jql')) return;
         f.setHook(undefined);
         if (change === 'membership') f.setProjectRole(null);
-        else f.mappings.set(person.organization_id, echoProject, saved.revision, canonicalSha256('changed'), saved.mapping);
+        else f.mappings.set(person.organization_id, echoProject, saved.revision, saved.mapping);
       });
       await expect(source!.search({ query: 'launch' })).rejects.toBeInstanceOf(AuthorityOperationError);
       expect(f.audit.record).not.toHaveBeenCalled();

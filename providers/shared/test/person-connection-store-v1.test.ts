@@ -185,9 +185,9 @@ describe('provider registration without shared engine branches', () => {
       expect(connections.requireCurrent(grant.binding)).toEqual(grant);
       expect(mappings.provider).toBe('notebook');
       const project = 'prj_00000000-0000-4000-8000-000000000010';
-      const saved = mappings.set(person.organization_id, project, null, 'command-fixture', null);
+      const saved = mappings.set(person.organization_id, project, null, null);
       expect(mappings.read(person.organization_id, project)).toEqual(saved);
-      expect(() => mappings.set(person.organization_id, project, null, 'different-command', null)).toThrow('Notebook project setting changed');
+      expect(() => mappings.set(person.organization_id, project, null, null)).toThrow('Notebook project setting changed');
       expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()).toEqual([
         { name: 'notebook_store_person_attempt_v1' }, { name: 'notebook_store_person_binding_v1' }, { name: 'notebook_store_project_mapping_v1' },
       ]);

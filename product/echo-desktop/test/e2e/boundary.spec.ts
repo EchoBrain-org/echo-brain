@@ -42,7 +42,7 @@ test('the page can never name a file path', async () => {
       inviteName: await rpc('dialog.saveInvitation', { name: 5 }),
       // The command takes a comma-separated list, so an id must never carry another one in.
       toolSettings: await Promise.all([{ tool_id: 'confluence', containers: ['100,300'] }, { tool_id: 'confluence --clear', containers: ['100'] }].map(setting => rpc('projects.toolSet', {
-        expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', request_id: crypto.randomUUID(), expected_revision: null, ...setting,
+        expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', expected_revision: null, ...setting,
       }))),
     };
   });

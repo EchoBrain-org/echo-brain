@@ -43,7 +43,7 @@ describe('a Tools save the tool refused', () => {
     const store = await openTools();
     store.setBarText('what changed in KAN');
     store.setProjectJira('KANN');
-    held.hold('projects.toolSet:jira')(fail('not_found', { mutation_outcome: 'not_submitted', request_id: 'x' }));
+    held.hold('projects.toolSet:jira')(fail('not_found', { mutation_outcome: 'not_submitted' }));
     await store.saveProjectTools();
     await flush();
     const setting = store.getState().projectSettings?.jira;
@@ -68,7 +68,7 @@ describe('a Tools save the tool refused', () => {
   it('still needs a reload when the outcome is unknown', async () => {
     const store = await openTools();
     store.setProjectJira('KAN');
-    held.hold('projects.toolSet:jira')(fail('timeout', { mutation_outcome: 'unknown', request_id: 'x' }));
+    held.hold('projects.toolSet:jira')(fail('timeout', { mutation_outcome: 'unknown' }));
     await store.saveProjectTools();
     await flush();
     expect(store.getState().projectSettings?.tools).toBeDefined();
@@ -84,7 +84,7 @@ describe('a Granola save the tool refused', () => {
     override('projects.toolChoices', () => ok({ items: [{ id: 'f1', name: 'Folder 1', key: 'f1' }], next_cursor: null }));
     const store = await openTools();
     store.toggleProjectPick('f1', 'granola');
-    held.hold('projects.toolSet:granola')(fail('not_found', { mutation_outcome: 'not_submitted', request_id: 'x' }));
+    held.hold('projects.toolSet:granola')(fail('not_found', { mutation_outcome: 'not_submitted' }));
     await store.saveProjectTools();
     await flush();
     expect(store.getState().projectSettings?.granola).toMatchObject({ status: 'ready', selected: ['f1'], failure: { code: 'not_found' } });

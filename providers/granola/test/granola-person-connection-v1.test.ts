@@ -82,17 +82,18 @@ describe('Granola verified account and meeting listings', () => {
       expect(service.projectRead(input).mapping).toBeNull();
       const audit = { record: async () => canonicalSha256({ receipt: 1 }) };
       expect(await service.source({ access_token: 'session', project_id, audit })).toBeUndefined();
-      const command = { schema_version: 1, project_id, expected_revision: null, request_id: '11111111-1111-4111-8111-111111111112', containers: [folder] };
+      const command = { schema_version: 1, project_id, expected_revision: null, containers: [folder] };
       const saved = await service.projectSet({ access_token: 'session', request: command });
       expect(saved.mapping).toEqual({ scope_id: workspace, containers: [{ id: folder, key: null }] });
-      expect(await service.projectSet({ access_token: 'session', request: command })).toEqual(saved);
+      await expect(service.projectSet({ access_token: 'session', request: command })).rejects.toMatchObject({ code: 'conflict' });
+      expect(service.projectRead(input)).toEqual(saved);
       expect(calls.filter(call => call.name === 'search_meetings')).toEqual([]);
       const source = await service.source({ access_token: 'session', project_id, audit });
       expect(source).toBeDefined(); source!.assertCurrent();
       project.revision++;
       expect(() => source!.assertCurrent()).toThrow();
       const current = await service.source({ access_token: 'session', project_id, audit });
-      await service.projectSet({ access_token: 'session', request: { ...command, request_id: '11111111-1111-4111-8111-111111111113', expected_revision: saved.revision, containers: null } });
+      await service.projectSet({ access_token: 'session', request: { ...command, expected_revision: saved.revision, containers: null } });
       expect(() => current!.assertCurrent()).toThrow();
       project.role = 'member';
       expect(service.projectRead(input).mapping).toBeNull();
@@ -110,7 +111,7 @@ describe('Granola verified account and meeting listings', () => {
     try {
       const project_id = 'prj_11111111-1111-4111-8111-111111111111', other = '00000000-0000-4000-8000-000000000002';
       const lead = await connected(db, name => name === 'get_account_info' ? account() : name === 'list_meeting_folders' ? folders : empty, { role: 'lead', revision: 1 });
-      await lead.service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id, expected_revision: null, request_id: '11111111-1111-4111-8111-111111111112', containers: [folder] } });
+      await lead.service.projectSet({ access_token: 'session', request: { schema_version: 1, project_id, expected_revision: null, containers: [folder] } });
       const grant = { role: 'member' as 'lead' | 'member', revision: 1, denied: false };
       const member = await connected(db, name => name === 'get_account_info' ? account('member@example.test', other) : name === 'list_meeting_folders' ? folders : empty,
         grant, { ...person, principal_id: 'person-member', membership_id: 'member-member' });
@@ -151,7 +152,7 @@ describe('Granola verified account and meeting listings', () => {
     const db = new Database(':memory:');
     try {
       const { service, calls } = await connected(db, name => name === 'get_account_info' ? account() : folders, { role: 'lead', revision: 1 });
-      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111', request_id: '11111111-1111-4111-8111-111111111112', expected_revision: null, containers: ['00000000-0000-4000-8000-0000000000f2'] };
+      const request = { schema_version: 1, project_id: 'prj_11111111-1111-4111-8111-111111111111', expected_revision: null, containers: ['00000000-0000-4000-8000-0000000000f2'] };
       await expect(service.projectSet({ access_token: 'session', request })).rejects.toMatchObject({ code: 'unauthorized' });
       const before = calls.length;
       await expect(service.projectSet({ access_token: 'session', request: { ...request, expected_revision: '11111111-1111-4111-8111-111111111113' } })).rejects.toMatchObject({ code: 'conflict' });

@@ -7,14 +7,14 @@ import type { PersonToolSessionV1 } from '../src/person-tool-client.js';
 
 const project_id = 'prj_11111111-1111-4111-8111-111111111111';
 const revision = '11111111-1111-4111-8111-111111111112';
-const command = { schema_version: 1, project_id, request_id: '11111111-1111-4111-8111-111111111113', expected_revision: null, containers: ['folder-1'] };
+const command = { schema_version: 1, project_id, expected_revision: null, containers: ['folder-1'] };
 
 describe('what an ECHO project reads from a tool', () => {
   it('takes stable container ids and refuses route injection, extra options and a repeated or empty choice', () => {
     expect(personToolProjectPathsV1('granola')).toEqual({ read: '/v1/person/tools/granola/project/read', set: '/v1/person/tools/granola/project/set', choices: '/v1/person/tools/granola/project/choices' });
     for (const tool of ['../meetings', 'https://example.test', 'granola?import=1']) expect(() => personToolProjectPathsV1(tool)).toThrow();
     expect(validatePersonToolProjectSetV1(command)).toEqual(command);
-    for (const change of [{ retain: true }, { watch: 'folder' }, { schema_version: 2 }, { project_id: 'prj_1' }, { containers: [] }, { containers: ['folder-1', 'folder-1'] },
+    for (const change of [{ retain: true }, { watch: 'folder' }, { request_id: revision }, { schema_version: 2 }, { project_id: 'prj_1' }, { containers: [] }, { containers: ['folder-1', 'folder-1'] },
       { containers: ['../folder'] }, { containers: ['folder-1,folder-2'] }, { containers: 'folder-1' }, { expected_revision: 'stale' }]) {
       expect(() => validatePersonToolProjectSetV1({ ...command, ...change })).toThrow();
     }
@@ -59,7 +59,7 @@ describe('person tools project', () => {
       open_browser: () => false, read_interactive_line: async () => '', read_secret_line: async () => '', sleep: async () => undefined,
     }) };
   }
-  const target = { 'echo-project': project_id }, saved = { 'mapping-revision': 'none', 'mapping-request': command.request_id };
+  const target = { 'echo-project': project_id }, saved = { 'mapping-revision': 'none' };
 
   it('refuses a mapping reply for another project before printing it', async () => {
     const other = tool(true, 'prj_22222222-2222-4222-8222-222222222222');
@@ -72,6 +72,7 @@ describe('person tools project', () => {
     const refusals: readonly Record<string, string | boolean>[] = [{}, { ...target, containers: 'folder-1' }, { ...target, ...saved }, { ...target, ...saved, containers: 'folder-1', clear: true },
       { ...target, ...saved, containers: ' , ' }, { ...target, choices: true }, { ...saved, choices: true }, { choices: true, clear: true }, { choices: true, containers: 'folder-1' }];
     for (const refused of refusals) await expect(run(refused)).rejects.toThrow();
+    await expect(run({ ...target, clear: true })).rejects.toThrow('--mapping-revision is required');
     expect(sent).toEqual([]);
     await run(target);
     await run({ ...target, ...saved, containers: 'folder-1, folder-2' });

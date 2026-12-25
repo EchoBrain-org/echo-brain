@@ -5,7 +5,7 @@ import { createPersonToolHttpApplicationV1 } from '../src/person-tool-http-appli
 const attempt = '00000000-0000-4000-8000-000000000001';
 const project = 'prj_00000000-0000-4000-8000-000000000010', other = 'prj_00000000-0000-4000-8000-000000000011';
 const revision = '00000000-0000-4000-8000-000000000011';
-const set = { schema_version: 1, project_id: project, request_id: '00000000-0000-4000-8000-000000000012', expected_revision: revision, containers: ['123'] };
+const set = { schema_version: 1, project_id: project, expected_revision: revision, containers: ['123'] };
 function request(verb: string, value: unknown, input: Partial<ProviderHttpRequestV1> = {}): ProviderHttpRequestV1 {
   return { route_id: `notebook-${verb}`, method: 'POST', path: '', raw_body: new TextEncoder().encode(JSON.stringify(value)), content_type: 'application/json', headers: { authorization: 'Bearer synthetic-person' }, ...input };
 }
