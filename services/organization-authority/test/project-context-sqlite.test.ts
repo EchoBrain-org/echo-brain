@@ -327,6 +327,8 @@ describe("SQLite project context V1", () => {
       expect(transaction.revalidateAndAuditRelease(statusSnapshot, authorization(), status)).toEqual(status);
     });
     expect(database.prepare("SELECT project_id FROM authority_project_context_associations_v1 WHERE context_id = ?").all(receipt.context_id)).toEqual([{ project_id: project.project_id }]);
+    // The same submission again answers the first receipt: association edits change only the current association.
+    expect(submit(repository, null, { kind: "project", project_id: project.project_id }, 3)).toEqual(receipt);
     expect(openNote(database, MEMBER, receipt.context_id)).toBe("The durable context 3 is searchable.");
   });
 
