@@ -50,7 +50,6 @@ describe('what an ECHO project reads from a tool', () => {
 });
 
 describe('person tools project', () => {
-  /** Runs the command against an Authority that answers about `answered`. */
   function tool(picks: boolean, answered = project_id) {
     const sent: { readonly path: string; readonly body: unknown }[] = [], printed: unknown[] = [];
     const session: PersonToolSessionV1 = { identity: { organization_id: 'org', membership_id: 'member' }, request_id: () => 'request', random_bytes: n => new Uint8Array(n),

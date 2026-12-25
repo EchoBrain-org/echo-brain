@@ -695,7 +695,6 @@ export class PersonIdentitySessionApplication {
             ) {
               return deny("not_bound");
             }
-            // One verified wrong account may retry: no credential was issued. A second wrong account is terminal.
             if (identity.bootstrap_email_sha256 === null) {
               return deny("not_bound");
             }

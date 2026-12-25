@@ -1205,7 +1205,6 @@ const refreshing = new Set<ListStatus>();
 
 function listChanged(): void { projectsEdition += 1; }
 
-/** One of the sidebar's lists, shown. */
 function showList(status: ListStatus, list: State['projects']): void {
   set(status === 'active' ? { projects: list } : { archivedProjects: list });
   // Your projects, read: Home reads what it has not read of them yet.
@@ -1239,7 +1238,6 @@ function refreshIfOwed(status: ListStatus): void {
   if (refreshOwed.delete(status)) void (status === 'active' ? refreshSidebar() : refreshProjectList('archived'));
 }
 
-/** Your projects of one status; null when the account changed meanwhile. */
 async function readProjectList(account: Expect, status: ListStatus): Promise<Result<readonly ProjectSummary[]> | null> {
   const result = await rpc('projects.list', { expect: account, status });
   if (!sameAccount(account)) return null;
@@ -1329,7 +1327,7 @@ const PROJECT_GONE = ['not_found', 'unauthorized', 'forbidden'];
  * The project on screen, after the sidebar was read again: its header (name,
  * role, status) from its row; a new role for you in it is a change of access,
  * so the bar's text goes. A project in neither list is one you can no longer
- * open: it sends you Home, saying so (R3).
+ * open: it sends you Home, saying so.
  */
 function followOpenProject(): void {
   const now = state.route.page === 'project' ? state.route.project : null;
@@ -3764,7 +3762,6 @@ function replayReadable(turn: TimelineTurn, known: TurnChecks | undefined): bool
   return ownQuote || turnReadable(turn, known);
 }
 
-/** The live question of a mixed reply. */
 function liveReplayQuestion(turn: TimelineTurn, readable = false): string | undefined {
   const live = turn.answer.parts[0]?.question;
   if (!live || turn.question !== live || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
@@ -3958,7 +3955,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
       how = { ...own, kind: 'choice', question: text, typed, carried: selection.carried };
     } else how = own;
   }
-  // A typed follow-up names its conversation's label (R2).
+  // A typed follow-up names its conversation's label.
   const previous = !from || derived?.question === undefined ? null
     : previousOf(from, again ? 'ask_again' : 'follow_up', derived.checks, askText(text), scope, derived.question, how.kind === 'typed' ? chain?.sent : undefined,
       'candidate' in how ? how.candidate : undefined, subjects);

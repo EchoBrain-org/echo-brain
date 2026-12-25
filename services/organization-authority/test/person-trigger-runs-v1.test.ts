@@ -264,7 +264,7 @@ async function queueNewer(f: RunsFixture): Promise<string> {
   expect(newer.run_id).not.toBe(f.row.run_id);
   return newer.run_id;
 }
-/** Queues a check of the fixture's record for the person signed in as `other`. No approval of theirs stands behind it, so the insert guard goes. */
+/** No approval by `other` stands behind this check, so the insert guard goes. */
 function queueForOther(f: RunsFixture): string {
   f.db.exec('DROP TRIGGER authority_trigger_run_approved_record_v1');
   f.db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256, state, attempts, created_at, updated_at)

@@ -74,7 +74,6 @@ function decide(database: Database, o: Parameters<typeof body>[0] & { readonly r
   return database.prepare("INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json) VALUES (?, ?, ?, ?, ?)")
     .run(row.approval, row.command, row.surface, row.action, JSON.stringify(o.json === undefined ? body(o) : o.json));
 }
-/** One published record of a receipt. */
 function published(record: string, approval_id = `apr_${"0".repeat(63)}1`, project_ids: readonly string[] = []) {
   return { approval_id, project_ids, record_sha256: record, receipt: { body: { record_sha256: record }, signature: "fixture" } };
 }

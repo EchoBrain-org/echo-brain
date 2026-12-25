@@ -215,11 +215,11 @@ describe('SQLite trigger runs v1', () => {
       expect(() => f.runs.finish(run_id, card(), then)).toThrow('Only a running trigger run can finish');
       expect(f.runs.read(f.owner, run_id)).toEqual(before);
     };
-    refused();                                                              // pending
+    refused();
     f.runs.claim(f.owner, run_id); f.runs.fail(run_id, 'no_access');
-    refused();                                                              // failed
+    refused();
     f.runs.retry(f.owner, run_id); f.runs.claim(f.owner, run_id); f.runs.finish(run_id, card());
-    refused();                                                              // done
+    refused();
     expect(then).not.toHaveBeenCalled();
   });
 

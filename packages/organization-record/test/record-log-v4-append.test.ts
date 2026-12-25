@@ -255,8 +255,15 @@ describe("V4 organization-record append", () => {
       expect(
         db.prepare("SELECT count(*) AS count FROM organization_record_log").get(),
       ).toEqual({ count: 0 });
-      // The log itself refuses one, even past the trigger that binds a row to its envelope.
-      await app.append(approval);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("refuses a rejected row in the log itself, even past the trigger that binds a row to its envelope", async () => {
+    const db = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority() }));
       db.exec("DROP TRIGGER organization_record_log_v4_bound_insert");
       const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
       for (const kind of [{ event_kind: "rejected" }, { action: "reject" }]) {
@@ -267,11 +274,10 @@ describe("V4 organization-record append", () => {
     }
   });
 
-  it("logs one approval once, and names a predecessor whole or not at all", async () => {
+  it("logs one approval once and names a predecessor whole or not at all, even past the triggers that bind a row to its envelope and the head", async () => {
     const db = database();
     try {
       await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority() }));
-      // The table refuses both even past the triggers that bind a row to its envelope and to the current head.
       db.exec("DROP TRIGGER organization_record_log_v4_bound_insert; DROP TRIGGER organization_record_log_chain_link_insert");
       const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
       const next = {
@@ -576,7 +582,6 @@ describe("V4 organization-record append", () => {
           }),
         ),
       ).rejects.toBeInstanceOf(V4RecordIdempotencyConflictError);
-      // Nor is one approval appended again as another act.
       await expect(
         app.append(
           appendInput({

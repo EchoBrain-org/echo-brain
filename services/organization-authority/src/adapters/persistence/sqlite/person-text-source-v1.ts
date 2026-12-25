@@ -13,7 +13,6 @@ type TextRow = {
   submitted_association_project_ids_json: string | null; audience_project_ids_json: string | null; received_at: string;
 };
 
-/** One retained note as custody stores it. */
 export type PersonTextCustodyRowV1 = TextRow;
 
 /**
