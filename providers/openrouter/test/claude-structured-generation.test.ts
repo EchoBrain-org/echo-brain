@@ -92,16 +92,33 @@ it('cannot succeed without any admitted model request', async () => {
 
 const waited = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-it('writes after its request waited for admission longer than the silence period', async () => {
+it.each([['first', 1], ['second', 2]] as const)('writes after its %s request waited for admission longer than the silence period', async (_which, requests) => {
   const port = createClaudeAccountStructuredGenerationV1({ account, model,
     forward: async ({ res }) => { res.end('{}'); return { content: [], finish_reason: 'stop' }; },
-    run: async request => { await (await fetch(`${request.base_url}/v1/messages`, { method: 'POST', body, signal: request.signal })).text(); return { answer: 'Synthetic E1' }; },
+    run: async request => {
+      for (let sent = 0; sent < requests; sent++) await (await fetch(`${request.base_url}/v1/messages`, { method: 'POST', body, signal: request.signal })).text();
+      return { answer: 'Synthetic E1' };
+    },
   });
+  let asked = 0;
   await expect(port.generate_with_admission!({ ...input, timeout_ms: 100 }, async (request, forward) => {
-    await waited(300); request.signal!.throwIfAborted();
+    if (++asked === requests) await waited(300);
+    request.signal!.throwIfAborted();
     return (await forward(request.signal!)).value;
   })).resolves.toEqual({ answer: 'Synthetic E1' });
 });
+
+it('reports a session that sends nothing after its first reply as an adapter timeout', async () => {
+  const port = createClaudeAccountStructuredGenerationV1({ account, model,
+    forward: async ({ res }) => { res.end('{}'); return { content: [], finish_reason: 'stop' }; },
+    run: async request => {
+      await (await fetch(`${request.base_url}/v1/messages`, { method: 'POST', body, signal: request.signal })).text();
+      return new Promise((_resolve, reject) => { request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true }); });
+    },
+  });
+  await expect(port.generate_with_admission!({ ...input, timeout_ms: 100 }, async (request, forward) => (await forward(request.signal!)).value))
+    .rejects.toMatchObject({ diagnostic: { failure_class: 'adapter_timeout', http_status: null } });
+}, 10_000);
 
 it.each([['alone', 1], ['while another waits for admission', 2]] as const)('reports a request that was sent and gets nothing as an adapter timeout (%s)', async (_when, requests) => {
   const port = createClaudeAccountStructuredGenerationV1({ account, model,
