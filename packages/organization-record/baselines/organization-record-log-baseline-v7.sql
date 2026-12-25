@@ -15,9 +15,9 @@ CREATE TABLE organization_record_log_metadata (
 CREATE TABLE organization_record_log (
   position INTEGER PRIMARY KEY CHECK (position > 0),
   envelope_id TEXT NOT NULL UNIQUE CHECK (length(envelope_id) > 0),
-  event_kind TEXT NOT NULL CHECK (event_kind IN ('approved', 'rejected')),
+  event_kind TEXT NOT NULL CHECK (event_kind = 'approved'),
   approval_id TEXT NOT NULL CHECK (length(approval_id) > 0),
-  action TEXT NOT NULL CHECK (action IN ('approve', 'reject')),
+  action TEXT NOT NULL CHECK (action = 'approve'),
   semantic_idempotency_key TEXT NOT NULL UNIQUE CHECK (
     length(semantic_idempotency_key) = 71 AND
     substr(semantic_idempotency_key, 1, 7) = 'sha256:' AND
@@ -50,10 +50,6 @@ CREATE TABLE organization_record_log (
   CHECK (
     (predecessor_position IS NULL AND predecessor_record_sha256 IS NULL) OR
     (predecessor_position IS NOT NULL AND predecessor_record_sha256 IS NOT NULL)
-  ),
-  CHECK (
-    (event_kind = 'approved' AND action = 'approve') OR
-    (event_kind = 'rejected' AND action = 'reject')
   )
 ) STRICT;
 
