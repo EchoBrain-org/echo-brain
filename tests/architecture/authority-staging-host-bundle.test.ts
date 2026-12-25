@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -187,6 +188,25 @@ describe("Authority staging host bundle", () => {
     const mode = build(subject.root, join(publicOutput, "private.tar.gz"));
     expect(mode.status).toBe(1);
     expect(mode.stderr).toContain("output directory must not be accessible");
+  });
+
+  it.each([
+    ["--src", "--output"],
+    ["--source-root", "--out"],
+  ])("refuses the option names %s and %s", (sourceOption, outputOption) => {
+    const subject = fixture();
+    const output = join(subject.output, "bundle.tar.gz");
+
+    const result = spawnSync(
+      process.execPath,
+      [BUILDER, sourceOption, subject.root, outputOption, output],
+      { encoding: "utf8" },
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("usage:");
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(`${output}.manifest.json`)).toBe(false);
   });
 
   it("rejects a symlinked required asset before it can be archived", () => {
