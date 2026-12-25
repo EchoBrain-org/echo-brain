@@ -27,15 +27,7 @@ CREATE TABLE retrieval_permission_fact (
   UNIQUE(log_position, atom_order), UNIQUE(log_position, signal_id_sha256)
 ) STRICT;
 CREATE INDEX retrieval_permission_fact_by_position ON retrieval_permission_fact (log_position DESC, atom_order ASC, atom_id ASC);
-CREATE TABLE retrieval_related_atom_pair (
-  left_atom_id TEXT NOT NULL REFERENCES retrieval_permission_fact(atom_id), right_atom_id TEXT NOT NULL REFERENCES retrieval_permission_fact(atom_id),
-  PRIMARY KEY (left_atom_id, right_atom_id), CHECK (left_atom_id < right_atom_id)
-) STRICT;
-CREATE INDEX retrieval_related_atom_pair_by_right ON retrieval_related_atom_pair (right_atom_id, left_atom_id);
 CREATE TRIGGER retrieval_facts_metadata_immutable_update BEFORE UPDATE ON retrieval_plane_metadata WHEN OLD.finalized = 1 BEGIN SELECT RAISE(ABORT, 'readable-search facts plane is finalized'); END;
 CREATE TRIGGER retrieval_facts_rows_immutable_insert BEFORE INSERT ON retrieval_permission_fact WHEN (SELECT finalized FROM retrieval_plane_metadata WHERE singleton = 1) = 1 BEGIN SELECT RAISE(ABORT, 'readable-search facts plane is finalized'); END;
 CREATE TRIGGER retrieval_facts_rows_immutable_update BEFORE UPDATE ON retrieval_permission_fact BEGIN SELECT RAISE(ABORT, 'readable-search facts are immutable'); END;
 CREATE TRIGGER retrieval_facts_rows_immutable_delete BEFORE DELETE ON retrieval_permission_fact BEGIN SELECT RAISE(ABORT, 'readable-search facts are immutable'); END;
-CREATE TRIGGER retrieval_facts_related_rows_immutable_insert BEFORE INSERT ON retrieval_related_atom_pair WHEN (SELECT finalized FROM retrieval_plane_metadata WHERE singleton = 1) = 1 BEGIN SELECT RAISE(ABORT, 'readable-search facts plane is finalized'); END;
-CREATE TRIGGER retrieval_facts_related_rows_immutable_update BEFORE UPDATE ON retrieval_related_atom_pair BEGIN SELECT RAISE(ABORT, 'readable-search related facts are immutable'); END;
-CREATE TRIGGER retrieval_facts_related_rows_immutable_delete BEFORE DELETE ON retrieval_related_atom_pair BEGIN SELECT RAISE(ABORT, 'readable-search related facts are immutable'); END;

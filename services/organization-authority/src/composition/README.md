@@ -44,8 +44,7 @@ import a provider implementation.
   or, at the desktop's check-in, the caller's oldest queued one (`next`); it
   writes each finished check's open items. `person-open-items-v1.ts` serves
   the open-items operations on the same route, asking
-  `open-items-policy-v1.ts` every access question; it sends the fields that
-  carried the retired sweeps' results as constants. Both services read a
+  `open-items-policy-v1.ts` every access question. Both services read a
   run's stored impact card through `person-stored-impact-card-v1.ts`.
   A follow-up may also come from a chat answer (ADR-0053): it has no run and
   no decision, `ask-follow-up-sink-v1.ts` saves a released answer's drafts as

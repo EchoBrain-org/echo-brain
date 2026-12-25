@@ -17,7 +17,6 @@ export interface ReadableSearchPlaneBaseline {
   readonly baseline_sql_url: URL;
 }
 
-/** Frozen, unused `retrieval_related_atom_pair` included: the lineage guard checks stored state against this SQL's digest. */
 export const READABLE_SEARCH_FACTS_BASELINE: ReadableSearchPlaneBaseline = {
   plane: 'facts', application_id: READABLE_SEARCH_FACTS_DATABASE.application_id,
   schema_version: 4,

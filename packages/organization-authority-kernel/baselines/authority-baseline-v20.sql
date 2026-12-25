@@ -820,12 +820,10 @@ BEGIN SELECT RAISE(ABORT, 'approval receipt needs its published records'); END;
 
 CREATE TABLE authority_trigger_runs_v1 (
   run_id TEXT PRIMARY KEY CHECK (run_id GLOB 'run_*' AND length(run_id) BETWEEN 8 AND 64),
-  trigger TEXT NOT NULL CHECK (trigger IN ('approved_record', 'sweep')),
+  trigger TEXT NOT NULL CHECK (trigger IN ('approved_record')),
   event_ref TEXT NOT NULL CHECK (length(event_ref) BETWEEN 1 AND 128),
   organization_id TEXT NOT NULL, principal_id TEXT NOT NULL, membership_id TEXT NOT NULL,
-  record_sha256 TEXT CHECK (record_sha256 IS NULL OR record_sha256 LIKE 'sha256:%'),
-  scope_kind TEXT CHECK (scope_kind IS NULL OR scope_kind IN ('mine', 'record', 'project')),
-  scope_id TEXT CHECK (scope_id IS NULL OR length(scope_id) BETWEEN 1 AND 128),
+  record_sha256 TEXT NOT NULL CHECK (record_sha256 LIKE 'sha256:%'),
   state TEXT NOT NULL CHECK (state IN ('pending', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL CHECK (attempts BETWEEN 0 AND 3),
   lease_token TEXT, lease_expires_at TEXT CHECK (lease_expires_at IS NULL OR unixepoch(lease_expires_at) IS NOT NULL),
@@ -835,9 +833,6 @@ CREATE TABLE authority_trigger_runs_v1 (
   created_at TEXT NOT NULL CHECK (unixepoch(created_at) IS NOT NULL),
   updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL),
   UNIQUE (trigger, event_ref),
-  CHECK ((trigger = 'approved_record') = (record_sha256 IS NOT NULL)),
-  CHECK ((trigger = 'sweep') = (scope_kind IS NOT NULL)),
-  CHECK ((scope_kind IS NOT NULL AND scope_kind IN ('record', 'project')) = (scope_id IS NOT NULL)),
   CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),
   CHECK ((state = 'running') = (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
   CHECK ((result_json IS NULL) = (result_sha256 IS NULL)),
@@ -845,11 +840,7 @@ CREATE TABLE authority_trigger_runs_v1 (
   CHECK ((state = 'failed') = (error_code IS NOT NULL))
 ) STRICT;
 CREATE INDEX authority_trigger_runs_by_actor_v1 ON authority_trigger_runs_v1 (organization_id, principal_id, membership_id, created_at);
-CREATE INDEX authority_trigger_runs_by_record_v1 ON authority_trigger_runs_v1 (record_sha256) WHERE record_sha256 IS NOT NULL;
--- One live sweep per person and scope.
-CREATE UNIQUE INDEX authority_trigger_runs_one_live_sweep_v1 ON authority_trigger_runs_v1
-  (organization_id, principal_id, membership_id, scope_kind, ifnull(scope_id, ''))
-  WHERE trigger = 'sweep' AND state IN ('pending', 'running');
+CREATE INDEX authority_trigger_runs_by_record_v1 ON authority_trigger_runs_v1 (record_sha256);
 -- An approved-record run is one published record of its reviewer's approval: event_ref is the
 -- record's approval id, so each record of a decision gets its own run.
 CREATE TRIGGER authority_trigger_run_approved_record_v1
@@ -867,7 +858,7 @@ CREATE TRIGGER authority_trigger_run_identity_immutable_v1
 BEFORE UPDATE ON authority_trigger_runs_v1
 WHEN NEW.run_id != OLD.run_id OR NEW.trigger != OLD.trigger OR NEW.event_ref != OLD.event_ref
   OR NEW.organization_id != OLD.organization_id OR NEW.principal_id != OLD.principal_id OR NEW.membership_id != OLD.membership_id
-  OR NEW.record_sha256 IS NOT OLD.record_sha256 OR NEW.scope_kind IS NOT OLD.scope_kind OR NEW.scope_id IS NOT OLD.scope_id
+  OR NEW.record_sha256 != OLD.record_sha256
   OR NEW.created_at != OLD.created_at
 BEGIN SELECT RAISE(ABORT, 'trigger run identity is immutable'); END;
 CREATE TRIGGER authority_trigger_run_transition_v1
@@ -1604,50 +1595,11 @@ CREATE TRIGGER authority_live_approval_outbox_v2_delete_denied
 BEFORE DELETE ON authority_live_approval_outbox_v2
 BEGIN SELECT RAISE(ABORT, 'live approval outbox deletion is denied'); END;
 
--- The upload carrier records original text and explicit access, with no context taxonomy.
-CREATE TABLE authority_person_updates_v1 (
-  organization_id TEXT NOT NULL,
-  principal_id TEXT NOT NULL,
-  membership_id TEXT NOT NULL,
-  membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
-  request_id TEXT NOT NULL,
-  context_id TEXT NOT NULL UNIQUE,
-  payload_sha256 TEXT NOT NULL CHECK (payload_sha256 LIKE 'sha256:%'),
-  title TEXT NOT NULL CHECK (length(CAST(title AS BLOB)) >= 1),
-  text TEXT NOT NULL CHECK (length(CAST(text AS BLOB)) >= 1),
-  visibility TEXT NOT NULL CHECK (visibility IN ('only_me', 'team')),
-  received_at TEXT NOT NULL CHECK (unixepoch(received_at) IS NOT NULL),
-  PRIMARY KEY (organization_id, membership_id, request_id),
-  FOREIGN KEY (membership_id, organization_id, principal_id, membership_type)
-    REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type)
-) STRICT;
-CREATE TABLE authority_person_update_work_v1 (
-  context_id TEXT PRIMARY KEY REFERENCES authority_person_updates_v1(context_id),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'ready', 'unavailable')),
-  search_hints TEXT NOT NULL DEFAULT '' CHECK (length(CAST(search_hints AS BLOB)) <= 4096),
-  enrichment_sha256 TEXT CHECK (enrichment_sha256 LIKE 'sha256:%'),
-  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  retry_at TEXT NOT NULL CHECK (unixepoch(retry_at) IS NOT NULL)
-) STRICT;
-CREATE INDEX authority_person_update_work_v1_pending ON authority_person_update_work_v1(state, retry_at);
 CREATE TABLE authority_person_upload_read_audit_v1 (
   row_sha256 TEXT PRIMARY KEY,
   body_json TEXT NOT NULL CHECK (json_valid(body_json)),
   recorded_at TEXT NOT NULL CHECK (unixepoch(recorded_at) IS NOT NULL)
 ) STRICT;
-CREATE TRIGGER authority_person_updates_v1_immutable
-BEFORE UPDATE ON authority_person_updates_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload is immutable'); END;
-CREATE TRIGGER authority_person_updates_v1_delete_denied
-BEFORE DELETE ON authority_person_updates_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload deletion is denied'); END;
-CREATE TRIGGER authority_person_update_work_v1_identity_immutable
-BEFORE UPDATE ON authority_person_update_work_v1
-WHEN NEW.context_id != OLD.context_id
-BEGIN SELECT RAISE(ABORT, 'Person upload work identity is immutable'); END;
-CREATE TRIGGER authority_person_update_work_v1_delete_denied
-BEFORE DELETE ON authority_person_update_work_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload work deletion is denied'); END;
 CREATE TRIGGER authority_person_upload_read_audit_v1_immutable
 BEFORE UPDATE ON authority_person_upload_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'Person upload read audit is immutable'); END;
@@ -1762,16 +1714,6 @@ CREATE TABLE authority_person_updates_v2 (
 CREATE INDEX authority_person_updates_v2_audience_project
   ON authority_person_updates_v2(organization_id, audience_kind, audience_project_id, received_at, context_id);
 
-CREATE TABLE authority_person_update_work_v2 (
-  context_id TEXT PRIMARY KEY REFERENCES authority_person_updates_v2(context_id),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'ready', 'unavailable')),
-  search_hints TEXT NOT NULL DEFAULT '' CHECK (length(CAST(search_hints AS BLOB)) <= 4096),
-  enrichment_sha256 TEXT CHECK (enrichment_sha256 LIKE 'sha256:%'),
-  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  retry_at TEXT NOT NULL CHECK (unixepoch(retry_at) IS NOT NULL)
-) STRICT;
-CREATE INDEX authority_person_update_work_v2_pending ON authority_person_update_work_v2(state, retry_at);
-
 CREATE TABLE authority_project_context_associations_v1 (
   context_id TEXT NOT NULL,
   project_id TEXT NOT NULL,
@@ -1861,13 +1803,6 @@ BEGIN SELECT RAISE(ABORT, 'Person upload V2 is immutable'); END;
 CREATE TRIGGER authority_person_updates_v2_delete_denied
 BEFORE DELETE ON authority_person_updates_v2
 BEGIN SELECT RAISE(ABORT, 'Person upload V2 deletion is denied'); END;
-CREATE TRIGGER authority_person_update_work_v2_identity_immutable
-BEFORE UPDATE ON authority_person_update_work_v2
-WHEN NEW.context_id != OLD.context_id
-BEGIN SELECT RAISE(ABORT, 'Person upload V2 work identity is immutable'); END;
-CREATE TRIGGER authority_person_update_work_v2_delete_denied
-BEFORE DELETE ON authority_person_update_work_v2
-BEGIN SELECT RAISE(ABORT, 'Person upload V2 work deletion is denied'); END;
 CREATE TRIGGER authority_project_command_receipts_v1_immutable
 BEFORE UPDATE ON authority_project_command_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'project command receipt is immutable'); END;
@@ -2386,10 +2321,6 @@ CREATE TABLE authority_person_text_source_failures_v1 (
 CREATE TRIGGER authority_person_text_source_failures_v1_source_fence
 BEFORE INSERT ON authority_person_text_source_failures_v1
 WHEN NOT (
-  (NEW.api_version = 1 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v1 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id
-  )) OR
   (NEW.api_version = 2 AND EXISTS (
     SELECT 1 FROM authority_person_updates_v2 u
     WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id AND u.request_version=2

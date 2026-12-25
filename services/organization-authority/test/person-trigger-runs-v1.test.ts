@@ -67,26 +67,6 @@ describe('durable approved-record trigger runs', () => {
     await expect(f.app.list({ access_token: 'other' })).resolves.toEqual({ runs: [] });
   });
 
-  it('lists the caller\'s impact runs only, and never starts a sweep an Authority left before sweeps were retired (SVC-2)', async () => {
-    const f = await fixture();
-    // The approver's sweeps as a V16 Authority left them: one waiting to start, one failed, both newer than the impact check.
-    f.advance(1_000);
-    const leftover = (run_id: string, state: 'pending' | 'failed') => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
-      (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts, error_code, created_at, updated_at)
-      VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', ?, 0, ?, '2026-10-07T10:00:01.000Z', '2026-10-07T10:00:01.000Z')`).run(run_id, `sweep_${run_id}`,
-      f.person.organization_id, f.person.principal_id, f.person.membership_id, state, state === 'failed' ? 'unavailable' : null);
-    leftover('run_sweep-pending', 'pending');
-    leftover('run_sweep-failed', 'failed');
-    expect((await f.app.list({ access_token: 'approver' })).runs).toEqual([expect.objectContaining({ run_id: f.row.run_id, trigger: 'approved_record', state: 'pending' })]);
-    for (const run_id of ['run_sweep-pending', 'run_sweep-failed']) {
-      await expect(f.app.start({ access_token: 'approver', request: { schema_version: 1, operation: 'start', run_id } }), run_id).rejects.toMatchObject({ code: 'not_found' });
-    }
-    await expect(f.app.retry({ access_token: 'approver', request: { schema_version: 1, operation: 'retry', run_id: 'run_sweep-failed' } })).rejects.toMatchObject({ code: 'not_found' });
-    await expect(f.app.view({ access_token: 'approver', request: { schema_version: 1, operation: 'view', run_id: 'run_sweep-pending' } })).rejects.toMatchObject({ code: 'not_found' });
-    expect(f.research).not.toHaveBeenCalled();
-    expect(f.db.prepare("SELECT state FROM authority_trigger_runs_v1 WHERE trigger='sweep' ORDER BY run_id").pluck().all()).toEqual(['failed', 'pending']);
-  });
-
   it('runs one approved run under a linked background root the runtime exporter follows, and preserves its research outcome after committing output', async () => {
     const f = await fixture({ render: async () => { annotateCoreRuntimeV1({ result: 'partial' }); return card; } });
     const events: CoreRuntimeObservationV1[] = [];

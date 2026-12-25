@@ -312,11 +312,6 @@ describe('change check: your own impact checks (DSK-1)', () => {
     if (claimed.kind !== 'claimed') throw new Error(`expected a lease on ${run_id}`);
     return claimed.lease_token;
   };
-  /** A sweep of Ari's waiting to run, as an Authority that still swept left it: never one of his impact checks. */
-  const leftoverSweep = (f: OpenItemsFixtureV1) => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
-    (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts, created_at, updated_at)
-    VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', 'pending', 0, ?, ?)`).run(`run_${randomUUID()}`, `sweep_${randomUUID()}`,
-    f.person.organization_id, f.person.principal_id, f.person.membership_id, f.clock().toISOString(), f.clock().toISOString());
 
   it('moves reviews as one of the caller\'s own checks starts, stops, ends or fails, for nobody else, and asks again in 15 seconds while one is queued or running or one of their approvals is publishing, else in 60', async () => {
     const f = await openItemsFixture();
@@ -353,11 +348,10 @@ describe('change check: your own impact checks (DSK-1)', () => {
     expect(second).toMatchObject({ trigger: 'approved_record', state: 'pending' });
     expect(await walk(() => f.runs.fail(second.run_id, lease(f, second.run_id), 'no_access'))).toEqual([moved({ ari: ['reviews'] }), only(60)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'done'], [second.run_id, 'failed']));
-    // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner, and a leftover
-    // sweep is no check of his.
+    // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner.
     expect(await walk(() => undefined)).toEqual([moved({}), only(60)]);
     await f.otherProposal(true, 'note-3');
-    expect(await walk(() => leftoverSweep(f))).toEqual([moved({}), only(60)]);
+    expect(await waits()).toEqual(only(60));
   });
 });
 

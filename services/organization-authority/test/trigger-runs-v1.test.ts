@@ -147,10 +147,6 @@ describe('SQLite trigger runs v1', () => {
       return claimed.lease_token;
     };
     expect(next()).toBeUndefined();
-    // A leftover sweep, older than every check and first by id, is never a check-in's to start.
-    f.db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts, created_at, updated_at)
-      VALUES ('run_0000', 'sweep', 'sweep_leftover', ?, ?, ?, 'mine', 'pending', 0, '2026-10-07T09:00:00.000Z', '2026-10-07T09:00:00.000Z')`).run(f.person.organization_id, f.person.principal_id, f.person.membership_id);
-    expect(next()).toBeUndefined();
     queue('run_zzzz', first!, NOW);
     queue('run_aaaa', second!, '2026-10-07T10:05:00.000Z');
     expect(next()).toBe('run_zzzz');                                        // the oldest, though a newer one has the lower id
@@ -250,29 +246,5 @@ describe('SQLite trigger runs v1', () => {
     expect(f.runs.impactRunsFor([f.recordSha256]).map(row => row.event_ref)).toEqual([f.recordApprovalId]);
     expect(f.runs.impactRunsFor(impact.map(row => row.record_sha256)).map(row => row.run_id).sort()).toEqual(impact.map(row => row.run_id).sort());
     expect(f.runs.impactRunsFor([])).toEqual([]);
-  });
-
-  it('never reads, lists, claims, retries or waits for a sweep row an Authority left before sweeps were retired (SVC-2)', async () => {
-    const f = await approvedRunFixture();
-    const impact = f.runs.list(f.owner, 10)[0]!;
-    // The owner's sweeps as a V16 Authority left them, older than the impact check: one failed, one running with a live lease.
-    const leftover = (run_id: string, state: 'failed' | 'running') => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
-      (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts, lease_token, lease_expires_at, error_code, created_at, updated_at)
-      VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', ?, 1, ?, ?, ?, '2026-10-07T09:00:00.000Z', '2026-10-07T09:00:00.000Z')`).run(run_id, `sweep_${run_id}`,
-      f.owner.organization_id, f.owner.principal_id, f.owner.membership_id, state,
-      state === 'running' ? 'leftover-lease' : null, state === 'running' ? '2026-10-07T10:10:00.000Z' : null, state === 'failed' ? 'unavailable' : null);
-    leftover('run_sweep-failed', 'failed');
-    leftover('run_sweep-running', 'running');
-    expect(f.runs.list(f.owner, 10).map(row => row.run_id)).toEqual([impact.run_id]);
-    for (const run_id of ['run_sweep-failed', 'run_sweep-running']) {
-      expect(f.runs.read(f.owner, run_id), run_id).toBeUndefined();
-      expect(f.runs.readUnfenced(run_id), run_id).toBeUndefined();
-      expect(f.runs.claim(f.owner, run_id, 600_000).kind, run_id).toBe('not_found');
-    }
-    expect(f.runs.retry(f.owner, 'run_sweep-failed')).toBe(false);
-    expect(f.runs.nextQueued(f.owner)?.run_id).toBe(impact.run_id);
-    expect(f.runs.claim(f.owner, impact.run_id, 600_000).kind).toBe('claimed');
-    expect(f.db.prepare("SELECT run_id, state FROM authority_trigger_runs_v1 WHERE trigger='sweep' ORDER BY run_id").all())
-      .toEqual([{ run_id: 'run_sweep-failed', state: 'failed' }, { run_id: 'run_sweep-running', state: 'running' }]);
   });
 });

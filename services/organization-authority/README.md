@@ -425,9 +425,7 @@ and no audit row.
 
 Sweeps, which re-checked open items, were retired on 2026-11-08
 ([ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md), amended):
-`sweep` is refused as an invalid request before any method, and a sweep row or
-an item's last check left in the database is never listed, started, read or
-shown.
+`sweep` is refused as an invalid request before any method.
 
 A later source-folder move does not reinterpret a frozen proposal or an approved
 record.

@@ -502,21 +502,13 @@ extracted document evidence. Existing meeting sources retain their explicitly
 composed `automatic` decision workflow; common admission does not imply every
 source executes every downstream stage.
 
-Every `/v2/person/updates` route is retired
-([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)): the write,
-status and content routes on 2026-10-25 and its search on 2026-11-11. No
-current Authority holds a V2 note. Every note reader selects V3 rows only, so
-a V2 row the V18 table could still hold, admitted or not, is simply absent: the
-inbox never pulls it, source admission refuses it, and the person list and
-open, Ask retrieval and project activity do not find it. The client-less
-`/v1/person/updates` route and its V1 search-hint worker are retired. Retained
-V1 notes stay in custody and remain citable by Ask. Server pull also admits
-accepted text notes, including retained V1 notes, through the same Person
-source capability as documents, without requiring a model. Its typed content
+Server pull also admits accepted text notes through the same Person source
+capability as documents, without requiring a model. Its typed content
 distinguishes `person-text` from `person-document`; neither invents
-`MeetingDocument` facts. Saving a note makes no model call: the per-note search
-hints and their worker were retired on 2026-11-08, so note searches match a
-note's title and text only, and hints stored before are never read. See
+`MeetingDocument` facts. Saving a note makes no model call, and Ask's retrieval
+matches a note's title and text only. The V1 and V2 note routes are retired
+([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), and no
+current Authority holds a V1 or V2 note. See
 [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md),
 [project documents](../features/project-documents-v1.md), and the historical
 [upload scope](../product/2026-09-21-person-update-inbox-v1.md).
