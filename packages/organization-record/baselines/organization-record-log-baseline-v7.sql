@@ -1,8 +1,5 @@
--- Record log baseline V7: the V5 schema (V4 without the meeting transcript
--- grant, ADR-0046), where a record its approver alone reads may also be filed
--- in projects (ADR-0049): its association rows are bound to its approval.
--- Frozen once released. Fresh initialization only; existing state uses the
--- explicit offline schema-cleanup transition, never this file as an upgrade.
+-- Record log baseline V7. Frozen once released. Fresh initialization only: no
+-- migration reaches it, and existing state is reset.
 
 CREATE TABLE organization_record_log_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

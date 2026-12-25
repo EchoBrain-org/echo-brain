@@ -151,7 +151,7 @@ The server uses separate databases with explicit responsibilities:
   [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md):
   Person originals and admitted source revisions. Custody grants no read;
 - the control-plane database owns verified provider identity, opaque
-  connection handles, Person identity links, and private approval evidence;
+  connection handles and Person identity links, and no approval state;
 - `record-log.sqlite` is the append-only organization record;
 - retrieval generations are immutable projections built from record state; and
 - provider-owned and operational sidecars sit beside them in the state
@@ -167,6 +167,8 @@ The server uses separate databases with explicit responsibilities:
     Authority. As with every person provider's file, the Authority
     creates it private (0600) and will not start with one other users can
     read.
+  - `desktop-meetings.sqlite` holds the meetings recorded in the desktop app
+    and their drafted notes.
   - `extraction-attempts.sqlite` is the paid-extraction ledger and durable
     spend history. Keep it with backups and never delete it to clear a
     [held extraction](../../deploy/organization-authority/README.md#inspect-and-retry-a-held-extraction).

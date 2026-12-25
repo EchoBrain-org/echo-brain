@@ -282,10 +282,11 @@ Owner: [operator playbook](../operations/PB-OPERATIONS-001-authority-operator-la
 | Location | Store | Contents |
 | --- | --- | --- |
 | Server state directory | `authority.sqlite` | Memberships, sessions, approvals, trigger runs, follow-ups, source custody, audits |
-| | `integrations.sqlite` | Control plane: Slack connection, identity links, approval reviewer targets |
+| | `integrations.sqlite` | Control plane: Slack connection and identity links |
 | | `record-log.sqlite` | The append-only organization record |
 | | `record-retrieval/` | Search generations: facts, lexical and content planes |
 | | `granola-`, `jira-`, `confluence-person-connections.sqlite` | Connection bindings and attempts only; Nango holds the tokens |
+| | `desktop-meetings.sqlite` | Meetings recorded in the desktop app and their drafted notes |
 | | `extraction-attempts.sqlite` | The paid-extraction ledger |
 | Person machine | `~/.local/share/echo-brain/person/` | Session tokens, retained upload originals, the desktop's Ask timeline |
 | | Desktop app data | Updater state, Chromium data, `desktop.log` |

@@ -1,5 +1,5 @@
 -- Authority baseline V20: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
--- plus project context, raw Person uploads, and optional search enrichment.
+-- plus project context and raw Person uploads.
 -- An open item may come from a chat answer (ADR-0053): it has no run and no record, and its creator may change its one
 -- line and its due date until it is closed. Any open item may carry a due date, a calendar day.
 -- The schema holds no size of its own on follow-up lines, notes or decision owners: the request that carries them bounds them (ADR-0055).
@@ -1607,8 +1607,6 @@ CREATE TRIGGER authority_person_upload_read_audit_v1_delete_denied
 BEFORE DELETE ON authority_person_upload_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'Person upload read audit deletion is denied'); END;
 
--- Project context V1 is fresh V7 state. It preserves the V1 carrier above
--- for supported current clients, but no V5/V6 row is ever copied here.
 CREATE TABLE authority_project_authorization_state_v1 (
   organization_id TEXT PRIMARY KEY REFERENCES authority_metadata(organization_id),
   revision INTEGER NOT NULL CHECK (revision >= 0),
