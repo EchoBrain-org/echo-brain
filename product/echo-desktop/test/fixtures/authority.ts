@@ -1176,7 +1176,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
         const title = 'Agenda handoff';
         const summary = elsewhere('meeting-task')
-          ? 'The team agreed to record a few short videos for the presentation. Each clip should run for about twenty seconds and focus on one idea. Recording them by hand is fine for the first review. The presenters will review the clips together and pick the ones that explain the agenda most clearly. They also discussed how much time to leave for audience questions. The final running order depends on which presenters can attend. The organizer will confirm the order once everyone has replied and send the agenda to the team.'
+          ? 'The team agreed to record a few short videos for the presentation. Each clip should run for about twenty seconds and focus on one idea. Recording them by hand is fine for the first review. The presenters will review the clips together and pick the ones that explain the agenda most clearly.\n\nThey also discussed how much time to leave for audience questions. The final running order depends on which presenters can attend. The organizer will confirm the order once everyone has replied and send the agenda to the team.'
           : 'The agenda is ready.';
         catalog.set(context_id, { received_at: new Date().toISOString(), title, text: summary, audience: { kind: 'only_me' } });
         ownNotes.add(context_id);

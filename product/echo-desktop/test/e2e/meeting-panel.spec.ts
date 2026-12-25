@@ -118,8 +118,7 @@ test('a draft that fails can be asked again, and the task it then drafts shows i
     await expect(run.page.getByText('No tasks found', { exact: true })).toHaveCount(0);
     await run.page.getByRole('button', { name: 'Draft tasks' }).click();
     const summary = run.page.getByLabel('Meeting summary');
-    await expect(summary.locator('p').nth(1)).toBeVisible();
-    await expect(summary).toContainText('send the agenda to the team.');
+    await expect(summary.locator('p')).toHaveText([/^The team agreed .+ the agenda most clearly\.$/u, /^They also discussed .+ send the agenda to the team\.$/u]);
     const line = run.page.getByTestId('ask-follow-up-title').locator('.follow-up-title');
     await expect(line).toHaveText('Leave a few short videos for the presentation.');
     await expect(run.page.locator('.meeting-task-context')).toHaveText('About 20 seconds per clip was suggested, and recording them by hand is fine.');
