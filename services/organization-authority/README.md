@@ -187,6 +187,10 @@ prints no usage, so read its flags in
 - If the setup plan in the state directory's `onboarding/` folder is missing,
   restore that exact plan or start with a new state directory. Do not recreate
   the plan around existing state.
+- `status` prints one JSON object of readiness facts. They are true or false
+  values, the source mode, the runtime and canary states, and the next step. It
+  never prints a credential, an internal ID, a digest, a time, or any record or
+  note content.
 
 Setup manifests and setup status both use V3. An earlier manifest needs fresh
 setup. The host release health reader also accepts a V2 status, so a rollback to
@@ -319,7 +323,10 @@ are documented with the
 Clean V1 is a new lineage, not an upgrade mechanism. Reset creates the state
 directory atomically and records a lineage root plus role-specific manifests.
 Startup verifies the root and every persisted database identity, schema
-version, and baseline digest before opening the Authority runtime.
+version, and baseline digest before opening the Authority runtime. The Authority
+opens every database that it writes with `journal_mode = DELETE` and
+`synchronous = FULL`. Each commit is synced to disk before it returns, and a
+stopped database has no `-wal` or `-shm` file beside it.
 
 Current state uses six byte-pinned baselines, one per role: Authority V19,
 control-plane V4, record-log V6, retrieval facts V3, retrieval lexical V2 and
