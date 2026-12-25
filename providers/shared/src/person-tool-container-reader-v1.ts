@@ -16,6 +16,8 @@ export interface PersonToolContainerV1 { readonly id: string; readonly key: stri
 
 interface PersonToolContainerRowsV1 { readonly containers: readonly PersonToolContainerV1[]; readonly left_out: number }
 
+// Every read must apply the asker's own current permissions: the reader releases what `page` and `candidates` return
+// without an exact read.
 export interface PersonToolContainerProviderV1 {
   readonly binding: PersonConnectorReadBindingV1;
   readonly tool: string;
