@@ -591,7 +591,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const apply = () => {
       observe(result);
       cover('search', source, result);
-      report?.returned('search', source, result.items);
+      report?.returned('search', source === undefined ? result.searched ?? [] : [source], result.items);
       // A search cut short, with a notice or with items its filter could not test never shows that something is absent.
       const complete = !result.truncated && result.notice === undefined && (result.unchecked?.count ?? 0) === 0;
       if (!repeat && result.notice !== undefined) noticedSearches.add(fingerprint);
@@ -753,7 +753,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
 
       const page = currentState.items.slice(currentState.paged, currentState.paged + Math.min(limit ?? LIST_PAGE, LIST_PAGE)).map(item => register(item));
       // Progress counts the page research is given, never the rows fetched behind it.
-      if (result !== undefined || page.length > 0) report?.returned('list', request.source, page.map(entry => entry.item));
+      if (result !== undefined || page.length > 0) report?.returned('list', [request.source], page.map(entry => entry.item));
       // Items released beside the rows wait for the page that shows a member linking to them.
       if (result !== undefined && result.linked !== undefined && result.linked.length > 0) {
         currentState.linked ??= new Map();

@@ -187,7 +187,9 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
       const pages = settled.filter((value): value is Page => value.result !== undefined);
       const unavailable = settled.filter((value): value is Unavailable => value.result === undefined);
       if (pages.length === 0 && unavailable.length > 0) throw unavailable[0]!.failure;
-      if (unavailable.length === 0 && pages.length === 1 && pages[0]!.source === base) return remember(pages[0]!.result, base);
+      const searched = selectedId !== undefined ? {} : { searched: Object.freeze(pages.flatMap(({ source }) =>
+        source === base ? Object.keys(LOCAL_SOURCE_KINDS_V1) : [(source as LiveSource).descriptor.source_id])) };
+      if (unavailable.length === 0 && pages.length === 1 && pages[0]!.source === base) return remember({ ...pages[0]!.result, ...searched }, base);
       // One item from each nonempty source before a second from any, so one full provider page cannot hide another
       // source's evidence. The asker's projects fill what the content sources leave.
       const selected: EvidenceDeskResultV2['items'][number][] = [];
@@ -219,7 +221,7 @@ export function createRegisteredPersonLiveEvidenceDeskV2(base: EvidenceDeskPortV
         truncated: pages.some(page => page.result.truncated) || pages.reduce((count, page) => count + page.result.items.length, 0) > maximum,
         receipt_digests: Object.freeze([...new Set(pages.flatMap(page => page.result.receipt_digests))]),
         ...(notices.length === 0 ? {} : { notice: notices.join(' '), notice_kind: noticeKind }),
-        ...(linked === undefined ? {} : { linked }), ...(unchecked === undefined ? {} : { unchecked }),
+        ...(linked === undefined ? {} : { linked }), ...(unchecked === undefined ? {} : { unchecked }), ...searched,
       });
     },
     async open(input) {

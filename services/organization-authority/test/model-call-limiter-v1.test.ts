@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createModelCallLimiterV1, limitResearchDriverV1, limitStructuredGenerationPortV1, type ModelCallPriorityV1 } from '../src/composition/model-call-limiter-v1.js';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
-import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { createAgenticAskV5, type AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import type { StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
+import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
+import type { EvidenceDeskItemV2 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v2';
+import { fromOpened, ticket } from './fixtures/ask-over-http.js';
 
 afterEach(() => { vi.useRealTimers(); });
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -17,7 +21,68 @@ function held(limiter = createModelCallLimiterV1()) {
   return { limiter, started, release: async (name: string, error?: unknown) => { release.get(name)!(error); await flush(); }, call };
 }
 
+const SILENCE_MS = 30_000;
+const checked = async () => ({ checked_at: '2026-12-24T00:00:00.000Z' });
+/** Asks through a limiter with one slot. */
+function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidate?: typeof checked; readonly generate?: StructuredGenerationPort['generate']; readonly signal?: AbortSignal } = {}) {
+  const calls = held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
+  const item: EvidenceDeskItemV2 = { ...ticket, id: 'desk_ticket', text: 'ECHO-12 ships on Oct 30.', receipt_sha256: canonicalSha256('ticket receipt') };
+  const found = async () => ({ items: [item], truncated: false, receipt_digests: [] });
+  const generate = vi.fn(options.generate ?? fromOpened().generate);
+  const audit = vi.fn();
+  const { answer } = createAgenticAskV5({
+    desk: { scope: { kind: 'global' }, search: found, open: found, list: found, revalidate: options.revalidate ?? checked },
+    audit: { append: audit },
+    generation: { generation_adapter_id: 'fixture', planner_model: 'fixture', answer_model: 'fixture', timeout_ms: SILENCE_MS, context_tokens: 32_768, max_output_tokens: 8_000 },
+    model: limitStructuredGenerationPortV1({ generate }, (signal, op) => calls.limiter.run(priority, signal, op)),
+  });
+  return { calls, generate, audit, ask: () => answer({ question: 'When does ECHO-12 ship?', ...(options.signal === undefined ? {} : { signal: options.signal }) }) };
+}
+
 describe('model call limiter', () => {
+  it('answers an Ask whose model call waited for its turn longer than the silence period', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { calls, generate, ask } = limitedAsk('interactive');
+    void calls.call('occupied', 'interactive');
+    const answer = ask();
+    await vi.advanceTimersByTimeAsync(3 * SILENCE_MS);
+    expect(generate).not.toHaveBeenCalled();
+    await calls.release('occupied');
+    expect(await answer).toMatchObject({ outcome: 'answered', parts: [{ statements: [{ text: 'ECHO-12 ships on Oct 30.' }] }] });
+  });
+  it('sends the model nothing for an Ask whose access was revoked while its call waited', async () => {
+    let revoked = false;
+    const { calls, generate, ask } = limitedAsk('interactive', { revalidate: async () => {
+      if (revoked) throw new AuthorityOperationError('unauthorized', 'revoked while queued');
+      return checked();
+    } });
+    void calls.call('occupied', 'interactive');
+    const refused = expect(ask()).rejects.toMatchObject({ code: 'unauthorized' });
+    await flush(); revoked = true;
+    await calls.release('occupied'); await refused;
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it.each([['waits for its turn', true], ['is having its access checked', false]] as const)('stops an Ask at once when it is cancelled while its model call %s, and audits no model call', async (_at, waiting) => {
+    const stop = new AbortController();
+    const revalidate = vi.fn(() => new Promise<never>(() => undefined));
+    const { calls, generate, audit, ask } = limitedAsk('interactive', { revalidate, signal: stop.signal });
+    if (waiting) void calls.call('occupied', 'interactive');
+    let stopped: unknown;
+    void ask().catch(error => { stopped = error; });
+    await flush(); stop.abort(); await flush();
+    expect(stopped).toMatchObject({ name: 'AbortError' });
+    expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
+    expect(revalidate).toHaveBeenCalledTimes(waiting ? 0 : 1); expect(generate).not.toHaveBeenCalled();
+  });
+  it('pauses background calls when the provider refuses a research call with a 429', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { calls, generate, ask } = limitedAsk('background', { generate: async () => { throw Object.assign(new Error('refused'), { diagnostic: { failure_class: 'adapter_http', http_status: 429 } }); } });
+    void ask().catch(() => undefined); await flush();
+    expect(generate).toHaveBeenCalledTimes(1);
+    void calls.call('b1', 'background');
+    await vi.advanceTimersByTimeAsync(4_999); expect(calls.started).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1); await flush(); expect(generate).toHaveBeenCalledTimes(2);
+  });
   it('removes an expired native writer from the call queue before any access check or budget admission', async () => {
     const calls = held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
     const occupied = calls.call('occupied', 'interactive');

@@ -20,8 +20,8 @@ import { citationOfAgenticEvidenceItemV8 } from "./agentic-evidence-bundle-v1.js
 
 export interface AgenticResearchProgressReporterV1 {
   reads(searching: boolean): void;
-  /** A search's hits or a list's page, never the rows fetched behind it. No `source_id`: it read every catalog source. */
-  returned(tool: "search" | "list", source_id: string | undefined, items: readonly EvidenceDeskItemV2[]): void;
+  /** A search's hits or a list's page, never the rows fetched behind it, and the ids of the sources it read. */
+  returned(tool: "search" | "list", source_ids: readonly string[], items: readonly EvidenceDeskItemV2[]): void;
   reads_done(): void;
   /** A research call is about to be given these items' complete text, perhaps none. Its access check has not run yet. */
   before_check(items: readonly EvidenceDeskItemV2[]): void;
@@ -97,7 +97,6 @@ interface AgenticAskProgressRecorderOptionsV1 {
 export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRecorderOptionsV1 & { readonly sink: AgenticAskProgressSinkV3 }): AgenticAskProgressRecorderV1 {
   const { signal, sink } = options;
   const sourcesById = new Map(options.sources.map(source => [source.source_id, progressSource(source)]));
-  const everySource = options.sources.map(source => sourcesById.get(source.source_id)).filter((value): value is PersonAskProgressSourceV3 => value !== undefined);
   let settled = false;
   let lastStage: string | undefined;
   const returnedKeys = new Set<string>();
@@ -130,7 +129,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
       batch = { sources: new Map(), found: 0 };
       stage(searching ? "searching" : "reading");
     },
-    returned(_tool: "search" | "list", sourceId: string | undefined, items: readonly EvidenceDeskItemV2[]) {
+    returned(_tool: "search" | "list", sourceIds: readonly string[], items: readonly EvidenceDeskItemV2[]) {
       // Found is what searches and lists gave research: neighbours an open brought along count once one of them gives them.
       let fresh = 0;
       for (const item of items) {
@@ -139,8 +138,10 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
         returnedKeys.add(key); fresh += 1;
       }
       if (batch === undefined) return;
-      const covered = sourceId === undefined ? everySource : [sourcesById.get(sourceId)].filter((value): value is PersonAskProgressSourceV3 => value !== undefined);
-      for (const source of covered) batch.sources.set(canonicalJson(source), source);
+      for (const id of sourceIds) {
+        const source = sourcesById.get(id);
+        if (source !== undefined) batch.sources.set(canonicalJson(source), source);
+      }
       batch.found += fresh;
     },
     reads_done() {

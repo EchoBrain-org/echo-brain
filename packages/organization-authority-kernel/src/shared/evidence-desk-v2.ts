@@ -115,6 +115,8 @@ export interface EvidenceDeskResultV2 extends Omit<EvidenceDeskResultV1, 'items'
   readonly linked?: readonly EvidenceDeskItemV2[];
   /** A dated read's items the date filter could not test (research tool contract v1); it replaces a missing-date notice. */
   readonly unchecked?: EvidenceDeskUncheckedV1;
+  /** Which sources a search that named none read, by id. */
+  readonly searched?: readonly string[];
 }
 
 /** Ticket inventory items carry no text, like meeting and document items. */

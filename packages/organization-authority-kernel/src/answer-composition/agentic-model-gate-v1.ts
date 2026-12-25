@@ -263,28 +263,30 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
         throw failure ?? error;
       }
     }
-    // An incremental check of what the call may carry. Release runs the full cumulative one.
-    const validated = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'model', mode: 'incremental', role, next_call_id: calls + 1 },
-      () => raceAbort(activeSignal, options.desk_revalidate({ signal: activeSignal, mode: "incremental" })), value => ({ checked_at: value.checked_at })),
-    { signal: activeSignal, assert_live: assertLive });
-    options.on_checked(validated.checked_at);
-    assertLive();
-    calls += 1;
-    if (recovery) repairs += 1;
-    const modelInput: StructuredGenerationInput = Object.freeze({ model: options.generation.answer_model, system_prompt, user_prompt: JSON.stringify(user), schema, max_output_tokens: maxOutputTokens, timeout_ms: silenceMs, signal: activeSignal });
-    const callId = calls;
-    options.before_call?.(role);
-    invocationDigests.push(canonicalSha256({ role, model: modelInput.model, system_prompt: modelInput.system_prompt, user_prompt: modelInput.user_prompt, schema: modelInput.schema, max_output_tokens: modelInput.max_output_tokens, timeout_ms: modelInput.timeout_ms }));
-    const observedModelCall = async <T>(operation: () => Promise<T>): Promise<T> => {
-      const started = now();
-      try {
-        return await observeCoreRuntimeV1(span, () => {
-          options.on_span?.({ role, phase: "enter" });
-          return operation();
-        });
-      } finally { options.on_span?.({ role, phase: "exit", elapsed_ms: Math.max(0, now() - started) }); }
-    };
-    try {
+    let admitted = false;
+    const send = async (model: StructuredGenerationPort): Promise<unknown> => {
+      // An incremental check of what the call may carry. Release runs the full cumulative one.
+      const validated = await revalidateWithTransientRetryV1(() => observeAgenticLifecycleV1('revalidation', 'research_revalidation', { purpose: 'model', mode: 'incremental', role, next_call_id: calls + 1 },
+        () => raceAbort(activeSignal, options.desk_revalidate({ signal: activeSignal, mode: "incremental" })), value => ({ checked_at: value.checked_at })),
+      { signal: activeSignal, assert_live: assertLive });
+      options.on_checked(validated.checked_at);
+      assertLive();
+      admitted = true;
+      calls += 1;
+      if (recovery) repairs += 1;
+      const modelInput: StructuredGenerationInput = Object.freeze({ model: options.generation.answer_model, system_prompt, user_prompt: JSON.stringify(user), schema, max_output_tokens: maxOutputTokens, timeout_ms: silenceMs, signal: activeSignal });
+      const callId = calls;
+      options.before_call?.(role);
+      invocationDigests.push(canonicalSha256({ role, model: modelInput.model, system_prompt: modelInput.system_prompt, user_prompt: modelInput.user_prompt, schema: modelInput.schema, max_output_tokens: modelInput.max_output_tokens, timeout_ms: modelInput.timeout_ms }));
+      const observedModelCall = async <T>(operation: () => Promise<T>): Promise<T> => {
+        const started = now();
+        try {
+          return await observeCoreRuntimeV1(span, () => {
+            options.on_span?.({ role, phase: "enter" });
+            return operation();
+          });
+        } finally { options.on_span?.({ role, phase: "exit", elapsed_ms: Math.max(0, now() - started) }); }
+      };
       return await observedModelCall(async () => {
         observeCoreRuntimeDiagnosticV1({ kind: 'model_request', call_id: callId, role, recovery,
           input: { model: modelInput.model, system_prompt: modelInput.system_prompt, user_prompt: modelInput.user_prompt, schema: modelInput.schema, max_output_tokens: modelInput.max_output_tokens, timeout_ms: modelInput.timeout_ms } });
@@ -299,19 +301,23 @@ export function createAgenticModelGateV1(options: CreateAgenticModelGateV1Option
             throw error;
           }
         };
-        if (options.model.generate_with_observation !== undefined) {
-          const observed = await generate((signal, on_progress) => options.model.generate_with_observation!({ ...modelInput, signal, on_progress }));
+        if (model.generate_with_observation !== undefined) {
+          const observed = await generate((signal, on_progress) => model.generate_with_observation!({ ...modelInput, signal, on_progress }));
           observeCoreRuntimeDiagnosticV1({ kind: 'model_response', call_id: callId, role, value: observed.value, usage: observed.usage, finish_reason: observed.finish_reason, ...coreRuntimeModelRoutingV1(observed, 'result') });
           generations.push(Object.freeze({ role, finish_reason: observed.finish_reason, usage: observed.usage }));
           if (observed.finish_reason !== null && observed.finish_reason !== "stop") throw finishFailure(observed.finish_reason);
           return observed.value;
         }
-        const value = await generate((signal, on_progress) => options.model.generate({ ...modelInput, signal, on_progress }));
+        const value = await generate((signal, on_progress) => model.generate({ ...modelInput, signal, on_progress }));
         observeCoreRuntimeDiagnosticV1({ kind: 'model_response', call_id: callId, role, value });
         generations.push(Object.freeze({ role, finish_reason: null, usage: null }));
         return value;
       });
+    };
+    try {
+      return await (options.model.in_turn === undefined ? send(options.model) : options.model.in_turn(activeSignal, send));
     } catch (error) {
+      if (!admitted) { assertLive(); throw error; }
       if (error instanceof AgenticAskGenerationFailureV1) {
         if (stops(error)) generationStopped = true;
         throw error;

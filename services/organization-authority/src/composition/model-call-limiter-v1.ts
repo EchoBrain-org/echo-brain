@@ -101,10 +101,9 @@ export function createModelCallLimiterV1(limits: { readonly concurrent: number; 
 
 export function limitStructuredGenerationPortV1(port: StructuredGenerationPort, limit: ModelCallLimitV1, sessions: ModelCallLimitV1 = (_signal, op) => op()): StructuredGenerationPort {
   const generate = (input: StructuredGenerationInput) => limit(input.signal, () => port.generate(input));
-  const observed = port.generate_with_observation;
+  if (port.generate_with_admission === undefined) return Object.freeze<StructuredGenerationPort>({ generate, in_turn: (signal, send) => limit(signal, () => send(port)) });
   return Object.freeze({ generate,
-    ...(observed === undefined ? {} : { generate_with_observation: (input: StructuredGenerationInput) => limit(input.signal, () => observed.call(port, input)) }),
-    ...(port.generate_with_admission === undefined ? {} : { generate_with_admission: ((input, admit) => sessions(input.signal, () => {
+    generate_with_admission: ((input, admit) => sessions(input.signal, () => {
       let queue: Promise<unknown> = Promise.resolve();
       return port.generate_with_admission!(input, (request, forward) => {
         const signal = AbortSignal.any([...(input.signal === undefined ? [] : [input.signal]), ...(request.signal === undefined ? [] : [request.signal])]);
@@ -112,7 +111,7 @@ export function limitStructuredGenerationPortV1(port: StructuredGenerationPort, 
         queue = next.catch(() => undefined);
         return next;
       });
-    })) satisfies NonNullable<StructuredGenerationPort['generate_with_admission']> }),
+    })) satisfies NonNullable<StructuredGenerationPort['generate_with_admission']>,
   });
 }
 
