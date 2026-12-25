@@ -360,7 +360,7 @@ describe("person original items store", () => {
   it("gives guessed, unreadable, left, quarantined and past-the-end refs one identical not_found", () => {
     const f = fixture();
     const quarantined = f.note("member", { kind: "team" });
-    f.database.prepare("INSERT INTO authority_person_text_source_failures_v1(organization_id,api_version,context_id,disposition,recorded_at) VALUES (?,3,?,'invalid_retained_text',?)").run(OWNER.organization_id, quarantined, PROJECT_CONTEXT_NOW);
+    f.database.prepare("INSERT INTO authority_person_text_source_failures_v1(organization_id,context_id,disposition,recorded_at) VALUES (?,?,'invalid_retained_text',?)").run(OWNER.organization_id, quarantined, PROJECT_CONTEXT_NOW);
     const ownerPrivateNote = f.note("owner", { kind: "only_me" });
     const readable = f.document("owner", { kind: "team" }, [], { state: "ready" });
     const ownerPrivateDocument = f.document("owner", { kind: "only_me" });
@@ -386,7 +386,7 @@ describe("person original items store", () => {
     const f = fixture();
     const quarantined = f.note("owner", { kind: "only_me" }, [PROJECT_ALPHA]);
     const kept = f.note("owner", { kind: "only_me" }, [PROJECT_ALPHA]);
-    f.database.prepare("INSERT INTO authority_person_text_source_failures_v1(organization_id,api_version,context_id,disposition,recorded_at) VALUES (?,3,?,'invalid_retained_text',?)").run(OWNER.organization_id, quarantined, PROJECT_CONTEXT_NOW);
+    f.database.prepare("INSERT INTO authority_person_text_source_failures_v1(organization_id,context_id,disposition,recorded_at) VALUES (?,?,'invalid_retained_text',?)").run(OWNER.organization_id, quarantined, PROJECT_CONTEXT_NOW);
     expect(f.ids("owner", inProject(PROJECT_ALPHA))).toEqual([kept]);
     expect(f.ids("owner", ONLY_ME)).toEqual([kept]);
 
@@ -394,8 +394,8 @@ describe("person original items store", () => {
     const request_id = randomUUID();
     const context_id = `ctx_${canonicalSha256({ schema_version: 3, kind: "echo-person-update-source-v3", organization_id: MEMBER.organization_id, membership_id: MEMBER.membership_id, request_id }).slice(7)}`;
     f.database.prepare(`INSERT INTO authority_person_updates_v2
-      (organization_id,principal_id,membership_id,membership_type,request_id,request_version,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at)
-      VALUES (?,?,?,?,?,3,?,?,?,?,'only_me',NULL,'[]','[]',NULL,?)`).run(MEMBER.organization_id, MEMBER.principal_id, MEMBER.membership_id, MEMBER.membership_type, request_id, context_id, canonicalSha256("not the request"), "Tampered", "tampered text", PROJECT_CONTEXT_NOW);
+      (organization_id,principal_id,membership_id,membership_type,request_id,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at)
+      VALUES (?,?,?,?,?,?,?,?,?,'only_me',NULL,'[]','[]',?)`).run(MEMBER.organization_id, MEMBER.principal_id, MEMBER.membership_id, MEMBER.membership_type, request_id, context_id, canonicalSha256("not the request"), "Tampered", "tampered text", PROJECT_CONTEXT_NOW);
     expect(failure(() => f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, notes: { after: null } })).code).toBe("unavailable");
     expect(failure(() => f.items.open({ access_token: "member", ref: { kind: "note", id: context_id as `ctx_${string}` } })).code).toBe("unavailable");
     expect(f.items.collect({ access_token: "member", scope: ONLY_ME, limit: 26, documents: { after: null } }).documents).toEqual([]);

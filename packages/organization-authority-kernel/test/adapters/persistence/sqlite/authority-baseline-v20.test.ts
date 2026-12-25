@@ -52,14 +52,14 @@ function seededWithSources(): Database.Database {
   seedProject(database, PROJECT_B, "Project B");
   seedProject(database, PROJECT_C, "Project C");
   database.prepare(`INSERT INTO authority_person_updates_v2
-    (organization_id, principal_id, membership_id, membership_type, request_id, request_version, context_id, payload_sha256, title, text, audience_kind, submitted_association_project_ids_json, audience_project_ids_json, received_at)
-    VALUES (?, ?, ?, 'owner', 'text-v3', 3, ?, ?, 'Design note', 'Original text', 'projects', ?, ?, ?)`)
+    (organization_id, principal_id, membership_id, membership_type, request_id, context_id, payload_sha256, title, text, audience_kind, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+    VALUES (?, ?, ?, 'owner', 'text-v3', ?, ?, 'Design note', 'Original text', 'projects', ?, ?, ?)`)
     .run(ORG, PRINCIPAL, MEMBERSHIP, CONTEXT, SHA, JSON.stringify([PROJECT, PROJECT_B]), JSON.stringify([PROJECT, PROJECT_B]), NOW);
   for (const project of [PROJECT, PROJECT_B]) database.prepare("INSERT INTO authority_project_context_associations_v1 VALUES (?, ?, ?, ?, ?, 'owner', ?)").run(CONTEXT, project, ORG, PRINCIPAL, MEMBERSHIP, NOW);
   for (const project of [PROJECT, PROJECT_B]) database.prepare("INSERT INTO authority_person_update_audience_projects_v1 VALUES (?, ?, ?)").run(CONTEXT, project, ORG);
   database.prepare(`INSERT INTO authority_person_documents_v1
-    (document_id, organization_id, principal_id, membership_id, membership_type, request_id, request_version, filename, title, detected_media_type, original_size, original_sha256, payload_sha256, audience_kind, submitted_association_project_ids_json, audience_project_ids_json, received_at)
-    VALUES (?, ?, ?, ?, 'owner', 'document-v2', 2, 'brief.txt', 'Brief', 'text/plain', 5, ?, ?, 'projects', ?, ?, ?)`)
+    (document_id, organization_id, principal_id, membership_id, membership_type, request_id, filename, title, detected_media_type, original_size, original_sha256, payload_sha256, audience_kind, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+    VALUES (?, ?, ?, ?, 'owner', 'document-v2', 'brief.txt', 'Brief', 'text/plain', 5, ?, ?, 'projects', ?, ?, ?)`)
     .run(DOCUMENT, ORG, PRINCIPAL, MEMBERSHIP, SHA, SHA, JSON.stringify([PROJECT, PROJECT_B]), JSON.stringify([PROJECT, PROJECT_B]), NOW);
   database.prepare("INSERT INTO authority_person_document_originals_v1 VALUES (?, ?)").run(DOCUMENT, Buffer.from("hello"));
   for (const project of [PROJECT, PROJECT_B]) database.prepare("INSERT INTO authority_person_document_associations_v1 VALUES (?, ?, ?, ?)").run(DOCUMENT, project, ORG, NOW);
@@ -87,12 +87,12 @@ describe("Authority baseline V20", () => {
 
   describe.each([
     ["note", (database: Database.Database, audience: readonly [string, string | null, readonly string[]]) => database.prepare(`INSERT INTO authority_person_updates_v2
-      (organization_id, principal_id, membership_id, membership_type, request_id, request_version, context_id, payload_sha256, title, text, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
-      VALUES (?, ?, ?, 'owner', 'text-v3', 3, ?, ?, 'Design note', 'Original text', ?, ?, '[]', ?, ?)`)
+      (organization_id, principal_id, membership_id, membership_type, request_id, context_id, payload_sha256, title, text, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+      VALUES (?, ?, ?, 'owner', 'text-v3', ?, ?, 'Design note', 'Original text', ?, ?, '[]', ?, ?)`)
       .run(ORG, PRINCIPAL, MEMBERSHIP, CONTEXT, SHA, audience[0], audience[1], JSON.stringify(audience[2]), NOW)],
     ["document", (database: Database.Database, audience: readonly [string, string | null, readonly string[]]) => database.prepare(`INSERT INTO authority_person_documents_v1
-      (document_id, organization_id, principal_id, membership_id, membership_type, request_id, request_version, filename, title, detected_media_type, original_size, original_sha256, payload_sha256, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
-      VALUES (?, ?, ?, ?, 'owner', 'document-v2', 2, 'brief.txt', 'Brief', 'text/plain', 5, ?, ?, ?, ?, '[]', ?, ?)`)
+      (document_id, organization_id, principal_id, membership_id, membership_type, request_id, filename, title, detected_media_type, original_size, original_sha256, payload_sha256, audience_kind, audience_project_id, submitted_association_project_ids_json, audience_project_ids_json, received_at)
+      VALUES (?, ?, ?, ?, 'owner', 'document-v2', 'brief.txt', 'Brief', 'text/plain', 5, ?, ?, ?, ?, '[]', ?, ?)`)
       .run(DOCUMENT, ORG, PRINCIPAL, MEMBERSHIP, SHA, SHA, audience[0], audience[1], JSON.stringify(audience[2]), NOW)],
   ] as const)("the stored audience of a %s", (_kind, store) => {
     function withProjects(): Database.Database {

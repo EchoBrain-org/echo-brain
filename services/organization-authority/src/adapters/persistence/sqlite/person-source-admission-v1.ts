@@ -7,7 +7,7 @@ import { personNoteContextIdV1, storedProjectIdsV1, storedUploadAudienceV3, stor
 
 type CustodyRow = { organization_id:string; principal_id:string; membership_id:string; membership_type:string; audience_kind:'only_me'|'team'|'project'|'projects'; audience_project_id:string|null; audience_project_ids_json?:string|null; submitted_association_project_ids_json?:string|null; received_at:string };
 type DocumentRow = CustodyRow & { document_id:string; filename:string; original_sha256:string; original_size:number; detected_media_type:string };
-type TextRow = CustodyRow & { context_id:string; title:string; text:string; payload_sha256:string; request_id:string; request_version?:number };
+type TextRow = CustodyRow & { context_id:string; title:string; text:string; payload_sha256:string; request_id:string };
 function equal(a:unknown,b:unknown):boolean{return canonicalSourceContentV1(a)===canonicalSourceContentV1(b);}
 
 function audienceIds(row: CustodyRow): readonly ProjectIdV1[] {
@@ -50,7 +50,7 @@ export function assertPersonSourceAdmissionV1(database:Database.Database,source:
     const version=content.original_api_version;
     if(version!==3)throw new Error('Person text source version is invalid');
     const text=database.prepare('SELECT * FROM authority_person_updates_v2 WHERE organization_id=? AND context_id=?').get(scope.organization_id,source.item.external_id) as TextRow|undefined;
-    if(!text || text.request_version !== version)throw new Error('Person text source is not in accepted custody');
+    if(!text)throw new Error('Person text source is not in accepted custody');
     row=text;table='text';external=text.context_id;revision=text.payload_sha256;
     const request = validatePersonUpdateSubmitV3({ schema_version:3, kind:'echo-person-update-submit-v3', request_id:text.request_id, title:text.title, text:text.text, association_project_ids:storedProjectIdsV1(text.submitted_association_project_ids_json), audience:storedUploadAudienceV3(text) });
     if (canonicalSha256(request)!==text.payload_sha256 || personNoteContextIdV1(text,text.request_id)!==text.context_id) throw new Error('Person text V3 custody integrity failed');

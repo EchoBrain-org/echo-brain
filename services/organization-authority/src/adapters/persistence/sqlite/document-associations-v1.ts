@@ -12,7 +12,7 @@ import { assertPersonRequestNamespaceV1 } from './person-request-namespace-v1.js
 type AssociationRequest = PersonDocumentAssociateV1 | PersonDocumentDissociateV1;
 type Operation = PersonDocumentAssociationReceiptV1['operation'];
 type Grant = { project_id: string; project_membership_id: string; role: string };
-type Document = { request_version: 1 | 2; document_id: string; principal_id: string; membership_id: string; membership_type: string; audience_kind: string; audience_project_id: string | null };
+type Document = { document_id: string; principal_id: string; membership_id: string; membership_type: string; audience_kind: string; audience_project_id: string | null };
 function fail(code: 'not_found' | 'unauthorized' | 'conflict' | 'stale_access_state' | 'invalid_output' = 'not_found'): never {
   throw new AuthorityOperationError(code, 'Document association request failed');
 }
@@ -62,7 +62,7 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
           if (result.request_id !== request.request_id || result.document_id !== request.document_id || result.project_id !== request.project_id || result.operation !== operation) fail('invalid_output');
         } catch { return fail('invalid_output'); }
       } else {
-        const document = this.database.prepare('SELECT request_version,document_id,principal_id,membership_id,membership_type,audience_kind,audience_project_id FROM authority_current_person_documents_v1 WHERE organization_id=? AND document_id=?').get(actor.organization_id, request.document_id) as Document | undefined;
+        const document = this.database.prepare('SELECT document_id,principal_id,membership_id,membership_type,audience_kind,audience_project_id FROM authority_current_person_documents_v1 WHERE organization_id=? AND document_id=?').get(actor.organization_id, request.document_id) as Document | undefined;
         if (!document) fail();
         const uploader = document.principal_id === actor.principal_id && document.membership_id === actor.membership_id && document.membership_type === actor.membership_type;
         const readable = document.audience_kind === 'team' || (document.audience_kind === 'only_me' && uploader) || (document.audience_kind === 'project' && grants.some(grant => grant.project_id === document.audience_project_id)) ||
@@ -73,12 +73,10 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
           if (!grants.some(grant => grant.project_id === request.project_id)) fail();
           this.requireActiveProject(actor.organization_id, request.project_id);
           if (!uploader) fail();
-          if (document.request_version === 1 && existing.some(id => id !== request.project_id)) fail('conflict');
           if (!existing.includes(request.project_id) && existing.length >= 20) fail('conflict');
           if (!existing.includes(request.project_id)) this.database.prepare('INSERT INTO authority_person_document_associations_v1(document_id,project_id,organization_id,associated_at) VALUES (?,?,?,?)').run(request.document_id, request.project_id, actor.organization_id, this.now());
         } else {
           if (!uploader && !grants.some(grant => grant.project_id === request.project_id && grant.role === 'lead')) fail();
-          if (document.request_version === 1 && existing.some(id => id !== request.project_id)) fail();
           if (existing.includes(request.project_id)) this.database.prepare('DELETE FROM authority_person_document_associations_v1 WHERE document_id=? AND project_id=?').run(request.document_id, request.project_id);
         }
         result = validatePersonDocumentAssociationReceiptV1({ schema_version: 1, kind: 'echo-person-document-association-receipt-v1', request_id: request.request_id, document_id: request.document_id, project_id: request.project_id, operation, received_at: this.now(), state: 'applied' });

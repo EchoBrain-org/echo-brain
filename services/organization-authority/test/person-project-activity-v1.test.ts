@@ -218,7 +218,7 @@ describe('project activity: what moves it', () => {
     f.archiveProject(f.projectB);
     expect((await readOwn('ari')).items).toHaveLength(1);
     expect((await readOwn('ari')).latest_private_note_at).toBe(privateAt);
-    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, api_version, context_id, disposition, recorded_at) VALUES (?, 3, ?, 'invalid_retained_text', ?)")
+    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, context_id, disposition, recorded_at) VALUES (?, ?, 'invalid_retained_text', ?)")
       .run(f.person.organization_id, privateNote, f.clock().toISOString());
     expect((await readOwn('ari')).latest_private_note_at).toBeNull();
   });
@@ -359,7 +359,7 @@ describe('project activity: only what the caller can read', () => {
     const noteAt = tick(f);
     const note = originals.note('mina', { kind: 'team' }, [f.projectA]);
     expect(await latest('rafael')).toEqual({ [f.projectA]: noteAt });
-    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, api_version, context_id, disposition, recorded_at) VALUES (?, 3, ?, 'invalid_retained_text', ?)")
+    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, context_id, disposition, recorded_at) VALUES (?, ?, 'invalid_retained_text', ?)")
       .run(f.person.organization_id, note, f.clock().toISOString());
     expect(await latest('rafael')).toEqual(before.rafael);
   });

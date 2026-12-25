@@ -190,8 +190,7 @@ reads a note when it is saved: the per-note search hints were retired on
 title and text. The V1 and V2 note routes and every V1 document route are
 retired ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), as are the
 note searches `POST /v3/person/updates/search` and
-`POST /v2/person/projects/context/search` (2026-11-11); documents uploaded as V1
-are read through the V2 document routes. Uploads remain in
+`POST /v2/person/projects/context/search` (2026-11-11). Uploads remain in
 protected Authority custody/backups; they are not appended as approved decision
 records. See the [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md)
 for provisional transport limits and indefinite retention.

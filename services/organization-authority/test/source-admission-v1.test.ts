@@ -29,7 +29,7 @@ function seedActor(db:Database.Database) {
 function insertNote(db:Database.Database,actor:ReturnType<typeof seedActor>,note:{request_id:string;title:string;text:string;audience:'only_me'|'team'},received_at=at,payload?:string):string {
   const request={schema_version:3,kind:'echo-person-update-submit-v3',request_id:note.request_id,title:note.title,text:note.text,association_project_ids:[],audience:{kind:note.audience}};
   const id=`ctx_${canonicalSha256({schema_version:3,kind:'echo-person-update-source-v3',organization_id:actor.organization_id,membership_id:actor.membership_id,request_id:note.request_id}).slice(7)}`;
-  db.prepare("INSERT INTO authority_person_updates_v2 VALUES (?,?,?,?,?,3,?,?,?,?,?,NULL,'[]','[]',NULL,?)").run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,note.request_id,id,payload??canonicalSha256(request),note.title,note.text,note.audience,received_at);
+  db.prepare("INSERT INTO authority_person_updates_v2 VALUES (?,?,?,?,?,?,?,?,?,?,NULL,'[]','[]',?)").run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,note.request_id,id,payload??canonicalSha256(request),note.title,note.text,note.audience,received_at);
   return id;
 }
 const personStore=(db:Database.Database)=>new SqliteSourceAdmissionStoreV1(db,(source,scope)=>assertPersonSourceAdmissionV1(db,source,scope));
@@ -49,7 +49,7 @@ describe('durable common source admission',()=>{
     for (const project of [first,second]) db.prepare('INSERT INTO authority_projects_v1(project_id,organization_id,name,created_at,creator_principal_id,creator_membership_id,creator_membership_type) VALUES (?,?,?,?,?,?,?)').run(project,actor.organization_id,project,at,actor.principal_id,actor.membership_id,actor.membership_type);
     const request={schema_version:3 as const,kind:'echo-person-update-submit-v3' as const,request_id:'33333333-3333-4333-8333-333333333333',title:'Cross-project note',text:'shared systems evidence',association_project_ids:[first],audience:{kind:'projects' as const,project_ids:[first,second]}};
     const context=`ctx_${canonicalSha256({schema_version:3,kind:'echo-person-update-source-v3',organization_id:actor.organization_id,membership_id:actor.membership_id,request_id:request.request_id}).slice(7)}`;
-    db.prepare(`INSERT INTO authority_person_updates_v2(organization_id,principal_id,membership_id,membership_type,request_id,request_version,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at) VALUES (?,?,?,?,?,?,?,? ,? ,? ,'projects',NULL,?,?,NULL,?)`).run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,request.request_id,3,context,canonicalSha256(request),request.title,request.text,JSON.stringify(request.association_project_ids),JSON.stringify(request.audience.project_ids),at);
+    db.prepare(`INSERT INTO authority_person_updates_v2(organization_id,principal_id,membership_id,membership_type,request_id,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at) VALUES (?,?,?,?,?,?,? ,? ,? ,'projects',NULL,?,?,?)`).run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,request.request_id,context,canonicalSha256(request),request.title,request.text,JSON.stringify(request.association_project_ids),JSON.stringify(request.audience.project_ids),at);
     db.prepare('INSERT INTO authority_person_update_audience_projects_v1 VALUES (?,?,?)').run(context,first,actor.organization_id);
     db.prepare('INSERT INTO authority_person_update_audience_projects_v1 VALUES (?,?,?)').run(context,second,actor.organization_id);
     db.prepare("UPDATE authority_memberships SET status='revoked',revoked_at=?,revocation_reason='fixture' WHERE membership_id=?").run(at,actor.membership_id);
@@ -68,7 +68,7 @@ describe('durable common source admission',()=>{
     const two={schema_version:3,kind:'echo-person-update-submit-v3',request_id:'22222222-2222-4222-8222-222222222222',title:'Project note',text:'software interface',association_project_ids:[project],audience:{kind:'project',project_id:project}};
     const twoId=`ctx_${canonicalSha256({schema_version:3,kind:'echo-person-update-source-v3',organization_id:actor.organization_id,membership_id:actor.membership_id,request_id:two.request_id}).slice(7)}`;
     insertNote(db,actor,{request_id:'11111111-1111-4111-8111-111111111111',title:'Team note',text:'hardware handoff',audience:'team'});
-    db.prepare('INSERT INTO authority_person_updates_v2 VALUES (?,?,?,?,?,3,?,?,?,?,?,?,?,?,NULL,?)').run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,two.request_id,twoId,canonicalSha256(two),two.title,two.text,two.audience.kind,project,JSON.stringify([project]),JSON.stringify([project]),at);
+    db.prepare('INSERT INTO authority_person_updates_v2 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(actor.organization_id,actor.principal_id,actor.membership_id,actor.membership_type,two.request_id,twoId,canonicalSha256(two),two.title,two.text,two.audience.kind,project,JSON.stringify([project]),JSON.stringify([project]),at);
     db.prepare('INSERT INTO authority_person_update_audience_projects_v1 VALUES (?,?,?)').run(twoId,project,actor.organization_id);
     db.prepare("UPDATE authority_memberships SET status='revoked',revoked_at=?,revocation_reason='fixture' WHERE membership_id=?").run(at,actor.membership_id);
     const texts=new SqlitePersonTextSourceInboxV1(db);
@@ -116,13 +116,12 @@ describe('durable common source admission',()=>{
     const worker=new PersonDocumentProcessingV1({sourceAdmission:store,claimExtraction:()=>undefined,completeExtraction:()=>{throw new Error('text must not use file completion');}},async()=>{throw new Error('text must not use decoder');},new SqlitePersonTextSourceInboxV1(db,()=>at),{on_failure:event=>observed.push(event)});
     expect(await worker.runOnce(new AbortController().signal)).toBe('admitted');
     expect(observed).toEqual([{stage:'text_source_admission',error_code:'invalid_retained_text'}]);
-    expect(db.prepare('SELECT api_version,context_id,disposition,recorded_at FROM authority_person_text_source_failures_v1').all()).toEqual([{api_version:3,context_id:poisonId,disposition:'invalid_retained_text',recorded_at:at}]);
+    expect(db.prepare('SELECT context_id,disposition,recorded_at FROM authority_person_text_source_failures_v1').all()).toEqual([{context_id:poisonId,disposition:'invalid_retained_text',recorded_at:at}]);
     expect(db.prepare('SELECT content_json FROM authority_source_contents_v1').pluck().all().join(' ')).toContain('valid shared body');
     expect(db.prepare('SELECT content_json FROM authority_source_contents_v1').pluck().all().join(' ')).not.toContain('poison body');
-    for(const version of [1,2,3])expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',?,'ctx_missing','invalid_retained_text',?)").run(version,at)).toThrow('must bind');
-    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',2,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('must bind');
-    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_other',3,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('must bind');
-    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',3,?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('UNIQUE');
+    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture','ctx_missing','invalid_retained_text',?)").run(at)).toThrow('must bind');
+    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_other',?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('must bind');
+    expect(()=>db.prepare("INSERT INTO authority_person_text_source_failures_v1 VALUES ('org_fixture',?,'invalid_retained_text',?)").run(poisonId,at)).toThrow('UNIQUE');
     expect(()=>db.prepare("UPDATE authority_person_text_source_failures_v1 SET disposition='invalid_retained_text'").run()).toThrow('immutable');
     expect(()=>db.prepare('DELETE FROM authority_person_text_source_failures_v1').run()).toThrow('denied');
   });
