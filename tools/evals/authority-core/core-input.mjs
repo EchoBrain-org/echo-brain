@@ -1,4 +1,3 @@
-/** Core-stage deterministic meeting input. Provider admission is fixture setup only. */
 import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol";
 import { assertCanonicalDecisionSet, assertCanonicalMeetingDocument } from "../../../packages/organization-processing/dist/core/index.js";
 import { SqlitePersonMeetingIntakeV1 } from "../../../services/organization-authority/dist/adapters/persistence/sqlite/person-meeting-intake-v1.js";
@@ -26,14 +25,6 @@ const source_cursor_policy = Object.freeze({
   assert_live_cursor(value) { offset(value); },
 });
 
-/**
- * The personal intake asks the codec for the initial cursor when it admits the
- * source. This benchmark never watches or queues a manual import:
- * meetings arrive only through `offer`, and the processing cycle owns the cursor
- * from then on. So the initial cursor is the first offered position, the codec
- * writes exactly the empty checkpoint to that same position, a watch is refused
- * and automatic import is never active.
- */
 const checkpoint_codec = Object.freeze({
   read(value) {
     offset(value);
@@ -71,13 +62,6 @@ function immutableSnapshot(value) {
   return freeze(JSON.parse(canonicalJson(value)));
 }
 
-/**
- * Fixture-only stopped-time admission plus canonical source/processor ports.
- * The fictional owner admits a personal meeting source through the same intake
- * the product uses; the cursor stays unadvanced until the cycle pulls. During a
- * run the ports are read-only except for `offer`, which appends an immutable
- * tuple and never changes a previously-addressable cursor.
- */
 export function createCoreInput({ authority, coordinates: { organization_id }, owner, sessions }) {
   const authorization = sessions.authenticateAccess({ access_token: owner.access_token });
   if (
@@ -127,8 +111,7 @@ export function createCoreInput({ authority, coordinates: { organization_id }, o
     async extract(meeting) {
       assertCanonicalMeetingDocument(meeting, SOURCE);
       const tuple = offered.find((candidate) => candidate.meeting.id === meeting.id && candidate.meeting.provenance.canonical_revision === meeting.provenance.canonical_revision);
-      // Admission may snapshot/deserialize the canonical evidence. Bind to all
-      // offered bytes instead of relying on an in-process object reference.
+      // Admission may re-serialize the meeting, so compare canonical bytes, not the object.
       if (tuple === undefined || tuple.meeting_sha256 !== canonicalSha256(meeting)) throw new Error("core processor received an unoffered meeting revision");
       return tuple.decisions;
     },
@@ -140,7 +123,6 @@ export function createCoreInput({ authority, coordinates: { organization_id }, o
     source_key: setting.source_key,
     setting,
     intake,
-    /** The personal intake's own fence: the owner is active and the source settings are unchanged. */
     requireCurrent() { intake.requireCurrent(setting); },
     offer({ meeting, decisions } = {}) {
       assertCanonicalMeetingDocument(meeting, SOURCE);
@@ -155,12 +137,7 @@ export function createCoreInput({ authority, coordinates: { organization_id }, o
   });
 }
 
-/**
- * Bind the fixture source to the same current-admission fence used by the
- * Authority runtime, with the personal custody scope a person's own source
- * retains under. Keeping this beside the source avoids a core evaluator
- * silently processing a meeting that was never retained in source custody.
- */
+/** The custody scope must be the one the personal runtime retains under. */
 export function createCoreSourceIngestion({ authority, setting, state, source }) {
   if (authority === null || typeof authority?.prepare !== "function") throw new TypeError("authority is required");
   if (typeof setting?.source_key !== "string" || typeof setting.organization_id !== "string" || typeof setting.membership_id !== "string") {

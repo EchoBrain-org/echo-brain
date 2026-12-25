@@ -1,23 +1,13 @@
-/**
- * Deterministic grading for the gate's follow-up cases (README.md, "Follow-up cases", ADR-0053). No model judges: each
- * trial is measured from the follow-ups the kernel checked and the release saved, beside the released answer's ids.
- */
 import { readFileSync } from "node:fs";
 import { checkedCases, says } from "../shared/grading.mjs";
 
 export const CASES_FILE = new URL("./follow-ups-cases.json", import.meta.url);
 export const CASE_IDS = Object.freeze(["clear-request", "implied-task", "ordinary-question", "unknown-owner", "relative-date"]);
-/** The gate passes when at least this share of all trials passes every check of its case. */
+/** Pre-registered in README.md: the share of all trials that must pass every check of its case. */
 const THRESHOLD = 0.9;
 
 export const loadCases = () => checkedCases(JSON.parse(readFileSync(CASES_FILE, "utf8")));
 
-/**
- * One trial's checks. `response` is the released V8 answer, or null when the trial failed; `drafts` are the follow-ups
- * the release saved. `listed`: the answer lists exactly the saved drafts' ids, or none when none were saved. `count`: as
- * many drafts as the case expects (a case that expects one may get no more than one). `owner`, `due_on` and `task`: the
- * first draft's owner (absent for null), day and task words, when the case names them.
- */
 export function gradeTrial(caseDefinition, response, drafts) {
   const expect = caseDefinition.expect;
   const saved = drafts ?? [];
@@ -37,7 +27,6 @@ export function gradeTrial(caseDefinition, response, drafts) {
   });
 }
 
-/** Each check's passes over graded trials, each case's, and whether at least 90% of all trials passed every check. */
 export function summarize(trials) {
   const passed = trials.filter((trial) => trial.grade.passed).length;
   const checks = {};
@@ -49,7 +38,6 @@ export function summarize(trials) {
   return Object.freeze({
     trials: trials.length, passed, rate: trials.length === 0 ? null : passed / trials.length, threshold: THRESHOLD,
     passes: trials.length > 0 && passed / trials.length >= THRESHOLD,
-    // An ordinary question that drafts a follow-up leaves a card the person has to dismiss: counted on its own.
     drafted_on_ordinary_question: trials.filter((trial) => trial.case_id === "ordinary-question" && trial.grade.drafts.length > 0).length,
     checks: Object.freeze(checks),
     cases: Object.freeze(Object.fromEntries(CASE_IDS.map((id) => {

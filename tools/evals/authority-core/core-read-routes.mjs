@@ -1,11 +1,3 @@
-/**
- * Provider-free read-path construction for the single-meeting core smoke.
- * It deliberately opens the real Authority and record databases and uses the
- * real Person search route and the agentic Ask route (the only Ask since
- * ADR-0022), as `POST /v7/person/ask` composes it, with no live source,
- * follow-ups or workspace. Caller sessions come from core-identity; this
- * module never accepts a reader tuple or manufactures authorization.
- */
 import { join } from "node:path";
 import { openAuthorityDatabase } from "../../../packages/organization-authority-kernel/dist/adapters/persistence/sqlite/open-authority-database.js";
 import { SqlitePersonAgenticAskAuditV1 } from "../../../services/organization-authority/dist/adapters/persistence/sqlite/person-agentic-ask-audit-v1.js";
@@ -41,33 +33,21 @@ function parseJson(value) {
   try { return record(JSON.parse(value)); } catch { return null; }
 }
 
-/** The question's words, as the one keyword search the deterministic agent runs. */
 function questionQuery(question) {
   const terms = [...new Set(question.match(/[\p{L}\p{N}]+/gu)?.map((term) => term.toLowerCase()) ?? [])];
   return terms.slice(-8).join(" ");
 }
 
-/**
- * One deterministic research loop: search the question once, finish on the
- * highest-ranked result whose full text was shown (an approved record item
- * before an unapproved import), otherwise complete a meeting
- * inventory read before reporting no result. It reads only the current prompt:
- * no corpus map, response fixture or caller-controlled citation. Its one need
- * asks what an item says, so it declares content (ADR-0041) and never finishes
- * on a list.
- */
 function stepResponse(userPrompt) {
   const prompt = parseJson(userPrompt);
   const question = prompt?.question;
   if (typeof question !== "string") throw new Error("deterministic agent did not receive a question");
   const part = (status, evidence = []) => ({ question, needs: [{ need: "the answer", kind: "content", status, evidence }], notes: "" });
   const lastResults = Array.isArray(prompt.last_results) ? prompt.last_results : [];
-  // A search result names its hits by id in rank order; their details and text
-  // are in seen, which is in id order, so walk the ids to keep the rank.
+  // Results name hits by id in rank order and `seen` is in id order, so walk the ids to keep the rank.
   const shown = new Map((Array.isArray(prompt.seen) ? prompt.seen : []).map((item) => [record(item)?.id, item]));
   const seen = lastResults.flatMap((result) => Array.isArray(record(result)?.results) ? result.results : [])
     .map((id) => shown.get(id)).filter((item) => item !== undefined);
-  // Approved record items are the authority; an unapproved import is used only when no approved item was shown.
   const shownInFull = seen.filter((item) => record(item)?.full === true && typeof item.id === "string");
   const full = shownInFull.find((item) => record(record(item)?.provenance)?.kind === "approved_record") ?? shownInFull[0];
   if (full !== undefined) return Object.freeze({ parts: [part("found", [full.id])], actions: [{ tool: "finish", args: {} }] });
@@ -83,11 +63,6 @@ function stepResponse(userPrompt) {
   return Object.freeze({ parts: [part("not_found")], actions: [{ tool: "finish", args: {} }] });
 }
 
-/**
- * Ask's writer sees released text and, since ADR-0041, the lists research read as rows without text. The
- * deterministic writer quotes the first released text and chooses no list: its planner declares content, so no list
- * answers its need, and code states every list a which_items need cites anyway. With only lists, it writes nothing.
- */
 function answerResponse(userPrompt) {
   const prompt = parseJson(userPrompt);
   const evidence = prompt?.evidence;
@@ -103,11 +78,6 @@ function answerResponse(userPrompt) {
   return Object.freeze({ lists: [], blocks: [{ block: "answer", sentences: [{ text, evidence: [first.id] }] }], not_found: [] });
 }
 
-/**
- * A provider-free structured-output port for answer composition. It derives
- * output solely from each current request: planner question or answer
- * evidence aliases.
- */
 export function createCoreDeterministicStructuredGenerationPort() {
   return Object.freeze({
     async generate(input) {

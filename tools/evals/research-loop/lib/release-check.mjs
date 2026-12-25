@@ -1,18 +1,8 @@
 import { sameName } from "./match.mjs";
 import { collectionOfSource, reachChecks, traceCounts } from "./reach.mjs";
 
-/**
- * The staging release check's open-ended Asks (deploy/release/README.md), read from their LangSmith traces. A staging
- * trace's `research` run holds the same research result an evaluation run saves, and its root run the released answer,
- * so the open-ended family's coverage checks apply: every collection holding part of the answer looked
- * at, no refused call sent again, unchecked items stated, research finished. The release trial imposes no round cap;
- * counts remain in the report and the evaluation's cost benchmark is unchanged. A trace whose research
- * run was not captured is read from its tool runs instead, which carry each call's arguments, result and round.
- */
-
 const metadataOf = run => run?.metadata ?? run?.extra?.metadata ?? {};
-// LangSmith exports UTC timestamps without an offset. Never let the operator's
-// timezone change the calendar day or the ordering of equivalent instants.
+// LangSmith exports UTC timestamps without an offset: never read them in the operator's time zone.
 const startOf = run => {
   const raw = run?.start_time ?? run?.started_at;
   if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/u.test(raw)) return null;
@@ -24,7 +14,7 @@ function runsOf(value) {
   if (runs === null) throw new Error("the LangSmith export holds no runs: save an array of runs, or the response of a runs query");
   return runs;
 }
-/** A run's trace: its own field, else its root ancestor (the first parent), else itself when it is the root. */
+/** LangSmith lists `parent_run_ids` from the root down. */
 function traceOf(run) {
   if (typeof run.trace_id === "string") return run.trace_id;
   if (Array.isArray(run.parent_run_ids) && run.parent_run_ids.length > 0) return run.parent_run_ids[0];
@@ -34,7 +24,6 @@ function traceOf(run) {
 const isRoot = run => run.is_root === true || (run.parent_run_id == null && (run.parent_run_ids ?? []).length === 0 && /^ECHO /u.test(run.name ?? ""));
 const TOOLS = new Set(["search", "list", "open", "finish"]);
 
-/** Rounds rebuilt from tool runs, in call order: each run's arguments, result (or its error kind) and round. */
 function roundsFromTools(tools) {
   const ordered = [...tools].sort((left, right) => (metadataOf(left).tool_call_id ?? 0) - (metadataOf(right).tool_call_id ?? 0) || String(startOf(left)).localeCompare(String(startOf(right))));
   const rounds = new Map();
@@ -47,10 +36,6 @@ function roundsFromTools(tools) {
   return [...rounds.entries()].sort(([left], [right]) => left - right).map(([round, actions]) => ({ round, actions, rejected: [] }));
 }
 
-/**
- * Each trace in a LangSmith export: its question, start, release, whether its capture is complete, its research result
- * (from the research run, or rebuilt from its tool runs), and the answer its root run released.
- */
 export function langsmithTraces(value) {
   const byTrace = new Map();
   for (const run of runsOf(value)) {
@@ -75,7 +60,7 @@ export function langsmithTraces(value) {
   });
 }
 
-/** An absent, unlinked or revoked tool cannot supply items to this member. An unavailable tool might be an outage. */
+/** An unavailable tool may be an outage, so only an absent, unlinked or revoked one is left out. */
 function disconnectedCollections(personTools) {
   if (personTools === undefined) return [];
   return ["jira", "confluence"].filter(id => {
@@ -84,10 +69,6 @@ function disconnectedCollections(personTools) {
   }).map(collectionOfSource);
 }
 
-/**
- * The release check: for each of its questions, the latest trace that asked it, checked as its case's reach and cost
- * keys say. A question with no trace, a trace from another release, or an incomplete capture fails the check.
- */
 export function releaseCheck(value, questions, { release_sha: releaseSha, personTools } = {}) {
   const traces = langsmithTraces(value);
   const disconnected = disconnectedCollections(personTools);

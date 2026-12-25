@@ -6,7 +6,6 @@ const MODULE = /\.[cm]?[jt]sx?$/;
 const TEST = /(?:^|\/)(?:tests?|__tests__)\//;
 const within = (path, root) => path === root || path.startsWith(`${root}/`);
 
-/** Every root package.json workspace with its package and source folder. */
 export function repositoryWorkspaces(tree) {
   const json = path => JSON.parse(textFile(tree, path));
   return json('package.json').workspaces.map(root => {
@@ -16,7 +15,6 @@ export function repositoryWorkspaces(tree) {
   });
 }
 
-/** Ownership and inward dependency direction are independent of provider names in source text. */
 export function checkProviderOwnership(tree, architecture, resolveRelative, errors) {
   if (!architecture || architecture.ownership_version !== 1 ||
       !Array.isArray(architecture.provider_roots) ||
@@ -41,7 +39,7 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   }
   const workspaces = repositoryWorkspaces(tree);
   const graph = providerModuleGraph(tree, resolveRelative, errors);
-  // The desktop build compiles its one native audio helper. The retired Swift app has no builder.
+  // The desktop build compiles this one native helper.
   for (const path of tree.keys()) {
     if (path === 'product/echo-desktop/native/MeetingCapture.swift') continue;
     if ((path.startsWith('product/') || path.startsWith('providers/')) && path.endsWith('.swift')) {
@@ -50,7 +48,7 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   }
   const workspaceOf = path => workspaces.find(({ root, source, packageJson }) =>
     within(path, source) || path === `${root}/package.json` ||
-    // A runtime asset is owned by the package that ships it. The import rules never read a module there.
+    // A runtime asset is owned by the package that ships it.
     (!MODULE.test(path) && packageJson.files.some(pattern => posix.matchesGlob(path, `${root}/${pattern}`))));
   const provider = path => allProviderRoots.find(root => within(path, root));
   const production = [...tree.keys()].filter(path => {
@@ -101,16 +99,13 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
       workspaceEdges.get(from.workspace.name).add(to.workspace.name);
     }
   };
-  // Package dependencies determine install/build closure even when source no
-  // longer imports them. Keep them subject to the same direction and cycle
-  // rules, so an unused dependency cannot quietly reintroduce a retired edge.
+  // An unused dependency still decides the install and build closure, so manifests obey the same direction and cycle rules.
   const workspaceByName = new Map(workspaces.map(workspace => [workspace.name, workspace]));
   for (const { root, packageJson } of workspaces) {
     const path = `${root}/package.json`;
     const from = owner(path);
     if (!from) continue;
-    // Application manifests include the dependencies selected by their
-    // bootstrap modules; ordinary modules still obey the finer source rules.
+    // An application manifest lists the dependencies its bootstrap modules select.
     if (within(root, 'services') || within(root, 'src/product')) {
       from.kind = 'bootstrap';
     }
@@ -126,7 +121,6 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
     const from = owner(path);
     if (!from) { errors.push(`production module has no architecture owner: ${path}`); continue; }
     for (const target of graph.targets(path)) {
-      // Runtime asset edges obey the same provider direction as source modules.
       const to = owner(target);
       edges.push([path, target]);
       if (!to) { errors.push(`production dependency has no architecture owner: ${path} -> ${target}`); continue; }
