@@ -20,7 +20,6 @@ const OIDC = {
   tenant: { kind: 'issuer' as const }, id_token_algorithms: ['RS256'],
 };
 const EMAIL = 'owner@example.com';
-const START = Math.ceil(Date.now() / 1_000) * 1_000;
 
 let root: string | undefined;
 afterEach(() => {
@@ -32,9 +31,11 @@ it('opens no session for a sign-in that finishes when its session would end, and
   root = realpathSync(mkdtempSync(join(tmpdir(), 'echo-short-limit-')));
   const owner = ownerGenesis({ root, oidc: OIDC, email: EMAIL, authority_url: 'https://authority.example', revision: 'short-limit-test' });
   const database = openAuthorityDatabase(join(owner.initialized.state_directory, 'authority.sqlite'), { fileMustExist: true });
+  // Taken after the invitation is written: the Authority refuses a clock behind its last write.
+  const start = Math.ceil(Date.now() / 1_000) * 1_000;
   try {
-    vi.useFakeTimers({ toFake: ['Date'], now: START });
-    let signedInAt = START;
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    let signedInAt = start;
     const provider = syntheticOidcProvider(OIDC, () => EMAIL, { issued_at: () => signedInAt / 1_000 });
     const crypto = new NodePersonSessionCrypto(owner.pkce);
     const sessions = new PersonIdentitySessionApplication(new SqlitePersonSessionRepository(database), OIDC,
@@ -46,10 +47,10 @@ it('opens no session for a sign-in that finishes when its session would end, and
     };
 
     const late = begin({ kind: 'identity_bootstrap', login_grant: owner.login_grant });
-    vi.setSystemTime(START + LIMIT_MS);
+    vi.setSystemTime(start + LIMIT_MS);
     await expect(sessions.completeOidcLogin(late)).rejects.toMatchObject({ code: 'unauthorized' });
 
-    signedInAt = START + LIMIT_MS;
+    signedInAt = start + LIMIT_MS;
     const session = await sessions.completeOidcLogin(begin({ kind: 'existing_identity_login' }));
     expect(session.hard_reauthentication_at).toBe(new Date(signedInAt + LIMIT_MS).toISOString());
   } finally {
