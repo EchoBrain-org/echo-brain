@@ -198,6 +198,25 @@ coordinates and a fresh authorized read.
   `account_changed`, `signed_out`, `reauthentication_required` or
   `sign_in_required`, and `sent` says whether its request went out.
 
+`person ask --help` gives the exact form of these options:
+
+- `--project <project-id>` names the project page the question is asked on. The
+  client never turns a project request into an Ask from Home.
+- `--previous <json>` carries the previous turn. It can hold the person's
+  earlier wording from this conversation as `messages`. The answer's `recalled`
+  gives indexes into that list, and a follow-up to a quote can send them back
+  in `previous.recalled`. Current facts still need readable evidence.
+- `--threads <json>` carries the person's other threads, and `--labels` asks for
+  the label of the conversation that a follow-up continues
+  ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
+- `--meeting <note-id>` names the meeting page the question is asked from.
+- `--places` asks for the projects that each cited record, note or document is
+  filed in.
+- `--research-clarification` lets research ask which subject the person means,
+  even on the first question. To continue, send the original question again with
+  the selected labels and citations in `--research-subjects <json>`
+  ([clarification during research](../product/2026-11-24-ask-memory-v1.md#milestone-2-clarification-during-research)).
+
 The desktop runs this command, as `person ask --progress`, for every
 Ask. Its host forwards
 the progress lines to the renderer as it already forwards sign-in phases, and

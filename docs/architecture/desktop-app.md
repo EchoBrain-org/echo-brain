@@ -77,6 +77,12 @@ copy that a unit test proves equivalent.
 | Organization | `screens/organization.tsx` | People and invitations, for owners |
 | Sign-in | `screens/signin.tsx`, `account.tsx` | Invitation or returning sign-in, sign-out |
 
+**Escape** closes one thing at a time (`escape` and `back` in `main.tsx`): an
+open source, the text in the Ask bar, a sheet, Capture, the answer, a follow-up,
+the reader, and then the page, which returns to Home. Back to a list keeps its
+scroll position. Closing Capture keeps the draft while the app runs. Capture
+cannot be closed while a save is in flight.
+
 ## Background work
 
 - **Change check and notifications**
@@ -151,6 +157,7 @@ unresolved.
 | Updater state | `<appData>/ECHO/desktop/updater/` |
 | Chromium data and log | `<appData>/ECHO/chromium`; `<userData>/logs/desktop.log` (codes only, rotated at 1 MiB) |
 | Renderer conveniences | Three `localStorage` keys: sidebar open, last Authority, projects seen |
+| Document review links | One `localStorage` key per account (`document-reviews.ts`) for the [private document pilot](../decisions/ADR-0060-private-document-reviews.md): review links and pending request IDs, so a person can check an interrupted save. The Authority owns the draft and the document versions. |
 
 ## Tests
 

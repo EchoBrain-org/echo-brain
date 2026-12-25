@@ -19,6 +19,48 @@ Hardware, Software and QA participants can discover authorized documents in thei
 
 Audience and project association have separate controls. An uploader who can read the document and belongs to a target project may link it after upload. An uploader or current project lead who can read it may remove that link. A second project association conflicts: remove the existing link before linking another project. Association changes never edit the original or its audience, and an uncertain mutation retains its exact request for retry. Metadata reports the current association; the immutable full upload receipt retains the initial association. Recovery must not mistake a valid later link change for a changed original.
 
+## Who can read an upload
+
+Where an upload is filed and who can read it are two separate facts, for notes
+and for files.
+
+- **Filing.** An upload can be filed in no project, one project or several.
+  Filing grants no access. An Only me upload that is filed in a project stays
+  invisible to every other member.
+- **Audience.** The audience is Only me, the organization (`team`), one project,
+  or several projects. Several projects means everyone who is in at least one of
+  them now, so a reader who leaves one keeps access through another.
+- **Only me** is bound to the uploader's membership. A person who leaves and
+  joins again has a new membership and does not get the earlier uploads back.
+- **Capture** files the upload in the ticked projects and uses the same projects
+  as the audience, unless the Only me lock is on
+  ([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)).
+- **What a reader sees.** A read names only the audience projects that the
+  reader belongs to now, and one such project reads as a one-project audience.
+  The reader cannot tell that the audience has others. Only the uploader sees a
+  document's request ID
+  ([ADR-0023](../decisions/ADR-0023-reader-scoped-upload-releases.md)).
+
+## Admission and retry
+
+New notes use `/v3/person/updates` and new files use `/v2/person/documents`.
+
+- One upload makes one original, however many projects it is filed in. Admission
+  checks every named project, then saves the original, its links, its audience
+  and its receipt in one transaction.
+- `association_project_ids` is a sorted list without repeats, and it can be empty.
+  The `projects` audience takes `project_ids`, a sorted list of at least one ID.
+  No count limits either list at upload. Afterwards, an upload that has 20 links
+  takes no more (`conflict`).
+- A new upload, audience or link can name active projects only. A retry of an
+  upload that was accepted before a project was archived still returns its
+  receipt. See [Project settings V1](project-settings-v1.md).
+- A retry must repeat the request ID, the content and the choices. A request ID
+  that comes back with anything else conflicts.
+- The receipt keeps the projects named at upload. Status names them only while
+  the uploader still belongs to every one of them, and otherwise returns the
+  minimal saved proof. Metadata names the current links.
+
 ## Permissions and custody
 
 Only me, organization (`team`) and project audiences remain independent of project association. Reads opened inside a project require both a current project grant and association with that project, in addition to the audience check. Global retrieval follows the audience independently. Current authorization is rechecked and a minimized audit committed before response release. Request replay is scoped to the uploader's exact organization membership tenure and commits the entire immutable payload. Request IDs share the Person mutation namespace, so reusing an ID for another operation conflicts.
