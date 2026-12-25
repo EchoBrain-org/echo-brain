@@ -89,7 +89,7 @@ describe('a refresh that waits for a running Ask', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('holds up only the call that needs it: a page still opens, and the Ask ends before the session is refreshed', async () => {
+  it('holds up only the calls that need it: a page still opens, and two uploads share one refresh once the Ask ends', async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'echo-gate-')));
     const replies = new Map<number, (result: Result<unknown>) => void>();
     let deliver!: (event: { data: unknown }) => void;
@@ -123,7 +123,8 @@ describe('a refresh that waits for a running Ask', () => {
     // The fixture's sign-in has ten minutes left: enough for a page, not for an upload, which may take twelve.
     const file = join(home, 'Brief.md');
     writeFileSync(file, 'Annual pricing.');
-    const upload = call('documents.upload', { expect: account, request_id: randomUUID(), file, title: 'Brief', audience: { kind: 'only-me' }, project_ids: [] });
+    const upload = () => call('documents.upload', { expect: account, request_id: randomUUID(), file, title: 'Brief', audience: { kind: 'only-me' }, project_ids: [] });
+    const uploads = Promise.all([upload(), upload()]);
 
     expect(await soon(call('projects.list', { expect: account }))).toMatchObject({ ok: true });
     expect(await soon(call('app.status', {}))).toMatchObject({ ok: true, value: { signed_in: true } });
@@ -132,7 +133,7 @@ describe('a refresh that waits for a running Ask', () => {
     expect(paths()).not.toContain('/v2/session/refresh');
     writeFileSync(join(home, 'release-ask'), '');
     expect(await ask).toMatchObject({ ok: true });
-    expect(await upload).toMatchObject({ ok: true });
+    expect(await uploads).toMatchObject([{ ok: true }, { ok: true }]);
     expect(paths().filter(path => path === '/v2/session/refresh')).toHaveLength(1);
     expect(paths().indexOf('/v2/session/refresh')).toBeLessThan(paths().findIndex(path => path.startsWith('/v2/person/documents/')));
   });
