@@ -12,7 +12,10 @@ import { createAskFollowUpSinksV1 } from '../src/composition/ask-follow-up-sink-
 import { createPersonLiveAnswerRouteV1, type CreatePersonLiveAnswerRouteOptionsV1 } from '../src/composition/person-live-answer-route-v1.js';
 import { personWorkspaceGrantsV1 } from '../src/composition/person-workspace-evidence-v1.js';
 import { serveAuthority } from './fixtures/authority-http-server.js';
-import { askClient, auditBodies as audits, decodeAll, liveAskOptions } from './fixtures/ask-over-http.js';
+import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
+import type { PersonLiveEvidenceSourceV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
+import { JIRA_PROJECTS_LIVE_CONNECTOR_V1 } from '../src/composition/person-live-connector-registry-v1.js';
+import { askClient, auditBodies as audits, decodeAll, fromOpened, liveAskOptions } from './fixtures/ask-over-http.js';
 import { sentFixture, type OpenItemsFixtureV1 } from './fixtures/open-items.js';
 
 /**
@@ -111,6 +114,27 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     expect(released[0]).toMatchObject({ source: 'projects', operation: 'list', items: expect.arrayContaining([expect.objectContaining({ kind: 'project', item_id: f.projectA, linked: false })]) });
     expect(JSON.stringify(released)).not.toContain('Project A');
     expect(audits(f, 'echo-person-agentic-ask-audit-v1').at(-1)).toMatchObject({ outcome: 'partial', named_citation_digests: expect.arrayContaining([canonicalSha256(project.citation)]) });
+  });
+
+  it.each([
+    ['names only what a search with no source reads, never people, tools or a tool\'s containers', undefined, [{ kind: 'tickets', tool_id: 'jira' }]],
+    ['leaves out a source that search could not read', new AuthorityOperationError('unavailable', 'Jira is down'), []],
+  ])('%s', async (_name, jiraDown, tickets) => {
+    const f = await sentFixture();
+    const model = fromOpened('Ari leads Project A.', { tool: 'search', args: { query: 'Project A' } });
+    const [jira] = liveAskOptions(f, model).live_sources!;
+    const source = async (input: Parameters<typeof jira.application.source>[0]): Promise<PersonLiveEvidenceSourceV1> => {
+      const opened = (await jira!.application.source(input))!;
+      return jiraDown === undefined ? opened : { ...opened, search: async () => { throw jiraDown; } };
+    };
+    const base = await origin(f, model, { live_sources: [{ ...jira!, application: { source } }, { ...JIRA_PROJECTS_LIVE_CONNECTOR_V1, application: jira!.application }] });
+    const events = decode(await (await ask(base)).text());
+    expect(model.steps[0]).toMatchObject({ source_catalog: expect.arrayContaining(['people', 'tools', 'jira_projects'].map(name => expect.objectContaining({ source: name }))) });
+    const searched = { type: 'searched', sources: [{ kind: 'meetings' }, { kind: 'documents' }, ...tickets, { kind: 'follow_ups' }, { kind: 'projects' }], found: 1 };
+    expect(events.filter(event => event.type === 'searched')).toEqual([searched]);
+    const terminal = events.at(-1)!;
+    if (terminal.type !== 'answer') throw new Error('expected the answer event');
+    expect(terminal.receipt.rows[0]).toEqual(searched);
   });
 
   it('binds the follow-ups an answer drafts to the asker and the request, saves them once released, and lists their ids (ADR-0053)', async () => {

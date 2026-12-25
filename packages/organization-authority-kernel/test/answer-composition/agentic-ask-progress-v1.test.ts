@@ -77,7 +77,7 @@ function fixture(options: {
       log.push(`search:${input.source ?? "all"}`);
       // The ticket search releases a known item again, says it was cut short, and carries a receipt for more than it shows.
       if (input.source === "jira") return result([launch, ticket("2")], { truncated: true, receipt_digests: [canonicalSha256("unseen release"), ticket("2").receipt_sha256] });
-      return result([launch, prd, ticket("1")]);
+      return result([launch, prd, ticket("1")], { searched: ["meeting", "document", "jira"] });
     }),
     open: vi.fn(async input => {
       log.push(`open:${input.item}`);
@@ -378,9 +378,9 @@ describe("agentic Ask progress recorder", () => {
     const events: PersonAskProgressStepEventV3[] = [];
     const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal });
     recorder.research.reads(true);
-    recorder.research.returned("search", undefined, [launch]);
-    recorder.research.returned("list", "confluence", [launch]);
-    recorder.research.returned("search", "document", [prd, before]);
+    recorder.research.returned("search", sources.map(source => source.source_id), [launch]);
+    recorder.research.returned("list", ["confluence"], [launch]);
+    recorder.research.returned("search", ["document"], [prd, before]);
     recorder.research.reads_done();
     // A batch that only opened gave research no rows: no searched row.
     recorder.research.reads(false);
@@ -397,9 +397,9 @@ describe("agentic Ask progress recorder", () => {
     const events: PersonAskProgressStepEventV3[] = [];
     const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal });
     const step = (reads: () => void) => { recorder.research.reads(true); reads(); recorder.research.reads_done(); };
-    step(() => recorder.research.returned("search", "document", [prd]));
-    step(() => recorder.research.returned("search", "meeting", [launch, prd]));
-    step(() => recorder.research.returned("list", "document", [before, after, prd, passage(4, "More.", "Launch PRD")]));
+    step(() => recorder.research.returned("search", ["document"], [prd]));
+    step(() => recorder.research.returned("search", ["meeting"], [launch, prd]));
+    step(() => recorder.research.returned("list", ["document"], [before, after, prd, passage(4, "More.", "Launch PRD")]));
     expect(events.filter(event => event.type === "searched").map(event => event.type === "searched" ? event.found : null)).toEqual([1, 1, 3]);
   });
 
@@ -442,7 +442,7 @@ describe("agentic Ask progress recorder", () => {
     });
     const run = (recorder: ReturnType<typeof createAgenticAskProgressRecorderV1>) => {
       recorder.research.reads(true);
-      recorder.research.returned("search", undefined, [followUp, launch]);
+      recorder.research.returned("search", withFollowUps.map(source => source.source_id), [followUp, launch]);
       recorder.research.reads_done();
       recorder.research.before_check([followUp, launch]);
       recorder.research.given([followUp, launch]);
