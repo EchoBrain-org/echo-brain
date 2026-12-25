@@ -251,6 +251,23 @@ describe("immutable readable-search generation v1", () => {
       .toThrow("reviewer atom must not carry a project audience");
   });
 
+  it("stores a facts plane only for one reviewer's own policy or for a project audience's", () => {
+    const reviewer = { kind: "reviewer", policy: RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2, principal: "prn_a", membership: "mem_a", audience: "[]" };
+    const project = { kind: "project-members", policy: PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1, principal: null, membership: null, audience: '["prj_alpha"]' };
+    const store = (row: { kind: string; policy: string; principal: string | null; membership: string | null; audience: string }) => {
+      const plane = new Database(":memory:");
+      try {
+        plane.exec(readFileSync(READABLE_SEARCH_FACTS_BASELINE.baseline_sql_url, "utf8"));
+        plane.prepare("INSERT INTO retrieval_plane_metadata VALUES (1, 4, 'facts', 'org_test', 'segment', @kind, @policy, 'contract', @principal, @membership, @audience, 'analyzer', 0)").run(row);
+      } finally { plane.close(); }
+    };
+    for (const row of [reviewer, project]) expect(() => store(row)).not.toThrow();
+    for (const row of [
+      { ...reviewer, policy: project.policy }, { ...reviewer, principal: null }, { ...reviewer, membership: null }, { ...reviewer, audience: project.audience },
+      { ...project, policy: reviewer.policy }, { ...project, principal: "prn_a" }, { ...project, membership: "mem_a" }, { ...project, audience: "[]" },
+    ]) expect(() => store(row), JSON.stringify(row)).toThrow("CHECK constraint failed");
+  });
+
   it("fails closed when a project-policy atom lacks the frozen audience or association facts", () => {
     const directory = tempDirectory();
     const projectPolicy = PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1;
