@@ -137,10 +137,7 @@ takes the last one.
     the held-extraction CHECK and the TypeScript list (`evidence_duplicate`,
     `evidence_quote`, `due_before_meeting`, `decided_question_only`,
     `rationale_supports`, `schema_due_at`, `schema_confidence`,
-    `schema_supports`, `schema_evidence_item` and `schema_owner`), so the
-    "Failure-stage allowlist" item in the
-    [meeting extraction page](../product/2026-10-10-meeting-extraction-units-v1.md)
-    no longer holds.
+    `schema_supports`, `schema_evidence_item` and `schema_owner`).
 27. On the desktop, an answer's untyped gap now never shows.
     [ADR-0047](ADR-0047-ask-timeline.md) says that older complete not-found
     answers can show their gap.
