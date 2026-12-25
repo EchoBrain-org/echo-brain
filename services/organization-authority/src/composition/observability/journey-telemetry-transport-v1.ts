@@ -34,7 +34,7 @@ interface JourneyTelemetryLivenessEventV1 {
   readonly build_number: number;
   readonly event: "startup" | "heartbeat";
   readonly delivery?: Readonly<Record<string, number>>;
-  /** Process-cumulative local accounting, separate from writes and downstream ingestion. */
+  /** Cumulative for this process. */
   readonly rejection_counts?: { readonly journey_observer: { readonly invalid_journey_event: number } };
 }
 
@@ -57,25 +57,16 @@ export interface JourneyTelemetryTransportOptionsV1 {
 
 interface JourneyTelemetryTransportV1 {
   readonly environment: OperationalJourneyEnvironmentV1 | null;
-  /** False only when the deploy identity is unsafe to emit. */
   readonly enabled: boolean;
   readonly core_runtime: CoreRuntimeObservationScopeV1;
-  /** Immutable deploy identity shared by the operational journey emitters. */
   readonly identity: JourneyTelemetryIdentityV1 | null;
-  /**
-   * Begins liveness delivery after the Authority runtime opens.
-   * It is safe to call more than once and is inert after close.
-   */
   start(): void;
-  /** Safe to pass directly to createJourneyTelemetryV1, including while liveness is inert. */
   readonly observer: JourneyTelemetryObserverV1;
-  /** Stops liveness emission. Safe to call more than once. */
   close(): void;
 }
 
 const GIT_COMMIT_SHA = /^[0-9a-f]{40}$/;
 
-/** Project finite core results without ever inspecting error text or payloads. */
 function coreFailure(result: CoreRuntimeDetailV1["result"]): { failure_class: JourneyFailureClassV1; retryable: boolean } {
   switch (result) {
     case "authorization": return { failure_class: "authorization", retryable: false };
@@ -125,11 +116,7 @@ function disabledTransport(): JourneyTelemetryTransportV1 {
   });
 }
 
-/**
- * Opens a local JSON-lines transport for operational telemetry. The transport is
- * deliberately fail-open: clocks, writers, schedulers, and observers cannot
- * affect Authority startup or request processing.
- */
+/** Fail-open: no clock, writer, scheduler or observer may affect Authority startup or request processing. */
 export function createJourneyTelemetryTransportV1(
   deploymentEnvironment: OperationalJourneyEnvironmentV1,
   identity: JourneyTelemetryIdentityV1,
@@ -185,7 +172,7 @@ export function createJourneyTelemetryTransportV1(
       write(liveness);
       write(formatJourneyLivenessMetricV1(observedAt, deploymentEnvironment));
     } catch {
-      // A faulty clock is not allowed to change the service's behavior.
+      // Fail-open.
     }
   }
 
@@ -206,7 +193,6 @@ export function createJourneyTelemetryTransportV1(
       }
     } catch {
       delivery.rejected_events += 1;
-      // An invalid observer input is omitted rather than surfacing to callers.
     }
   };
 
@@ -248,7 +234,7 @@ export function createJourneyTelemetryTransportV1(
         );
         intervalScheduled = true;
       } catch {
-        // Liveness is useful, but failure to schedule it is never fatal.
+        // Fail-open.
       }
     },
     observer,
@@ -261,17 +247,13 @@ export function createJourneyTelemetryTransportV1(
       try {
         scheduler.clear_interval(intervalId);
       } catch {
-        // Closing observability must also be fail-open.
+        // Fail-open.
       }
     },
   });
 }
 
-/**
- * Reads validated deploy identity baked into the image. The historical staging
- * capability name remains the release verifier's image binding for both
- * environments.
- */
+/** The release verifier binds the image by ECHO_STAGING_JOURNEY_TELEMETRY_V1 in both environments, so the name is frozen. */
 export function createJourneyTelemetryTransportFromEnvironmentV1(
   deploymentEnvironment: OperationalJourneyEnvironmentV1,
   environment: Readonly<Record<string, string | undefined>>,

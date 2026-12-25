@@ -47,21 +47,13 @@ import {
   stateLineageRootManifestSha256V2,
 } from "@echo-brain/organization-authority-kernel/state-lineage/state-lineage-manifest-v1";
 
-/**
- * Explicit, absent-state initializer. It creates fresh Authority state only;
- * not write operator configuration, credentials, listener state, provider
- * configuration, installation state, enrollment state, or leases.
- */
 interface BootstrapOrganizationAuthorityStateInput {
   readonly state_directory: string;
   readonly organization_display_name: string;
   readonly owner_display_name: string;
   readonly created_at: string;
   readonly creating_artifact_revision: string;
-  /**
-   * A caller may persist this non-secret identity seed before genesis so a
-   * stopped setup can be resumed without allocating a second lineage.
-   */
+  /** Non-secret. Persisted before genesis, it lets a stopped setup resume without allocating a second lineage. */
   readonly seed?: AuthorityStateSeedV1;
 }
 

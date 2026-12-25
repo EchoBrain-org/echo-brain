@@ -24,30 +24,19 @@ export const APPROVAL_SNAPSHOT_SURFACE_V1 = APPROVAL_DECISION_SNAPSHOT_SURFACE_V
 export type ApprovalSurfaceV1 = 'desktop' | 'slack';
 export interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
 interface ApprovalOwnerChoiceV1 { readonly signal_id: string; readonly owner: string }
-/**
- * Where one decision or action goes: null = not kept, [] = Only me, otherwise project ids, strictly ascending.
- * `private: true` keeps it for the reviewer alone inside those projects (ADR-0049): only with a project, and present only
- * when true, so every other route keeps its bytes.
- */
+/** `null` = not kept, `[]` = Only me, else ascending project ids. `private` appears only beside a project, and only as `true`. */
 export interface ApprovalRouteV1 { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }
 export interface ApprovalDecisionRequestV1 {
   readonly approval_id: string;
-  /** /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/. Desktop: never `slack:`-prefixed. Slack: `slack:` + verified click key. */
   readonly command_id: string;
   readonly snapshot_sha256: Sha256Digest;
   readonly action: 'approve' | 'reject';
-  /** Approve: every decision and action of the frozen snapshot exactly once, in brief order (decisions, then actions),
-   *  keeping at least one. Reject: []. */
   readonly routes: readonly ApprovalRouteV1[];
-  /** Confirmed owners of kept proposed actions, in brief (proposal) order, each signal at most once. Reject: []. */
   readonly owners: readonly ApprovalOwnerChoiceV1[];
 }
-/** One published record of an approved proposal: its own approval id and its destination ([] = Only me; `private` as its routes). */
 interface ApprovalRecordRefV1 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
 export interface ApprovalAuthorizationV1 {
   readonly actor: ApprovalActorV1;
-  /** Digest of the evidence that authorized this decision: the person session, or the verified Slack click and link.
-   *  `person-session` only with surface desktop; `slack-click` only with surface slack. */
   readonly evidence: { readonly kind: 'person-session' | 'slack-click'; readonly sha256: Sha256Digest };
 }
 export type ApprovalStatusV1 = 'pending' | 'publishing' | 'approved' | 'rejected' | 'superseded';
@@ -57,63 +46,44 @@ type ApprovalDecideResultV1 =
   | { readonly kind: 'already_decided'; readonly status: 'publishing' | 'approved' | 'rejected'; readonly surface: ApprovalSurfaceV1 }
   | { readonly kind: 'stale' };
 interface ApprovalOwnerProposalV1 { readonly signal_id: string; readonly action: string; readonly proposed: string }
-/** An unauthenticated read: every caller compares `reviewer` with its authenticated person before showing it.
- *  Only frozen proposals are returned. */
+/** Unauthenticated: every caller must compare `reviewer` with its authenticated person before showing it. */
 export interface ApprovalProposalViewV1 {
   readonly approval_id: string;
   readonly reviewer: ApprovalActorV1;
-  /** False once the reviewer's membership is no longer active: nobody can decide it and presenters must not offer it. */
+  /** Presenters must not offer a proposal whose reviewer is inactive. */
   readonly reviewer_active: boolean;
   readonly title: string;
   readonly status: ApprovalStatusV1;
   readonly decided_on: ApprovalSurfaceV1 | null;
   readonly decided_at: string | null;
-  /** Decided: the sorted union of the routed projects (a reject: []). Undecided (pending or superseded): the frozen
-   *  suggestions filtered to projects the reviewer can read now (active project, active membership). */
   readonly project_ids: readonly string[];
   readonly routes: readonly ApprovalRouteV1[] | null;
   readonly confirmed_owners: readonly ApprovalOwnerChoiceV1[] | null;
-  /** The published records, in group order: [] until the receipt is written. */
   readonly records: readonly ApprovalRecordRefV1[];
   readonly snapshot_sha256: Sha256Digest;
   readonly snapshot_json: string;
 }
-/** A proposal's place in its reviewer's list, by what the list orders on: undecided staged ones lead (rank 0) and every
- *  other one follows (rank 1), each part newest first, then by approval id. A page of the list is read after one. */
 export interface ApprovalProposalPlaceV1 { readonly rank: 0 | 1; readonly created_at: string; readonly approval_id: string }
 type ApprovalMeetingSourceV1 = NonNullable<ReturnType<typeof retainedMeetingSourceCoordinateV1>>;
-/** Exact canonical JSON stored in authority_approval_decisions_v1.body_json; Task 8's publisher reads it. */
+/** Stored as canonical JSON in authority_approval_decisions_v1.body_json. */
 export interface ApprovalDecisionBodyV1 {
   readonly request: ApprovalDecisionRequestV1;
   readonly surface: ApprovalSurfaceV1;
   readonly actor: ApprovalActorV1;
   readonly evidence: ApprovalAuthorizationV1['evidence'];
-  /** The retained source coordinate of the reviewed meeting, frozen at decide; non-null exactly for an approval. No
-   *  record carries it (ADR-0046): an impact run reads its source_id to keep the run off the meeting's own source. */
+  /** No record carries this. An impact run reads its source_id to stay off the meeting's own source. */
   readonly transcript_source: ApprovalMeetingSourceV1 | null;
-  /** Canonical UTC milliseconds. */
   readonly decided_at: string;
 }
 
-/**
- * Static, core-independent options. `presenter` is a factory, where
- * `ApprovalPresenterFactoryV1 = (core: Pick<ApprovalCoreV1, 'proposal' | 'ownerProposals'>) => ApprovalPresenterV1`;
- * createApprovalCoreV1 calls it once with its own frozen core object. A presenter is never passed as an instance.
- */
 export interface ApprovalCoreOptionsV1 {
-  /** Project ids to freeze as one meeting's suggestions: the meeting's recorded suggestions plus its still-pending import
-   *  choices for projects the person is still a member of (the runtime wires SqlitePersonMeetingIntakeV1.proposalSuggestions).
-   *  A frozen suggestion is a pre-tick only and never grants read access. */
+  /** A frozen suggestion is a pre-tick only and never grants read access. */
   readonly suggestions: (sourceKey: string, externalId: string) => readonly string[];
-  /** Synchronous and read-only; may run inside the decide transaction. Throws AuthorityOperationError('unauthorized')
-   *  unless every project is active and the actor an active member of it. */
+  /** May run inside the decide transaction, so synchronous and read-only. Throws `unauthorized` unless every project is active
+   *  and the actor an active member of it. */
   readonly projects: (actor: ApprovalActorV1, projectIds: readonly string[]) => void;
-  /** Test seam for decided_at; must return canonical UTC milliseconds. */
   readonly now?: () => string;
-  /** Runs inside the receipt transaction only when that transaction's UPDATE changed one row; a synchronous function only
-   *  (an async function is refused at creation); Authority rows only. */
   readonly after_record?: AfterApprovedRecordHookV1;
-  /** An optional delivery-only surface. Its factory receives only safe read views of this core. */
   readonly presenter?: ApprovalPresenterFactoryV1;
 }
 export interface ApprovalPresenterV1 {
@@ -121,26 +91,16 @@ export interface ApprovalPresenterV1 {
 }
 export type ApprovalPresenterFactoryV1 = (core: Pick<ApprovalCoreV1, 'proposal' | 'ownerProposals'>) => ApprovalPresenterV1;
 export interface ApprovalCoreV1 {
-  /** Runtime-wide stager: stage = freeze; reconcilePendingDeliveries re-freezes queued heads of every configured source
-   *  (limit 25). */
   readonly stager: ApprovalWorkflowStagerV1;
-  /** Same stager, but its reconcilePendingDeliveries only touches one source, so one person's broken proposal never fails
-   *  another person's intake cycle. The runtime's lanes use this. */
+  /** One source only, so one person's broken proposal never fails another person's intake cycle. */
   stagerForSource(sourceKey: string): ApprovalWorkflowStagerV1;
-  /** The publisher (approval-publisher-v1.ts) with this core's after_record hook; reconcileApprovalPresentations runs the
-   *  presenter, and is undefined when there is none. */
   readonly processing: ApprovalWorkflowProcessingV1;
   decide(surface: ApprovalSurfaceV1, request: ApprovalDecisionRequestV1, authorize: () => ApprovalAuthorizationV1): ApprovalDecideResultV1;
   proposal(approvalId: string): ApprovalProposalViewV1 | undefined;
-  /** Caller has authenticated `reviewer`. Undecided staged first, then newest; every one, or the first `limit` a caller names. */
+  /** The caller must have authenticated `reviewer`. */
   proposals(reviewer: ApprovalActorV1, limit?: number): readonly ApprovalProposalViewV1[];
-  /** `proposals` one at a time in the same order, each with its place, from the start or from just after `after`: what a
-   *  page of the reviews route reads. A view is built only when it is taken. */
   proposalsAfter(reviewer: ApprovalActorV1, after?: ApprovalProposalPlaceV1): Iterable<{ readonly place: ApprovalProposalPlaceV1; readonly view: ApprovalProposalViewV1 }>;
-  /** `proposals`' ids and statuses alone, in the same order and bound, with no proposal content read (the change check, ADR-0036). */
   proposalStatuses(reviewer: ApprovalActorV1, limit?: number): readonly { readonly approval_id: string; readonly status: ApprovalStatusV1 }[];
-  /** From ownerProposalsV1 over the candidate's uncleared brief, in brief order, every one; [] for an unknown approval;
-   *  proposals whose signal id fails isApprovalSignalIdV1 are left out. */
   ownerProposals(approvalId: string): readonly ApprovalOwnerProposalV1[];
 }
 
@@ -171,9 +131,6 @@ function destination(value: unknown): readonly string[] | null {
   return Object.freeze(projects);
 }
 
-/** Static, database-free validation shared by decide(), the desktop's review route and the Slack click.
- *  Returns a fresh frozen request with exactly the 6 keys; throws AuthorityOperationError('invalid_request', 'Invalid meeting review').
- *  decide() checks the routes against the frozen snapshot and the owners against its proposals. */
 export function validateApprovalDecisionRequestV1(surface: ApprovalSurfaceV1, value: unknown): ApprovalDecisionRequestV1 {
   if (surface !== 'desktop' && surface !== 'slack') invalid();
   if (!plain(value) || !hasExactKeys(value, REQUEST_KEYS)) invalid();
@@ -221,20 +178,15 @@ function checkAuthorization(surface: ApprovalSurfaceV1, organizationId: string, 
   });
 }
 
-/** One decision or action as its reviewer reads it, in the routes' order. */
 interface ApprovalReviewItemV1 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
-  /** An action's, as the meeting set it; null for a decision or when it set none. */
   readonly due_at: string | null;
-  /** The day a reader is shown for `due_at` (meetingActionDueOnV1); null without one, or when it cannot be written as a day. */
   readonly due_on: string | null;
-  /** The meeting's own words, one per cited span that quotes them. */
   readonly quotes: readonly string[];
 }
 interface ApprovalReviewReasonV1 { readonly signal_id: string; readonly text: string; readonly supports: readonly string[]; readonly quotes: readonly string[] }
 interface ApprovalReviewV1 {
-  /** Who was in the meeting, by name (else id), each once. */
   readonly participants: readonly string[];
   readonly items: readonly ApprovalReviewItemV1[];
   readonly reasons: readonly ApprovalReviewReasonV1[];
@@ -242,9 +194,7 @@ interface ApprovalReviewV1 {
 function briefOf(snapshotJson: string): DecisionBrief {
   return (JSON.parse(snapshotJson) as { approved_payload: { brief: DecisionBrief } }).approved_payload.brief;
 }
-/** What a frozen proposal asks its reviewer: its decisions then actions (the order routes name them), the reasons behind
- *  them, and who was there, each signal with the meeting's own words. Structured, so no text of the meeting or the model
- *  can read as one the Authority wrote. */
+/** Structured, so no text of the meeting or the model can read as one the Authority wrote. */
 export function approvalReviewV1(snapshotJson: string): ApprovalReviewV1 {
   const brief = briefOf(snapshotJson);
   const quotes = (signal: DecisionBrief['decisions'][number] | DecisionBrief['actions'][number] | DecisionBrief['rationales'][number]) =>
@@ -262,14 +212,12 @@ export function approvalReviewV1(snapshotJson: string): ApprovalReviewV1 {
   });
 }
 
-/** What a Home row shows of a proposal: its first decision (else first action) on one line, how many actions it has, when the meeting started,
- *  and whether it is a whole day. The line collapses whitespace and control characters and keeps the whole text. */
 export function approvalProposalSummaryV1(snapshotJson: string): { readonly first_line: string | null; readonly action_count: number; readonly meeting_at: string | null; readonly all_day: boolean } {
   const brief = briefOf(snapshotJson);
   const line = (brief.decisions[0]?.text ?? brief.actions[0]?.text)?.replace(/[\s\p{Cc}]+/gu, ' ').trim();
   const time = brief.meeting.time, started = new Date(time?.actual_start_at ?? time?.scheduled_start_at ?? NaN);
   const meetingAt = Number.isNaN(started.getTime()) ? null : started.toISOString();
-  // A whole day's time only names its UTC date, so readers show that date and no clock time.
+  // A whole day's time only names its UTC date, so readers must show no clock time.
   return { first_line: line || null, action_count: brief.actions.length, meeting_at: meetingAt, all_day: meetingAt !== null && time?.all_day === true };
 }
 
@@ -354,7 +302,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       return outbox.state === 'staged' ? { kind: 'staged', stage_id: approval_id } : { kind: 'state_drift' };
     });
   }
-  /** Freezes up to a page of queued proposals; true when one froze or the page was full, so more may be left now. */
   async function reconcile(ctx: { readonly signal: AbortSignal } | undefined, sourceKey: string | undefined): Promise<boolean> {
     const items = context.state.listPendingApprovalDeliveries({ limit: 25, ...(sourceKey === undefined ? {} : { source_key: sourceKey }) });
     let first: unknown, frozen = false;
@@ -386,7 +333,7 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     return undefined;
   }
   function decide(surface: ApprovalSurfaceV1, req: ApprovalDecisionRequestV1, authorize: () => ApprovalAuthorizationV1): ApprovalDecideResultV1 {
-    // A nested .immediate() would degrade to a savepoint and lose both the write lock and the after-commit wake.
+    // A nested .immediate() would be a savepoint, losing the write lock and the after-commit wake.
     if (database.inTransaction) throw new Error('Approval decisions need an idle Authority transaction');
     let result: ApprovalDecideResultV1;
     try {
@@ -429,7 +376,6 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         }
         const decided_at = now();
         if (typeof decided_at !== 'string' || new Date(decided_at).toISOString() !== decided_at) throw new Error('Approval decision time must be canonical UTC milliseconds');
-        // The retained coordinate is frozen into the immutable body, so every publish retry rebuilds identical bytes.
         const transcript_source = req.action === 'approve' ? retained! : null;
         const body: ApprovalDecisionBodyV1 = { request: req, surface, actor: first.actor, evidence: first.evidence, transcript_source, decided_at };
         const second = checkAuthorization(surface, organizationId, authorize());
@@ -452,7 +398,7 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       throw error;
     }
     if (result.kind === 'decided' || result.kind === 'replayed') {
-      // The wake is observational and runs only after the decision is durable.
+      // Wake only after the decision is durable.
       try { context.on_terminal_action_queued?.(); } catch { /* periodic recovery remains authoritative */ }
     }
     return result;
@@ -496,14 +442,9 @@ export async function createApprovalCoreV1(database: Database.Database, context:
     return row === undefined ? undefined : view(row, readableCheck());
   }
   const RANK = "CASE WHEN d.approval_id IS NULL AND o.state='staged' THEN 0 ELSE 1 END";
-  /**
-   * The reviewer's frozen proposals, undecided staged first, then newest: every one, the first `limit` a caller names, or
-   * those after one's place. No count of its own: the reviews route pages them to its response's transport bound.
-   */
   function reviewerProposals<T>(columns: string, reviewer: ApprovalActorV1, limit?: number, after?: ApprovalProposalPlaceV1): T[] {
     // SQLite reads LIMIT -1 as no limit.
     const bounded = limit !== undefined && Number.isSafeInteger(limit) && limit >= 1 ? limit : -1;
-    // Later in the same order than the place: a walk from place to place repeats and skips no row that stays where it was.
     const from = after === undefined ? { sql: '', args: [] } : { sql: `AND (${RANK}>? OR (${RANK}=? AND (c.created_at<? OR (c.created_at=? AND o.approval_id>?))))`,
       args: [after.rank, after.rank, after.created_at, after.created_at, after.approval_id] };
     return database.prepare(`SELECT ${columns} FROM authority_live_approval_outbox_v2 o

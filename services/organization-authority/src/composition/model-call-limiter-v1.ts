@@ -2,25 +2,15 @@ import type { StructuredGenerationFailureDiagnosticV1, StructuredGenerationInput
 import type { AgenticResearchDriverV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 
 export type ModelCallPriorityV1 = "interactive" | "background";
-/** Runs one model call when a slot is free. Provider code receives only this, never the limiter. */
 type ModelCallLimitV1 = <T>(signal: AbortSignal | undefined, op: () => Promise<T>) => Promise<T>;
 export interface ModelCallLimiterV1 {
   run<T>(priority: ModelCallPriorityV1, signal: AbortSignal | undefined, op: () => Promise<T>): Promise<T>;
 }
 
-/**
- * Model calls in flight at once, process-wide, and how many of them background work may hold. A concurrency ceiling, not
- * a count: every call runs, queued until a slot frees. Sized to the provider account's own concurrency (a burst past it
- * comes back 429) on a host that holds each call's prompt and reply in memory; background work never takes the last slots
- * an Ask needs.
- */
+/** Sized to the provider account's own concurrency: a burst past it returns 429. Background work never takes the last slots an Ask needs. */
 const MODEL_CALL_LIMITS = Object.freeze({ concurrent: 6, background: 4 });
-/**
- * SDK research or writer sessions at once. Host memory: each runs a Claude Code process of about 210 MB resident, so
- * three fit beside the Authority on the staging host with room to spare; background work holds at most two.
- */
+/** Host memory: each session runs a Claude Code process of about 210 MB resident, so three fit beside the Authority on the staging host. */
 export const RESEARCH_SESSION_LIMITS_V1 = Object.freeze({ concurrent: 3, background: 2 });
-/** Background backoff after the provider refused or struggled (408, 429, 5xx, timeout): doubling from 5 s, at most 60 s. */
 const COOLDOWN_MIN_MS = 5_000;
 const COOLDOWN_MAX_MS = 60_000;
 
@@ -32,21 +22,12 @@ function transient(error: unknown): boolean {
     || value.code === "rate_limited" || value.code === "temporarily_unavailable" || value.code === "timeout";
 }
 
-/**
- * One process-wide gate for the Authority's model calls. Interactive calls
- * (Ask) are served first and may use
- * every slot; background calls (extraction, notes, trigger research)
- * use at most four. It never retries: a 429, a 5xx, a temporary failure or a
- * timeout only pauses background admission, once per episode, 5 s doubling to
- * 60 s until a call succeeds. Callers wrap the call itself, so time spent
- * queued never counts against its own timeout.
- */
 export function createModelCallLimiterV1(limits: { readonly concurrent: number; readonly background: number } = MODEL_CALL_LIMITS): ModelCallLimiterV1 {
   let active = 0;
   let background = 0;
   let cooldownMs = 0;
   let pausedUntil = 0;
-  /** Pauses begun. A call speaks for the provider only if admitted since the latest one began, and once it is over. */
+  /** Pauses begun. A call admitted before the latest one says nothing about the provider now. */
   let pauses = 0;
   let wake: ReturnType<typeof setTimeout> | undefined;
   const waiting: Record<ModelCallPriorityV1, (() => void)[]> = { interactive: [], background: [] };
@@ -116,10 +97,8 @@ export function limitStructuredGenerationPortV1(port: StructuredGenerationPort, 
   });
 }
 
-/**
- * Each SDK session waits for a session slot. Its requests queue one at a time before a call slot, so none holds a
- * slot behind its own session's stream, and before the access check, so waiting never makes an authorization stale.
- */
+/** A session's requests queue one at a time before a call slot, so none holds a slot behind its own session's stream, and before
+ *  the access check, so waiting never makes an authorization stale. */
 export function limitResearchDriverV1(driver: AgenticResearchDriverV1, limit: ModelCallLimitV1, sessions: ModelCallLimitV1): AgenticResearchDriverV1 {
   return { run: session => sessions(session.signal, () => {
     let queue: Promise<unknown> = Promise.resolve();

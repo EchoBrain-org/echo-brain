@@ -38,7 +38,7 @@ export function readLangSmithConfigV1(path: string, authorityUrl: string, now = 
   } catch { throw new Error(CONFIG_ERROR); }
 }
 
-/** The documented multipart ingestion API; bounded by the observer, with no SDK logging or disk fallback. */
+/** LangSmith's multipart ingestion API, with no SDK logging or disk fallback. */
 export function createLangSmithSenderV1(config: Config, fetcher: typeof fetch = fetch) {
   return async (runs: LangSmithRunV1[], signal: AbortSignal): Promise<void> => {
     const body = new FormData();
@@ -48,8 +48,7 @@ export function createLangSmithSenderV1(config: Config, fetcher: typeof fetch = 
         for (const [suffix, value] of [['', rest], ['.inputs', inputs], ['.outputs', outputs], ['.events', events]] as const) {
           if (value === undefined) continue;
           const json = JSON.stringify(value);
-          // Node FormData omits per-part Content-Length; LangSmith also accepts
-          // this Content-Type parameter, measured in UTF-8 bytes, on every part.
+          // Node FormData omits per-part Content-Length; LangSmith also accepts this Content-Type parameter, in UTF-8 bytes.
           body.append(`post.${run.id}${suffix}`, new Blob([json], { type: `application/json; length=${Buffer.byteLength(json, 'utf8')}` }));
         }
       }
@@ -64,7 +63,7 @@ export function createLangSmithSenderV1(config: Config, fetcher: typeof fetch = 
     } catch {
       throw new LangSmithExportErrorV1(signal.aborted ? 'cancelled' : deadline.aborted ? 'timeout' : 'network');
     }
-    // Never read or log a service response body. Disposal must not hide its HTTP status.
+    // Never read or log a service response body.
     try { await response.body?.cancel(); } catch { /* the response status remains authoritative */ }
     if (!response.ok) throw new LangSmithExportErrorV1('http', response.status);
   };
@@ -77,8 +76,7 @@ export function createLangSmithRuntimeV1(options: {
 }) {
   const config = options.path === undefined ? undefined : readLangSmithConfigV1(options.path, options.authority_url);
   if (config === undefined) return { scope: options.existing, start() {}, async close() {} };
-  // Research runs and meeting extractions each have their own exporter (captures, upload queue and counts), so meeting
-  // lanes never delay or drop a research trace.
+  // One exporter each, so meeting lanes never delay or drop a research trace.
   const exporterFor = (root: 'research_run' | 'extraction') => createLangSmithObserverV1({ project: config.project, release_sha: options.release_sha, root,
     ...(config.expires_at === null ? {} : { expires_at: Date.parse(config.expires_at) }), send: createLangSmithSenderV1(config) });
   const research = exporterFor('research_run'), meetings = exporterFor('extraction');
@@ -91,8 +89,6 @@ export function createLangSmithRuntimeV1(options: {
       deliver(() => meetings.scope.observer!(structuredClone(event)));
       deliver(options.existing?.observer === undefined ? undefined : () => options.existing!.observer!(event));
     },
-    // An operation's payloads go to each exporter capturing it: one in practice, as research and meeting extraction never
-    // share an operation.
     diagnostic_exporter(operation) {
       const recorders = [research, meetings].flatMap(exporter => exporter.scope.diagnostic_exporter!(operation) ?? []);
       return recorders.length < 2 ? recorders[0] : event => { for (const record of recorders) void record(event); };
@@ -101,7 +97,7 @@ export function createLangSmithRuntimeV1(options: {
   let timer: ReturnType<typeof setInterval> | undefined;
   let last = '';
   const report = () => {
-    // Research's counts stay top level, where the release preflight reads them; meeting extraction's are reported apart.
+    // The release preflight reads research's counts at the top level.
     const status = { kind: 'echo-langsmith-tracing-status-v1', enabled: config.expires_at === null || Date.now() < Date.parse(config.expires_at),
       ...research.status(), meeting_extraction: meetings.status() };
     const line = JSON.stringify(status);

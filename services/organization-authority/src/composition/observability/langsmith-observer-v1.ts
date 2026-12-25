@@ -18,7 +18,7 @@ export class LangSmithExportErrorV1 extends Error {
   }
 }
 
-/** Provider-shaped output only at this composition boundary. No SDK in the core. */
+/** LangSmith's run shape. */
 export interface LangSmithRunV1 {
   id: string;
   name: string;
@@ -38,7 +38,6 @@ export interface LangSmithRunV1 {
   completion_tokens?: number;
   total_tokens?: number;
 }
-/** One runtime span of a captured run, from its start and end observations. */
 interface Span {
   readonly phase: string;
   readonly span_id: string;
@@ -54,31 +53,16 @@ interface Capture {
   corrections: Partial<Record<CoreRuntimeModelCorrectionV1, number>>;
 }
 type Recorded = CoreRuntimeDiagnosticObservationV1 & { observed_at: string; sequence: number };
-// Millisecond timestamps plus the capture sequence give stable sibling ordering
-// when multiple model/tool calls start in the same millisecond.
+// The capture sequence fills the microsecond digits, so siblings started in the same millisecond keep their order.
 const order = (time: string, id: string, sequence = 0) => `${time.replace(/[-:.]/g, '').replace('Z', `${String(sequence).padStart(3, '0')}Z`)}${id}`;
-/**
- * Runtime spans a trace shows beside its diagnostic events: a model call's
- * provider leg (on its model run), and the desk's live-source binding and
- * per-source access checks (as their own runs). Tool reads are not: their
- * tool runs already show them.
- */
+/** Tool reads are left out: their tool runs already show them. */
 const SPAN_PHASES: ReadonlySet<string> = new Set(['model_call', 'evidence_connection', 'evidence_revalidate']);
-/** Runtime spans one capture keeps; more are counted, not kept. */
 const MAX_SPANS = 512;
-/**
- * The serving host and generation id the model gate copied onto a call's
- * terminal event from the adapter's result or failure, when it reported them.
- */
 type ModelRouting = Pick<Extract<CoreRuntimeDiagnosticObservationV1, { readonly kind: 'model_response' }>, 'upstream_provider' | 'generation_id'>;
 function modelRouting(event: ModelRouting): ModelRouting {
   return { ...(event.upstream_provider === undefined ? {} : { upstream_provider: event.upstream_provider }),
     ...(event.generation_id === undefined ? {} : { generation_id: event.generation_id }) };
 }
-/**
- * What a model call's provider span adds to its model run: provider time and status, and, for a call asked before its
- * provider span started, how long it queued before the provider.
- */
 function providerLeg(span: Span, run: LangSmithRunV1, askedBefore: boolean): Record<string, unknown> {
   const done = span.end!;
   const queued = Date.parse(span.started_at) - Date.parse(run.start_time);
@@ -101,21 +85,18 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
     dotted_order: order(capture.start.observed_at, rootId), session_name: projectName,
     start_time: capture.start.observed_at, end_time: end.observed_at, inputs: {},
     extra: { metadata: { echo_operation_id: end.operation_id, echo_span_id: rootId, release_sha: release,
-      // A meeting extraction is not research: it has the opaque meeting id journey logs record and its attempt instead.
       ...(extraction ? { echo_meeting_id: end.meeting_id ?? null, attempt: end.attempt ?? null } : {
         echo_run_id: end.run_id ?? null, echo_event_id: end.event_id ?? null, echo_attempt_id: end.attempt_id ?? null,
         trigger: capture.start.trigger ?? 'research' }), complete: snapshot.complete && !interrupted, dropped_events: snapshot.dropped_events,
       // `counts` CPU, memory and file-system figures are process-wide deltas: concurrent work shares them.
       result, ...(extraction ? {} : { research_stop_reason: end.research_stop_reason ?? null }), counts: end.counts, resource_scope: 'process',
       ...(capture.dropped_spans === 0 ? {} : { dropped_spans: capture.dropped_spans }),
-      // Code's corrections of model output across every span of the run, by name (RB-OPERATIONS-001).
       ...(corrected.length === 0 ? {} : { model_corrections: Object.fromEntries(corrected.map(name => [name, capture.corrections[name]])) }),
       ...(end.parent_operation_id === undefined ? {} : { parent_operation_id: end.parent_operation_id }),
     } }, events: [],
     ...(end.event === 'failed' ? { error: result ?? 'failed' } : {}),
   };
   const runs = [root];
-  // Each exported stage's run by the runtime span it shows, and each span's parent: a run goes under its nearest exported ancestor.
   const bySpan = new Map<string, LangSmithRunV1>([[rootId, root]]);
   const parents = new Map<string, string | null>();
   for (const event of events) if (!parents.has(event.span_id)) parents.set(event.span_id, event.parent_span_id);
@@ -182,9 +163,6 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
     } else if (event.kind === 'lifecycle') {
       if (event.stage === 'brief' && event.event === 'succeeded') root.inputs = { brief: event.data?.brief };
       if (event.stage === 'run' && event.event === 'succeeded') root.outputs = { ...event.data };
-      // A stage that runs in its own runtime span is its own run, so the time it takes (an access check above all) is not a
-      // gap. Its started and succeeded data are that run's inputs and outputs, and are not repeated on the root's event.
-      // A meeting extraction's own stage is its root run.
       const key = `${event.span_id}:stage:${event.stage}`;
       let spanned = false;
       if (extraction && event.stage === 'extraction' && event.span_id === rootId) {
@@ -212,8 +190,7 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
     const done = span.end;
     if (done === undefined) continue;
     if (span.phase === 'model_call') {
-      // Research asks for a call in its provider span's parent. Meeting extraction asks inside the provider span, so its
-      // provider time includes any wait for a model slot.
+      // Meeting extraction asks inside the provider span, so its provider time includes any wait for a model slot.
       const asked = span.parent_span_id === null ? undefined : models.get(span.parent_span_id);
       const run = asked ?? (extraction ? models.get(span.span_id) : undefined);
       if (run !== undefined) run.extra.metadata = { ...providerLeg(span, run, asked !== undefined), ...run.extra.metadata };
@@ -234,21 +211,15 @@ function project(capture: Capture, end: CoreRuntimeObservationV1, projectName: s
   return runs;
 }
 
-/**
- * Full diagnostics for one kind of operation, research runs by default or meeting extractions; unrelated HTTP/worker
- * activity is not exported. Each instance holds its own captures, upload queue and counts.
- */
 export function createLangSmithObserverV1(options: {
   project: string;
   release_sha: string;
   send: (runs: LangSmithRunV1[], signal: AbortSignal) => Promise<void>;
-  /** The runtime span a capture starts at: `research_run`, or `extraction` for one trace per meeting extraction. */
   root?: 'research_run' | 'extraction';
   now?: () => number;
   max_active?: number;
   max_pending?: number;
   max_age_ms?: number;
-  /** Stop admitting new runs when the explicit staging capture window expires. */
   expires_at?: number;
 }) {
   const now = options.now ?? Date.now;
@@ -334,8 +305,7 @@ export function createLangSmithObserverV1(options: {
       let timeout: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([flush(), new Promise<void>(resolve => { timeout = setTimeout(resolve, 5000); })]);
       clearTimeout(timeout); abort.abort(); counts.dropped += pending.length; pending.length = 0;
-      // A shutdown deadline leaves delivery unconfirmed. Count it once, even
-      // if a late transport completion arrives after the final status report.
+      // A transport completion after this deadline must not be counted again.
       if (sending !== undefined) { failed(new LangSmithExportErrorV1('shutdown')); delivery++; sending = undefined; }
     },
   });
