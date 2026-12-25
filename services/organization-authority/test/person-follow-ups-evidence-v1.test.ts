@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
+import { PERSON_EVIDENCE_LABEL_MAX_BYTES_V1, validatePersonAnswerCitationV8 } from '@echo-brain/organization-api';
 import { askFollowUpItemIdV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { impactItemKeyV1 } from '@echo-brain/organization-authority-kernel/answer-composition/renderers/impact-card-storage-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -624,6 +625,62 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     for (const name of ['rafael', 'okafor'] as const) expect((await search(askDesk(f, name).desk, 'vendor contract')).items).toEqual([]);
   });
 
+  async function noteDraft(task: string) {
+    const f = await openItemsFixture();
+    const citation = { kind: 'source_revision', source_id: `source:${'1'.repeat(64)}`, revision_id: 'revision-1',
+      source_sha256: canonicalSha256('source'), representation_sha256: canonicalSha256('representation'), anchor_sha256: canonicalSha256('anchor') };
+    const text = 'We agreed after the latest vendor meeting to confirm our revised invoices for $275 this week.';
+    const note = { id: 'desk-note', kind: 'note', citation, label: text.slice(0, 80), text, visibility: 'team', receipt_sha256: canonicalSha256('note read') };
+    f.openCitation.mockResolvedValue({ items: [note], truncated: false, receipt_digests: [note.receipt_sha256] });
+    const id = askFollowUpItemIdV1('ask-note', 0);
+    createAskFollowUpSinksV1({ items: f.items, people: f.directory })(f.openItemsOptions.sessions.authenticateAccess({ access_token: 'ari' }))
+      .save([{ item_id: id, task, about: citation }]);
+    return { f, id, note };
+  }
+
+  it('titles a note-backed draft with the task and keeps the original note linked', async () => {
+    const task = 'Confirm the $275 invoices with the vendor';
+    const { f, id, note } = await noteDraft(task);
+    const { desk } = askDesk(f, 'ari');
+    const listed = await list(desk);
+    expect(listed.items).toMatchObject([{
+      label: task, text: 'On: ECHO document', visibility: 'only_me', citation: { kind: 'follow_up', item_id: id }, links: { follows: [note.id] },
+    }]);
+    expect(listed.linked).toEqual([note]);
+    expect(listed.receipt_digests).toContain(note.receipt_sha256);
+    expect(titles(await search(desk, 'invoices'))).toEqual([task]);
+    expect(titles(await desk.open({ item: listed.items[0]!.id }))).toEqual([task]);
+    expect((await list(askDesk(f, 'mina').desk)).items).toEqual([]);
+  });
+
+  it('keeps the whole task when a note-backed title would cut through a price at the citation limit', async () => {
+    const start = 'Review € ';
+    const prefix = start + 'x'.repeat(PERSON_EVIDENCE_LABEL_MAX_BYTES_V1 - Buffer.byteLength(start + ' $2…'));
+    const task = `${prefix} $275 invoice`;
+    const { f } = await noteDraft(task);
+    const [item] = (await list(askDesk(f, 'ari').desk)).items;
+    const { kind, citation, label, visibility, ref } = item!;
+    expect(validatePersonAnswerCitationV8({ kind, citation, label, visibility, ref }).label).toBe(`${prefix}…`);
+    expect(item!.text).toContain(`Expected: ${task}`);
+  });
+
+  it('keeps an unbroken task in full if even its first word cannot fit in a citation', async () => {
+    const task = '改'.repeat(PERSON_EVIDENCE_LABEL_MAX_BYTES_V1);
+    const { f } = await noteDraft(task);
+    expect((await list(askDesk(f, 'ari').desk)).items).toMatchObject([{ label: 'Follow-up', text: `On: ECHO document\nExpected: ${task}` }]);
+  });
+
+  it('keeps the task but releases no note or link when the note is no longer readable', async () => {
+    const task = 'Confirm the vendor invoices';
+    const { f, note } = await noteDraft(task);
+    f.openCitation.mockRejectedValue(new AuthorityOperationError('not_found', 'The note is not available'));
+    const result = await list(askDesk(f, 'ari').desk);
+    expect(titles(result)).toEqual([task]);
+    expect(result.linked).toBeUndefined();
+    expect(result.items[0]!.links).toBeUndefined();
+    expect(result.receipt_digests).not.toContain(note.receipt_sha256);
+  });
+
   it("states a chat card's own owner and due date: none while nobody owns it, never its linked item's", async () => {
     const f = await sentFixture();
     const sinks = createAskFollowUpSinksV1({ items: f.items, people: f.directory });
@@ -640,6 +697,7 @@ describe('follow-ups from a chat as Ask evidence (ADR-0053)', () => {
     expect(byId(unowned!).attributes).toEqual({ owner: 'No owner yet', status: 'not sent yet', due_at: '2026-10-24' });
     // The ticket it is about is due Oct 30; the card itself has no due date, or its own.
     expect(byId(linked!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet' });
+    expect(byId(linked!).label).toBe(`ECHO-12 ${f.outsideText}`);
     expect(byId(linkedDue!).attributes).toEqual({ owner: 'Mina Patel', status: 'not sent yet', due_at: '2026-11-06' });
     for (const owner of ['No owner yet', 'NO OWNER YET']) {
       expect(titles(await list(desk, { owner }))).toEqual(['Book the pilot room']);

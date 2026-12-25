@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { on } from './api.js';
 import { itemTitle } from './needs.js';
 import { ConfirmSignOut } from './screens/account.js';
-import { AskTitle, AskView, Bar, Door, SourcePane } from './screens/ask.js';
+import { AskTitle, AskView, Bar, Door } from './screens/ask.js';
 import { Compose } from './screens/compose.js';
 import { Decision } from './screens/decision.js';
 import { Stops } from './screens/altitude.js';
@@ -22,9 +22,9 @@ import { Sidebar, UpdateRow } from './screens/sidebar.js';
 import { SignedOut } from './screens/signin.js';
 import { ToolConnect, ToolManage, Tools } from './screens/tools.js';
 import {
-  acceptDrop, accountCommand, askOnScreen, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor,
+  acceptDrop, accountCommand, askOnScreen, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor, closeSources,
   closeFollowUp, closeOwnerPicker, closeProjects, closeReader, closeSheet, closeSigninForm, dismissProjectSetting, findingSheet, followUpShown, followUpsShown, getState, goHome,
-  hostFailed, keepNewProject, newProjectProgress, openCapture, openCapturedSummary, openNotified, openOnlyMe, pageCovered, paneTarget, readUpdate, refreshStatus,
+  hostFailed, keepNewProject, newProjectProgress, openCapture, openCapturedSummary, openNotified, openOnlyMe, pageCovered, readUpdate, sidebarShown, refreshStatus,
   retryStart, sheetShown, sheetUp, shownItem, signinPhase, toastOpensOnlyMe, toggleEmployeeMenu, toggleMemberMenu, toggleReaderMenu, toggleSidebar, trayOrganization, updateChanged,
   useStore, WARNINGS, windowState, zoomOut, type State,
 } from './store.js';
@@ -47,6 +47,7 @@ function focusBar(): void {
 function escape(): void {
   const state = getState();
   const inBar = document.activeElement?.id === 'ask-field';
+  if (state.status?.signed_in && !sheetUp() && !state.ask?.door && state.sources?.open != null) return closeSources();
   if (state.status?.signed_in && !sheetUp() && state.barText !== '' && inBar) return clearBar();
   back();
 }
@@ -158,13 +159,12 @@ function App() {
   const sidebarPage = state.route.page === 'follow-ups' || state.route.page === 'only-me';
   const backLabel = covered ? null : (asking && covering) || (overlay && (state.reader !== null || over > 1)) ? 'Back'
     : asking || covering ? pageName ?? 'Home' : pageName ? (sidebarPage ? null : 'Home') : homeShows && state.altitude.category !== null ? 'Home' : null;
-  const pane = !covered && paneTarget(state) !== null;
   const banner = state.change && !state.concealed && !changeShownInPlace(state) ? state.change : null;
   const sheet = state.sheet;
   const progress = sheet?.kind === 'new-project' ? newProjectProgress(sheet) : null;
   const toasts = !state.concealed;
   return (
-    <Shell state={state} title={title} center={homeShows ? <Stops state={state} /> : asking && !covered ? <AskTitle state={state} /> : null} backLabel={backLabel} pane={pane}
+    <Shell state={state} title={title} center={homeShows ? <Stops state={state} /> : asking && !covered ? <AskTitle state={state} /> : null} backLabel={backLabel}
       trailing={inProject && !covered && !asking ? <><MembersButton state={state} /><ProjectToolsButton state={state} /><ProjectSettingsButton state={state} /></> : null}>
       <main class="page">
         {covered ? <div class="cover" data-testid="concealed">ECHO</div>
@@ -195,7 +195,6 @@ function App() {
       {banner && <div class={`banner${state.toast ? ' below' : ''}`} data-testid="change-banner"><ChangeLine change={banner} /></div>}
       <Bar state={state} />
       {door && <Door state={state} />}
-      {pane && <SourcePane state={state} />}
       {state.compose && !state.compose.hidden && <Compose state={state} />}
       {!state.concealed && <ProjectSettings state={state} />}
       {sheet?.kind === 'tool-connect' ? !state.concealed && <ToolConnect sheet={sheet} />
@@ -207,10 +206,10 @@ function App() {
   );
 }
 
-function Shell({ state, title, center = null, backLabel, pane = false, trailing = null, children }: {
-  state: State; title: string; center?: ComponentChildren; backLabel: string | null; pane?: boolean; trailing?: ComponentChildren; children: ComponentChildren;
+function Shell({ state, title, center = null, backLabel, trailing = null, children }: {
+  state: State; title: string; center?: ComponentChildren; backLabel: string | null; trailing?: ComponentChildren; children: ComponentChildren;
 }) {
-  const open = state.sidebarOpen;
+  const open = sidebarShown(state);
   const onDrop = (event: DragEvent) => {
     const files = event.dataTransfer?.files;
     if (!files || files.length === 0) return;
@@ -222,7 +221,7 @@ function Shell({ state, title, center = null, backLabel, pane = false, trailing 
     <div class={`app shell${open ? ' with-sidebar' : ''}`} onDragOver={event => { if (canDrop(event)) event.preventDefault(); }}
       onDrop={onDrop}>
       {open && <Sidebar state={state} />}
-      <div class={`main${pane ? ' with-pane' : ''}`}>
+      <div class="main">
         <header class="titlebar">
           <div class="side">
             <button type="button" class="icon-button" data-testid="sidebar-toggle" aria-label={open ? 'Hide sidebar' : 'Show sidebar'}

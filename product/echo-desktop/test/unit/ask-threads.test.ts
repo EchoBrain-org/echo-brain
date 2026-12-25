@@ -1204,7 +1204,7 @@ describe('one Ask transcript per scope', () => {
     const store = await opened(projectTurn.id);
     await store.openThread(saved.id);
     await flush();
-    store.chooseSource(0, null, saved.id);
+    store.chooseSource(0, saved.id);
     const pane = store.paneTarget();
     expect(pane).not.toBeNull();
     const finish = held.hold('ask.check');
@@ -1229,7 +1229,7 @@ describe('one Ask transcript per scope', () => {
     const saved = turn(launchQuestion, DAY, { subject_citations: [pilot.citation] });
     seed(saved);
     const store = await opened(saved.thread);
-    store.chooseSource(0, null, saved.id);
+    store.chooseSource(0, saved.id);
     const finish = held.hold('ask.check');
     await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
     expect(calls('ask.check')).toHaveLength(2);
@@ -1256,7 +1256,7 @@ describe('one Ask transcript per scope', () => {
     const saved = turn(launchQuestion, DAY, { subject_citations: [pilot.citation] });
     seed(saved);
     const store = await opened(saved.id);
-    store.chooseSource(0, null, saved.id);
+    store.chooseSource(0, saved.id);
     const finish = held.hold('ask.check');
     await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
     // A sleeping machine may pass the deadline without running the timer. Its next render and copy reread the clock.

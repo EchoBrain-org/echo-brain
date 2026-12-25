@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, AnswerSource, AskReceipt, ConnectedTool, Expect } from '../../src/shared/protocol.js';
-import { Folder, Plug } from '../../src/renderer/screens/icons.js';
+import { Chevron, Folder, Plug } from '../../src/renderer/screens/icons.js';
 import {
   ACCOUNT, asking as askingWith, byTestId, elements, fail, flush, Held, latestTurn, ok, paneTurn, plainHooks, project, render, rpcFor, storeLifecycle, text,
 } from './harness.js';
@@ -58,7 +58,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     void store.ask('And who else?');
     await flush();
     const before = rpc.mock.calls.length;
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     await flush();
     expect(rpc.mock.calls).toHaveLength(before);
     const shown = pane();
@@ -71,7 +71,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     vi.advanceTimersByTime(3_000);
     release(ok(answering([cited], { looked_through: 1 })));
     await flush();
-    store.chooseSource(0, null, earlier);
+    store.chooseSource(0, earlier);
     expect(store.paneTarget()?.sources).toEqual([cited]);
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
     store.openFullPage();
@@ -92,7 +92,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     const { store, release, pane } = await asking();
     release(ok(answering([unlisted])));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(called('projects.read')).toEqual([]);
     expect(byTestId(pane(), 'source-open')).toHaveLength(1);
@@ -111,7 +111,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     const { store, release } = await asking();
     release(ok(answering([unlisted])));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     const read = held.hold('projects.read');
     store.openFullPage();
     await flush();
@@ -132,7 +132,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     const { store, release } = await asking();
     release(ok(answering([unlisted])));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     const read = held.hold('projects.read');
     store.openFullPage();
     await flush();
@@ -149,7 +149,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     release(ok(answering([mara])));
     await flush();
     const before = rpc.mock.calls.length;
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(rpc.mock.calls).toHaveLength(before);
     const shown = pane();
@@ -158,9 +158,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(byTestId(shown, 'source-open')).toEqual([]);
     store.openFullPage();
     expect(store.getState().ask).not.toBeNull();
-    expect(byTestId(thread(), 'source-row')).toEqual([]);
-    store.toggleSourceList(paneTurn(store));
-    expect(text(byTestId(thread(), 'source-row'))).toBe('1Mara Lind');
+    expect(text(byTestId(thread(), 'source-row'))).toBe('Mara Lind');
   });
 
   it('shows a tool by its name alone, never a connection Tools read earlier; Open goes to Tools', async () => {
@@ -170,10 +168,10 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     store.toggleSourceList(paneTurn(store));
     const [row] = byTestId(thread(), 'source-row');
-    expect(text(row)).toBe('1Jira');
-    expect(drawn(row)).toEqual(drawn(render(Plug())));
+    expect(text(row)).toBe('Jira');
+    expect(drawn(row)).toEqual([...drawn(render(Plug())), ...drawn(render(Chevron()))]);
     const before = rpc.mock.calls.length;
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(rpc.mock.calls).toHaveLength(before);
     expect(heading(pane())).toBe('Tool');
@@ -191,7 +189,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     again(ok(answering([jira])));
     await flush();
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     expect(text(byTestId(pane(), 'pane-tool'))).toBe('Jira');
   });
 
@@ -201,11 +199,11 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     await flush();
     store.toggleSourceList(paneTurn(store));
     const rows = byTestId(thread(), 'source-row');
-    expect(rows.map(text)).toEqual(['1ThermalJira · THERM', '2Thermal teamConfluence']);
-    expect(drawn(rows[0])).toEqual(drawn(render(Folder())));
-    expect(drawn(rows[1])).toEqual(drawn(render(Folder())));
+    expect(rows.map(text)).toEqual(['ThermalJira · THERM', 'Thermal teamConfluence']);
+    expect(drawn(rows[0])).toEqual([...drawn(render(Folder())), ...drawn(render(Chevron()))]);
+    expect(drawn(rows[1])).toEqual([...drawn(render(Folder())), ...drawn(render(Chevron()))]);
     const before = rpc.mock.calls.length;
-    store.chooseSource(0, null, paneTurn(store));
+    store.chooseSource(0, paneTurn(store));
     await flush();
     expect(rpc.mock.calls).toHaveLength(before);
     const shown = pane();
@@ -216,7 +214,7 @@ describe('your workspace and your tools\' containers open beside Ask (research t
     expect(text(open)).toBe('Open in Jira');
     await (open!.props.onClick as () => Promise<void>)();
     expect(called('source.openExternal')).toEqual([{ kind: 'container', permalink: 'https://example.atlassian.net/browse/THERM' }]);
-    store.chooseSource(1, null, paneTurn(store));
+    store.chooseSource(1, paneTurn(store));
     expect(heading(pane())).toBe('Confluence · Space');
     expect(text(byTestId(pane(), 'pane-container-meta'))).toBe('Confluence');
   });
