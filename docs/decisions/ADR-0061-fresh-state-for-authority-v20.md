@@ -114,6 +114,43 @@ takes the last one.
     which asks for a new `schema_version` when a record's fields change. No
     store that a V20 Authority opens holds the older shapes. Accepting this
     record accepts that departure.
+
+    `final_content_sha256` was the digest of the payload. The digest of the
+    whole snapshot, which records already carried, covers the payload and
+    takes its place. The freeze stores that digest beside the snapshot, and a
+    trigger refuses to change either. `decide()`, the publisher and the append
+    each refuse a decision or a record that names another digest.
+
+    `staged_content_sha256` was the digest of the whole meeting document and
+    the whole model output. Nothing compared it and nothing replaces it, so no
+    signed record commits to the full extraction now. Through
+    `proposal_snapshot_sha256`, a record still binds the whole frozen brief:
+    the meeting's title, time and participants, and every item, reason, quote
+    and block id. It also carries the meeting's revision string, in the signed
+    `source_provenance`. A record does not bind:
+
+    - The rest of the meeting document, above all its text, except through
+      that revision string. Granola and desktop captures make the string by
+      hashing what they read. No check compares it with the stored text.
+    - The owners the model proposed, which are cleared before the freeze. An
+      owner the approver confirms is in the record.
+
+    `candidate_sha256` covers only the admission, the external id and the
+    revision. The candidate row still keeps the meeting and the model output,
+    and triggers refuse to change or delete it, but no signature covers it.
+
+    The record codec no longer refuses a snapshot that is not labelled
+    `echo-approval-core`. Any snapshot could carry that label. What proves
+    where a snapshot came from is the witness, which the publisher builds from
+    the committed decision and the frozen snapshot. The append refuses a record
+    unless its `proposal_snapshot_sha256` is both the digest the decision names
+    and the digest of the frozen snapshot. The witness itself is never stored.
+    Only `approval-core-v1.ts` builds a snapshot from a meeting, and
+    `approvalDecisionSubsetSnapshotV2` cuts it down to one destination's items.
+
+    The codec accepts exactly the fields this item lists, and an Authority
+    reads one codec. Putting a commitment to the full extraction back after V20
+    ships therefore needs another reset, or new code that reads both shapes.
 15. The signer answers without a wait, and an append reads the head, signs the
     record and writes it in one transaction. The receipt is still signed after
     that transaction commits.
