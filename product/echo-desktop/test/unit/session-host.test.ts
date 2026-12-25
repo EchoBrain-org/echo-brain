@@ -128,6 +128,9 @@ describe('a refresh that waits for a running Ask', () => {
 
     expect(await soon(call('projects.list', { expect: account }))).toMatchObject({ ok: true });
     expect(await soon(call('app.status', {}))).toMatchObject({ ok: true, value: { signed_in: true } });
+    for (const [method, params] of [['projects.list', { status: 'deleted' }], ['projects.members', { project_id: 'not-a-project' }], ['people.directory', { query: 7 }]] as const) {
+      expect(await soon(call(method, { expect: account, ...params })), method).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
+    }
 
     const paths = () => readFileSync(join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map(line => (JSON.parse(line) as { path: string }).path);
     expect(paths()).not.toContain('/v2/session/refresh');
