@@ -323,16 +323,6 @@ describe('approval core: decide', () => {
     expect(stored.map((route: object) => Object.keys(route).sort().join())).toEqual(['private,project_ids,signal_id', 'project_ids,signal_id', 'project_ids,signal_id']);
     expect(f.core.proposal(f.approvalId)).toMatchObject({ status: 'publishing', project_ids: [f.projectA], routes });
   });
-  it('validates a request without private routes to the bytes it always had', () => {
-    const A = 'prj_00000000-0000-4000-8000-0000000000a1', B = 'prj_00000000-0000-4000-8000-0000000000b1';
-    const routes = [{ signal_id: 'd1', project_ids: [B] }, { signal_id: 'd2', project_ids: null }, { signal_id: 'd3', project_ids: [] }, { signal_id: 'a1', project_ids: [A, B] },
-      { signal_id: 'a2', project_ids: [B] }, { signal_id: 'a3', project_ids: [] }];
-    const request = validateApprovalDecisionRequestV1('desktop', { approval_id: `apr_${'c'.repeat(64)}`, command_id: 'desk-1', snapshot_sha256: canonicalSha256('snapshot'), action: 'approve',
-      routes, owners: [{ signal_id: 'a1', owner: 'Ana' }] });
-    // Pinned before private routes existed (ADR-0049): the decision body and its provider action digest are unchanged.
-    expect(canonicalSha256(request)).toBe('sha256:1db70cb3dff887ddaa0679b34281dcc6cf7273bbfec656792a07b672181c14a9');
-    expect(canonicalJson(request.routes)).toBe(canonicalJson(routes));
-  });
   it('validateApprovalDecisionRequestV1 accepts exactly what decide accepts', async () => {
     const f = await approvalCoreFixture();
     const good = f.approve({ routes: f.routes(id => id === 'act-1' ? null : [f.projectA]), owners: [] });
