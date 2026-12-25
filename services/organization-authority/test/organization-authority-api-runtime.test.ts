@@ -683,7 +683,7 @@ describe("Organization Authority API runtime", () => {
       await expect(complete(endedAttempt)).rejects.toEqual(refused);
       const session = await complete(liveAttempt);
 
-      const hardEnd = signedIn + 7 * 24 * HOUR;
+      const hardEnd = signedIn + 365 * 24 * HOUR;
       expect(session).toMatchObject({
         access_expires_at: iso(25 * MINUTE + 12 * HOUR),
         refresh_expires_at: iso(hardEnd),

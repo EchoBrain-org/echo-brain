@@ -7,7 +7,7 @@ vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
 
 const signedIn: AppStatus = { signed_in: true, client_version: '1', account: ACCOUNT };
 const signedOut: AppStatus = { signed_in: false, account: null, client_version: '1' };
-const weekly = { reason: 'reauthentication_required', authority: ACCOUNT.authority } as const;
+const atLimit = { reason: 'reauthentication_required', authority: ACCOUNT.authority } as const;
 
 let status: AppStatus;
 const calls = (method: string) => rpc.mock.calls.filter(([name]) => name === method);
@@ -26,16 +26,16 @@ describe('a refresh that ended the session', () => {
   it('reads the account again at once, and the sign-in page says why', async () => {
     const store = await startStore();
     const statusReads = calls('app.status').length;
-    status = { ...signedOut, session_ended: weekly };
+    status = { ...signedOut, session_ended: atLimit };
     rpc.mockImplementationOnce(async () => fail('reauthentication_required'));
     await store.loadProjects();
     await flush();
     expect(calls('app.status').length).toBe(statusReads + 1);
-    expect(store.getState().status).toEqual({ ...signedOut, session_ended: weekly });
+    expect(store.getState().status).toEqual({ ...signedOut, session_ended: atLimit });
   });
 
   it.each([
-    ['reauthentication_required', 'ECHO asks you to sign in once a week.'],
+    ['reauthentication_required', 'ECHO asks you to sign in once a year.'],
     ['sign_in_required', 'Your sign-in ended.'],
   ] as const)('%s: says why, and Sign in again goes straight to the same organization', async (reason, why) => {
     status = { ...signedOut, session_ended: { reason, authority: ACCOUNT.authority } };

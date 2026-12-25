@@ -113,7 +113,7 @@ migrates: a changed baseline means fresh state.
 | Component | Main code | Responsibility |
 | --- | --- | --- |
 | HTTP edge | `src/presentation/organization-authority-http-server.ts` | Routes, request limits, the Ask progress stream; never opens SQLite |
-| Identity and sessions | `src/application/person-identity-sessions.ts`, `adapters/oidc/`, kernel `domain/person-session-rules.ts` | Google OIDC sign-in, rotating sessions (12 h access, re-sign-in after 7 days), membership and revocation on every request |
+| Identity and sessions | `src/application/person-identity-sessions.ts`, `adapters/oidc/`, kernel `domain/person-session-rules.ts` | Google OIDC sign-in, rotating sessions (12 h access, re-sign-in after 365 days), membership and revocation on every request |
 | Meeting intake | `composition/person-meeting-runtime-v1.ts` | Personal Granola intake, Mac meeting capture (`desktop-meeting-provider.ts`) and the internal staging synthetic source |
 | Extraction | `packages/organization-processing` (`admitted-meeting-processing/meeting-processing-cycle-v1.ts`, `llm/llm-decision-processor.ts`), `providers/openrouter` | One model extraction per meeting; failures are held, and paid attempts are recorded in `extraction-attempts.sqlite` |
 | Approval and publication | `composition/approval-core-v1.ts`, `composition/approval-publisher-v1.ts`, `providers/slack/server` | One frozen proposal per meeting, first decision wins; one signed record per destination group |

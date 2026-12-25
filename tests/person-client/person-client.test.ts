@@ -1897,7 +1897,7 @@ describe("Person client", () => {
   });
 
   it.each([
-    ["the weekly sign-in has passed", SESSION.hard_reauthentication_at, () => { throw new Error("no refresh is sent past the weekly sign-in"); }, "reauthentication_required"],
+    ["the session has reached its limit", SESSION.hard_reauthentication_at, () => { throw new Error("no refresh is sent past the limit"); }, "reauthentication_required"],
     ["the Authority refuses it", NOW, () => json({ error: { code: "unauthorized", message: "person authentication failed" } }, 401), "sign_in_required"],
     ["the Authority rotates another identity", NOW, () => json({ ...ROTATED_SESSION, membership_id: fixtureId("mem", 2) }), "sign_in_required"],
   ])("says why a refresh that ends the session failed when %s, so a caller can ask to sign in again", async (_, at, reply, reason) => {
@@ -1945,7 +1945,7 @@ describe("Person client", () => {
 
   it("forgets why the session ended once someone signs in, or signs out", async () => {
     await withHome(async (home) => {
-      const { client } = refreshingClient(home, () => { throw new Error("no refresh is sent past the weekly sign-in"); });
+      const { client } = refreshingClient(home, () => { throw new Error("no refresh is sent past the limit"); });
       await client.installSession("https://authority.example", SESSION);
       const late = new PersonClient({ home_directory: home, now: () => SESSION.hard_reauthentication_at, fetch: async () => { throw new Error("unexpected request"); } });
       await expect(late.refresh()).rejects.toThrow(/authentication again/);
@@ -1963,7 +1963,7 @@ describe("Person client", () => {
     });
   });
 
-  it("installs no session that has already reached its end, and sends nothing", async () => {
+  it("installs no session that has already reached its limit, and sends nothing", async () => {
     await withHome(async (home) => {
       const client = new PersonClient({ home_directory: home, now: () => SESSION.hard_reauthentication_at, fetch: async () => { throw new Error("unexpected request"); } });
       await expect(client.installSession("https://authority.example", SESSION)).rejects.toThrow("already past hard reauthentication");
@@ -1989,13 +1989,13 @@ describe("Person client", () => {
     });
   });
 
-  it("names the weekly sign-in when a command's own refresh is past it", async () => {
+  it("asks for a new sign-in when a command's own refresh is past the session's limit", async () => {
     await withHome(async (home) => {
       await installFixtureSession(home, SESSION);
       const { code, stderr } = await runCli(["directory"], {
         home_directory: home,
         now: () => SESSION.hard_reauthentication_at,
-        fetch: async () => { throw new Error("no request is sent past the weekly sign-in"); },
+        fetch: async () => { throw new Error("no request is sent past the limit"); },
       });
       expect(code).toBe(1);
       expect(JSON.parse(stderr)).toMatchObject({ ok: false, code: "reauthentication_required" });

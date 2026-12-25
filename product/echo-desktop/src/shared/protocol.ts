@@ -14,7 +14,7 @@ export interface Account {
 }
 
 export interface SessionEnded {
-  /** The weekly sign-in passed, or the Authority refused the refresh. */
+  /** The session reached its limit, or the Authority refused the refresh. */
   readonly reason: 'reauthentication_required' | 'sign_in_required';
   readonly authority: string;
 }

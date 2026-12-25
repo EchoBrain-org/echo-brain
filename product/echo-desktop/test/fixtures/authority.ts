@@ -10,10 +10,10 @@ import { join } from 'node:path';
 const AUTHORITY = 'https://authority.example';
 const IDENTITY_PROVIDER = 'https://accounts.example';
 const NOW = '2026-09-21T22:01:00.000Z';
-/** Past the access token's expiry, still inside the week. */
+/** Past the access token's expiry, still inside the session. */
 const LATER = '2026-09-21T22:30:00.000Z';
-/** Half an hour past the weekly sign-in of the session the fixture installs. */
-const WEEK_LATER = '2026-09-28T22:30:00.000Z';
+/** Half an hour past the limit of the session the fixture installs. */
+const PAST_LIMIT = '2027-09-21T22:30:00.000Z';
 
 interface Note { context_id: string; received_at: string; audience: Record<string, unknown>; title: string; text: string }
 /** A saved document: its metadata, its original's text, and its extracted text in pages. */
@@ -390,7 +390,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   if (mode.startsWith('granola')) desktop.people.push(...[MINA, RAFAEL, OKAFOR].map(person => ({ membership_id: person.membership_id, display_name: person.name })));
 
   const store = new SessionStore(realpathSync(home)) as Store;
-  const clock = mode.startsWith('refresh-') ? LATER : mode === 'weekly-passed' ? WEEK_LATER : NOW;
+  const clock = mode.startsWith('refresh-') ? LATER : mode === 'limit-passed' ? PAST_LIMIT : NOW;
   const session = {
     organization_id: 'org_00000000-0000-4000-8000-000000000001',
     principal_id: 'prn_00000000-0000-4000-8000-000000000001',
@@ -399,8 +399,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     identity_binding_id: 'oib_00000000-0000-4000-8000-000000000001',
     session_family_id: 'psf_00000000-0000-4000-8000-000000000001',
     access_token: 'A'.repeat(43), refresh_token: 'R'.repeat(43),
-    access_expires_at: '2026-09-21T22:11:00.000Z', refresh_expires_at: '2026-09-28T22:00:00.000Z',
-    hard_reauthentication_at: '2026-09-28T22:00:00.000Z',
+    access_expires_at: '2026-09-21T22:11:00.000Z', refresh_expires_at: '2027-09-21T22:00:00.000Z',
+    hard_reauthentication_at: '2027-09-21T22:00:00.000Z',
   };
   if (!existsSync(store.paths.live) && !mode.startsWith('signed-out')) {
     store.install(AUTHORITY, 'oau_00000000-0000-4000-8000-000000000001', {
@@ -521,9 +521,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     },
   };
   const handoffs = new Map<string, { url: string; token: string }>();
-  // Signing in starts a new week, from the fixture's clock.
-  const signedIn = mode === 'weekly-passed'
-    ? { ...session, access_expires_at: '2026-09-29T10:30:00.000Z', refresh_expires_at: '2026-10-05T22:30:00.000Z', hard_reauthentication_at: '2026-10-05T22:30:00.000Z' }
+  // Signing in starts a new session, from the fixture's clock.
+  const signedIn = mode === 'limit-passed'
+    ? { ...session, access_expires_at: '2027-09-22T10:30:00.000Z', refresh_expires_at: '2028-09-20T22:30:00.000Z', hard_reauthentication_at: '2028-09-20T22:30:00.000Z' }
     : session;
   // The browser, never a real one: past Google, the Authority's callback page
   // posts the new session to the loopback receiver the sign-in began with.

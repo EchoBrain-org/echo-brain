@@ -127,7 +127,7 @@ function expected(expect: Expect): string[] {
 // running to end and runs alone: the Authority revokes the old token on
 // rotation, so no call may hold it then.
 // Status is local: it waits out a refresh, never starts one. A refresh past the
-// weekly sign-in, or one the Authority refused, ends the session: the call that
+// session's limit, or one the Authority refused, ends the session: the call that
 // asked for it is not made and says why, never that the account changed, and
 // status says why (the client keeps that) until someone signs in again.
 let active = 0;
