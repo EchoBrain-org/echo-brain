@@ -148,10 +148,8 @@ cited Jira projects and Confluence spaces, open directly in Jira or
 Confluence; they are not retained originals. Project leads configure one Jira project from the project settings menu;
 the server validates it and bounds each project Ask to that stable Jira project ID
 under the asker’s own connection. Unmapped projects never fall back to global Jira.
-Ask keeps the
-[Ask scope rules](ask-and-research.md#route-and-contract): global
-scope includes authorized originals and approved records; explicit project
-scope is restricted to readable associated context. Uploaded sources remain
+The [Ask scope rules](ask-and-research.md#route-and-contract) say what an Ask
+reads from Home and from a project page. Uploaded sources remain
 unapproved evidence. The source-card behavior below describes approved
 records; original evidence uses its exact source/revision/representation
 coordinates and a fresh authorized read.
@@ -345,8 +343,8 @@ person who runs them; an agent has no membership of its own
   ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md)).
   Documents and imported meetings page with `--cursor` and the same ref. Anything the person cannot read is `not_found`.
 - `person ask --question <text>` answers with citations from everything the
-  person can read, or with `--project` from one joined project; `--only-me` is
-  a `list` scope only.
+  person can read. `--project` names the project page the question is asked on
+  and does not limit it to that project. `--only-me` is a `list` scope only.
 - With a valid session, a 401 on `--project` means the person is not a member
   or the project does not exist.
 

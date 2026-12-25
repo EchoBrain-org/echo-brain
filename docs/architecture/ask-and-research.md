@@ -19,7 +19,7 @@ safeguards. Decisions behind each part are linked inline; the
 flowchart LR
   desktop["Desktop Ask page"] -- "person ask --progress" --> client["Person client"]
   client -- "POST /v7/person/ask" --> route["Ask route<br/>binds the asker"]
-  route --> desk["Evidence desk<br/>records, notes, documents,<br/>follow-ups, workspace,<br/>own Jira and Confluence"]
+  route --> desk["Evidence desk<br/>records, notes, documents,<br/>follow-ups, workspace,<br/>own Jira, Confluence, Granola"]
   route --> loop["Research loop<br/>search, list, open"]
   loop -- "access check, then model call" --> model["Claude Sonnet via OpenRouter"]
   loop --> desk
@@ -51,7 +51,7 @@ flowchart LR
   question starts, not a fence: research is told the project is the likely
   subject, and live tools keep that project's mappings
   ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
-  Trigger research (an impact check) still reads only its project. The `mine`
+  An impact check keeps [its own boundary](#records-and-projects). The `mine`
   scope is retired; a request that names it is refused.
 - **Contracts:** `packages/organization-api` (`person-answer-v8.ts` and the
   progress, receipt and layout contracts).
@@ -72,6 +72,7 @@ declaration.
 | Follow-ups | `person-follow-ups-evidence-v1.ts` | Exactly as Home shows them ([ADR-0040](../decisions/ADR-0040-follow-ups-as-ask-evidence.md)) |
 | Workspace | `person-workspace-evidence-v1.ts` | The asker's projects, the people in their organization, and their tools |
 | Jira and Confluence | `person-live-connector-registry-v1.ts` with the provider readers | Read live with the asker's own connection; bodies stay in request memory |
+| Granola meetings | `granola-person-live-runtime-v1.ts` with the Granola reader | Read live the same way, historical notes and transcripts included; external evidence, not approved records ([ADR-0052](../decisions/ADR-0052-external-meeting-search.md)) |
 
 A complete list is evidence of which items exist
 ([ADR-0041](../decisions/ADR-0041-complete-lists-as-ask-evidence.md)). Ask never
@@ -227,8 +228,9 @@ Ask and research call `anthropic/claude-sonnet-5.5` through OpenRouter
 search hints were retired on 2026-11-08. Meeting extraction uses
 `anthropic/claude-sonnet-4.6`, whose configuration digest is committed when a
 source is admitted, so changing it needs fresh state. On staging, the connector
-profile can select the Claude Agent SDK research engine, and one member can use
-their own Claude account; that code lives in
+profile can select the Claude Agent SDK research engine. A host operator can also
+select one signed-in Claude account, which then does all model work for every
+person on that Authority. That code lives in
 `providers/openrouter/src/claude-research/`.
 
 The native research finish contract distinguishes a finished investigation from

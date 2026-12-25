@@ -36,7 +36,7 @@ flowchart LR
 
 1. The renderer calls `rpc(method, params)`.
 2. Main's broker accepts it only from the app's own main frame, only as plain
-   JSON up to the Authority's 1 MiB Person request bound (1 MiB for `timeline.put`
+   JSON up to the Authority's 1 MiB Person request bound (4 MiB for `timeline.put`
    and Copy answer, which carry one whole answer), and only for an allowlisted
    method. Main answers its own methods (dialogs, clipboard, menus, notices,
    updates) and forwards host methods, swapping file handles for paths on the

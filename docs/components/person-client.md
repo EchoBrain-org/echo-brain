@@ -154,7 +154,8 @@ serves the check, so a failure keeps the code the Authority sent, a 404's
 ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md),
 [`project-context-cli.test.ts`](../../tests/person-client/project-context-cli.test.ts)).
 
-`person project-activity` takes no options but the account pin and reads the
+`person project-activity` takes the account pin and `--include-own-notes`, which
+adds the times of the person's own newest notes. It reads the
 Authority's project
 activity ([Ask timeline v1](../product/2026-10-25-ask-timeline-v1.md) C2) under
 the signed-in session. It prints `echo-person-project-activity-v1` (for each

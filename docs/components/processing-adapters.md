@@ -89,8 +89,8 @@ connection. Meeting processing, approval, revision custody and shared
 connectors remain provider-neutral.
 
 `providers/openrouter` also carries Ask's answer model and, for the staging
-Authority only, the Claude Agent SDK research engine and the transport for one
-member's own Claude account
+Authority only, the Claude Agent SDK research engine and the transport for a
+signed-in Claude account
 ([current composition](../architecture/meeting-processing-core-and-adapters.md#current-composition)).
 
 ## Trust boundary

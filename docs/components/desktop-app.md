@@ -35,7 +35,7 @@ no background work after the app quits.
 
 The app owns local conveniences only: the Ask timeline file per account beside
 the Person session, updater state under its app data, Chromium data,
-`desktop.log`, and three renderer `localStorage` keys. The Person client owns
+`desktop.log`, and four renderer `localStorage` keys. The Person client owns
 the session; the Authority owns everything organizational.
 
 ## Current references
