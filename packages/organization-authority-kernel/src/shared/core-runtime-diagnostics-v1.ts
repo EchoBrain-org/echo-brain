@@ -1,15 +1,10 @@
-/**
- * The structured-generation port's failure classes (answer-composition/structured-generation-v1.ts), each its own error
- * kind, so a model timeout is not `other`. Listed here because this shared layer cannot import that port.
- */
+/** Mirrors the failure classes of answer-composition/structured-generation-v1.ts, which this layer cannot import. */
 const GENERATION_FAILURE_KINDS = Object.freeze(['adapter_timeout', 'adapter_transport', 'adapter_http', 'adapter_provider_error',
   'adapter_finish', 'adapter_refusal', 'adapter_response', 'adapter_json'] as const);
-/** Payloads are delivered only to a selected run's private sink, never to operational metadata. */
 export type CoreRuntimeDiagnosticErrorKindV1 = 'aborted' | 'deadline' | 'stalled' | 'invalid_output' | 'unavailable' | 'unauthorized' | 'not_found' | 'stale_access_state' | 'rate_limited'
   | (typeof GENERATION_FAILURE_KINDS)[number] | 'index_lag' | 'other';
 type ModelIdentity = { readonly call_id: number; readonly role: 'step' | 'answer' | 'extraction' };
 type ToolIdentity = { readonly tool_call_id: number; readonly round: number; readonly tool: 'search' | 'open' | 'list' | 'finish' };
-/** Shared diagnostic projections remain independent of any particular model port or workflow. */
 export interface CoreRuntimeDiagnosticModelInputV1 {
   readonly model: string;
   readonly system_prompt: string;
@@ -26,13 +21,12 @@ export interface CoreRuntimeDiagnosticUsageV1 {
   readonly reasoning_tokens: number | null;
 }
 
-/** Which upstream host served a model call and the provider's generation id, when the adapter reports them. */
 export type CoreRuntimeDiagnosticModelRoutingV1 = {
   readonly upstream_provider?: string;
   readonly generation_id?: string;
 };
 
-/** Exact model-port and model-facing tool projections. No HTTP state, credentials or desk receipts. */
+/** Payloads for a selected run's private sink only: never HTTP state, credentials or desk receipts. */
 export type CoreRuntimeDiagnosticEventV1 =
   | (ModelIdentity & { readonly kind: 'model_request'; readonly recovery: boolean; readonly input: CoreRuntimeDiagnosticModelInputV1 })
   | (ModelIdentity & CoreRuntimeDiagnosticModelRoutingV1 & { readonly kind: 'model_response'; readonly value: unknown; readonly usage?: CoreRuntimeDiagnosticUsageV1; readonly finish_reason?: 'stop' | 'length' | 'content_filter' | 'error' | 'other' | null })
@@ -44,17 +38,15 @@ export type CoreRuntimeDiagnosticEventV1 =
   | { readonly kind: 'lifecycle'; readonly stage: 'trigger' | 'application' | 'persistence' | 'output_view' | 'run' | 'brief' | 'starting_read' | 'preload' | 'research' | 'renderer' | 'revalidation' | 'audit' | 'release' | 'extraction' | 'grounding'; readonly event: 'started' | 'succeeded' | 'failed' | 'skipped'; readonly data?: Readonly<Record<string, unknown>>; readonly error_kind?: CoreRuntimeDiagnosticErrorKindV1 }
   | { readonly kind: 'capture_error'; readonly error_kind: 'snapshot_failed' };
 
-/** The shared async scope supplies correlation, so every sink uses the same operation/span identity. */
 export type CoreRuntimeDiagnosticObservationV1 = CoreRuntimeDiagnosticEventV1 & {
   readonly operation_id: string;
   readonly span_id: string;
   readonly parent_span_id: string | null;
-  /** Model-facing tool that caused this nested provider request, including concurrent reads. */
   readonly tool_context?: { readonly tool_call_id: number; readonly round: number };
 };
 export type CoreRuntimeDiagnosticObserverV1 = (event: CoreRuntimeDiagnosticObservationV1) => void | Promise<void>;
 
-/** Reject values JSON export would silently omit or change; missing capture must be explicit. */
+/** False for values that JSON export would silently omit or change. */
 function jsonSnapshot(value: unknown, seen = new Set<object>()): boolean {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
@@ -73,7 +65,6 @@ function jsonSnapshot(value: unknown, seen = new Set<object>()): boolean {
   } finally { seen.delete(value); }
 }
 
-/** Snapshot before delivery. Observer mutation, failure and rejected promises cannot alter work. */
 export function emitCoreRuntimeDiagnosticV1(observer: CoreRuntimeDiagnosticObserverV1 | undefined, event: CoreRuntimeDiagnosticObservationV1): void {
   if (observer === undefined) return;
   let snapshot: CoreRuntimeDiagnosticObservationV1;
@@ -87,14 +78,9 @@ export function emitCoreRuntimeDiagnosticV1(observer: CoreRuntimeDiagnosticObser
   catch { /* Diagnostics cannot affect the operation. */ }
 }
 
-/** A host label or generation id: one short token, never free text. */
+/** A host label or generation id, never free text. */
 const ROUTING_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,191}$/;
 
-/**
- * The serving host and generation id a model port reports beside a `result`,
- * or on a `failure`'s generation_observation (the OpenRouter adapter puts
- * them there). Either is kept only as a short token; nothing is required.
- */
 export function coreRuntimeModelRoutingV1(value: unknown, from: 'result' | 'failure'): CoreRuntimeDiagnosticModelRoutingV1 {
   try {
     const record = (candidate: unknown) => typeof candidate === 'object' && candidate !== null ? candidate as Readonly<Record<string, unknown>> : undefined;
@@ -112,7 +98,7 @@ export function coreRuntimeDiagnosticErrorKindV1(error: unknown): CoreRuntimeDia
   try {
     if (error instanceof Error && error.name === 'AbortError') return 'aborted';
     if (error instanceof Error && error.name === 'AgenticAskStalledErrorV1') return 'stalled';
-    // The Authority's readable-search index has not caught up with the record log: a wait, not the outage its code says.
+    // Checked before `code`, which reports this wait as an outage.
     if (error instanceof Error && error.name === 'PersonRecordSearchIndexLagV1') return 'index_lag';
     const value = typeof error === 'object' && error !== null ? error as { readonly code?: unknown; readonly diagnostic?: { readonly failure_class?: unknown } } : undefined;
     const failure = GENERATION_FAILURE_KINDS.find(kind => kind === value?.diagnostic?.failure_class);

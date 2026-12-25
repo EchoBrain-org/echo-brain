@@ -1,15 +1,6 @@
 #!/usr/bin/env node
-// The Linux desktop .deb as dpkg applies it (ADR-0035). The update helper
-// installs a signed .deb with apt-get as root, so what dpkg runs or places as
-// root must be reviewed source: the maintainer scripts, the AppArmor profile,
-// the update helper and the package relationships equal the files in linux/ at
-// the bound commit, and nothing lands outside the app's own footprint. Every
-// member of both tarballs is read from its headers here, so dpkg sees nothing
-// this check did not.
-//
-// `node scripts/check-deb.mjs PACKAGE.deb` checks a built package against
-// HEAD. The update feed's `prepare` runs the same check against the release
-// commit, then checks the identity and the embedded Person client.
+// The update helper installs a signed .deb with apt-get as root, so what dpkg runs or places as root must equal the
+// reviewed files in linux/ at the bound commit. Every tar member is read here, so dpkg sees nothing this check did not.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
@@ -17,21 +8,18 @@ import { fileURLToPath } from 'node:url';
 
 const LINUX = 'product/echo-desktop/linux/';
 const APP = './opt/ECHO';
-// Bound members, keyed by their path in the tarball, with their source path.
-// dpkg runs these two as root:
+// dpkg runs these as root.
 const BOUND_CONTROL = new Map([['./postinst', `${LINUX}postinst`], ['./postrm', `${LINUX}postrm`]]);
-// pkexec runs the helper as root, and postinst loads the profile into the kernel:
+// pkexec runs the helper as root, and postinst loads the profile into the kernel.
 const BOUND_DATA = new Map([
   [`${APP}/resources/echo-desktop-update-helper`, `${LINUX}echo-desktop-update-helper`],
   [`${APP}/resources/apparmor-profile`, `${LINUX}apparmor-profile`],
 ]);
-// fpm's control file for this configuration. Fields such as Pre-Depends,
-// Conflicts, Breaks, Replaces or Provides would let apt change other packages.
+// Fields such as Pre-Depends, Conflicts, Breaks, Replaces or Provides would let apt change other packages.
 const CONTROL_FIELDS = new Set(['package', 'version', 'license', 'vendor', 'architecture', 'maintainer', 'installed-size',
   'depends', 'recommends', 'section', 'priority', 'homepage', 'description']);
 const CONTROL_MEMBERS = new Set(['./control', './md5sums', ...BOUND_CONTROL.keys()]);
-// Outside /opt/ECHO, electron-builder ships only the desktop entry, the icons
-// and fpm's changelog, plus the directories above them.
+// All that electron-builder and fpm ship outside /opt/ECHO.
 const ICON_SIZE = String.raw`(?:\d{1,4}x\d{1,4}|scalable)`;
 const SYSTEM_DIRECTORY = new RegExp(String.raw`^\.(?:/opt|/usr(?:/share(?:/applications|/doc(?:/echo-desktop)?|/icons(?:/hicolor(?:/${ICON_SIZE}(?:/apps)?)?)?)?)?)?$`);
 const SYSTEM_FILE = new RegExp(String.raw`^\./usr/share/(?:applications/org\.echobrain\.echo-desktop\.desktop|icons/hicolor/${ICON_SIZE}/apps/echo-desktop\.(?:png|svg)|doc/echo-desktop/[^/]+)$`);
@@ -43,8 +31,7 @@ const BLOCK = 512;
 
 function fail(code) { throw new Error(code); }
 
-// A .deb is an ar archive of exactly three members. fpm writes it with GNU ar,
-// whose slash-terminated member names macOS ar cannot extract, so it is read here.
+// fpm writes the .deb with GNU ar, whose slash-terminated member names macOS ar cannot extract, so it is read here.
 function debMembers(bytes) {
   if (bytes.subarray(0, 8).toString('latin1') !== '!<arch>\n') fail('desktop_package_invalid');
   const members = [];
@@ -77,21 +64,14 @@ function octal(field) {
 }
 const TYPES = { 0: 'file', '\0': 'file', 2: 'symlink', 5: 'directory', 1: 'hard link', 3: 'device', 4: 'device', 6: 'fifo' };
 
-/**
- * Every member of a ustar or GNU tar, in archive order, keyed by its path with
- * any trailing slash removed. GNU long names ('L', 'K') are read as dpkg reads
- * them; anything dpkg might read differently (PAX headers, sparse files) is
- * refused, as are links other than symlinks, special files, special mode bits,
- * group or other write, owners other than root, unsafe paths and a member
- * whose parent is not a directory listed before it.
- */
+// GNU long names ('L', 'K') are read as dpkg reads them. Anything dpkg might read differently (PAX headers, sparse files) is refused.
 export function tarMembers(tar) {
   const members = new Map();
   const long = { L: null, K: null };
   for (let offset = 0; offset < tar.length;) {
     const header = tar.subarray(offset, offset + BLOCK);
     if (header.length !== BLOCK) fail('desktop_package_invalid');
-    // The end: dpkg stops at the first zero block, so nothing may follow it.
+    // dpkg stops at the first zero block, so nothing may follow it.
     if (header.every(byte => byte === 0)) {
       if (!tar.subarray(offset).every(byte => byte === 0)) fail('desktop_package_invalid');
       break;
@@ -134,9 +114,7 @@ export function tarMembers(tar) {
   return members;
 }
 
-// A symlink may name only a path inside /opt/ECHO: an absolute one there, or
-// a relative one from its own folder. Without '..', resolving either can only
-// descend, or follow another such link.
+// Without '..', resolving a link inside /opt/ECHO can only descend, or follow another such link.
 function linkStaysInApp(link) {
   const segments = link.split('/');
   return !segments.includes('..') && (!link.startsWith('/') || link === '/opt/ECHO' || link.startsWith('/opt/ECHO/'));
@@ -147,7 +125,6 @@ function allowedData(path, member) {
   return member.type === 'directory' ? SYSTEM_DIRECTORY.test(path) : member.type === 'file' && SYSTEM_FILE.test(path);
 }
 
-/** The binary control file's fields, lowercased; continuation lines stay with their field. */
 function controlFields(bytes) {
   const lines = bytes.toString('latin1');
   if (!lines.endsWith('\n') || /[\0-\x08\x0b-\x1f\x7f]/.test(lines)) fail('desktop_package_mismatch');
@@ -168,13 +145,6 @@ function requireBound(members, bound, committed) {
   }
 }
 
-/**
- * Checks a desktop .deb against the commit `committed` reads from (a function
- * from repository path to bytes at that commit) and returns its data members,
- * as tarMembers does. Error codes: desktop_package_invalid (malformed),
- * desktop_package_unsafe (a member outside the footprint or not allowed),
- * desktop_package_mismatch (control fields) and desktop_root_file_mismatch.
- */
 export function checkDesktopDeb(bytes, committed) {
   const deb = debMembers(bytes);
   const control = tarMembers(decompress(deb.control, CONTROL_LIMIT));

@@ -12,10 +12,6 @@ import { AGENTIC_LIST_SELECTION_FIELDS_V1, parseAgenticListIdV1, type AgenticLis
 import { AGENTIC_RESEARCH_NEED_KINDS_V1, type AgenticResearchNeedKindV1 } from "./agentic-research-v1.js";
 import type { StructuredGenerationJsonSchema } from "./structured-generation-v1.js";
 
-/**
- * The model protocol for Ask's loop: a research `step` and the final `answer`. Values the schema permits are accepted
- * unless required text is blank. An unusable shape names the problem, so the repair prompt can correct it.
- */
 export const AGENTIC_ASK_LIST_PAGE_ROWS_V1 = 50;
 const NEED_ID_CHARS = 8;
 const EVENT_ACTOR = "the person explicitly recorded as performing or reporting this particular event. A current owner, assignee or participant does not establish who created, updated or completed an item. Omit who when the event's actor is not recorded; show current ownership separately as a fact";
@@ -31,7 +27,6 @@ export type StepTool = "search" | "open" | "list" | "finish";
 export type StepArgs = Readonly<Partial<Record<"query" | "id" | "source" | "kind" | "status" | "owner" | "role" | "channel" | "since" | "until" | "date_field" | "limit", string>>>;
 export type StepAction = { readonly tool: StepTool; readonly args: StepArgs };
 export type NeedStatus = "open" | "found" | "not_found";
-/** `id` names a need already in the plan ("N3"); a new need has none. */
 export type StepNeed = { readonly id?: string; readonly need: string; readonly kind?: AgenticResearchNeedKindV1; readonly status: NeedStatus; readonly evidence: readonly string[] };
 export type StepPart = { readonly question: string; readonly needs: readonly StepNeed[]; readonly notes: string };
 export type Step = { readonly parts: readonly StepPart[]; readonly actions: readonly StepAction[] };
@@ -39,7 +34,6 @@ export type AnswerSentence = {
   readonly text: string; readonly evidence: readonly string[];
   readonly item: AnswerItem;
 };
-/** Code writes a row's, an event's, a fact's and a quote's sentence from these fields, so the claim is what the block shows. */
 export type AnswerItem =
   | { readonly block: number; readonly kind: "answer" }
   | { readonly block: number; readonly kind: "text"; readonly title?: string }
@@ -48,7 +42,6 @@ export type AnswerItem =
   | { readonly block: number; readonly kind: "event"; readonly title?: string; readonly date: string; readonly text: string; readonly who?: string }
   | { readonly block: number; readonly kind: "fact"; readonly title: string; readonly entity: PersonAnswerCardEntityV2; readonly label: string; readonly value: string }
   | { readonly block: number; readonly kind: "quote"; readonly text: string; readonly from?: string };
-/** `since` is absent when the reply gave no list of what changed; the empty list says that nothing did. */
 export type Answer = {
   readonly sentences: readonly AnswerSentence[]; readonly not_found: readonly string[];
   readonly placed: readonly AnswerList[];
@@ -58,12 +51,11 @@ export type Answer = {
 export type AnswerList = {
   readonly block: number; readonly list: AgenticListIdV1;
   readonly where?: AgenticListSelectionV1; readonly members?: readonly string[];
-  /** The block named a narrowing code could not read: it shows nothing, and the reader is told. */
   readonly unreadable?: true;
 };
 export type AnswerFollowUp = { readonly task: string; readonly owner?: string; readonly due_on?: string; readonly about?: string };
 
-/** Each tool's first argument is required. */
+/** Each tool's first argument is its required one. */
 const ACTION_ARGS = {
   search: ["query", "source", "since", "until", "date_field"],
   open: ["id"],
@@ -120,10 +112,6 @@ export const AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1 =
 
 export type StepSource = string;
 
-/**
- * The step sees only the source selectors its request's desk advertises. A task goal (`ask` false) keeps its own schema,
- * with legacy date ages and filter aliases.
- */
 export function createStepSchema(sources: readonly StepSource[], openIds?: readonly string[], finishAvailable = true, listAvailable = true, ask = false, subjects: readonly string[] = [], startingOnly = false): StructuredGenerationJsonSchema { return Object.freeze({
   type: "object", additionalProperties: false, required: ["parts", "actions"], properties: {
     parts: { type: "array", minItems: subjects.length > 0 ? 0 : 1, items: {
@@ -263,7 +251,6 @@ export function partQuestion(value: string): string {
   return text.length === 0 ? "Question" : text;
 }
 
-/** Model-facing evidence ids are short `E<n>` labels; accept common spellings. */
 export function cleanId(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const match = /^\s*\[?\s*[Ee]?\s*(\d{1,4})\s*\]?\s*$/u.exec(String(value));
@@ -274,7 +261,6 @@ export function cleanModelId(value: unknown): string | null {
   if (id !== null && id !== value) observeCoreModelCorrectionV1("model_id_respelled");
   return id;
 }
-/** With `lists`, list ids such as L1 are read beside item ids. */
 function cleanIds(value: unknown, lists = false): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   const result: string[] = [];
@@ -358,7 +344,6 @@ function needs(value: unknown, lists: boolean): readonly StepNeed[] {
   return Object.freeze(result);
 }
 
-/** `lists`: a question goal, whose needs declare a kind and may cite lists. */
 export function parseStep(value: unknown, options: { readonly lists?: boolean } = {}): Step {
   const body = object(value);
   if (body === null) throw new AgenticAskOutputErrorV1("the reply was not a JSON object");
@@ -383,18 +368,12 @@ export function parseStep(value: unknown, options: { readonly lists?: boolean } 
   return Object.freeze({ parts: Object.freeze(parts), actions: Object.freeze(actions) });
 }
 
-/** One or more evidence ids: "E4", "E4, E7", "e4 and E5", "E2, and E4"; with lists, list ids such as L1 too. */
 const evidenceIdList = (id: string) => String.raw`${id}(?:\s*(?:,\s*(?:and|&)|,|;|and|&)\s*${id})*`;
-/**
- * A bracket that only points at evidence: ids, optionally after "ids:" or "see", or the word "evidence" with or without
- * ids ("(E4)", "[E4, E7]", "(ids: E4)", "(evidence)", "(evidence: E5)", "(evidence E2, E4)"). A bracket that says
- * anything else ("(no evidence of approval)", "(THERM-48)", "(E2E tests)") is prose and stays.
- */
+/** Matches a bracket that only points at evidence, such as "(E4)" or "(evidence: E5)". "(THERM-48)" and "(E2E tests)" are prose. */
 const evidenceReference = (id: string) => new RegExp(String.raw`\s*[([]\s*(?:(?:see\s+)?evidence\b(?:\s*:?\s*${evidenceIdList(id)})?|(?:see\s+|ids?\s*:?\s*)?${evidenceIdList(id)})\s*[)\]]`, "giu");
 const EVIDENCE_REFERENCE = evidenceReference(String.raw`e\d{1,4}`);
 const LIST_EVIDENCE_REFERENCE = evidenceReference(String.raw`[el]\d{1,4}`);
 
-/** Evidence ids belong in "evidence", not in prose. */
 export function stripEvidenceIds(text: string, lists = false): string {
   const stripped = text.replace(lists ? LIST_EVIDENCE_REFERENCE : EVIDENCE_REFERENCE, "");
   if (stripped !== text) observeCoreModelCorrectionV1("model_inline_ids_stripped");
@@ -408,7 +387,6 @@ export function calendarDay(value: string): string | undefined {
   try { return calendarDateV1(value); } catch { return undefined; }
 }
 
-/** Null for a selection code cannot read, which makes its list block unreadable: it shows nothing, never the whole list. */
 function selectionOf(where: Record<string, unknown> | null): AgenticListSelectionV1 | null {
   const field = typeof where?.field === "string" ? where.field.trim().toLowerCase() : "";
   if (where === null || !(AGENTIC_LIST_SELECTION_FIELDS_V1 as readonly string[]).includes(field)) return null;
@@ -432,10 +410,7 @@ function selectionOf(where: Record<string, unknown> | null): AgenticListSelectio
 
 const LIST_BLOCK_KEYS: ReadonlySet<string> = new Set(["block", "list", "where", "members", "title"]);
 
-/**
- * A narrowing code cannot read makes the block `unreadable`: it shows nothing and the reader is told, so one mistyped
- * selector never publishes every item. Empty members are the writer saying that no member answers.
- */
+/** A narrowing that cannot be read shows nothing, so a mistyped selector never publishes every item. */
 function placedListOf(entry: Record<string, unknown>, block: number): AnswerList | null {
   const id = parseAgenticListIdV1(entry.list);
   if (id === null) return null;
@@ -488,7 +463,6 @@ function cardEntity(value: unknown): PersonAnswerCardEntityV2 | undefined {
   const word = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/gu, "_") : "";
   return PERSON_ANSWER_CARD_ENTITY_PATTERN_V2.test(word) ? word : undefined;
 }
-/** Quotation marks a writer put around a quote's words, which the block sets itself. */
 const QUOTE_MARKS = /^["“”'‘’]+|["“”'‘’]+$/gu;
 
 function writtenLine(value: unknown): string {
@@ -497,10 +471,6 @@ function writtenLine(value: unknown): string {
 
 const WRITER_BLOCK_KINDS = Object.freeze([...PERSON_ANSWER_BLOCK_KINDS_V2, "list"] as const);
 
-/**
- * The first answer block, wherever the writer put it, is the answer. An item its block cannot show reads as text, and one
- * that says nothing is dropped. What needs the evidence, a quote word for word and an event's day, the renderer checks.
- */
 export function parseBlocksAnswer(value: unknown, options: { readonly since?: boolean } = {}): Answer {
   const body = object(value);
   if (body === null) throw new AgenticAskOutputErrorV1("the reply was not a JSON object");
@@ -577,7 +547,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
       const named = oneLine(entry.title);
       const entity = cardEntity(entry.kind);
       if (named.length === 0 || entity === undefined) observeCoreModelCorrectionV1("model_enum_respelled");
-      // Every fact names its card, so each stays a whole claim when the others are dropped.
+      // Each fact names its card, because the other facts may be dropped.
       for (const fact of entries(entry.facts)) {
         const label = writtenLine(fact.label);
         const said = writtenLine(fact.value);
@@ -597,7 +567,7 @@ export function parseBlocksAnswer(value: unknown, options: { readonly since?: bo
     ...(followUps.length === 0 ? {} : { follow_ups: followUps }) });
 }
 
-/** Only the shape is read here: the renderer checks each task, owner, day and id. */
+/** Not screened here: the renderer checks each task, owner, day and id. */
 function followUpsOf(body: Record<string, unknown>): readonly AnswerFollowUp[] {
   const given: readonly unknown[] = Array.isArray(body.follow_ups) ? body.follow_ups : [];
   const drafts: AnswerFollowUp[] = [];
@@ -673,7 +643,6 @@ const NOTES_RULES = ["- Notes work best as facts with their ids, owner, date and
 const ASK_REUSE_RULE = "- Reuse completed search results. One retry is available after an availability notice; otherwise change the query, source or filters only when it can help an open need.";
 const NEED_FIELDS = "A need's \"id\" is its id from plan; leave it out in step 1 and for a new need. A need's \"status\" is \"open\", \"found\" or \"not_found\".";
 
-/** A task goal's research step prompt. Ask has its own (askStepPrompt). */
 function stepPrompt(list: boolean): string { return [
   `You are Echo's research agent. A person asked a question about their organization's work. The supplied source_catalog describes the sources they can read and which connected tools provide them. You work in steps: each step you update your plan and notes and choose the actions it needs; the system runs them and shows you the results at the next step. Each step shows opened (items you opened, in full) and seen (every other item found so far, with its details and any text or preview), then your plan, ${list ? "inventories, " : ""}last_results (what your last actions returned, by item id) and searches_done.`,
   "",
@@ -854,7 +823,7 @@ const NO_RESTATING_RULE = "- The app shows the answer right under the question, 
 const LONG_IDS_ONCE_RULE = "- A long identifier, such as a release or build name, reads best once; after that, a short reference is usually clearer.";
 
 const BLOCK_TITLE = "optional: a heading of a few words";
-/** Reaches the writer as data beside source_catalog. answerBlocksSchema names the same blocks and fields. */
+/** Must name the same blocks and fields as answerBlocksSchema. */
 export const ANSWER_BLOCK_CATALOG = Object.freeze([
   { block: "answer", description: "The direct answer to the question, in one or two sentences.", params: { sentences: "1 to 2 sentences, each with its text and evidence" } },
   { block: "text", description: "A short paragraph that explains, qualifies or connects facts.", params: { title: BLOCK_TITLE, sentences: "1 or more sentences, each with its text and evidence" } },
@@ -916,7 +885,7 @@ export const ANSWER_MIXED_FOLLOW_UPS_PROMPT = [
   "{\"follow_ups\":[{\"task\":\"Test both M72 microphones for EV-82 on May 6 at 2 PM in Studio B and log results\",\"due_on\":\"2026-05-06\",\"about\":\"E3\"},{\"task\":\"Call the sponsor on the morning of May 5 about the EV-82 budget cap\",\"owner\":\"Lee\",\"due_on\":\"2026-05-05\",\"about\":\"E7\"}]}",
 ].join("\n");
 
-/** Goes last in the repair's user content, never in the system prompt, so the repair keeps the rejected call's cached prefix. */
+/** Goes last in the user content, never in the system prompt, so the repair keeps the rejected call's cached prefix. */
 export function repairInstruction(reason: string): string {
   return `Your previous reply could not be used: ${reason}. Reply again with only the JSON object, in exactly the shape your instructions show.`;
 }
@@ -929,10 +898,6 @@ export function repairInput(user: unknown, rejected: unknown, reason: string): R
   };
 }
 
-/**
- * Every task goal appends this to the step prompt. What a trigger asks is data in its task text, so a new trigger never
- * changes a prompt.
- */
 export const TASK_RULE_PROMPT = "There is no question from a person; the task below replaces it.";
 
 export const FOLLOW_UP_OWNERSHIP_GUIDANCE_V1 = [

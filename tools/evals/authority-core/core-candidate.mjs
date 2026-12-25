@@ -1,4 +1,3 @@
-/** Single child process running the existing core through canonical IPC ports. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -20,7 +19,6 @@ import { createCoreApproval } from "./core-approval.mjs";
 import { createCoreReadRoutes } from "./core-read-routes.mjs";
 
 if (typeof process.send !== "function") throw new Error("run through capacity:checkpoint");
-// Any accidental provider fetch fails this checkpoint; no HTTP fixtures exist.
 globalThis.fetch = async () => { throw new Error("network is outside the core checkpoint"); };
 
 let runtime;
@@ -65,7 +63,6 @@ async function open(state_directory) {
   authority = openAuthorityDatabase(join(state_directory, "authority.sqlite"), { fileMustExist: true });
   record = openOrganizationRecordDatabase(join(state_directory, "record-log.sqlite"), { fileMustExist: true });
   input = createCoreInput({ authority, coordinates, owner: identity.owner, sessions: identity.sessions });
-  // The personal source's own fence, as the personal runtime passes it to its state.
   state = new SqliteAuthorityMeetingProcessingStateV1(
     authority, input.source_cursor_policy, input.processor.identity.adapter_id, undefined, input.source_key, () => input.requireCurrent(),
   );
@@ -73,9 +70,7 @@ async function open(state_directory) {
   const projectors = authorityRecordPolicyProjectorsV1();
   approvals = await createCoreApproval({
     context: {
-      // Match the production composition root: approval construction happens
-      // before the lifecycle exposes its coalesced wake. Until it is bound,
-      // the periodic worker remains the conservative fallback.
+      // Bound once the lifecycle has started; until then the periodic worker publishes.
       on_terminal_action_queued: () => requestApprovalPublication?.(),
       state, authority_database: authority,
       record_append: new OrganizationRecordAppenderV4(record, coordinates, projectors),
@@ -102,8 +97,6 @@ async function open(state_directory) {
     extraction_attempts: new SqliteExtractionAttemptStoreV1(new Database(":memory:"), coordinates),
     source_cursor_policy: input.source_cursor_policy,
   });
-  // These delegates mirror the generic composition root. Phase ordering,
-  // recovery, exclusion, wake coalescing and default polling remain production.
   const processing = {
     recoverV4Appends: (signal) => approvals.processing.recoverV4Appends(signal),
     pollAndStageAdmittedMeetings: (signal) => source.runOnce(signal),
@@ -113,8 +106,6 @@ async function open(state_directory) {
   runtime = await startOrganizationAuthorityServiceLifecycle({ api: undefined }, {
     processing,
     api: {},
-    // IPC replaces the transport only. The actual application routes above
-    // still authenticate every request, fence releases, and persist audits.
     start_api_runtime: async () => ({ address: { address: "core-ipc", family: "IPC", port: 0 }, close: async () => {} }),
     on_worker_error: (error) => { workerError ??= error; },
   });

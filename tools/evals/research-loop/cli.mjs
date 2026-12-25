@@ -7,7 +7,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { DATASET_ROOT, datasetProblems, loadDataset, substitutePerson } from "./lib/dataset.mjs";
 import { discoverMeetings } from "./lib/bindings.mjs";
-import { pollDeadlineMs, rejectedAtIngress, savedResult, startRequest } from "./lib/requests.mjs";
+import { rejectedAtIngress, savedResult, startRequest } from "./lib/requests.mjs";
 import { codeChecks } from "./lib/checks.mjs";
 import { createOpenRouterJudge, judgeInput, parseJudge } from "./lib/judge.mjs";
 import { aggregate, markdownReport, withholdJudgeMetrics } from "./lib/report.mjs";
@@ -67,11 +67,6 @@ function selectCases(dataset, split, only, family) {
   return cases;
 }
 
-/**
- * The staging release check (deploy/release/README.md): the open-ended Asks the release asks after its canary, each
- * its development case's question and reach keys (`release-check.json`), checked from the LangSmith runs the operator
- * saved privately under --out. Every question needs its latest trace to meet them; a failing check exits non-zero.
- */
 async function runReleaseCheck(args) {
   const out = privateDirectory(args.out);
   const config = readJson(join(DATASET_ROOT, "release-check.json"));
@@ -96,7 +91,6 @@ async function runReleaseCheck(args) {
   if (!result.passed) throw new Error(`release check failed; see ${join(out, "release-check.json")}`);
 }
 
-/** Binds the approved meetings the THERM project lists, read as Ask cites them (lib/bindings.mjs). */
 async function bindings(args, { client: given } = {}) {
   const out = privateDirectory(args.out);
   if (!/^prj_[0-9a-f-]{36}$/u.test(args["project-id"] ?? "")) throw new Error("--project-id must be the THERM ECHO project id");
@@ -109,7 +103,6 @@ async function bindings(args, { client: given } = {}) {
   process.stdout.write(`bindings.json written; meetings bound: ${Object.keys(meetings).join(", ") || "none"}${missing.length === 0 ? "" : `; not found: ${missing.join(", ")} (fill them in by hand)`}\n`);
 }
 
-/** A saved run or grade keeps at most 300 characters of an error's message. */
 const errorText = error => String(error?.message ?? error).slice(0, 300);
 
 function runBase(testCase, budget, trial, model, started) {
@@ -124,7 +117,6 @@ async function runOne(client, testCase, request, budget, trial, model, pollMs) {
   catch (error) {
     return { ...base, outcome: rejectedAtIngress(testCase, error) ? "rejected" : "error", error: { code: error?.code ?? error?.name ?? "error", message: errorText(error) }, elapsed_ms: Date.now() - started };
   }
-  const deadline = started + pollDeadlineMs(budget);
   const finished = fields => ({ ...base, run_id: receipt.run_id, ...fields, elapsed_ms: Date.now() - started });
   for (;;) {
     await new Promise(resolve => setTimeout(resolve, pollMs));
@@ -132,7 +124,6 @@ async function runOne(client, testCase, request, budget, trial, model, pollMs) {
     try { result = await client.readResearchEval(receipt.run_id); }
     catch (error) { return finished({ outcome: "error", error: { code: error?.code ?? "error", message: errorText(error) } }); }
     if (result.status !== "running") return finished({ outcome: result.status, result: savedResult(result) });
-    if (Date.now() > deadline) return finished({ outcome: "error", error: { code: "poll_timeout", message: "The run did not finish before the polling deadline" } });
   }
 }
 
@@ -192,7 +183,6 @@ function report(args) {
   if (models.size !== 1 || runs.some(run => typeof run.model !== "string" || run.model.length === 0)) throw new Error("report needs one evaluated loop model across all saved runs");
   const sources = new Set(runs.map(run => run.source_sha));
   if (sources.size !== 1 || runs.some(run => typeof run.source_sha !== "string" || run.source_sha.length === 0)) throw new Error("report needs one source commit across all saved runs");
-  // Metrics come from graded.json and identity from the run files: they must be the same runs.
   if (!Array.isArray(graded.runs) || graded.runs.length !== files.length || graded.runs.some((entry, index) => entry?.run?.file !== files[index].file || entry.run.sha256 !== files[index].sha256)) {
     throw new Error("saved runs changed since grading; run grade again");
   }
@@ -230,7 +220,6 @@ function calibrate(args) {
   throw new Error("calibrate needs sheet or score");
 }
 
-/** `dependencies` lets tests stand in for the signed-in person client and the polling interval. */
 export async function main(argv, dependencies = {}) {
   const args = options(argv);
   const command = args._[0];

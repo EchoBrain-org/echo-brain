@@ -44,10 +44,8 @@ function binding(scope: ProjectCursorScopeV1): Buffer {
 }
 
 /**
- * Untrusted keyset only. No secret, authorization version or stored cursor.
- * The compact framing keeps even a 200-byte quoted display name below the
- * API's 512-character cursor bound: version, scope digest, NUL-separated UTF-8
- * public ordering coordinates. The scope hash is deliberately not a MAC.
+ * The cursor is untrusted and its scope digest is not a MAC, so decoding must validate every field. The framing keeps a
+ * 200-byte display name within the API's 512-character cursor limit.
  */
 export function encodeProjectCursorV1(scope: ProjectCursorScopeV1, value: ProjectCursorPositionV1): string {
   const fields = value.map(String);
@@ -60,11 +58,7 @@ export function decodeProjectCursorV1(cursor: string | undefined, scope: Project
   return position(unframeCursorV1(cursor, 1, binding(scope)), scope);
 }
 
-/**
- * The shared framing: a version byte, a 32-byte binding digest and the
- * NUL-joined UTF-8 fields, base64url, at most 512 characters. Each cursor
- * family owns its version byte and validates its own fields.
- */
+/** Each cursor family owns its version byte and validates its own fields. */
 export function frameCursorV1(version: number, binding: Buffer, fields: readonly string[]): string {
   const encoded = Buffer.concat([Buffer.from([version]), binding, Buffer.from(fields.join('\0'), 'utf8')]).toString('base64url');
   if (encoded.length > 512) invalid();

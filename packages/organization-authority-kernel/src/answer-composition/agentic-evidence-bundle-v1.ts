@@ -14,15 +14,14 @@ import type {
   AgenticResearchRoundV1,
 } from "./agentic-research-v1.js";
 
-/** The full bundle stays on the server; its trimmed form is the evaluation's view. It never holds an answer or a conclusion. */
+/** Privacy: the full bundle stays on the server; the evaluation gets only its trimmed form. */
 
-/** One item research came across, as the server holds it. `short` is the only id a model ever sees. */
+/** `short` is the only id a model may see. */
 export interface AgenticEvidenceBundleItemV1 {
   readonly short: string;
   readonly source: string;
-  /** The released desk item: desk id, receipt, ref, visibility. Server only. */
+  /** Server only: it holds the desk id, receipt and ref. */
   readonly item: EvidenceDeskItemV2;
-  /** A planner step was shown its complete released text. */
   readonly full: boolean;
   readonly opened: boolean;
   readonly preloaded: boolean;
@@ -34,26 +33,19 @@ export interface AgenticEvidenceBundleItemV1 {
 export interface AgenticEvidenceBundleV1 {
   readonly schema_version: 1;
   readonly kind: "echo-agentic-evidence-bundle-v1";
-  /** A label for the audit and the evaluation. The loop never sees it. */
   readonly trigger: string;
-  /** A task has its starting ids filled in. */
   readonly goal: AgenticResearchGoalV1;
   readonly budget: AgenticResearchBudgetV1;
-  /** The checklist: research notes, not proof. */
+  /** Model-written notes, never proof. */
   readonly plan: readonly AgenticResearchPartV1[];
   readonly items: readonly AgenticEvidenceBundleItemV1[];
-  /** Ask only: a task goal's renderers read `coverage.inventories`. */
   readonly lists?: readonly AgenticListEvidenceV1[];
-  /**
-   * Starting citations the brief marked `report` that could not be read, in brief order. Nothing the desk refused is in
-   * `items`.
-   */
   readonly unreadable_starting: readonly unknown[];
   readonly rounds: readonly AgenticResearchRoundV1[];
   readonly coverage: AgenticResearchResultV1["coverage"];
   readonly stop: AgenticResearchResultV1["stop"];
   readonly cost: AgenticResearchResultV1["cost"];
-  /** The person is bound by the desk, never named here. */
+  /** Privacy: the desk binds the person, who is never named here. */
   readonly gathered_for: { readonly scope: EvidenceDeskPortV2["scope"]; readonly checked_at: string | null };
   /** Never shown to a model, never saved by the evaluation. */
   readonly server: {
@@ -63,16 +55,15 @@ export interface AgenticEvidenceBundleV1 {
   };
 }
 
-/** An action with no confirmed owner says "none recorded", so the model does not fill one in from who the action mentions. */
+/** Says "none recorded" so the model does not infer an owner from who the action mentions. */
 export function attributesOf(item: EvidenceDeskItemV2): EvidenceDeskItemV2["attributes"] {
   if (item.kind !== "action" || item.attributes?.owner !== undefined) return item.attributes;
   return Object.freeze({ ...item.attributes, owner: "none recorded" });
 }
 
-/** Date fields for the client view, or the unchanged source view for a task without a client timezone. */
 export function agenticEvidenceDatesV1(item: EvidenceDeskItemV2, timeZone?: string) {
   const field = item.date_kind === 'version_created' ? 'updated' : item.date_kind;
-  // The legacy date is already UTC-truncated. Prefer the timestamp with the same meaning, never a different date field.
+  // `occurred_at` is already cut to a UTC day, so prefer the timestamp of the same meaning, never another date field.
   const stamp = field === undefined ? item.occurred_at : item.dates?.[field] ?? item.occurred_at;
   const local = timeZone === undefined ? undefined : localEvidenceTimeV1(stamp, timeZone);
   const date = timeZone === undefined ? item.occurred_at : local === undefined ? undefined : evidenceDayV1(local, timeZone);
@@ -80,7 +71,7 @@ export function agenticEvidenceDatesV1(item: EvidenceDeskItemV2, timeZone?: stri
   return { ...(dates === undefined ? {} : { dates }), ...(date === undefined ? {} : { date, date_kind: item.date_kind ?? 'unspecified' as const }) };
 }
 
-/** Only replace the date suffix ECHO adds to approved meeting labels; source-authored titles and text remain intact. */
+/** Only the date suffix ECHO adds to approved meeting labels may change, never a source-authored title. */
 export function agenticEvidenceLabelV1(item: EvidenceDeskItemV2, timeZone?: string, list = false): string {
   const label = list ? item.list_label ?? item.label : item.label;
   if (timeZone === undefined || item.citation.kind !== 'approved_record' || item.dates?.occurred === undefined) return label;
@@ -101,7 +92,7 @@ export function agenticEvidenceAttributesV1(item: EvidenceDeskItemV2, timeZone?:
   return { ...rest, ...(due === undefined ? {} : { due_at: due }) };
 }
 
-/** How research and renderers see an item: metadata only, never text, desk identity, receipt or citation. */
+/** Model-facing: never add text, a desk id, a ref or a receipt. */
 export function describeAgenticEvidenceItemV1(entry: { readonly short: string; readonly source: string; readonly item: EvidenceDeskItemV2 }, timeZone?: string): Record<string, unknown> {
   const attributes = agenticEvidenceAttributesV1(entry.item, timeZone);
   return {
@@ -117,12 +108,10 @@ export function agenticEvidenceIsPrivateV1(item: EvidenceDeskItemV2): boolean {
 }
 
 export function citationOfAgenticEvidenceItemV1(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV8 {
-  // A workspace item cites only in the V8 answer; a V7 catalog never offers its source (research tool contract v1).
   if (isPersonWorkspaceCitationV1(item.citation)) throw new AuthorityOperationError('invalid_output', 'A workspace item has no V7 citation');
   return Object.freeze({ citation: item.citation, kind: item.kind, label: agenticEvidenceLabelV1(item, timeZone), visibility: item.visibility, ...(item.ref === undefined ? {} : { ref: item.ref }) });
 }
 
-/** A project and a tool open through their workspace ref; a person and a container carry none. */
 export function citationOfAgenticEvidenceItemV8(item: EvidenceDeskItemV2, timeZone?: string): PersonAnswerCitationV8 {
   if (!isPersonWorkspaceCitationV1(item.citation)) {
     const cited = citationOfAgenticEvidenceItemV1(item, timeZone);
@@ -134,7 +123,7 @@ export function citationOfAgenticEvidenceItemV8(item: EvidenceDeskItemV2, timeZo
   return Object.freeze({ citation, kind: citation.kind, label: agenticEvidenceLabelV1(item, timeZone), visibility: item.visibility, ...(ref === undefined ? {} : { ref }), ...(key === undefined ? {} : { key }) });
 }
 
-/** The evaluation's view: released content only, no desk ids, refs, receipts or model-call records. */
+/** Leaves the server: never add a desk id, ref, receipt or model-call record. */
 export function trimAgenticEvidenceBundleV1(bundle: AgenticEvidenceBundleV1): AgenticResearchResultV1 {
   const items: AgenticResearchItemV1[] = bundle.items.map(entry => {
     const attributes = attributesOf(entry.item);

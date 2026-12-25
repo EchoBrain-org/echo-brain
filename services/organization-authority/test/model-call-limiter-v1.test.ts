@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createModelCallLimiterV1, limitResearchDriverV1, limitStructuredGenerationPortV1, type ModelCallPriorityV1 } from '../src/composition/model-call-limiter-v1.js';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
-import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import { createAgenticAskV5, type AgenticResearchDriverSessionV1, type AgenticResearchDriverV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
+import type { StructuredGenerationPort } from '@echo-brain/organization-authority-kernel/answer-composition/structured-generation-v1';
+import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
+import type { EvidenceDeskItemV2 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v2';
+import { fromOpened, ticket } from './fixtures/ask-over-http.js';
 
 afterEach(() => { vi.useRealTimers(); });
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -17,7 +21,103 @@ function held(limiter = createModelCallLimiterV1()) {
   return { limiter, started, release: async (name: string, error?: unknown) => { release.get(name)!(error); await flush(); }, call };
 }
 
+const SILENCE_MS = 30_000;
+const checked = async () => ({ checked_at: '2026-12-24T00:00:00.000Z' });
+const oneSlot = () => held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
+function limitedAsk(priority: ModelCallPriorityV1, options: { readonly revalidate?: typeof checked; readonly generate?: StructuredGenerationPort['generate']; readonly signal?: AbortSignal;
+  readonly research?: AgenticResearchDriverV1['run']; readonly calls?: ReturnType<typeof held>; readonly sessions?: ReturnType<typeof held> } = {}) {
+  const calls = options.calls ?? oneSlot(), sessions = options.sessions ?? oneSlot();
+  const item: EvidenceDeskItemV2 = { ...ticket, id: 'desk_ticket', text: 'ECHO-12 ships on Oct 30.', receipt_sha256: canonicalSha256('ticket receipt') };
+  const found = async () => ({ items: [item], truncated: false, receipt_digests: [] });
+  const generate = vi.fn(options.generate ?? fromOpened().generate);
+  const audit = vi.fn();
+  const { answer } = createAgenticAskV5({
+    desk: { scope: { kind: 'global' }, search: found, open: found, list: found, revalidate: options.revalidate ?? checked },
+    audit: { append: audit },
+    generation: { generation_adapter_id: 'fixture', planner_model: 'fixture', answer_model: 'fixture', timeout_ms: SILENCE_MS, context_tokens: 32_768, max_output_tokens: 8_000 },
+    model: limitStructuredGenerationPortV1({ generate }, (signal, op) => calls.limiter.run(priority, signal, op)),
+    ...(options.research === undefined ? {} : { research_driver: limitResearchDriverV1({ run: options.research },
+      (signal, op) => calls.limiter.run(priority, signal, op), (signal, op) => sessions.limiter.run(priority, signal, op)) }),
+  });
+  return { calls, generate, audit, ask: () => answer({ question: 'When does ECHO-12 ship?', ...(options.signal === undefined ? {} : { signal: options.signal }) }) };
+}
+
+const sdkRequest = <T>(session: AgenticResearchDriverSessionV1, forward: () => Promise<T>, seen: readonly unknown[] = []) => session.model_request(
+  { model: 'fixture', body_sha256: canonicalSha256('body'), payload_digests: seen.map(value => canonicalSha256(value)), operation: 'messages' }, async () => ({ value: await forward() }));
+const sdkResearch = async (session: AgenticResearchDriverSessionV1): Promise<void> => {
+  await sdkRequest(session, async () => true);
+  const found = await session.call('search', { query: 'launch' });
+  await sdkRequest(session, async () => true, [found]);
+  await session.call('finish', { completed: true, parts: [{ question: 'When does ECHO-12 ship?', notes: 'Found it.', needs: [{ need: 'date', kind: 'content', status: 'found', evidence: ['E1'] }] }] });
+};
+
 describe('model call limiter', () => {
+  it('answers an Ask whose model call waited for its turn longer than the silence period', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { calls, generate, ask } = limitedAsk('interactive');
+    void calls.call('occupied', 'interactive');
+    const answer = ask();
+    await vi.advanceTimersByTimeAsync(3 * SILENCE_MS);
+    expect(generate).not.toHaveBeenCalled();
+    await calls.release('occupied');
+    expect(await answer).toMatchObject({ outcome: 'answered', parts: [{ statements: [{ text: 'ECHO-12 ships on Oct 30.' }] }] });
+  });
+  it.each(['session', 'call'] as const)('answers an Ask whose SDK research waited for a %s slot longer than the silence period', async waits => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sessions = oneSlot();
+    const { calls, ask } = limitedAsk('interactive', { research: sdkResearch, sessions });
+    const slot = waits === 'session' ? sessions : calls;
+    void slot.call('occupied', 'interactive');
+    const answer = ask();
+    await vi.advanceTimersByTimeAsync(3 * SILENCE_MS);
+    await slot.release('occupied');
+    expect(await answer).toMatchObject({ outcome: 'answered', parts: [{ statements: [{ text: 'ECHO-12 ships on Oct 30.' }] }] });
+  });
+  it('sends the model nothing for an Ask whose access was revoked while its call waited', async () => {
+    let revoked = false;
+    const { calls, generate, ask } = limitedAsk('interactive', { revalidate: async () => {
+      if (revoked) throw new AuthorityOperationError('unauthorized', 'revoked while queued');
+      return checked();
+    } });
+    void calls.call('occupied', 'interactive');
+    const refused = expect(ask()).rejects.toMatchObject({ code: 'unauthorized' });
+    await flush(); revoked = true;
+    await calls.release('occupied'); await refused;
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it.each([['waits for its turn', true], ['is having its access checked', false]] as const)('stops an Ask at once when it is cancelled while its model call %s, and audits no model call', async (_at, waiting) => {
+    const stop = new AbortController();
+    const revalidate = vi.fn(() => new Promise<never>(() => undefined));
+    const { calls, generate, audit, ask } = limitedAsk('interactive', { revalidate, signal: stop.signal });
+    if (waiting) void calls.call('occupied', 'interactive');
+    let stopped: unknown;
+    void ask().catch(error => { stopped = error; });
+    await flush(); stop.abort(); await flush();
+    expect(stopped).toMatchObject({ name: 'AbortError' });
+    expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
+    expect(revalidate).toHaveBeenCalledTimes(waiting ? 0 : 1); expect(generate).not.toHaveBeenCalled();
+  });
+  it.each(['session', 'call'] as const)('stops an Ask at once when it is cancelled while its SDK research waits for a %s slot, and audits no model call', async waits => {
+    const stop = new AbortController(), sessions = oneSlot();
+    const revalidate = vi.fn(checked);
+    const { calls, audit, ask } = limitedAsk('interactive', { research: sdkResearch, sessions, revalidate, signal: stop.signal });
+    void (waits === 'session' ? sessions : calls).call('occupied', 'interactive');
+    let stopped: unknown;
+    void ask().catch(error => { stopped = error; });
+    await flush(); stop.abort(); await flush();
+    expect(stopped).toMatchObject({ name: 'AbortError' });
+    expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+  it('pauses background calls when the provider refuses a research call with a 429', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { calls, generate, ask } = limitedAsk('background', { generate: async () => { throw Object.assign(new Error('refused'), { diagnostic: { failure_class: 'adapter_http', http_status: 429 } }); } });
+    void ask().catch(() => undefined); await flush();
+    expect(generate).toHaveBeenCalledTimes(1);
+    void calls.call('b1', 'background');
+    await vi.advanceTimersByTimeAsync(4_999); expect(calls.started).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1); await flush(); expect(generate).toHaveBeenCalledTimes(2);
+  });
   it('removes an expired native writer from the call queue before any access check or budget admission', async () => {
     const calls = held(createModelCallLimiterV1({ concurrent: 1, background: 1 }));
     const occupied = calls.call('occupied', 'interactive');
@@ -58,51 +158,35 @@ describe('model call limiter', () => {
     expect(checks).toBe(1); expect(forwarded).toBe(false); expect(activeSessions).toBe(0);
   });
   it('checks SDK access after queuing so a revocation while waiting prevents forwarding', async () => {
-    const f = held();
-    const occupied = ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'];
-    const active = occupied.map(name => f.call(name, 'interactive'));
     let revoked = false, checks = 0, forwarded = false;
-    const session: AgenticResearchDriverSessionV1 = {
-      initial: {}, question: true, list_available: true, signal: new AbortController().signal,
-      silence_ms: 60_000, call: async () => ({}),
-      model_request: async (_request, send) => {
-        checks++; if (revoked) throw new Error('revoked while queued');
-        return (await send(new AbortController().signal)).value;
-      },
-    };
-    const driver = limitResearchDriverV1({ run: async current => {
-      await current.model_request({ model: 'fixture', body_sha256: canonicalSha256({}), operation: 'messages' }, async () => { forwarded = true; return { value: true }; });
-    } }, (signal, op) => f.limiter.run('interactive', signal, op), (_signal, op) => op());
-    const pending = driver.run(session);
-    const rejected = expect(pending).rejects.toThrow('revoked while queued');
+    const { calls, ask } = limitedAsk('interactive', { research: session => sdkRequest(session, async () => { forwarded = true; }), revalidate: async () => {
+      checks++; if (revoked) throw new AuthorityOperationError('unauthorized', 'revoked while queued');
+      return checked();
+    } });
+    void calls.call('occupied', 'interactive');
+    const refused = expect(ask()).rejects.toMatchObject({ code: 'unauthorized' });
     await flush(); expect(checks).toBe(0);
     revoked = true;
-    await f.release('i1'); await rejected;
+    await calls.release('occupied'); await refused;
     expect(checks).toBe(1); expect(forwarded).toBe(false);
-    for (const name of occupied.slice(1)) await f.release(name);
-    await Promise.all(active);
   });
 
   it('takes one call slot at a time per SDK session, inside its session slot', async () => {
-    const calls = held(), sessions = createModelCallLimiterV1({ concurrent: 1, background: 1 });
-    const running: string[] = [];
-    const session = (): AgenticResearchDriverSessionV1 => ({
-      initial: {}, question: true, list_available: true, signal: new AbortController().signal, silence_ms: 60_000, call: async () => ({}),
-      model_request: async (_request, send) => (await send(new AbortController().signal)).value,
-    });
-    const driver = limitResearchDriverV1({ run: async current => {
-      running.push('session');
-      const request = (label: string) => current.model_request({ model: 'fixture', body_sha256: canonicalSha256(label), operation: 'messages' },
-        () => calls.call(label, 'interactive').then(value => ({ value })));
-      await Promise.all([request('a'), request('b')]);
-    } }, (signal, op) => calls.limiter.run('interactive', signal, op), (signal, op) => sessions.run('interactive', signal, op));
-    const first = driver.run(session()), second = driver.run(session());
+    const calls = held(createModelCallLimiterV1({ concurrent: 2, background: 2 })), requests = held(), sent: string[] = [];
+    let sessions = 0;
+    const { ask } = limitedAsk('interactive', { calls, research: async session => {
+      sessions++;
+      await Promise.all(['a', 'b'].map(label => sdkRequest(session, () => { sent.push(label); return requests.call(label, 'interactive'); })));
+    } });
+    const first = ask(), second = ask();
     await flush();
-    expect(running).toEqual(['session']); expect(calls.started).toEqual(['a']);
-    await calls.release('a'); expect(calls.started).toEqual(['a', 'b']);
-    await calls.release('b'); await first; await flush();
-    expect(running).toEqual(['session', 'session']);
-    await calls.release('a'); await calls.release('b'); await second;
+    expect([sessions, sent]).toEqual([1, ['a']]);
+    void calls.call('other', 'interactive'); await flush();
+    expect(calls.started).toEqual(['other']);
+    await requests.release('a'); expect(sent).toEqual(['a', 'b']);
+    await requests.release('b'); await first; await flush();
+    expect([sessions, sent]).toEqual([2, ['a', 'b', 'a']]);
+    await requests.release('a'); await requests.release('b'); await second;
   });
 
   it('serves queued interactive calls before background ones, and gives them every slot', async () => {

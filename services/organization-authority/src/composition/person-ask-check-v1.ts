@@ -22,10 +22,8 @@ import { recordProjectAuthorizationOfGrantsV1, type RecordProjectAuthorizationV1
 import type { PersonReadableDecisionProjectsV1 } from './person-record-search-route.js';
 
 /**
- * `unreadable` never says whether a source is hidden, deleted or never existed. The answer carries no label, text,
- * count or id, and no ticket field or page body is read. One deferred read transaction: no `BEGIN IMMEDIATE` and no
- * audit row, since the check releases nothing. The live reads follow it, all within the deadline. A source whose tool
- * is not connected, fails or runs past the deadline is `unknown`, and the failure is reported without content.
+ * `unreadable` never says whether a source is hidden, deleted or never existed, and no label, text, count or id is
+ * answered. Nothing is released, so there is no write lock and no audit row.
  */
 export interface CreatePersonAskCheckV1Options {
   readonly database: Database.Database;
@@ -36,11 +34,10 @@ export interface CreatePersonAskCheckV1Options {
   readonly items: Pick<SqliteImpactItemsV1, 'readMany'>;
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly live?: readonly PersonSourceCheckV1[];
-  /** One content-free line of JSON on standard error by default. */
   readonly on_live_failure?: (event: PersonAskCheckLiveFailureV1) => void;
   readonly deadline_ms?: number;
 }
-/** `code` is the error's Authority code, `error` otherwise, or `deadline`. */
+/** Content-free: `code` is an error code, never a message. */
 export interface PersonAskCheckLiveFailureV1 { readonly kind: 'person_ask_check_live_read'; readonly reason: 'tickets' | 'pages'; readonly code: string }
 
 const PERSON_ASK_CHECK_DEADLINE_MS_V1 = 15_000;
@@ -75,10 +72,8 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
     let view: ReturnType<CreatePersonAskCheckV1Options['projects']['personChangeView']> | undefined;
     const projectView = () => (view ??= options.projects.personChangeView(authorization));
     let grants: RecordProjectAuthorizationV1 | undefined;
-    // A capture of its own would need a transaction of its own. A cited record and a cited follow-up's record are one
-    // lookup.
+    // Capturing grants here would open a second transaction, which cannot nest.
     const records = openItemDecisionsReaderV1(options.records, access_token, () => (grants ??= recordProjectAuthorizationOfGrantsV1(projectView().grants)));
-    // Active or archived, as research cites it.
     const projects = entriesOf(items, 'project');
     if (projects.length > 0) {
       const member = new Set<string>(projectView().projects.map(project => project.project_id));
@@ -112,8 +107,6 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
       const answers: (PersonAskCheckItemV1 | undefined)[] = items.map(() => undefined);
       options.database.transaction(() => { readDatabase(access_token, items, answers); }).deferred();
 
-      // A tool this Authority does not connect leaves its sources unknown; one on another site than the tool's is
-      // never readable through it.
       const tickets = new Map<PersonTicketCheckV1, Entry<PersonTicketCitationV1>[]>();
       const pages = new Map<PersonPageCheckV1, Entry<PersonPageCitationV1>[]>();
       const group = <C, K>(groups: Map<K, Entry<C>[]>, check: K, entry: Entry<C>): void => { groups.set(check, [...(groups.get(check) ?? []), entry]); };
@@ -128,11 +121,9 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
         const deadline = new AbortController();
         const signal = input.signal === undefined ? deadline.signal : AbortSignal.any([input.signal, deadline.signal]);
         let timedOut = false;
-        // A cancelled request is not an outage, and reports nothing.
         const failed = (reason: PersonAskCheckLiveFailureV1['reason'], error: unknown): void => {
           if (input.signal?.aborted !== true) report(reason, timedOut ? 'deadline' : errorCodeV1(error));
         };
-        // A request's at most 100 items keep a tool to its two metadata calls of 50 ids.
         const readTickets = async (check: PersonTicketCheckV1, entries: readonly Entry<PersonTicketCitationV1>[]): Promise<void> => {
           const readable = await check.readable({ access_token, ticket_ids: [...new Set(entries.map(({ citation }) => citation.ticket_id))], signal });
           for (const { index, citation } of entries) answers[index] = readable.has(citation.ticket_id) ? SAME : UNREADABLE;
@@ -145,10 +136,8 @@ export function createPersonAskCheckV1(options: CreatePersonAskCheckV1Options): 
           ...[...tickets].map(([check, entries]) => readTickets(check, entries).catch(error => { failed('tickets', error); })),
           ...[...pages].map(([check, entries]) => readPages(check, entries).catch(error => { failed('pages', error); })),
         ];
-        // The deadline counts from the start of the request, the database read included.
         const timer = setTimeout(() => { timedOut = true; deadline.abort(new AuthorityOperationError('unavailable', 'The Ask source check ran out of time')); },
           Math.max(0, deadlineMs - (performance.now() - started)));
-        // A read that answers after this race answers nothing, and its sources stay unknown.
         try {
           await Promise.race([Promise.all(reads), aborted(signal)]);
         } finally {

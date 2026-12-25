@@ -47,7 +47,7 @@ export interface V4RecordEnvelopeFactory {
 }
 
 export interface V4ReceiptFactory {
-  /** Builds the unsigned, deterministic Receipt V2 body that is committed with the record. */
+  /** The unsigned body, committed with the record before it is signed. */
   createSeed(input: {
     readonly envelope: V4RecordEnvelopeView & JsonObject;
     readonly position: number;
@@ -59,7 +59,6 @@ export interface V4ReceiptFactory {
         | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
     };
   }): JsonObject;
-  /** Signs a Receipt V2 wrapper for the exact committed seed. */
   sign(input: {
     readonly envelope: V4RecordEnvelopeView & JsonObject;
     readonly receipt_seed: JsonObject;
@@ -76,7 +75,6 @@ export interface AppendV4RecordInput {
   readonly action: "approve";
   readonly semantic_idempotency_key: Sha256Digest;
   readonly receipt_issued_at: string;
-  /** Exact authorization evidence is interpreted only by the selected policy projector. */
   readonly authorization_witness: unknown;
   readonly envelope_factory: V4RecordEnvelopeFactory;
   readonly receipt_factory: V4ReceiptFactory;
@@ -120,11 +118,6 @@ function asObject(value: unknown, label: string): JsonObject {
   return value as JsonObject;
 }
 
-/**
- * V4 organization-record appender. Protocol validation/signing stays at
- * the Authority boundary; this module owns only log serialization, durable
- * seed storage, and the D3 projector's append-atomic persistence.
- */
 export class OrganizationRecordAppenderV4 {
   private appendTail: Promise<void> = Promise.resolve();
 
@@ -403,14 +396,7 @@ export class OrganizationRecordAppenderV4 {
     }
   }
 
-  /**
-   * These are append-atomic immutable facts about a whole approved record,
-   * rather than a cache of the people who may read it.  The protocol verifier
-   * has already bound this resolution reference into the canonical envelope;
-   * we only accept the deliberately narrow V1 extension here, and a record its
-   * approver alone reads filed in projects (ADR-0049): association rows only,
-   * which narrow where it shows and never who reads it.
-   */
+  /** Immutable facts of the record, never a cache of the people who may read it. */
   private insertApprovedRecordAudienceFacts(
     envelope: V4RecordEnvelopeView,
     recordPosition: number,
@@ -421,7 +407,6 @@ export class OrganizationRecordAppenderV4 {
       readonly association_project_ids?: unknown;
       readonly share_transcript?: unknown;
     };
-    // No record shares a meeting transcript (ADR-0046), whatever protocol wrote it.
     if (reference.share_transcript !== undefined && reference.share_transcript !== false) {
       throw new Error("an organization record never shares a meeting transcript");
     }
@@ -465,7 +450,7 @@ export class OrganizationRecordAppenderV4 {
     } else if (audienceProjectIds.length !== 0) {
       throw new Error("non-project record approval cannot select projects");
     } else {
-      // Filed in projects with no audience fact, so the projects add no reader.
+      // No audience fact, so filing adds no reader.
       for (const project_id of associationProjectIds) {
         this.insertAssociation(recordPosition, envelope.record_sha256, project_id);
       }

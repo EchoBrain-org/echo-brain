@@ -11,19 +11,14 @@ const SPACE_KEY = /^~?[A-Za-z0-9][A-Za-z0-9_:.-]{0,253}$/;
 /** Confluence's largest page of spaces. */
 const SPACE_PAGE = 250;
 
-/**
- * The Confluence spaces the asker can view, as a tool container source (research tool contract v1). Confluence lists and
- * reads only the spaces the asker's own account can view. It has no space search, so a search looks through every space
- * the asker can view. Construct once per request from trusted ECHO state.
- */
+// Confluence has no space search, so a search reads every space the asker can view.
+// Construct once per request, from trusted ECHO state and never from model arguments.
 export async function createConfluencePersonLiveContainerReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;
   readonly transport: ConfluenceCloudTransportV1;
   readonly expected_origin?: string;
   readonly signal?: AbortSignal;
-  /** Trusted project-scope pin: the space ids an ECHO project maps. */
   readonly space_ids?: readonly string[];
-  /** The names of the visible ECHO projects mapped to each space, by space id. */
   readonly echo_projects: () => ReadonlyMap<string, readonly string[]>;
 }): Promise<PersonLiveEvidenceReaderV1<PersonToolContainerCitationV1>> {
   if (options.space_ids !== undefined && options.space_ids.some(id => typeof id !== 'string' || !ID.test(id))) confluenceFailure('invalid_request');
@@ -61,7 +56,7 @@ export async function createConfluencePersonLiveContainerReaderV1(options: {
       async candidates({ signal }) {
         const found: PersonToolContainerV1[] = [];
         let left_out = 0;
-        // Every page of spaces to Confluence's last; a page token that comes back again is a provider fault.
+        // A page token that comes back again is a cycle, a provider fault.
         const tokens = new Set<string>();
         for (let cursor: string | undefined; ;) {
           const read = await spaces(SPACE_PAGE, cursor, signal);

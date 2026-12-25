@@ -14,18 +14,15 @@ import { copyJiraBindingV1, JIRA_ID, JIRA_PERSON_PROVIDER_V1, JIRA_PROJECT_KEY, 
 const INVENTORY_FIELDS = 'summary,project,created,updated,status,assignee,duedate';
 const TEXT_FIELDS = `${INVENTORY_FIELDS},description`;
 const OPEN_FIELDS = `${TEXT_FIELDS},issuelinks`;
-/** Jira's bulk fetch reads at most 100 issues per call: one search or list page is read in one bulk call. */
+/** Jira's bulk fetch reads at most 100 issues per call. */
 const JIRA_BULK_FETCH_MAX = 100;
 const INCOMPLETE_NOTICE = 'Some Jira ticket content could not be fully represented as text.';
 const CHANGED_NOTICE = 'The ticket changed since it was read; this is the current ticket from the top.';
 const EMPTY_DIGEST = sha256Digest('');
 
-/** What a released item's handle opens: its ticket from section `start` on, while the ticket text still has `digest`. */
 interface Opening { readonly id: string; readonly start: number; readonly digest?: string }
-/** One released text section of an opened ticket, numbered from 1, and what its handle opens. */
 interface Section { readonly id: string; readonly section: number; readonly opens: Opening; readonly value: Omit<PersonLiveEvidenceValueV1<PersonTicketCitationV1>, 'handle'> }
 
-/** Where a list's search stands: Jira's next page token, and the tokens and issues seen so far (a repeat is a cycle). */
 interface ListState {
   readonly token?: string;
   readonly projectId?: string;
@@ -38,23 +35,17 @@ function limit(value: number): number {
   return value;
 }
 
-/**
- * A relaxed retry of up to this many words drops one word at a time. Past it, that form would grow with the square of
- * the words, so a longer query matches any one of its words instead, and the page is ranked by how many it matches.
- */
+/** Past this, dropping one word at a time would grow with the square of the words. */
 const RELAXED_DROP_ONE_MAX_WORDS = 6;
-/** Said with a relaxed search's results, so they never read as matching every word. */
 const RELAXED_NOTICE = 'No Jira ticket matched every word of this search; these tickets match some of them.';
 
 interface SearchTerms {
-  /** Distinct literal keywords, compared case-insensitively. */
   readonly terms: readonly string[];
-  /** Distinct issue keys among the terms, ignoring surrounding punctuation. */
   readonly keys: readonly string[];
   readonly keyed: readonly boolean[];
 }
 
-/** Shared keyword semantics. Never caller-authored JQL or Lucene operators. */
+/** Literal keywords only: a caller's JQL or Lucene operators must never reach the query. */
 function searchTerms(query: string): SearchTerms {
   if (typeof query !== 'string' || query.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(query)) jiraFailure('invalid_request');
   const terms = [...new Map(query.trim().split(/\s+/u).map(term => [term.toLowerCase(), term])).values()];
@@ -64,15 +55,7 @@ function searchTerms(query: string): SearchTerms {
   return Object.freeze({ terms: Object.freeze(terms), keys: Object.freeze(keys), keyed: Object.freeze(keyed) });
 }
 
-/**
- * Every term as an escaped literal text clause. The relaxed form, for one
- * retry after an empty search, keeps every named key in every clause, so a
- * key nothing matched never falls out of the search. Up to
- * RELAXED_DROP_ONE_MAX_WORDS words it matches all terms but one word: an OR of
- * each word dropped in turn. With two words and no key that is a plain OR;
- * with one word and a key, the key's clause alone. Past it, it matches any
- * one word alongside the keys.
- */
+/** The relaxed form keeps every named key in every clause, so a key nothing matched never falls out of the search. */
 function textJql(terms: readonly string[], keyed: readonly boolean[], relaxed: boolean, projectId?: string): string {
   const clause = (term: string) => `text ~ ${JSON.stringify(`"${term.replace(/[+\-&|!(){}\[\]^"~*?:\\/]/g, '\\$&')}"`)}`;
   const words = terms.filter((_, index) => !keyed[index]);
@@ -91,19 +74,11 @@ function shiftDay(day: string, days: number): string | undefined {
   return /^\d{4}-\d{2}-\d{2}$/.test(shifted) ? shifted : undefined;
 }
 
-/**
- * The dates a Jira issue records, by their JQL names, and a window on any of them (research tool contract v1). The Jira
- * connector's registered capabilities declare exactly these.
- */
+/** The Jira connector's registered capabilities must declare exactly these fields. */
 const DATE_FIELDS: readonly EvidenceDateFieldV1[] = Object.freeze(["created", "updated", "due"]);
 const DATE_SELECTIONS = Object.freeze([...DATE_FIELDS, EVIDENCE_ANY_DATE_V1]);
 
-/**
- * Inventory JQL. JQL dates use the account timezone, so the date bounds are
- * coarse, with one day of margin either side; the exact UTC filter stays in code.
- * A bound past four-digit years is left out rather than sent malformed. A window
- * on any date is an OR of the same window on each field, ordered by created.
- */
+/** JQL dates use the account's time zone, so these bounds are coarse; exact filtering follows in code. */
 function listJql(projectId: string | undefined, since: string | undefined, until: string | undefined, selection: EvidenceDateFilterV1 = {}): string {
   const fields: readonly string[] = selection.date_field === "any" ? DATE_FIELDS : [selection.date_field ?? "created"];
   const lower = since === undefined ? undefined : shiftDay(since, selection.time_zone === undefined ? -1 : -2);
@@ -112,20 +87,19 @@ function listJql(projectId: string | undefined, since: string | undefined, until
   const bounded = lower !== undefined || upper !== undefined;
   const clauses = [
     ...(projectId === undefined ? [] : [`project = ${projectId}`]),
-    // The search endpoint refuses an unbounded query; a site-wide list keeps a created restriction, which an OR is not.
+    // Jira's search refuses an unbounded query, and does not count an OR of dates as a bound.
     ...(projectId === undefined && (lower === undefined || fields.length > 1) ? ['created >= "1970-01-01"'] : []),
     ...(!bounded ? [] : [fields.length === 1 ? window(fields[0]!) : `(${fields.map(field => `(${window(field)})`).join(' OR ')})`]),
   ];
   return `${clauses.join(' AND ')} ORDER BY ${fields.length === 1 ? fields[0] : "created"} DESC, id DESC`;
 }
 
-/** Construct once per request from trusted ECHO state, never from model arguments. */
+/** Construct once per request, from trusted ECHO state and never from model arguments. */
 export async function createJiraPersonLiveEvidenceReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;
   readonly transport: JiraCloudTransportV1;
   readonly signal?: AbortSignal;
   readonly expected_origin?: string;
-  /** Optional trusted composition scope. Models cannot widen or replace it. */
   readonly project?: string;
 }): Promise<PersonLiveEvidenceReaderV1<PersonTicketCitationV1>> {
   const fixedProject = options.project;
@@ -137,7 +111,7 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
   const apiPrefix = `https://api.atlassian.com/ex/jira/${cloudid}`;
   const pathPrefix = `/ex/jira/${cloudid}/rest/api/3`;
   const handles = new Map<string, Opening>();
-  /** Each released citation's ticket id and section number (0 for a row without text). */
+  /** By released citation; `section` is 0 for a row without text, else numbered from 1. */
   const issued = new Map<string, { readonly id: string; readonly section: number }>();
   const lists = createPersonLiveListV1<ParsedJiraIssueV1, ListState>('jira_cursor_', jiraFailure);
   let pinnedOrigin: string | undefined = options.expected_origin;
@@ -177,18 +151,13 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
 
   async function issue(id: string, origin: string, inventory: boolean, signal?: AbortSignal, related = false): Promise<ParsedJiraIssueV1> {
     const parsed = await readIssue(id, origin, inventory, signal, related);
-    // Exact reads fence stale search pages, moved tickets and retained handles.
+    // A search page or retained handle can be stale, and a ticket can have moved to another project.
     if (pinnedProject !== undefined && parsed.project_id !== pinnedProject.id) jiraFailure('unauthorized');
     return parsed;
   }
 
-  /**
-   * A direct link is only an optional navigation hint. Never release a hidden or moved target. Jira answers 404 for a
-   * linked issue that is deleted or that the asker cannot see, and a target outside the pinned project is outside this
-   * read: either leaves the link out, and the open's `truncated` says it left something out beside the ticket
-   * (ADR-0041). A refused connection (unauthorized: HTTP 401 or 403) says nothing about one issue, so it fails the open,
-   * as transient, malformed and stale-state failures do.
-   */
+  // Jira answers 404 for a linked issue that is deleted or hidden from the asker, so only that, or a target outside the
+  // pinned project, leaves a link out. A 401 or 403 refuses the connection, not one issue, so it fails the open.
   async function relatedIssue(id: string, origin: string, signal?: AbortSignal): Promise<ParsedJiraIssueV1 | undefined> {
     let parsed: ParsedJiraIssueV1;
     try {
@@ -200,16 +169,13 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     return pinnedProject !== undefined && parsed.project_id !== pinnedProject.id ? undefined : parsed;
   }
 
-  /** One bulk read, which applies current issue permissions. */
   function bulkRead(idsOrKeys: readonly string[], inventory: boolean, signal?: AbortSignal): Promise<unknown> {
     return transport.request({ path: `${pathPrefix}/issue/bulkfetch`, method: 'POST',
       body: { issueIdsOrKeys: [...idsOrKeys], fields: (inventory ? INVENTORY_FIELDS : TEXT_FIELDS).split(',') }, signal });
   }
 
-  /**
-   * A bulk read's issues, each to `each` in the order it returned them. Synchronous, so a caller awaits the read itself
-   * and its post-read fence still joins a concurrent read's. issueErrors are retriable failures, never a partial page.
-   */
+  // Must stay synchronous, so that a caller's post-read fence can still join a concurrent read's.
+  // `issueErrors` are retriable failures, never a partial page.
   function bulkIssues(value: unknown, count: number, origin: string, inventory: boolean, signal: AbortSignal | undefined, each: (parsed: ParsedJiraIssueV1) => void): void {
     const page = jiraRecord(value);
     signal?.throwIfAborted();
@@ -217,7 +183,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     for (const raw of jiraArray(page.issues, count)) each(parseJiraIssueV1(raw, { cloudid, origin, inventory }));
   }
 
-  /** A bulk read's issues by id, for exactly these ids. Hidden and deleted issues are left out. Synchronous, as `bulkIssues` is. */
   function issuesById(value: unknown, ids: readonly string[], origin: string, inventory: boolean, signal?: AbortSignal): Map<string, ParsedJiraIssueV1> {
     const found = new Map<string, ParsedJiraIssueV1>();
     bulkIssues(value, ids.length, origin, inventory, signal, parsed => {
@@ -235,7 +200,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     }
   }
 
-  /** Released rows and sections. A row without text opens its ticket from the top; a section's handle opens what `opens` says. */
   function remember(items: readonly (ParsedJiraIssueV1 | Section)[]): readonly PersonLiveEvidenceValueV1<PersonTicketCitationV1>[] {
     return Object.freeze(items.map(item => {
       const handle = `jira_item_${randomUUID()}`;
@@ -246,12 +210,8 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     }));
   }
 
-  /**
-   * Up to `count` sections of an opened ticket from `start`. The first keeps the ticket's own row identity (a listed row
-   * and its opened body are one item); later ones are labelled by number. When more sections follow, the last section
-   * shown opens the rest; every other section opens the ticket from itself on. A section whose text repeats one already
-   * in the page would be the same citation, so the page ends before it and the next open starts there.
-   */
+  // The first section keeps the ticket's own row identity, so a listed row and its opened body are one item. A section
+  // that repeats an earlier text would be the same citation, so the page ends before it.
   function sections(parsed: ParsedJiraIssueV1, start: number, count: number): { readonly items: readonly Section[]; readonly more: boolean } {
     const digest = sha256Digest(parsed.sections.join(''));
     const seen = new Set<string>();
@@ -267,7 +227,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       const text = parsed.sections[index]!;
       const last = more && index === end - 1;
       const suffix = ` · section ${index + 1} of ${parsed.sections.length}${last ? '; open it to read on' : ''}`;
-      // The ticket's title gives way so the section's place stays within the evidence label bound.
       const label = parsed.sections.length === 1 ? parsed.value.label
         : `${boundUtf8V1(parsed.value.label, PERSON_EVIDENCE_LABEL_MAX_BYTES_V1 - Buffer.byteLength(suffix, 'utf8'))}${suffix}`;
       items.push(Object.freeze({ id: parsed.id, section: index + 1, opens: Object.freeze({ id: parsed.id, start: last ? index + 1 : index, digest }),
@@ -284,7 +243,7 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     if (typeof page.isLast !== 'boolean') jiraFailure('invalid_output');
     const token = page.nextPageToken === undefined || page.nextPageToken === null ? undefined : jiraString(page.nextPageToken, 4096);
     if (page.isLast ? token !== undefined : token === undefined) jiraFailure('invalid_output');
-    // A page token or issue that comes back again is a provider fault (a cycle), never a longer list: it fails the read.
+    // A page token or issue that comes back again is a cycle, a provider fault.
     const tokens = new Set(input.cursor?.tokens);
     if (token !== undefined) {
       if (tokens.has(token)) jiraFailure('invalid_output');
@@ -299,8 +258,7 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       ids.add(id);
       return id;
     });
-    // Search is eventually consistent. Current reads enforce issue security
-    // before exposing even a title; results keep discovery order.
+    // Jira's search is eventually consistent, so current reads enforce issue security before even a title is exposed.
     for (const current of await currentIssues(discovered, input.origin, input.inventory, input.signal)) {
       if (input.projectId !== undefined && current.project_id !== input.projectId) jiraFailure('invalid_output');
       selected.push(current);
@@ -308,7 +266,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     return { selected, token, tokens, ids };
   }
 
-  /** A discovered page's issues. One the bulk fetch leaves out gets its own exact read, whose refusal fails the page. */
   async function currentIssues(ids: readonly string[], origin: string, inventory: boolean, signal?: AbortSignal): Promise<readonly ParsedJiraIssueV1[]> {
     if (ids.length === 0) return Object.freeze([]);
     const found = issuesById(await bulkRead(ids, inventory, signal), ids, origin, inventory, signal);
@@ -319,15 +276,10 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
     return Object.freeze(ids.map(id => found.get(id)!));
   }
 
-  /**
-   * Issue keys named in a search, read through the bulk issue read rather than
-   * JQL: Jira refuses a whole JQL query when one named key is missing or
-   * hidden, while the bulk read applies current permissions and simply omits
-   * it. A missing, hidden or out-of-scope key is no match, not a failure.
-   */
+  // The bulk read, not JQL: Jira refuses a whole JQL query when one named key is missing or hidden, while the bulk read
+  // leaves that key out.
   async function keyIssues(keys: readonly string[], origin: string, signal?: AbortSignal): Promise<readonly ParsedJiraIssueV1[]> {
     if (keys.length === 0) return Object.freeze([]);
-    // Diagnostics name the lookup in JQL form; it runs as a bulk read.
     observeCoreRuntimeDiagnosticV1({ kind: 'provider_query', provider: 'jira', operation: 'search', query: `key in (${keys.map(key => JSON.stringify(key)).join(', ')})`, max_results: keys.length });
     const ids = new Set<string>();
     const found: ParsedJiraIssueV1[] = [];
@@ -337,16 +289,11 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       ids.add(parsed.id);
       if (pinnedProject === undefined || parsed.project_id === pinnedProject.id) found.push(parsed);
     });
-    // Bulk results arrive in id order; answer in the order the keys were named.
+    // Jira returns bulk results in id order.
     const rank = (issue: ParsedJiraIssueV1) => { const index = keys.indexOf(issue.key); return index < 0 ? keys.length : index; };
     return Object.freeze(found.sort((left, right) => rank(left) - rank(right)));
   }
 
-  /**
-   * The anchor's direct Jira links are only opaque IDs. Every selected linked
-   * issue receives its own current exact read before metadata is released;
-   * linked bodies remain unavailable until the caller opens that item ref.
-   */
   function openIssue(opening: Opening, maximum: number, signal?: AbortSignal, expandRelated = true, cited?: string): Promise<PersonLiveEvidencePageV1<PersonTicketCitationV1>> {
     return safe(async () => {
       const origin = await verifyConnection(signal);
@@ -358,7 +305,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       try {
         selected = await issue(opening.id, origin, false, signal, expandRelated);
         if (cited !== undefined && cited !== EMPTY_DIGEST) {
-          // A cited section is found by its text, so an edit above it does not lose it; a changed one shows the ticket from the top.
           const found = selected.sections.findIndex(text => sha256Digest(text) === cited);
           start = Math.max(found, 0);
           changed = found < 0;
@@ -368,20 +314,17 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
         }
         page = sections(selected, start, maximum);
         while (page.items.length > 1 && fit(page.items.map(item => item.value)) < page.items.length) page = sections(selected, start, fit(page.items.map(item => item.value)));
-        // Linked tickets come with the ticket's first whole read, in the room the limit and the result leave.
         if (expandRelated && start === 0 && !page.more) {
           const read = await inBatchesOfFourV1(selected.related_issue_ids.slice(0, maximum - page.items.length), id => relatedIssue(id, origin, signal));
           const visible = read.filter((item): item is ParsedJiraIssueV1 => item !== undefined);
           related = visible.slice(0, fit([...page.items, ...visible].map(item => item.value)) - page.items.length);
         }
       } finally {
-        // A link target may be omitted, but every open still finishes with a
-        // fresh account/resource/project fence before it can issue handles.
+        // Every open ends with a fresh account, site and project fence before it can issue handles.
         await verifyConnection(signal);
       }
       const notice = [...(changed ? [CHANGED_NOTICE] : []), ...(selected.incomplete ? [INCOMPLETE_NOTICE] : [])].join(' ');
-      // Truncated covers what the open left out beside the ticket too: a linked ticket hidden, out of scope or past the
-      // room, or a label cut. The ticket's own text is cut when sections follow those shown; its last section opens them.
+      // `truncated` also covers a linked ticket left out or a cut label; `anchor_truncated` only the ticket's own text.
       return Object.freeze({ items: remember([...page.items, ...related]),
         truncated: page.more || selected.truncated || related.some(item => item.truncated) || (expandRelated && start === 0 && related.length < selected.related_issue_ids.length),
         anchor_truncated: page.more, ...(notice === '' ? {} : { notice }) });
@@ -396,7 +339,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       const citation = validatePersonTicketCitationV1(value);
       const released = issued.get(canonicalSha256(citation));
       if (released?.id !== citation.ticket_id || citation.tool_id !== 'jira' || citation.external_scope_id !== cloudid || !citation.permalink.startsWith(`${pinnedOrigin}/browse/`) || !JIRA_TICKET_KEY.test(new URL(citation.permalink).pathname.slice(8))) jiraFailure('invalid_output');
-      // A ticket's row and its first section are one item; a later section is its own.
       return Object.freeze({ citation, tool_id: 'jira', external_scope_id: cloudid, coordinates: Object.freeze({ object_id: released.section <= 1 ? citation.ticket_id : `${citation.ticket_id}:s${released.section}` }) });
     },
     async search(input): Promise<PersonLiveEvidencePageV1<PersonTicketCitationV1>> {
@@ -406,8 +348,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       const { terms, keys, keyed } = searchTerms(input.query);
       const projectId = pinnedProject?.id;
       const named = keys.slice(0, maximum);
-      // A query of only keys is a key lookup. Otherwise named keys match
-      // exactly, or as words alongside the rest: key in (...) OR every term.
       const text = keys.length === terms.length ? undefined : terms;
       const words = keyed.filter(key => !key).length;
       return safe(async () => {
@@ -425,7 +365,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
         const seen = new Set(byKey.map(item => item.id));
         let found = (byText?.selected ?? []).filter(item => !seen.has(item.id));
         if (relaxed) {
-          // A relaxed page is newest first; the tickets whose titles name more of the words come first, ties keeping that order.
           const lowered = text!.filter((_, index) => !keyed[index]).map(word => word.toLowerCase());
           const score = (item: ParsedJiraIssueV1) => lowered.filter(word => item.value.label.toLowerCase().includes(word)).length;
           found = found.map((item, index) => ({ item, index, score: score(item) })).sort((left, right) => right.score - left.score || left.index - right.index).map(entry => entry.item);
@@ -448,8 +387,6 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
       let citation: PersonTicketCitationV1;
       try { citation = validatePersonTicketCitationV1(input.citation); } catch { jiraFailure('invalid_request'); }
       if (citation.tool_id !== binding.tool_id || citation.external_scope_id !== cloudid || !JIRA_ID.test(citation.ticket_id)) jiraFailure('unauthorized');
-      // A citation refresh proves the cited anchor remains readable. It does
-      // not need to discover new neighboring metadata or pay link-read costs.
       return openIssue({ id: citation.ticket_id, start: 0 }, maximum, input.signal, false, citation.text_sha256);
     },
     async list(input: PersonLiveEvidenceListInputV1): Promise<PersonLiveEvidencePageV1<PersonTicketCitationV1>> {
@@ -472,30 +409,23 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
           if (state !== undefined && state.projectId !== project?.id) jiraFailure('stale_access_state');
           const jql = listJql(project?.id, input.since, input.until, input);
           const found = await searchPage({ jql, maximum, origin, inventory: true, cursor: state, projectId: project?.id, signal: input.signal });
-          // Pages run newest first: once a page's oldest issue predates since, no later page can match.
-          // A window on any date has no single field the pages are ordered by, so it never stops early.
+          // Newest first by one field, so a page that passes `since` is the last. An any-date window has no such order.
           const oldestDay = input.date_field === "any" ? undefined : evidenceDayV1(found.selected.at(-1)?.value.dates?.[input.date_field ?? "created"], input.time_zone);
           const passedSince = input.since !== undefined && oldestDay !== undefined && oldestDay < input.since;
           const token = passedSince ? undefined : found.token;
-          // UTC inclusive calendar days; the JQL date bounds are only coarse. Jira's last page can be exactly full
-          // (ADR-0041): its end is confirmed only when the page held fewer issues than asked for, or when the newest-first
-          // order passed since. Counted before ECHO's own date filter.
+          // Jira's last page can be exactly full, so its end is not confirmed; count it before ECHO's own date filter.
           return { rows: found.selected.filter(item => matchesEvidenceDateV1(item.value.dates ?? {}, input, "created")),
             state: { ...(token === undefined ? {} : { token }), projectId: project?.id, tokens: found.tokens, ids: found.ids },
             more: token !== undefined, full: !passedSince && found.token === undefined && found.selected.length >= maximum };
         } });
         await verifyConnection(input.signal);
-        // Only a next page means more items exist. A summary cut to its label bound is one row's title, never a sign
-        // that the list did not reach its end (ADR-0041).
+        // Only a next page means more items exist; a cut label does not.
         return Object.freeze({ items: remember(page.rows), truncated: page.truncated, ...(page.next_cursor === undefined ? {} : { next_cursor: page.next_cursor }), page_full: page.page_full });
       }, input.signal);
     },
     async revalidate(input): Promise<void> {
       return safe(async () => {
-        // An incremental check carries only tickets released since the caller's
-        // last successful check (ADR-0038). It reads them against the pinned
-        // site and then verifies the account, site and project pin once; a full
-        // check also verifies before its reads.
+        // An incremental check carries only tickets released since the last one, so it verifies once, after its reads.
         const origin = input.mode === 'incremental' && pinnedOrigin !== undefined ? pinnedOrigin : await verifyConnection(input.signal);
         const ids = new Set<string>();
         for (const raw of jiraArray(input.citations, Number.MAX_SAFE_INTEGER)) {
@@ -505,7 +435,7 @@ export async function createJiraPersonLiveEvidenceReaderV1(options: {
           if (citation.tool_id !== binding.tool_id || citation.external_scope_id !== cloudid || id === undefined) jiraFailure('unauthorized');
           ids.add(id);
         }
-        // Historical citations remain valid evidence bytes only while this exact person can still see the ticket.
+        // A citation stays valid only while this exact person can still see the ticket.
         await revalidateIssues([...ids], origin, input.signal);
         await verifyConnection(input.signal);
       }, input.signal);

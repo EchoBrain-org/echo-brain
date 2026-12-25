@@ -18,10 +18,7 @@ export interface RecordResolutionRefV4 {
   readonly provider_action_sha256: Sha256Digest;
   readonly authorization_proof_sha256: Sha256Digest;
 }
-/**
- * The envelope needs only the approved snapshot and the selected policy; each codec validates its richer event first.
- * Every record is an approval: a rejection writes none.
- */
+/** The envelope reads only these fields, so each codec must validate its richer event first. */
 export interface RecordHumanActEventV4 {
   readonly kind: "approved";
   readonly approved_snapshot: ApprovedDecisionSnapshotV2;
@@ -54,10 +51,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/**
- * The registry keeps its own frozen copy of the codec and calls its functions as that copy's methods, so a codec may use
- * `this` and later mutation of the codec changes nothing.
- */
+/** Calls the codec as methods of a frozen copy, so `this` works and later mutation changes nothing. */
 export function createRecordInputCodecRegistryV4([codec]: readonly [RecordInputCodecV4]): RecordInputCodecRegistryV4 {
   const selected: RecordInputCodecV4 = Object.freeze({ input_reference_field: codec.input_reference_field, reference_kind: codec.reference_kind,
     reference_schema_version: codec.reference_schema_version, validateInput: codec.validateInput, fromReference: codec.fromReference });

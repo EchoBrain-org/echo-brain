@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Opt-in real-model evaluation of Ask's follow-up resolution (ADR-0047; Ask
- * timeline v1, "Follow-up resolution eval (pre-registered)") and, with
- * `--set threads`, of its thread resolution (ADR-0056).
- *
- * Each case runs the kernel's resolver directly on the product's model route
- * (ADR-0037), three times, graded by grade.mjs. The only network operation is
- * that bundle's request, after an explicit --run and --credential-file; the
- * bundle reads the credential, and this runner only checks it is private.
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +15,6 @@ const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 const MAX_TRIALS = 3;
 const MIN_TIMEOUT_MS = 15_000;
 
-/** The files every report fingerprints, beside the commit, its uncommitted changes and the set's own cases file. */
 const CODE_FILES = Object.freeze([
   "tools/evals/ask-follow-up/run.mjs",
   "tools/evals/shared/runner.mjs",
@@ -41,7 +30,6 @@ const CODE_FILES = Object.freeze([
 const groupCounts = (trials, more) => Object.freeze({ trials: trials.length, passed: trials.filter((entry) => entry.passed).length, ...more(trials),
   fallback: trials.filter((entry) => entry.fallback === true).length, errors: trials.filter((entry) => entry.error !== undefined).length });
 
-/** The two pre-registered sets; the follow-up set is exactly what it was before the thread set existed. */
 const SETS = Object.freeze({
   "follow-up": Object.freeze({
     cases_file: CASES_FILE, cases_path: "tools/evals/ask-follow-up/cases.json", groups: GROUPS, load: loadCases,
@@ -53,12 +41,10 @@ const SETS = Object.freeze({
   }),
   threads: Object.freeze({
     cases_file: THREAD_CASES_FILE, cases_path: "tools/evals/ask-follow-up/thread-cases.json", groups: THREAD_GROUPS, load: loadThreadCases,
-    // Labels (ADR-0057) are counted beside the rules, never in them.
     trial: runThreadTrial, summarize: (results, complete) => Object.freeze({ ...summarizeThreadRules(results, complete), labels: summarizeThreadLabels(results) }),
     group: (trials) => groupCounts(trials, (list) => ({ named_all: list.filter((entry) => entry.named_all).length, merged: list.filter((entry) => entry.merged).length })),
     report_kind: "echo-ask-thread-evaluation-v1", progress_kind: "echo-ask-thread-evaluation-progress-v1", report_prefix: "ask-thread-evaluation",
     progress: (result) => ({ thread: result.thread }),
-    // Rules 1, 2 and 4 decide whether ECHO picks threads, and only over the whole registered run.
     ships: "echo_picks_threads",
   }),
 });
@@ -66,7 +52,6 @@ const caseCount = (set) => Object.values(set.groups).reduce((total, count) => to
 /** One call and its one repair per trial. */
 const maxModelCalls = (set) => caseCount(set) * MAX_TRIALS * 2;
 const setOf = (options) => SETS[options.set ?? "follow-up"];
-/** The exit status follows this alone: whether the set's deciding rules passed. */
 export const qualifies = (report, options) => report[setOf(options).ships] === true;
 
 export function help() {
@@ -112,13 +97,11 @@ export function parseArgs(argv) {
   options.trials = boundedInteger(options.trials, "--trials", 1, MAX_TRIALS);
   options.timeoutMs = boundedInteger(options.timeoutMs, "--timeout-ms", MIN_TIMEOUT_MS, Number.MAX_SAFE_INTEGER);
   const known = new Set(set.load().cases.map((entry) => entry.id));
-  // A case named twice would be run twice: its trials would count twice toward every rule.
   if (options.caseIds !== null && (options.caseIds.length === 0 || options.caseIds.some((id) => !known.has(id)) || new Set(options.caseIds).size !== options.caseIds.length)) throw new Error("--cases must select known cases, each once");
   options.out = outputDirectory(ROOT, options.out);
   return Object.freeze(options);
 }
 
-/** One resolver call of a trial, recording only model metadata per call, never the reply. */
 async function resolvedTrial(structuredOutput, resolve) {
   const calls = [];
   const model = Object.freeze({
@@ -127,7 +110,7 @@ async function resolvedTrial(structuredOutput, resolve) {
       const attempt = calls.length + 1;
       try {
         const observed = await observedGeneration(structuredOutput, input);
-        // Deliberately only provider metadata: `observed.value` is never copied.
+        // Never copy `observed.value`: the report promises no raw reply.
         calls.push(Object.freeze({ attempt, result: "succeeded", ...generationMetadata(observed) }));
         return observed;
       } catch (error) {
@@ -158,20 +141,17 @@ export async function runTrial(caseDefinition, trial, structuredOutput, generati
   return Object.freeze({
     case_id: caseDefinition.id, group: caseDefinition.group, trial,
     resolution: resolution?.resolution ?? null,
-    // Synthetic case text only: what the resolver asked research to answer, the sources (from 1) it pointed to, and its choices.
     ...(resolution?.resolution === "resolved" ? { question: resolution.question, about: Object.freeze(resolution.about.map((index) => index + 1)) } : {}),
     ...(resolution?.resolution === "clarify" ? { choices: resolution.choices } : {}),
     ...kept(gradeTrial(caseDefinition, resolution, resolved?.fallback === true)),
   });
 }
 
-/** What a report keeps of a placement, thread numbers from 1 as the resolver was shown them. */
 function placementKept(placement) {
   const numbers = (indexes) => Object.freeze(indexes.map((index) => index + 1));
   const merge = (indexes) => (indexes.length === 0 ? {} : { merge: numbers(indexes) });
   if (placement === null) return { thread: null };
   switch (placement.thread) {
-    // Its rewritten question and choices are the follow-up set's to grade.
     case "open": return { thread: "open", resolution: placement.resolution.resolution, ...merge(placement.merge), ...(placement.label === undefined ? {} : { label: placement.label }) };
     case "new": return { thread: "new" };
     case "other": return { thread: "other", threads: numbers(placement.threads), ...merge(placement.merge) };
@@ -192,7 +172,6 @@ export async function runThreadTrial(caseDefinition, trial, structuredOutput, ge
   });
 }
 
-/** Runs every selected case of the run's set `trials` times and writes the report. `dependencies` replaces the production bundle in tests. */
 export async function run(options, dependencies = {}) {
   const set = setOf(options);
   const document = set.load();
@@ -209,7 +188,6 @@ export async function run(options, dependencies = {}) {
     }
   }
   const identityAfter = codeIdentity(ROOT, codeFiles);
-  // Only the whole registered set, three trials each, decides.
   const complete = selected.length === caseCount(set) && options.trials === MAX_TRIALS;
   const summary = set.summarize(results, complete);
   const report = Object.freeze({

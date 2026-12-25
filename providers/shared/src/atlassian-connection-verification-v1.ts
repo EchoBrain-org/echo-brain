@@ -1,7 +1,6 @@
 import type { PersonConnectorReadBindingV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import type { PersonProviderV1 } from './person-provider-v1.js';
 
-// Product-specific resource/account rules belong to this Atlassian family adapter.
 type AtlassianPersonProviderV1 = PersonProviderV1 & { readonly id: 'jira' | 'confluence' };
 
 export interface AtlassianConnectionCheckInputV1 {
@@ -20,11 +19,7 @@ const REQUIRED_SCOPES = Object.freeze({
   ],
 });
 
-/**
- * Combine only checks queued before their remote I/O begins. Every later
- * fence starts fresh, even while the preceding verification remains in flight.
- * A reader owns this helper.
- */
+/** Combines only checks queued before their remote I/O begins; every later fence starts fresh. */
 export function createAtlassianVerificationBatchV1<T>(verify: (signal?: AbortSignal) => Promise<T>): (signal?: AbortSignal) => Promise<T> {
   const queued = new Map<AbortSignal | undefined, Promise<T>>();
   return async (signal?: AbortSignal): Promise<T> => {
@@ -33,8 +28,7 @@ export function createAtlassianVerificationBatchV1<T>(verify: (signal?: AbortSig
     if (existing !== undefined) return existing;
     const batch = new Promise<T>((resolve, reject) => {
       queueMicrotask(() => {
-        // Clear before invoking the operation: a post-read caller must never
-        // join a remote check that started before its resource read finished.
+        // Clear first: a post-read caller must never join a check that started before its read finished.
         queued.delete(signal);
         try {
           signal?.throwIfAborted();
@@ -56,7 +50,6 @@ function atlassianSiteOriginV1(provider: AtlassianPersonProviderV1, value: unkno
   return url.origin;
 }
 
-/** Bind the exact product resource/site and current Atlassian account before releasing context. */
 export async function verifyAtlassianConnectionV1(provider: AtlassianPersonProviderV1, transport: {
   readonly binding: PersonConnectorReadBindingV1;
   request(input: { readonly path: string; readonly signal?: AbortSignal }): Promise<unknown>;

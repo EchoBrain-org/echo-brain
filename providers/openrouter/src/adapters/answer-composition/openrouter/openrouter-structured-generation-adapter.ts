@@ -18,10 +18,7 @@ type OpenRouterFailureClass = StructuredGenerationFailureClassV1;
 type OpenRouterFinishReason =
   "stop" | "length" | "content_filter" | "error" | "other";
 
-/**
- * Closed, safe-to-record failure metadata. It excludes request and response
- * content, provider error text, credentials, prompts, and reasoning.
- */
+/** Safe to record: never request or response content, provider error text, credentials or reasoning. */
 interface OpenRouterFailureDiagnostic extends StructuredGenerationFailureDiagnosticV1 {
   readonly adapter_id: "openrouter";
 }
@@ -29,37 +26,22 @@ interface OpenRouterFailureDiagnostic extends StructuredGenerationFailureDiagnos
 interface OpenRouterFailureGenerationObservation {
   readonly usage: StructuredGenerationUsageV1;
   readonly provider_latency_ms: number | null;
-  /** The upstream host that served the call, from a closed vocabulary ("other" when unlisted). */
   readonly upstream_provider: string | null;
-  /** OpenRouter's generation id, for its generation stats. */
   readonly generation_id: string | null;
 }
 
-/** A successful call's observation, with the same routing identity as a failure's. */
 interface OpenRouterObservedResult extends StructuredGenerationObservedResultV1 {
   readonly upstream_provider: string | null;
   readonly generation_id: string | null;
 }
 
-/*
- * Claude Sonnet 5.5 requires reasoning and does not advertise temperature
- * support (ADR-0037). Medium effort shares the completion budget with the
- * visible JSON: the caller's allowance is the model's own maximum output, so
- * reasoning and reply share all of it.
- */
+// Claude Sonnet 5.5 requires reasoning and advertises no temperature; reasoning and reply share max_tokens.
 
-/**
- * Callers validate replies from both strict grammar and tool output against their own protocol. Reasoning rules out
- * forcing the tool, so a reply written as text is still read as JSON.
- */
+// Reasoning rules out forcing the tool, so a reply written as text is still read as JSON.
 const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 const STRUCTURED_OUTPUT_TOOL_DESCRIPTION = "Return your final reply. Call this exactly once, with the JSON object the instructions ask for.";
 
-/**
- * Upstream host display names recorded as themselves: the hosts OpenRouter
- * lists, or has listed, for the routed model. A response is never a source of
- * new labels; any other name is recorded as "other".
- */
+/** Host names OpenRouter uses for the routed model. A response is never a source of new labels. */
 const OPENROUTER_UPSTREAM_PROVIDERS: readonly string[] = Object.freeze([
   "Alibaba", "Amazon Bedrock", "Anthropic", "AtlasCloud", "Azure", "Baidu",
   "Claude Platform on AWS", "DeepInfra", "DeepSeek", "DigitalOcean", "Friendli",
@@ -108,7 +90,6 @@ function model(value: string): void {
   }
 }
 
-/** A whole positive number: the caller's profile, not this adapter, states the model's own maximums. */
 function positiveInteger(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new OpenRouterStructuredGenerationError(`${label} is invalid`);
@@ -173,7 +154,7 @@ function elapsed(startedAt: number | null, now: () => number): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-// OpenRouter ids read gen-<digits>-<token>; the older single-token form is still accepted.
+// OpenRouter ids read gen-<digits>-<token> or gen-<token>.
 const OPENROUTER_GENERATION_ID = /^gen-[A-Za-z0-9]{8,64}(?:-[A-Za-z0-9]{8,64})?$/;
 
 function generationId(value: unknown): string | null {
@@ -191,10 +172,6 @@ function responseGenerationId(response: Response | undefined, root: Record<strin
     null;
 }
 
-/**
- * The serving host: the selected endpoint in the routing metadata this
- * adapter opts into, or else the response's top-level provider name.
- */
 function upstreamProvider(root: Record<string, unknown> | null): string | null {
   const endpoints = object(object(root?.openrouter_metadata)?.endpoints);
   const available = Array.isArray(endpoints?.available) ? endpoints.available : [];
@@ -217,13 +194,7 @@ function finishReason(value: unknown): OpenRouterFinishReason | null {
   return typeof value === "string" ? "other" : null;
 }
 
-/**
- * Parses model content as JSON. Some routed providers wrap a schema-valid
- * object in a Markdown fence or a short preamble even under json_schema
- * mode; the enclosed object is taken only when the whole content is not JSON,
- * and each such reading is counted by name. Callers still validate the parsed
- * value against their own protocol.
- */
+/** Some routed providers wrap the JSON in a Markdown fence or a short preamble, even under json_schema mode. */
 export function parseModelJson(content: string): unknown {
   try { return JSON.parse(content) as unknown; } catch (error) {
     const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/iu.exec(content);
@@ -243,7 +214,6 @@ export function parseModelJson(content: string): unknown {
   }
 }
 
-/** Known unbilled: a refusal the provider documents as made before generation. Any other 5xx can follow a generation. */
 function unbilledRefusal(response: Response | undefined): boolean {
   return response !== undefined && UNBILLED_REFUSAL_STATUSES_V1.has(response.status);
 }
@@ -255,7 +225,6 @@ interface OpenRouterFailureInput {
   readonly finish_reason?: OpenRouterFinishReason | null;
   readonly usage?: StructuredGenerationUsageV1;
   readonly provider_latency_ms?: number | null;
-  /** The request failed before OpenRouter could accept it. */
   readonly unbilled?: true;
 }
 
@@ -267,7 +236,7 @@ function failureDiagnostic(
     http_status: input.response?.status ?? null,
     adapter_id: "openrouter",
     finish_reason: input.finish_reason ?? null,
-    // Where the model gate reads it: only a failure known to cost nothing earns its one retry.
+    // The model gate retries once, and only a failure known to cost nothing.
     ...(input.unbilled === true || unbilledRefusal(input.response) ? { unbilled: true as const } : {}),
   });
 }
@@ -302,7 +271,6 @@ function fail(
   );
 }
 
-/** A small, credential-contained OpenRouter JSON-schema adapter for answer composition. */
 export function createOpenRouterStructuredGenerationAdapter(
   options: OpenRouterStructuredGenerationOptions,
 ): StructuredGenerationPort {
@@ -347,7 +315,7 @@ export function createOpenRouterStructuredGenerationAdapter(
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
-        // Documented routing metadata names the endpoint that served the call.
+        // Makes OpenRouter name the endpoint that served the call.
         "x-openrouter-metadata": "enabled",
       },
       body: JSON.stringify({
@@ -388,8 +356,7 @@ export function createOpenRouterStructuredGenerationAdapter(
         max_output_tokens: input.max_output_tokens, ...(input.on_progress === undefined ? {} : { on_progress: input.on_progress }) }));
     } catch (error) {
       if (!(error instanceof OpenRouterCallFailureV1)) throw error;
-      // A reply past its capacity or with an invalid event is an invalid reply; a redirect, a cut stream or a lost
-      // connection is a transport failure whose billing is unknown unless the request was never sent.
+      // Billing is unknown for a redirect, a cut stream or a lost connection, unless the request was never sent.
       const invalid = error.kind === "too_large" || error.kind === "not_json";
       const failureClass: OpenRouterFailureClass = error.kind === "timeout" ? "adapter_timeout"
         : error.kind !== "redirect" && error.response !== undefined && !error.response.ok ? "adapter_http"
@@ -463,8 +430,7 @@ export function createOpenRouterStructuredGenerationAdapter(
         provider_latency_ms: providerLatency,
       });
     }
-    // A stream that closed before the provider's terminal outcome (its finish reason) was cut off in transit: whatever
-    // content arrived is not a finished reply, however complete it looks.
+    // A stream that closed before its finish reason was cut off in transit, however complete its content looks.
     if (reply.streamed && (first.finish_reason === undefined || first.finish_reason === null)) {
       fail("OpenRouter request failed", {
         failure_class: "adapter_transport",
@@ -474,7 +440,6 @@ export function createOpenRouterStructuredGenerationAdapter(
         provider_latency_ms: providerLatency,
       });
     }
-    // Calling the reply tool is how a tool-sent schema's reply completes; what it called is checked below.
     const calledTool = !strict && first.finish_reason === "tool_calls";
     const completed = finishReason(calledTool ? "stop" : first.finish_reason);
     observeCoreModelMetadataV1({ provider: "openrouter", model: input.model, ...(typeof root?.id === "string" ? { request_id: root.id } : {}), ...(completed === null ? {} : { finish_reason: completed }) });
@@ -507,8 +472,7 @@ export function createOpenRouterStructuredGenerationAdapter(
         provider_latency_ms: providerLatency,
       });
     }
-    // A reply that finished by calling tools is exactly one call of the reply tool, and its arguments are the reply:
-    // text beside it, a second call or another tool's call is never read in its place. Any other reply is its text.
+    // Never read text beside a tool call, a second call or another tool's call as the reply.
     const toolCalls = calledTool && Array.isArray(message.tool_calls) ? message.tool_calls.map(call => object(object(call)?.function)) : [];
     const content = !calledTool ? message?.content
       : toolCalls.length === 1 && toolCalls[0]?.name === STRUCTURED_OUTPUT_TOOL ? toolCalls[0].arguments : undefined;

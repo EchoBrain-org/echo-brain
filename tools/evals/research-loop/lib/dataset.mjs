@@ -4,29 +4,22 @@ import { isDeepStrictEqual } from "node:util";
 import { readJson } from "./private-files.mjs";
 import { REACH_COLLECTIONS, REACH_WINDOWS } from "./reach.mjs";
 
-/** The committed THERM world and cases (research loop evaluation v1). */
 export const DATASET_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const TEST_PERSON = "{{TEST_PERSON}}";
 const TRIGGERS = new Set(["ask", "approved_record"]);
-/** The world state every case runs at: S0, the founder's export plus the additions. */
 const STATES = new Set(["S0"]);
 const BUDGETS = new Set(["live", "background"]);
 const OUTCOMES = new Set(["answerable", "partial", "not_found"]);
-/** `list` (ADR-0041): which items exist; its evidence names every member, and it scores only on naming them all. */
 const PART_TYPES = new Set(["fact", "date", "owner", "status", "conflict", "change", "list"]);
-/** What a project member reads of a meeting: its approved records. No transcript is ever shared (ADR-0046). */
+/** Project members read a meeting only as its approved records; no transcript is ever shared. */
 const MEETING_ITEMS = new Set(["decision", "action", "rationale"]);
-/** The kinds an Ask need declares (ADR-0041): a case may name those its plan should declare. */
 export const NEED_KINDS = Object.freeze(["which_items", "which_say", "content"]);
-/** A key drafted from the export that the founder has not confirmed yet. */
 const KEY_STATUSES = new Set(["awaiting_founder_confirmation"]);
 const RELATIONS = new Set(["confirms", "conflicts", "needs_updating"]);
-/** The open-ended family (research tool contract v1, "Testing open-ended questions") and what each of its cases tests. */
 const FAMILIES = new Set(["open_ended"]);
 const CATEGORIES = new Set(["goal", "time", "own_work", "structure", "reach", "tools"]);
 const CONTAINERS = new Set(["jira_project", "confluence_space"]);
 
-/** Deep-replaces the signed-in person placeholder with their directory display name. */
 export function substitutePerson(value, name) {
   if (typeof name !== "string" || name.trim() === "" || name.includes(TEST_PERSON)) throw new Error("test person display name is required");
   if (typeof value === "string") return value.split(TEST_PERSON).join(name);
@@ -47,8 +40,6 @@ const nonEmpty = value => typeof value === "string" && value.trim() !== "" && va
 function refProblems(ref, meetings, where, followUps = new Set()) {
   if (ref === null || typeof ref !== "object" || Array.isArray(ref)) return [`${where}: reference is not an object`];
   const keys = Object.keys(ref).sort().join(",");
-  // Workspace items (research tool contract v1): a project or person by name, a tool by id, a tool container by its
-  // kind and provider id, and a world follow-up by its id.
   if (keys === "project" || keys === "person") return nonEmpty(ref[keys]) ? [] : [`${where}: ${keys} name is invalid`];
   if (keys === "tool") return /^[a-z][a-z0-9-]*$/u.test(ref.tool) ? [] : [`${where}: tool id ${ref.tool} is invalid`];
   if (keys === "container,id") return CONTAINERS.has(ref.container) && nonEmpty(ref.id) ? [] : [`${where}: tool container reference is invalid`];
@@ -60,12 +51,6 @@ function refProblems(ref, meetings, where, followUps = new Set()) {
   return [`${where}: unknown reference shape ${keys}`];
 }
 
-/**
- * An approved record's impact-card key: each affected item (a ticket, or one
- * part's sections of a page) with the relation the card should show (one
- * value, or a short list of acceptable values) and the owner. Every item is
- * evidence for one of the case's parts.
- */
 function relationValid(relation) {
   if (typeof relation === "string") return RELATIONS.has(relation);
   return Array.isArray(relation) && relation.length >= 2 && new Set(relation).size === relation.length && relation.every(value => RELATIONS.has(value));
@@ -92,10 +77,6 @@ function affectedProblems(entry, meetings, restricted) {
   return problems;
 }
 
-/**
- * A list part (ADR-0041) names every member of the list its question asks for, each once and each a whole item: a
- * ticket, a page without a section, or a meeting item. Only Ask records lists; a task goal keeps the rules before it.
- */
 function listPartProblems(entry, part, where) {
   const evidence = Array.isArray(part.evidence) ? part.evidence : [];
   const problems = [];
@@ -105,17 +86,11 @@ function listPartProblems(entry, part, where) {
   return problems;
 }
 
-/** A collection a reach key names: one collection, or a choice of several, any of which holds that part of the answer. */
 function collectionEntryValid(entry) {
   if (typeof entry === "string") return REACH_COLLECTIONS.includes(entry);
   return Array.isArray(entry) && entry.length >= 2 && new Set(entry).size === entry.length && entry.every(name => REACH_COLLECTIONS.includes(name));
 }
 
-/**
- * The open-ended family's fields (research tool contract v1): only Ask cases carry them, and a case of the family names
- * what it tests and its reach and cost keys: the collections holding part of its answer, and an optional time window
- * they must be looked at in.
- */
 function openEndedProblems(entry) {
   const where = entry.id;
   if (entry.family === undefined && entry.reach === undefined && entry.category === undefined) return [];
@@ -131,7 +106,6 @@ function openEndedProblems(entry) {
   return problems;
 }
 
-/** Structural checks every committed case must pass; the export-based checks live in the dataset README. */
 export function datasetProblems(dataset) {
   const problems = [];
   const meetings = new Set(dataset.additions.meetings.map(meeting => meeting.id));
@@ -158,7 +132,6 @@ export function datasetProblems(dataset) {
     if ((entry.trigger === "approved_record") !== (entry.scope?.kind === "record")) problems.push(`${where}: approved records, and only they, take the record's scope`);
     if (entry.trigger === "approved_record") problems.push(...affectedProblems(entry, meetings, restricted));
     else if (entry.affected !== undefined) problems.push(`${where}: only approved records list affected items`);
-    // An open-ended case whose answer the world cannot fix in advance ("what happened yesterday") is graded on reach and cost alone.
     if (!Array.isArray(entry.parts) || (entry.parts.length === 0 && entry.expected_outcome !== "not_found" && entry.reach === undefined)) problems.push(`${where}: parts are required unless nothing should be found or the case is graded on reach and cost alone`);
     for (const part of entry.parts ?? []) {
       if (!PART_TYPES.has(part.type) || typeof part.requirement !== "string" || !Array.isArray(part.evidence) || part.evidence.length === 0) problems.push(`${where}/${part.id}: part is invalid`);

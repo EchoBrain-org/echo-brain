@@ -17,11 +17,6 @@ import type {
   RecordPolicyFactProjectorRegistryV1,
 } from "../application/record-policy-fact-projection-v1.js";
 
-/**
- * The protocol-owned verifier is deliberately injected by Authority
- * composition. This workspace verifies no signatures and imports no durable
- * Organization Protocol shape; it only reads the already-proved V4 view.
- */
 export interface RecordRetrievalSourceVerifiedEnvelopeV1
   extends RecordPolicyFactEnvelopeV1 {
   readonly body: RecordPolicyFactEnvelopeV1["body"] & {
@@ -52,7 +47,6 @@ export interface RecordRetrievalSourceSnapshotInputV1 {
   readonly state_lineage_id: string;
   /** Must invoke the protocol's signature and V4 schema verifier. */
   readonly verify_envelope: (value: unknown) => RecordRetrievalSourceVerifiedEnvelopeV1;
-  /** Explicit approval-protocol registry selected by composition. */
   readonly policy_projectors: RecordPolicyFactProjectorRegistryV1;
 }
 
@@ -79,7 +73,6 @@ export interface RecordRetrievalSourceRowV1 {
   };
 }
 
-/** An atom released to the search index, with every immutable Person-v2 proof fact. */
 export interface RecordRetrievalSourceAtomV1 {
   readonly authority_id: string;
   readonly organization_id: string;
@@ -102,9 +95,9 @@ export interface RecordRetrievalSourceAtomV1 {
   readonly authorization_proof_sha256: Sha256Digest;
   readonly reviewer_principal_id: string | null;
   readonly reviewer_membership_id: string | null;
-  /** Immutable project audience facts; effective readers are resolved later. */
+  /** Frozen at approval; who may read is resolved at read time. */
   readonly audience_project_ids: readonly string[];
-  /** Immutable project associations for a caller's explicit project scope. */
+  /** Narrows a project scope; grants no reader. */
   readonly association_project_ids: readonly string[];
 }
 
@@ -115,7 +108,6 @@ export interface RecordRetrievalSourceSnapshotV1 {
     readonly state_lineage_id: string;
   };
   readonly head: RecordRetrievalSourceHeadV1 | null;
-  /** Canonical bytes of the dense rows and atoms handed to a search index build. */
   readonly upstream_input_preimage: string;
   readonly upstream_input_sha256: Sha256Digest;
   readonly rows: readonly RecordRetrievalSourceRowV1[];
@@ -249,12 +241,7 @@ function expectedSignals(
   return Object.freeze(signals);
 }
 
-/**
- * Owners the approver confirmed (ADR-0021), carried by the approval decision
- * reference by signal ID; the approved brief never carries them, and a
- * resolution without the field confirmed none. Read by field, so this
- * workspace names no provider shape.
- */
+/** The approved brief never carries owners; a resolution without `action_owners` confirmed none. */
 function confirmedOwners(reference: unknown): ReadonlyMap<string, string> {
   const owners = (reference as { readonly action_owners?: unknown }).action_owners;
   if (owners === undefined) return new Map();
@@ -269,7 +256,6 @@ function confirmedOwners(reference: unknown): ReadonlyMap<string, string> {
   return result;
 }
 
-/** An action's searchable text names its confirmed owner, so "what does Jules own" matches. */
 function atomText(signal: RecordRetrievalSourceSignalV1, owners: ReadonlyMap<string, string>): string {
   const owner = signal.kind === "action" ? owners.get(signal.id) : undefined;
   return owner === undefined ? signal.text : `${signal.text} Owner: ${owner}.`;
@@ -334,10 +320,6 @@ function materialize(database: Database.Database): MaterializedSnapshot {
   }
 }
 
-/**
- * One verified log row as the snapshot hands it on. Key order is part of
- * `upstream_input_preimage`, so it must not change.
- */
 function sourceRow(
   position: number,
   row: StoredRecordRow,
@@ -368,11 +350,6 @@ function asJsonObject(value: unknown, label: string): JsonObject {
   return value as JsonObject;
 }
 
-/**
- * A V4-only, permission-neutral retrieval-source snapshot port. It makes no live
- * membership decision: it carries the exact immutable policy facts which the
- * search index builder will scope before indexing.
- */
 export class RecordRetrievalSourceSnapshotPortV1 {
   constructor(private readonly database: Database.Database) {}
 
@@ -526,7 +503,7 @@ export class RecordRetrievalSourceSnapshotPortV1 {
           invalid("project-readable record lacks immutable audience or association facts");
         }
       } else if (audience_project_ids.length !== 0) {
-        // A record its approver alone reads may be filed in projects (ADR-0049), but names no audience project.
+        // Association alone is valid: a record its approver alone reads may be filed in projects.
         invalid("non-project record has project audience or association facts");
       }
       let reviewerPrincipal: string | null = null;
@@ -708,7 +685,6 @@ export class RecordRetrievalSourceSnapshotPortV1 {
     const frozenAtoms = Object.freeze(atoms);
     const upstream_input_preimage = canonicalJson({
       schema_version: 1,
-      // Legacy digest-domain literal: renaming it would invalidate existing generations.
       kind: "echo-clean-v4-layer1-snapshot-input",
       coordinates,
       rows: frozenRows,

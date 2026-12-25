@@ -63,7 +63,7 @@ type InternalProjectStoreV1 = {
   readonly validateSource: (row: SourceRow) => void;
 };
 let transactionActive = false;
-/** Notes as the V3 submit stores them; the V18 table may still hold a retired V2 row, which no read finds. */
+/** The table may still hold retired version 2 rows, which no read may find. */
 const SELECT_SOURCE = 'SELECT submission.* FROM authority_person_updates_v2 AS submission WHERE submission.request_version = 3';
 
 function denied(code: 'not_found' | 'unauthorized' | 'conflict' | 'stale_access_state' | 'rate_limited' = 'not_found'): never {
@@ -82,7 +82,6 @@ function withoutCheckedAt(actor: PersonAccessAuthorization): string {
   return canonicalJson(rest);
 }
 function binary(a: string, b: string): number { return Buffer.compare(Buffer.from(a), Buffer.from(b)); }
-/** The projects a person is an active member of in these statuses, newest first: what the V2 project list pages through. */
 function memberProjects(database: Database.Database, person: AuthorityPersonMembershipBinding, statuses: readonly ProjectStatusV2[]): ProjectRow[] {
   return database.prepare(`SELECT project.project_id, project.organization_id, project.name, project.created_at, project.status, grant.role
     FROM authority_projects_v1 AS project JOIN authority_project_memberships_v1 AS grant
@@ -92,7 +91,6 @@ function memberProjects(database: Database.Database, person: AuthorityPersonMemb
     ORDER BY project.created_at DESC, project.project_id ASC`).all(person.organization_id, person.membership_id, JSON.stringify(statuses)) as ProjectRow[];
 }
 
-/** The change check's read of one person's projects. */
 interface ProjectChangeViewV1 {
   readonly grants: readonly ProjectMembershipGrantV1[];
   readonly projects: readonly { readonly project_id: ProjectIdV1; readonly name: string; readonly status: ProjectStatusV2; readonly role: ProjectRoleV1 }[];
@@ -108,12 +106,7 @@ export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositor
   withWriteTransaction<T>(operation: (transaction: ProjectContextWriteTransactionV1) => T): T {
     return this.transaction(true, operation as (transaction: ProjectContextReadTransactionV1 | ProjectContextWriteTransactionV1) => T);
   }
-  /**
-   * The change check's read of a person's projects. It runs only inside the
-   * check's own read transaction, which it never opens, ends or upgrades, and it writes no audit row: the check returns no
-   * content, and the project list read it may trigger is audited as ever. An inactive membership is refused as
-   * `captureAuthorization` refuses it.
-   */
+  /** Writes no audit row, because the change check returns no content. */
   personChangeView(actor: PersonAccessAuthorization): ProjectChangeViewV1 {
     if (!this.database.inTransaction || transactionActive) throw new Error('The change check reads projects inside its own read transaction');
     const grants = Object.freeze(this.grantsOf(actor));
@@ -149,7 +142,6 @@ export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositor
     if (revision === undefined) throw new Error('project authorization state is missing');
     return { grants: immutable(grants), digest: canonicalSha256({ revision: revision.revision, grants, person_state_sha256: actor.person_state_sha256 }) };
   }
-  /** This active person's active project grants; an inactive membership is refused. */
   private grantsOf(actor: PersonAccessAuthorization): ProjectMembershipGrantV1[] {
     this.assertActive(actor);
     return this.database.prepare(`SELECT grant.project_id, grant.project_membership_id, grant.organization_id, grant.principal_id, grant.membership_id, grant.role
@@ -317,11 +309,6 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
     this.open(); this.require(snapshot, 'organization_directory');
     return this.store.issue(snapshot, 'organization_directory', validateOrganizationDirectoryV1({ schema_version: 1, kind: 'echo-organization-directory-v1', ...this.directoryPage(snapshot, request) }));
   }
-  /**
-   * One keyset page of the snapshot person's own organization's active
-   * members, by display name. Both directories share it; the cursor scope binds
-   * the operation, project (if any), query, limit and requesting tenure.
-   */
   private directoryPage(snapshot: ProjectAuthorizationSnapshotV1, input: { readonly query?: string; readonly limit?: number; readonly cursor?: string }): { items: { membership_id: string; display_name: string }[]; next_cursor: string | null } {
     const limit = input.limit ?? 10; const scope = cursorScope(snapshot, limit, input.query); const position = decodeProjectCursorV1(input.cursor, scope);
     const terms = input.query === undefined ? [] : projectSearchTermsV1(input.query);
@@ -332,7 +319,7 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
     const page = remaining.slice(0, limit);
     return { items: page, next_cursor: next(remaining, page, limit) ? encodeProjectCursorV1(scope, [page.at(-1)!.display_name, page.at(-1)!.membership_id]) : null };
   }
-  /** Like a document status, the full receipt needs a current grant on every project it names (ADR-0023). */
+  /** The full receipt names projects, so the caller needs a current grant on every one of them. */
   uploadStatusV3(snapshot: ProjectAuthorizationSnapshotV1, requestId: string): PersonUpdateStatusResultV3 {
     this.open(); this.require(snapshot, 'upload_status_v3'); if (snapshot.scope.operation !== 'upload_status_v3' || snapshot.scope.request_id !== requestId) throw new Error('project context scope mismatch'); const row = this.store.sourceOwned(snapshot.person, requestId); if (row === undefined) denied();
     const association_project_ids = storedProjectIdsV1(row.submitted_association_project_ids_json); const audience = storedUploadAudienceV3(row);
@@ -340,7 +327,7 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
     if (!named.every((project_id) => snapshot.grants.some((grant) => grant.project_id === project_id))) {
       return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateSavedV3({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, status: 'stored' }));
     }
-    // No search metadata is made any more; the exact-key status keeps `metadata` as a constant for released clients.
+    // Wire shape: released clients require the `metadata` key, so it stays as a constant.
     return this.store.issue(snapshot, 'upload_status_v3', validatePersonUpdateStatusV3({ schema_version: 3, kind: 'echo-person-update-status-v3', request_id: row.request_id, context_id: row.context_id, received_at: row.received_at, association_project_ids, audience, status: 'stored', metadata: 'ready' }));
   }
   revalidateAndAuditRelease<Response extends ProjectReadResponseV1>(snapshot: ProjectAuthorizationSnapshotV1, currentActor: PersonAccessAuthorization, response: Response): Response { this.open(); this.known(snapshot); return this.store.release(snapshot, currentActor, response); }
@@ -484,7 +471,7 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
   }
   private require(snapshot: ProjectAuthorizationSnapshotV1, operation: ProjectAuthorizationScopeV1['operation'], projectId?: ProjectIdV1): void { this.known(snapshot); if(snapshot.scope.operation!==operation || (projectId!==undefined && projectOf(snapshot.scope)!==projectId)) throw new Error('project context scope mismatch'); }
   private requireLead(snapshot: ProjectAuthorizationSnapshotV1, projectId: ProjectIdV1): void { if(!snapshot.grants.some(g=>g.project_id===projectId&&g.role==='lead'))denied(); }
-  /** Archive leaves all existing grants readable, but cannot accept new content. */
+  /** An archived project stays readable but accepts no new content. */
   private requireActiveProject(organizationId: string, projectId: ProjectIdV1): void {
     if (!this.store.database.prepare(`SELECT 1 FROM authority_projects_v1 WHERE organization_id = ? AND project_id = ? AND status = 'active'`).get(organizationId, projectId)) denied();
   }

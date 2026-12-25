@@ -14,10 +14,8 @@ import { recordProjectAuthorizationOfGrantsV1 } from './person-record-project-sc
 import type { PersonReadableDecisionProjectsV1 } from './person-record-search-route.js';
 
 /**
- * Fingerprints only rows the caller may read, through the same policy as the read each area stands for, so it moves
- * only with activity the caller can see: no global position, counter or revision goes into it. One deferred read
- * transaction: no `BEGIN IMMEDIATE`, no live tool read and no audit row, since it releases nothing. Reviews that
- * cannot be read now are none, and are reported; the other areas still answer.
+ * Only rows the caller may read are fingerprinted: a global position, counter or revision would reveal activity they
+ * cannot see. Nothing is released, so there is no write lock and no audit row.
  */
 export interface CreatePersonChangesV1Options {
   readonly database: Database.Database;
@@ -27,12 +25,11 @@ export interface CreatePersonChangesV1Options {
   readonly people: Pick<SqliteOpenItemPeopleV1, 'people' | 'leadsAny'>;
   readonly records: PersonReadableDecisionProjectsV1;
   readonly reviews?: () => Promise<PersonReviewStatusesV1>;
-  /** One content-free line of JSON on standard error by default. */
   readonly on_reviews_failure?: (event: PersonChangesReviewsFailureV1) => void;
   readonly runs?: Pick<SqliteTriggerRunsV1, 'list'>;
   readonly now?: () => Date;
 }
-/** `code` is the error's Authority code, `error` otherwise. */
+/** Content-free: `code` is an error code, never a message. */
 export interface PersonChangesReviewsFailureV1 { readonly kind: 'person_changes_reviews'; readonly reason: 'ready' | 'read'; readonly code: string }
 
 function fingerprint(tuples: readonly (readonly (string | null)[])[]): Sha256Digest {
@@ -54,26 +51,25 @@ export function createPersonChangesV1(options: CreatePersonChangesV1Options): Pe
   return Object.freeze({
     async read(input: Parameters<PersonChangesHttpApplicationV1['read']>[0]): Promise<PersonChangesV1> {
       input.signal?.throwIfAborted();
-      // Made ready first: everything after it reads synchronously, inside the one read transaction.
+      // Awaited first: a better-sqlite3 transaction must stay synchronous.
       const reviewsOf = await reviewsReader();
       input.signal?.throwIfAborted();
       if (options.database.inTransaction) throw new Error('The change check opens its own read transaction');
       const { areas, soon } = options.database.transaction(() => {
         const authorization = options.sessions.authenticateAccess({ access_token: input.access_token });
         const view = options.projects.personChangeView(authorization);
-        // A capture of its own would need a transaction of its own.
+        // Capturing grants here would open a second transaction, which cannot nest.
         const projects = recordProjectAuthorizationOfGrantsV1(view.grants);
         const records = { readableDecisions: (lookup: { readonly access_token: string; readonly record_sha256s: readonly Sha256Digest[] }) => options.records.readableDecisionProjects({ ...lookup, projects }) };
         const viewer = openItemViewerV1(input.access_token, authorization);
         const involved = visiblePersonalOpenItemsV1({ items: options.items, records, people: options.people }, viewer, 'involved').assessed;
         const reviews = reviewTuples(reviewsOf, authorization);
-        // A lapsed attempt reads pending.
         const at = now().toISOString();
         const checks = (options.runs?.list(authorization) ?? []).map(run => [run.run_id, triggerRunStateAtV1(run, at)] as const);
         return {
           areas: {
             projects: fingerprint(view.projects.map(project => [project.project_id, project.name, project.status, project.role])),
-            // Its creator can also change a chat follow-up's line and due date.
+            // Only a chat follow-up's line and due date can be edited after it is written.
             follow_ups: fingerprint(involved.map(({ row }) => [row.item_id, row.state, row.owner_membership_id, row.owner_set_at, row.state_set_at, row.sent_at,
               ...(openItemIsFromChatV1(row) ? [row.expected, row.due_on] : [])])),
             reviews: fingerprint([...reviews, ...checks]),

@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Opt-in real-model gate on Ask's built writer (README.md, pre-registered). For each case of a case set, Ask runs as the
- * kernel runs it, its answer in blocks (answer layout v2, ADR-0051), over a scripted desk: a writer that answers nothing
- * first records the writer's exact prompts with no network call, then each trial runs Ask through the kernel end to end,
- * only the writer's call going to the model through the shipped generation bundle (or the personal Claude account
- * writer). The answer the kernel releases is graded deterministically: the block cases (cases.json) by grade.mjs, rules
- * 1 to 5, the wording cases (wording-cases.json) by wording.mjs, its three rules, the follow-up cases by follow-ups.mjs,
- * and the list cases (lists-cases.json) by lists.mjs, from the writer's own reply beside the released answer. A block or
- * list run's report keeps full traces: all data is synthetic.
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,16 +15,6 @@ const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 
 const checkCounts = (checks) => Object.fromEntries(Object.entries(checks).map(([name, check]) => [name, `${check.passed}/${check.trials}`]));
 
-/**
- * The pre-registered case sets (README.md): the cases a run loads, the fixture names their desk items carry, when they
- * are asked, whether the report keeps full traces, how a trial is graded and
- * a run summarized and decided, whether a run that does not pass exits 1, the progress line each trial writes and what
- * the command prints of the report.
- *
- * The block cases (`main`) and the list cases keep full traces of every synthetic prompt and reply, from one capture of
- * each case's writer prompts. The wording cases keep, as their own evaluation did, case ids, each trial's statements,
- * lead and grade, the writer prompt's SHA-256 and model metadata: never a prompt or a raw reply, so they need no capture.
- */
 export const CASE_SETS = Object.freeze({
   main: Object.freeze({ file: CASES_FILE, count: CASE_COUNT, load: loadCases, fixture: "blocks", askedAt: (document) => document.asked_at,
     traces: true, exitsOnFailure: false,
@@ -43,7 +23,7 @@ export const CASE_SETS = Object.freeze({
       nothing_lost: result.grade.nothing_lost, fit: result.grade.fit, attempts: result.attempts.length }),
     printed: ({ summary: s, decision }) => ({ summary: { valid: `${s.valid}/${s.trials}`, grounded: `${s.grounded}/${s.trials}`, nothing_lost: `${s.nothing_lost}/${s.trials}`, fit: `${s.fit}/${s.trials}`,
       stable: `${s.stable}/${s.cases}`, valid_at_once: s.valid_at_once, repairs: s.repairs, output_tokens: s.output_tokens }, decision }) }),
-  // The wording cases are asked mid-morning of their today, in their time zone; their wording ships only from a complete run.
+  // Asked mid-morning of the cases' today, in their time zone.
   wording: Object.freeze({ file: WORDING_CASES_FILE, count: Object.values(GROUPS).reduce((total, count) => total + count, 0), load: loadWordingCases, fixture: "wording",
     askedAt: () => "2026-10-26T17:00:00.000Z", traces: false, exitsOnFailure: true,
     grade: (caseDefinition, { response }) => gradeWording(caseDefinition, response),
@@ -51,8 +31,6 @@ export const CASE_SETS = Object.freeze({
     decide: (summary, complete) => Object.freeze({ complete, passes: complete ? summary.wording_ships : null, rules: summary.rules }),
     progress: (result) => ({ kind: "echo-ask-wording-evaluation-progress-v1", case_id: result.case_id, trial: result.trial, outcome: result.outcome, rules: result.grade.rules }),
     printed: ({ summary: s }) => ({ wording_ships: s.wording_ships, rules: Object.fromEntries(Object.entries(s.rules).map(([name, rule]) => [name, `${rule.passed_trials}/${rule.trials}`])), measures: s.measures }) }),
-  // The follow-up cases (ADR-0053): the request saves the follow-ups its writer drafts, so the writer is told to draft
-  // them; a trial is graded on what the release saved. Like the wording cases they keep no prompt or raw reply.
   follow_ups: Object.freeze({ file: FOLLOW_UPS_CASES_FILE, count: FOLLOW_UP_CASE_IDS.length, load: loadFollowUpCases, fixture: "follow-ups",
     askedAt: (document) => document.asked_at, traces: false, exitsOnFailure: true, drafts: true,
     grade: (caseDefinition, { response, drafts }) => gradeFollowUps(caseDefinition, response, drafts),
@@ -60,15 +38,13 @@ export const CASE_SETS = Object.freeze({
     decide: (summary, complete) => Object.freeze({ complete, passes: complete ? summary.passes : null, drafted_on_ordinary_question: summary.drafted_on_ordinary_question }),
     progress: (result) => ({ kind: "echo-ask-follow-ups-evaluation-progress-v1", case_id: result.case_id, trial: result.trial, outcome: result.outcome, checks: result.grade.checks }),
     printed: ({ summary: s, decision }) => ({ passed: `${s.passed}/${s.trials}`, decision, checks: checkCounts(s.checks) }) }),
-  // The list cases (ADR-0054): research lists, so the desk returns a case's listed items as rows; a trial is graded on
-  // the writer's own reply together with the released answer, and a release from code's fallback fails. Full traces.
   lists: Object.freeze({ file: LISTS_CASES_FILE, count: LIST_CASE_IDS.length, load: loadListCases, fixture: "lists", askedAt: (document) => document.asked_at,
     traces: true, exitsOnFailure: true,
     grade: gradeLists, summarize: (trials) => summarizeLists(trials), decide: decideLists,
     progress: (result) => ({ kind: "echo-ask-lists-evaluation-progress-v1", case_id: result.case_id, trial: result.trial, checks: result.grade.checks, attempts: result.attempts.length }),
     printed: ({ summary: s, decision }) => ({ passed: `${s.passed}/${s.trials}`, decision, checks: checkCounts(s.checks) }) }),
 });
-/** A trial makes at most two writer calls: its reply and the kernel's one repair or retry. */
+/** The kernel allows each writer call one repair or retry. */
 const maxModelCalls = (set) => set.count * TRIALS * 2;
 
 export function help() {
@@ -123,33 +99,21 @@ export function parseArgs(argv) {
   return Object.freeze(options);
 }
 
-/**
- * The files a report fingerprints, beside the commit and its uncommitted changes: every case set, the pre-registration
- * and every module the evaluation loads (its own, the kernel's writer, checks and shared modules, the answer contract and
- * the writer routes), found by following its imports.
- */
 const codeFiles = () => Object.freeze(["tools/evals/ask-blocks/cases.json", "tools/evals/ask-blocks/wording-cases.json", "tools/evals/ask-blocks/follow-ups-cases.json", "tools/evals/ask-blocks/lists-cases.json",
   "tools/evals/ask-blocks/README.md", ...importedModules(ROOT, ["tools/evals/ask-blocks/run.mjs"])]);
 
-/**
- * The evidence id of each of an answer's citations, as the writer saw it: the case item the citation cites, found by its
- * citation key, is `E1` to `En` in the order research opened the items (researchStep). A citation of no case item is
- * named as one, so grading finds it among nothing the writer was given.
- */
+/** `E1` to `En` must follow the order research opens the items (researchStep). */
 export function evidenceIdsOf(citations, items) {
   const byKey = new Map(items.map((item, at) => [personAnswerCitationKeyV8(item.citation), `E${at + 1}`]));
   return Object.freeze(citations.map((entry, at) => byKey.get(personAnswerCitationKeyV8(entry.citation)) ?? `citation ${at + 1}`));
 }
 
-/** The items of a case the desk's list returns, in order: those it marks `listed` (the list cases'). */
 const listedOf = (caseDefinition, items) => items.filter((_, at) => caseDefinition.items[at].listed === true);
 
-/** The writer's prompts and reply schema for one traced case, recorded through the kernel with a writer that answers nothing. */
 export async function captureWriterPrompts(caseDefinition, document, generation, set = CASE_SETS.main) {
   let captured = null;
   const { model } = scriptedModel(caseDefinition, (input) => {
     captured ??= Object.freeze({ system_prompt: input.system_prompt, user_prompt: input.user_prompt, schema: input.schema });
-    // A reply that says nothing, in layout v2's shape.
     return { value: { blocks: [], not_found: [caseDefinition.research.need ?? caseDefinition.research.needs[0]] }, finish_reason: "stop", usage: null, provider_latency_ms: null };
   }, "the capture runs only research and the Ask writer");
   const items = caseItems(set.fixture, caseDefinition);
@@ -159,22 +123,12 @@ export async function captureWriterPrompts(caseDefinition, document, generation,
   return captured;
 }
 
-/**
- * One trial (README.md, "Procedure"): Ask on one case of `set` through the kernel end to end with answer layout v2,
- * research scripted and each writer call sent to the route. The kernel reads, checks, repairs and releases; the harness
- * adds no repair, keeps each call's usage and its system prompt's digest, reads the released answer's blocks and grades
- * it as `set` does: a block case against `evidence`, what the writer was given, and a list case on the writer's own
- * last reply beside the release and the run's fallback count (its last audit entry's). A traced trial also keeps each call's raw
- * reply and prompts (those `prompts` recorded, or its own when the kernel asked with others, as for a repair) and the
- * released answer; a wording trial keeps only its outcome and gaps beside its grade (`prompts` is null).
- */
 export async function runTrial(set, caseDefinition, trial, prompts, evidence, document, structuredOutput, generation) {
   const items = caseItems(set.fixture, caseDefinition);
   const attempts = [];
   const recorded = prompts === null ? null : sha256(prompts.system_prompt);
   const { model } = scriptedModel(caseDefinition, async (input) => {
     const attempt = attempts.length + 1;
-    // A repair names what the kernel found wrong with the reply before it; a retry repeats a call that failed.
     const problem = JSON.parse(input.user_prompt).validation_error;
     if (set.traces && typeof problem === "string" && attempts.length > 0) attempts.at(-1).problems = [problem];
     const systemPromptSha256 = sha256(input.system_prompt);
@@ -184,11 +138,9 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
     const started = performance.now();
     try {
       const observed = await observedGeneration(structuredOutput, input);
-      // A wording trial keeps only provider metadata: `observed.value` is never copied.
       attempts.push({ ...asked, ...(set.traces ? { value: observed.value } : {}), ...generationMetadata(observed), elapsed_ms: Math.round(performance.now() - started) });
       return observed;
     } catch (error) {
-      // The kernel meets the route's failure as it would in production: it retries, falls back or stops.
       attempts.push({ ...asked, error: safeError(error, { withUsage: true }), elapsed_ms: Math.round(performance.now() - started) });
       throw error;
     }
@@ -197,23 +149,21 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
   let error;
   const drafts = [];
   const followUps = set.drafts === true ? { request_id: `ask_eval-${caseDefinition.id}-${trial}`, sink: { save: (saved) => { drafts.push(...saved); } } } : undefined;
-  // The run's audit entries: the last one counts the times code answered in the writer's place.
   const audits = [];
   try {
     response = await caseAsk(items, document, set.askedAt(document), model, generation, followUps, { listed: listedOf(caseDefinition, items), on_audit: (entry) => { audits.push(entry); } })
-      // No clock of the trial's own: as in the product, only a model call or read that goes silent stops an Ask.
+      // No clock here: in the product only a call or read that goes silent stops an Ask.
       .answer({ question: caseDefinition.question });
   } catch (caught) {
     error = safeError(caught);
   }
-  // Only a release that follows a writer's reply is read: one with no reply is code's fallback, not the writer's answer.
+  // A release with no writer reply is code's fallback, not the writer's answer.
   const read = response === null || !attempts.some((entry) => entry.error === undefined) ? null : readReleased(response, evidenceIdsOf(response.citations, items));
   for (const [at, entry] of attempts.entries()) {
     const last = at === attempts.length - 1;
     entry.valid = last && read?.valid === true;
     if (set.traces && last && entry.error === undefined && read !== null && !read.valid) entry.problems = read.problems;
   }
-  // The writer's own reply, for a traced set: its last call that did not fail.
   const reply = set.traces ? attempts.filter((entry) => entry.error === undefined).at(-1)?.value ?? null : null;
   const grade = set.grade(caseDefinition, { read, response, evidence, drafts, reply, fallbacks: audits.at(-1)?.fallbacks ?? null });
   const kept = set.traces ? { attempts, read, response }
@@ -222,7 +172,6 @@ export async function runTrial(set, caseDefinition, trial, prompts, evidence, do
     ...(error === undefined ? {} : { error }), grade });
 }
 
-/** A trial whose writer gave no reply the kernel released from: the Ask failed, or every writer call did. */
 const withoutReply = (trial) => trial.error !== undefined || !trial.attempts.some((attempt) => attempt.error === undefined);
 
 export async function run(options, dependencies = {}) {
@@ -234,11 +183,10 @@ export async function run(options, dependencies = {}) {
   const { route, loaded } = writerRoute(options, dependencies.loaded);
   const model = Object.freeze({ route, adapter_id: loaded.generation.generation_adapter_id, answer_model: loaded.generation.answer_model });
   const progress = dependencies.progress ?? ((line) => process.stderr.write(line));
-  // For a block run, the writer's prompts, from one capture a case, and the evidence each case's answers are graded against.
   const prompts = new Map();
   if (set.traces) for (const caseDefinition of cases) prompts.set(caseDefinition.id, await captureWriterPrompts(caseDefinition, document, loaded.generation, set));
 
-  // Trials interleave cases, so a slow route slows every case alike.
+  // Trials interleave the cases, so a slow route slows every case alike.
   const tasks = [];
   for (let trial = 1; trial <= options.trials; trial += 1) {
     for (const caseDefinition of cases) {
@@ -253,12 +201,9 @@ export async function run(options, dependencies = {}) {
   const trials = await pooled(tasks, options.concurrency);
 
   const identityAfter = codeIdentity(ROOT, codeFiles());
-  // Only every case of the set, three trials each, decides its gate.
   const complete = cases.length === set.count && options.trials === TRIALS;
   const summary = set.summarize(trials, complete);
   const observedAt = new Date().toISOString();
-  // A block run's prompts, by digest, and the block catalog and schema the kernel's writer was given; a wording run's
-  // writer prompt digests alone.
   const systemPrompts = {};
   const casePrompts = Object.fromEntries([...prompts].map(([caseId, entry]) => {
     const hash = sha256(entry.system_prompt);
@@ -301,7 +246,6 @@ if (invokedDirectly) {
     else {
       const { reportPath, report } = await run(options);
       process.stdout.write(`${JSON.stringify({ report_path: reportPath, route: report.model.route, complete: report.complete, ...CASE_SETS[report.case_set].printed(report) })}\n`);
-      // A wording, follow-up or list run that does not pass exits 1, as the wording evaluation did; a block run exits 0.
       if (CASE_SETS[report.case_set].exitsOnFailure && report.decision.passes !== true) process.exitCode = 1;
     }
   } catch (error) {

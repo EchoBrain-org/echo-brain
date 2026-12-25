@@ -5,29 +5,21 @@ import type { AgenticEvidenceBundleV1 } from "./agentic-evidence-bundle-v1.js";
 import { isAbort, type AgenticModelCallV1, type AgenticModelGateV1 } from "./agentic-model-gate-v1.js";
 import type { StructuredGenerationJsonSchema } from "./structured-generation-v1.js";
 
-/**
- * A renderer never reads anything new: no desk, no search, no open, only the bundle, and it cites only bundle items. When
- * the model fails it still ends with an honest result that needs no model.
- */
+/** A renderer reads and cites only the bundle, and still returns a result when the model fails. */
 export interface AgenticRenderInputV1<In> {
   readonly bundle: AgenticEvidenceBundleV1;
   readonly trigger_input: In;
   readonly gate: AgenticModelGateV1;
-  /**
-   * Bytes a user prompt may fill beside `system_prompt` and the reply (the model's own maximum output) in the model's
-   * context window.
-   */
+  /** Bytes a user prompt may fill beside the system prompt and the reply in the model's context window. */
   readonly prompt_budget: (system_prompt: string) => number;
   readonly signal: AbortSignal;
-  /** Called once, before any model call, with the short ids the renderer chose to show the model. */
+  /** Call once, before any model call. */
   readonly on_context?: (selected: readonly string[]) => void;
 }
 
 export interface AgenticRenderOutputV1<Out> {
   readonly result: Out;
-  /** In citation order. */
   readonly cited: readonly string[];
-  /** Only a follow-up's resolver asks which one (ADR-0047): no renderer does. */
   readonly outcome: Exclude<PersonAnswerResponseV8["outcome"], "clarify">;
   readonly fallbacks: number;
   readonly answer_sha256: Sha256Digest;
@@ -37,7 +29,6 @@ export interface AgenticRendererV1<In, Out> {
   render(input: AgenticRenderInputV1<In>): Promise<AgenticRenderOutputV1<Out>>;
 }
 
-/** Null when the gate has stopped; `value` is null when the replies stayed unusable. A cancel or a stall still throws. */
 export async function callRendererModelV1<T>(input: AgenticRenderInputV1<unknown>, call: AgenticModelCallV1, system: string, user: unknown, schema: StructuredGenerationJsonSchema, parse: (value: unknown) => T): Promise<{ readonly value: T | null } | null> {
   const stats = input.gate.stats();
   if (stats.stopped) return null;

@@ -2,27 +2,23 @@ import type { PersonMeetingRefV1 } from './person-list-v1.js';
 import type { PersonOpenItemKindV1, PersonOpenItemStateV1 } from './person-runs-v1.js';
 import { asEnumerableRecord, assertDigest, assertExactKeys, assertTimestamp, boundedLine as line, fail, oneOf, openItemId as itemId } from './validation.js';
 
-/** Names the item and nothing else: what it says is read again, under the viewer's own access, wherever it is shown. */
+/** Names the item only: its content is read again, under the viewer's own access, wherever it is shown. */
 export interface PersonFollowUpCitationV1 {
   readonly kind: 'follow_up';
   readonly item_id: string;
 }
 
-/** Opens the runs API's `item` read, under the viewer's access. */
 export type PersonFollowUpRefV1 = `follow_up:itm_${string}`;
 
-/** The follow-up's decision, only for an asker who reads that decision now. */
+/** Present only for an asker who can read that decision now. */
 export interface PersonFollowUpDecisionV1 {
   readonly title: string;
   readonly first_line?: string;
-  /** The approved meeting the decision is in. Server-held, like every desk ref: never shown to a model. */
+  /** Server-held: never shown to a model. */
   readonly ref: PersonMeetingRefV1;
 }
 
-/**
- * `title` is the item's title in its tool only when the asker opened it there in this request, else ECHO's `expected` phrase;
- * `due_at` comes only with a title read from the tool. The other fields are ECHO's own row facts.
- */
+/** Privacy: the tool's title and due date appear only when the asker opened the item there in this request. */
 export interface PersonFollowUpEvidenceV1 {
   readonly item_id: string;
   readonly kind: PersonOpenItemKindV1;

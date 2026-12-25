@@ -47,7 +47,7 @@ type CoreV1 = {
   } | undefined;
   ownerProposals(id: string): readonly { readonly signal_id: string }[];
 };
-/** The frozen snapshot's decisions then actions, in brief order: the items a Slack approval routes. Undefined when it does not read so. */
+/** Decisions then actions, in brief order: the approval core refuses any other. */
 function routedSignals(snapshotJson: string): readonly string[] | undefined {
   try {
     const brief = (JSON.parse(snapshotJson) as { readonly approved_payload?: { readonly brief?: Readonly<Record<string, unknown>> } }).approved_payload?.brief;
@@ -91,10 +91,6 @@ function target(value: unknown): TargetV1 | undefined {
     return undefined;
   return record as unknown as TargetV1;
 }
-/**
- * A target-bound Slack click adapter. It decides only through approval core decide(), approving as suggested, and only while
- * the suggestion is the destination its card showed; otherwise it marks that open card for redraw and decides nothing.
- */
 export function createSlackApprovalClickV1(options: {
   readonly database: Database.Database;
   readonly core: CoreV1;
@@ -109,7 +105,7 @@ export function createSlackApprovalClickV1(options: {
   const presentation = options.database.prepare(
     "SELECT target_json,dm_channel_id,message_ts FROM authority_approval_presentations_v1 WHERE approval_id=? AND surface='slack' AND delivery='posted'",
   );
-  // The presenter redraws a posted card whose card_sha256 is cleared (its first-draw path); an open one is otherwise drawn once.
+  // The presenter draws an open card once, and again only when its card_sha256 is cleared.
   const redrawCard = options.database.prepare(
     "UPDATE authority_approval_presentations_v1 SET card_sha256=NULL,updated_at=? WHERE approval_id=? AND surface='slack' AND delivery='posted' AND shows='open'",
   );
@@ -158,13 +154,10 @@ export function createSlackApprovalClickV1(options: {
     const proposal = options.core.proposal(click.approval_id);
     if (proposal === undefined || !sameActor(current, proposal.reviewer))
       return { outcome: "refused" };
-    // Slack approves as suggested: every decision and action goes to the frozen suggestion the reviewer can read now, or to
-    // the reviewer alone when there is none. Choosing per item happens in the ECHO desktop app.
     const signals = routedSignals(proposal.snapshot_json);
     if (signals === undefined) return { outcome: "refused" };
     const suggestion = [...proposal.project_ids];
-    // Approve sends every item where the card said. A suggestion that changed since it was drawn (a project the reviewer
-    // joined or left) decides nothing: the card is redrawn with where Approve sends the items now.
+    // The reviewer may have joined or left a project since the card was drawn, so it may show the wrong destination.
     if (click.action === "approve" && proposal.status === "pending" && slackApprovalDestinationSha256V4(suggestion) !== click.destination_sha256) {
       redrawCard.run(new Date().toISOString(), click.approval_id);
       options.redraw(click.approval_id);

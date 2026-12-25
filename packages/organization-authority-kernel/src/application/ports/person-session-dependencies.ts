@@ -70,18 +70,13 @@ export interface VerifiedOidcIdentityToken {
 
 export type OidcAuthorizationCodeResult =
   | { kind: "verified"; token: VerifiedOidcIdentityToken }
-  /** Failure known before the authorization code could have been redeemed. */
   | { kind: "retryable_before_redemption" }
-  /** Redemption or verification reached a terminal, non-replayable result. */
   | { kind: "terminal_failure" };
 
 export interface PersonSessionOidcProvider {
   /**
-   * Redeems and cryptographically verifies one code. Upstream tokens and the
-   * ID-token bytes remain inside this request-local adapter call. The adapter
-   * must return `retryable_before_redemption` only when it knows redemption did
-   * not occur. Throws, unknown results, and every failure after redemption may
-   * have begun are conservatively terminalized by the application.
+   * Return `retryable_before_redemption` only when the code was certainly not redeemed: it is single use.
+   * Upstream tokens and the ID-token bytes must stay inside this call.
    */
   redeemAuthorizationCode(input: {
     configuration: FrozenPersonSessionOidcConfiguration;

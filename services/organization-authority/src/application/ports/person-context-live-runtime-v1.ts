@@ -7,18 +7,12 @@ import type { PersonLiveSourceDescriptorV2 } from '@echo-brain/organization-auth
 import type { TicketOwnerAccountsV1 } from './ticket-owner-accounts-v1.js';
 import type { PersonSourceCheckV1 } from './person-source-check-v1.js';
 
-/** Current ECHO-project grant; each provider resolves its own external mapping. */
 export type PersonContextProjectAuthorizationV1 = (access_token: string, project_id: string) => Readonly<{ role: 'lead' | 'member'; authorization_sha256: Sha256Digest }>;
-/**
- * The current names of those of `project_ids` the asker can see, as `PersonContextProjectAuthorizationV1` grants them
- * (research tool contract v1). Any other id is left out. Read locally with no provider call: a tool container names the
- * ECHO projects mapped to it with these.
- */
+/** Leaves out every id the asker cannot see. */
 export type PersonContextProjectNamesV1 = (access_token: string, project_ids: readonly string[]) => ReadonlyMap<string, string>;
 export interface PersonContextLiveApplicationV1<C extends PersonLiveEvidenceCitationV1> {
   source(input: { readonly project_id?: string; readonly access_token: string; readonly audit: PersonLiveEvidenceAuditV1<C>; readonly signal?: AbortSignal }): Promise<PersonLiveEvidenceSourceV1<C> | undefined>;
 }
-/** The selecting root owns provider construction; the API root supplies current grants. */
 interface OpenedPersonContextLiveRuntimeV1<C extends PersonLiveEvidenceCitationV1> {
   readonly application: PersonContextLiveApplicationV1<C>;
   readonly connection_http: ProviderHttpApplicationV1;
@@ -29,18 +23,14 @@ type PersonContextLiveRuntimeFactoryV1<C extends PersonLiveEvidenceCitationV1> =
   authenticateAccess(input: { readonly access_token: string }): PersonAccessAuthorization;
 }, authorize_project: PersonContextProjectAuthorizationV1) => OpenedPersonContextLiveRuntimeV1<C>;
 
-/** Registration separates provider identity from the evidence kind it returns. */
 export interface PersonLiveConnectorDefinitionV1 {
   readonly descriptor: PersonLiveSourceDescriptorV2;
   readonly scopes: readonly ('global' | 'project')[];
-  /** A connector whose containers name their mapped ECHO projects reads `project_names`; any other ignores it. */
   open(authentication: Parameters<PersonContextLiveRuntimeFactoryV1<PersonLiveEvidenceCitationV1>>[0], authorize_project: PersonContextProjectAuthorizationV1, project_names?: PersonContextProjectNamesV1): OpenedPersonLiveConnectorV1;
 }
 export interface OpenedPersonLiveConnectorV1 extends Omit<OpenedPersonContextLiveRuntimeV1<PersonLiveEvidenceCitationV1>, 'connection_http'> {
   readonly connection_http?: ProviderHttpApplicationV1;
-  /** A ticket tool's assignee accounts, for matching an impact check's owners to members; absent for tools without them. */
   readonly owners?: TicketOwnerAccountsV1;
-  /** What the Ask source check reads of the tool's tickets or pages (ADR-0047); absent for tools it does not check. */
   readonly checks?: PersonSourceCheckV1;
 }
 export interface PersonLiveConnectorSourceV1 extends Omit<PersonLiveConnectorDefinitionV1, 'open'> {

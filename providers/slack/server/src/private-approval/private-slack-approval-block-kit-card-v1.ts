@@ -16,13 +16,12 @@ export interface PrivateSlackApprovalBlockKitCardInputV1 {
   readonly approval_id: string;
   readonly meeting_title: string;
   readonly decision_groups: readonly PrivateSlackApprovalDecisionGroupV1[];
-  /** V1 actions deliberately have no assignee, relation, or deadline presentation. */
   readonly ungrouped_actions?: readonly PrivateSlackApprovalReviewItemV1[];
   readonly ungrouped_rationales?: readonly PrivateSlackApprovalReviewItemV1[];
 }
 
 interface PrivateSlackApprovalReviewV1 {
-  /** Plain-text review for the card's notification and assistive-tool alternative; the card appends its own control instructions. */
+  /** Slack uses this text for notifications and assistive tools. */
   readonly text: string;
   readonly blocks: readonly Readonly<Record<string, unknown>>[];
 }
@@ -45,7 +44,6 @@ function invalid(detail: string): never {
   throw new Error(`private approval Block Kit card ${detail}`);
 }
 
-/** Text Slack shows as given: canonically trimmed, non-empty, bounded, and free of control characters. */
 function checkText(value: string, maximum: number, label: string, controls = DISPLAY_CONTROLS): void {
   if (typeof value !== "string" || value.length === 0 || value !== value.trim() || value.length > maximum || controls.test(value)) {
     invalid(`${label} must be canonically trimmed, bounded display text`);
@@ -57,10 +55,6 @@ function checkItem(item: PrivateSlackApprovalReviewItemV1, label: string): void 
   checkText(item.evidence_reference, MAX_SECTION, `${label}.evidence_reference`);
 }
 
-/**
- * Refuses a review Slack cannot show as given. The presenter builds the input's shape itself from the frozen snapshot,
- * so what is checked here are that snapshot's values: the approval id, every text, and the card's block count.
- */
 function validateInput(input: PrivateSlackApprovalBlockKitCardInputV1): void {
   if (typeof input.approval_id !== "string" || input.approval_id.length > MAX_APPROVAL_ID || !IDENTIFIER.test(input.approval_id)) {
     invalid("approval_id must be a bounded canonical identifier");
@@ -168,7 +162,6 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** Builds the complete review a card shows above its approval controls. */
 export function buildPrivateSlackApprovalReviewV1(
   input: PrivateSlackApprovalBlockKitCardInputV1,
 ): PrivateSlackApprovalReviewV1 {

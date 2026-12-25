@@ -8,15 +8,10 @@ const BOT_TOKEN_PATTERN = /^xoxb-/;
 const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
 const MAXIMUM_CONNECT_SESSION_TOKEN_LENGTH = 4096;
 
-/**
- * Configuration for one environment's Nango integration. `secret_key` comes
- * from a private credential file (`readPrivateAuthorityCredential`) and must
- * never be logged; this module never includes it in a thrown message.
- */
 export interface NangoConfigurationV1 {
-  readonly base_url: string; // https origin, default "https://api.nango.dev"
+  readonly base_url: string;
   readonly secret_key: string; // from a private credential file; never logged
-  readonly integration_key: string; // /^[a-z0-9][a-z0-9_-]{0,63}$/
+  readonly integration_key: string;
 }
 
 export class NangoClientErrorV1 extends Error {
@@ -29,19 +24,14 @@ export class NangoClientErrorV1 extends Error {
   }
 }
 
-/**
- * The fields ECHO reads out of a Nango Slack connection. All response-shape
- * knowledge for a connection lives in `parseNangoSlackConnectionV1` below, so
- * a correction once a real Nango response is observed touches one place.
- */
 export interface NangoSlackConnectionV1 {
   readonly connection_id: string;
   readonly tags: Readonly<Record<string, string>>;
-  readonly team_id: string; // T…
-  readonly app_id: string; // A…
-  readonly bot_user_id: string; // U…
-  readonly granted_scopes: readonly string[]; // sorted, from raw.scope
-  readonly bot_token: string; // xoxb-… (only held in memory by callers)
+  readonly team_id: string;
+  readonly app_id: string;
+  readonly bot_user_id: string;
+  readonly granted_scopes: readonly string[];
+  readonly bot_token: string; // callers hold it in memory only
 }
 
 export interface NangoConnectionClientV1 {
@@ -85,16 +75,9 @@ function invalidConnection(): never {
 }
 
 /**
- * Parses one Nango connection response down to the fields ECHO needs.
- * Spike-sensitive: that `credentials.raw` carries the Slack
- * `oauth.v2.access` response verbatim and `credentials.access_token` is the
- * bot token is assumed, not observed, since ADR-0025's phase-0 spike is
- * unrecorded. Strict: throws
- * `NangoClientErrorV1("invalid_response", …)` for any missing or malformed
- * field, and never includes a candidate value (including the bot token) in
- * its thrown message. Refuses an
- * Enterprise-Grid org-wide install (`is_enterprise_install: true`), so no
- * caller sees one; a single-workspace install inside a Grid org is accepted.
+ * Expects `credentials.raw` to be Slack's `oauth.v2.access` response and `credentials.access_token` its bot token.
+ * `is_enterprise_install` marks an org-wide install; a single-workspace install inside a Grid org is accepted.
+ * Errors never carry a candidate value, since one may be the bot token.
  */
 export function parseNangoSlackConnectionV1(value: unknown): NangoSlackConnectionV1 {
   const top = record(value);
@@ -149,10 +132,8 @@ export function parseNangoSlackConnectionV1(value: unknown): NangoSlackConnectio
 }
 
 /**
- * Nango returns a short-lived Connect-session token alongside its hosted UI
- * link. ECHO opens Nango's native OAuth endpoint instead: it keeps the
- * selected OAuth client secret in Nango's server-side session defaults and
- * lets Nango set its browser state cookie before redirecting to Slack.
+ * Opens Nango's native OAuth endpoint, not its hosted UI link: the client secret stays in Nango's session defaults, and
+ * Nango sets its state cookie before redirecting to Slack.
  */
 function parseNangoConnectSessionResponseV1(value: unknown, baseUrl: string, integrationKey: string): { connect_link: string } {
   const top = record(value);
@@ -168,7 +149,6 @@ function parseNangoConnectSessionResponseV1(value: unknown, baseUrl: string, int
   return Object.freeze({ connect_link: connectLink });
 }
 
-/** `{ connections: [ { connection_id, tags, … } ] }` (assumed, not observed); returns only the ids. */
 function parseNangoConnectionIdsV1(value: unknown): readonly string[] {
   const top = record(value);
   const list = top === undefined ? undefined : top.connections;
@@ -211,11 +191,7 @@ function assertValidNangoConfigurationV1(value: NangoConfigurationV1): URL {
   return baseUrl;
 }
 
-/**
- * Builds the `integrations_config_defaults` override block shared by connect
- * and reconnect sessions, so each organization's private Slack app keeps its
- * own OAuth client instead of a shared one.
- */
+/** Overrides the integration's OAuth client per session: each organization has its own private Slack app. */
 function connectionConfigOverrides(
   integrationKey: string,
   input: { readonly client_id: string; readonly client_secret: string; readonly scopes: readonly string[] },
@@ -234,18 +210,7 @@ function connectionConfigOverrides(
   };
 }
 
-/**
- * Nango (Cloud) HTTP client: connect/reconnect sessions, finding a
- * connection by tag, and reading a Slack connection. Every
- * request goes through the shared `boundedJsonFetchV1` transport
- * (`redirect: "error"`, a combined timeout, a 512 KiB response cap, strict
- * JSON); transport failures always map to `NangoClientErrorV1("unavailable",
- * …)`. Nango's HTTP status is otherwise authoritative for error mapping
- * (401/403 → `unauthorized`, 404 → `not_found`, any other non-2xx →
- * `unavailable`); this client never reads a response body to decide the
- * error code, and never includes a response body, the secret key, or a
- * caller-supplied client secret in a thrown message.
- */
+/** Errors never carry a response body, the secret key or a client secret. */
 export class HttpNangoConnectionClientV1 implements NangoConnectionClientV1 {
   private readonly baseUrl: string;
   private readonly secretKey: string;
@@ -360,7 +325,7 @@ export class HttpNangoConnectionClientV1 implements NangoConnectionClientV1 {
     return ids[0];
   }
 
-  /** Bot-token rotation is off in the recipe, so this never asks Nango to refresh: a new token comes only from a reconnect. */
+  /** Token rotation is off in the app manifest, so only a reconnect yields a new token and no refresh is requested. */
   async getSlackConnection(input: { connection_id: string }): Promise<NangoSlackConnectionV1> {
     const json = await this.request({
       method: "GET",

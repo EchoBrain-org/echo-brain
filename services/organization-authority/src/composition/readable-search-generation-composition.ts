@@ -122,7 +122,7 @@ interface ReadableSearchGenerationContractV1 {
   readonly builder_artifact_sha256: Sha256Digest;
 }
 
-/** One current-only contract shared by current generation publication and serving. */
+/** Publication and serving must use this same contract. */
 export function readableSearchGenerationContractV1(): ReadableSearchGenerationContractV1 {
   const restrictedReviewerPolicy =
     restrictedReviewerPersonPolicyContractSha256();
@@ -157,7 +157,6 @@ export function readableSearchGenerationContractV1(): ReadableSearchGenerationCo
           policy_id: "restricted-reviewer-person-v2",
           policy_contract_sha256: restrictedReviewerPolicy,
           reader: "exact-current-approver-principal-and-membership-tenure",
-          // Its approver may file it in projects (ADR-0049), so a project scope narrows it as it narrows a project record.
           scope: "selected-project-requires-current-membership-and-record-association",
         },
       ],
@@ -227,20 +226,15 @@ function lineagePlane(
   });
 }
 
-/**
- * Composes the verified record retrieval-source snapshot, immutable search
- * index builder, and the single Authority publication pointer. A rebuild
- * reads approved records only and makes no model call.
- */
+/** A rebuild reads approved records only and makes no model call. */
 export function createReadableSearchGenerationReconcilerV1(input: {
-  /** The record codecs the Authority appends with; every stored envelope is verified through them. */
+  /** Must be the codecs the Authority appends with. */
   readonly record_input_codecs: RecordInputCodecRegistryV4;
   readonly state_directory: string;
   readonly root: StateLineageRootManifestV2;
   readonly authority: Database.Database;
   readonly record: Database.Database;
   readonly signer: FileOrganizationAuthoritySigner;
-  /** Chosen with the active approval protocol; this runtime names no provider. */
   readonly policy_projectors: RecordPolicyFactProjectorRegistryV1;
   readonly on_retire_failure?: (error: unknown) => void;
   readonly now?: () => string;

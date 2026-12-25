@@ -26,10 +26,7 @@ export interface PersonOnboardingInvitation {
   readonly authority_url: string;
   readonly login_grant: string;
   readonly expires_at: string;
-  /**
-   * The exact work address this invitation was issued for. The client supplies
-   * it only to the direct browser flow as an OIDC `login_hint`.
-   */
+  /** Sent only to the directly opened browser flow, as an OIDC `login_hint`. */
   readonly expected_email: string;
 }
 
@@ -47,11 +44,7 @@ function invitationPath(value: string): string {
   return value;
 }
 
-/**
- * Resolves only the already-existing parent. This accepts macOS's `/tmp`
- * spelling when the actual private directory is under `/private/tmp`, while
- * leaving the invitation leaf un-resolved so a leaf symlink is never accepted.
- */
+/** The parent is resolved, as macOS's `/tmp` links to `/private/tmp`. The leaf is not, so a symlink there is never accepted. */
 function canonicalInvitationPath(inputPath: string): string {
   const path = invitationPath(inputPath);
   const canonicalParent = realpathSync(dirname(path));
@@ -84,10 +77,7 @@ function fsyncParent(path: string): void {
   }
 }
 
-/**
- * Checks local output safety before any Authority request. The later O_EXCL
- * write remains authoritative: a rare race is recoverable by reissuing.
- */
+/** Runs before any Authority request. The later O_EXCL write stays authoritative: a race is recovered by reissuing. */
 export function preflightPersonOnboardingInvitationOutput(inputPath: string): string {
   const path = assertPrivateOutputParent(inputPath);
   try {

@@ -10,10 +10,7 @@ import type {
 import { openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
 import { personToolAuthenticationV1 } from './person-tool-authentication-v1.js';
 
-/**
- * Each reader applies exactly the dates its source declares; the registry's test holds every reader to its
- * declaration.
- */
+/** Each reader must apply exactly the dates declared here. */
 export const JIRA_ISSUE_CAPABILITIES_V1: EvidenceSourceCapabilitiesV1 = Object.freeze({
   filters: Object.freeze({}),
   dates: Object.freeze({
@@ -66,14 +63,11 @@ type PersonToolLiveRuntimeV1 = Pick<OpenedPersonLiveConnectorV1, 'owners' | 'che
   readonly application: OpenedPersonLiveConnectorV1['application'] & { containerSource: PersonContextLiveApplicationV1<PersonToolContainerCitationV1>['source'] };
 };
 
-/**
- * The tool, its connection routes, its assignee accounts and its Ask source checks are the items connector's alone,
- * so the person's tools and routes list each once.
- */
+/** Only the items connector carries the tool, its routes, accounts and checks, so each is listed once. */
 export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(connectors: {
   readonly items: Omit<PersonLiveConnectorDefinitionV1, 'open'>; readonly containers: Omit<PersonLiveConnectorDefinitionV1, 'open'>;
 }, open: (...parameters: OpenParametersV1) => R): readonly PersonLiveConnectorDefinitionV1[] {
-  // The Authority opens connectors in this order, and closes them in reverse.
+  // Opened in this order and closed in reverse: the containers read the items connector's runtime.
   let runtime: R;
   return Object.freeze([
     Object.freeze({ ...connectors.items, open: (...parameters: OpenParametersV1) => (runtime = open(...parameters)) }),
@@ -83,7 +77,6 @@ export function personToolLiveConnectorsV1<R extends PersonToolLiveRuntimeV1>(co
   ]);
 }
 
-/** Absent until enabled by an operator. */
 export interface PersonToolLiveConfigurationV1 {
   readonly enabled: true;
   readonly cloud_id: string;
@@ -104,7 +97,6 @@ export interface PersonToolLiveOpenOptionsV1<N> {
   readonly project_names?: PersonContextProjectNamesV1;
 }
 
-/** A failed build closes the database too. */
 export function openPersonToolLiveRuntimeV1<N, B extends { readonly application: { tool(input: { readonly access_token: string }): OrganizationPersonToolV4 }; readonly connection_http: ProviderHttpApplicationV1 }>(
   options: PersonToolLiveOpenOptionsV1<N>, tool: {
     readonly name: string; readonly file: string; readonly bind?: (database: Database.Database) => void;

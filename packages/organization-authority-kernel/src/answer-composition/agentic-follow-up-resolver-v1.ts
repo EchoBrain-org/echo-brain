@@ -28,18 +28,10 @@ import {
 } from "./agentic-model-gate-v1.js";
 import type { StructuredGenerationJsonSchema, StructuredGenerationPort } from "./structured-generation-v1.js";
 
-/**
- * One model call before research says what a question refers to: nothing earlier (`same`), exactly one thing (`resolved`,
- * researched from the citations it is about) or several (`clarify`, which runs no research and asks). It never guesses, and
- * a reply no repair makes usable leaves the question as asked. With other threads or older turns, the thread resolver makes
- * that one call and also says where the question belongs.
- */
-
 const RESOLVE_CALL: AgenticModelCallV1 = Object.freeze({ role: "answer", span: "ask_resolve" });
 const RESOLUTIONS = ["same", "resolved", "clarify"] as const;
 export const OPENABLE_ASK_CITATION_KINDS_V1: ReadonlySet<string> = new Set(["approved_record", "source_revision", "ticket", "page"]);
 
-/** What a follow-up refers to; `about` indexes the open thread's citations as one list (threadCitations). */
 export type AgenticFollowUpResolutionV1 =
   | { readonly resolution: "same" }
   | { readonly resolution: "resolved"; readonly question: string; readonly about: readonly number[]; readonly recalled?: readonly number[] }
@@ -53,10 +45,6 @@ export interface AgenticFollowUpResolvedV1 {
 
 const SAME: AgenticFollowUpResolutionV1 = Object.freeze({ resolution: "same" });
 
-/**
- * `new` only for a request that carried `threads`. Several `other` threads: it could be any. `merge` is empty beside several
- * `other`s or a `clarify`, and `label` goes only beside `same` or `resolved`.
- */
 export type AgenticThreadPlacementV1 =
   | { readonly thread: "open"; readonly resolution: AgenticFollowUpResolutionV1; readonly merge: readonly number[]; readonly label?: string }
   | { readonly thread: "new" }
@@ -73,12 +61,11 @@ function inOpenThread(resolution: AgenticFollowUpResolutionV1, merge: readonly n
   return Object.freeze({ thread: "open", resolution, merge, ...(label === undefined ? {} : { label }) });
 }
 
-/** Only a reply can name another thread or a merge, so without one the question stays where it was asked. */
 function fallbackPlacement(previous: PersonAnswerPreviousV1 | undefined): AgenticThreadResolvedV1 {
   return Object.freeze({ placement: previous === undefined ? NEW_THREAD : inOpenThread(SAME), fallback: true });
 }
 
-/** A case a closed union gains fails to compile here, and loudly if run; the message holds nothing of a person's question. */
+/** Privacy: the message must not include the value, which can hold a person's question. */
 export function unhandledCaseV1(_value: never): never {
   throw new Error("Unhandled case of a closed union");
 }
@@ -88,13 +75,12 @@ export interface AgenticResolutionKeptV1 {
   readonly value: AgenticThreadResolvedV1;
 }
 
-/** The resolver is a paid call, so another attempt of one request reuses its resolution when its own key matches. */
 export interface AgenticFollowUpCarryV1 {
   readonly resolved?: AgenticResolutionKeptV1;
   readonly on_resolved?: (kept: AgenticResolutionKeptV1) => void;
 }
 
-/** Everything the resolver is shown, since a resolution's indexes point into exactly these. A digest, so it carries no text. */
+/** Must cover everything the resolver is shown, since a resolution's indexes point into exactly these. */
 export function agenticResolutionKeyV1(asked: Pick<AgenticThreadResolverInputV1, "question" | "previous" | "threads" | "today" | "time_zone" | "selected_subjects">): Sha256Digest {
   return sha256Digest(JSON.stringify([asked.question, asked.previous ?? null, asked.threads ?? null, asked.today, asked.time_zone, ...(asked.selected_subjects ?? [])]));
 }
@@ -217,10 +203,6 @@ const recallPlacementSchema: StructuredGenerationJsonSchema = Object.freeze({
   },
 });
 
-/**
- * A question the resolver wrote: one line that passes the Ask question rule, so it is asked as it is. The repair hears
- * which rule it broke.
- */
 function fullQuestion(value: unknown, label: string): string {
   const text = cleanLine(value, Number.MAX_SAFE_INTEGER);
   if (text.length === 0) throw new AgenticAskOutputErrorV1(`${label} must be the full question`);
@@ -235,7 +217,6 @@ function shownNumber(raw: unknown): number {
   return typeof raw === "number" ? raw : typeof raw === "string" && /^\s*[Ss]?\d{1,3}\s*$/u.test(raw) ? Number(raw.replace(/\D/gu, "")) : Number.NaN;
 }
 
-/** A number that names nothing shown sends the reply back with `outside`, or without one is dropped and counted. */
 function shownIndexes(value: readonly unknown[], count: number, outside: string | undefined, target?: number): readonly number[] {
   const indexes: number[] = [];
   for (const raw of value) {
@@ -254,12 +235,10 @@ function aboutOf(value: unknown, sources: number): readonly number[] {
   return shownIndexes(value, sources, sources === 0 ? "\"about\" must be [] when the earlier answer cites no sources" : `"about" holds source numbers from 1 to ${sources}`);
 }
 
-/** An extra, so a bad entry is dropped and counted, never sent back. */
 function mergeOf(value: unknown, threads: number, target?: number): readonly number[] {
   return shownIndexes(Array.isArray(value) ? value : value === undefined || value === null ? [] : [undefined], threads, undefined, target);
 }
 
-/** Anything unusable is sent back for the one repair. `sources` is how many sources the resolver was shown. */
 export function parseFollowUpResolutionV1(value: unknown, sources: number): AgenticFollowUpResolutionV1 {
   const body = object(value);
   if (body === null) throw new AgenticAskOutputErrorV1("the reply was not a JSON object");
@@ -287,13 +266,12 @@ export function parseFollowUpResolutionV1(value: unknown, sources: number): Agen
   return Object.freeze({ resolution, choices: Object.freeze(choices) });
 }
 
-/** `others` undefined (no list) is not 0: only a request that carried the list, even empty, may start a new thread. */
+/** `others` undefined is not 0: only a request that carried the list, even empty, may start a new thread. */
 interface ThreadShownV1 {
   readonly open: boolean;
   readonly messages?: number;
   readonly sources: number;
   readonly others: number | undefined;
-  /** The only words a label may use. */
   readonly questions: readonly string[];
 }
 
@@ -302,7 +280,6 @@ function says(value: unknown): boolean {
   return value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0) && !(typeof value === "string" && value.trim().length === 0);
 }
 
-/** An extra, as `merge` is, so one out of form, or with a word in none of `questions`, is dropped and counted. */
 function labelOf(value: unknown, questions: readonly string[] | undefined): string | undefined {
   if (!says(value)) return undefined;
   const label = cleanModelLine(value);
@@ -311,7 +288,6 @@ function labelOf(value: unknown, questions: readonly string[] | undefined): stri
   return undefined;
 }
 
-/** A reply that names a place and also says what belongs to another has not said where the question belongs. */
 export function parseThreadPlacementV1(value: unknown, shown: ThreadShownV1): AgenticThreadPlacementV1 {
   const body = object(value);
   if (body === null) throw new AgenticAskOutputErrorV1("the reply was not a JSON object");
@@ -353,7 +329,6 @@ export function parseThreadPlacementV1(value: unknown, shown: ThreadShownV1): Ag
     case "new":
       mergeOf(body.merge, 0);
       labelOf(body.label, undefined);
-      // Only a request that carried `threads` is placed; older turns alone stay in their thread (`same`).
       return shown.open && shown.others === undefined ? inOpenThread(SAME) : NEW_THREAD;
     case "other": {
       const elsewhere = [...(shown.open ? ["\"open\""] : []), ...(shown.others !== undefined || !shown.open ? ["\"new\""] : [])].join(" or ");
@@ -379,11 +354,9 @@ interface AgenticFollowUpResolverInputV1 {
 interface AgenticThreadResolverInputV1 extends Omit<AgenticFollowUpResolverInputV1, "previous"> {
   readonly selected_subjects?: readonly string[];
   readonly previous?: PersonAnswerPreviousV1;
-  /** Possibly empty; absent (no list) means the request is answered in its own thread, never placed. */
   readonly threads?: readonly PersonAnswerThreadV1[];
 }
 
-/** Its UTC day when the zone names none. */
 export function agenticPreviousAskedOnV1(previous: Pick<PersonAnswerPreviousV1, "asked_at">, timeZone: string): string {
   return evidenceDayV1(previous.asked_at, timeZone) ?? previous.asked_at.slice(0, 10);
 }
@@ -406,10 +379,7 @@ function resolverInput(input: Pick<AgenticFollowUpResolverInputV1, "previous" | 
   };
 }
 
-/**
- * Oldest turn first, each citation once, the newer copy standing for it. The resolver's numbers, `about` and research's
- * starting items all index this one list.
- */
+/** The resolver's numbers, `about` and research's starting items all index this one list. */
 function threadCitations(previous: PersonAnswerPreviousV1): { readonly citations: readonly PersonAnswerCitationV8[]; readonly places: readonly (readonly number[])[] } {
   const citations: PersonAnswerCitationV8[] = [];
   const placed = new Map<string, number>();
@@ -448,7 +418,6 @@ function threadResolverInput(input: Pick<AgenticThreadResolverInputV1, "previous
   };
 }
 
-/** An unusable reply or a stopped gate falls back. A cancel, a stall or a failed access check still throws. */
 async function orFallback<T>(input: Pick<AgenticFollowUpResolverInputV1, "gate" | "signal">, fallback: T, call: () => Promise<T>): Promise<T> {
   if (input.gate.stats().stopped) return fallback;
   try { return await call(); }
@@ -473,7 +442,6 @@ export async function resolveAgenticThreadV1(input: AgenticThreadResolverInputV1
     const followed = await resolveAgenticFollowUpV1({ ...input, previous });
     return followed.fallback ? fallbackPlacement(previous) : Object.freeze({ placement: inOpenThread(followed.resolution), fallback: false });
   }
-  // No thread open and none other: a new thread with no model call, so a first question waits for none.
   if (previous === undefined && threads !== undefined && threads.length === 0) return Object.freeze({ placement: NEW_THREAD, fallback: false });
   const open = previous === undefined ? undefined : threadCitations(previous);
   const shown: ThreadShownV1 = {
@@ -495,7 +463,6 @@ export async function resolveAgenticThreadV1(input: AgenticThreadResolverInputV1
   return resolved;
 }
 
-/** A head start, never the answer: an unreadable citation is reported, and one whose tool is out for now is skipped. */
 export function agenticFollowUpStartingV1(previous: PersonAnswerPreviousV1, about: readonly number[]): readonly AgenticBriefStartingItemV1[] {
   const { citations } = threadCitations(previous);
   return Object.freeze(about.flatMap(index => {
@@ -505,7 +472,6 @@ export function agenticFollowUpStartingV1(previous: PersonAnswerPreviousV1, abou
   }));
 }
 
-/** A label goes only to an Ask that reads labels. */
 export function agenticThreadFieldsV1(placement: AgenticThreadPlacementV1, labels: boolean): Pick<PersonAnswerResponseV8, "thread" | "merge" | "label"> {
   switch (placement.thread) {
     case "open": return {
@@ -535,7 +501,7 @@ interface AgenticResolverEvalInputV1 {
   readonly signal?: AbortSignal;
 }
 
-/** For an eval: its own gate and no desk, so nothing is read, released or audited. */
+/** Evals only: its access check is a stub. */
 async function resolvedOnce<T>(input: AgenticResolverEvalInputV1, resolve: (resolver: Omit<AgenticFollowUpResolverInputV1, "previous">) => Promise<T>): Promise<T & { readonly calls: number; readonly repairs: number }> {
   const now = () => performance.now();
   const signal = input.signal ?? new AbortController().signal;

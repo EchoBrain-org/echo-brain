@@ -17,25 +17,20 @@ import type { AdmittedMeetingSourceCursorPolicyV1 } from "@echo-brain/organizati
 export const STAGING_SYNTHETIC_SOURCE_ADAPTER_ID_V1 = "staging-synthetic-meeting";
 export const STAGING_SYNTHETIC_TOOL_ID_V1 = "synthetic";
 export const STAGING_SYNTHETIC_CANARY_MEETING_ID_V1 = "synthetic-release-canary";
-/** The admission label that keeps synthetic custody distinct from a person's OAuth account. */
+/** Keeps synthetic custody distinct from a person's OAuth account. */
 export const STAGING_SYNTHETIC_CUSTODIAN_ASSURANCE_V1 = "staging_synthetic";
 const VERSION = "1.0.0";
 const NORMALIZER_VERSION = "staging-synthetic-meeting-v1";
 const CURSOR_PREFIX = "staging-synthetic-meeting-v1:";
 const MEETING_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
-/** The deploy scripts' release id shape. */
+/** Must match the release id shape in the deploy scripts. */
 const RELEASE_ID = /^clean-v1-[a-z0-9][a-z0-9-]{2,63}$/;
 const CANARY_ENTRY_PREFIX = `${STAGING_SYNTHETIC_CANARY_MEETING_ID_V1}@`;
-/** The meetings API bounds pending imports at 50; fixtures leave room for the canary. */
 const MAXIMUM_PENDING = 50;
 const MAXIMUM_FIXTURES = 40;
 const MAXIMUM_FIXTURE_BYTES = 256 * 1024;
 
-/**
- * The queued entry for one release's canary. Every release shares the canary
- * meeting id; the release names a new revision, so an undecided earlier
- * canary is superseded by the ordinary lineage rule.
- */
+/** Releases share the canary meeting id, so each must give a new revision to supersede an undecided earlier one. */
 export function stagingSyntheticCanaryEntryV1(releaseId: string): string {
   if (!RELEASE_ID.test(releaseId)) throw new Error("staging synthetic canary release id is invalid");
   return CANARY_ENTRY_PREFIX + releaseId;
@@ -46,7 +41,6 @@ export function stagingSyntheticCanaryReleaseV1(entry: string): string | undefin
   return releaseId !== undefined && RELEASE_ID.test(releaseId) ? releaseId : undefined;
 }
 
-/** The personal checkpoint: only the queued imports, since this source watches nothing. */
 export interface StagingSyntheticCheckpointV1 {
   readonly manual: readonly string[];
 }
@@ -79,18 +73,10 @@ const CURSOR_POLICY: AdmittedMeetingSourceCursorPolicyV1 = Object.freeze({
   assert_live_cursor(cursor: string) { readStagingSyntheticCheckpointV1(cursor); },
 });
 
-/** A canary that names no release date is held at the fixture's own observation day. */
 const CANARY_FALLBACK_DAY = "2026-10-07";
 
-/**
- * When a release's canary meeting is recorded as held: noon UTC, which is the same
- * calendar day from UTC-11 to UTC+11, on the release's date. Release ids carry it
- * as `clean-v1-YYYYMMDD-…`; one that does not is held on the fixture's own day.
- * The time is a pure function of the release, so every run of one release's canary
- * builds the same meeting and revision. A recorded time lets a dated meeting read
- * test the canary instead of counting it as a meeting with no date (research tool
- * contract v1, "Approved records carry dates").
- */
+// Noon UTC is the same calendar day from UTC-11 to UTC+11. The time depends only on the release, so every run of one
+// release's canary builds the same meeting and revision.
 export function stagingSyntheticCanaryMeetingTimeV1(releaseId: string): { readonly actual_start_at: string; readonly actual_end_at: string; readonly timezone: string; readonly all_day: false } {
   stagingSyntheticCanaryEntryV1(releaseId);
   const dated = /^clean-v1-(\d{4})(\d{2})(\d{2})(?:-|$)/.exec(releaseId);
@@ -100,10 +86,6 @@ export function stagingSyntheticCanaryMeetingTimeV1(releaseId: string): { readon
   return { actual_start_at: `${day}T12:00:00.000Z`, actual_end_at: `${day}T12:15:00.000Z`, timezone: "UTC", all_day: false };
 }
 
-/**
- * One release's canary meeting. Its id and external id are fixed; its body
- * names the release, so its revision changes per release and with the body.
- */
 export function stagingSyntheticCanaryMeetingV1(releaseId: string): MeetingDocument {
   stagingSyntheticCanaryEntryV1(releaseId);
   const body = {
@@ -145,11 +127,6 @@ export function stagingSyntheticCanaryMeetingV1(releaseId: string): MeetingDocum
   };
 }
 
-/**
- * Reads every `*.json` meeting in a fixture directory, in file-name order.
- * Entries must be bounded regular files holding canonical meeting documents
- * with distinct ids; the canary id is reserved.
- */
 export async function readStagingSyntheticMeetingFixturesV1(directory: string): Promise<readonly MeetingDocument[]> {
   const entries = (await readdir(directory, { withFileTypes: true })).filter(entry => entry.name.endsWith(".json"))
     .sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
@@ -175,12 +152,7 @@ function notes(meeting: MeetingDocument): string {
   return meeting.content.filter(block => block.kind !== "transcript").map(block => block.text).join("\n\n");
 }
 
-/**
- * The staging-only synthetic personal meeting provider: each release's
- * canary plus, when given, each fixture meeting. Its shape is the Authority's
- * `PersonMeetingProviderV1`; provider packages cannot import the service, so
- * the composition root checks it there.
- */
+/** Matches the Authority's `PersonMeetingProviderV1`, which a provider package cannot import. */
 export function createStagingSyntheticPersonalMeetingProviderV1(options: {
   readonly fixtures_directory?: string;
   readonly custom_store?: StagingSyntheticMeetingStoreV1;
@@ -199,12 +171,11 @@ export function createStagingSyntheticPersonalMeetingProviderV1(options: {
   });
   return Object.freeze({
     id: STAGING_SYNTHETIC_TOOL_ID_V1,
-    // Release rehearsal is an internal staging capability, not a connected work app.
+    // An internal staging capability, not a connected work app.
     listed: false,
     normalizer_version: NORMALIZER_VERSION,
     custodian_assurance: STAGING_SYNTHETIC_CUSTODIAN_ASSURANCE_V1,
     connection_http,
-    // This source watches nothing: only stopping is a watch it takes, and automatic import is never active.
     cursor: Object.freeze({ read: readStagingSyntheticCheckpointV1, write: writeStagingSyntheticCheckpointV1, policy: CURSOR_POLICY,
       initial: () => writeStagingSyntheticCheckpointV1({ manual: [] }),
       watch: (checkpoint: StagingSyntheticCheckpointV1, watch: { readonly watch: string }): StagingSyntheticCheckpointV1 => watch.watch === 'off' ? checkpoint : invalidCursor(),
@@ -220,7 +191,7 @@ export function createStagingSyntheticPersonalMeetingProviderV1(options: {
       return {
         identity, custodian: { kind: "echo-staging-synthetic-custodian-v1", person: identity.instance_id },
         email: "staging-synthetic@example.test", workspace: "Synthetic staging meetings", current,
-        // The sidecar store commits on its own; an immutable id makes a retry after a failed queue safe. Returns the id to queue.
+        // The sidecar store commits on its own; the immutable id makes a retry after a failed queue safe.
         ...(options.custom_store === undefined ? {} : { submit(input: PersonSyntheticMeetingV1) { current(); options.custom_store!.save(identity, input); current(); return input.id; } }),
         async folders(): Promise<readonly { readonly id: string; readonly title: string; readonly count: number }[]> { return []; },
         async browse(_folder: string | null): Promise<{ readonly meetings: readonly { readonly id: string; readonly title: string; readonly date: string }[] }> {

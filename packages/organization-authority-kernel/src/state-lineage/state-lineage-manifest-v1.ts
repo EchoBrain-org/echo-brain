@@ -11,18 +11,7 @@ import type {
   Sha256Digest,
 } from "@echo-brain/federation-protocol";
 
-/**
- * State-lineage manifests: the closed bodies that bind one state directory and
- * each database inside it to exactly one Authority, organization, and lineage.
- *
- * These are contract bodies only. This module opens no file or database, reads
- * no directory, and performs no coherence check across manifests; the separate
- * read-only pre-open guard owns that. The stopped-state initializer and
- * retrieval generation builder stamp the manifest table after applying their
- * frozen baselines. This module defines the bodies; it neither creates nor
- * upgrades persisted state. These are persistence contracts, not signed
- * Authority protocol messages.
- */
+/** Stored contracts, not signed Authority protocol messages. This module opens no file or database. */
 
 class StateLineageContractError extends Error {
   constructor(message: string) {
@@ -34,14 +23,9 @@ class StateLineageContractError extends Error {
 export const STATE_LINEAGE_DATABASE_MANIFEST_V1_KIND =
   'echo-state-lineage-database-manifest-v1' as const;
 
-/** Root manifest filename inside a state directory. */
 export const STATE_LINEAGE_ROOT_MANIFEST_V2_FILENAME = 'state-lineage-root.v2.json' as const;
 export const STATE_LINEAGE_ROOT_MANIFEST_V2_KIND = 'echo-state-lineage-root-manifest-v2' as const;
 
-/**
- * Expected location of a per-database lineage manifest: one single-row table
- * holding the canonical body and its digest, stamped during fresh initialization.
- */
 export const STATE_LINEAGE_MANIFEST_TABLE =
   'echo_state_lineage_manifest' as const;
 const STATE_LINEAGE_MANIFEST_ROW_KEYS = [
@@ -58,7 +42,7 @@ export type StateLineageRoleV2 =
   | 'retrieval-lexical'
   | 'retrieval-content';
 
-/** Canonical role order. Every six-slot array is compared against it. */
+/** Stored root manifests list their databases in exactly this order. */
 export const STATE_LINEAGE_ROLES_V2 = Object.freeze([
   'authority',
   'control-plane',
@@ -69,14 +53,8 @@ export const STATE_LINEAGE_ROLES_V2 = Object.freeze([
 ] as const);
 
 /**
- * SQLite header `application_id` per role. The IDs are role-stable: they
- * discriminate which role's file this is, while lineage, Authority, and
- * organization identity is carried only by the manifests.
- *
- * These shipped values must not be reassigned. Authority and
- * control-plane baselines stamp their role IDs; record and retrieval IDs are
- * defined in their persistence/database-definition modules. A schema change
- * does not change a database role's application_id.
+ * SQLite header `application_id` per role. Shipped database files carry these values: never reassign one. A schema
+ * change does not change them.
  */
 export const STATE_LINEAGE_ROLE_APPLICATION_IDS_V1: Readonly<
   Record<StateLineageRoleV2, number>
@@ -94,10 +72,7 @@ export interface StateFileLocationV1 {
   readonly filename: string;
 }
 
-/**
- * The three retrieval planes are not state-directory peers: each generation
- * segment holds its own triple, so one role names many files.
- */
+/** One role names many files: each generation segment holds its own three retrieval databases. */
 export interface RetrievalSegmentTreeLocationV1 {
   readonly kind: 'retrieval_segment_tree';
   readonly directory: string;
@@ -210,7 +185,6 @@ function fail(message: string): never {
   throw new StateLineageContractError(message);
 }
 
-/** Reject every value that could not have arrived as inert canonical JSON. */
 function assertPlainJsonData(value: unknown, label: string): void {
   if (value === null || typeof value !== 'object') {
     if (
@@ -364,7 +338,6 @@ function boundedDocument<T>(value: T, label: string): T {
   return JSON.parse(bytes.toString('utf8')) as T;
 }
 
-/** The canonical six slots, in role order, with their pinned identities. */
 export function stateLineageDatabaseSlotsV2(): readonly StateLineageDatabaseSlotV1[] {
   return Object.freeze(
     STATE_LINEAGE_ROLES_V2.map((role) =>
@@ -533,11 +506,6 @@ export function stateLineageDatabaseManifestSha256V1(
   );
 }
 
-/**
- * Validate one stored manifest row. The stored text must be the exact
- * canonical bytes of the body it claims, and the stored digest must be the
- * digest of that same body: neither is trusted from the row.
- */
 export function validateStoredStateLineageDatabaseManifestV1(
   value: unknown,
 ): StoredStateLineageDatabaseManifestV1 {

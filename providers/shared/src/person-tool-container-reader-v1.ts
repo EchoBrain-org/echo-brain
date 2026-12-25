@@ -11,46 +11,32 @@ import { boundUtf8V1 as bound, createPersonLiveListV1, guardedPersonProviderOper
 type Citation = PersonToolContainerCitationV1;
 type Page = PersonLiveEvidencePageV1<Citation>;
 
-/** A container as its tool reports it, already validated: provider-stable id, key and display name. */
+/** Already validated, with the provider's stable id. */
 export interface PersonToolContainerV1 { readonly id: string; readonly key: string; readonly name: string }
 
-/** Containers a tool returned, and how many of its rows were left out because they could not be shown. */
 interface PersonToolContainerRowsV1 { readonly containers: readonly PersonToolContainerV1[]; readonly left_out: number }
 
-/** One tool's container reads, each made with the asker's own connection under the tool's current permissions. */
+// Every read must apply the asker's own current permissions: the reader releases what `page` and `candidates` return
+// without an exact read.
 export interface PersonToolContainerProviderV1 {
   readonly binding: PersonConnectorReadBindingV1;
   readonly tool: string;
   readonly container: PersonToolContainerKindV1;
   readonly noun: string;
-  /** Checks the connection and returns the tool's verified site origin. */
+  /** Returns the tool's verified site origin. */
   verify(signal?: AbortSignal): Promise<string>;
-  /** The container's display link in the tool, from the verified origin and its key. */
   permalink(origin: string, container: PersonToolContainerV1): string;
-  /**
-   * One page of the containers the asker can see, in a stable order, and the provider's continuation. The reader refuses
-   * a page, or `candidates`, that names one container twice.
-   */
+  /** Pages must come in a stable order. */
   page(input: { readonly cursor?: string; readonly limit: number; readonly signal?: AbortSignal }): Promise<PersonToolContainerRowsV1 & { readonly next?: string }>;
-  /**
-   * Every container that may match `probe` by key or name, or every container when there is none. The reader matches
-   * every search term itself.
-   */
+  /** Must return every container that may match `probe` by key or name, or every one without it. */
   candidates(input: { readonly probe?: string; readonly signal?: AbortSignal }): Promise<PersonToolContainerRowsV1>;
-  /**
-   * One container under current permissions. It refuses with not_found when the asker cannot see it (Jira and Confluence
-   * answer 404 for a container that is missing or hidden from them), and with unauthorized when the tool refuses the
-   * connection itself. The reader refuses an answer for another container.
-   */
+  /** Must fail with not_found for a missing or hidden container, and unauthorized when the connection is refused. */
   exact(id: string, signal?: AbortSignal): Promise<PersonToolContainerV1>;
   failure(code: PersonProviderFailureCodeV1): never;
   readonly page_max: number;
 }
 
-/**
- * A tool's rows as containers. A row that fails validation is left out and counted, never shown, so one malformed
- * container cannot fail a whole list or search; the reader then says that some could not be shown.
- */
+/** Leaves out and counts a malformed row, so that one cannot fail a whole list or search. */
 export function personToolContainerRowsV1(rows: readonly unknown[], parse: (row: unknown) => PersonToolContainerV1): PersonToolContainerRowsV1 {
   const containers: PersonToolContainerV1[] = [];
   for (const row of rows) {
@@ -62,41 +48,30 @@ export function personToolContainerRowsV1(rows: readonly unknown[], parse: (row:
 
 interface Released { readonly container: PersonToolContainerV1; readonly value: Omit<PersonLiveEvidenceValueV1<Citation>, 'handle'> }
 
-/**
- * A connected tool's containers as an Ask source (research tool contract v1): Jira projects or Confluence spaces the
- * asker can see through their own connection. Each item's label is the container's name, its attributes its key and
- * tool, and its text names the ECHO projects mapped to it that the asker can see. Containers record no dates, so a date
- * window is refused, never ignored. Construct once per request from trusted ECHO state.
- */
+/** Construct once per request, from trusted ECHO state. Containers record no dates, so a date window is refused. */
 export async function createPersonToolContainerReaderV1(options: {
   readonly provider: PersonToolContainerProviderV1;
-  /** Trusted project-scope pin: the containers an ECHO project maps. Models cannot widen or replace it. */
+  /** Set from trusted ECHO state: a model must never widen or replace it. */
   readonly pinned?: readonly string[];
-  /** The names of the visible ECHO projects mapped to each container, by container id, read locally on every call. */
   readonly echo_projects: () => ReadonlyMap<string, readonly string[]>;
   readonly signal?: AbortSignal;
 }): Promise<PersonLiveEvidenceReaderV1<Citation>> {
   const { provider } = options;
   const { binding } = provider;
-  // Explicitly typed so control flow knows it never returns.
+  // TypeScript needs this explicit type to know that a call never returns.
   const failure: (code: PersonProviderFailureCodeV1) => never = code => provider.failure(code);
   const pinned = options.pinned === undefined ? undefined : Object.freeze([...new Set(options.pinned)]);
   if (pinned !== undefined && pinned.length === 0) failure('invalid_request');
   const nouns = provider.noun.toLowerCase().split(' ');
   const handles = new Map<string, Released>();
-  /**
-   * Every distinct release of each citation. A container's citation commits to no text, so releases of one container
-   * with different names or ECHO projects share it, and each must still be what the asker sees when it is checked.
-   */
+  /** A container's citation commits to no text, so releases with different names or ECHO projects share one key. */
   const issued = new Map<string, readonly Released[]>();
-  /** A list's continuation; its state is the tool's next page token (or, for a project scope, this reader's offset). */
   const lists = createPersonLiveListV1<PersonToolContainerV1, string | undefined>('tool_container_cursor_', failure);
 
   const safe = <T>(operation: () => Promise<T>, signal?: AbortSignal) => guardedPersonProviderOperationV1(failure, operation, signal);
   async function verify(signal?: AbortSignal): Promise<void> { origin = await provider.verify(signal); }
   let origin = '';
   await safe(() => verify(options.signal), options.signal);
-  /** A provider answer that names one container twice is malformed. */
   function distinct<R extends PersonToolContainerRowsV1>(rows: R): R {
     if (new Set(rows.containers.map(container => container.id)).size !== rows.containers.length) failure('invalid_output');
     return rows;
@@ -112,10 +87,6 @@ export async function createPersonToolContainerReaderV1(options: {
   function refuseDates(input: EvidenceDateFilterV1): void {
     if (input.since !== undefined || input.until !== undefined || input.date_field !== undefined) failure('invalid_request');
   }
-  /**
-   * Keywords, compared case-insensitively, any length and any number of them. Words that only name the collection
-   * ("Jira projects") match every container.
-   */
   function searchTerms(query: string): { readonly terms: readonly string[]; readonly probe?: string } {
     if (typeof query !== 'string' || query.trim() === '' || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(query)) failure('invalid_request');
     const words = [...new Set(query.normalize('NFC').toLowerCase().trim().split(/\s+/u).map(word => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(word => word !== ''))];
@@ -134,9 +105,6 @@ export async function createPersonToolContainerReaderV1(options: {
     const some = scored.filter(entry => entry.score > 0).sort((left, right) => right.score - left.score || left.index - right.index);
     return { containers: some.map(entry => entry.container), partial: some.length > 0 };
   }
-  /**
-   * What the container is, then every mapped ECHO project by whole name: no length of its own (the result's bound carries it).
-   */
   function describe(container: PersonToolContainerV1, mapped: readonly string[]): string {
     const head = `${provider.noun} ${container.key}: ${container.name}`.normalize('NFC');
     const names = mapped.map(name => name.normalize('NFC'));
@@ -164,11 +132,7 @@ export async function createPersonToolContainerReaderV1(options: {
       return Object.freeze({ ...released.value, handle });
     }));
   }
-  /**
-   * Containers by exact read. One the asker cannot see is left out, never released or counted; one the tool answered but
-   * that cannot be shown is left out and counted. A refused connection (unauthorized: HTTP 401 or 403) says nothing about
-   * one container, so it fails the read rather than end a list without it.
-   */
+  /** A 401 or 403 refuses the connection, not one container, so it fails the read rather than leave one out. */
   async function visibleAll(ids: readonly string[], signal?: AbortSignal): Promise<PersonToolContainerRowsV1> {
     const read = await inBatchesOfFourV1(ids, async id => {
       try {
@@ -180,10 +144,7 @@ export async function createPersonToolContainerReaderV1(options: {
     });
     return { containers: read.filter((value): value is PersonToolContainerV1 => typeof value !== 'string'), left_out: read.filter(value => value === 'invalid_output').length };
   }
-  /**
-   * A result that left a row out says so, so it never reads as complete (ADR-0041). A notice, not `truncated`: a list's
-   * later page replaces its `truncated`, while one page's notice keeps the whole list incomplete.
-   */
+  /** A notice, not `truncated`: a later page replaces the list's `truncated`, but one page's notice marks the whole list. */
   const leftOut = (count: number) => count === 0 ? undefined : `Some ${provider.noun}s could not be shown, so these results leave them out.`;
   const notice = (...parts: readonly (string | undefined)[]) => { const text = parts.filter(part => part !== undefined).join(' '); return text === '' ? {} : { notice: text }; };
 
@@ -234,8 +195,6 @@ export async function createPersonToolContainerReaderV1(options: {
         let omitted = 0;
         const page = await lists.page({ previous, selection, wanted, value: container => value(container, echo), async read(token) {
           if (pinned !== undefined) {
-            // A project scope maps a few containers, each read exactly: its pages hold only those the asker can see, and
-            // its end is known. The continuation is this reader's own offset.
             const offset = token === undefined ? 0 : Number(token);
             const visible = await visibleAll(pinned, input.signal);
             omitted = visible.left_out;
@@ -245,7 +204,7 @@ export async function createPersonToolContainerReaderV1(options: {
           const rows = read.containers.length + read.left_out;
           if (rows > maximum || (read.next !== undefined && rows === 0)) failure('invalid_output');
           omitted = read.left_out;
-          // A last page that held its full size, counting rows left out, cannot confirm the list's end (ADR-0041).
+          // A last page can be exactly full, so its end is not confirmed; rows left out count too.
           return { rows: read.containers, state: read.next, more: read.next !== undefined, full: rows >= maximum };
         } });
         await verify(input.signal);
@@ -267,8 +226,7 @@ export async function createPersonToolContainerReaderV1(options: {
     },
     async revalidate(input): Promise<void> {
       return safe(async () => {
-        // An incremental check reads only containers released since the caller's last one (ADR-0038), then checks the
-        // connection once; a full check also checks it first.
+        // An incremental check carries only containers released since the last one, so it verifies once, after its reads.
         if (input.mode !== 'incremental') await verify(input.signal);
         const byContainer = new Map<string, Released[]>();
         for (const raw of input.citations) {
@@ -278,8 +236,7 @@ export async function createPersonToolContainerReaderV1(options: {
           if (releases === undefined) failure('unauthorized');
           for (const released of releases) byContainer.set(released.container.id, [...byContainer.get(released.container.id) ?? [], released]);
         }
-        // What was released must still be what the asker sees now: the container, its link, and the ECHO projects named,
-        // read after the provider's so a change during its reads is seen.
+        // Read the ECHO projects after the provider, so that a change during its reads is seen.
         const current = await inBatchesOfFourV1([...byContainer.keys()], async id => asked(id, await provider.exact(id, input.signal)));
         const echo = options.echo_projects();
         for (const container of current) {

@@ -23,10 +23,10 @@ export interface PersonDocumentReceiptV2 extends Omit<PersonDocumentUploadMetada
   readonly detected_media_type: PersonDocumentMediaTypeV1; readonly received_at: string;
   readonly state: 'saved'; readonly extraction_state: PersonDocumentExtractionStateV1;
 }
-/** Account-scoped V2 admission proof intentionally omits immutable custody coordinates. */
+/** Privacy: what an uploader who can no longer see the document gets, so it carries no metadata. */
 export interface PersonDocumentSavedV2 { readonly schema_version: 2; readonly kind: 'echo-person-document-saved-v2'; readonly request_id: string; readonly document_id: `doc_${string}`; readonly received_at: string; readonly state: 'saved'; }
 export type PersonDocumentUploadResultV2 = PersonDocumentReceiptV2 | PersonDocumentSavedV2;
-/** `request_id` is null unless the reader uploaded the document (ADR-0023). */
+/** Privacy: `request_id` is null unless the reader uploaded the document. */
 export interface PersonDocumentMetadataV2 extends Omit<PersonDocumentReceiptV2, 'kind' | 'request_id' | 'association_project_ids'> {
   readonly kind: 'echo-person-document-metadata-v2'; readonly request_id: string | null; readonly association_project_ids: readonly ProjectIdV1[];
   readonly extraction_detail: string | null; readonly extractor: string | null; readonly extracted_text_bytes: number;
@@ -43,7 +43,7 @@ function boundedText(value: unknown, label: string, maximum: number): asserts va
 }
 function documentUploadFields(input: Record<string, unknown>): void {
   validatePersonUpdateRequestId(input.request_id);
-  // Storage: a file name is at most 255 bytes on the file systems a document comes from.
+  // File systems cap a name at 255 bytes.
   boundedText(input.filename, 'Document filename', 255);
   boundedText(input.title, 'Document title', Number.POSITIVE_INFINITY);
   if (/[\\/]/u.test(input.filename) || input.filename === '.' || input.filename === '..') fail('Document filename must be a basename');
@@ -57,7 +57,6 @@ export function validatePersonDocumentUploadMetadataV2(value: unknown): PersonDo
   return Object.freeze({ schema_version: 2, kind: 'echo-person-document-upload-v2', request_id: input.request_id as string, filename: input.filename as string, title: input.title as string, content_length: input.content_length as number, sha256: input.sha256 as `sha256:${string}`, audience: validatePersonUploadAudienceV3(input.audience), association_project_ids: validateAssociationProjectIdsV1(input.association_project_ids) });
 }
 
-/** Detects supported content from bytes; caller-supplied filename/MIME is never authoritative. */
 export function detectPersonDocumentMediaTypeV1(bytes: Uint8Array, filename: string): PersonDocumentMediaTypeV1 {
   if (bytes.byteLength < 1 || bytes.byteLength > PERSON_DOCUMENT_MAX_ORIGINAL_BYTES) fail('Document original exceeds the supported size');
   const extension = filename.toLocaleLowerCase('en-US').split('.').at(-1);
@@ -73,7 +72,7 @@ export function detectPersonDocumentMediaTypeV1(bytes: Uint8Array, filename: str
   return extension === 'txt' ? 'text/plain' : 'text/markdown';
 }
 
-/** Bounded container identification only. The isolated parser validates XML and actual expansion. */
+/** Identifies the container only: the isolated parser validates XML and actual expansion. */
 function isWordDocumentContainer(bytes: Uint8Array): boolean {
   const u16 = (at: number): number => bytes[at]! | (bytes[at + 1]! << 8);
   const u32 = (at: number): number => (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
@@ -96,8 +95,7 @@ function isWordDocumentContainer(bytes: Uint8Array): boolean {
     const data = local + 30 + localNameSize + localExtraSize;
     const flags = u16(at + 8);
     if (localNameSize !== nameSize || data + compressedSize > centralOffset || u16(local + 6) !== flags || u16(local + 8) !== u16(at + 10)) return false;
-    // Bit 3 moves sizes and CRC to a trailing data descriptor. Otherwise both
-    // directory records must describe exactly the same member.
+    // ZIP flag bit 3 moves the sizes and CRC to a trailing descriptor; otherwise both records must match.
     if ((flags & 0x08) === 0 && (u32(local + 14) !== u32(at + 16) || u32(local + 18) !== compressedSize || u32(local + 22) !== u32(at + 24))) return false;
     let asciiName = ''; let isAscii = true;
     for (let n = 0; n < nameSize; n++) {
@@ -106,8 +104,7 @@ function isWordDocumentContainer(bytes: Uint8Array): boolean {
       if (point > 127) isAscii = false;
       if (isAscii) asciiName += String.fromCharCode(point);
     }
-    // Required package names are ASCII and case-sensitive. Other names are
-    // checked for traversal, duplicates and decoding by the ZIP parser.
+    // Non-ASCII names are left to the ZIP parser, which also checks traversal, duplicates and decoding.
     if (isAscii) {
       if (names.has(asciiName)) return false;
       names.add(asciiName);
@@ -143,7 +140,6 @@ export function assertPersonDocumentOriginalV1(metadata: Pick<PersonDocumentUplo
 }
 
 export const PERSON_DOCUMENT_JSON_MAX_BYTES = 32 * 1024;
-/** A bounded query and an optional project view; results carry multi-project audience and current association coordinates. */
 export interface PersonDocumentSearchV2 {
   readonly schema_version: 2; readonly kind: 'echo-person-document-search-v2';
   readonly project_id: ProjectIdV1 | null; readonly query: string; readonly limit: number; readonly cursor: string | null;
@@ -170,7 +166,6 @@ const documentStates = ['extracting','ready','partial','no_text','encrypted','ma
 const documentMedia = ['text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
 function exactDocumentKeys(value: Record<string, unknown>, keys: readonly string[]): void { if(Object.keys(value).sort().join()!==[...keys].sort().join())fail('Document response shape is invalid'); }
 function documentJsonBound(value: unknown): void { if(utf8Bytes(JSON.stringify(value))>PERSON_DOCUMENT_JSON_MAX_BYTES)fail('Document response exceeds its wire budget'); }
-/** Metadata withholds another uploader's request ID; the upload validators still check the rest. */
 const WITHHELD_REQUEST_ID = '00000000-0000-4000-8000-000000000000';
 function metadataRequestId(value: Record<string,unknown>): unknown { return value.request_id === null ? WITHHELD_REQUEST_ID : value.request_id; }
 function documentReceiptFields(value: Record<string, unknown>): void {

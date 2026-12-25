@@ -63,14 +63,7 @@ type BeginPersonOidcLoginInput =
   | {
       kind: "identity_bootstrap";
       login_grant: string;
-      /**
-       * Untrusted address the client read from its own invitation artifact. It
-       * is forwarded to the provider as `login_hint` only when its digest
-       * equals the grant's stored `expected_email_sha256`; otherwise it is
-       * dropped without failing the request. A wrong hint therefore cannot
-       * change which account the Authority will accept, only which account the
-       * chooser offers first.
-       */
+      /** Untrusted: forwarded only when its digest equals the grant's `expected_email_sha256`, else dropped without failing. */
       login_hint?: string;
     }
   | { kind: "existing_identity_login" };
@@ -88,12 +81,11 @@ export interface BegunPersonOidcLogin {
   scope: "openid email";
   created_at: string;
   expires_at: string;
-  /** Present only when the client's hint matched the grant's stored digest. */
   login_hint?: string;
 }
 
 export interface IssuedPersonSession extends AuthorityPersonMembershipBinding {
-  /** Exact active membership-row value. Never sourced from OIDC or a client. */
+  /** From the membership row, never from OIDC or a client. */
   display_name: string;
   identity_binding_id: string;
   session_family_id: string;
@@ -129,12 +121,7 @@ interface BootstrapAttemptSecrets {
   readonly verifier: string;
 }
 
-/**
- * A terminal, token-protected loopback handoff may tell its initiating client
- * that the selected identity cannot be bound to the requested Authority
- * login. This is deliberately narrower than the public callback's ordinary
- * 401 response.
- */
+/** Only a token-protected loopback handoff may reveal this; the public callback answers an ordinary 401. */
 export class PersonOidcIdentityNotBoundError extends AuthorityOperationError {
   constructor() {
     super("unauthorized", "person authentication failed");
@@ -142,7 +129,7 @@ export class PersonOidcIdentityNotBoundError extends AuthorityOperationError {
   }
 }
 
-/** A loopback receiver may safely tell its initiating client to retry. */
+/** Only a loopback handoff may reveal this; the public callback answers an ordinary 401. */
 export class PersonOidcRetryableError extends AuthorityOperationError {
   constructor() {
     super("unauthorized", "person authentication failed");
@@ -156,13 +143,7 @@ type AccessResolution =
 
 type CallbackWriteResult =
   | { kind: "issued"; session: IssuedPersonSession }
-  /**
-   * A verified, but wrong, bootstrap account has no credential or grant side
-   * effect. Its per-attempt reservation keeps the bounded pending attempt
-   * available for one deliberate restart with the invited account.
-   */
   | { kind: "retry" }
-  /** The verified account is not the one this login can bind. */
   | { kind: "not_bound" }
   | { kind: "denied" };
 
@@ -351,7 +332,7 @@ export class PersonIdentitySessionApplication {
     );
   }
 
-  /** Used only by the employee lifecycle inside its owner-authenticated transaction. */
+  /** Call only inside the employee lifecycle's owner-authenticated transaction: nothing here checks the caller. */
   issueEmployeeBootstrapLoginGrantAt(
     transaction: PersonSessionWriteTransaction,
     issuedAt: string,
@@ -467,8 +448,6 @@ export class PersonIdentitySessionApplication {
       input.kind === "identity_bootstrap"
         ? this.digestSecret(input.login_grant)
         : null;
-    // Digest the candidate hint outside the transaction so a malformed value is
-    // simply absent rather than a failure mode of beginning a login.
     const candidateHintSha256 =
       input.kind === "identity_bootstrap" &&
       input.login_hint !== undefined &&
@@ -501,9 +480,6 @@ export class PersonIdentitySessionApplication {
           ) {
             throw personSessionUnauthorized();
           }
-          // The hint is echoed back only when it names the very account this
-          // grant was issued for. Comparing digests keeps the decision on the
-          // value the Authority already stores.
           if (
             candidateHintSha256 !== undefined &&
             candidateHintSha256 === grant.expected_email_sha256
@@ -515,9 +491,7 @@ export class PersonIdentitySessionApplication {
           );
           if (existing !== undefined) {
             if (!isStrictlyBefore(createdAt, existing.expires_at)) {
-              // The frozen schema permits one attempt per grant. Retire both
-              // sides atomically so an abandoned browser state is truthful and
-              // the operator can safely reissue instead of guessing.
+              // The frozen schema allows one attempt per grant, so an expired attempt retires its grant too.
               transaction.invalidatePersonLoginGrant(loginGrantSha256);
               transaction.expireOidcLoginAttempts(
                 MAXIMUM_ACTIVE_OIDC_LOGIN_ATTEMPTS,
@@ -552,9 +526,7 @@ export class PersonIdentitySessionApplication {
             return this.begunLogin(existing, material, verifiedLoginHint);
           }
         }
-        // Scrub expired verifier material before admitting a new unauthenticated
-        // attempt. The bounded query and following insert share this write
-        // transaction, so restarts and concurrent requests cannot bypass it.
+        // Expiry, the capacity check and the insert share this transaction so concurrent requests cannot pass the limit.
         transaction.expireOidcLoginAttempts(MAXIMUM_ACTIVE_OIDC_LOGIN_ATTEMPTS);
         if (
           !transaction.hasOidcLoginAttemptCapacity(
@@ -748,12 +720,8 @@ export class PersonIdentitySessionApplication {
             ) {
               return deny("not_bound");
             }
-            // One verified wrong-account result is safe to retry. No
-            // credential has been issued and the authority has proved only
-            // that a different account was chosen. A reserved claim marker
-            // preserves that fact in the frozen schema, so the second wrong
-            // account terminalizes and consumes the grant. Every other denial
-            // below remains terminal as well.
+            // One verified wrong account may retry: no credential was issued. A reserved claim id records it in the frozen
+            // schema, so a second wrong account is terminal.
             if (identity.bootstrap_email_sha256 === null) {
               return deny("not_bound");
             }
@@ -846,8 +814,7 @@ export class PersonIdentitySessionApplication {
         try {
           this.terminalizeAttempt(stateSha256, redemptionClaimId);
         } catch {
-          // A claimed attempt remains unusable and expiry maintenance will scrub
-          // it if durable terminalization is temporarily unavailable.
+          // A claimed attempt is already unusable, and expiry maintenance scrubs it.
         }
       }
       if (releasedForRetry) throw new PersonOidcRetryableError();
@@ -1041,8 +1008,6 @@ export class PersonIdentitySessionApplication {
       parsed = JSON.parse(text) as unknown;
       if (canonicalJson(parsed) !== text) throw new Error("not canonical");
     } catch {
-      // A verifier-only legacy pending attempt cannot expose its original
-      // state and nonce for a fresh loopback handoff.
       throw personSessionUnauthorized();
     }
     if (
@@ -1510,7 +1475,6 @@ export class PersonIdentitySessionApplication {
     );
   }
 
-  /** What beginning a login returns, for a new attempt or a bootstrap attempt resumed from its sealed secrets. */
   private begunLogin(
     attempt: Pick<StoredOidcLoginAttempt, "login_attempt_id" | "issuer" | "client_id" | "redirect_uri" | "created_at" | "expires_at">,
     secrets: BootstrapAttemptSecrets,

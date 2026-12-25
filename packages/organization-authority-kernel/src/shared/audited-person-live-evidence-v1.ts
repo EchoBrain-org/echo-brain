@@ -14,12 +14,8 @@ import type {
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const ERROR_CODES = new Set(['conflict', 'invalid_request', 'invalid_output', 'not_found', 'stale_access_state', 'unauthorized', 'rate_limited', 'quota_exceeded', 'unavailable']);
-/** Each attribute a live item may carry: a tool item's owner, due date and status, a container's key and tool. */
 const ATTRIBUTES: readonly (keyof PersonLiveEvidenceAttributesV1)[] = Object.freeze(['owner', 'due_at', 'status', 'key', 'tool']);
-/**
- * Every date field, and `any`, passes this boundary in shape: the reader applies the one asked for or refuses it
- * (research tool contract v1). Its source's capabilities, not this boundary, say which it can apply.
- */
+/** Shape only: the reader applies the field asked for or refuses it. */
 const DATE_SELECTIONS: readonly EvidenceDateSelectionV1[] = Object.freeze([...EVIDENCE_DATE_FIELDS_V1, EVIDENCE_ANY_DATE_V1]);
 
 function invalid(message: string): never { throw new AuthorityOperationError('invalid_request', message); }
@@ -31,7 +27,6 @@ function closedRecord(value: unknown, required: readonly string[], optional: rea
   if (required.some(key => !Object.hasOwn(descriptors, key)) ||
       Object.entries(descriptors).some(([key, descriptor]) => !('value' in descriptor) || !descriptor.enumerable || (!required.includes(key) && !optional.includes(key)))) invalidOutput();
 }
-/** Non-empty NFC text without control characters (line breaks allowed when multiline). A byte bound applies only when given. */
 function boundedString(value: unknown, bytes = Number.POSITIVE_INFINITY, multiline = false): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0 || value !== value.normalize('NFC') ||
       Buffer.byteLength(value, 'utf8') > bytes ||
@@ -40,11 +35,7 @@ function boundedString(value: unknown, bytes = Number.POSITIVE_INFINITY, multili
 function day(value: unknown): asserts value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) invalidOutput();
 }
-/**
- * What one reader call asks for: the caller's count, passed through whole; everything when it names none. Each reader
- * (providers/*) fills one page to its provider's own page maximum and what one result carries, and the rest follows
- * through its cursor or `truncated`. Never a refusal of a positive count.
- */
+/** Passed through uncapped: each reader cuts a page to its provider's own maximum. */
 function limit(value: number | undefined): number {
   if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) invalid('Live evidence limit must be a positive whole number');
   return value ?? Number.MAX_SAFE_INTEGER;
@@ -64,11 +55,7 @@ async function safeCall<T>(operation: () => Promise<T>, signal?: AbortSignal): P
   }
 }
 
-/**
- * Request-local release boundary. It checks both sides of each asynchronous
- * read, commits a digest-only audit before release, and owns all open/cursor
- * handles. Provider-specific transport and permission checks stay in the reader.
- */
+/** The grant is checked before and after every provider read, and the audit commits before anything is released. */
 export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvidenceCitationV1>(options: CreatePersonLiveEvidenceSourceV1Options<C>): PersonLiveEvidenceSourceV1<C> {
   const { reader, authorization, audit } = options;
   const access = validatePersonConnectorAccessV1(options.access);
@@ -85,7 +72,6 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
   if (canonicalSha256(reader.binding) !== bindingDigest) throw new AuthorityOperationError('unauthorized', 'Live evidence reader belongs to a different binding');
   const stored = new Map<string, { readonly handle: string; readonly citation: C }>();
   const released = new Map<string, C>();
-  /** Citation keys a successful check of this source has covered; request-local, like `released`. */
   const checked = new Set<string>();
   const cursors = new Map<string, { readonly provider: string; readonly selection: string }>();
   let cursorSequence = 0;
@@ -95,8 +81,7 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
     try {
       if (canonicalSha256(reader.binding) !== bindingDigest) throw new AuthorityOperationError('stale_access_state', 'Live evidence reader binding changed');
       const result: unknown = authorization.assertCurrent(binding);
-      // TypeScript permits async functions where void is expected. Refuse
-      // them so the same local check can also fence final publication.
+      // TypeScript accepts an async function where void is expected, and an async check cannot fence publication.
       if (result !== undefined) {
         if (result instanceof Promise) void result.catch(() => undefined);
         throw new AuthorityOperationError('unavailable', 'Live evidence grant fence must be synchronous');
@@ -110,8 +95,7 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
   };
 
   const prepare = (value: PersonLiveEvidenceValueV1<C>): PersonLiveEvidenceValueV1<C> & { readonly coordinates: PersonLiveEvidenceCoordinatesV1 } => {
-    // Copy and validate the whole page before the first await/audit so adapters
-    // cannot change the text or metadata while its release is being committed.
+    // Copied before the audit, so an adapter cannot change the value while its release is being committed.
     try {
       closedRecord(value, ['citation', 'handle', 'label', 'visibility'], ['text', 'attributes', 'occurred_at', 'date_kind', 'dates']);
       const validated = reader.validateCitation(value.citation);
@@ -125,8 +109,6 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
       boundedString(value.label, PERSON_EVIDENCE_LABEL_MAX_BYTES_V1);
       if (value.visibility !== 'only_me' && value.visibility !== 'team') invalidOutput();
       if (value.text !== undefined) boundedString(value.text, undefined, true);
-      // Every citation commits to exactly the text released (none for an inventory item), except a tool container's,
-      // which commits to no text (research tool contract v1); the audit below still commits the container's text.
       if (citation.kind !== 'tool_container' && citation.text_sha256 !== `sha256:${createHash('sha256').update(value.text ?? '', 'utf8').digest('hex')}`) invalidOutput();
       if (value.occurred_at !== undefined) day(value.occurred_at);
       if (value.date_kind !== undefined && (value.occurred_at === undefined || !['created', 'version_created', 'occurred', 'updated', 'due', 'received'].includes(value.date_kind))) invalidOutput();
@@ -172,7 +154,6 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
     }
     if (page.next_cursor !== undefined && (operation !== 'list' || typeof page.next_cursor !== 'string' || page.next_cursor.length === 0)) invalidOutput();
     if (page.page_full !== undefined && (operation !== 'list' || typeof page.page_full !== 'boolean')) invalidOutput();
-    // An open's own cut is part of what it left out: a reader never reports one without `truncated`.
     if (page.anchor_truncated !== undefined && (operation !== 'open' || typeof page.anchor_truncated !== 'boolean' || (page.anchor_truncated && !page.truncated))) invalidOutput();
     if (page.notice !== undefined) {
       boundedString(page.notice);
@@ -201,8 +182,7 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
     if (typeof receipt !== 'string' || !DIGEST.test(receipt)) throw new AuthorityOperationError('unavailable', 'Live evidence release receipt is invalid');
     current(signal);
     const result = withReceipt(receipt);
-    // All audited citations remain tracked, including overwritten inventory
-    // items and pages later omitted by a composing desk's result limit.
+    // Every audited citation stays tracked, even one a composing desk drops later: revalidation must cover it.
     for (let i = 0; i < prepared.length; i += 1) {
       stored.set(ids[i]!, { handle: prepared[i]!.handle, citation: prepared[i]!.citation });
       released.set(citationKeys[i]!, prepared[i]!.citation);
@@ -215,7 +195,6 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
     tool_id: binding.tool_id,
     async search(input) {
       const maximum = limit(input.limit);
-      // The query's own rule is the shared validator's, applied where research builds it; here only its shape.
       if (typeof input.query !== 'string' || input.query.trim().length === 0 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(input.query)) invalid('Live evidence query is invalid');
       current(input.signal);
       validateEvidenceDateFilterV1(input, DATE_SELECTIONS);
@@ -235,8 +214,7 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
       if (reader.openCitation === undefined) throw new AuthorityOperationError('unavailable', 'Live evidence cannot open an earlier citation');
       if (typeof input.citation !== 'object' || input.citation === null || Array.isArray(input.citation)) invalid('Live evidence citation is invalid');
       current(input.signal);
-      // The reader validates the citation and applies its own tenant and pin checks;
-      // every released item still passes validateCitation and the audit below.
+      // Issued by another request: the reader must apply its own tenant and pin checks to it.
       const page = await safeCall(() => reader.openCitation!({ citation: input.citation, limit: maximum, ...(input.signal === undefined ? {} : { signal: input.signal }) }), input.signal);
       return release('open', page, maximum, undefined, input.signal);
     },
@@ -254,9 +232,7 @@ export function createAuditedPersonLiveEvidenceSourceV1<C extends PersonLiveEvid
     },
     async revalidate(input) {
       current(input.signal);
-      // An incremental check (ADR-0038) re-reads only citations released since
-      // this request's last successful check. Releases that land while the
-      // check runs are not in this snapshot and stay pending for the next one.
+      // A release that lands while this check runs is not in the snapshot and stays pending for the next one.
       const incremental = input.mode === 'incremental';
       const pending = [...released].filter(([key]) => !incremental || !checked.has(key));
       const citations = Object.freeze(pending.map(([, citation]) => citation));

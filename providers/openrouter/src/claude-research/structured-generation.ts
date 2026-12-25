@@ -8,39 +8,41 @@ export class ClaudeSingleGenerationLimitErrorV1 extends Error {
   constructor() { super('Native extraction permits a single generation'); }
 }
 
-/** The native client owns sign-in. ECHO admits every outbound request and validates the returned answer. */
 export function createClaudeAccountStructuredGenerationV1(options: {
   readonly account: ClaudeAccountProfileV1;
   readonly model: string;
   readonly forward?: ClaudeModelForwarderV1;
   readonly run?: typeof runClaudeStructuredV1;
-  /** An extraction attempt cannot hide SDK retries, repairs or auxiliary model requests. */
+  /** Stops the SDK from hiding a retry, repair or auxiliary request inside one attempt. */
   readonly max_model_requests?: 1;
 }): StructuredGenerationPort {
   return {
     async generate() { throw new Error('Native structured generation requires per-request admission'); },
     async generate_with_admission(input, admit) {
       if (input.model !== options.model) throw new Error('Unexpected native writer model');
-      // `timeout_ms` is a silence period, not a whole-session clock: each piece of model output streamed through the local
-      // transport resets it and is reported to the caller as `on_progress`.
+      // `timeout_ms` is a silence period, not a clock for the whole session.
       const stop = new AbortController();
       const silence = new AbortController();
       const timeout = silence.signal;
+      const signal = AbortSignal.any([...(input.signal === undefined ? [] : [input.signal]), stop.signal, timeout]);
       let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+      let requests = 0;
+      let sent = 0;
       const alive = (): void => {
         clearTimeout(silenceTimer);
+        if (signal.aborted || (requests > 0 && sent === 0)) return;
         silenceTimer = setTimeout(() => silence.abort(new DOMException('The native session sent nothing for the silence period', 'TimeoutError')), input.timeout_ms);
       };
       const produced = (): void => { alive(); input.on_progress?.(); };
       alive();
-      const signal = AbortSignal.any([...(input.signal === undefined ? [] : [input.signal]), stop.signal, timeout]);
       let terminal: unknown;
       let providerFailure: unknown;
       let messages = 0;
-      // A generation whose billing is unknown is never repeated by the SDK: its retry is refused before admission.
+      // The SDK must not repeat a generation whose billing is unknown.
       let billingUnknown = false;
       const fence = await startClaudeModelTransportV1({ signal, alive: produced, forward: options.forward ?? claudeAccountForwarderV1(options.model),
         admit: async (body, operation, forward) => {
+          requests += 1; alive();
           try {
             if (billingUnknown && operation === 'messages') throw new ClaudeModelRepeatRefusedErrorV1();
             // Claim before awaiting admission, so concurrent SDK requests cannot share one attempt.
@@ -57,7 +59,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
               else if (value && typeof value === 'object') Object.values(value).forEach(collect);
             };
             collect(payload);
-            // Native framing may surround these strings; it must preserve the exact admitted writer inputs.
+            // The native client may frame these strings but must keep them exact.
             if (![input.system_prompt, input.user_prompt].every(text => strings.some(value => value.includes(text)))) throw new Error('Native writer changed its evidence input');
             return await admit({ model: input.model, body_sha256: `sha256:${createHash('sha256').update(body).digest('hex')}`, operation,
               signal,
@@ -65,9 +67,12 @@ export function createClaudeAccountStructuredGenerationV1(options: {
                 user_prompt: JSON.stringify(payload.messages ?? []), schema: { tools: payload.tools ?? [] }, max_output_tokens: payload.max_tokens ?? 0,
                 timeout_ms: input.timeout_ms } } : {}),
             }, async (admittedSignal: AbortSignal, progress?: () => void) => {
-              const result = await forward(admittedSignal, progress);
-              providerFailure = undefined;
-              return { ...result, value: result.content ?? null };
+              sent += 1; alive();
+              try {
+                const result = await forward(admittedSignal, progress);
+                providerFailure = undefined;
+                return { ...result, value: result.content ?? null };
+              } finally { sent -= 1; }
             });
           } catch (error) {
             if (error instanceof ClaudeModelResponseErrorV1 || error instanceof ClaudeModelTransportErrorV1) {
@@ -76,7 +81,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
             } else if (error instanceof ClaudeModelRepeatRefusedErrorV1) stop.abort(error);
             else { terminal ??= error; stop.abort(error); }
             throw error;
-          }
+          } finally { requests -= 1; alive(); }
         },
       });
       try {
@@ -93,8 +98,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
         if (providerFailure !== undefined && !timedOut) throw providerFailure;
         if (timedOut) throw Object.assign(new Error('Native writer unavailable'), { diagnostic: { failure_class: 'adapter_timeout', http_status: null, finish_reason: null } });
         if (error instanceof ClaudeResearchResultErrorV1) {
-          // A reply stopped at its output allowance did not finish: the gate repairs it as it would OpenRouter's. The SDK's
-          // result subtype and stop reason are content-free and travel with the failure.
+          // The SDK's result subtype and stop reason are content-free, so they may travel with the failure.
           const unfinished = error.stop_reason === 'max_tokens';
           throw Object.assign(new Error(`Native writer unavailable (${error.subtype})`), { diagnostic: {
             failure_class: unfinished ? 'adapter_finish' : 'adapter_response', http_status: 200, finish_reason: unfinished ? 'length' : null,

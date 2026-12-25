@@ -10,10 +10,8 @@ const DEFINITIVE_POST_FAILURE_CODES = new Set([
   "invalid",
 ]);
 const SLACK_DIRECT_MESSAGE_CHANNEL = /^D[A-Z0-9]{2,255}$/;
-/** The bot token could not be obtained, so no request reached Slack. */
 const TOKEN_UNAVAILABLE = Symbol("Slack bot token unavailable");
 
-/** How long Slack's Retry-After still holds, when it does: the caller's next try waits at least this long. */
 interface PrivateSlackRetryAfterV1 {
   readonly retry_after_ms?: number;
 }
@@ -127,12 +125,6 @@ export class PrivateSlackApprovalCardPosterV1 {
     | Awaited<ReturnType<SlackWebApiClient["authIdentity"]>>
     | undefined;
 
-  /**
-   * The token is resolved for every Slack call. `on_auth_failure` hears a
-   * Slack auth error that one refreshed token did not cure (see
-   * `withSlackBotTokenV1`); a connection `needs_reinstall` reports as already
-   * marked is never refreshed.
-   */
   constructor(
     token: SlackBotTokenGetterV1,
     options: SlackWebApiClientOptions & {
@@ -161,13 +153,7 @@ export class PrivateSlackApprovalCardPosterV1 {
     );
   }
 
-  /**
-   * `slack`, except that a bot token the source cannot provide (a Nango
-   * outage, say) resolves to TOKEN_UNAVAILABLE: nothing reached Slack for
-   * this call, so the step answers its retry outcome instead of throwing. An
-   * open or post answers `retry_allowed`; an update or reconciliation,
-   * `uncertain`.
-   */
+  /** TOKEN_UNAVAILABLE means that no token could be read, so nothing reached Slack and a retry cannot post twice. */
   private async slackOrNoToken<T>(
     call: (client: SlackWebApiClient) => Promise<T>,
   ): Promise<T | typeof TOKEN_UNAVAILABLE> {
@@ -187,7 +173,6 @@ export class PrivateSlackApprovalCardPosterV1 {
     return this.retry_not_before_ms > this.now();
   }
 
-  /** The rest of Slack's Retry-After, for the caller's own backoff. */
   private retryAfter(): PrivateSlackRetryAfterV1 {
     const remaining = this.retry_not_before_ms - this.now();
     return remaining > 0 ? { retry_after_ms: remaining } : {};

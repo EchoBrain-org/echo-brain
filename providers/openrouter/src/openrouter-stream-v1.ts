@@ -1,27 +1,13 @@
 import { annotateCoreRuntimeV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
 
-/**
- * One OpenRouter call, shared by the answer adapter and the extraction client. The request is never re-sent by a
- * redirect (the first endpoint may already have run and billed it). The call is stalled only when the model produces
- * nothing for the silence period: keep-alive comments, control fields and events without model output are not
- * progress, while the bytes of an event still arriving hold the period until that event ends, so one long event sent
- * in fragments is never cut off. A streamed reply is assembled as it is read into the JSON reply it stands for, and
- * what it retains is held to the model's own maximum output.
- */
+// Never re-send a request on a redirect: the first endpoint may already have run and billed it.
+// Keep-alive comments and control fields are not progress; the bytes of an event still arriving are.
 
-/** A streamed reply arrives assembled; any other reply arrives as its whole body text. */
 export type OpenRouterReplyV1 =
   | { readonly streamed: true; readonly payload: Record<string, unknown>; readonly bytes: number }
   | { readonly streamed: false; readonly text: string; readonly bytes: number };
 
-/**
- * Why a call failed. `response` is present once OpenRouter answered. `unsent`: the connection was never made (name
- * resolution, connect, TLS), so the request was not delivered and cannot have been billed.
- *  - `timeout`: the silence period passed. `cancelled`: the caller's signal aborted.
- *  - `transport`: the connection failed. `redirect`: OpenRouter answered with a redirect, which is not followed.
- *  - `too_large`: the reply passed its capacity. `not_json`: a stream event that is not a valid event.
- *  - `cut`: the stream closed in the middle of an event, after the model may have run.
- */
+/** `unsent`: no connection was made, so the request cannot have been billed. `cut`: the model may have run. */
 export class OpenRouterCallFailureV1 extends Error {
   constructor(
     readonly kind: 'timeout' | 'cancelled' | 'transport' | 'redirect' | 'too_large' | 'not_json' | 'cut',
@@ -54,12 +40,7 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/**
- * Assembles a stream one event line at a time: each top-level field as its last value, and the first choice's message
- * (content, refusal, tool calls with their arguments joined in order), finish reason and error. Reasoning is progress
- * and is discarded as read. Every retained byte is charged against `capacity` (a field replaced by a later value
- * counts only its current value), so a reply cannot retain more than its capacity.
- */
+/** Every retained byte is charged against `capacity`; reasoning is discarded as read. */
 class OpenRouterStreamAssemblerV1 {
   private kept = 0;
   private readonly fieldBytes = new Map<string, number>();
@@ -82,7 +63,6 @@ class OpenRouterStreamAssemblerV1 {
     return value;
   }
 
-  /** Takes one line; true when it carried model output. Throws SyntaxError on an event that is not valid. */
   line(line: string): boolean {
     if (!line.startsWith('data:')) return false;
     const data = line.slice('data:'.length).trim();
@@ -107,7 +87,7 @@ class OpenRouterStreamAssemblerV1 {
       const call = record(raw);
       if (call === undefined) continue;
       const index = call['index'] ?? this.calls.length;
-      // Calls are numbered 0, 1, 2... as they start: any other index is a malformed event, never an array position.
+      // OpenRouter numbers calls 0, 1, 2... as they start, so any other index is a malformed event.
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index > this.calls.length) throw new SyntaxError('OpenRouter tool call index is out of sequence');
       const kept = this.calls[index] ??= { name: '', arguments: '' };
       if (kept.id === undefined && call['id'] !== undefined && call['id'] !== null) { this.keep(JSON.stringify(call['id'])); kept.id = call['id']; }
@@ -121,7 +101,6 @@ class OpenRouterStreamAssemblerV1 {
     return produced;
   }
 
-  /** The JSON reply the stream stands for. A stream that never sent a finish reason has none here. */
   payload(): Record<string, unknown> {
     const toolCalls = this.calls.map(call => ({ ...(call.id === undefined ? {} : { id: call.id }), type: call.type ?? 'function',
       function: { name: call.name, arguments: call.arguments } }));
@@ -131,37 +110,30 @@ class OpenRouterStreamAssemblerV1 {
   }
 }
 
-/**
- * Sends one request and reads its reply. `on_progress` is called at each piece of model output and each piece of an
- * event still arriving. Throws OpenRouterCallFailureV1 for every failure of the call itself; a refusal status is a
- * returned reply for the caller to read.
- */
 export async function callOpenRouterV1(input: {
   readonly fetch: typeof fetch;
   readonly url: string;
   readonly init: RequestInit;
   readonly signal?: AbortSignal;
   readonly silence_ms: number;
-  /** The model's maximum output for this call (0 for a lookup that generates nothing). */
+  /** 0 for a lookup that generates nothing. */
   readonly max_output_tokens: number;
   readonly on_progress?: () => void;
 }): Promise<{ readonly response: Response; readonly reply: OpenRouterReplyV1 }> {
   // No output token decodes to more than 4 KiB, and 256 more such allowances hold the framing kept beside the output.
   const capacity = (Math.max(0, input.max_output_tokens) + 256) * 4096;
-  // One line still being read, or a non-streamed body, is held before it is decoded: up to six wire bytes per kept
-  // byte (`é` for `é`).
+  // Held before it is decoded: a JSON escape takes up to six wire bytes per decoded byte (`\u0041` for `A`).
   const lineCapacity = capacity * 6;
   const silence = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastOutput = Date.now();
   let lastPiece = 0;
-  // Whether a data line is part-way through arriving: its bytes hold the period until it ends.
   let partial = false;
   const stalled = (): void => silence.abort(new DOMException('OpenRouter sent nothing for the silence period', 'TimeoutError'));
   const watch = (): void => {
     clearTimeout(timer);
     const left = Math.max(lastOutput, partial ? lastPiece : 0) + input.silence_ms - Date.now();
-    // Ends at once when overdue, so a later line's first bytes cannot hold a period that has already run out.
+    // End at once when overdue: a later line's first bytes must not hold a period that has already run out.
     if (left <= 0) stalled(); else timer = setTimeout(stalled, left);
   };
   let response: Response | undefined;
@@ -186,7 +158,7 @@ export async function callOpenRouterV1(input: {
     const assembler = new OpenRouterStreamAssemblerV1(capacity);
     const decoder = new TextDecoder();
     let bytes = 0;
-    // The line being read (a comment line is dropped as it arrives), or the whole body when not streamed.
+    // The line being read, or the whole body when not streamed.
     let line = '';
     let comment = false;
     const hold = (more: string): void => {
@@ -209,7 +181,7 @@ export async function callOpenRouterV1(input: {
         hold(rest.slice(0, end));
         rest = rest.slice(end + 1);
         if (!comment && assembler.line(line.replace(/\r$/u, ''))) { produced = true; lastOutput = Date.now(); }
-        // A line that ended with no model output gives back any hold its bytes had: the period runs from the last output.
+        // A line that ended with no model output gives back any hold its bytes had.
         else if (Date.now() - lastOutput >= input.silence_ms) { stalled(); throw silence.signal.reason; }
         line = ''; comment = false;
       }
@@ -238,7 +210,7 @@ export async function callOpenRouterV1(input: {
     take(decoder.decode());
     if (!streamed) return { response, reply: { streamed: false, text: line, bytes } };
     if (line !== '') {
-      // The stream closed with an event unfinished: a line that does not parse was cut in transit, not malformed.
+      // An unfinished last event that does not parse was cut in transit, not malformed.
       try { assembler.line(line.replace(/\r$/u, '')); }
       catch (error) { throw error instanceof SyntaxError ? new OpenRouterCallFailureV1('cut', response) : error; }
     }

@@ -91,7 +91,6 @@ function optionalTimestamp(value: unknown, label: string): void {
   if (value !== undefined) timestamp(value, label);
 }
 
-/** A dense array. Lists have no count of their own: a source sends what the meeting has, bounded by its transport. */
 function array(value: unknown, label: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
   for (let index = 0; index < value.length; index += 1) {
@@ -100,13 +99,8 @@ function array(value: unknown, label: string): unknown[] {
   return value;
 }
 
-/** One field's check: its value, its label, and the object that holds it. */
 type Check = (value: unknown, label: string, record: Record<string, unknown>) => void;
 
-/**
- * Checks `value` is an object holding only `checks`' keys, then runs each check
- * in order on its field, labelled `<label>.<key>`.
- */
 function fields(
   value: unknown,
   label: string,
@@ -136,10 +130,6 @@ function among(...allowed: string[]): (value: unknown, label: string) => void {
   return (value, label) => oneOf(value, allowed, label);
 }
 
-/**
- * A dense array of at most `maximum` items, each checked as `<label>[<index>]`;
- * with `key`, an item whose key repeats an earlier one's is refused at once.
- */
 function list<T>(check: (item: unknown, label: string) => void, key?: (item: T) => unknown): Check {
   return (value, label) => {
     const seen = new Set<unknown>();
@@ -214,7 +204,6 @@ function contentBlock(participants: ReadonlyMap<string, MeetingParticipant>, blo
     },
     kind: among('summary', 'note', 'agenda', 'transcript', 'caption', 'chat_message', 'chapter', 'provider_action_item', 'provider_decision', 'artifact_text', 'other'),
     text: (value, label) => {
-      // A block's text has no size of its own; how much one extraction call can read is the model's window.
       nonEmptyString(value, label);
     },
     speaker_participant_id: optional((value, label) => {
@@ -347,7 +336,6 @@ export function assertCanonicalMeetingDocument(
       if (participantsById.has(participant.id)) throw new Error('meeting participant ids must be unique');
       participantsById.set(participant.id, participant);
     }),
-    // No source sends an artifact: every document carries the empty array.
     artifacts: (artifacts, label) => {
       if (array(artifacts, label).length !== 0) throw new Error(`${label} must be empty`);
     },
@@ -375,7 +363,6 @@ export function assertCanonicalMeetingBatch(
     assertCanonicalMeetingDocument(batch['meetings'][index], expectedSource);
   }
   if (batch['next_cursor'] !== undefined) {
-    // A source's checkpoint has no length of its own; the adapter's codec checks its shape.
     nonEmptyString(batch['next_cursor'], 'meeting_batch.next_cursor');
   }
 }

@@ -11,7 +11,6 @@ import { createGranolaMcpV1, GRANOLA_ID_V1, GRANOLA_PERSON_PROVIDER_V1, granolaM
 import { granolaWatchWindowV1, type GranolaWatchV1 } from './granola-watch-source-v1.js';
 const fail: typeof GRANOLA_PERSON_PROVIDER_V1.failure = GRANOLA_PERSON_PROVIDER_V1.failure;
 
-/** Verified MCP acquisition. Retention, watch checkpoints, extraction and review belong to Authority. */
 export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof createPersonConnectionLifecycleV1>[0], 'provider' | 'scope_id' | 'verify'> & {
   readonly project_mappings?: PersonProjectMappingStoreV1<PersonMeetingProjectMappingV1>; readonly authorize_project?: PersonProjectAuthorizationV1;
 }) {
@@ -29,7 +28,7 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
       session.current();
       const account = await api.account(signal);
       if (account.email !== session.stored.binding.external_subject_id || account.workspace_id !== session.stored.binding.external_scope_id) {
-        // Scope drift is terminal for this grant, including in-flight imports.
+        // A changed account or workspace ends this grant, including in-flight imports.
         options.store.revoke(person);
         GRANOLA_PERSON_PROVIDER_V1.failure('stale_access_state');
       }
@@ -39,10 +38,9 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
     const identity = Object.freeze({ kind: 'meeting-source' as const, adapter_id: 'granola-person-mcp', version: '1.0.0',
       instance_id: `granola-${canonicalSha256({ person, account: account.email, workspace: account.workspace_id }).slice(7)}`,
     });
-    /** Every meeting of a watch's window, however many: the ones the person captured, or one folder's. */
     async function windowed(input: { readonly mode: 'mine' | 'folder'; readonly folder: string | null; readonly from_date: string; readonly to_date: string }) {
       if ((input.mode === 'folder') !== (input.folder !== null)) fail('invalid_request');
-      // Search includes upcoming calendar events for future ranges. Intake reads recorded notes only.
+      // Granola's search includes upcoming calendar events, and intake reads recorded notes only.
       const now = new Date().toISOString();
       const meetings = await api.meetings({ from_date: input.from_date, to_date: input.to_date >= now.slice(0, 10) ? now : input.to_date,
         ...(input.folder === null ? { captured_by_me: true as const } : { folder_id: input.folder }), signal });
@@ -50,7 +48,6 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
       return meetings;
     }
     return Object.freeze({ ...session, api, account, identity, verify, window: windowed,
-      /** The newest meetings, at most 50: the ones the person captured, or one of their listed folders'. */
       async recent(folderId: string | null) {
         if (folderId !== null && !(await api.folders(signal)).some(folder => folder.id === folderId)) fail('not_found');
         const meetings: GranolaMeetingV1[] = [], seen = new Set<string>(), cursors = new Set<string>();
@@ -77,10 +74,7 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
         await verify();
         return meetings.slice(0, 50);
       },
-      /**
-       * A watch checked at Save with the listing its worker uses: a folder the person no longer lists, or a window
-       * Granola cannot list completely, refuses it now rather than failing every later pull.
-       */
+      /** Checked at Save with the worker's own listing, so a watch that could never pull is refused now. */
       async watchable(watch: GranolaWatchV1) {
         if (watch.watch === 'off') fail('invalid_request');
         if (watch.folder_id !== null && !(await api.folders(signal)).some(folder => folder.id === watch.folder_id)) fail('not_found');
@@ -126,7 +120,7 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
     async source(input: { readonly project_id?: string; readonly access_token: string; readonly audit: PersonLiveEvidenceAuditV1<PersonPageCitationV1>; readonly signal?: AbortSignal }) {
       const scope_id = scopeId(input.access_token);
       if (scope_id === undefined) return undefined;
-      // Each person has their own workspace: a project mapped in another one is no Granola source for this asker.
+      // Each person has their own Granola workspace, so a project mapped in another one is no source for them.
       return access.source({ scope_id, other_site: 'none', validate: validatePersonMeetingProjectReadV1, lifecycle: shared, store: options.store,
         reader: ({ fetch: transport, signal }, mapping) => createGranolaPersonLiveEvidenceReaderV1({ transport, signal,
           ...(mapping === undefined ? {} : { folder_ids: mapping.folder_ids }) }),
@@ -137,7 +131,6 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
       const result = new Map<string, string>();
       const gone = (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'not_found' || error.code === 'unauthorized');
       const read = (meeting: GranolaMeetingV1) => result.set(meeting.id, meeting.updated_at ?? canonicalSha256(meeting));
-      // A cited id that is no Granola id is simply not readable; it never fails the check.
       const pages = [...new Set(input.page_ids)].filter(page => GRANOLA_ID_V1.test(page));
       for (let at = 0; at < pages.length; at += 10) {
         const batch = pages.slice(at, at + 10);
@@ -145,7 +138,7 @@ export function createGranolaPersonConnectionV1(options: Omit<Parameters<typeof 
         catch (error) {
           if (gone(error)) continue;
           if (!granolaMeetingUnreadableV1(error)) throw error;
-          // One unusable meeting fails its batch's answer: read that batch one by one so it hides only itself.
+          // One unusable meeting fails its whole batch's answer, so read that batch one by one.
           for (const page of batch) {
             try { read(await session.api.meeting(page, input.signal)); }
             catch (inner) { if (!gone(inner) && !granolaMeetingUnreadableV1(inner)) throw inner; }

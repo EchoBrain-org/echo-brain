@@ -4,7 +4,7 @@ import type { AdmittedMeetingProcessingAdmissionV1, ActionableMeetingProcessingC
 export type ApprovalWorkflowOutboxV1 = ActionableMeetingProcessingCandidateV1 & {
   readonly approved_snapshot_json: string | null;
   readonly approved_snapshot_sha256: string | null;
-  /** Parsed suggested_projects_json (sorted, unique, at most 20); set together with the snapshot. */
+  /** Strictly ascending; set together with the snapshot. */
   readonly suggested_project_ids: readonly string[] | null;
   readonly superseded_by_candidate_id: string | null;
   readonly superseded_at: string | null;
@@ -20,31 +20,24 @@ export type FrozenMeetingProcessingCandidateForApprovalV1 = ApprovalWorkflowOutb
 export interface FreezeApprovalProposalInputV1 {
   readonly candidate_id: string;
   readonly approved_snapshot: Readonly<Record<string, unknown>>;
-  /** Strictly ascending, at most 20. */
+  /** Strictly ascending. */
   readonly suggested_project_ids: readonly string[];
 }
 
 export interface ListPendingApprovalDeliveriesOptionsV1 {
-  /** Default 25, clamped to 1..100. */
   readonly limit?: number;
   readonly source_key?: string;
 }
 
 /**
- * Synchronous candidate/proposal calls must begin and end outside the
- * caller's and owner's authority transactions. Commit each authority operation
- * before crossing this port; never await or call back across it while holding
- * a same-file SQLite transaction.
+ * Calls must begin and end outside the caller's and the owner's authority transactions. Never await or call back across
+ * this port while holding a same-file SQLite transaction.
  */
 export interface ApprovalWorkflowStateV1 {
-  /** Queued, actionable lineage heads whose reviewer membership is active, oldest first, revalidated. */
   listPendingApprovalDeliveries(options?: ListPendingApprovalDeliveriesOptionsV1): readonly FrozenMeetingProcessingCandidateForApprovalV1[];
   readCandidateByApprovalId(approvalId: string): ApprovalWorkflowOutboxV1 | undefined;
   readFrozenCandidateForApproval(approvalId: string): FrozenMeetingProcessingCandidateForApprovalV1 | undefined;
-  /**
-   * queued -> staged in one guarded UPDATE; staged with the same snapshot bytes returns as is (suggestions
-   * stay as first frozen); staged with other bytes throws; superseded returns as is.
-   */
+  /** Idempotent for the same snapshot bytes; other bytes for a staged proposal must throw. */
   freezeProposal(input: FreezeApprovalProposalInputV1): ApprovalWorkflowOutboxV1;
 }
 
@@ -53,7 +46,6 @@ export function pendingApprovalDeliveryLimitV1(limit: number | undefined): numbe
   return Math.min(100, Math.max(1, Math.trunc(limit)));
 }
 
-/** Expose only the named capabilities, without the backing store object. */
 export function bindApprovalWorkflowStateV1(
   state: ApprovalWorkflowStateV1,
   assertTransactionIdle: () => void,

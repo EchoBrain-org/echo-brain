@@ -78,20 +78,16 @@ export interface SlackPersonIdentityLinkRepositoryPort {
     readonly person_session: BeginPersonSlackIdentityLinkChallengeInput["person_session"];
     readonly now: string;
   }): readonly OrganizationPersonToolV2[];
-  /** Ends a removed membership's links and pending DM proofs; repeating it changes nothing. */
   endMembershipSlackIdentity(input: {
     readonly principal_id: string;
     readonly membership_id: string;
     readonly now: string;
   }): void;
-  /** The tool's bot token, read per use; refused once the tool no longer names the active connection. */
   readSlackToken(
     tool: ActiveSlackOrganizationTool,
     options?: { readonly force_refresh?: boolean },
   ): Promise<string>;
-  /** Slack kept rejecting the tool's token after one refresh. */
   reportSlackTokenRejected(tool: ActiveSlackOrganizationTool): void;
-  /** True while the tool's connection is marked "needs reinstall". */
   slackTokenRejected(tool: ActiveSlackOrganizationTool): boolean;
 }
 
@@ -101,7 +97,6 @@ interface SlackPersonIdentityLinkWorkflowOptionsV1 {
   readonly authentication: SlackPersonIdentityLinkAuthenticationPort;
   readonly repository: SlackPersonIdentityLinkRepositoryPort;
   readonly slack: SlackIdentityProviderV1;
-  /** Synchronous invalidation of ephemeral provider proof held by this runtime. */
   readonly invalidate_browser_attempts?: (membershipId: string) => void;
   readonly now?: () => string;
 }
@@ -113,7 +108,6 @@ function unauthorized(): AuthorityOperationError {
   );
 }
 
-/** The Person session fields every Slack identity-link flow binds and compares. */
 export function personSession(
   authorization: PersonAccessAuthorization,
   authorityId: string,
@@ -158,7 +152,6 @@ export function samePersonSession(left: PersonSessionFieldsV1, right: PersonSess
   );
 }
 
-/** True while `right` is still exactly the tool a flow began with. */
 export function sameTool(
   left: ActiveSlackOrganizationTool,
   right: ActiveSlackOrganizationTool | null,
@@ -211,13 +204,6 @@ function repositoryOperation<T>(operation: () => T): T {
   }
 }
 
-/**
- * Bearer-authenticated Person-to-Slack identity proof; it grants nothing.
- *
- * This remains a composition workflow because it coordinates a Slack provider,
- * the organization's bot token, and a persistence port. Moving it into
- * `application/` would weaken the Authority's inward dependency boundary.
- */
 export class SlackPersonIdentityLinkWorkflowV1 {
   /** Fences DM-proof provider work that started before a local disconnect or the membership's removal. */
   private readonly disconnect_generation_by_membership = new Map<string, number>();
@@ -242,10 +228,7 @@ export class SlackPersonIdentityLinkWorkflowV1 {
     return this.observe("person_tool_completion", () => this.disconnectInternal(input, accessToken));
   }
 
-  /**
-   * The Authority removed this membership. Its link and pending proofs end the way a disconnect ends them, as a
-   * system action: there is no Person session to authenticate, and repeating it changes nothing.
-   */
+  /** Runs after the Authority removed the membership, so there is no Person session to authenticate. Safe to repeat. */
   endMembershipLinks(input: {
     readonly principal_id: string;
     readonly membership_id: string;
@@ -618,7 +601,7 @@ export class SlackPersonIdentityLinkWorkflowV1 {
     });
   }
 
-  /** After the durable revoke: fences this membership's DM-proof work in flight and cancels its browser attempts. */
+  /** Must follow the durable revoke synchronously, so a proof in flight cannot link the membership again. */
   private invalidatePendingProofs(membershipId: string): void {
     this.disconnect_generation_by_membership.set(
       membershipId,
@@ -679,7 +662,6 @@ export class SlackPersonIdentityLinkWorkflowV1 {
     }
   }
 
-  /** A flow's first Slack call, under the shared rejected-token rule. */
   private withToolToken<T>(
     tool: ActiveSlackOrganizationTool,
     token: string,
@@ -723,7 +705,6 @@ export class SlackPersonIdentityLinkWorkflowV1 {
             );
           }
         }
-        // The private DM is the only destination: there is no channel to verify.
         return { token: current, connection };
       });
     } catch (error) {

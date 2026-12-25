@@ -1,7 +1,4 @@
-// The app's updater (ADR-0035): when it may run, what the sidebar row shows, how
-// a verified release is staged, and the detached script that activates it once
-// the app quits. The signed-feed rules stay in the release-bound client's core.
-// Main hands it everything it touches, so nothing here imports Electron.
+// Nothing here imports Electron: main hands it everything it touches.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -19,30 +16,23 @@ const HELPER = 'echo-desktop-update-helper';
 const LINUX_RESOURCES = '/opt/ECHO/resources';
 const BUNDLE_ID = 'org.echobrain.echo-desktop';
 const RELEASE_ID = /^clean-v1-[a-z0-9][a-z0-9-]{2,63}$/;
-/** One click's activation: its script, its progress and its outcome carry it. */
 const ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CHECK_DELAY_MS = 10_000;
-// The core's hourly gate decides when the feed is due. Asking every ten
-// minutes keeps a tick that lands just inside that hour from skipping the next.
+// The core's hourly gate decides when the feed is due. A shorter interval keeps a tick just inside that hour from skipping the next.
 const CHECK_INTERVAL_MS = 10 * 60_000;
 
-/** The absolute commands an update runs. Tests replace some. */
 const COMMANDS = {
   unzip: '/usr/bin/unzip', ditto: '/usr/bin/ditto', plutil: '/usr/bin/plutil', codesign: '/usr/bin/codesign', open: '/usr/bin/open',
   pkexec: '/usr/bin/pkexec', helper: join(LINUX_RESOURCES, HELPER), launcher: '/usr/bin/echo-desktop',
 };
 type Commands = typeof COMMANDS;
 
-// ---- what main calls in the release-bound client's dist/client-update.js ----
-// The parts it uses of src/product/person-client/client-update.ts and
-// client-update-kit.ts: the app loads the copy it shipped, never this checkout's.
+// The app loads the client-update.js it shipped, never this checkout's: these are the parts of it main uses.
 
-/** The one target each desktop package installs. */
 export interface UpdateTarget { platform: 'darwin' | 'linux'; architecture: 'arm64' | 'x64'; libc: 'glibc' | null; installation: 'electron' }
 export interface UpdateInstallerInput {
   archive: string;
   manifest: { release_id: string; release_sha256: string };
-  /** The installation's fingerprint(), captured before download. */
   expected_wrapper_sha256: string;
   feed: Buffer;
 }
@@ -72,23 +62,21 @@ export interface ClientUpdateModule {
   releaseInterruptedClientUpdate(root: string): void;
 }
 
-/** echo-desktop-identity.v1.json, which only release packaging writes. */
 interface DesktopIdentity extends UpdateTarget {
   schema_version: 1;
   kind: 'echo-desktop-identity-v1';
   release_id: string;
   release_record_sha256: string;
-  /** The client update config this release pins on first run. */
   update_bootstrap: unknown;
 }
 
-/** An update stopped for a reason the log names; the core records it as update_failed. */
+/** The core records any of these as update_failed, so only the log names the code. */
 class UpdateRefusal extends Error {
   constructor(readonly code: string) { super(`ECHO update: ${code}`); }
 }
 const refuse = (code: string): never => { throw new UpdateRefusal(code); };
 
-/** A refusal's or the core's code for the log: a code, never a message or a path. */
+/** For the log: a code, never a message or a path. */
 export function updateCode(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' && /^[A-Za-z_]{1,64}$/.test(code) ? code : 'update_failed';
@@ -96,7 +84,6 @@ export function updateCode(error: unknown): string {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-/** A regular file, never a link, that this user (or root, when allowed) owns and no one else can write. */
 function readOwned(path: string, limit: number, rootOwned: boolean): Buffer {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -129,23 +116,19 @@ export function readIdentity(path: string, target: UpdateTarget): { identity: De
 interface UpdaterHost {
   packaged: boolean; smoke: boolean; test_build: boolean;
   platform: string; arch: string; exec_path: string; resources_path: string; app_data: string;
-  /** Where the Linux package puts its resources; tests name another folder. */
   linux_resources?: string;
-  /** Linux: where pkexec is; tests name another. */
   pkexec?: string;
 }
 interface UpdaterSetup {
-  /** <appData>/ECHO/desktop, beside Chromium's ECHO/chromium and apart from the CLI's root. */
+  /** Apart from the CLI's updater root. */
   root: string;
   target: UpdateTarget;
   identity_path: string;
-  /** The identity read at launch: the release this process runs. */
+  /** Read at launch: the release this process runs. */
   identity: DesktopIdentity;
-  /** macOS: the running ECHO.app. */
   bundle: string | null;
 }
 
-/** The updater's setup in a packaged release installed where it can replace itself, or why it stays off. */
 export function updaterSetup(host: UpdaterHost): UpdaterSetup | { off: string } {
   if (!host.packaged) return { off: 'not_packaged' };
   if (host.smoke) return { off: 'smoke' };
@@ -157,7 +140,7 @@ export function updaterSetup(host: UpdaterHost): UpdaterSetup | { off: string } 
   const identity_path = join(host.resources_path, IDENTITY_FILE);
   let identity: DesktopIdentity;
   try { identity = readIdentity(identity_path, target).identity; } catch (error) { return { off: updateCode(error) }; }
-  // pkexec is only recommended: without it no install can work, so no row offers one.
+  // The deb only recommends pkexec, and without it no install can work.
   if (target.platform === 'linux' && !existsSync(host.pkexec ?? COMMANDS.pkexec)) return { off: 'no_pkexec' };
   const bundle = target.platform === 'darwin' ? resolve(host.exec_path, '..', '..', '..') : null;
   const installed = bundle !== null
@@ -167,7 +150,6 @@ export function updaterSetup(host: UpdaterHost): UpdaterSetup | { off: string } 
   return { root: join(host.app_data, 'ECHO', 'desktop'), target, identity_path, identity, bundle };
 }
 
-/** A directory itself, not a link to one. */
 function isDirectory(path: string): boolean {
   try { return lstatSync(path).isDirectory(); } catch { return false; }
 }
@@ -180,13 +162,11 @@ function rootOnly(path: string): boolean {
   } catch { return false; }
 }
 
-/** Why update.install will not run now, or null. A row that changed under the click wins over held work. */
 export function installRefusal(state: UpdateState, release: unknown, unresolved: boolean): Failure | null {
   if (state.state === 'none' || state.state === 'off' || state.state === 'installing' || release !== state.release) return { code: 'update_changed', retryable: false };
   return unresolved ? { code: 'update_held', retryable: true } : null;
 }
 
-/** The row after an automatic check. An install in progress stays, as does a row saying updates are off; a failure stays while its release is on offer. */
 export function checkedState(current: UpdateState, result: ClientUpdateResult): UpdateState {
   if (current.state === 'installing' || current.state === 'off') return current;
   if (current.state === 'failed' && result.status === 'current') return { state: 'none' };
@@ -196,14 +176,12 @@ export function checkedState(current: UpdateState, result: ClientUpdateResult): 
   return { state: result.status === 'available' ? 'available' : 'restart', release };
 }
 
-/** Readable text up to 4 KiB, or '' while the file is not there. */
 function readSmall(path: string): string {
   try { return readOwned(path, 4096, false).toString('utf8'); } catch { return ''; }
 }
 
 interface Outcome { schema_version: 1; release: string; attempt: string; status: 'installed' | 'failed' | 'cancelled' }
 
-/** The outcome a swap helper or relauncher left at `path`: null when there is none to use. */
 function readOutcome(path: string): Outcome | null {
   let value: Partial<Outcome> | null;
   try { value = JSON.parse(readSmall(path)) as Partial<Outcome> | null; } catch { return null; }
@@ -212,11 +190,7 @@ function readOutcome(path: string): Outcome | null {
     (value.status === 'installed' || value.status === 'failed' || value.status === 'cancelled') ? value as Outcome : null;
 }
 
-/**
- * The last install's outcome at launch, whichever attempt left it. Its release
- * running clears the row and the leftovers whatever the script reported, as
- * another attempt or user may have installed it; a cancelled prompt shows nothing.
- */
+/** Another attempt or user may have installed the release, so its running clears the row whatever the script reported. */
 export function launchOutcome(root: string, running: string): UpdateState | null {
   const updater = join(root, 'updater');
   const path = join(updater, 'outcome.json');
@@ -230,22 +204,17 @@ export function launchOutcome(root: string, running: string): UpdateState | null
   return { state: 'none' };
 }
 
-/** The volume a path is on. Tests name another. */
 type Device = (path: string) => number;
 const volume: Device = path => statSync(path).dev;
 
 const run = promisify(execFile);
-/** A command's output, or a refusal with `code` when it fails. Never a shell. */
 async function output(command: string, args: readonly string[], code: string): Promise<string> {
   try {
     return (await run(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000 })).stdout;
   } catch { return refuse(code); }
 }
 
-/**
- * macOS: the ZIP must expand to exactly one signed ECHO.app of this release and
- * target, on the running bundle's volume so the swap is a rename.
- */
+/** The staged app must be on the running bundle's volume, so the swap is a rename. */
 async function stageBundle(input: UpdateInstallerInput, staged: string, bundle: string, target: UpdateTarget, commands: Commands, device: Device): Promise<void> {
   const entries = (await output(commands.unzip, ['-Z1', input.archive], 'invalid_archive')).split('\n').filter(Boolean);
   if (entries.length === 0 || entries.some(entry => !entry.startsWith('ECHO.app/') || isAbsolute(entry) || entry.split('/').includes('..'))) {
@@ -262,7 +231,7 @@ async function stageBundle(input: UpdateInstallerInput, staged: string, bundle: 
   if (device(staged) !== device(dirname(bundle))) refuse('other_volume');
 }
 
-/** Linux: the verified package and the exact feed, for the root helper to check again. */
+/** The root helper checks the package against the exact feed again. */
 async function stagePackage(input: UpdateInstallerInput, staged: string): Promise<void> {
   const deb = join(staged, 'echo-desktop.deb');
   await copyFile(input.archive, deb, constants.COPYFILE_EXCL);
@@ -270,10 +239,7 @@ async function stagePackage(input: UpdateInstallerInput, staged: string): Promis
   await writeFile(join(staged, 'feed.json'), input.feed, { mode: 0o600, flag: 'wx' });
 }
 
-/**
- * The app as the core's installation. Its release is the identity on disk, which
- * another Linux user's update can change; install stages into updater/staged.
- */
+/** The installed release is the identity on disk, which another Linux user's update can change. */
 export function desktopInstallation(setup: Pick<UpdaterSetup, 'root' | 'target' | 'identity_path' | 'bundle'>, commands: Partial<Commands>,
   log: (line: string) => void, device: Device = volume): ClientUpdateInstallation {
   const mac = setup.target.platform === 'darwin';
@@ -287,7 +253,7 @@ export function desktopInstallation(setup: Pick<UpdaterSetup, 'root' | 'target' 
       const staged = join(setup.root, 'updater', 'staged');
       await rm(staged, { recursive: true, force: true });
       try {
-        // The race guard: files installed during the download are not the ones checked.
+        // Files installed during the download are not the ones checked before it.
         if (sha256(disk().bytes) !== input.expected_wrapper_sha256) refuse('installation_changed');
         await mkdir(staged, { mode: 0o700 });
         if (mac) await stageBundle(input, staged, setup.bundle!, setup.target, tools, device);
@@ -308,35 +274,26 @@ export interface UpdaterDependencies extends UpdaterSetup {
   client: ClientUpdateModule;
   pid: number;
   fetch: typeof fetch;
-  /** Main holds the row; set() also tells the page. */
   state(): UpdateState;
   set(next: UpdateState): void;
-  /** Main holds unresolved work: a save or a project change whose outcome is unknown. */
   held(): boolean;
-  /** The app's normal quit: the host drains, and work unresolved by then is asked about. */
   quit(): void;
-  /** Electron's relaunch once this process exits: called only once the quit is certain. */
   relaunch(): void;
   log(line: string): void;
-  /** Starts `/bin/bash script args…` detached. */
   start?: (args: readonly string[]) => void;
   commands?: Partial<Commands>;
   device?: Device;
   poll_ms?: number;
 }
 export interface Updater {
-  /** At launch, under the single-instance lock. False leaves the updater off. */
+  /** Only under the single-instance lock. */
   launch(): boolean;
   check(): Promise<void>;
-  /** Installs the row's release, or quits to relaunch into files already installed. Refusals are main's. */
   install(release: string): Promise<void>;
-  /** Main's will-quit: the quit is certain, so a Restart click relaunches now. */
   willQuit(): void;
-  /** Main's quit guard kept ECHO open: a later ordinary quit relaunches nothing. */
   quitCancelled(): void;
 }
 
-/** `/bin/bash script args…` in its own session, so it outlives the quit. */
 function detached(args: readonly string[]): void {
   const child = spawn('/bin/bash', args, { detached: true, stdio: 'ignore' });
   child.on('error', () => { /* no pid: refused below */ });
@@ -355,20 +312,15 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
   const installation = desktopInstallation(deps, commands, log, device);
   const runs: ClientUpdateRun = { root, platform: target, installation, running_release: deps.identity.release_id, handle_signals: false, fetch: deps.fetch };
   let checking: Promise<void> | null = null;
-  /** Restart was clicked and its quit has not been cancelled. */
   let restarting = false;
-  /** Checks repeat their answer hourly: only a change is sent. Each install step is, so a click always hears back. */
   const show = (next: UpdateState) => { if (JSON.stringify(next) !== JSON.stringify(deps.state())) deps.set(next); };
   const failed = (release: string, reason: 'failed' | 'location' = 'failed') => deps.set({ state: 'failed', release, reason });
-  /** Whether this app can replace itself where it is: Linux installs as root, macOS needs movable(). */
   const located = () => !mac || movable(deps.bundle!, root, device);
 
-  /** Writes the activation script and starts it, for one attempt whose id it returns. Every value is an argument. */
   function activate(release: string): string {
     const staged = join(updater, 'staged');
     const attempt = randomUUID();
     const script = join(updater, `activate-${attempt}.sh`);
-    // An earlier attempt's progress and outcome are not this one's.
     rmSync(outcome, { force: true });
     rmSync(progress, { force: true });
     writeFileSync(script, mac ? SWAP_HELPER : RELAUNCHER, { mode: 0o700, flag: 'wx' });
@@ -379,12 +331,7 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
     return attempt;
   }
 
-  /**
-   * After activation, until the app exits: Linux quits once the root helper has
-   * verified the update. Only this attempt's progress and outcome count, as an
-   * earlier relauncher can still finish. A script that ends while the app still
-   * runs (a quit cancelled until its wait ran out) shows how it ended.
-   */
+  /** An earlier relauncher can still finish, so only this attempt's progress and outcome count. */
   function watch(release: string, attempt: string): void {
     let quitting = mac;
     const timer = setInterval(() => {
@@ -399,8 +346,6 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
       rmSync(outcome, { force: true });
       clearInterval(timer);
       log(`update install ${ended.status}`);
-      // Cancelled at the password prompt: the release is still there to install.
-      // Installed: the newer files are on disk.
       deps.set(ended.status === 'cancelled' ? { state: 'available', release } : ended.status === 'installed' ? { state: 'restart', release }
         : { state: 'failed', release, reason: 'failed' });
     }, deps.poll_ms ?? 250);
@@ -415,9 +360,7 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
         client.releaseInterruptedClientUpdate(root);
         const last = launchOutcome(root, deps.identity.release_id);
         if (last) show(last);
-        // Every launch offers its bootstrap: the core keeps the same publisher, raises
-        // the floor a newer build carries, and refuses another publisher with
-        // already_configured, which shows Updates are off. The pinned automatic choice stays.
+        // Every launch offers its bootstrap: the core only raises the floor, and refuses another publisher.
         const pinned = client.readClientUpdateConfig(root) as { automatic?: unknown } | undefined;
         client.configureClientUpdates(root, pinned ? { ...(deps.identity.update_bootstrap as Record<string, unknown>), automatic: pinned.automatic } : deps.identity.update_bootstrap, installation);
         return true;
@@ -434,7 +377,6 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
           const result = await client.runClientUpdate('automatic', runs);
           log(`update check ${result.status}`);
           const next = checkedState(deps.state(), result);
-          // An app macOS cannot replace says where it must be at once, not after a click.
           show((next.state === 'available' || next.state === 'restart') && !located() ? { state: 'failed', release: next.release, reason: 'location' } : next);
         } catch (error) {
           log(`update check ${updateCode(error)}`);
@@ -444,8 +386,7 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
     },
     async install(release) {
       if (deps.state().state === 'restart') {
-        // The quit can still be cancelled at the unresolved-work question:
-        // relaunching is armed at will-quit, once nothing can cancel it.
+        // The quit can still be cancelled at the unresolved-work question, so relaunching waits for will-quit.
         restarting = true;
         deps.quit();
         return;
@@ -469,8 +410,7 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
       }
       const staged = result.available_release;
       if (result.status !== 'staged' || staged === null || !RELEASE_ID.test(staged)) return failed(release);
-      // The page kept working through the download. The quit would cut off work
-      // started since, so offer the release again (the core keeps it on offer).
+      // The page kept working through the download, and the quit would cut off work started since.
       if (deps.held()) {
         log('update install held');
         return deps.set({ state: 'available', release: staged });
@@ -494,10 +434,7 @@ export function createUpdater(deps: UpdaterDependencies): Updater {
   };
 }
 
-/**
- * macOS swaps by renames: a writable bundle, not translocated, in a writable
- * folder on the updater's volume. Checked before any download.
- */
+/** The swap is a rename, so the bundle must be writable, not translocated, and on the updater's volume. */
 function movable(bundle: string, root: string, device: Device): boolean {
   if (bundle.includes('/AppTranslocation/')) return false;
   try {
@@ -507,7 +444,6 @@ function movable(bundle: string, root: string, device: Device): boolean {
   } catch { return false; }
 }
 
-/** Creates the updater and runs its launch, then checks about 10 s later and every ten minutes. Null when it stays off. */
 export function startUpdater(deps: UpdaterDependencies): Updater | null {
   const updater = createUpdater(deps);
   if (!updater.launch()) return null;
