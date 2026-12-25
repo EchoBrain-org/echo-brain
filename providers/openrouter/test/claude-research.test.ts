@@ -8,7 +8,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Options, query } from '@anthropic-ai/claude-agent-sdk';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { AgenticResearchDriverSessionV1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
-import { runClaudeResearchV1 } from '../src/claude-research/sdk-client.js';
+import { runClaudeResearchV1, runClaudeStructuredV1 } from '../src/claude-research/sdk-client.js';
 import { claudeAccountForwarderV1, ClaudeModelResponseErrorV1, ClaudeModelTransportErrorV1, openRouterClaudeForwarderV1, startClaudeModelTransportV1 } from '../src/claude-research/model-transport.js';
 import { createClaudeResearchDriverV1 } from '../src/claude-research/driver.js';
 import { messageUsageObserverV1 } from '../src/claude-research/message-usage.js';
@@ -96,13 +96,14 @@ it('isolates the packaged SDK environment and removes its temporary home after c
   expect(existsSync(options!.cwd!)).toBe(false);
 });
 
-it('leaves the SDK child no time limit on a request, which may wait for its turn', async () => {
+it.each([['research', runClaudeResearchV1], ['writer', runClaudeStructuredV1]] as const)('leaves the SDK child of a %s session no time limit on a request, which may wait for its turn', async (_session, run) => {
   let env: Options['env'];
   const fake = ((input: Parameters<typeof query>[0]) => {
     env = input.options!.env;
-    return Object.assign((async function* () { yield { type: 'result', subtype: 'success', is_error: false }; })(), { close() {} });
+    return Object.assign((async function* () { yield { type: 'result', subtype: 'success', is_error: false, structured_output: {} }; })(), { close() {} });
   }) as unknown as typeof query;
-  await runClaudeResearchV1({ prompt: 'synthetic', system: 'synthetic', model, base_url: 'http://127.0.0.1:1/fixture', signal: new AbortController().signal, servers: {}, tools: [] }, fake);
+  await run({ prompt: 'synthetic', system: 'synthetic', model, base_url: 'http://127.0.0.1:1/fixture', signal: new AbortController().signal,
+    servers: {}, tools: [], schema: { type: 'object' }, max_output_tokens: 1500 }, fake);
   expect(env).toMatchObject({ API_FORCE_IDLE_TIMEOUT: '0', API_TIMEOUT_MS: '2147483647' });
 });
 
