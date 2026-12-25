@@ -2,7 +2,7 @@
 
 Optimize the shared runtime's latency and efficiency as active employees **N**
 and retained history grow. The
-[core metric contract V4](../../../docs/product/2026-09-09-authority-core-capacity-metrics-v4.md)
+core metric contract V4
 defined the boundary and gates. It was never run and no runner was built: its
 executable `metrics.v4.json` and `verify-contract.mjs` left the tree on
 2026-11-08 and remain in Git. The ranking rule it pinned,

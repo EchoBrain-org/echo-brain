@@ -549,4 +549,4 @@ hints and their worker were retired on 2026-11-08, so note searches match a
 note's title and text only, and hints stored before are never read. See
 [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md),
 [project documents](../features/project-documents-v1.md), and the historical
-[upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+upload scope.

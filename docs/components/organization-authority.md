@@ -44,8 +44,6 @@ decision_ids:
   - ADR-0012
   - ADR-0001
   - ADR-0002
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0007
   - ADR-0008
@@ -65,8 +63,6 @@ decision_ids:
   - ADR-0024
   - ADR-0025
   - ADR-0027
-  - ADR-0028
-  - ADR-0029
 invariant_ids:
   - INV-IDENTITY-001
   - INV-IDENTITY-002
@@ -165,7 +161,7 @@ The staging connector profile only selects providers inside the ordinary
 composition root; the owner's rehearsal runner and its
 `/v1/staging/connector-rehearsal` route are retired. The dormant connector
 capture composition was removed unused on 2026-10-19
-([ADR-0029](../decisions/ADR-0029-capture-and-derive-foundation.md)).
+(ADR-0029).
 
 - [One-organization workspace boundaries](../architecture/organization-workspace-boundaries.md)
 - [Organization control plane](../architecture/organization-control-plane.md)
@@ -195,9 +191,9 @@ note searches `POST /v3/person/updates/search` and
 `POST /v2/person/projects/context/search` (2026-11-11); documents uploaded as V1
 are read through the V2 document routes. Uploads remain in
 protected Authority custody/backups; they are not appended as approved decision
-records. See the [Person upload scope](../product/2026-09-21-person-update-inbox-v1.md)
+records. See the Person upload scope
 for provisional transport limits and indefinite retention.
-The [PC-01 persistence handoff](../product/2026-09-21-project-context-pc01-persistence.md)
+The PC-01 persistence handoff
 describes the original V7 project storage. Authority V19 accepts only fresh
 state. It stores private document drafts, revisions, and approval receipts.
 The [document review pilot](../decisions/ADR-0060-private-document-reviews.md)

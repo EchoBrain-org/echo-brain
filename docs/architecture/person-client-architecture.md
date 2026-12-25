@@ -428,7 +428,7 @@ project association still bounds trigger research and `person ask-source
 ([ADR-0015](../decisions/ADR-0015-global-and-project-scoped-person-ask.md)).
 Generic source admission alone grants no access to raw meeting snapshots or
 pending approvals. See the
-[historical upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+historical upload scope.
 
 `person list --only-me` lists the uploads only the person can read from
 custody as soon as they are saved, in every extraction state, before Ask can

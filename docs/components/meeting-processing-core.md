@@ -15,8 +15,6 @@ decision_ids:
   - ADR-0031
   - ADR-0030
   - ADR-0001
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0014
 invariant_ids:

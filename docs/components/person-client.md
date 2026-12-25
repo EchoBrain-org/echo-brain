@@ -137,7 +137,7 @@ queue is required. Exact reads return only authorized originals;
 submit-v3/status-v3 remain content-free. The V2 `updates search` and the
 per-note search hints were retired on 2026-11-08, and `updates search-v3` and
 `projects search-v2` on 2026-11-11. The carrier does not settle the final context shape. See the
-[Person upload scope](../product/2026-09-21-person-update-inbox-v1.md).
+Person upload scope.
 
 The ADRs that specify Ask, and how the Authority composes it, are in
 [CMP-ORGANIZATION-AUTHORITY](organization-authority.md).

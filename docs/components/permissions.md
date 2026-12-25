@@ -30,9 +30,6 @@ decision_ids:
   - ADR-0026
   - ADR-0012
   - ADR-0002
-  - ADR-0003
-  - ADR-0004
-  - ADR-0005
   - ADR-0006
   - ADR-0007
   - ADR-0010
@@ -48,8 +45,6 @@ decision_ids:
   - ADR-0021
   - ADR-0023
   - ADR-0024
-  - ADR-0028
-  - ADR-0029
 invariant_ids:
   - INV-ADAPTERS-002
   - INV-IDENTITY-005
@@ -92,11 +87,6 @@ with a particular action or content boundary.
 
 Historical design (August 2026):
 
-- [Organization permission architecture](../product/2026-08-09-organization-permission-architecture.md)
-- [Permission pilot V1](../product/2026-08-10-permission-pilot-v1-contract.md)
-- [Invariant registry](../product/2026-08-11-architecture-invariant-registry.md)
-- [Reviewer permission V1](../product/2026-08-11-reviewer-permission-v1-log-facts-design.md)
-- [Permission-aware searchable Layer 2](../product/2026-08-11-trusted-permission-aware-searchable-layer-2-design.md)
 
 ## Documentation rule
 

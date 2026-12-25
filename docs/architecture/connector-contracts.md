@@ -6,7 +6,7 @@ remain in their provider workspaces. The contracts are additive: existing Person
 tools, Ask responses, source admission and Slack onboarding continue through
 their current interfaces.
 
-The [connector/context integration](../product/2026-10-01-connector-context-integration-v1.md)
+The connector/context integration
 left personal live-read verification. The
 organization Granola capture route is retired. Jira and Slack capture requests
 are refused, and their

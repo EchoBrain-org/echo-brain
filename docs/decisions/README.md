@@ -25,9 +25,6 @@ separately.
 | ------------------------------------------------------------------------ | ------------------------------------------------ | ---------- |
 | [ADR-0001](ADR-0001-organization-operated-server-core.md)                | Organization-operated server-core processing     | accepted   |
 | [ADR-0002](ADR-0002-external-oidc-person-sessions.md)                    | External OIDC person sessions                    | accepted   |
-| [ADR-0003](ADR-0003-server-core-lean-authority-contracts.md)             | Server-core lean Authority contracts             | superseded |
-| [ADR-0004](ADR-0004-founder-authority-clean-state-reset.md)              | Founder Authority clean-state reset              | superseded |
-| [ADR-0005](ADR-0005-person-content-policy-v2-lineage.md)                 | Person content-policy v2 lineage                 | superseded |
 | [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md)             | Permission-aware clean V1 completion             | accepted   |
 | [ADR-0007](ADR-0007-lean-layer-4-answer-composition-v1.md)               | Lean Layer 4 answer composition V1               | accepted   |
 | [ADR-0008](ADR-0008-echo-hosted-authority-by-default.md)                 | ECHO-hosted Authority by default                  | accepted   |
@@ -50,8 +47,6 @@ separately.
 | [ADR-0025](ADR-0025-nango-holds-slack-connection-credentials.md) | Nango holds Slack connection credentials | accepted |
 | [ADR-0026](ADR-0026-jira-person-live-evidence-nango.md) | Person-bound Jira live evidence with Nango custody | accepted |
 | [ADR-0027](ADR-0027-rebind-lost-nango-slack-connection.md) | Rebind a lost Nango Slack connection under the same credential handle | accepted |
-| [ADR-0028](ADR-0028-broadened-layer-1-source-captures.md) | Layer 1 holds the people directory, signed record log and source captures | withdrawn |
-| [ADR-0029](ADR-0029-capture-and-derive-foundation.md) | Project-scoped capture and exact derivation inputs | withdrawn |
 | [ADR-0030](ADR-0030-personal-meeting-custody-and-review.md) | Personal Granola custody and shared in-app meeting review | accepted |
 | [ADR-0031](ADR-0031-unified-meeting-approval-core.md) | One meeting approval core with optional surfaces | accepted |
 | [ADR-0032](ADR-0032-stored-trigger-runs.md) | Stored trigger runs keep pointers and judgments, not outside text | accepted |
