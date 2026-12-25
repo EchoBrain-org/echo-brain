@@ -86,23 +86,10 @@ describe('shared Atlassian custody with separate product identities', () => {
     } finally { database.close(); }
   });
 
-  it('reads an attempt row stored without status as pending, so it never blocks a new consent', () => {
-    const database = new Database(':memory:');
-    try {
-      const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1);
-      const stale = store.begin(person);
-      // A Jira attempt row written before attempts carried status (2026-10-01).
-      database.prepare('UPDATE jira_person_attempt_v1 SET body_json=? WHERE attempt=?').run(JSON.stringify({ person, expires: stale.expires }), stale.attempt);
-      const next = store.begin(person);
-      expect(next).toMatchObject({ status: 'pending', failure_reason: null });
-      expect(next.attempt).not.toBe(stale.attempt);
-      expect(store.complete(person, next.attempt, 'reference-fixture', cloud, 'account-fixture', site).active).toBe(true);
-    } finally { database.close(); }
-  });
-
   it.each([
     ['another person', { person: { ...person, principal_id: 'prn_other' } }],
     ['an unknown status', { status: 'paused' }],
+    ['no status', { status: undefined }],
     ['an unknown failure reason', { failure_reason: 'tired' }],
   ])('refuses an attempt row that names %s', (_name, change) => {
     const database = new Database(':memory:');

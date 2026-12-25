@@ -68,10 +68,9 @@ function stableJson(value: JsonValue): string {
     .join(",")}}`;
 }
 
-function sourceRevision(note: GranolaMeetingContentInputV1, distinctNames?: readonly string[]): string {
+function sourceRevision(note: GranolaMeetingContentInputV1): string {
   const normalized = sanitizeJson({
     mapping_version: GRANOLA_MEETING_NORMALIZER_VERSION_V1,
-    distinct_same_name_participants: distinctNames,
     id: note.id,
     title: note.title,
     created_at: note.created_at,
@@ -90,12 +89,6 @@ function sourceRevision(note: GranolaMeetingContentInputV1, distinctNames?: read
     .update(stableJson(normalized ?? null))
     .digest("hex");
   return `sha256:${digest}`;
-}
-
-/** Saved watch marks can hold this revision, which leaves out scheduled start, transcript cut and same-name ids. */
-export function granolaLegacyWatchRevisionV1(note: GranolaMeetingContentInputV1): string {
-  const { scheduled_start_at: _scheduled, transcript_truncated: _partial, ...legacy } = note;
-  return sourceRevision(legacy);
 }
 
 function meetingTime(note: GranolaMeetingContentInputV1): MeetingDocument["time"] {
@@ -236,8 +229,6 @@ export function normalizeGranolaMeetingV1(
   observedAt: string,
 ): MeetingDocument {
   const participants = noteParticipants(note);
-  const names = participants.map(person => person.display_name?.toLowerCase()).filter((name): name is string => name !== undefined);
-  const distinctNames = new Set(names).size < names.length ? participants.map(person => person.id) : undefined;
   const content = noteContent(note);
   const time = meetingTime(note);
   const sourceCreatedAt = normalizedIso(note.created_at) ?? undefined;
@@ -251,7 +242,7 @@ export function normalizeGranolaMeetingV1(
     provenance: {
       source: source,
       external_id: note.id,
-      canonical_revision: sourceRevision(note, distinctNames),
+      canonical_revision: sourceRevision(note),
       observed_at: observedAt,
       normalizer_version: GRANOLA_MEETING_NORMALIZER_VERSION_V1,
       ...(sourceCreatedAt === undefined
