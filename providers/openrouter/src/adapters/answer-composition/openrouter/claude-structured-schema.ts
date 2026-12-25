@@ -36,8 +36,8 @@ export function claudeStructuredSchema(schema: StructuredGenerationJsonSchema): 
   return visit(schema) as StructuredGenerationJsonSchema;
 }
 
-// Claude refuses a strict schema whose compiled grammar is too large (HTTP 400). Measured through OpenRouter on Sonnet
-// 5.5 and 4.6: 69 schema positions accepted, 70 refused, whatever their bytes, descriptions or enum values.
+// Claude refuses (HTTP 400) a strict schema with too large a grammar. Measured through OpenRouter, Sonnet 5.5 and 4.6
+// took 69 schema positions and refused 70, whatever the bytes, descriptions, enum values, optional fields or $ref sharing.
 const CLAUDE_GRAMMAR_MAX_SCHEMA_POSITIONS = 60;
 
 export function claudeGrammarHolds(schema: StructuredGenerationJsonSchema): boolean {
