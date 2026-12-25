@@ -698,11 +698,11 @@ function planned(
   return { archive, fake, plan: planOnboardingTransfer(config, fake) };
 }
 
-function failOnSecondReplace() {
+function failOnReplace(failing: number) {
   let replacements = 0;
   return (path: string, receipt: unknown) => {
     replacements += 1;
-    if (replacements === 2) throw new Error("post-send disk failure");
+    if (replacements === failing) throw new Error("post-send disk failure");
     writeFileSync(path, `${JSON.stringify(receipt)}\n`, { mode: 0o600 });
   };
 }
@@ -1218,7 +1218,7 @@ describe("Authority staging onboarding transfer", () => {
     const { fake, plan } = planned();
     expect(() => executeOnboardingTransfer(plan.receipt_path, {
       ...fake,
-      replaceReceipt: failOnSecondReplace(),
+      replaceReceipt: failOnReplace(2),
     })).toThrow("ssm_command_submission_unproven");
     expect(count(fake, "ssm", "send-command")).toBe(1);
     expect(() => cleanupOnboardingTransfer(plan.receipt_path, fake)).toThrow("ssm_command_submission_quarantined");
@@ -1233,7 +1233,7 @@ describe("Authority staging onboarding transfer", () => {
     const { fake, plan } = planned({ grantWaitAdvanceMs: 40 * 60 * 1000 });
     expect(() => executeOnboardingTransfer(plan.receipt_path, {
       ...fake,
-      replaceReceipt: failOnSecondReplace(),
+      replaceReceipt: failOnReplace(2),
     })).toThrow("ssm_command_submission_unproven");
     const receipt = JSON.parse(readFileSync(plan.receipt_path, "utf8"));
     const oldUnsafeThreshold = Date.parse(receipt.access_expires_at) + 12 * 60 * 1000;
@@ -1245,6 +1245,15 @@ describe("Authority staging onboarding transfer", () => {
     ) + 2 * 60 * 1000);
     expect(() => executeOnboardingTransfer(plan.receipt_path, fake)).toThrow("onboarding_transfer_outcome_unproven_cleaned");
     expect(existsSync(plan.receipt_path)).toBe(false);
+  });
+
+  it("keeps the courier object when the prepared receipt cannot be persisted", () => {
+    const { fake, plan } = planned();
+    expect(() => executeOnboardingTransfer(plan.receipt_path, {
+      ...fake,
+      replaceReceipt: failOnReplace(3),
+    })).toThrow("remote_prepare_receipt_unproven");
+    expect(called(fake, "s3api", "delete-object")).toBe(false);
   });
 
   it("treats an initial InvocationDoesNotExist as bounded pending before exact success", () => {
@@ -1336,6 +1345,13 @@ describe("Authority staging onboarding transfer", () => {
     expect(receipt.status).toBe(1);
     expect(receipt.stdout).toBe("");
     expect(receipt.stderr).toContain("authority staging onboarding transfer failed: receipt_invalid");
+    // Only this fake aws is on PATH, so the real CLI cannot run.
+    writeFileSync(join(archive, "aws"), "#!/bin/sh\necho private-aws-detail >&2\nexit 255\n", { mode: 0o700 });
+    const awsFailure = spawnSync(process.execPath, [script, "cleanup", "--receipt", planned().plan.receipt_path], {
+      encoding: "utf8", env: { ...process.env, PATH: `${archive}:/usr/bin:/bin` },
+    });
+    expect(awsFailure.status).toBe(1);
+    expect(awsFailure.stderr).toBe("authority staging onboarding transfer failed: aws_operation_failed\n");
   });
 
   it("cannot call S3 when writing the pre-Put recovery receipt fails", () => {

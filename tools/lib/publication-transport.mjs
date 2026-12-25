@@ -30,8 +30,7 @@ export function publicationFetch(input, options = {}, requestHttps = request) {
 // private values. Historical receipts without last_failure remain readable.
 const CODES = new Set([
   'publication_inputs_changed', 'replacement_inputs_changed', 'predecessor_feed_changed',
-  'published_object_metadata_mismatch', 'published_object_headers_mismatch',
-  'published_object_digest_mismatch', 'published_object_size_mismatch',
+  'published_object_metadata_mismatch',
   'public_object_digest_mismatch', 'public_object_headers_mismatch', 'public_object_size_mismatch',
   'immutable_artifact_mismatch', 'put_object_result_unconfirmed',
   'public_connection_failed', 'operation_timed_out', 'publication_operation_failed',

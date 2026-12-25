@@ -8,10 +8,7 @@ RELEASE_TOOL="$SCRIPT_DIR/clean-v1-release.py"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   cat >&2 <<'EOF'
-usage: install-person-client-clean-v1.sh --release <canonical-release.json> [--prefix <absolute-prefix>] [--artifact <local.tgz>]
-
-Without --artifact, the script downloads the HTTPS artifact URL from the release
-record. It always verifies the release-record SHA-256 before npm installs it.
+usage: install-person-client-clean-v1.sh --release <canonical-release.json> [--prefix <absolute-prefix>] --artifact <local.tgz>
 EOF
   exit 2
 }
@@ -29,7 +26,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -n "$release" && -n "$prefix" ]] || usage
+[[ -n "$release" && -n "$prefix" && -n "$artifact" ]] || usage
 [[ "$prefix" == /* && "$prefix" != / ]] || fail '--prefix must be an absolute non-root path'
 [[ -f "$RELEASE_TOOL" ]] || fail 'clean-v1 release validator is missing'
 [[ -f "$release" && ! -L "$release" ]] || fail '--release must be a regular file'
@@ -38,21 +35,11 @@ python3 "$RELEASE_TOOL" validate "$release" >/dev/null
 expected_sha="$(python3 "$RELEASE_TOOL" field "$release" client-sha256)"
 expected_version="$(python3 "$RELEASE_TOOL" field "$release" client-version)"
 expected_source_sha="$(python3 "$RELEASE_TOOL" field "$release" source-sha)"
-artifact_url="$(python3 "$RELEASE_TOOL" field "$release" client-url)"
 [[ "$(node --version)" == 'v22.22.1' ]] || fail 'Person client requires Node.js v22.22.1'
 [[ "$(npm --version)" == '10.9.4' ]] || fail 'Person client requires npm 10.9.4'
-temporary="$(mktemp -d "${TMPDIR:-/tmp}/echo-person-client.XXXXXXXX")"
-chmod 0700 "$temporary"
-cleanup() { rm -rf -- "$temporary"; }
-trap cleanup EXIT
 
-if [[ -n "$artifact" ]]; then
-  [[ -f "$artifact" && ! -L "$artifact" ]] || fail '--artifact must be a regular file'
-  archive="$artifact"
-else
-  archive="$temporary/person-client.tgz"
-  curl --fail --location --proto '=https' --tlsv1.2 --output "$archive" "$artifact_url"
-fi
+[[ -f "$artifact" && ! -L "$artifact" ]] || fail '--artifact must be a regular file'
+archive="$artifact"
 
 if command -v shasum >/dev/null; then
   actual_sha="$(shasum -a 256 "$archive" | awk '{print $1}')"

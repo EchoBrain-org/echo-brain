@@ -194,7 +194,7 @@ function canaryReceiptPath(state: string, releaseId: string): string {
 function writeCanaryReceipt(
   state: string,
   releaseId: string,
-  outcome: "staged" | "delivery_pending" = "staged",
+  outcome: "staged" | "not_staged" = "staged",
 ): string {
   const path = canaryReceiptPath(state, releaseId);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -475,6 +475,8 @@ describe("Organization Authority clean-v1 release record", () => {
 
     const unknown = run("python3", [DEPLOY_TOOL, "fields", valid, "release-id", "secret"]);
     expect([unknown.status, unknown.stdout, unknown.stderr]).toEqual([1, "", "clean-v1 release record: unknown field\n"]);
+    const nodeUnknown = run(process.execPath, [TOOL, "field", valid, "secret"]);
+    expect([nodeUnknown.status, nodeUnknown.stdout]).toEqual([1, ""]);
     const invalid = run("python3", [DEPLOY_TOOL, "fields", writeRecord(record({ agentic_ask_v1: "true" })), "release-id"]);
     expect([invalid.status, invalid.stdout]).toEqual([1, ""]);
     expect(run("python3", [DEPLOY_TOOL, "fields", valid]).status).toBe(1);
@@ -504,6 +506,7 @@ describe("Organization Authority clean-v1 release record", () => {
       baseline_compatibility_class: "legacy-v1",
     });
     expect(run("python3", [DEPLOY_TOOL, "validate", wrongBaseline]).status).toBe(1);
+    expect(run(process.execPath, [TOOL, "create", wrongBaseline, join(dirname(wrongBaseline), "created.json")]).status).toBe(1);
 
     const noncanonical = writeRecord(record());
     writeFileSync(noncanonical, `${JSON.stringify(record())}\n`);
@@ -886,6 +889,29 @@ fi
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("SHA-256");
     expect(existsSync(marker)).toBe(false);
+
+    const linked = join(root, "linked.tgz");
+    symlinkSync(archive, linked);
+    const symlinked = run(
+      "bash",
+      [INSTALL, "--release", release, "--prefix", prefix, "--artifact", linked],
+      { PATH: `${bin}:${process.env.PATH}` },
+    );
+    expect(symlinked.status).toBe(1);
+    expect(symlinked.stderr).toContain("--artifact must be a regular file");
+  });
+
+  it("prints the client installer's usage for an incomplete command", () => {
+    const release = writeRecord(record());
+    for (const args of [
+      ["--release", release],
+      ["--artifact", release],
+      ["--release", release, "--prefix", "", "--artifact", release],
+    ]) {
+      const result = run("bash", [INSTALL, ...args]);
+      expect(result.status, args.join(" ")).toBe(2);
+      expect(result.stderr).toContain("usage: install-person-client-clean-v1.sh");
+    }
   });
 
   it("binds the installed package build identity to the release source commit", () => {
@@ -1340,9 +1366,9 @@ fi`);
     );
     // A failed canary persists nothing, so every outcome reuses one staged candidate.
     for (const [fields, failure] of [
-      ['"approval_outcome":"delivery_pending","approval_id":"approval-canary"', "delivery is still pending"],
-      ['"approval_outcome":"quarantined","approval_id":"approval-canary"', "did not stage an approval proposal: quarantined"],
       ['"approval_outcome":"not_actionable"', "did not stage an approval proposal: not_actionable"],
+      ['"approval_outcome":"not_staged","approval_id":"approval-canary"', "did not stage an approval proposal: not_staged"],
+      ['"approval_outcome":"unknown","approval_id":"approval-canary"', "returned an invalid receipt"],
     ]) {
       fixture.environment.ECHO_TEST_CANARY_FIELDS = fields;
       const canary = fixture.execute("canary");
@@ -1424,17 +1450,17 @@ fi
     );
     expect(existsSync(join(state, "candidate.clean-v1.json"))).toBe(true);
 
-    const pendingReceipt = writeCanaryReceipt(
+    const unstagedReceipt = writeCanaryReceipt(
       state,
       String(next.release_id),
-      "delivery_pending",
+      "not_staged",
     );
-    const refusedPending = update("promote", "--release", nextPath, "--canary-passed");
-    expect(refusedPending.status).toBe(1);
-    expect(refusedPending.stderr).toContain(
+    const refusedUnstaged = update("promote", "--release", nextPath, "--canary-passed");
+    expect(refusedUnstaged.status).toBe(1);
+    expect(refusedUnstaged.stderr).toContain(
       "requires a staged private-DM canary for the exact candidate",
     );
-    rmSync(pendingReceipt);
+    rmSync(unstagedReceipt);
 
     const canary = update("canary");
     expect(canary.status).toBe(0);

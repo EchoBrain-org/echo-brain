@@ -790,7 +790,7 @@ if (
     receipt.get("schema_version") != 1 or
     receipt.get("kind") != "echo-staging-synthetic-private-dm-canary-receipt-v1" or
     receipt.get("release_id") != expected_release_id or
-    receipt.get("approval_outcome") not in {"staged", "delivery_pending", "quarantined", "not_actionable", "not_staged"}
+    receipt.get("approval_outcome") not in {"staged", "not_actionable", "not_staged"}
 ):
     raise SystemExit(1)
 if receipt["approval_outcome"] == "not_actionable":
@@ -924,11 +924,7 @@ PY
         fail 'staging canary receipt could not be persisted safely'
       printf '%s\n' "$normalized"
       ;;
-    delivery_pending)
-      printf '%s\n' "$normalized"
-      fail 'staging canary delivery is still pending; retry the canary command'
-      ;;
-    quarantined|not_actionable|not_staged)
+    not_actionable|not_staged)
       printf '%s\n' "$normalized"
       fail "staging canary did not stage an approval proposal: $outcome"
       ;;
@@ -996,7 +992,6 @@ case "$command" in
     [[ ! -e "$candidate_setup_path" && ! -L "$candidate_setup_path" ]] || fail 'a staged candidate setup class already exists'
     if [[ -f "$CURRENT_RECORD" ]]; then
       validate "$CURRENT_RECORD"
-      [[ "$(field "$candidate" baseline-class)" == "$(field "$CURRENT_RECORD" baseline-class)" ]] || fail 'candidate baseline is not compatible with the current release'
       [[ "$(field "$candidate" authority-image)" != "$(field "$CURRENT_RECORD" authority-image)" ]] || fail 'candidate image equals the current release image'
       stored_release_tuple_matches "$CURRENT_RECORD"
       active_runtime_profile_matches "$CURRENT_RECORD"
@@ -1060,7 +1055,6 @@ case "$command" in
       exit 0
     fi
     candidate_setup_class >/dev/null || fail 'staged candidate setup class is missing or unsafe'
-    [[ "$(field "$candidate" baseline-class)" == "$(field "$CURRENT_RECORD" baseline-class)" ]] || fail 'candidate baseline is not compatible with the current release'
     stored_release_tuple_matches "$CURRENT_RECORD"
     copy_record "$CURRENT_RECORD" "$RELEASE_STATE_DIR/history/$(field "$CURRENT_RECORD" release-id).json" idempotent-immutable
     copy_record "$CANDIDATE_RECORD" "$CURRENT_RECORD" replace
@@ -1080,7 +1074,6 @@ case "$command" in
       exit 0
     fi
     expected_setup_class="$(candidate_setup_class)" || fail 'staged candidate setup class is missing or unsafe'
-    [[ "$(field "$CURRENT_RECORD" baseline-class)" == "$(field "$CANDIDATE_RECORD" baseline-class)" ]] || fail 'candidate baseline is not compatible with the accepted release'
     stored_release_tuple_matches "$CURRENT_RECORD"
     restore_accepted "$CURRENT_RECORD" "$expected_setup_class" || fail 'rollback failed; candidate remains staged and runtime recovery is unconfirmed'
     archive_candidate_as_failed || fail 'rollback recovery was verified but the candidate could not be marked failed; leave it staged and retry rollback'
