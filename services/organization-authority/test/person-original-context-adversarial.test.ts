@@ -646,7 +646,7 @@ describe("adversarial original-context retrieval", () => {
     expect(proof.atom.anchor_sha256).toBe(atom.anchor_sha256);
   });
 
-  it.each(["retained note", "canonical source content", "revision manifest"])(
+  it.each(["retained note", "canonical source content", "retained note and its source content", "revision manifest"])(
     "does not certify corrupted %s under unchanged immutable digests",
     async carrier => {
       const f = fixture();
@@ -658,14 +658,16 @@ describe("adversarial original-context retrieval", () => {
 
       // Simulate retained-state corruption, not an allowed user mutation.
       // Immutability guards themselves are covered by source-custody tests.
-      if (carrier === "retained note") {
+      if (carrier.startsWith("retained note")) {
         f.database.exec("DROP TRIGGER authority_person_updates_v2_immutable");
         f.database.prepare("UPDATE authority_person_updates_v2 SET text=?").run("integrity-proof-marker now contains forged evidence");
-      } else if (carrier === "canonical source content") {
+      }
+      if (carrier.endsWith("source content")) {
         f.database.exec("DROP TRIGGER authority_source_contents_v1_update_denied");
         f.database.prepare("UPDATE authority_source_contents_v1 SET content_json=json_set(content_json,'$.text',?)")
           .run("integrity-proof-marker now contains forged evidence");
-      } else {
+      }
+      if (carrier === "revision manifest") {
         f.database.exec("DROP TRIGGER authority_source_revisions_v1_update_denied");
         f.database.prepare("UPDATE authority_source_revisions_v1 SET manifest_json=json_set(manifest_json,'$.content_sha256',?)")
           .run("0".repeat(64));

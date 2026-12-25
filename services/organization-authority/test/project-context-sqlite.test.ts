@@ -181,6 +181,16 @@ describe("SQLite project context V1", () => {
     expect(database.prepare("SELECT count(*) n FROM authority_person_updates_v2").get()).toEqual({ n: 1 });
   });
 
+  it("refuses a lead who unfiles a note they cannot read", () => {
+    const { database, repository } = open();
+    const { project_id } = createProject(repository);
+    setMember(repository, project_id, OWNER, MEMBER, "member", 2);
+    const { context_id } = submit(repository, project_id, { kind: "only_me" }, 10, MEMBER);
+    const request = { schema_version: 1 as const, kind: "echo-project-context-dissociate-v1" as const, request_id: requestId(11), project_id, context_id };
+    expectNotFound(() => repository.withWriteTransaction(transaction => transaction.dissociateContext(snapshot(transaction, OWNER, { operation: "dissociate", request }), request)));
+    expect(database.prepare("SELECT context_id FROM authority_project_context_associations_v1 WHERE project_id=?").all(project_id)).toEqual([{ context_id }]);
+  });
+
   it("browses every active organization member and an additive retry cannot demote an existing lead", () => {
     const { database, repository } = open();
     const project = createProject(repository);
