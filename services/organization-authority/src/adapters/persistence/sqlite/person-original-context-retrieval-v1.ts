@@ -339,7 +339,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       ? Object.freeze({ checked_at: this.releaseActor(input.access_token, input.release.release).checked_at })
       : this.revalidate({ access_token: input.access_token, release: input.release.release });
     const actor = this.sessions.authenticateAccess({ access_token: input.access_token });
-    // Pins the caller's own grants, not the org-wide revision, which anyone's note or rename moves.
     if (this.grantsSha256(actor) !== input.release.release.grants_sha256) denied();
     if (input.items_checked === true) {
       const documents = new Set(input.release.release.released_atoms.map(atom => atom.document_id));
@@ -555,7 +554,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const release: OriginalContextReleaseV1 = Object.freeze({ authorization: Object.freeze({ principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, checked_at: actor.checked_at }), scope: Object.freeze({ ...scope }), grants_sha256: this.grantsSha256(actor), released_atoms: Object.freeze([...atoms]) });
     this.releases.add(release);
     this.revalidate({ access_token: accessToken, release });
-    // Stored shape: version 1 rows carry the org-wide authorization revision instead of grants_sha256.
     const audit = { schema_version: 2, kind: "echo-person-original-context-desk-release-audit-v1", audit_id: randomUUID(), organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, scope, grants_sha256: release.grants_sha256, released_atoms_sha256: canonicalSha256(atoms.map(({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }) => ({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }))), released_metadata_sha256: canonicalSha256(items.map(({ citation, kind, visibility, label, received_at, version, text, ref, dates, projects }) => ({ citation, kind, visibility, label, received_at, version, ...(dates === undefined ? {} : { dates }), ...(text === undefined ? {} : { text_sha256: canonicalSha256(text) }), ...(ref === undefined ? {} : { ref }), ...(projects === undefined ? {} : { projects }) }))), released_count: items.length, ...(unchecked === undefined ? {} : { unchecked }), checked_at: actor.checked_at };
     const receipt = appendAuditRowV1(this.database, "authority_person_upload_read_audit_v1", audit, actor.checked_at);
     const result: OriginalContextDeskReleaseV1 = Object.freeze({ release, receipt, items: Object.freeze([...items]), truncated, ...(unchecked === undefined ? {} : { unchecked }) });

@@ -426,12 +426,6 @@ describe("SQLite project context V1", () => {
 
     expect(() => repository.withReadTransaction(transaction => {
       const { state, response } = directory(transaction);
-      database.prepare("UPDATE authority_project_authorization_state_v1 SET revision = revision + 1 WHERE organization_id = ?").run(OWNER.organization_id);
-      return transaction.revalidateAndAuditRelease(state, authorization(), response);
-    })).toThrow(expect.objectContaining({ code: "stale_access_state" }));
-
-    expect(() => repository.withReadTransaction(transaction => {
-      const { state, response } = directory(transaction);
       database.prepare("UPDATE authority_project_memberships_v1 SET role = 'member' WHERE project_id = ? AND membership_id = ?").run(other.project_id, OWNER.membership_id);
       return transaction.revalidateAndAuditRelease(state, authorization(), response);
     })).toThrow(expect.objectContaining({ code: "stale_access_state" }));

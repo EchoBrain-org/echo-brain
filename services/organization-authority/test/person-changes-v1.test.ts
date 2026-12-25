@@ -364,8 +364,6 @@ describe('change check: privacy (ADR-0012)', () => {
     const ticket = unsent.find(item => item.kind === 'ticket')!;
     expect(ticket.owner.membership_id).toBe(f.membership('okafor'));
     expect(await ids(f, 'okafor', 'involved')).toEqual([]);
-    const revision = () => f.db.prepare('SELECT revision FROM authority_project_authorization_state_v1').pluck().get() as number;
-    const startRevision = revision();
     const okafor = (await read('okafor')).areas;
     const rafael = (await read('rafael')).areas;
     // Ari picks Mina for the ticket before Send, sends it, Mina closes it, and Ari reopens it.
@@ -385,7 +383,6 @@ describe('change check: privacy (ADR-0012)', () => {
     // A meeting waits for Ari's review, and is decided.
     const other = await f.otherProposal();
     f.core.decide('desktop', f.reject({ approval_id: other.approvalId, command_id: 'desk-reject-other' }), () => f.session);
-    expect(revision()).toBeGreaterThan(startRevision);
     expect((await read('okafor')).areas).toEqual(okafor);
     // Rafael reads the decision and is in project A, but is involved in no follow-up: only his own role moved.
     const after = (await read('rafael')).areas;

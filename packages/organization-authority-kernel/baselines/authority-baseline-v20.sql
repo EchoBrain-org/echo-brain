@@ -1607,12 +1607,6 @@ CREATE TRIGGER authority_person_upload_read_audit_v1_delete_denied
 BEFORE DELETE ON authority_person_upload_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'Person upload read audit deletion is denied'); END;
 
-CREATE TABLE authority_project_authorization_state_v1 (
-  organization_id TEXT PRIMARY KEY REFERENCES authority_metadata(organization_id),
-  revision INTEGER NOT NULL CHECK (revision >= 0),
-  updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL)
-) STRICT;
-
 CREATE TABLE authority_projects_v1 (
   project_id TEXT PRIMARY KEY CHECK (
     length(project_id) = 40 AND
@@ -1814,20 +1808,6 @@ CREATE TRIGGER authority_project_read_audit_v1_delete_denied
 BEFORE DELETE ON authority_project_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'project read audit deletion is denied'); END;
 
--- Project authorization snapshots commit this private monotonic revision. The
--- triggers below cover every change that can affect project discovery, roster,
--- project-source visibility or directory rendering. It is deliberately absent
--- from Person responses and never represents a public/global activity count.
-CREATE TRIGGER authority_project_authorization_state_v1_ordered_update
-BEFORE UPDATE ON authority_project_authorization_state_v1
-WHEN NEW.organization_id != OLD.organization_id
-  OR NEW.revision != OLD.revision + 1
-  OR unixepoch(NEW.updated_at) < unixepoch(OLD.updated_at)
-BEGIN SELECT RAISE(ABORT, 'project authorization state only permits ordered revision advances'); END;
-CREATE TRIGGER authority_project_authorization_state_v1_delete_denied
-BEFORE DELETE ON authority_project_authorization_state_v1
-BEGIN SELECT RAISE(ABORT, 'project authorization state cannot be deleted'); END;
-
 CREATE TRIGGER authority_projects_v1_guarded_update
 BEFORE UPDATE ON authority_projects_v1
 WHEN NEW.project_id != OLD.project_id
@@ -1863,108 +1843,6 @@ BEGIN SELECT RAISE(ABORT, 'project membership only permits active role updates o
 CREATE TRIGGER authority_project_memberships_v1_delete_denied
 BEFORE DELETE ON authority_project_memberships_v1
 BEGIN SELECT RAISE(ABORT, 'project membership cannot be deleted'); END;
-
-CREATE TRIGGER authority_project_auth_revision_project_insert
-AFTER INSERT ON authority_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.created_at) >= unixepoch(updated_at) THEN NEW.created_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_project_update
-AFTER UPDATE OF name, status ON authority_projects_v1
-WHEN NEW.name != OLD.name OR NEW.status != OLD.status
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-
-CREATE TRIGGER authority_project_auth_revision_project_membership_insert
-AFTER INSERT ON authority_project_memberships_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.granted_at) >= unixepoch(updated_at) THEN NEW.granted_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_project_membership_update
-AFTER UPDATE ON authority_project_memberships_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN NEW.revoked_at IS NOT NULL AND unixepoch(NEW.revoked_at) >= unixepoch(updated_at) THEN NEW.revoked_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_source_insert
-AFTER INSERT ON authority_person_updates_v2
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.received_at) >= unixepoch(updated_at) THEN NEW.received_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_association_insert
-AFTER INSERT ON authority_project_context_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.associated_at) >= unixepoch(updated_at) THEN NEW.associated_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_association_delete
-AFTER DELETE ON authority_project_context_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_update_audience_insert
-AFTER INSERT ON authority_person_update_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_update_audience_delete
-AFTER DELETE ON authority_person_update_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_insert
-AFTER INSERT ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.provisioned_at) >= unixepoch(updated_at) THEN NEW.provisioned_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_update
-AFTER UPDATE ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN NEW.revoked_at IS NOT NULL AND unixepoch(NEW.revoked_at) >= unixepoch(updated_at) THEN NEW.revoked_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_delete
-AFTER DELETE ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_principal_display_update
-AFTER UPDATE OF display_name ON authority_principals
-WHEN NEW.display_name != OLD.display_name
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
 
 -- Project documents V1. Original bytes never enter metadata, feed or FTS scans.
 CREATE TABLE authority_person_documents_v1 (
@@ -2222,32 +2100,6 @@ CREATE TRIGGER authority_person_document_association_receipts_v1_update_denied B
 BEGIN SELECT RAISE(ABORT, 'document association receipts are immutable'); END;
 CREATE TRIGGER authority_person_document_association_receipts_v1_delete_denied BEFORE DELETE ON authority_person_document_association_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'document association receipts are immutable'); END;
-CREATE TRIGGER authority_project_auth_revision_document_association_insert
-AFTER INSERT ON authority_person_document_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1,
-    updated_at = CASE WHEN updated_at < NEW.associated_at THEN NEW.associated_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_document_association_delete
-AFTER DELETE ON authority_person_document_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-
-CREATE TRIGGER authority_project_auth_revision_document_audience_insert
-AFTER INSERT ON authority_person_document_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_document_audience_delete
-AFTER DELETE ON authority_person_document_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
 
 CREATE TABLE authority_person_document_versions_v1 (
   document_id TEXT PRIMARY KEY REFERENCES authority_person_documents_v1(document_id),

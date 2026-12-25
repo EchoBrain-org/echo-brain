@@ -65,15 +65,6 @@ describe('Document custody and retrieval V1',()=>{
   expect(db.prepare('SELECT count(*) n FROM authority_person_document_read_audit_v1').get()).toEqual({n:0});
   db.exec(`CREATE TRIGGER fail_document_audit BEFORE INSERT ON authority_person_document_read_audit_v1 BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;`);expect(()=>app.readV2('member',doc.document_id)).toThrow('audit unavailable');
  });
- it('uses the monotonic authorization revision to reject an association change during release',()=>{
-  const {app,repository,db}=setup();const bytes=Buffer.from('revision fence');const doc=app.uploadV2('owner',input(bytes,{association_project_ids:[]}),bytes);
-  expect(()=>repository.readV2(authorization(MEMBER),{operation:'original',document_id:doc.document_id},()=>{
-   db.prepare(`INSERT INTO authority_person_document_associations_v1(document_id,project_id,organization_id,associated_at) VALUES (?,?,?,?)`).run(doc.document_id,PROJECT_ALPHA,OWNER.organization_id,PROJECT_CONTEXT_NOW);
-   return authorization(MEMBER);
-  })).toThrow(expect.objectContaining({code:'stale_access_state'}));
-  expect(db.prepare('SELECT count(*) n FROM authority_person_document_associations_v1 WHERE document_id=?').get(doc.document_id)).toEqual({n:0});
-  expect(db.prepare('SELECT count(*) n FROM authority_person_document_read_audit_v1').get()).toEqual({n:0});
- });
  it('cancels release and its audit if the reader\'s project grants change after selection',()=>{
   const {app,repository,db}=setup();const bytes=Buffer.from('grant fence');const doc=app.uploadV2('owner',input(bytes),bytes);
   expect(()=>repository.readV2(authorization(MEMBER),{operation:'original',document_id:doc.document_id},()=>{

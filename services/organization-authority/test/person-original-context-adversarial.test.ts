@@ -536,7 +536,7 @@ describe("adversarial original-context retrieval", () => {
       .toThrow(expect.objectContaining({ code: "unauthorized" }));
   });
 
-  it("keeps a desk release on both checks when writes that change none of the caller's access move the org-wide revision", () => {
+  it("keeps a desk release on both checks through writes that change none of the caller's access", () => {
     const f = fixture();
     f.upload("Alpha plan", "orgwide-revision-marker", { audience: { kind: "project", project_id: PROJECT_ALPHA }, project_id: PROJECT_ALPHA });
     const projects = createProjectContextApplicationV1({ authenticate: token => authorization(token === "member" ? MEMBER : OWNER), repository: new SqliteProjectContextRepositoryV1(f.database, () => PROJECT_CONTEXT_NOW) });
@@ -545,10 +545,8 @@ describe("adversarial original-context retrieval", () => {
     expect(releases.map(release => release.items.length)).toEqual([1, 1]);
     const audit = JSON.parse((f.database.prepare("SELECT body_json FROM authority_person_upload_read_audit_v1 WHERE row_sha256=?").get(releases[0]!.receipt) as { body_json: string }).body_json) as Record<string, unknown>;
     expect(audit).toMatchObject({ schema_version: 2, grants_sha256: releases[0]!.release.grants_sha256 });
-    expect(audit).not.toHaveProperty("authorization_revision");
     const note = (token: string) => projects.submitUploadV3(token, { schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: "Mid-answer note", text: "saved while the Ask runs", association_project_ids: [], audience: { kind: "team" } });
     const rename = (principalId: string, name: string) => f.database.prepare("UPDATE authority_principals SET display_name=? WHERE principal_id=?").run(name, principalId);
-    const revision = () => f.database.prepare("SELECT revision FROM authority_project_authorization_state_v1").pluck().get() as number;
     const writes: Record<string, () => unknown> = {
       "another person saves a note": () => note("owner"),
       "another person renames themself": () => rename(OWNER.principal_id, "Owner Renamed"),
@@ -557,9 +555,7 @@ describe("adversarial original-context retrieval", () => {
       "the caller renames themself": () => rename(MEMBER.principal_id, "Member Renamed"),
     };
     for (const [write, run] of Object.entries(writes)) {
-      const before = revision();
       run();
-      expect(revision(), write).toBeGreaterThan(before);
       for (const release of releases) {
         expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release, items_checked: true }), write).not.toThrow();
         expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release }), write).not.toThrow();

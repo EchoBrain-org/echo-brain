@@ -64,7 +64,6 @@ async function fixture(options: { readonly transcriptOnly?: boolean; readonly ow
   /** The meeting's own time zone (with `started`), and each action's deadline by its signal id. */
   readonly timezone?: string; readonly due?: Readonly<Record<string, string>> } = {}) {
   const f = await approvalContextFixture(options.path === undefined ? {} : { path: options.path });
-  f.db.prepare('INSERT INTO authority_project_authorization_state_v1 VALUES (?,0,?)').run(f.actor.organization_id, new Date().toISOString());
   const person = { organization_id: f.actor.organization_id, principal_id: f.actor.principal_id, membership_id: f.actor.membership_id };
   const other = { ...person, principal_id: 'prn_00000000-0000-4000-8000-000000000011', membership_id: 'mem_00000000-0000-4000-8000-000000000012' };
   addMembership(f.db, { ...other, membership_type: 'employee' }, 'Other', 'other@example.test');

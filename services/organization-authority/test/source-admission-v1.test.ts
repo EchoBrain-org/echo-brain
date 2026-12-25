@@ -45,7 +45,6 @@ describe('durable common source admission',()=>{
   it('admits a departed contributor V3 projects note with a project-set custody commitment', async () => {
     const {db}=fixture();
     const first='prj_11111111-1111-4111-8111-111111111111'; const second='prj_22222222-2222-4222-8222-222222222222';
-    db.prepare("INSERT INTO authority_project_authorization_state_v1 VALUES ('org_fixture',0,?)").run(at);
     const actor=seedActor(db);
     for (const project of [first,second]) db.prepare('INSERT INTO authority_projects_v1(project_id,organization_id,name,created_at,creator_principal_id,creator_membership_id,creator_membership_type) VALUES (?,?,?,?,?,?,?)').run(project,actor.organization_id,project,at,actor.principal_id,actor.membership_id,actor.membership_type);
     const request={schema_version:3 as const,kind:'echo-person-update-submit-v3' as const,request_id:'33333333-3333-4333-8333-333333333333',title:'Cross-project note',text:'shared systems evidence',association_project_ids:[first],audience:{kind:'projects' as const,project_ids:[first,second]}};

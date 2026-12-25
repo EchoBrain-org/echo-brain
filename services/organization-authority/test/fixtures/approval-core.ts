@@ -122,7 +122,6 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
   const { db, record, actor } = base;
   const person = { organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id };
   db.prepare("INSERT INTO authority_person_meeting_sources_v2(source_key,person_key,watch,folder_id,suggested_project_id,settings_revision) VALUES (?,?,'off',NULL,NULL,0)").run(FIXTURE_SOURCE_KEY, canonicalSha256(person));
-  db.prepare('INSERT INTO authority_project_authorization_state_v1 VALUES (?,0,?)').run(actor.organization_id, NOW);
   addMembership(db, { organization_id: actor.organization_id, ...OTHER, membership_type: 'employee' }, 'Other', 'other@example.test');
   let grants = 0;
   const grant = (projectId: string, who: { principal_id: string; membership_id: string }, type: 'owner' | 'employee', role: 'lead' | 'member') =>

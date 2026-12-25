@@ -138,9 +138,7 @@ export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositor
   }
   private projectState(actor: PersonAccessAuthorization): { readonly grants: readonly ProjectMembershipGrantV1[]; readonly digest: Sha256Digest } {
     const grants = this.grantsOf(actor);
-    const revision = this.database.prepare('SELECT revision FROM authority_project_authorization_state_v1 WHERE organization_id = ?').get(actor.organization_id) as { revision: number } | undefined;
-    if (revision === undefined) throw new Error('project authorization state is missing');
-    return { grants: immutable(grants), digest: canonicalSha256({ revision: revision.revision, grants, person_state_sha256: actor.person_state_sha256 }) };
+    return { grants: immutable(grants), digest: canonicalSha256({ grants, person_state_sha256: actor.person_state_sha256 }) };
   }
   private grantsOf(actor: PersonAccessAuthorization): ProjectMembershipGrantV1[] {
     this.assertActive(actor);

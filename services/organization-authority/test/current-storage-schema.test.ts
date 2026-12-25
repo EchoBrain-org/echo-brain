@@ -25,7 +25,6 @@ it("initializes databases that pass their own foreign-key and integrity checks",
     try {
       expect(db.pragma("foreign_key_check")).toEqual([]);
       expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
-      if (file === "authority.sqlite") expect(db.prepare("SELECT revision FROM authority_project_authorization_state_v1").get()).toEqual({ revision: 0 });
     } finally { db.close(); }
   }
 });

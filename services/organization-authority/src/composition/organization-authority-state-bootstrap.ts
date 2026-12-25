@@ -219,13 +219,6 @@ function seedAuthority(
         seed.owner_principal_id,
         state.created_at,
       );
-    database
-      .prepare(
-        `INSERT INTO authority_project_authorization_state_v1
-         (organization_id, revision, updated_at)
-         VALUES (?, 0, ?)`,
-      )
-      .run(seed.organization_id, state.created_at);
     database.exec("COMMIT");
   } catch (error) {
     try {

@@ -207,7 +207,6 @@ export class SqlitePersonOriginalItemsV1 implements PersonOriginalItemsPortV1 {
     if (witness === undefined) unavailable();
     const actor = this.authenticate(input.access_token);
     if (tuple(actor) !== witness.tuple) denied();
-    // The org-wide revision moves on every note insert, so only this caller's grants and released rows are pinned.
     const grants = this.grants(actor);
     const notes = witness.notes.length === 0 ? [] : this.notes(actor, witness.scope, grants, { ids: witness.notes.map((row) => row.id) }).map(({ row }) => row);
     const documents = witness.documents.length === 0 ? [] : this.documents(actor, witness.scope, grants, { ids: witness.documents.map((row) => row.id) }).map(({ row }) => row);

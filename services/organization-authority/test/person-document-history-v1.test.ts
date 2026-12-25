@@ -167,11 +167,8 @@ describe('Private Markdown document history', () => {
 
     expect(() => f.append(original.document_id, 'Wednesday', 'Thursday', original.request_id)).toThrow(expect.objectContaining({ code: 'conflict' }));
     expect(() => f.append(original.document_id, 'Wednesday', '%PDF-1.7')).toThrow(expect.objectContaining({ code: 'invalid_request' }));
-    expect(() => f.append(original.document_id, 'Wednesday', 'Thursday', requestId, () => {
-      f.database.prepare('INSERT INTO authority_person_document_associations_v1 VALUES (?,?,?,?)')
-        .run(original.document_id, PROJECT_ALPHA, OWNER.organization_id, PROJECT_CONTEXT_NOW);
-      return f.owner();
-    })).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
+    expect(() => f.append(original.document_id, 'Wednesday', 'Thursday', requestId, () => ({ ...f.owner(), session_state_sha256: sha256Digest('revoked') })))
+      .toThrow(expect.objectContaining({ code: 'stale_access_state' }));
 
     expect(f.repository.reviewVersion(f.owner(), original.document_id)).toEqual({ version: 1, current: true });
     expect(f.repository.claimExtraction()).toBeUndefined();

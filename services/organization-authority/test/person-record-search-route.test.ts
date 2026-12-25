@@ -335,7 +335,6 @@ describe("Person Layer 2 route", () => {
     const lead = readerAuthorization({ principal_id: "principal_owner", membership_id: "membership_owner", membership_type: "owner" });
     addMembership(value.authority, reader, "Reader", "reader@example.test");
     addMembership(value.authority, lead, "Lead", null);
-    value.authority.prepare("INSERT INTO authority_project_authorization_state_v1(organization_id,revision,updated_at) VALUES (?,0,?)").run(reader.organization_id, reader.checked_at);
     const repository = new SqliteProjectContextRepositoryV1(value.authority, () => reader.checked_at);
     const projects = createProjectContextApplicationV1({ repository, authenticate: token => token === "lead" ? lead : reader });
     const created = projects.createProject("lead", { schema_version: 1, kind: "echo-project-create-v1", request_id: randomUUID(), name: "Launch" });

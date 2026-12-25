@@ -68,9 +68,6 @@ export function projectContextDatabase(path = ":memory:"): Database.Database {
        (singleton, authority_id, organization_id, organization_display_name, descriptor_json, created_at, last_observed_at)
      VALUES (1, 'oau_project_fixture', ?, 'Project fixture', '{}', ?, ?)`,
   ).run(OWNER.organization_id, PROJECT_CONTEXT_NOW, PROJECT_CONTEXT_NOW);
-  database.prepare(
-    "INSERT INTO authority_project_authorization_state_v1 (organization_id, revision, updated_at) VALUES (?, 0, ?)",
-  ).run(OWNER.organization_id, PROJECT_CONTEXT_NOW);
   addMembership(database, OWNER, "Owner", null);
   addMembership(database, MEMBER, "Member", "member@example.test");
   return database;

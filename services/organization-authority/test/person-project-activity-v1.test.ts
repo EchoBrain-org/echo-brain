@@ -435,8 +435,6 @@ describe('project activity: only what the caller can read', () => {
     afterArrival(f);
     const { latest } = activityOf(f);
     const originals = originalsOf(f);
-    const revision = () => f.db.prepare('SELECT revision FROM authority_project_authorization_state_v1').pluck().get() as number;
-    const startRevision = revision();
     await f.finishImpactRun();
     const rafael = await latest('rafael');
     const okafor = await latest('okafor');
@@ -452,7 +450,6 @@ describe('project activity: only what the caller can read', () => {
     // Projects Rafael and Okafor are not in are renamed and joined.
     f.db.prepare("UPDATE authority_projects_v1 SET name='Renamed C' WHERE project_id=?").run(f.projectC);
     grant(f, 'mina', f.projectC);
-    expect(revision()).toBeGreaterThan(startRevision);
     expect(await latest('rafael')).toEqual(rafael);
     expect(await latest('okafor')).toEqual(okafor);
     expect(okafor).toEqual({});

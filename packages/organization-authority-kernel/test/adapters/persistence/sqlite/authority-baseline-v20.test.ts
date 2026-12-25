@@ -43,7 +43,6 @@ function seeded(): Database.Database {
   database.prepare("INSERT INTO authority_metadata VALUES (1, ?, ?, 'Fixture', '{}', ?, ?)").run(AUTHORITY, ORG, NOW, NOW);
   database.prepare("INSERT INTO authority_principals VALUES (?, ?, 'PM', ?)").run(PRINCIPAL, ORG, NOW);
   database.prepare("INSERT INTO authority_memberships(membership_id, organization_id, principal_id, membership_type, status, provisioned_at) VALUES (?, ?, ?, 'owner', 'active', ?)").run(MEMBERSHIP, ORG, PRINCIPAL, NOW);
-  database.prepare("INSERT INTO authority_project_authorization_state_v1 VALUES (?, 0, ?)").run(ORG, NOW);
   seedProject(database, PROJECT, "Project");
   return database;
 }
@@ -223,15 +222,12 @@ describe("Authority baseline V20", () => {
     expect(database.prepare("SELECT count(*) FROM authority_person_update_audience_projects_v1 WHERE context_id = ?").pluck().get(CONTEXT)).toBe(2);
   });
 
-  it("permits only name and status changes and advances the project authorization revision", () => {
+  it("permits only name and status changes to a project", () => {
     const database = seeded();
-    expect(database.prepare("SELECT revision FROM authority_project_authorization_state_v1").pluck().get()).toBe(1);
-
     database.prepare("UPDATE authority_projects_v1 SET name = 'Renamed' WHERE project_id = ?").run(PROJECT);
     database.prepare("UPDATE authority_projects_v1 SET status = 'archived' WHERE project_id = ?").run(PROJECT);
     database.prepare("UPDATE authority_projects_v1 SET status = 'active' WHERE project_id = ?").run(PROJECT);
     expect(database.prepare("SELECT name, status FROM authority_projects_v1 WHERE project_id = ?").get(PROJECT)).toEqual({ name: "Renamed", status: "active" });
-    expect(database.prepare("SELECT revision FROM authority_project_authorization_state_v1").pluck().get()).toBe(4);
     expect(() => database.prepare("UPDATE authority_projects_v1 SET created_at = ? WHERE project_id = ?").run("2026-09-26T00:00:01.000Z", PROJECT)).toThrow("identity is immutable");
     expect(() => database.prepare("UPDATE authority_projects_v1 SET status = 'deleted' WHERE project_id = ?").run(PROJECT)).toThrow();
   });

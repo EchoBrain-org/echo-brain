@@ -29,7 +29,6 @@ function headers(value:PersonDocumentUploadMetadataV2,bearer=token){return {auth
 async function fixture(extra:{decorate?:(app:PersonDocumentApplicationV1)=>PersonDocumentApplicationV1;closing?:()=>boolean;server?:Partial<OrganizationAuthorityHttpServerOptions>}={}){
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'echo-document-http-test-')));const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(readFileSync(new URL('../../../packages/organization-authority-kernel/baselines/authority-baseline-v20.sql',import.meta.url),'utf8'));
  db.prepare(`INSERT INTO authority_metadata(singleton,authority_id,organization_id,organization_display_name,descriptor_json,created_at,last_observed_at) VALUES (1,'oau_00000000-0000-4000-8000-000000000006',?,'Document HTTP fixture','{}',?,?)`).run(PEOPLE.alice.organization_id,PROJECT_CONTEXT_NOW,PROJECT_CONTEXT_NOW);
- db.prepare(`INSERT INTO authority_project_authorization_state_v1(organization_id,revision,updated_at) VALUES (?,0,?)`).run(PEOPLE.alice.organization_id,PROJECT_CONTEXT_NOW);
  for(const actor of [PEOPLE.alice,PEOPLE.bob])addMembership(db,actor,actor.principal_id,`${actor.principal_id}@example.test`);
  seedProject(db,PROJECT_ALPHA,PEOPLE.alice,{name:'SCOUT'});
  for(const actor of [PEOPLE.alice,PEOPLE.bob])seedProjectMember(db,PROJECT_ALPHA,actor,actor===PEOPLE.alice?'lead':'member');

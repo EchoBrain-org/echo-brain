@@ -22,7 +22,6 @@ afterEach(() => { for (const database of databases.splice(0)) database.close(); 
 function fixture() {
   const database = new Database(":memory:"); databases.push(database); database.pragma("foreign_keys=ON"); applyAuthorityBaseline(database);
   seedOwner(database, NOW, { authority_id: AUTHORITY, organization_id: ORG, principal_id: PRINCIPAL, membership_id: MEMBER, organization_name: 'Fixture', name: 'PM' });
-  database.prepare("INSERT INTO authority_project_authorization_state_v1 VALUES (?, 0, ?)").run(ORG, NOW);
   for (const project of [PROJECT, PROJECT_TWO]) {
     database.prepare("INSERT INTO authority_projects_v1 (project_id, organization_id, name, created_at, creator_principal_id, creator_membership_id, creator_membership_type) VALUES (?, ?, ?, ?, ?, ?, 'owner')").run(project, ORG, project, NOW, PRINCIPAL, MEMBER);
     database.prepare("INSERT INTO authority_project_memberships_v1 VALUES (?, ?, ?, ?, ?, 'owner', 'lead', 'active', ?, NULL)").run(`pgm_${project.slice(4)}`, project, ORG, PRINCIPAL, MEMBER, NOW);

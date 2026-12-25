@@ -45,11 +45,6 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
   private requireActiveProject(organizationId: string, projectId: string): void {
     if (!this.database.prepare(`SELECT 1 FROM authority_projects_v1 WHERE organization_id=? AND project_id=? AND status='active'`).get(organizationId, projectId)) fail();
   }
-  private authorizationRevision(organizationId: string): number {
-    const state = this.database.prepare('SELECT revision FROM authority_project_authorization_state_v1 WHERE organization_id=?').get(organizationId) as { revision: number } | undefined;
-    if (!state) fail('stale_access_state');
-    return state.revision;
-  }
   private mutate(actor: PersonAccessAuthorization, operation: Operation, request: AssociationRequest, reauthenticate: () => PersonAccessAuthorization): PersonDocumentAssociationReceiptV1 {
     return this.transaction(() => {
       const grants = this.grants(actor);
@@ -90,10 +85,9 @@ export class SqlitePersonDocumentAssociationRepositoryV1 implements PersonDocume
         this.database.prepare(`INSERT INTO authority_person_document_association_receipts_v1(organization_id,principal_id,membership_id,membership_type,request_id,operation,command_sha256,receipt_json,receipt_sha256,committed_at) VALUES (?,?,?,?,?,?,?,?,?,?)`).run(actor.organization_id, actor.principal_id, actor.membership_id, actor.membership_type, request.request_id, operation, command, canonicalJson(result), canonicalSha256(result), result.received_at);
       }
       const relationships = canonicalJson(this.relationships(request.document_id));
-      const revision = this.authorizationRevision(actor.organization_id);
       const current = reauthenticate();
       if (identity(current) !== identity(actor) || canonicalSha256(this.grants(current)) !== canonicalSha256(grants) ||
-          this.authorizationRevision(actor.organization_id) !== revision || canonicalJson(this.relationships(request.document_id)) !== relationships) fail('stale_access_state');
+          canonicalJson(this.relationships(request.document_id)) !== relationships) fail('stale_access_state');
       return Object.freeze(result);
     });
   }

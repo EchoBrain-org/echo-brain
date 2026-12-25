@@ -85,7 +85,7 @@ export interface ProjectMembershipGrantV1 {
   readonly role: ProjectRoleV1;
 }
 
-/** Private witness: `project_state_sha256` moves with hidden activity, so it must never reach a response. */
+/** Private witness: `project_state_sha256` must never reach a response. */
 export interface ProjectAuthorizationSnapshotV1 {
   readonly person: Readonly<PersonAccessAuthorization>;
   readonly scope: ProjectAuthorizationScopeV1;

@@ -70,9 +70,6 @@ async function seedCanaryProject(initialized) {
   const db = openAuthorityDatabase(join(state, 'authority.sqlite'), { fileMustExist: true });
   const project_id = 'prj_00000000-0000-4000-8000-000000000001';
   try {
-    db.prepare(`INSERT OR IGNORE INTO authority_project_authorization_state_v1
-      (organization_id, revision, updated_at) VALUES (?, 0, ?)`)
-      .run(initialized.organization_id, NOW);
     db.prepare(`INSERT INTO authority_projects_v1
       (project_id, organization_id, name, created_at, creator_principal_id, creator_membership_id, creator_membership_type)
       VALUES (?, ?, 'Synthetic canary project', ?, ?, ?, 'owner')`)
