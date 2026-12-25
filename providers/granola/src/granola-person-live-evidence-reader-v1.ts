@@ -9,10 +9,7 @@ import { boundUtf8V1, createPersonLiveListV1, personLiveEvidencePageFitV1 as fit
 import { createGranolaMcpV1, GRANOLA_PERSON_PROVIDER_V1, GRANOLA_ID_V1, type GranolaMeetingV1 } from './granola-mcp-v1.js';
 
 const fail: typeof GRANOLA_PERSON_PROVIDER_V1.failure = GRANOLA_PERSON_PROVIDER_V1.failure;
-/**
- * A released slice of notes, a summary or a transcript chunk, in characters: at most 2,400 UTF-8 bytes. Not a limit on
- * what is read: every slice of a text is reachable, and an open continues from any slice it released.
- */
+/** Characters in one released slice of a text: at most 2,400 UTF-8 bytes. */
 const SECTION = 600;
 const INDEX_NOTICE = 'Granola transcript search uses a live index that can lag. No matching passage does not prove a topic was never discussed.';
 const LEFT_OUT = 'Some Granola folders mapped to this project are not visible to your Granola account, so these results leave out their meetings.';
@@ -29,7 +26,7 @@ function dates(meeting: GranolaMeetingV1) {
   const occurred = meeting.meeting_at ?? meeting.created_at;
   return occurred === undefined ? {} : { occurred: new Date(occurred).toISOString() };
 }
-/** The transcript index lags the live notes: a hit whose meeting is gone or whose transcript moved on is skipped. */
+/** Granola's transcript index lags its live notes, so a hit can name a meeting or transcript that is gone. */
 async function lagging<T>(read: Promise<T>): Promise<T | undefined> {
   try { return await read; } catch (error) {
     if (error instanceof AuthorityOperationError && (error.code === 'not_found' || error.code === 'stale_access_state')) return undefined;
@@ -45,7 +42,7 @@ const MEETING_PAGE_MAX = 100;
 const TRANSCRIPT_SEARCH_MAX = 20;
 const TRANSCRIPT_SEARCH_MEETINGS_MAX = 100;
 
-/** Request-memory only. Raw notes and transcripts remain in Granola; receipts contain coordinates and digests. */
+/** Raw notes and transcripts stay in request memory; receipts hold only coordinates and digests. */
 export async function createGranolaPersonLiveEvidenceReaderV1(options: {
   readonly transport: PersonProviderAuthenticatedFetchV1; readonly folder_ids?: readonly string[]; readonly signal?: AbortSignal;
 }): Promise<PersonLiveEvidenceReaderV1<PersonPageCitationV1>> {
@@ -58,10 +55,10 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     return options.transport.fetch(url, init);
   } });
   const issued = new Map<string, Value>(), handles = new Map<string, Value>();
-  /** A last slice shown's handle reads on: it reopens `ref` from the slice `from`. */
+  /** The last slice shown reads on: its handle reopens `ref` from the slice `from`. */
   const continues = new Map<string, { readonly ref: PersonPageCitationV1; readonly from: PersonPageCitationV1 }>();
   const lists = createPersonLiveListV1<GranolaMeetingV1, ListState>('', fail);
-  // Project members can see different Granola folders: the reader works over the mapped folders this asker sees.
+  // Project members can see different Granola folders, so read only the mapped ones this asker sees.
   let shown = folders;
   async function verify(signal?: AbortSignal, initial = false) {
     const account = await api.account(signal);
@@ -69,13 +66,12 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     if (folders !== undefined) {
       const accessible = new Set((await api.folders(signal)).map(folder => folder.id)), before = shown!;
       shown = folders.filter(id => accessible.has(id));
-      // Results read from a folder that has since gone out of sight are not released.
+      // Never release results read from a folder that has since gone out of sight.
       if (!initial && before.some(id => !accessible.has(id))) fail('unauthorized');
     }
   }
   await verify(options.signal, true);
   const leftOut = () => shown !== undefined && shown.length < folders!.length && LEFT_OUT;
-  /** An item as it would be released; `remember` releases it. */
   function build(meeting: GranolaMeetingV1, section: string, version: string, text?: string): Value {
     const citation = validatePersonPageCitationV1({ kind: 'page', tool_id: 'granola', external_scope_id: binding.external_scope_id,
       page_id: meeting.id, section_id: section, version, permalink: meeting.url, text_sha256: sha256Digest(text ?? '') });
@@ -100,10 +96,7 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     return parsed;
   }
   let membership: { readonly key: string; readonly ids: ReadonlySet<string> } | undefined;
-  /**
-   * Bound folder membership never comes from an import setting. It is read once per reader for search and open, and
-   * re-read by every revalidation, the release fence, including when reopening an old answer.
-   */
+  /** The release fence must read membership again; search and open can share one read per reader. */
   async function members(signal?: AbortSignal, fresh = false): Promise<ReadonlySet<string> | undefined> {
     if (shown === undefined) return undefined;
     const key = shown.join();
@@ -114,8 +107,7 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
       for (let cursor: string | undefined;;) {
         const page = await api.search({ folder_id, from_date: '1970-01-01', to_date: now, limit: MEETING_PAGE_MAX, ...(cursor === undefined ? {} : { cursor }), signal });
         page.meetings.forEach(meeting => ids.add(meeting.id));
-        // A read must never assert that a partial folder is its full contents: it follows Granola's pages to the end. A
-        // cursor that comes back is a cycle, a provider fault, and fails.
+        // A partial folder must never be taken for its full contents. A cursor that comes back again is a cycle.
         if (page.incomplete) fail('unavailable');
         if (page.next_cursor === null) break;
         if (seen.has(page.next_cursor)) fail('invalid_output');
@@ -128,7 +120,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
   function scope(meeting: string, allowed: ReadonlySet<string> | undefined) {
     if (allowed !== undefined && !allowed.has(meeting)) fail('unauthorized');
   }
-  /** `reads` holds one revalidation's provider reads, so many sections of one meeting or chunk cost one read each. */
   async function section(ref: PersonPageCitationV1, allowed: ReadonlySet<string> | undefined, reads: Map<string, Promise<unknown>>, signal?: AbortSignal): Promise<Value> {
     const once = <T>(key: string, read: () => Promise<T>) => {
       if (!reads.has(key)) reads.set(key, read());
@@ -150,17 +141,14 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
   }
   function range(input: EvidenceDateFilterV1) {
     validateEvidenceDateFilterV1(input, ['occurred', 'any']);
-    // Fetch a wider UTC window, then apply the exact requested timezone locally.
+    // A wider UTC window; the asker's exact time zone is applied afterwards.
     const shift = (day: string, delta: number) => new Date(Date.parse(`${day}T12:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
     // Granola reads a bare date as that whole day, so a bare end date of today or later would reach past now.
     const until = input.until === undefined ? undefined : shift(input.until, 1);
     return { from_date: input.since === undefined ? '1970-01-01' : shift(input.since, -1), to_date: until === undefined || until >= now.slice(0, 10) ? now : until };
   }
   const matches = (meeting: GranolaMeetingV1, input: EvidenceDateFilterV1) => matchesEvidenceDateV1(dates(meeting), input, 'occurred');
-  /**
-   * A transcript chunk's slices that name a search term, most terms first, ties in reading order. When none names one
-   * (Granola's index can match a form the words do not show), the chunk's single best slice stands for the passage.
-   */
+  /** Granola's index can match a form the words do not show, so a chunk that names no term still gives one slice. */
   function matchingSlices(text: string, terms: readonly string[]): readonly { readonly offset: number; readonly text: string }[] {
     const characters = [...text], slices: { offset: number; text: string; score: number }[] = [];
     for (let offset = 0; offset < characters.length; offset += SECTION) {
@@ -180,11 +168,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     }
     return items;
   }
-  /**
-   * Opens `ref`: an inventory row's notes then summary, or a text from the slice cited on. When more slices follow those
-   * shown, the last one shown reads on: its handle reopens `ref` from the next slice (`from`). A slice that is no longer
-   * there (the text changed) reopens `ref` from the top, and says so.
-   */
   async function open(ref: PersonPageCitationV1, limit: number, signal?: AbortSignal, from?: PersonPageCitationV1): Promise<PersonLiveEvidencePageV1<PersonPageCitationV1>> {
     const allowed = await members(signal); scope(ref.page_id, allowed);
     const meeting = await api.meeting(ref.page_id, signal), items: Value[] = [];
@@ -240,7 +223,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
     },
     async search(input) {
       const limit = size(input.limit), window = range(input), items: Value[] = [];
-      /** Each transcript passage's matching slices, kept apart so they can be taken in turns. */
       const passages: { readonly meeting: GranolaMeetingV1; readonly chunk: number; readonly version: string; readonly slices: readonly { readonly offset: number; readonly text: string }[] }[] = [];
       const terms = input.query.toLowerCase().split(/\s+/u).filter(Boolean);
       let truncated = false, transcriptLost: 'unauthorized' | 'unavailable' | undefined;
@@ -255,8 +237,7 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
         let page;
         try { page = await api.searchTranscripts({ ...window, query: input.query, limit: Math.min(limit, TRANSCRIPT_SEARCH_MAX), ...(ids === undefined ? {} : { meeting_ids: ids.slice(offset, offset + TRANSCRIPT_SEARCH_MEETINGS_MAX) }), signal: input.signal }); }
         catch (error) {
-          // Notes and transcripts can have different provider permissions, and Granola reports a failed tool call as an
-          // MCP error, not an HTTP status. Either way the notes results stand; transcript search is never retried through another tool.
+          // Granola can allow notes but not transcripts, and reports a failed tool call as an MCP error, not an HTTP status.
           if (!(error instanceof AuthorityOperationError) || !['unauthorized', 'unavailable', 'rate_limited'].includes(error.code)) throw error;
           transcriptLost = error.code === 'unauthorized' ? 'unauthorized' : 'unavailable'; truncated = true; break;
         }
@@ -275,8 +256,7 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
           }
         }
       }
-      // Every matching slice of every passage, taken in turns (each passage's first, then each one's second, ...), so one
-      // long chunk never crowds out other meetings' passages.
+      // Slices are taken in turns, so one long chunk never crowds out other meetings' passages.
       const slices: Value[] = [];
       for (let turn = 0; passages.some(passage => turn < passage.slices.length); turn += 1) {
         for (const passage of passages) {
@@ -284,7 +264,6 @@ export async function createGranolaPersonLiveEvidenceReaderV1(options: {
           if (slice !== undefined) slices.push(remember(passage.meeting, `transcript:${passage.chunk}:${slice.offset}`, passage.version, slice.text));
         }
       }
-      // Passages and notes or summary hits alternate, so neither crowds the other out of the limit.
       const merged = new Map<string, Value>();
       for (let index = 0; index < Math.max(slices.length, items.length); index += 1) {
         for (const value of [slices[index], items[index]]) if (value !== undefined) merged.set(canonicalSha256(value.citation), merged.get(canonicalSha256(value.citation)) ?? value);

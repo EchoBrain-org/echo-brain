@@ -4,15 +4,11 @@ const BLOCKS = new Set(['doc', 'paragraph', 'heading', 'blockquote', 'bulletList
 const OMITTED = '[Unsupported embedded content omitted.]';
 type Validation = Pick<PersonProviderV1, 'record' | 'array' | 'string' | 'failure'>;
 
-/**
- * Native Atlassian Document Format only. No HTML parsing, media hydration or link fetching. A document is bounded by the
- * provider response that carried it. Content the text cannot represent, or a subtree nested deeper than the host's call
- * stack can walk, is left out and `incomplete` says so.
- */
+/** Must never parse HTML, load media or follow links. */
 export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Validation): Readonly<{ text: string; incomplete: boolean }> {
   const { record, array, string } = provider;
   const failure: Validation['failure'] = provider.failure;
-  /** A field or list is as long as the provider response that carried it; the response bound is its only limit. */
+  /** The provider's response bound is the only limit on a field or list. */
   const CARRIED = Number.MAX_SAFE_INTEGER;
   const doc = record(value);
   if (doc.type !== 'doc' || doc.version !== 1) failure('invalid_output');
@@ -29,7 +25,7 @@ export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Valid
     try {
       return node(value);
     } catch (error) {
-      // The host's call stack ran out: this subtree is nested deeper than it can walk.
+      // A RangeError here is the call stack running out on a deeply nested subtree.
       if (!(error instanceof RangeError)) throw error;
       incomplete = true;
       return '';
@@ -68,8 +64,7 @@ export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Valid
       return `[${state === 'DONE' ? 'x' : ' '}] ${array(node.content ?? [], CARRIED).map(child => walk(child)).join('')}\n`;
     }
     if (!BLOCKS.has(type)) {
-      // Includes legacy macro extensions. Neither parameters nor opaque child
-      // content become evidence; the caller must expose the incomplete notice.
+      // Includes legacy macro extensions: neither their parameters nor their child content become evidence.
       return unsupported();
     }
     const content = array(type === 'doc' ? node.content : node.content ?? [], CARRIED);
@@ -87,7 +82,7 @@ export function normalizeAtlassianDocumentTextV1(value: unknown, provider: Valid
   return Object.freeze({ text: result, incomplete });
 }
 
-/** Lossless bounded chunks: code-point safe, with a nearby word boundary when available. */
+/** Lossless: the sections must join back to the whole text. */
 export function splitAtlassianTextV1(text: string, maximum = 3072): readonly string[] {
   if (!Number.isSafeInteger(maximum) || maximum < 4) throw new Error('Text section size is invalid');
   const result: string[] = [];

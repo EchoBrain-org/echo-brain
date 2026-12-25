@@ -33,7 +33,7 @@ function completionFailure(error: unknown): PersonConnectionAttemptFailureV1 {
   return 'provider_rejected';
 }
 
-/** Personal OAuth consent and ECHO ownership; Nango owns token storage and refresh. */
+/** Nango owns token storage and refresh. */
 export function createPersonConnectionLifecycleV1(options: {
   readonly provider: PersonProviderV1;
   readonly store: PersonConnectionStoreV1;
@@ -62,8 +62,7 @@ export function createPersonConnectionLifecycleV1(options: {
     type Connection = Awaited<ReturnType<NangoPersonConnectionV1['connection']>>;
     type Lookup = { promise: Promise<Connection>; controller: AbortController; waiters: number; settled: boolean;
       cache_until: number; usable_until: number; expires_at: number | undefined };
-    // Each source/request or worker session owns a fresh transport. Keep the
-    // verified credential here, never in the process-wide lifecycle or store.
+    // Keep the verified credential in this request-scoped transport, never in the process-wide lifecycle or store.
     const expectedTagsHash = canonicalSha256(expectedTags);
     let lookup: Lookup | undefined;
     const reusable = (selected: Lookup) => performance.now() < selected.cache_until &&
@@ -95,8 +94,7 @@ export function createPersonConnectionLifecycleV1(options: {
             selected.usable_until = Math.min(received + credentialMaxAgeMs, tokenDeadline);
             selected.cache_until = Math.min(received + credentialMaxAgeMs, tokenDeadline - credentialExpiryMarginMs);
             requireUsable(selected);
-            // A valid token already within the margin may serve this lookup's
-            // waiters once, but a later read must acquire fresh credentials.
+            // A valid token already within the margin serves this lookup's waiters once; a later read gets a fresh one.
             if (!reusable(selected) && lookup === selected) lookup = undefined;
             return value;
           }).catch(error => {
@@ -124,7 +122,7 @@ export function createPersonConnectionLifecycleV1(options: {
     }
     return Object.freeze<PersonProviderAuthenticatedFetchV1>({ binding, async fetch(url, init) {
       current(); init.signal?.throwIfAborted();
-      // Defensive allowlist BEFORE obtaining or attaching a credential, even if a future caller bypasses the transport.
+      // Check the allowlist before obtaining a credential, even if a caller bypasses the transport.
       const target = new URL(url);
       if (target.origin !== provider.credential_origin || target.username !== '' || target.password !== '' || target.hash !== '' ||
           !provider.credential_paths(binding.external_scope_id ?? '').some(path => path.endsWith('/') ? target.pathname.startsWith(path) : target.pathname === path) ||
@@ -139,8 +137,7 @@ export function createPersonConnectionLifecycleV1(options: {
         current(); init.signal?.throwIfAborted();
         if (lease.cached && !reusable(lease.lookup)) {
           if (lookup === lease.lookup) lookup = undefined;
-          // One acquisition handoff covers a cached lease aging while awaited;
-          // it happens before provider I/O and never retries a provider read.
+          // A cached lease can age while awaited, so acquire once more. No provider read has run yet, so none is retried.
           if (attempt === 0) continue;
           failure('unavailable');
         }
@@ -151,8 +148,7 @@ export function createPersonConnectionLifecycleV1(options: {
       const headers = new Headers(init.headers); headers.set('Authorization', `Bearer ${lease.credentials.access_token}`);
       try {
         const response = await options.fetch(url, { ...init, headers });
-        // Preserve the provider's denial; a later explicit read must fetch
-        // fresh credentials rather than reuse a rejected token. Never retry I/O.
+        // Drop a rejected token so that a later read fetches a fresh one; never retry this read.
         if ((response.status === 401 || response.status === 403) && lookup === lease.lookup) lookup = undefined;
         try { current(); init.signal?.throwIfAborted(); } catch (error) { await response.body?.cancel().catch(() => {}); throw error; }
         return response;
@@ -176,7 +172,7 @@ export function createPersonConnectionLifecycleV1(options: {
         (pending.expected_scope !== undefined && scope !== pending.expected_scope)) throw new PersonConnectionCompletionFailure('account_mismatch');
     current(); options.store.complete(person, attempt, safeReference, scope, verified.account_id, verified.origin);
   }
-  /** A request or Authority worker supplies its own current-person fence. No saved session tokens. */
+  /** `requirePerson` is the caller's own current-person fence; no session token is saved. */
   function open(person: ConnectedPersonV1, requirePerson: () => void, signal?: AbortSignal) {
     requirePerson(); signal?.throwIfAborted();
     const stored = options.store.current(person);
@@ -185,7 +181,7 @@ export function createPersonConnectionLifecycleV1(options: {
     return Object.freeze({ stored, current, transport: authenticated(stored.binding, stored.reference, tags(person, stored.attempt), current) });
   }
   return Object.freeze({ actor, tags, authenticated, open, application: Object.freeze({
-    /** Catalog status is local to this Person; listing tools never reads the provider or refreshes consent. */
+    /** Listing tools must never read the provider or refresh consent. */
     tool(input: { readonly access_token: string }): OrganizationPersonToolV4 {
       const { person, requirePerson } = actor(input.access_token);
       const stored = options.store.current(person);
@@ -204,8 +200,7 @@ export function createPersonConnectionLifecycleV1(options: {
       const previous = options.store.current(person);
       const pending = options.store.begin(person);
       const current = () => { requirePerson(); options.store.pending(person, pending.attempt); input.signal?.throwIfAborted(); };
-      // Reconnect always replaces the Nango connection through fresh consent.
-      // A token refresh or mutable connection timestamp cannot complete this attempt.
+      // Always fresh consent: a token refresh or a changed connection timestamp must not complete this attempt.
       if (previous !== undefined) {
         await options.nango.disconnect(previous.reference, input.signal);
         current();
@@ -228,8 +223,7 @@ export function createPersonConnectionLifecycleV1(options: {
         return attemptResponse(options.store.status(person, attempt));
       } catch (error) {
         if (input.signal?.aborted) throw error;
-        // A concurrent status, cancellation, or expiry can settle this attempt
-        // while Nango is in flight. Return only its durable terminal state.
+        // A concurrent status, cancellation or expiry can settle this attempt while Nango is in flight.
         requirePerson(); input.signal?.throwIfAborted();
         const settled = options.store.status(person, attempt);
         if (settled.status !== 'pending') return attemptResponse(settled);
@@ -243,19 +237,16 @@ export function createPersonConnectionLifecycleV1(options: {
       const cancelled = options.store.cancel(person, attempt);
       requirePerson(); input.signal?.throwIfAborted();
       if (before.status !== 'pending') return attemptResponse(cancelled);
-      // Local cancellation wins before remote cleanup. If Nango is unavailable
-      // or OAuth completes after this point, the tagged connection remains
-      // unusable because finish() requires the still-pending local attempt.
+      // A connection that completes after this point stays unusable: finish() requires a still-pending local attempt.
       try {
         const reference = await options.nango.find(tags(person, attempt), input.signal);
         requirePerson(); input.signal?.throwIfAborted();
         if (reference !== undefined) await options.nango.disconnect(reference, input.signal);
       } catch (error) {
         if (input.signal?.aborted) throw error;
-        // Cleanup is best effort; the locally terminal attempt cannot bind late consent.
+        // Best effort: the settled attempt cannot bind late consent.
       }
-      // A cancelled local attempt remains denied, but a stale actor must never
-      // receive its terminal state after remote cleanup returns.
+      // A stale actor must never receive the terminal state.
       requirePerson(); input.signal?.throwIfAborted();
       return attemptResponse(options.store.status(person, attempt));
     },
@@ -264,11 +255,9 @@ export function createPersonConnectionLifecycleV1(options: {
       const stored = options.store.current(person);
       options.store.revoke(person); // Local revocation wins even if remote deletion/abort fails.
       if (stored !== undefined) await options.nango.disconnect(stored.reference, input.signal);
-      // The person's own Disconnect ends the account pin; a reconnect never does. Only a Disconnect that answers ends
-      // it: a remote deletion that failed threw above, and a session that ended or a request cancelled meanwhile throws
-      // here, so the switched-off row keeps its reference and its pin until a Disconnect gets through.
+      // Only a Disconnect that got through ends the account pin; after a failure the switched-off row keeps it.
       requirePerson(); input.signal?.throwIfAborted();
-      // Only the row read above is forgotten: a connection completed while the deletion ran is not this Disconnect's to end.
+      // A connection completed while the deletion ran is not this Disconnect's to end.
       if (stored !== undefined) options.store.forget(person, stored.version);
       return Object.freeze({ schema_version: 1 as const, connected: false as const });
     },

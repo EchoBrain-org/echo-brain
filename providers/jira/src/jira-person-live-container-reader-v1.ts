@@ -8,24 +8,17 @@ import type { JiraCloudTransportV1 } from './jira-cloud-transport-v1.js';
 import { parseJiraProject } from './jira-payload-v1.js';
 import { copyJiraBindingV1, JIRA_ID, JIRA_PERSON_PROVIDER_V1, jiraArray, jiraFailure, jiraRecord, jiraString } from './jira-validation-v1.js';
 
-/** Jira's project search page: 50 projects, its default. */
+/** Jira's default project search page. */
 const PROJECT_PAGE = 50;
-/** The longest keyword, in UTF-8 bytes, the project search is sent. */
 const PROJECT_QUERY_MAX_BYTES = 256;
 
-/**
- * The Jira projects the asker can browse, as a tool container source (research tool contract v1). Jira's project search
- * applies the asker's own Browse projects permission; an exact project read applies it again. Construct once per request
- * from trusted ECHO state, never from model arguments.
- */
+/** Construct once per request, from trusted ECHO state and never from model arguments. */
 export async function createJiraPersonLiveContainerReaderV1(options: {
   readonly binding: PersonConnectorReadBindingV1;
   readonly transport: JiraCloudTransportV1;
   readonly signal?: AbortSignal;
   readonly expected_origin?: string;
-  /** Trusted project-scope pin: the Jira project id an ECHO project maps. */
   readonly project?: string;
-  /** The names of the visible ECHO projects mapped to each Jira project, by Jira project id. */
   readonly echo_projects: () => ReadonlyMap<string, readonly string[]>;
 }): Promise<PersonLiveEvidenceReaderV1<PersonToolContainerCitationV1>> {
   if (options.project !== undefined && (typeof options.project !== 'string' || !JIRA_ID.test(options.project))) jiraFailure('invalid_request');
@@ -58,16 +51,14 @@ export async function createJiraPersonLiveContainerReaderV1(options: {
       verify: async signal => (origin = await verification(signal)),
       permalink: (site, value) => `${site}/browse/${value.key}`,
       async page({ cursor, limit, signal }) {
-        // The continuation is this reader's own offset, kept inside the request. It counts Jira's rows, those left out
-        // too, so the next page starts where Jira's ended.
+        // The cursor counts Jira's rows, those left out too, so the next page starts where Jira's ended.
         const startAt = cursor === undefined ? 0 : Number(cursor);
         if (!Number.isSafeInteger(startAt) || startAt < 0) jiraFailure('invalid_request');
         const { containers, left_out, rows, last } = await search({ startAt: String(startAt), maxResults: String(limit) }, limit, signal);
         return { containers, left_out, ...(last ? {} : { next: String(startAt + rows) }) };
       },
       async candidates({ probe, signal }) {
-        // A cut keyword matches every key or name the whole one does; the reader matches the whole query.
-        // Every page of matching projects, to Jira's last: the reader then matches every word itself.
+        // A cut keyword still matches everything the whole one does; the reader then matches every word itself.
         const found: PersonToolContainerV1[] = [];
         let omitted = 0;
         for (let startAt = 0; ;) {
