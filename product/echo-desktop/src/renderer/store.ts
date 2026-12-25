@@ -25,6 +25,7 @@ import { openerOf } from './openers.js';
 import { PROGRESS_AFTER_MS, startProgress, withStep, type AskProgress } from './progress.js';
 import { PROJECT_READS_AT_ONCE, unowned } from './altitude.js';
 import { dropFile, rpc } from './api.js';
+import { reviewsForHome, watchReviewLinks } from './document-reviews.js';
 import { renamedProject, reread } from './feed.js';
 import { askedWhen } from './format.js';
 import * as freshness from './freshness.js';
@@ -544,8 +545,6 @@ export interface State {
    */
   employeeWrite: { id: number; action: 'invite' | 'reissue' | 'revoke' } | null;
   home: HomeState | null;
-  /** Home's newest Only me notes, shown with document reviews (ADR-0060): read when Home is, never by a timer of their own. */
-  privateNotes: readonly ListItem[];
   decision: DecisionState | null;
   /** Follow-up lists and item pages, over the page they were opened from. */
   followUps: FollowUpsState | null;
@@ -617,7 +616,7 @@ let state: State = {
   archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
   barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
-  employeeWrite: null, home: null, privateNotes: [], decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
+  employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
   update: { state: 'none' }, updateFailure: null, altitude: emptyAltitude(), askCards: { cards: {}, picker: null },
 };
 const listeners = new Set<() => void>();
@@ -714,6 +713,10 @@ function set(patch: Partial<State>): void {
   settleOwed();
 }
 
+watchReviewLinks(account => {
+  if (sameExpect(account, expect())) set({ home: state.home });
+});
+
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -778,8 +781,7 @@ function applyStatus(status: AppStatus): void {
     // change check, nothing checks in for no one either.
     freshness.stop();
     forgetTimeline();
-    privateNotesSeq += 1;
-    set({ news: new Set(), visit: null, privateNotes: [] });
+    set({ news: new Set(), visit: null });
     emptyBar();
     // New project with work on its way stays, out of sight behind the sign-in page: its outcome is still owed, and the
     // same person signing back in finds it as it is. Another account's sign-in forgets it.
@@ -837,7 +839,7 @@ function forgetAccount(): void {
   emptyBar();
   set({ route: { page: 'home' }, list: null, roster: null, reader: null, ask: null, sources: null, sheet: null, toast: null,
     barScope: { kind: 'global' }, projects: { items: [], next: null, loading: false }, archivedProjects: { items: [], next: null, loading: false },
-    projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, privateNotes: [], decision: null, followUps: null, impactLine: null,
+    projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null,
     projectLine: null, projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
   forgetSeen();
   listChanged();
@@ -1530,7 +1532,6 @@ const ONLY_ME_NEWS = 'only-me';
 const OWN_NOTE_PREFIX = 'own-note:';
 let ownArrivals: ReadonlyMap<string, string | null> = new Map();
 let captureListDirty: number | null = null;
-let privateNotesDirty = false;
 /** When the activity read last went out: a timer's or a page's check reads it again only after `ACTIVITY_EVERY_MS`. */
 let activityReadAt = 0;
 /** Which activity read is the latest: no check waits on one, so a reply that lands after a later one went is dropped. */
@@ -1560,7 +1561,6 @@ function rememberSeen(account: Expect): void {
   arrivals = new Map();
   ownArrivals = new Map();
   captureListDirty = null;
-  privateNotesDirty = false;
   activitySeq += 1;
   let kept: unknown = null;
   try { kept = JSON.parse(localStorage.getItem(seenKey) ?? 'null'); } catch { kept = null; }
@@ -1585,7 +1585,6 @@ function forgetSeen(): void {
   seenKey = null;
   ownArrivals = new Map();
   captureListDirty = null;
-  privateNotesDirty = false;
   activitySeq += 1;
 }
 
@@ -1701,7 +1700,6 @@ async function readActivity(due: boolean): Promise<void> {
   const changed = (destination: string) => previousOwn.has(destination) && own.get(destination) !== previousOwn.get(destination);
   const project = route.page === 'project' ? route.project.project_id : null;
   const listMoved = (project !== null && changed(project)) || (route.page === 'only-me' && changed(ONLY_ME_NEWS));
-  const homeMoved = route.page === 'home' && changed(ONLY_ME_NEWS);
   seen = kept;
   arrivals = new Map(result.value.items.map(item => [item.project_id, item.latest_at]));
   ownArrivals = own;
@@ -1709,8 +1707,6 @@ async function readActivity(due: boolean): Promise<void> {
   set({ news });
   if (listMoved) captureListDirty = state.list?.opened ?? null;
   if (captureListDirty !== null && captureListDirty === state.list?.opened) oweCaptureList();
-  if (homeMoved && state.status?.document_reviews) privateNotesDirty = true;
-  if (privateNotesDirty && route.page === 'home') void loadPrivateNotes();
 }
 
 /** Whether a project's row is New for this visit: added after you last opened the project before. */
@@ -5300,7 +5296,6 @@ function saved(compose: ComposeState, extraction: Extraction | undefined, receiv
   set({ toast: savedLabel(compose, extraction) });
   const route = state.route;
   if (route.page === 'only-me' && audienceOf(compose).kind === 'only-me') refreshList({ kind: 'only-me' });
-  if (route.page === 'home' && audienceOf(compose).kind === 'only-me') void loadPrivateNotes();
   if (route.page === 'project' && filedIn(compose).includes(route.project.project_id)) refreshList({ kind: 'project', project_id: route.project.project_id });
 }
 
@@ -5636,7 +5631,8 @@ export type NeedRow =
   | { kind: 'send'; send: HomeView['send'][number] }
   /** A follow-up of yours from a chat, not sent yet (ADR-0053): a Send row of its own, which opens its page. */
   | { kind: 'send'; item: OpenItemView }
-  | { kind: 'update'; item: OpenItemView };
+  | { kind: 'update'; item: OpenItemView }
+  | { kind: 'review' | 'verify'; contextId: string };
 interface HomeState {
   seq: number;
   loading: boolean;
@@ -5730,8 +5726,8 @@ export function needRows(reviews: readonly PersonMeetingReviewV2[], runs: readon
   ];
 }
 
-export type NeedCategory = 'approve' | 'retry' | 'send' | 'update';
-const CATEGORIES = ['approve', 'retry', 'send', 'update', 'checking'] as const;
+export type NeedCategory = 'approve' | 'retry' | 'review' | 'verify' | 'send' | 'update';
+const CATEGORIES = ['approve', 'retry', 'review', 'verify', 'send', 'update', 'checking'] as const;
 
 export function categoryOf(row: NeedRow): NeedCategory | 'checking' {
   return row.kind === 'failed' ? 'retry' : row.kind;
@@ -5747,6 +5743,7 @@ export function needAt(row: NeedRow): string | null {
     case 'approve': return row.review.meeting_at;
     case 'checking': return row.run?.updated_at ?? null;
     case 'failed': return row.run.updated_at;
+    case 'review': case 'verify': return null;
     case 'send': return 'send' in row ? row.send.finished_at : freshness.changedAt(row.item);
     default: return freshness.changedAt(row.item);
   }
@@ -5754,12 +5751,6 @@ export function needAt(row: NeedRow): string | null {
 
 export interface HomeCategory { category: NeedCategory | 'checking'; rows: NeedRow[] }
 
-/**
- * Home's rows by what they ask of you, in Home's order: Approve, Retry, Send,
- * Update, then Checking; a kind with no rows is left out. Meetings keep the
- * reviews' own order, the newest first; the others go newest first by when
- * they last moved.
- */
 export function homeCategories(rows: readonly NeedRow[]): HomeCategory[] {
   const moved = (row: NeedRow) => Date.parse(needAt(row) ?? '') || 0;
   return CATEGORIES.flatMap(category => {
@@ -5995,9 +5986,13 @@ function liveRead(item: OpenItemView, read: OneRead): OpenItemView {
 
 export function homeRows(current: State = state): NeedRow[] {
   const home = current.home;
-  if (!home) return [];
+  const account = current.status?.document_reviews ? current.status.account : null;
+  const documents = account ? reviewsForHome(account).map(([contextId, link]): NeedRow => ({
+    kind: link.kind === 'pending' ? 'verify' : 'review', contextId,
+  })) : [];
+  if (!home) return documents;
   const open = home.open && { ...home.open, items: home.open.items.map(item => shownItem(item, home.live)) };
-  return needRows(home.reviews, home.runs, open);
+  return [...documents, ...needRows(home.reviews, home.runs, open)];
 }
 
 export function needsCount(current: State = state): number {
@@ -6057,21 +6052,7 @@ async function loadHomeOnce(fresh: boolean): Promise<void> {
   const previous: Omit<HomeState, 'seq' | 'loading'> = state.home ?? { settled: false, reviews: [], runs: [], open: null, live: {}, reading: false };
   // An earlier load's live read, still on its way, is no longer Home's: it says nothing of this one's.
   set({ home: { ...previous, seq: mine, loading: true, failure: undefined, reading: false } });
-  void loadPrivateNotes();
   await readHome(mine, fresh);
-}
-
-let privateNotesSeq = 0;
-
-async function loadPrivateNotes(): Promise<void> {
-  const account = expect();
-  if (!account || !state.status?.document_reviews || state.concealed || state.route.page !== 'home') return;
-  const mine = ++privateNotesSeq;
-  const ownAt = ownArrivals.get(ONLY_ME_NEWS);
-  const result = await rpc('list.page', { expect: account, scope: { kind: 'only-me' } }).catch(() => null);
-  if (mine !== privateNotesSeq || !sameAccount(account) || !state.status?.document_reviews || !result?.ok) return;
-  if (ownAt === ownArrivals.get(ONLY_ME_NEWS)) privateNotesDirty = false;
-  set({ privateNotes: result.value.items.filter(note => note.ref.kind === 'note' && note.visibility === 'only-me').slice(0, 4) });
 }
 
 /**

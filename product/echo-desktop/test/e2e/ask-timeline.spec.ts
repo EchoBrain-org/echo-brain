@@ -164,7 +164,8 @@ test('notes captured elsewhere light their destination and update an opened feed
   await emit(app, 'echo-test:wake');
   await expect(apollo.getByTestId('project-news')).toHaveCount(1);
   await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(1);
-  await expect(page.getByTestId('private-note-link').filter({ hasText: captures[0]!.title })).toBeVisible();
+  await expect(page.getByTestId('home')).not.toContainText(captures[0]!.title);
+  expect(run.calls().filter(call => call.path === '/v1/person/list')).toHaveLength(0);
   await onlyMe.click();
   await expect(page.getByTestId('only-me-row').filter({ hasText: captures[0]!.title })).toBeVisible();
   await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(0);

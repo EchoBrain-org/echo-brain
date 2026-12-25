@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListItem } from '../../src/shared/protocol.js';
-import { ACCOUNT, fail, flush, Held, ok, project, rpcFor, show, startStore, storeLifecycle, wake } from './harness.js';
+import { ACCOUNT, byTestId, click, fail, flush, Held, ok, plainHooks, project, render, rpcFor, show, startStore, storeLifecycle, text, wake } from './harness.js';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
+vi.mock('preact/hooks', original => plainHooks(original));
 const apollo = project(1, 30, { name: 'Apollo' }), beacon = project(2, 29, { name: 'Beacon' });
 const row = (title: string, extra: Partial<ListItem> = {}): ListItem => ({ ref: { kind: 'note', id: `ctx_${title}` }, title,
   added_at: '2026-10-20T10:00:00.000Z', visibility: 'only-me', projects: [], ...extra });
@@ -139,26 +140,96 @@ describe('Only me reads and changes', () => {
     expect(store.getState().reader).toBeNull();
   });
 
-  it('reads Home\'s private notes with Home, on a return and after a private save here, never on a timer', async () => {
-    override('app.status', () => ok(signedIn ? { signed_in: true, account: ACCOUNT, document_reviews: true } : { signed_in: false, account: null }));
+  it('never lists private notes from Home, including after a private save or window return', async () => {
+    override('app.status', () => ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
     const store = await startStore();
-    const reads = () => calls('list.page').filter(params => (params.scope as { kind: string }).kind === 'only-me').length;
-    expect(store.getState().privateNotes).toEqual([note]);
-    expect(reads()).toBe(1);
+    expect(calls('list.page')).toEqual([]);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(reads()).toBe(1);
     await show(store); await flush();
-    expect(reads()).toBe(2);
     store.openCapture(); store.setComposeText('Move the review to Thursday.'); await store.sendCompose(); await flush();
-    expect(reads()).toBe(3);
-    override('list.page', () => fail('unavailable'));
-    await show(store); await flush();
-    expect(store.getState().privateNotes).toEqual([note]);
-    signedIn = false; await store.refreshStatus(); await flush();
-    expect(store.getState().privateNotes).toEqual([]);
+    expect(calls('list.page')).toEqual([]);
+    await store.openOnlyMe();
+    expect(store.getState().list?.items).toEqual([meeting, note]);
+    expect(calls('list.page')).toHaveLength(1);
   });
 
-  it('signals arriving private notes, refreshes Home and the open list, and uses the Authority clock', async () => {
+  it('counts only actionable document review links for the signed-in account, and closes their category when resolved', async () => {
+    let member: string = ACCOUNT.membership_id;
+    let enabled = true;
+    override('app.status', () => ok({ signed_in: true, account: { ...ACCOUNT, membership_id: member }, document_reviews: enabled }));
+    const { retainReviewLink } = await import('../../src/renderer/document-reviews.js');
+    const draft = 'ctx_' + 'a'.repeat(64);
+    const receipt = 'ctx_' + 'b'.repeat(64);
+    const pending = 'ctx_' + 'c'.repeat(64);
+    retainReviewLink(ACCOUNT, draft, { kind: 'draft' });
+    retainReviewLink(ACCOUNT, receipt, { kind: 'receipt' });
+    retainReviewLink(ACCOUNT, pending, { kind: 'pending', request: { op: 'undo', context_id: pending,
+      token: '00000000-0000-4000-8000-000000000001', request_id: '00000000-0000-4000-8000-000000000002' } });
+    const store = await startStore();
+    expect(store.needsCount()).toBe(2);
+    expect(store.homeCategories(store.homeRows()).map(row => row.category)).toEqual(['review', 'verify']);
+    store.openCategory('review');
+    const changed = vi.fn();
+    const unsubscribe = store.subscribe(changed);
+    retainReviewLink(ACCOUNT, draft, { kind: 'receipt' });
+    expect(changed).toHaveBeenCalled();
+    expect(store.getState().altitude.category).toBeNull();
+    expect(store.needsCount()).toBe(1);
+    retainReviewLink(ACCOUNT, pending);
+    expect(store.needsCount()).toBe(0);
+    retainReviewLink(ACCOUNT, draft, { kind: 'draft' });
+    member = 'another-member'; await store.refreshStatus(); await flush();
+    expect(store.needsCount()).toBe(0);
+    member = ACCOUNT.membership_id; await store.refreshStatus(); await flush();
+    expect(store.needsCount()).toBe(1);
+    enabled = false; await store.refreshStatus(); await flush();
+    expect(store.needsCount()).toBe(0);
+    unsubscribe();
+  });
+
+  it.each([
+    { category: 'review', action: 'Review', title: 'Resume document draft' },
+    { category: 'verify', action: 'Verify', title: 'Check last document change' },
+  ] as const)('groups $category document actions and opens the chosen note from their list', async ({ category, action, title }) => {
+    override('app.status', () => ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    const { retainReviewLink } = await import('../../src/renderer/document-reviews.js');
+    const first = 'ctx_' + 'a'.repeat(64);
+    const second = 'ctx_' + 'b'.repeat(64);
+    for (const contextId of [first, second]) {
+      retainReviewLink(ACCOUNT, contextId, category === 'review' ? { kind: 'draft' } : {
+        kind: 'pending', request: { op: 'approve', context_id: contextId,
+          token: '00000000-0000-4000-8000-000000000001', request_id: '00000000-0000-4000-8000-000000000002' },
+      });
+    }
+    const store = await startStore();
+    const { Home } = await import('../../src/renderer/screens/home.js');
+    const home = () => render(Home({ state: store.getState() }));
+    const needs = byTestId(home(), 'needs')[0];
+    const categories = byTestId(needs, 'need-category');
+    expect(categories).toHaveLength(1);
+    expect(text(categories[0])).toBe(`${action}2${title}and 1 more`);
+    expect(byTestId(home(), 'document-review-link')).toHaveLength(0);
+    click(categories[0]);
+    expect(store.getState().altitude.category).toBe(category);
+    const rows = byTestId(home(), 'document-review-link');
+    expect(rows.map(text)).toEqual([`${action}${title} 1`, `${action}${title} 2`]);
+    click(rows[1]);
+    await flush();
+    expect(calls('open.ref')).toMatchObject([{ ref: { kind: 'note', id: second } }]);
+    store.closeReader();
+    retainReviewLink(ACCOUNT, second);
+    expect(store.getState().altitude.category).toBe(category);
+    expect(byTestId(home(), 'document-review-link').map(text)).toEqual([`${action}${title}`]);
+    click(byTestId(home(), 'document-review-link')[0]);
+    await flush();
+    expect(calls('open.ref')).toMatchObject([{ ref: { kind: 'note', id: second } }, { ref: { kind: 'note', id: first } }]);
+    store.closeReader();
+    retainReviewLink(ACCOUNT, first, { kind: 'receipt' });
+    expect(store.getState().altitude.category).toBeNull();
+    expect(text(byTestId(home(), 'home-clear')[0])).toBe('Nothing needs you');
+  });
+
+  it('signals arriving private notes, refreshes the open Only me list, and uses the Authority clock', async () => {
     vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
     let latest = note.added_at;
     let privateRows = [note];
@@ -172,7 +243,7 @@ describe('Only me reads and changes', () => {
     privateRows = [phone, note];
     await wake(); await flush();
     expect(store.getState().news.has('only-me')).toBe(true);
-    expect(store.getState().privateNotes).toEqual(privateRows);
+    expect(calls('list.page')).toEqual([]);
     expect(store.needsCount()).toBe(0);
     expect(calls('notice.show')).toEqual([]);
     await store.openOnlyMe();
@@ -293,14 +364,12 @@ describe('Only me reads and changes', () => {
     activity(ok({ items: [], latest_private_note_at: new Date(Date.now() + 1000).toISOString() }));
     await flush();
     expect(store.getState().news.size).toBe(0);
-    expect(store.getState().privateNotes).toEqual([]);
   });
 
-  it('leaves Home\'s private notes unread while document reviews are off', async () => {
+  it('leaves private notes unread while document reviews are off', async () => {
     const store = await startStore();
     await show(store); await flush();
     expect(calls('list.page')).toEqual([]);
-    expect(store.getState().privateNotes).toEqual([]);
   });
 
   it('signing out clears Only me and its reader; signing in again lands on Home', async () => {

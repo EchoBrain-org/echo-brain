@@ -423,9 +423,8 @@ Authority, export it before `npm run authority:local`. On staging, the
 Authority enables reviews for both the connector rehearsal and the four
 synthetic meetings. Keep older databases on their matching release.
 
-Start with a note in **Only me**. Open it there or in **Private notes**
-on Home. Choose **Update document**. The note's audience determines
-whether you can start a review. A project note stays shared with its
+Start by opening a note in **Only me**, then choose **Update document**.
+The note's audience determines whether you can start a review. A project note stays shared with its
 members. A private note stays eligible even when you file it in a project.
 
 ### Change the original file in a connected folder
@@ -468,6 +467,9 @@ this save** for a single verified file while the saved contents still match.
 4. Choose **Approve & save** to update the private copy in ECHO. The original
    file on your computer stays unchanged. If confirmation fails, choose
    **Check save** to see the saved version or recover the draft.
+
+Unfinished drafts and unconfirmed saves or restores appear in **Needs you**
+on Home so you can resume or verify them, including after restarting ECHO.
 
 Reopen the review from the note to read the verified text. To work on
 an original file while keeping this receipt, choose **Done**, then

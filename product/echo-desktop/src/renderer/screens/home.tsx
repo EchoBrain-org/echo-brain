@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'preact/hooks';
-import type { Expect } from '../../shared/protocol.js';
-import { reviewsForHome, watchReviewLinks } from '../document-reviews.js';
 import { identity, initial, when } from '../format.js';
 import { message } from '../messages.js';
 import { actionCount, draftLine, itemLine, itemNames, meetingSuffix, monthDay, shortNames, titleLine, toSend } from '../needs.js';
@@ -9,10 +6,10 @@ import {
   type HomeCategory, type NeedCategory, type NeedRow, type State,
 } from '../store.js';
 import { Altitude, MyProjects } from './altitude.js';
-import { Chevron, KindMark, Page, Plus } from './icons.js';
+import { Chevron, KindMark, Plus } from './icons.js';
 
-const KIND: Record<NeedRow['kind'], string> = { approve: 'Approve', send: 'Send', update: 'Update', failed: 'Retry', checking: 'Checking' };
-const CATEGORY: Record<HomeCategory['category'], NeedRow['kind']> = { approve: 'approve', retry: 'failed', send: 'send', update: 'update', checking: 'checking' };
+const KIND: Record<NeedRow['kind'], string> = { approve: 'Approve', send: 'Send', update: 'Update', failed: 'Retry', checking: 'Checking', review: 'Review', verify: 'Verify' };
+const CATEGORY: Record<HomeCategory['category'], NeedRow['kind']> = { approve: 'approve', retry: 'failed', review: 'review', verify: 'verify', send: 'send', update: 'update', checking: 'checking' };
 
 const busy = (home: State['home']) => (home ? home.loading || home.reading : true);
 
@@ -63,7 +60,7 @@ export function ReviewLine({ row }: { row: Extract<NeedRow, { review: unknown }>
   return <>Decision{actions ? ` · ${actions}` : ''} · <b>{review.title}</b>{meetingSuffix(review.title)}{day ? `, ${day}` : ''}</>;
 }
 
-function Row({ state, row }: { state: State; row: Exclude<NeedRow, { item: unknown }> }) {
+function Row({ state, row }: { state: State; row: Exclude<NeedRow, { item: unknown } | { contextId: string }> }) {
   if (row.kind === 'send') {
     const send = row.send;
     const owners = shortNames(send.owners);
@@ -118,13 +115,31 @@ function ItemRow({ state, row, label }: { state: State; row: Extract<NeedRow, { 
   );
 }
 
+function reviewTitle(row: Extract<NeedRow, { contextId: string }>, ordinal?: number): string {
+  const title = row.kind === 'verify' ? 'Check last document change' : 'Resume document draft';
+  return ordinal === undefined ? title : `${title} ${ordinal}`;
+}
+
+function DocumentReviewRow({ state, row, label }: { state: State; row: Extract<NeedRow, { contextId: string }>; label: string }) {
+  const account = state.status?.account;
+  if (!account) return null;
+  return (
+    <button type="button" class="need-row approve" data-testid="document-review-link" data-kind={row.kind} data-category={row.kind}
+      data-alt-nav={`document-review:${row.contextId}`} onClick={() => void openPrivateNoteFromHome(row.contextId, account)}>
+      <span class="need-kind"><KindMark kind={row.kind} />{KIND[row.kind]}</span>
+      <span class="need-text"><span class="need-title">{label}</span></span><Chevron />
+    </button>
+  );
+}
+
 function needRowsOf(state: State, rows: readonly NeedRow[]) {
   const names = itemNames(rows.flatMap(row => ('item' in row ? [row.item] : [])));
   return {
-    shown: (row: NeedRow) => ('item' in row
+    shown: (row: NeedRow, ordinal?: number) => ('item' in row
       ? <ItemRow key={row.item.item_id} state={state} row={row} label={names.get(row.item.item_id)!.name} />
+      : 'contextId' in row ? <DocumentReviewRow key={row.contextId} state={state} row={row} label={reviewTitle(row, ordinal)} />
       : <Row key={row.kind === 'send' ? row.send.run_id : row.review.approval_id} state={state} row={row} />),
-    name: (row: NeedRow) => ('item' in row ? names.get(row.item.item_id)!.name : row.kind === 'send' ? row.send.decision.title : row.review.title),
+    name: (row: NeedRow) => ('item' in row ? names.get(row.item.item_id)!.name : 'contextId' in row ? reviewTitle(row) : row.kind === 'send' ? row.send.decision.title : row.review.title),
   };
 }
 
@@ -155,22 +170,12 @@ export function Home({ state }: { state: State }) {
   );
 }
 
-function useReviewLinks(account: Expect | null) {
-  const [, redraw] = useState(0);
-  useEffect(() => watchReviewLinks(() => redraw(count => count + 1)), []);
-  return account ? reviewsForHome(account) : [];
-}
-
 function Top({ state }: { state: State }) {
   const home = state.home;
   const rows = homeRows(state);
   const noProjects = !state.projects.loading && !state.projects.failure && state.projects.items.length === 0 &&
     !state.archivedProjects.loading && !state.archivedProjects.failure && state.archivedProjects.items.length === 0;
-  const account = state.status?.document_reviews ? state.status.account : null;
-  const notes = account ? state.privateNotes : [];
-  const reviews = new Map(useReviewLinks(account));
-  const privateNotes = [...new Set([...reviews.keys(), ...notes.map(note => note.ref.id)])];
-  if (noProjects && privateNotes.length === 0 && rows.length === 0 && !home?.loading && !home?.failure) {
+  if (noProjects && rows.length === 0 && !home?.loading && !home?.failure) {
     return (
       <div class="alt-level-body alt-empty" data-testid="home-empty">
         <button type="button" class="empty-capture" data-testid="empty-new-project" onClick={openNewProject}>
@@ -183,22 +188,6 @@ function Top({ state }: { state: State }) {
   return (
     <div class="alt-level-body home-top">
       <NeedsYou state={state} rows={rows} />
-      {account && privateNotes.length > 0 && <section class="needs-section" aria-labelledby="private-notes-head">
-        <h2 class="home-label" id="private-notes-head">Private notes</h2>
-        {privateNotes.map(id => {
-          const entry = reviews.get(id);
-          const note = notes.find(item => item.ref.id === id);
-          const action = entry?.kind === 'pending' ? 'Verify' : entry ? 'Review' : 'Open';
-          return <button key={id} type="button" class={entry ? "need-row approve" : "need-row"} data-testid={entry ? 'document-review-link' : 'private-note-link'}
-            data-alt-nav={`private-note:${id}`} onClick={() => void openPrivateNoteFromHome(id, account)}>
-            <span class="need-kind"><Page />{action}</span>
-            <span class="need-text">
-              <span class="need-title">{note?.title ?? (entry?.kind === 'pending' ? 'Check last document change' : 'Resume document draft')}</span>
-              {note && <span class="need-detail">{when(note.added_at)}</span>}
-            </span><Chevron />
-          </button>;
-        })}
-      </section>}
       <MyProjects state={state} />
     </div>
   );
@@ -243,7 +232,7 @@ function CategoryList({ state, category }: { state: State; category: NeedCategor
         <h2 class="need-list-head" id="need-list-head" data-testid="need-list-head">
           <span class="need-list-verb">{KIND[CATEGORY[category]]}</span><span class="need-category-count">{rows.length}</span>
         </h2>
-        {rows.map(shown)}
+        {rows.map((row, index) => shown(row, rows.length > 1 ? index + 1 : undefined))}
         <Failed home={state.home} />
       </section>
     </div>
