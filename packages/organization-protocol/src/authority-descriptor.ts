@@ -13,11 +13,7 @@ import {
 
 declare const PINNED_ORGANIZATION_AUTHORITY: unique symbol;
 
-/**
- * A process-local, non-serializable proof that an authority descriptor matched
- * an independently trusted pin. Only verifyOrganizationAuthorityPin can create
- * a runtime-valid handle.
- */
+/** Process-local: only `verifyOrganizationAuthorityPin` makes a handle that resolves, so verify again after a restart. */
 export interface PinnedOrganizationAuthority {
   readonly authority_pin_sha256: Sha256Digest;
   readonly [PINNED_ORGANIZATION_AUTHORITY]: true;
@@ -28,10 +24,7 @@ const pinnedAuthorities = new WeakMap<
   OrganizationAuthorityDescriptorV1
 >();
 
-/**
- * Validates syntax and public-key self-consistency. This does not authenticate
- * the authority; callers must obtain and pin the descriptor out of band.
- */
+/** Does not authenticate the authority: obtain and pin the descriptor out of band. */
 export function validateOrganizationAuthorityDescriptor(
   value: unknown,
 ): OrganizationAuthorityDescriptorV1 {
@@ -70,11 +63,6 @@ export function validateOrganizationAuthorityDescriptor(
   return record as unknown as OrganizationAuthorityDescriptorV1;
 }
 
-/**
- * Compares a descriptor with a pin loaded independently from the descriptor.
- * Re-run this check after every process restart; handles cannot be copied or
- * deserialized.
- */
 export function verifyOrganizationAuthorityPin(
   descriptorValue: unknown,
   independentlyTrustedPin: unknown,

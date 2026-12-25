@@ -5,10 +5,7 @@ import type {
 
 export type OrganizationMembershipTypeV1 = "owner" | "employee";
 
-/**
- * An unsigned trust bootstrap. Authenticity comes only from the channel that
- * supplies and pins this exact descriptor, never from this document itself.
- */
+/** Unsigned: authenticity comes only from the channel that supplies and pins it. */
 export interface OrganizationAuthorityDescriptorV1 {
   schema_version: 1;
   kind: "echo-organization-authority";
@@ -18,17 +15,14 @@ export interface OrganizationAuthorityDescriptorV1 {
 }
 
 
-/**
- * Raw custody stays local: only this locator and the bounded evidence spans already inside the approved brief cross the
- * wire.
- */
+/** Privacy: a record carries this locator and the brief's evidence spans, never the raw source. */
 export interface OrganizationRecordSourceLocatorV1 {
   adapter_id: string;
   instance_id: string;
   external_id: string;
 }
 
-/** Restates core's `EvidenceSpan`: core imports no packages by design. */
+/** Restates processing core's `EvidenceSpan`: core may not import this package. */
 export interface OrganizationRecordEvidenceSpanV1 {
   meeting_id: string;
   block_id: string;
@@ -89,10 +83,7 @@ export type OrganizationRecordParticipantRoleV1 =
   | "note_taker"
   | "bot";
 
-/**
- * Observations, never principals: resolution against live membership is query-time gatekeeper work and never travels with
- * the record.
- */
+/** Observed in the source, never authenticated principals. */
 export interface OrganizationRecordParticipantV1 {
   id: string;
   display_name?: string;
@@ -137,7 +128,6 @@ export interface OrganizationRecordDecisionLinksV1 {
   supersedes: string | null;
 }
 
-/** The V1 validator pins `alternatives` to empty and `links` to null, because nothing in V1 derives meaning from them. */
 export interface OrganizationRecordApprovalPayloadV1 {
   brief: OrganizationRecordDecisionBriefV1;
   source: OrganizationRecordSourceLocatorV1;

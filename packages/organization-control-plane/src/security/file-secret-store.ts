@@ -38,11 +38,7 @@ function fsyncDirectory(path: string): void {
   }
 }
 
-/**
- * Exclusively creates a 0600 file and syncs `contents` into it. Write, sync,
- * and close failures are returned rather than thrown so the caller can remove
- * the partial file and report every failure together.
- */
+/** Returns its failures, so the caller can remove the partial file and report them together. */
 function writeNewPrivateFile(path: string, contents: string): unknown[] {
   const descriptor = openSync(
     path,
@@ -126,9 +122,7 @@ export class FileOrganizationSecretStore implements OrganizationSecretStore {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     if (!existed) chmodSync(directory, 0o700);
     assertPrivateDirectory(directory);
-    // Persist both the directory inode and its parent's namespace entry before
-    // any opaque handle is returned. Repeating these syncs also lets a retry
-    // finish a prior attempt whose durability outcome was uncertain.
+    // Sync the directory and its entry in the parent before any handle exists.
     fsyncDirectory(directory);
     fsyncDirectory(dirname(directory));
     this.directory = directory;
@@ -195,14 +189,7 @@ export class FileOrganizationSecretStore implements OrganizationSecretStore {
     }
   }
 
-  /**
-   * Writes a same-directory temporary file, syncs it and renames it over the
-   * existing secret, so a reader sees the old bytes or the new ones. The
-   * temporary name never matches a handle: `listReferences` skips it, and the
-   * next replace of the same handle removes one that a crash left behind.
-   * Every reader in this process is synchronous, so none runs between the
-   * check and the rename. A failure after the rename keeps the new bytes.
-   */
+  /** Renames over the old secret: a reader sees the old bytes or the new, and a later failure keeps the new. */
   replace(reference: OrganizationSecretReference, secret: string): void {
     const normalized = normalizeSecret(secret);
     const path = this.path(reference);
@@ -235,7 +222,6 @@ export class FileOrganizationSecretStore implements OrganizationSecretStore {
         'organization integration secret could not be replaced',
       );
     }
-    // fsync(file) persisted the bytes; fsync(directory) persists the rename.
     fsyncDirectory(this.directory);
   }
 

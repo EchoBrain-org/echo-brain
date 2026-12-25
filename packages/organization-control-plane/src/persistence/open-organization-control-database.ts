@@ -9,20 +9,14 @@ import {
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
 
-// Interactive providers require acknowledgements within seconds. Terminal
-// actions synchronously enqueue into this database before their HTTP 200, so
-// leave a small fixed margin for signature verification and serialization.
+// A provider's interaction handler reads this database before it must acknowledge, within seconds.
 const INTERACTION_SAFE_BUSY_TIMEOUT_MS = 2_000;
 
 export interface OpenOrganizationControlDatabaseOptions {
   fileMustExist?: boolean;
 }
 
-/**
- * Opens one control-plane SQLite file without importing or applying migrations.
- * Fresh initialization applies its baseline separately. Runtime callers
- * verify state lineage before opening an existing database through this seam.
- */
+/** Applies no schema. Verify state lineage before opening an existing database here. */
 export function openOrganizationControlDatabase(
   databasePath: string,
   options: OpenOrganizationControlDatabaseOptions = {},

@@ -3,9 +3,8 @@ import { validateProjectIdV1 } from './project-context-v1.js';
 import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1, type PersonToolHostV1 } from './person-tool-client.js';
 import { asEnumerableRecord, assertExactKeys, assertTimestamp, fail, isCalendarDay, utf8ByteLength } from './validation.js';
 
-/** Reviews belong to the authenticated person, whatever source tools they have connected. */
 export const PERSON_REVIEWS_PATH_V1 = '/v1/person/reviews';
-/** `project_ids`: null = not kept, [] = Only me. `private: true` files it in those projects for the reviewer alone. */
+/** `project_ids`: null = not kept, [] = Only me. `private`: filed in those projects for the reviewer alone. */
 export interface PersonMeetingRouteV2 { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }
 export interface PersonMeetingRecordV2 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
 
@@ -13,26 +12,20 @@ export interface PersonMeetingReviewItemV2 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
   readonly due_at: string | null;
-  /**
-   * The day of `due_at` in the meeting's own time zone (UTC when it names none), so every reader reads the same day. Null when
-   * that deadline cannot be written as a day.
-   */
+  /** The day of `due_at` in the meeting's time zone, or UTC; null when it cannot be written as a day. */
   readonly due_on: string | null;
   readonly quotes: readonly string[];
   /** Pending: the owner the meeting proposes. Decided: the owner the reviewer confirmed. */
   readonly owner: string | null; readonly owner_editable: boolean;
-  /** Pending: the suggestion the reviewer can read now ([] = Only me). Decided: the chosen destination (null = not kept). */
+  /** Pending: only suggestions the reviewer can read now. Decided: the chosen destination. */
   readonly project_ids: readonly string[] | null;
-  /** Decided only. */
   readonly private?: true;
 }
 export interface PersonMeetingReviewReasonV2 { readonly signal_id: string; readonly text: string; readonly supports: readonly string[]; readonly quotes: readonly string[] }
 
 export interface PersonMeetingReviewV2 {
-  /** project_ids: pending, the suggestion the reviewer can read now; decided, every project the routes name. */
   readonly approval_id: string; readonly title: string; readonly project_ids: readonly string[];
   readonly status: 'pending' | 'publishing' | 'approved' | 'rejected' | 'superseded'; readonly decided_on: 'desktop' | 'slack' | null;
-  /** The proposal's first decision, else its first action: one line of ECHO text, or null. */
   readonly first_line: string | null;
   readonly action_count: number;
   readonly meeting_at: string | null;
@@ -47,7 +40,6 @@ export type PersonReviewOperationV1 =
   | { readonly operation: 'review'; readonly approval_id: string; readonly command_id: string; readonly snapshot_sha256: string; readonly action: 'approve' | 'reject'; readonly routes: readonly PersonMeetingRouteV2[]; readonly owners: readonly { readonly signal_id: string; readonly owner: string }[] };
 export type PersonReviewRequestV1 = PersonReviewOperationV1 & { readonly schema_version: 1 };
 export interface PersonReviewResultsV1 {
-  /** Undecided first, then newest. `next_cursor` is left out, not null, on the last page. */
   reviews: { readonly reviews: readonly PersonMeetingReviewV2[]; readonly next_cursor?: string };
   review_open: { readonly review: PersonMeetingReviewV2; readonly snapshot_sha256: string; readonly participants: readonly string[];
     readonly items: readonly PersonMeetingReviewItemV2[]; readonly reasons: readonly PersonMeetingReviewReasonV2[];
@@ -119,16 +111,12 @@ export function validatePersonReviewRequestV1(value: unknown): PersonReviewReque
     const review = row as PersonReviewRequestV1 & { readonly operation: 'review' };
     text(row.command_id, 128);
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(row.command_id) || (row.action !== 'approve' && row.action !== 'reject')) fail(label);
-    // An approval keeps at least one item; a rejection routes and owns nothing.
     if (review.action === 'reject' ? review.routes.length !== 0 || review.owners.length !== 0
       : review.routes.every(route => route.project_ids === null)) fail(label);
   }
   return Object.freeze({ ...row }) as PersonReviewRequestV1;
 }
-/**
- * `joined`: the whole `reviews` list as a client joined it from its pages, each already held to the response's bound, so no
- * bound applies here.
- */
+/** `joined`: a whole list a client joined from pages, each already held to the bound. */
 export function validatePersonReviewResultV1<K extends keyof PersonReviewResultsV1>(operation: K, value: unknown, joined = false): PersonReviewResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(fields, operation)) fail('Personal review response operation is invalid');
   const row = asEnumerableRecord(value, 'Personal review response');

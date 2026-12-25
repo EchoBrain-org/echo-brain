@@ -139,9 +139,8 @@ export interface DecisionProcessorProvenanceV1 {
   readonly processor_adapter_kind: "decision-processor";
   readonly processor_adapter_id: string;
   readonly processor_adapter_instance_id: string;
-  /** Adapter implementation version; independent from the contract digest. */
   readonly processor_adapter_version: string;
-  /** Opaque frozen commitment: bound here, never derived or revalidated. */
+  /** Opaque frozen commitment: never derived or revalidated here. */
   readonly processor_contract_sha256: Sha256Digest;
 }
 
@@ -200,10 +199,7 @@ function fail(message: string, cause?: unknown): never {
   return organizationProtocolValidationFailure(message, cause);
 }
 
-/**
- * Provider-owned identifiers are opaque bytes carried in a JSON string. Keep
- * surrounding/control characters exactly as supplied; only NUL is forbidden.
- */
+/** Provider identifiers are opaque: surrounding whitespace and control characters stay as supplied. */
 function assertOpaqueProviderText(
   value: unknown,
   label: string,
@@ -549,7 +545,6 @@ export function decodeRecordSignature(value: unknown, label: string): Buffer {
   return signature;
 }
 
-/** Binds a signed document to the pinned Authority; returns its public key. */
 export function assertPinnedRecordSigner(
   body: {
     readonly authority_id: string;
@@ -581,7 +576,6 @@ export function assertPinnedRecordSigner(
   return verifyP256SigningKeyDescriptor(expected, "organization Authority");
 }
 
-/** Copies a detached signer's result and requires a strict low-S signature. */
 export function signerRecordSignature(
   signerResult: unknown,
   label: string,
@@ -698,8 +692,7 @@ export async function createOrganizationRecordEnvelopeV4(
     body,
     signingKeyDescriptor.key_id, codecs,
   );
-  // Everything returned or signed is detached from caller-owned objects before
-  // the first await, so an asynchronous signer cannot race input mutation.
+  // Detach everything signed or returned before the first await, so a signer cannot race a caller's mutation.
   const bytesToSign = Buffer.from(
     organizationRecordSignatureInputV4Bytes(signatureInput),
   );

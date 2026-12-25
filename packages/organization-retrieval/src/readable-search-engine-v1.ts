@@ -38,13 +38,8 @@ import {
 } from "./persistence/baseline.js";
 import { openReadableSearchPlane } from "./persistence/open-readable-search-plane.js";
 
-/** The only policies accepted by the readable-search generation lineage. */
 export const RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2 =
   "restricted-reviewer-person-v2" as const;
-/**
- * A record selected for one or more projects.  The selected IDs are immutable
- * policy facts; the reader's current project grants are supplied by Layer 3.
- */
 export const PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1 =
   "project-members-readable-person-v1" as const;
 export type ReadableSearchPolicyIdV1 =
@@ -54,12 +49,8 @@ type Plane = "facts" | "content" | "lexical";
 type SegmentKind = "reviewer" | "project-members";
 
 /**
- * Host capacity of one generation, sized by measurement (see the scaling decision guide). The whole generation is
- * rebuilt synchronously on the Authority's event loop and then held in memory as the one warmed handle, text and
- * postings included: roughly 0.13 ms per atom plus 9 ms per segment, so at this ceiling one took about 2.5 s to build
- * and 0.5 s to prewarm on a laptop, and atoms times atom text bounds the resident text at 32 MiB. Postings allow 25 per
- * atom, above the 15 to 17 an approved item carries, so atoms bind first. Validation happens before retrieval staging
- * is touched; a refused build names the dimension it passed and the published generation stays in place.
+ * Host capacity: a rebuild runs on the event loop, about 0.13 ms per atom plus 9 ms per segment, and the whole
+ * generation stays in memory. Raise it only with a new measurement (docs/architecture/scaling-decision-guide.md).
  */
 export const READABLE_SEARCH_ADMISSION_BUDGET_V1 = Object.freeze({
   maximum_atoms: 8_192,
@@ -70,10 +61,7 @@ export const READABLE_SEARCH_ADMISSION_BUDGET_V1 = Object.freeze({
 export type ReadableSearchAdmissionLimitV1 = keyof typeof READABLE_SEARCH_ADMISSION_BUDGET_V1;
 
 
-/**
- * The limit a refused build exceeded, or undefined for any other failure. A
- * refused build touches no files: the published generation stays in place.
- */
+/** A refused build touches no files: the published generation stays in place. */
 export function readableSearchExceededLimitV1(
   error: unknown,
 ): ReadableSearchAdmissionLimitV1 | undefined {
@@ -95,7 +83,6 @@ export const READABLE_SEARCH_READER_BEHAVIOR_V1 = Object.freeze({
 export interface ReadableSearchLineagePlaneV1 {
   readonly database_schema_version: 1 | 2 | 3;
   readonly schema_sha256: Sha256Digest;
-  /** Canonical state-lineage database manifest for this exact plane role. */
   readonly manifest_json: string;
   readonly manifest_sha256: Sha256Digest;
 }
@@ -116,7 +103,6 @@ export interface ReadableSearchExactHeadV1 {
   readonly position: number;
   readonly record_sha256: Sha256Digest | null;
 }
-/** Fully materialized upstream fact item. This package never opens Authority or record state. */
 export interface ReadableSearchAtomV1 {
   readonly authority_id: string;
   readonly organization_id: string;
@@ -140,9 +126,8 @@ export interface ReadableSearchAtomV1 {
   readonly authorization_proof_sha256: Sha256Digest;
   readonly reviewer_principal_id: string | null;
   readonly reviewer_membership_id: string | null;
-  /** Frozen approved audience; required only by the project-members policy. */
   readonly audience_project_ids?: readonly string[];
-  /** Immutable placement facts; never returned to a reader. */
+  /** Never returned to a reader. */
   readonly association_project_ids?: readonly string[];
 }
 export interface ReadableSearchAnalyzerV1 {
@@ -157,9 +142,7 @@ export interface BuildReadableSearchGenerationV1Input {
   readonly lineage: ReadableSearchLineageV1;
   readonly exact_head: ReadableSearchExactHeadV1;
   readonly retrieval_contract_sha256: Sha256Digest;
-  /** Exact current policy contracts, committed even when no atom carries them. */
   readonly restricted_reviewer_policy_contract_sha256: Sha256Digest;
-  /** Optional: a build without it commits the reviewer policy alone. */
   readonly project_members_policy_contract_sha256?: Sha256Digest;
   readonly analyzer: ReadableSearchAnalyzerV1;
   readonly source_revision: string;
@@ -194,7 +177,6 @@ export interface ReadableSearchGenerationManifestV1 {
   readonly state_lineage_id: string;
   readonly exact_head: ReadableSearchExactHeadV1;
   readonly retrieval_contract_sha256: Sha256Digest;
-  /** The reviewer policy, then the project policy when the build committed it. */
   readonly policies: readonly Readonly<{
     policy_id: ReadableSearchPolicyIdV1;
     policy_contract_sha256: Sha256Digest;
@@ -257,7 +239,6 @@ function canonicalProjectIds(
   required: boolean,
 ): readonly string[] {
   if (value === undefined && !required) return Object.freeze([]);
-  // How many projects a record is filed in is the approval's rule (ADR-0049); the index holds whatever it was given.
   if (!Array.isArray(value) || (required && value.length < 1))
     throw new Error(`${label} must be a non-empty bounded project-id array`);
   const ids = value.map((id) => {
@@ -290,7 +271,6 @@ function ensurePrivateDirectory(path: string, label: string): void {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode: 0o700 });
   checkPrivateDirectory(path, label);
 }
-/** Shared by the builder's initializer and the reader's read-only check. */
 function checkPrivateDirectory(path: string, label: string): void {
   const state = lstatSync(path);
   const uid = process.getuid?.();
@@ -325,7 +305,6 @@ function writePrivateFile(path: string, value: string): void {
   chmodSync(path, 0o600);
   fsyncPath(path);
 }
-/** Flushes a written file or a directory entry change to disk. */
 function fsyncPath(path: string): void {
   const descriptor = openSync(path, "r");
   try {
@@ -348,7 +327,7 @@ function policyBranch(atom: ReadableSearchAtomV1): SegmentKind {
   if (atom.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2) {
     text(atom.reviewer_principal_id, "reviewer_principal_id");
     text(atom.reviewer_membership_id, "reviewer_membership_id");
-    // Its approver may file it in projects (ADR-0049), which only narrow a project scope: it names no audience project.
+    // Filing in projects narrows a project scope and grants no reader.
     if (projectAudience(atom).length > 0)
       throw new Error("reviewer atom must not carry a project audience");
     projectAssociations(atom);
@@ -446,7 +425,6 @@ function segmentIdentity(
     }),
   };
 }
-/** The policy segment one atom belongs to. */
 function atomSegmentId(
   lineage: ReadableSearchLineageV1,
   atom: ReadableSearchAtomV1,
@@ -845,7 +823,6 @@ function assertWithinAdmissionBudget(
     throw new Error("readable-search generation exceeds maximum_segments");
 }
 
-/** Builds one immutable readable-search generation solely from an exact materialized upstream fact head. */
 export function buildReadableSearchGenerationV1(
   input: BuildReadableSearchGenerationV1Input,
 ): BuiltReadableSearchGenerationV1 {
@@ -906,9 +883,7 @@ export function buildReadableSearchGenerationV1(
   );
   ensurePrivateDirectory(root, "readable-search engine root");
   ensurePrivateDirectory(generations, "readable-search generations directory");
-  // Staging sits beside `generations/`, outside the tree the state-lineage
-  // guard verifies, so a process killed mid-build still starts. The next build
-  // removes what it left.
+  // Outside `generations/`, which the state-lineage guard verifies, so a crash mid-build cannot block the next start.
   for (const name of readdirSync(root))
     if (STAGING_DIRECTORY.test(name)) {
       const orphan = join(root, name);
@@ -948,7 +923,6 @@ export function buildReadableSearchGenerationV1(
         });
       else group.atoms.push(atom);
     }
-    // Each group is keyed by the segment identity of its own policy tuple.
     const groupsOrdered = [...groups].sort(([left], [right]) =>
       Buffer.compare(Buffer.from(left), Buffer.from(right)),
     );
@@ -1045,11 +1019,8 @@ export function buildReadableSearchGenerationV1(
 const RETIRED_GENERATION = /^\.retired-[0-9a-f]{32}$/;
 
 /**
- * Deletes every generation except `keep_generation_id`, which the active
- * pointer must already name. Each one is durably renamed out of
- * `generations/` before its files go, so a crash leaves only debris outside
- * the tree the state-lineage guard verifies, and the next call removes it.
- * Returns how many generations it deleted.
+ * The active pointer must already name `keep_generation_id`. Each generation is durably renamed out of `generations/`,
+ * which the state-lineage guard verifies, before its files go, so a crash midway cannot block the next start.
  */
 export function retireReadableSearchGenerationsV1(input: {
   readonly state_directory: string;
@@ -1072,12 +1043,8 @@ export function retireReadableSearchGenerationsV1(input: {
     assertWithin(debris, root, "retired readable-search generation");
     rmSync(debris, { recursive: true, force: false });
   };
-  // The pointer naming the kept generation was committed in a database in the
-  // state directory. Flush the directory, so that commit cannot roll back
-  // after the generations it replaced are gone.
+  // Flush the pointer database's directory first: its commit must not roll back once the old generations are gone.
   fsyncPath(input.state_directory);
-  // Staging leftovers beside these belong to the builder, which removes them
-  // before its next build.
   for (const name of readdirSync(root))
     if (RETIRED_GENERATION.test(name)) remove(join(root, name));
   let retired = 0;
@@ -1093,7 +1060,6 @@ export function retireReadableSearchGenerationsV1(input: {
   return retired;
 }
 
-/** Exact immutable-generation identity published by Authority's active pointer. */
 export interface ReadableSearchActiveGenerationV1 {
   readonly generation_id: Sha256Digest;
   readonly manifest_sha256: Sha256Digest;
@@ -1104,7 +1070,7 @@ export interface ReadableSearchActiveGenerationV1 {
 export interface ReadableSearchReaderV1 {
   readonly principal_id: string;
   readonly membership_id: string;
-  /** Trusted current project grants derived by Authority; never client input. */
+  /** Current grants derived by the Authority, never client input. */
   readonly project_ids?: readonly string[];
 }
 
@@ -1116,9 +1082,7 @@ export interface ReadableSearchResultItemV1 {
   readonly item_kind: ReadableSearchAtomV1["item_kind"];
   readonly text: string;
   readonly policy_id: ReadableSearchPolicyIdV1;
-  /** Immutable coordinates retained for desk-only record presentation. */
   readonly atom_order?: number;
-  /** Immutable audience fact, never inferred from the current reader. */
   readonly audience_project_count?: number;
 }
 
@@ -1126,7 +1090,6 @@ export interface ReadableSearchResultV1 {
   readonly generation_id: Sha256Digest;
   readonly exact_head: ReadableSearchExactHeadV1;
   readonly items: readonly ReadableSearchResultItemV1[];
-  /** There were further admitted rows after the caller's requested cap. */
   readonly truncated?: boolean;
 }
 
@@ -1135,20 +1098,14 @@ export interface SearchReadableSearchGenerationV1Input {
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
   readonly query: string;
-  /** Authority-authorized project scope. It narrows association only. */
+  /** Authorized by the Authority; narrows, never admits. */
   readonly project_id?: string;
-  /** The most hits the caller wants; every match when absent. More matches set `truncated`. */
   readonly limit?: number;
-  /** Desk-only kind narrowing, applied before relevance slicing. */
   readonly kinds?: readonly ReadableSearchAtomV1["item_kind"][];
-  /** Authority-derived record narrowing (mine); sorted, unique; never client input; narrows admitted facts only. */
+  /** Derived by the Authority, never client input. */
   readonly record_sha256s?: readonly Sha256Digest[];
-  /** Optional Authority-derived atom order selection; applied after ACL and before result limits. */
   readonly atom_orders?: ReadonlyMap<Sha256Digest, ReadonlySet<number>>;
-  /**
-   * Authority-derived exclusions, applied after ACL and scoring and before result limits, so an excluded item never takes a
-   * result's place: records (sorted, unique) and policies a research run must not read. Never client input.
-   */
+  /** Applied before the limit, so an excluded item never takes a result's place. */
   readonly exclude?: ReadableSearchExclusionV1;
 }
 
@@ -1157,41 +1114,23 @@ export interface ReadableSearchExclusionV1 {
   readonly policy_ids: readonly ReadableSearchPolicyIdV1[];
 }
 
-/**
- * Metadata-only discovery over the already warmed immutable generation.  The
- * Authority caller still supplies the current reader and optional strict
- * project scope; this helper never opens the record log or an Authority DB.
- */
 export interface ListReadableSearchGenerationV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
   readonly project_id?: string;
-  /** The most atoms the caller wants; every admitted atom when absent. More set `truncated`. */
   readonly limit?: number;
-  /** Desk-only kind narrowing, applied before inventory slicing. */
   readonly kinds?: readonly ReadableSearchAtomV1["item_kind"][];
-  /** Authority-derived record narrowing (mine); sorted, unique; never client input; narrows admitted facts only. */
   readonly record_sha256s?: readonly Sha256Digest[];
-  /** Optional Authority-derived atom order selection; applied after ACL and before result limits. */
   readonly atom_orders?: ReadonlyMap<Sha256Digest, ReadonlySet<number>>;
-  /**
-   * Authority-derived exclusions, applied after ACL and scoring and before result limits, so an excluded item never takes a
-   * result's place: records (sorted, unique) and policies a research run must not read. Never client input.
-   */
   readonly exclude?: ReadableSearchExclusionV1;
 }
 
-/**
- * One row per admitted record, for a record inventory (ADR-0024). It carries
- * no text: the caller reads presentation from the record it already verifies.
- */
 export interface ListReadableSearchGenerationRecordsV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
   readonly project_id?: string;
-  /** Authority-derived record narrowing (mine); sorted, unique; never client input; narrows admitted facts only. */
   readonly record_sha256s?: readonly Sha256Digest[];
 }
 
@@ -1201,7 +1140,6 @@ export interface ReadableSearchGenerationRecordV1 {
   readonly envelope_sha256: Sha256Digest;
   readonly approval_id: string;
   readonly policy_id: ReadableSearchPolicyIdV1;
-  /** Immutable audience fact, never inferred from the current reader. */
   readonly audience_project_count: number;
   readonly atom_count: number;
 }
@@ -1209,18 +1147,15 @@ export interface ReadableSearchGenerationRecordV1 {
 export interface ReadableSearchGenerationRecordsV1 {
   readonly generation_id: Sha256Digest;
   readonly exact_head: ReadableSearchExactHeadV1;
-  /** Newest record first. */
   readonly records: readonly ReadableSearchGenerationRecordV1[];
 }
 
-/** Opens named immutable atoms after Authority has accepted their coordinates. */
 export interface ReadReadableSearchGenerationAtomsV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
   readonly project_id?: string;
   readonly atom_ids: readonly Sha256Digest[];
-  /** Authority-derived record narrowing (mine); sorted, unique; never client input; narrows admitted facts only. */
   readonly record_sha256s?: readonly Sha256Digest[];
 }
 
@@ -1303,16 +1238,11 @@ interface ReadableSearchSegmentRows {
   readonly facts_by_atom: ReadonlyMap<Sha256Digest, ReadableSearchFactRow>;
   readonly content_by_atom: ReadonlyMap<Sha256Digest, ReadableSearchContentRow>;
   readonly postings: readonly ReadableSearchTermPostingRow[];
-  /**
-   * Derived once from the validated immutable postings. Scoring merges these
-   * across the segments one reader may read, so no statistic ever crosses a
-   * policy boundary.
-   */
+  /** Privacy: merged only across the segments one reader may read, so no statistic crosses a policy boundary. */
   readonly statistics: ReadableSearchCorpusStatistics;
   readonly length_by_atom: ReadonlyMap<Sha256Digest, number>;
 }
 
-/** Recompute statistics from exactly the postings admitted to this segment. */
 function segmentStatistics(
   postings: readonly ReadableSearchTermPostingRow[],
   document_count: number,
@@ -1331,7 +1261,6 @@ function segmentStatistics(
   };
 }
 
-/** Sum the statistics of the segments a reader is admitted to. */
 function unionStatistics(
   segments: readonly ReadableSearchSegmentRows[],
   terms: readonly string[],
@@ -1370,7 +1299,6 @@ function assertReader(reader: ReadableSearchReaderV1): void {
   text(reader.membership_id, "reader membership_id");
   readerProjectIds(reader);
 }
-/** A record digest set derived by Authority (mine); it can only narrow what the reader was admitted to. */
 function readerRecordNarrowing(
   value: readonly Sha256Digest[] | undefined,
 ): ReadonlySet<Sha256Digest> | undefined {
@@ -1441,10 +1369,6 @@ function scopedSegments(
   });
 }
 
-/**
- * Score every admitted atom that matches at least one query term. Postings are
- * scanned once per segment; only query-term frequencies are materialized.
- */
 function scoreAdmittedCandidates(
   admitted: readonly ReadableSearchSegmentRows[],
   terms: readonly string[],
@@ -1532,19 +1456,16 @@ function activeGenerationHandle(
   return handle;
 }
 
-/** True when the sole process-local handle already holds these validated rows. */
 export function isReadableSearchActiveGenerationWarmV1(
   active: ReadableSearchActiveGenerationV1,
 ): boolean {
   return validatedActiveGenerationHandleV1?.key === activeGenerationKey(active);
 }
 
-/** Drops the sole process-local handle, primarily for shutdown and tests. */
 export function clearReadableSearchActiveGenerationV1(): void {
   validatedActiveGenerationHandleV1 = null;
 }
 
-/** What the warm generation admitted, measured against the admission ceiling; undefined while none is warm. */
 export function readableSearchActiveGenerationUsageV1():
   | { readonly atoms: number; readonly segments: number; readonly postings: number }
   | undefined {
@@ -1565,7 +1486,6 @@ function assertCanonicalAbsoluteDirectory(path: string, label: string): void {
   assertPrivateDirectory(path, label);
 }
 
-/** Read-only counterpart to the builder's directory initializer. */
 function assertPrivateDirectory(path: string, label: string): void {
   if (!existsSync(path)) throw new Error(`${label} is missing`);
   checkPrivateDirectory(path, label);
@@ -1663,7 +1583,7 @@ function assertReadableSearchGenerationManifest(
     throw new Error("readable-search generation index is invalid");
   for (const [label, value] of Object.entries(manifest.roots ?? {}))
     validDigest(value, `generation ${label}`);
-  // A generation of a log with no approved atom has no segment.
+  // A log with no approved atom has no segment.
   if (
     manifest.roots?.facts_root === undefined ||
     manifest.roots.content_root === undefined ||
@@ -1994,8 +1914,6 @@ function readAndValidateReadableSearchSegment(
       const item = contentByAtom.get(fact.atom_id);
       const document = documentByAtom.get(fact.atom_id);
       const isProjectFact = fact.policy_id === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1;
-      // Associations are validated for every fact; a project fact, or a reviewer fact its approver filed in projects
-      // (ADR-0049), may carry them.
       canonicalProjectIds(JSON.parse(fact.association_project_ids_json), "fact association_project_ids", isProjectFact);
       if (
         item === undefined ||
@@ -2046,10 +1964,6 @@ function resultLimit(value: number | undefined): number {
   return value;
 }
 
-/**
- * Reads one active, immutable readable-search generation. It does not open Authority,
- * record, or a migration ledger, and it never creates or modifies state.
- */
 function validateAndWarmReadableSearchGenerationV1(
   input: SearchReadableSearchGenerationV1Input,
 ): ReadableSearchResultV1 {
@@ -2168,8 +2082,6 @@ function validateAndWarmReadableSearchGenerationV1(
     )
   )
     throw new Error("readable-search generation exceeds current admission budget");
-  // Replacement is deliberately one-for-one. No generation survives beside
-  // the newly validated immutable rows.
   validatedActiveGenerationHandleV1 = null;
   validatedActiveGenerationHandleV1 = Object.freeze({
     key: activeGenerationKey(active),
@@ -2200,7 +2112,6 @@ export function warmReadableSearchActiveGenerationV1(input: {
   });
 }
 
-/** Searches only immutable rows in the exact, already validated one-entry handle. */
 export function searchReadableSearchGenerationV1(
   input: SearchReadableSearchGenerationV1Input,
 ): ReadableSearchResultV1 {
@@ -2231,12 +2142,6 @@ export function searchReadableSearchGenerationV1(
   });
 }
 
-/**
- * Lists readable atoms without scoring their body text.  It is intentionally
- * separate from search: callers may use the returned immutable coordinates to
- * present an inventory, but must not infer the existence of atoms outside the
- * reader's current audience and strict project association.
- */
 export function listReadableSearchGenerationV1(
   input: ListReadableSearchGenerationV1Input,
 ): ReadableSearchResultV1 {
@@ -2272,11 +2177,6 @@ export function listReadableSearchGenerationV1(
   });
 }
 
-/**
- * Groups the reader's admitted facts by record. Every fact of one record must
- * agree on its record-level coordinates and audience, or the generation is
- * refused rather than presented.
- */
 export function listReadableSearchGenerationRecordsV1(
   input: ListReadableSearchGenerationRecordsV1Input,
 ): ReadableSearchGenerationRecordsV1 {
