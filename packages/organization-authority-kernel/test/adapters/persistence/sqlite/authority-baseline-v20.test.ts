@@ -159,6 +159,7 @@ describe("Authority baseline V20", () => {
       const ticket = "itm_ticket0123456789abcdef0123456789ab";
       insert(database, chatRow({ item_id: ticket, item_key: `sha256:${"d".repeat(64)}`, due_on: null, owner_membership_id: OTHER, owner_match: "name",
         pointer_json: JSON.stringify({ kind: "ticket", tool_id: "jira", external_scope_id: "site", ticket_id: "10012" }) }));
+      expect(() => database.prepare("UPDATE authority_impact_items_v1 SET owner_match = 'guessed' WHERE item_id = ?").run(ticket)).toThrow(/CHECK/u);
       expect(database.prepare("SELECT item_id, run_id, record_sha256, due_on FROM authority_impact_items_v1 ORDER BY item_id").all())
         .toEqual([{ item_id: ITEM, run_id: null, record_sha256: null, due_on: "2026-12-01" }, { item_id: ticket, run_id: null, record_sha256: null, due_on: null }]);
       // The primary key is the idempotency key: the same follow-up twice is refused, never a second row.
