@@ -20,6 +20,7 @@ updates:
   - ADR-0018
   - ADR-0023
   - ADR-0024
+  - ADR-0026
   - ADR-0033
   - ADR-0039
   - ADR-0042
@@ -28,6 +29,7 @@ updates:
   - ADR-0046
   - ADR-0047
   - ADR-0048
+  - ADR-0052
   - ADR-0055
   - ADR-0056
   - ADR-0057
@@ -233,6 +235,30 @@ takes the last one.
     always there, and null at the end, and no title is cut. This narrows
     [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) for this one list, because a
     page whose 100 rows pass 1 MiB is refused whole.
+49. What a project reads from Jira, Confluence or Granola is one setting with
+    one contract: a revision, the tool's scope, and its containers. Every tool
+    serves it at `/v1/person/tools/<tool>/project/read` and `/set`, and
+    Confluence and Granola list what a lead can pick at `/choices`. The older
+    shapes and the `spaces/list` and `folders/list` routes are refused.
+    The Jira fields that
+    [ADR-0026](ADR-0026-jira-person-live-evidence-nango.md) names and the
+    `cloud_id` that [ADR-0052](ADR-0052-external-meeting-search.md) names are
+    now `scope_id` and `containers`.
+50. The Jira, Confluence and Granola providers no longer write their own
+    mapping contract or HTTP application. Each supplies the form of its
+    container ids and a check that the lead's own connection can see each one.
+51. The Granola folder mapping contract is gone, and so are the separate
+    meeting-folder commands that ADR-0052 describes. Granola folders use the
+    shared contract and the shared command.
+52. The desktop host has three methods for a project's tools,
+    `projects.toolRead`, `projects.toolSet` and `projects.toolChoices`, in
+    place of eight named after vendors.
+53. The desktop keeps one shape for a project's tool setting, and a typed Jira
+    key is a pick like a space or a folder.
+54. Saving what a project reads carries no request id, and the store keeps no
+    command digest. Only the expected revision decides, so the same save sent
+    twice conflicts. The sentence in ADR-0026 that writes "retain only the
+    latest command digest for exact retry" is no longer true.
 
 ## Migration, rollback, and evidence
 
