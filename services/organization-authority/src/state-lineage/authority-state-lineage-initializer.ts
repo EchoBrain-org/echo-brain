@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { canonicalJson } from "@echo-brain/federation-protocol";
-import type { JsonValue, Sha256Digest } from "@echo-brain/federation-protocol";
+import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import type Database from "better-sqlite3";
 import {
   STATE_LINEAGE_DATABASE_MANIFEST_V1_KIND,
@@ -197,7 +197,7 @@ function stampDatabaseManifest(
     created_at: input.created_at,
     creating_artifact_revision: input.creating_artifact_revision,
   });
-  const manifestJson = canonicalJson(body as unknown as JsonValue);
+  const manifestJson = canonicalJson(body);
   const manifestSha256 = stateLineageDatabaseManifestSha256V1(body);
   const existing = database
     .prepare(
@@ -248,7 +248,7 @@ function writeRootManifest(
     creating_artifact_revision: input.creating_artifact_revision,
   });
   const path = join(stagingDirectory, STATE_LINEAGE_ROOT_MANIFEST_V2_FILENAME);
-  writeFileSync(path, canonicalJson(root as unknown as JsonValue), {
+  writeFileSync(path, canonicalJson(root), {
     encoding: "utf8",
     mode: 0o600,
     flag: "wx",

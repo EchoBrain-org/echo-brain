@@ -47,7 +47,7 @@ it.each([false, true])('records one extraction attempt and its actual usage when
     } },
   );
   const operation = observeCoreRuntimeV1('extraction', () => processor.extract(meeting,
-    { processor_version: processor.identity.version, input_fingerprint: 'sha256:synthetic' }), { observer: event => { events.push(event); } });
+    { processor_version: processor.identity.version }), { observer: event => { events.push(event); } });
   if (fail) await expect(operation).rejects.toMatchObject({ code: 'permanently_rejected' });
   else await expect(operation).resolves.toMatchObject({ signals: [] });
   expect(https.request).toHaveBeenCalledTimes(1);

@@ -351,7 +351,7 @@ function writeCanonicalPrivateFile(
     0o600,
   );
   try {
-    writeFileSync(descriptor, `${canonicalJson(value as never)}\n`);
+    writeFileSync(descriptor, `${canonicalJson(value)}\n`);
     fsyncSync(descriptor);
   } finally {
     closeSync(descriptor);
@@ -465,7 +465,7 @@ function readPrivateManifest(path: string): OrganizationAuthoritySetupManifestV3
     throw new Error("organization setup manifest is invalid");
   }
   const manifest = validateManifest(JSON.parse(bytes.toString("utf8")) as unknown);
-  if (`${canonicalJson(manifest as never)}\n` !== bytes.toString("utf8")) {
+  if (`${canonicalJson(manifest)}\n` !== bytes.toString("utf8")) {
     throw new Error(
       "organization setup manifest is not canonically encoded"
     );
@@ -544,7 +544,7 @@ function loadSetupManifest(stateDirectory: string): |{
   if (
     siblingManifest !== undefined &&
     stateManifest !== undefined &&
-    canonicalJson(siblingManifest as never) !== canonicalJson(stateManifest as never)
+    canonicalJson(siblingManifest) !== canonicalJson(stateManifest)
   ) {
     throw new Error("organization setup has conflicting durable plans");
   }
@@ -681,7 +681,7 @@ function usableInitialOwnerInvitation(
     if (
       keys !==
         "authority_url,expected_email,expires_at,kind,login_grant,schema_version" ||
-      `${canonicalJson(parsed as never)}\n` !== raw
+      `${canonicalJson(parsed)}\n` !== raw
     ) return false;
     const invitation = parsed as {
       schema_version: unknown;
@@ -1355,7 +1355,7 @@ async function bootstrap(
       ...(!initialOwnerAlreadyBound ? { invitation_path: invitationPath } : {}),
       next_step: nextStep,
       next_instruction: organizationAuthoritySetupInstruction(nextStep),
-    } as never)}\n`,
+    })}\n`,
   );
 }
 
@@ -1423,7 +1423,7 @@ function installProviderCredentials(
   const llmCredential = readPrivateAuthorityCredential(`file:${input.llm_credential_source}`);
   installPrivateCredentialValue(manifest.llm_credential_file, llmCredential);
   void readPrivateAuthorityCredential(`file:${manifest.llm_credential_file}`);
-  io.stdout(`${canonicalJson({ ok: true, credentials_ready: true, next_instruction: "Run echo-organization-authority-setup status to continue." } as never)}\n`);
+  io.stdout(`${canonicalJson({ ok: true, credentials_ready: true, next_instruction: "Run echo-organization-authority-setup status to continue." })}\n`);
 }
 
 async function finalize(
@@ -1474,7 +1474,7 @@ async function finalize(
           : stagingSyntheticMeetingsDirectory === undefined
             ? "Restart the Authority runtime, then run the synthetic canary."
             : "Restart the same echo-organization-authority-serve serve command with the same staging synthetic fixture selector.",
-    } as never)}\n`,
+    })}\n`,
   );
 }
 
@@ -1510,7 +1510,7 @@ async function status(
         next_step: existsSync(input.state_directory)
           ? "recover_setup_plan"
           : "run_bootstrap",
-      } as never)}\n`,
+      })}\n`,
     );
     return;
   }
@@ -1571,7 +1571,7 @@ async function status(
       runtime_status: runtimeStatus,
       runtime_observation: "not_observed",
       canary_status: canaryStatus,
-    } as never)}\n`,
+    })}\n`,
   );
 }
 

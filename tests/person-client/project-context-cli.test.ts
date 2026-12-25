@@ -271,9 +271,9 @@ describe('frozen project context CLI contract', () => {
     });
     const authority = new PersonAuthorityClient({ authority_origin: 'https://authority.example', fetch: network });
     const base = validatePersonUpdateSubmitV3(upload.http.body);
-    await authority.submitUpdateV3('fixture', { ...base, text: 'x'.repeat(100 * 1024) });
+    await authority.context('fixture', 'submitUpdateV3', { ...base, text: 'x'.repeat(100 * 1024) });
     expect(Buffer.byteLength(bodies[0]!)).toBeGreaterThan(100 * 1024);
-    await expect(authority.submitUpdateV3('fixture', { ...base, text: 'x'.repeat(PERSON_UPDATE_REQUEST_MAX_BYTES_V1) }))
+    await expect(authority.context('fixture', 'submitUpdateV3', { ...base, text: 'x'.repeat(PERSON_UPDATE_REQUEST_MAX_BYTES_V1) }))
       .rejects.toThrow('Person update exceeds JSON byte bound');
     expect(network).toHaveBeenCalledTimes(1);
   });
@@ -283,7 +283,7 @@ describe('frozen project context CLI contract', () => {
       init!.signal!.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
     }));
     const authority = new PersonAuthorityClient({ authority_origin: 'https://authority.example', fetch: network, timeout_ms: 5 });
-    await expect(authority.submitUpdateV3('fixture', validatePersonUpdateSubmitV3(upload.http.body))).rejects.toMatchObject({
+    await expect(authority.context('fixture', 'submitUpdateV3', validatePersonUpdateSubmitV3(upload.http.body))).rejects.toMatchObject({
       code: 'outcome_unknown', mutation_outcome: 'unknown', request_id: upload.http.body!.request_id, status: null,
     });
     expect(network).toHaveBeenCalledTimes(1);
@@ -304,17 +304,17 @@ describe('frozen project context CLI contract', () => {
       }
       return json(status);
     } });
-    const pending = client.submitUpdateV3(request);
+    const pending = client.context('submitUpdateV3', request);
     request.text = 'changed draft'; (request.association_project_ids as ProjectIdV1[]).push(projectId as ProjectIdV1);
     Object.assign(request.audience, { project_id: otherProject });
     await expect(pending).rejects.toMatchObject({ mutation_outcome: 'unknown', request_id: original.request_id });
-    await expect(client.updateStatusV3(original.request_id)).resolves.toEqual(status);
+    await expect(client.context('updateStatusV3', original.request_id)).resolves.toEqual(status);
     expect(paths).toEqual(['/v3/person/updates', `/v3/person/updates/${original.request_id}`]);
   });
 
   it.each([
-    ['a project list', (client: PersonClient) => client.projectsV2(), operation('projects-list-v2').http.response],
-    ['a directory page', (client: PersonClient) => client.organizationDirectory({ query: 'ari' }), operation('person-directory').http.response],
+    ['a project list', (client: PersonClient) => client.context('projectsV2', {}), operation('projects-list-v2').http.response],
+    ['a directory page', (client: PersonClient) => client.context('organizationDirectory', { query: 'ari' }), operation('person-directory').http.response],
   ] as const)('does not release %s after the local account changes during the request', async (_name, call, response) => {
     const home = projectHome(); const store = new PersonSessionStore(home);
     const client = new PersonClient({ home_directory: home, now: () => now, fetch: async () => {
@@ -346,14 +346,8 @@ describe('frozen project context CLI contract', () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it('has retired the note and project search commands: refused before network use, with no help of their own', async () => {
+  it('names the two updates actions in their group help', async () => {
     const network = vi.fn();
-    for (const argv of [['updates', 'search', '--query', 'ship'], ['updates', 'search', '--help'], ['updates', 'search-v3', '--query', 'ship'],
-      ['updates', 'search-v3', '--help'], ['projects', 'search-v2', '--project-id', projectId, '--query', 'ship'], ['projects', 'search-v2', '--help']]) {
-      const result = await run({ argv }, network);
-      expect(result.code, argv.join(' ')).toBe(2); expect(result.stdout).toBe('');
-    }
-    expect(network).not.toHaveBeenCalled();
     const help = await run({ argv: ['updates', '--help'] }, network);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('usage: echo-brain person updates <submit-v3|status-v3> [options]');

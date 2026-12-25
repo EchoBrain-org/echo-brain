@@ -472,16 +472,6 @@ export class PersonSessionStore {
     return claimId;
   }
 
-  claimRefresh(): PersonSessionRefreshClaim {
-    const claimed = this.tryClaimRefresh();
-    if (claimed === undefined) {
-      throw new PersonClientSessionUnavailableError(
-        'Person session refresh is already claimed; sign in again if it was interrupted',
-      );
-    }
-    return claimed;
-  }
-
   tryClaimRefresh(): PersonSessionRefreshClaim | undefined {
     let claimId: string;
     try {

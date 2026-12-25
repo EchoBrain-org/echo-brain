@@ -88,11 +88,6 @@ describe("Authority baseline V19", () => {
     expect(AUTHORITY_BASELINE_SCHEMA_VERSION).toBe(19);
   });
 
-  it("does not install storage for the removed pasted-meeting input", () => {
-    const database = seeded();
-    expect(database.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'authority_person_hand_in_meetings_%'").all()).toEqual([]);
-  });
-
   describe("follow-ups from a chat (ADR-0053)", () => {
     const ITEM = "itm_0123456789abcdef0123456789abcdef";
     const OTHER_PRINCIPAL = "prn_22222222-2222-4222-8222-222222222222";

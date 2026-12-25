@@ -52,7 +52,7 @@ interface Contract {
   validatePersonOpenRequestV1(value: unknown): { ref: string; cursor?: string };
   validatePersonOpenResponseV1(value: unknown): unknown;
   validatePersonAnswerRequestV3(value: unknown): {
-    question: string; project_id?: string; previous?: { readonly purpose: string; readonly question: string; readonly messages?: readonly string[] }; threads?: readonly { readonly questions: readonly string[] }[]; research_clarification?: true; research_subjects?: readonly { readonly label: string }[];
+    question: string; project_id?: string; previous?: { readonly question: string }; threads?: readonly { readonly questions: readonly string[] }[]; research_clarification?: true; research_subjects?: readonly { readonly label: string }[];
   };
   /** The Ask timeline's reads (ADR-0047): the source check's request and answer, and what arrived in your projects. */
   validatePersonAskCheckRequestV1(value: unknown): { items: { citation: Record<string, unknown> }[] };
@@ -100,8 +100,6 @@ interface OpenItem {
   live: Record<string, unknown>;
   /** Ari can open it in its tool: only then does its live read reach Ari. */
   opens: boolean;
-  /** Its tool did not answer just now (an outage or a rate limit): Ari is told ECHO couldn't read it, not that Ari can't open it. */
-  outage?: boolean;
   /** Null for a row the check did not assess: it has no expected phrase either (ruling 12). */
   relation: 'conflicts' | 'needs_updating' | null; expected: string | null;
   approver: { membership_id: string; name: string };
@@ -326,54 +324,28 @@ function longReadout(question: string): Record<string, unknown> {
   return { citations: THERM_BLOCK_CITATIONS.slice(0, 1), parts: [{ question, status: 'answered', statements, blocks: [{ kind: 'text', statements: statements.map((_, index) => index) }] }] };
 }
 
-const THREAD_SUBJECTS = ['billing', 'pilot', 'tests', 'ledger'] as const;
+const THREAD_SUBJECTS = ['billing', 'pilot', 'tests'] as const;
 
 /**
  * `ask-threads` places a question among the threads its request carries, as the thread resolver would (Ask threads v1
  * T2), from the words alone. A question is about each of THREAD_SUBJECTS it names, and a thread sent is on a subject
- * when a question typed in it names it:
- * - about a subject some sent threads are on: it belongs to them (`other`), and nothing is answered;
- * - "same as <subject>": the sent threads on that subject are on the subject of the one it belongs to (`merge`);
- * - "unrelated", or a request with no open thread (no `previous`): a new subject (`new`);
- * - otherwise it continues the open thread.
- * The list may be empty: the question can still be a new subject. An answer to a request with threads names its
- * question. A follow-up's names one no one typed ("Resolved: …"), which must never come back as a thread's question.
- * A request without threads is never placed, and is answered as any other.
- *
- * A follow-up answered in the open thread by the thread resolver (the request carried threads or older turns) also
- * names that thread's label when the request reads labels (ADR-0057): the label it was sent, or else the thread's
- * first question, then the new question's words, all of them typed. A question that says "mislabel" gets a label no
- * one typed, which the desktop must drop.
+ * when a question typed in it names it: a question about a subject some sent threads are on belongs to them (`other`),
+ * and nothing is answered; any other is a new subject (`new`). The list may be empty: the question can still be a new
+ * subject. A request without threads follows up a thread it was already placed in: its answer names a question no one
+ * typed ("Resolved: …"), which must never come back as a thread's question.
  */
 function threadsAnswer(request: {
-  readonly question: string; readonly labels?: true; readonly threads?: readonly { readonly questions: readonly string[] }[];
-  readonly previous?: { readonly purpose: string; readonly question: string; readonly candidate?: true; readonly label?: string; readonly earlier?: readonly { readonly question: string }[] };
+  readonly question: string; readonly threads?: readonly { readonly questions: readonly string[] }[]; readonly previous?: { readonly question: string };
 }, plain: Record<string, unknown>): Record<string, unknown> {
   const { question, previous, threads } = request;
-  const full = previous?.purpose === 'follow_up' ? `Resolved: ${question} (after "${previous.question}")` : question;
-  const bare = (text: string) => text.replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/gu, ' ').trim();
-  const named = `${previous?.label ?? bare(previous?.earlier?.[0]?.question ?? previous?.question ?? '')}, ${bare(question)}`;
-  const labelled = request.labels === true && previous?.purpose === 'follow_up' && (threads !== undefined || previous.earlier !== undefined)
-    ? { label: /\bmislabel\b/iu.test(question) ? 'Invented by the model' : [...named].length <= 80 ? named : [...bare(question)].slice(0, 80).join('').trim() } : {};
-  if (previous?.candidate && question === 'Did it ship?') {
-    return { schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: plain.scope, outcome: 'clarify', citations: [], parts: [], question,
-      choices: [{ label: 'The pilot', question: 'Did the pilot ship?' }] };
-  }
-  if (threads === undefined) return previous === undefined ? plain : { ...plain, question: full, ...labelled };
-  const on = (subject: string) => threads.flatMap((thread, at) => (thread.questions.some(typed => typed.toLowerCase().includes(subject)) ? [at] : []));
-  const words = question.toLowerCase();
-  const same = /same as (\w+)/u.exec(words)?.[1];
-  const about = words.replace(/same as \w+/u, '');
-  const belongs = [...new Set(THREAD_SUBJECTS.filter(subject => about.includes(subject)).flatMap(on))].sort((left, right) => left - right);
-  const merge = same === undefined ? [] : on(same).filter(at => !belongs.includes(at));
+  if (threads === undefined) return { ...plain, question: `Resolved: ${question} (after "${previous!.question}")` };
+  const about = THREAD_SUBJECTS.filter(subject => question.toLowerCase().includes(subject));
+  const belongs = threads.flatMap((thread, at) => (about.some(subject => thread.questions.some(typed => typed.toLowerCase().includes(subject))) ? [at] : []));
   if (belongs.length > 0) {
     return { schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: plain.scope, outcome: 'clarify', citations: [], parts: [], question,
-      thread: { kind: 'other', threads: belongs }, ...(belongs.length === 1 && merge.length > 0 ? { merge } : {}) };
+      thread: { kind: 'other', threads: belongs } };
   }
-  const subjects = THREAD_SUBJECTS.filter(subject => about.includes(subject));
-  const prior = [previous?.question, previous?.label, ...(previous?.earlier ?? []).map(turn => turn.question)].join(' ').toLowerCase();
-  if (previous === undefined || /\bunrelated\b/u.test(words) || (subjects.length > 0 && !subjects.some(subject => prior.includes(subject)))) return { ...plain, question, thread: { kind: 'new' } };
-  return { ...plain, question: full, ...(merge.length > 0 ? { merge } : {}), ...labelled };
+  return { ...plain, question, thread: { kind: 'new' } };
 }
 
 /** Project activity (C2): every project you are in, with its newest arrival from someone else, or null. */
@@ -415,10 +387,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   let granolaWatch: { watch: string; folder_id: string | null; project_id: string | null } | undefined;
   let granolaReview: Record<string, unknown> | undefined;
   // The impact check of the approved meeting's first record: none until it is approved.
-  let granolaRun: { state: 'pending' | 'running' | 'done' | 'failed'; error_code: string | null } | null = null;
+  let granolaRun: { state: 'pending' | 'running' | 'done' } | null = null;
   // A check for each further destination of an approved meeting.
-  let extraRuns: { run_id: string; record: { approval_id: string; project_ids: string[]; private?: true }; record_sha256: string; state: 'pending' | 'running' | 'done' | 'failed';
-    error_code: string | null }[] = [];
+  let extraRuns: { run_id: string; record: { approval_id: string; project_ids: string[]; private?: true }; record_sha256: string; state: 'pending' | 'running' | 'done' }[] = [];
   // The people a meeting's impact check names, to pick as owners.
   if (mode.startsWith('granola')) desktop.people.push(...[MINA, RAFAEL, OKAFOR].map(person => ({ membership_id: person.membership_id, display_name: person.name })));
 
@@ -951,7 +922,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   if (mode === 'granola-review-assign-lost') {
     granolaApproved = true;
     granolaReview = { action: 'approve', routes: routesTo([THERMOSTAT]), owners: MEETING_ACTIONS.map(action => ({ signal_id: action.signal_id, owner: action.owner })) };
-    granolaRun = { state: 'done', error_code: null };
+    granolaRun = { state: 'done' };
     meetings.push(pilotMeeting([THERMOSTAT]));
     writeFound();
     const found = openItems.find(item => item.run_id === PILOT_RUN)!;
@@ -973,11 +944,11 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
   const ariChat = (item: OpenItem) => item.run_id === null && item.approver.membership_id === ARI.membership_id;
   /**
    * A row rebuilt for Ari: the decision only for a reader, what it says now only when Ari could open it (and `live`: a
-   * rows read opens nothing), and how its live read went: opened, refused to Ari, or not answered just now. A
-   * meeting's action is never read. Before Send only its approver may change it, by picking its owner.
+   * rows read opens nothing), and how its live read went: opened, or refused to Ari. A meeting's
+   * action is never read. Before Send only its approver may change it, by picking its owner.
    */
   const itemView = (item: OpenItem, live: boolean) => {
-    const reach = item.kind === 'action' || !live ? 'not_read' : item.outage ? 'unavailable' : item.opens ? 'opened' : 'no_access';
+    const reach = item.kind === 'action' || !live ? 'not_read' : item.opens ? 'opened' : 'no_access';
     const person = (named: Named | null) => (named === null ? null : { ...named, active: true });
     return {
       item_id: item.item_id, run_id: item.run_id, kind: item.kind, ...(item.readable ? { decision: item.decision } : {}), ...(reach === 'opened' ? { current: item.live } : {}),
@@ -990,10 +961,6 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       reach,
     };
   };
-  /** Send commands applied, by command id, with the exact items each listed: a resend gets the same answer, other items under it conflict. */
-  const sends = new Map<string, { items: string; result: { sent: number; not_relevant: number } }>();
-  /** Single sends of follow-ups from a chat, by command id: a resend of the same item and choice gets the same answer. */
-  const itemSends = new Map<string, { asked: string; result: { state: 'open' | 'not_relevant' } }>();
   /** How many follow-ups Ask answers drafted (ADR-0053), each its own item. */
   let drafted = 0;
   /** Mina has marked done what Ari sent her (the `mina-done` file in the test's home). */
@@ -1293,10 +1260,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         case 'review':
           granolaReview = body; granolaApproved = true;
           if (body?.action === 'approve' && granolaRun === null) {
-            granolaRun = { state: 'pending', error_code: null };
+            granolaRun = { state: 'pending' };
             // A check per further destination, each of its own record.
             extraRuns = recordsOf(body).slice(1).map((record, index) => ({ run_id: `run_00000000-0000-4000-8000-0000000000${21 + index}`, record,
-              record_sha256: digestOf(`record:Pilot planning:${record.approval_id}`), state: 'pending' as const, error_code: null }));
+              record_sha256: digestOf(`record:Pilot planning:${record.approval_id}`), state: 'pending' as const }));
           }
           // The approved meeting's first record: in the projects it was sent to, where it opens.
           if (body?.action === 'approve' && !meetings.some(meeting => meeting.record_sha256 === PILOT_RECORD)) {
@@ -1327,9 +1294,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       const run = granolaRun;
       // Each record's check is keyed by its own approval id.
       const row = (value: NonNullable<typeof run>) => ({ run_id: runId, trigger: 'approved_record', event_ref: recordsOf(granolaReview)[0]?.approval_id ?? 'apr_' + 'a'.repeat(64),
-        state: value.state, error_code: value.error_code, created_at: '2026-10-07T10:00:00.000Z', updated_at: '2026-10-07T10:05:00.000Z' });
+        state: value.state, error_code: null, created_at: '2026-10-07T10:00:00.000Z', updated_at: '2026-10-07T10:05:00.000Z' });
       const extraRow = (extra: (typeof extraRuns)[number]) => ({ run_id: extra.run_id, trigger: 'approved_record', event_ref: extra.record.approval_id, state: extra.state,
-        error_code: extra.error_code, created_at: '2026-10-07T10:00:00.000Z', updated_at: '2026-10-07T10:05:00.000Z' });
+        error_code: null, created_at: '2026-10-07T10:00:00.000Z', updated_at: '2026-10-07T10:05:00.000Z' });
       const result = (operation: string, value: unknown) => json(api.validatePersonRunsResultV1(operation, value));
       const now = () => new Date().toISOString();
       if (request.operation === 'list' && run?.state === 'running') {
@@ -1392,9 +1359,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           const pilot = run !== null && granolaApproved && (scope === 'mine' || (scope === 'run' && id === runId) || (scope === 'record' && id === PILOT_RECORD) ||
             (scope === 'project' && pilotProjects.includes(id!)));
           const stages = [
-            ...(pilot ? [{ record_sha256: PILOT_RECORD, run_id: runId, state: run.state, error_code: run.error_code, mine: true }] : []),
+            ...(pilot ? [{ record_sha256: PILOT_RECORD, run_id: runId, state: run.state, error_code: null, mine: true }] : []),
             ...extraRuns.filter(extra => scope === 'run' && id === extra.run_id)
-              .map(extra => ({ record_sha256: extra.record_sha256, run_id: extra.run_id, state: extra.state, error_code: extra.error_code, mine: true })),
+              .map(extra => ({ record_sha256: extra.record_sha256, run_id: extra.run_id, state: extra.state, error_code: null, mine: true })),
             ...records.filter(record => record !== PILOT_RECORD).map(record => {
               const found = items.find(item => item.decision.record_sha256 === record)!;
               return { record_sha256: record, run_id: found.run_id, state: 'done', error_code: null, mine: found.approver.membership_id === ARI.membership_id };
@@ -1424,14 +1391,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           } });
         }
         // Send (follow-ups thread v1, F1): any of the run's unsent items, to their owners (`include`) or dismissed; the ones
-        // not listed stay unsent. Once per command: the same items again replay it, other items under it conflict. A listed
-        // item no longer unsent is a conflict too, and nothing is written.
+        // not listed stay unsent. A listed item no longer unsent is a conflict, and nothing is written.
         case 'send': {
           if (run?.state !== 'done' || request.run_id !== runId) return failure('not_found', 404);
           const asked = request.items ?? [];
-          const listed = JSON.stringify(asked);
-          const earlier = sends.get(request.command_id!);
-          if (earlier) return earlier.items === listed ? result('send', earlier.result) : failure('conflict', 409);
           const unsent = openItems.filter(item => item.run_id === runId && item.state === 'unsent');
           if (!asked.every(entry => unsent.some(item => item.item_id === entry.item_id))) return failure('conflict', 409);
           if (asked.some(entry => entry.owner_membership_id !== undefined && !desktop.people.some(person => person.membership_id === entry.owner_membership_id))) {
@@ -1446,9 +1409,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
             }
             Object.assign(item, { state: entry.include ? 'open' : 'not_relevant', sent_at: at, state_set_at: at, state_set_by: ARI, send_included: entry.include });
           }
-          const sent = { sent: asked.filter(entry => entry.include).length, not_relevant: asked.filter(entry => !entry.include).length };
-          sends.set(request.command_id!, { items: listed, result: sent });
-          return result('send', sent);
+          return result('send', { sent: asked.filter(entry => entry.include).length, not_relevant: asked.filter(entry => !entry.include).length });
         }
         // Done, Dismissed or open again: only the approver or the owner, and only once it was sent. The same state writes nothing.
         case 'set_state': {
@@ -1475,13 +1436,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           return result('assign', { owner: { membership_id: person.membership_id, name: person.display_name, active: true } });
         }
         // A follow-up from a chat (ADR-0053), sent or dismissed on its own by Ari, who made it: sent only once someone owns it,
-        // an owner picked with it. Once per command: the same item and choice again replay it, anything else under it conflicts.
+        // an owner picked with it.
         case 'send_item': {
           const item = shown.find(entry => entry.item_id === request.item_id && ariChat(entry));
           if (!item) return failure('not_found', 404);
-          const asked = JSON.stringify([request.item_id, request.include, request.owner_membership_id ?? null]);
-          const earlier = itemSends.get(request.command_id!);
-          if (earlier) return earlier.asked === asked ? result('send_item', earlier.result) : failure('conflict', 409);
           if (item.state !== 'unsent') return failure('conflict', 409);
           const pick = request.owner_membership_id;
           if (pick !== undefined && !desktop.people.some(person => person.membership_id === pick)) return failure('invalid_request', 400);
@@ -1489,9 +1447,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           const at = now();
           if (pick !== undefined) Object.assign(item, { owner: { membership_id: pick, name: nameOf(pick), match: 'picked' }, owner_set_at: at, owner_set_by: ARI });
           Object.assign(item, { state: request.include ? 'open' : 'not_relevant', sent_at: at, state_set_at: at, state_set_by: ARI, send_included: request.include });
-          const sent = { state: request.include ? 'open' as const : 'not_relevant' as const };
-          itemSends.set(request.command_id!, { asked, result: sent });
-          return result('send_item', sent);
+          return result('send_item', { state: request.include ? 'open' : 'not_relevant' });
         }
         // Its line, its due date or both, by Ari, who made it, until it is closed.
         case 'edit': {
@@ -1547,12 +1503,12 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       // they model newly created projects whose initial status is active.
       const all = listed().filter(project => (projectStatus.get(project.project_id) ?? 'active') === status);
       const paged = LIST_PAGES.has(mode);
-      const from = !paged ? 0 : url.searchParams.get('cursor') === 'cGFnZTM' ? 20 : url.searchParams.get('cursor') === 'cGFnZTI' ? 10 : 0;
+      const from = paged && url.searchParams.get('cursor') === 'cGFnZTI' ? 10 : 0;
       const page = paged ? all.slice(from, from + 10) : all;
       return json({ schema_version: 2, kind: 'echo-project-list-v2', items: page.map(project => ({
         schema_version: 2, kind: 'echo-project-summary-v2', project_id: project.project_id, name: project.name, created_at: NOW,
         role: project.role, status,
-      })), next_cursor: paged && from + 10 < all.length ? (from === 0 ? 'cGFnZTI' : 'cGFnZTM') : null });
+      })), next_cursor: paged && from + 10 < all.length ? 'cGFnZTI' : null });
     }
     const projectV2 = /^\/v2\/person\/projects\/(prj_[0-9a-f-]+)$/.exec(path);
     if (method === 'GET' && projectV2) {
@@ -1947,40 +1903,16 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       }
       // The Ask timeline's answers, by the earlier turn the Ask carries; every other mode's take one and answer as if none came.
       if (mode === 'ask-timeline-unreadable') return placed(timelineAnswer(question, scope, body?.previous as Record<string, unknown> | undefined));
-      // `ask-threads` (ADR-0056) places the question among the threads the request carries (threadsAnswer). In
-      // `ask-threads-checked` the source check answers too (timelineCheck), and a question about what was drafted is
-      // answered from a follow-up, the one source that check never finds readable.
-      if (mode === 'ask-threads' || mode === 'ask-threads-checked') {
-        const deliveryQuestion = 'Was the July inventory sheet sent to Maya?';
-        const refreshDelivery = question === deliveryQuestion && request.previous?.purpose === 'ask_again';
-        if (refreshDelivery || (request.previous?.messages && ['What exactly did I say I would send Maya?', 'Did I send it?', 'What did I say I would send Maya, and was it sent?'].includes(question))) {
-          const index = request.previous?.messages?.findIndex(message => message.startsWith('I’ll send Maya')) ?? -1;
-          const recalled = index < 0 ? [] : [index];
-          if (refreshDelivery || question === 'Did I send it?' || question.endsWith('was it sent?')) {
-            const ticket = thermTicket('PILOT-9', 'July inventory delivery', '10009');
-            const statement = cites([ticket], refreshDelivery ? 'Maya confirmed receipt of the July inventory sheet.' : 'The July inventory sheet was sent to Maya.', [0]);
-            return answered({ ...timelineV8(deliveryQuestion, scope, [ticket], [statement]), question: deliveryQuestion,
-              ...(question.endsWith('was it sent?') ? { recalled } : {}), ...(refreshDelivery ? { since: { statements: [statement] } } : {}) });
-          }
-          return answered({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, question, recalled,
-            outcome: recalled.length ? 'answered' : 'not_found', parts: [], citations: [] }, 0);
-        }
+      // `ask-threads` (ADR-0056) places the question among the threads the request carries (threadsAnswer).
+      if (mode === 'ask-threads') {
         if (request.research_clarification && !request.research_subjects && question === 'Who owns the launch?') {
           return answered({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, outcome: 'clarify', parts: [], citations: [], question,
             choices: [{ label: 'Pilot launch', question: 'Who owns the pilot launch?', citation: thermTicket('PILOT-1', 'Pilot launch', '10001').citation },
               { label: 'Partner launch', question: 'Who owns the partner launch?', citation: thermTicket('PARTNER-2', 'Partner launch', '10002').citation }] }, 2);
         }
         const [part] = desktop.answer.parts as Record<string, unknown>[];
-        const plain = mode === 'ask-threads-checked' && /\bdrafted\b/iu.test(question)
-          ? timelineV8(question, scope, [TRACE_FOLLOW_UP], [cites([TRACE_FOLLOW_UP], 'Confirm the trace is still open.', [0])])
-          : /\blong readout\b/iu.test(question) ? { ...answer, scope, ...longReadout(question) } : { ...answer, scope, parts: [{ ...part, question: question.replace(/\s+/gu, ' ') }] };
+        const plain = /\blong readout\b/iu.test(question) ? { ...answer, scope, ...longReadout(question) } : { ...answer, scope, parts: [{ ...part, question: question.replace(/\s+/gu, ' ') }] };
         return answered(threadsAnswer(request, plain));
-      }
-      // `ask-threads-unplaced` answers as an Authority that does not hold T2 would: to a question asked with the threads
-      // and no previous turn it names the question and never says where it belongs.
-      if (mode === 'ask-threads-unplaced') {
-        const [part] = desktop.answer.parts as Record<string, unknown>[];
-        return answered({ ...answer, scope, parts: [{ ...part, question }], question });
       }
       // `ask-progress` streams the Ask's steps, then its answer and receipt; every other mode streams its answer alone.
       if (mode === 'ask-progress') return progressStream(question, scope, init?.signal ?? undefined, placing);

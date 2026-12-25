@@ -789,10 +789,7 @@ export class LlmDecisionProcessor implements DecisionProcessorAdapter {
         false,
       );
     }
-    if (
-      context.processor_version !== this.identity.version ||
-      context.input_fingerprint.trim().length === 0
-    ) {
+    if (context.processor_version !== this.identity.version) {
       throw new AdapterError(
         'invalid_config',
         'decision extraction context is invalid',

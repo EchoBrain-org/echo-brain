@@ -287,22 +287,6 @@ function assertAdmissionMatchesAdapters(
   sourceCursorPolicy.assert_live_cursor(admission.source.cursor);
 }
 
-function inputFingerprint(
-  meeting: MeetingDocument,
-  processor: DecisionProcessorAdapter,
-): string {
-  return `clean-live-v1:${JSON.stringify([
-    meeting.provenance.source.adapter_id,
-    meeting.provenance.source.instance_id,
-    meeting.provenance.source.version,
-    meeting.provenance.external_id,
-    meeting.provenance.canonical_revision,
-    meeting.provenance.normalizer_version,
-    processor.identity.instance_id,
-    processor.identity.version,
-  ])}`;
-}
-
 /** One paid attempt per key: provider revisions, observation times and moving cursors must stay out of it. */
 function extractionAttemptKeyV1(
   admission: AdmittedMeetingProcessingAdmissionV1,
@@ -627,10 +611,7 @@ export class AdmittedMeetingProcessingCycleV1 {
     try {
       extracted = await this.options.processor.extract(
         meeting,
-        {
-          processor_version: this.options.processor.identity.version,
-          input_fingerprint: inputFingerprint(meeting, this.options.processor),
-        },
+        { processor_version: this.options.processor.identity.version },
         operationContext(signal),
       );
       receivedOutput = true;
