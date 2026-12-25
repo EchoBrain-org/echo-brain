@@ -111,7 +111,10 @@ defined in [adapter responsibilities](../architecture/meeting-processing-core-an
 - [Qualification](../qualification/README.md)
 
 [Adding a source](../architecture/connector-contracts.md#adding-a-source) lists
-the provider cases that a new adapter must pass.
+the provider cases that a new adapter must pass. The sanitized
+[failure-pattern records](../failure-patterns/README.md) come from an earlier
+live evaluation. Raw provider
+payloads and private receipt locators were not copied.
 
 Historical Granola search and project-folder mappings are independent of
 opt-in extraction and review; see
