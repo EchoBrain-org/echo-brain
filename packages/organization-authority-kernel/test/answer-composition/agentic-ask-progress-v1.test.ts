@@ -434,6 +434,25 @@ describe("agentic Ask progress recorder", () => {
     expect(settled.named_citation_digests()).toEqual([]);
   });
 
+  it("sends no count of a search once the run's signal aborts", () => {
+    const events: PersonAskProgressStepEventV3[] = [];
+    const controller = new AbortController();
+    const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: controller.signal });
+    recorder.research.reads(true);
+    recorder.research.returned("search", ["meeting"], [launch]);
+    controller.abort();
+    recorder.research.reads_done();
+    expect(events).toEqual([{ type: "stage", stage: "searching" }]);
+  });
+
+  it("audits no name of a read event too large to send", () => {
+    const events: PersonAskProgressStepEventV3[] = [];
+    const recorder = createAgenticAskProgressRecorderV1({ sink: event => { events.push(event); }, sources, signal: new AbortController().signal });
+    recorder.research.given(many(1_300, index => `Decision ${index} ${"x".repeat(980)}`));
+    expect(events).toEqual([]);
+    expect(recorder.named_citation_digests()).toEqual([]);
+  });
+
   it("names follow-ups and their source (ADR-0040), never their text", () => {
     const withFollowUps = [...sources, { source_id: "follow_ups", kinds: ["follow_up"] }];
     const followUp: EvidenceDeskItemV2 = Object.freeze<EvidenceDeskItemV2>({
