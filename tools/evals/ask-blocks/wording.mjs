@@ -12,9 +12,6 @@ const MAX_SHARED_WORDS = 4;
 /** Each rule passes when at least this share of trials passes it. */
 const THRESHOLD = 0.9;
 
-// A text's words, and whether a phrase is a run of them (shared/grading.mjs): an identifier is one word, quotes and punctuation are none.
-export { says, words };
-
 export function sharedRun(left, right) {
   const [a, b] = [words(left), words(right)];
   const run = new Array(b.length + 1).fill(0);

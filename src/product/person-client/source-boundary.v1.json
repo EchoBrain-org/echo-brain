@@ -1,44 +1,4 @@
 {
-  "boundary_version": 1,
-  "kind": "echo-workspace-source-boundary",
-  "name": "@echo-brain/person-client",
-  "workspace": true,
-  "boundary_root": "src/product/person-client",
-  "source_root": "src/product/person-client",
-  "package_json": "src/product/person-client/package.json",
-  "entry_points": [
-    "src/product/person-client/main.ts"
-  ],
-  "owned_source_paths": [
-    "src/product/person-client/**"
-  ],
-  "allowed_internal_paths": [
-    "src/product/person-client/**"
-  ],
-  "allowed_workspace_packages": [
-    "@echo-brain/federation-protocol",
-    "@echo-brain/organization-api",
-    "@echo-brain/organization-protocol",
-    "@echo-brain/provider-jira-client",
-    "@echo-brain/provider-slack-client",
-    "@echo-brain/provider-confluence-client"
-  ],
-  "allowed_external_packages": [],
-  "allowed_node_builtins": [
-    "buffer",
-    "child_process",
-    "crypto",
-    "fs",
-    "http",
-    "os",
-    "path",
-    "process",
-    "readline/promises",
-    "timers/promises",
-    "url",
-    "util"
-  ],
-  "runtime_assets": [],
   "layer_rules": [
     {
       "name": "person-client-bin-dispatches-only-person-commands",

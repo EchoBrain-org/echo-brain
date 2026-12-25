@@ -4,17 +4,11 @@ import { needsAttention, overdue, waitedDays, waitingSince } from './altitude.js
 import { externalSourceProvider } from './answer.js';
 import { clip } from './format.js';
 
-// The words Home, the follow-ups lists and the item page use for what an
-// approved meeting set going (open items and Home v1, section 8; follow-ups
-// thread v1). One status vocabulary (F7): Not sent, Open, Done, Dismissed.
-// "Check" is only the impact check's: "Checking…", "Check failed".
-
-/** A decided line as a row's title reads, without its closing full stop. */
 export function titleLine(line: string): string {
   return line.endsWith('.') && !line.endsWith('..') ? line.slice(0, -1) : line;
 }
 
-/** "Oct 6". A date without a time is that day wherever you are. */
+/** A date without a time is that day wherever you are. */
 export function monthDay(value: string): string | null {
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   const time = day ? Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : Date.parse(value);
@@ -22,21 +16,14 @@ export function monthDay(value: string): string | null {
   return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(day ? { timeZone: 'UTC' } : {}) });
 }
 
-/** "2 actions", "1 action", or nothing when there are none. */
 export function actionCount(count: number): string | null {
   return count === 0 ? null : count === 1 ? '1 action' : `${count} actions`;
 }
 
-/** A Send row's count: "1 follow-up to send", "3 follow-ups to send". */
 export function toSend(count: number): string {
   return `${followUpCount(count)} to send`;
 }
 
-/**
- * People by first name, as the canvas names owners ("Mina, Rafael"). A name
- * whose first word is an initial ("S. Okafor"), or a first name two of them
- * share, stays whole.
- */
 export function shortNames(names: readonly string[]): string[] {
   const first = (name: string) => {
     const word = name.trim().split(/\s+/u)[0] ?? '';
@@ -47,27 +34,16 @@ export function shortNames(names: readonly string[]): string[] {
   return names.map(name => (people.get(first(name))?.size ?? 0) > 1 ? name.trim() : first(name));
 }
 
-/** A person's first name ("Mina"), or the whole name when its first word is an initial ("S. Okafor"). */
 export function firstName(name: string): string {
   return shortNames([name])[0] ?? name;
 }
 
-/** What an item is, when its title is not shown. */
 const WHAT: Readonly<Record<PersonOpenItemKindV1, string>> = {
   action: 'An action', ticket: 'A Jira ticket', page: 'A page', record: 'A record', document: 'A document',
 };
 
-/**
- * An item's title. A meeting's action is its own words (`expected`). Any
- * other item is its title as you opened it now, else what it is and why its
- * title is not shown: "A Jira ticket you can't open" when your access refused
- * it, "A Jira ticket ECHO couldn't read just now" when the read failed
- * otherwise (an outage is not lost access). Not read (yet): what it is and
- * its meeting, from ECHO's own fields, "Jira ticket · Pilot planning", which
- * its live read fills in.
- */
+/** An outage is not lost access: a read that failed never says you can't open the item. */
 export function itemTitle(item: OpenItemView): string {
-  // A follow-up from a chat (ADR-0053) is its own one line, whatever it is about.
   if (item.kind === 'action' || (fromChat(item) && item.expected !== null)) return item.expected ?? WHAT.action;
   if (item.current) return item.current.source.label;
   switch (item.reach) {
@@ -87,22 +63,13 @@ function alike(items: readonly OpenItemView[], names: ReadonlyMap<string, string
   return groups;
 }
 
-/**
- * Each item's name and label, apart from every other item's (R37). Its name,
- * for its tick and its owner ("Owner of …"): its title; where two items would
- * share one (two items you can't open), what the decision requires of each;
- * where they still would, its decision when you can read it and that tells
- * them apart ("· from Pilot planning"); and then where it is among those
- * alike ("(2)"). Its label, as a row shows its title beside what it needs and
- * where it came from (Home, the follow-ups lists): its title, and that "(2)".
- */
+/** Names label each item's controls, so no two may be the same. */
 export function itemNames(items: readonly OpenItemView[]): ReadonlyMap<string, { name: string; label: string }> {
   const titles = new Map(items.map(item => [item.item_id, itemTitle(item)]));
   const names = new Map(titles);
   const tellApart = [
     // An action's title is already what the decision requires of it.
     (item: OpenItemView) => (item.kind !== 'action' && item.expected ? ` → ${item.expected}` : ''),
-    // Only where the decisions differ: one meeting's items gain nothing by it.
     (item: OpenItemView, decisions: number) => (item.decision && decisions > 1 ? ` · from ${item.decision.title}` : ''),
   ];
   for (const words of tellApart) {
@@ -124,14 +91,8 @@ export function itemNames(items: readonly OpenItemView[]): ReadonlyMap<string, {
   }));
 }
 
-/** Longest quote of what an item says that a row shows. */
 const QUOTE_CHARS = 80;
 
-/**
- * What an item says now, as its tool gave it to you just now: its status and
- * due date, "Now: In Review, due Nov 20"; without either, its own words, 'Now:
- * “starts after freeze”'. Nothing when ECHO did not open it for you.
- */
 function nowWords(item: OpenItemView): string | null {
   const current = item.current;
   if (!current) return null;
@@ -140,7 +101,6 @@ function nowWords(item: OpenItemView): string | null {
   return `Now: ${facts.length > 0 ? facts.join(', ') : `“${clip(current.says_now, QUOTE_CHARS)}”`}`;
 }
 
-/** What kind of thing an item is, named by its tool once you can open it: "Jira ticket", "Confluence page", "Meeting action". */
 export function itemKind(item: OpenItemView, tools?: readonly ConnectedTool[] | null): string {
   const source = item.current?.source;
   const tool = source && 'permalink' in source ? externalSourceProvider(source, tools) : null;
@@ -153,19 +113,10 @@ export function itemKind(item: OpenItemView, tools?: readonly ConnectedTool[] | 
   }
 }
 
-/** " meeting" after a meeting's title, unless the title already ends with it ("Approved meeting"; R76). */
 export function meetingSuffix(title: string): string {
   return /meeting$/iu.test(title.trimEnd()) ? '' : ' meeting';
 }
 
-/**
- * A Home row's second line, in plain words: what the meeting needs of it,
- * what it says now when ECHO opened it for you, and whose it is when it is
- * not yours. "Needs: qualified before DVT-R2 starts Nov 2 · Now: In Review,
- * due Nov 20 · Mina's to update". An action's title is already what the
- * meeting needs. Where it came from is on its page; with nothing else to say,
- * the row says what it is ("Meeting action").
- */
 export function itemLine(item: OpenItemView, me: string | null, tools?: readonly ConnectedTool[] | null): string {
   const mine = me === null || item.owner.membership_id === me;
   const line = joined([
@@ -178,19 +129,16 @@ export function itemLine(item: OpenItemView, me: string | null, tools?: readonly
   return line === '' ? itemKind(item, tools) : line;
 }
 
-/** What an item says now on its page, as its tool gave it to you just now ('“Planned for the end of the month.”'); else why it is not shown. */
 export function saysNow(item: OpenItemView): string {
   const current = item.current;
   if (!current) return item.reach === 'unavailable' ? 'ECHO couldn\'t read it just now' : item.reach === 'no_access' ? 'You can\'t open it' : 'Not read';
   return `“${current.says_now}”`;
 }
 
-/** A tool's own due date for an item, as its row shows it: "Due Oct 30". */
 export function dueWords(due: string | null): string | null {
   return due === null ? null : `Due ${monthDay(due) ?? due}`;
 }
 
-/** The tool's own facts about an item you opened just now, under what it says: "In Progress · Due Oct 30 · Mina Patel", only those it has. */
 export function liveFacts(item: OpenItemView): string | null {
   const current = item.current;
   if (!current) return null;
@@ -198,35 +146,24 @@ export function liveFacts(item: OpenItemView): string | null {
   return facts === '' ? null : facts;
 }
 
-/** A follow-up's status (F7). */
 export const STAGES: Readonly<Record<PersonOpenItemStateV1, string>> = { unsent: 'Not sent', open: 'Open', done: 'Done', not_relevant: 'Dismissed' };
 
-/** Who owns an item, as its rows say it: "You", or their first name. */
 export function ownerWords(item: OpenItemView, me: string | null | undefined): string {
   return item.owner.membership_id === me ? 'You' : firstName(item.owner.name);
 }
 
-/** Not sent, and ECHO found no owner, so it fell back to its approver: every surface says "Pick owner", never the approver's name. */
+/** With no owner found, the item falls back to its approver, whose name is never shown as its owner. */
 export function ownerUnmatched(item: OpenItemView): boolean {
   return item.owner.match === 'approver' && item.state === 'unsent';
 }
 
-/** A follow-up's one qualifier where an answer cites it: its owner and status, "Mara · Open"; "Pick owner · Not sent" while nobody owns it. */
 export function ownerAndStatus(item: OpenItemView, me: string | null | undefined): string {
   return `${ownerUnmatched(item) ? 'Pick owner' : ownerWords(item, me)} · ${STAGES[item.state]}`;
 }
 
-/** A follow-ups list's current work, read and shown first: not sent yet, or open. */
 export const ACTIVE_STATES = ['unsent', 'open'] as const;
-/** Closed follow-ups: each status folded at the end of its list, its rows read once it opens. */
 export const CLOSED_STATES = ['done', 'not_relevant'] as const;
 
-/**
- * A follow-ups list's rows in order (One place to look v1, F2): its current
- * work (not sent and open) as one list, those that need attention first, and
- * in each part the longest waiting first; then each closed status, oldest
- * first.
- */
 export function followUpOrder(items: readonly OpenItemView[], now: number): Record<'active' | (typeof CLOSED_STATES)[number], OpenItemView[]> {
   const since = (item: OpenItemView) => Date.parse(waitingSince(item)!);
   const needs = (item: OpenItemView) => Number(needsAttention(item, now));
@@ -238,20 +175,12 @@ export function followUpOrder(items: readonly OpenItemView[], now: number): Reco
   };
 }
 
-/** Whose a follow-ups row is, on its list's owner line: its owner's membership id, or "none" while it waits for one (Pick owner). */
 export function ownerKey(item: OpenItemView): string {
   return ownerUnmatched(item) ? 'none' : item.owner.membership_id;
 }
 
-/** One face on a follow-ups list's owner line: whose (`key`, as ownerKey says), how many they hold open now, and whether one of theirs needs attention. */
 export interface OwnerFace { readonly key: string; readonly name: string; readonly count: number; readonly needs: boolean }
 
-/**
- * A follow-ups list's owner line (K, F3), from the rows read: everyone who
- * owns one, counted by what they hold open now (one not sent yet shows on its
- * row, dimmed, never in a count); those with one needing attention first,
- * then by name; then No owner, counted by the rows that wait for one.
- */
 export function ownerLine(items: readonly OpenItemView[], now: number): OwnerFace[] {
   const faces = new Map<string, { key: string; name: string; count: number; needs: boolean }>();
   for (const item of items) {
@@ -265,23 +194,15 @@ export function ownerLine(items: readonly OpenItemView[], now: number): OwnerFac
   return [...faces.values()].sort((a, b) => last(a) - last(b) || Number(b.needs) - Number(a.needs) || a.name.localeCompare(b.name));
 }
 
-/** The owner a list's filter shows: its own while one of the rows read is still theirs; else none, and the list shows everyone's again. */
 export function ownerShown(items: readonly OpenItemView[], owner: string | undefined): string | null {
   return owner !== undefined && items.some(item => ownerKey(item) === owner) ? owner : null;
 }
 
-/** The rows a list shows under its owner filter: every one of that owner's, open or closed; everyone's with none. */
 export function ownerRows<Row extends OpenItemView>(items: readonly Row[], owner: string | undefined): readonly Row[] {
   const shown = ownerShown(items, owner);
   return shown === null ? items : items.filter(item => ownerKey(item) === shown);
 }
 
-/**
- * A follow-ups row's state mark (K, F5): its status, which the mark draws by
- * shape (a dashed ring not sent, a ring open, a tick done, a struck ring
- * dismissed), and its tone: orange by Home's rule when it needs attention
- * (`signal`), solid once it waited over a week (`late`). Closed, never orange.
- */
 export function followUpMark(item: OpenItemView, now: number): { state: PersonOpenItemStateV1; tone: 'quiet' | 'signal' | 'late' } {
   const tone = !needsAttention(item, now) ? 'quiet' : overdue(item, now) ? 'late' : 'signal';
   return { state: item.state, tone };
@@ -290,10 +211,8 @@ export function followUpMark(item: OpenItemView, now: number): { state: PersonOp
 const DAY_MS = 86_400_000;
 const days = (count: number) => (count === 0 ? 'under a day' : count === 1 ? '1 day' : `${count} days`);
 const daysAgo = (count: number) => (count === 0 ? 'today' : `${days(count)} ago`);
-/** Whole days since a time, never fewer than none. */
 const daysSince = (iso: string, now: number) => Math.floor(Math.max(0, now - Date.parse(iso)) / DAY_MS);
 
-/** What a follow-ups row's state mark says on hover and to a screen reader: "Open · waiting 4 days · needs attention". */
 export function markWords(item: OpenItemView, now: number): string {
   const { tone } = followUpMark(item, now);
   const status = item.state === 'unsent' ? (ownerUnmatched(item) ? 'Not sent yet · no owner' : 'Not sent yet')
@@ -301,7 +220,6 @@ export function markWords(item: OpenItemView, now: number): string {
   return joined([status, tone === 'late' ? 'over a week' : tone === 'signal' ? 'needs attention' : null]);
 }
 
-/** A follow-ups row's age (F5): whole days it has waited, or, closed, since it was made; and the same in words, for its hover. */
 export function followUpAge(item: OpenItemView, now: number): { days: number; words: string } {
   const waited = waitedDays(item, now);
   if (waited === null) {
@@ -311,32 +229,22 @@ export function followUpAge(item: OpenItemView, now: number): { days: number; wo
   return { days: waited, words: item.state === 'unsent' ? `Not sent for ${days(waited)}` : `Waiting ${days(waited)}` };
 }
 
-/**
- * A follow-ups row's hover (K): the long words its marks leave out. What it
- * is, the meeting it came from, and where it stands and with whom ("Sent to
- * Mina 4 days ago"; "With Rafael" once it was handed on since). The viewer is
- * "you".
- */
 export function followUpHover(item: OpenItemView, me: string | null, now: number, tools?: readonly ConnectedTool[] | null): string {
-  const who = (person: { membership_id: string; name: string }) => (person.membership_id === me ? 'you' : firstName(person.name));
-  const handedOn = item.owner_set_at !== null && item.sent_at !== null && Date.parse(item.owner_set_at) > Date.parse(item.sent_at);
-  const where = item.state === 'unsent' ? (ownerUnmatched(item) ? 'No owner yet' : `For ${who(item.owner)}, not sent yet`)
-    : item.state === 'open' ? (item.sent_at === null || handedOn ? `With ${who(item.owner)}` : `Sent to ${who(item.owner)} ${daysAgo(daysSince(item.sent_at, now))}`)
-    : item.state === 'done' ? `Done${item.state_set_by === null ? '' : ` by ${who(item.state_set_by)}`}` : STAGES.not_relevant;
+  const owner = whoWords(item.owner, me);
+  const where = item.state === 'unsent' ? (ownerUnmatched(item) ? 'No owner yet' : `For ${owner}, not sent yet`)
+    : item.state === 'open' ? (item.sent_at === null || handedOn(item) ? `With ${owner}` : `Sent to ${owner} ${daysAgo(daysSince(item.sent_at, now))}`)
+    : item.state === 'done' ? `Done${item.state_set_by === null ? '' : ` by ${whoWords(item.state_set_by, me)}`}` : STAGES.not_relevant;
   return joined([itemKind(item, tools), item.decision ? `from ${item.decision.title}` : fromChat(item) ? taskOrigin(item) : null, where, dueOnWords(item.due_on, now)]);
 }
 
-/** Follow-ups not closed, as a total counts them (F7): not sent yet, or open. */
 export function activeTotal(counts: Pick<PersonOpenItemsSummaryV1, 'unsent' | 'open'>): number {
   return counts.unsent + counts.open;
 }
 
-/** Every follow-up counted, whatever its status. */
 export function summaryTotal(counts: Pick<PersonOpenItemsSummaryV1, 'unsent' | 'open' | 'done' | 'not_relevant'>): number {
   return activeTotal(counts) + counts.done + counts.not_relevant;
 }
 
-/** A total of follow-ups not closed, as a project's feed row shows it: "4 follow-ups", never "open" (that is one status). */
 export function followUpCount(count: number): string {
   return count === 1 ? '1 follow-up' : `${count} follow-ups`;
 }
@@ -345,7 +253,6 @@ function joined(parts: readonly (string | null)[]): string {
   return parts.filter((part): part is string => part !== null).join(' · ');
 }
 
-/** "1 open · 4 not sent · 2 done · 1 dismissed": follow-ups counted by status, the empty ones left out. */
 export function stateCounts(counts: Pick<PersonOpenItemsSummaryV1, 'unsent' | 'open' | 'done' | 'not_relevant'>): string {
   return joined([
     counts.open > 0 ? `${counts.open} open` : null, counts.unsent > 0 ? `${counts.unsent} not sent` : null,
@@ -353,10 +260,6 @@ export function stateCounts(counts: Pick<PersonOpenItemsSummaryV1, 'unsent' | 'o
   ]);
 }
 
-/**
- * How far follow-ups have come, as a meeting's list and a project's line show
- * it: of every one not dismissed, those sent (open or done) and those done.
- */
 export interface FollowUpProgress {
   readonly total: number;
   readonly sent: number;
@@ -364,21 +267,14 @@ export interface FollowUpProgress {
   readonly done: number;
 }
 
-/** A summary's progress. Dismissed follow-ups count in none of it. */
 export function followUpProgress(counts: Pick<PersonOpenItemsSummaryV1, 'unsent' | 'open' | 'done'>): FollowUpProgress {
   return { total: counts.unsent + counts.open + counts.done, sent: counts.open + counts.done, open: counts.open, done: counts.done };
 }
 
-/** "1 of 4 sent · 0 done": a meeting's follow-ups under its title. */
 export function progressWords(progress: FollowUpProgress): string {
   return `${progress.sent} of ${progress.total} sent · ${progress.done} done`;
 }
 
-/**
- * The words after "Follow-ups" on an approved meeting: its follow-ups by
- * status ("1 open · 4 not sent"); with none, how its check stands: "Not
- * checked yet", "Checking…", "Check failed", or "None".
- */
 export function followUpsWords(summary: PersonOpenItemsSummaryV1, stage: PersonImpactStageV1 | null): string {
   const counts = stateCounts(summary);
   if (counts !== '') return counts;
@@ -388,19 +284,9 @@ export function followUpsWords(summary: PersonOpenItemsSummaryV1, stage: PersonI
   return 'None';
 }
 
-/** One event of a follow-up's history. */
 interface HistoryEvent { readonly at: string; readonly words: string }
 
-/**
- * What happened to a follow-up, from its own fields (F4): the latest event of
- * each kind, oldest first. Found (a meeting's action: from the meeting).
- * Send, by its approver: "Sent to Mina by you" when it included the item,
- * "Dismissed by you" when it did not. Its owner set. A later change of its
- * status: an item Send dismissed, opened since, went to its owner then ("Sent
- * to Mina by Ari"); any other opened again is "Reopened". The owner a send
- * went to is named only while no one changed the owner since. The viewer is
- * "you".
- */
+/** A row holds only its current owner, so a send names whom it went to only while no one changed the owner since. */
 export function itemHistory(item: OpenItemView, me: string | null): HistoryEvent[] {
   const who = (person: { membership_id: string; name: string }) => (person.membership_id === me ? 'you' : person.name);
   const by = (person: { membership_id: string; name: string } | null) => (person === null ? '' : ` by ${who(person)}`);
@@ -419,13 +305,6 @@ export function itemHistory(item: OpenItemView, me: string | null): HistoryEvent
   return events.sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
 }
 
-/**
- * What a Send said, in place, on a list or an item page, by first name as the
- * buttons say, and counted only past one: "Sent to Mina", "Sent 2 to Mina",
- * "Sent 2 · 1 kept for you", "Kept for you"; and, dismissed (`include`
- * false), "Dismissed", "Dismissed 2". `owners` are the owners of the items it
- * sent; those that are yours stay with you.
- */
 export function sentWords(owners: readonly { membership_id: string; name: string }[], me: string | null, include = true): string {
   const counted = (words: string, count: number) => (count === 1 ? words : `${words} ${count}`);
   if (!include) return counted('Dismissed', owners.length);
@@ -436,64 +315,47 @@ export function sentWords(owners: readonly { membership_id: string; name: string
   return joined([sent, kept === 0 ? null : sent === null ? `${counted('Kept', kept)} for you` : `${kept} kept for you`]);
 }
 
-/** The button that sends one follow-up: "Send to Mina", or "Keep it myself" when you are its owner. */
 export function sendLabel(item: OpenItemView, me: string | null): string {
   return item.owner.membership_id === me ? 'Keep it myself' : `Send to ${firstName(item.owner.name)}`;
 }
 
-/**
- * Opening a closed follow-up again sends it, for the first time: Send
- * dismissed it and nothing changed its status since. Then its button says
- * "Send to Mina"; any other reopens it ("Reopen"), as does one you own.
- */
+/** Send dismissed it and nothing changed its status since, so opening it again sends it for the first time. */
 export function reopenSends(item: OpenItemView, me: string | null): boolean {
   return item.state === 'not_relevant' && item.send_included === false && item.state_set_at === item.sent_at && item.owner.membership_id !== me;
 }
 
-/** A closed follow-up's button: "Send to Mina" when opening it sends it, else "Reopen". */
 export function reopenLabel(item: OpenItemView, me: string | null): string {
   return reopenSends(item, me) ? sendLabel(item, me) : 'Reopen';
 }
 
-/** Where a follow-up with no meeting came from (ADR-0053), wherever a meeting's title would be. */
 export const FROM_CHAT = 'From a chat';
 export function taskOrigin(item: OpenItemView): string {
   return item.meeting_origin === undefined ? FROM_CHAT : 'From a meeting';
 }
 
-/** A follow-up that came from a chat (ADR-0053): no run, and no meeting, stands behind it. */
 export function fromChat(item: Pick<OpenItemView, 'run_id'>): boolean {
   return item.run_id === null;
 }
 
-/** Someone as a sentence names them: "you", or their first name. */
 export function whoWords(person: { membership_id: string; name: string }, me: string | null): string {
   return person.membership_id === me ? 'you' : firstName(person.name);
 }
 
-/** Whose a follow-up not sent yet is: "No owner yet", "For you", "For Sam". */
 function forWhom(item: OpenItemView, me: string | null): string {
   return ownerUnmatched(item) ? 'No owner yet' : `For ${whoWords(item.owner, me)}`;
 }
 
-/** Its owner was changed after it was sent: someone handed it on. */
 function handedOn(item: OpenItemView): boolean {
   return item.owner_set_at !== null && item.sent_at !== null && Date.parse(item.owner_set_at) > Date.parse(item.sent_at);
 }
 
-/** A day as the calendar here names it: YYYY-MM-DD. */
 function calendarDay(time: number, plusDays = 0): string {
   const day = new Date(time);
   day.setDate(day.getDate() + plusDays);
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 }
 
-/**
- * A due day (`due_on`, ADR-0053): a follow-up's own, and a meeting action's
- * on its review, where it is the day in the meeting's own time zone. Said by
- * this computer's calendar: "Due today", "Due tomorrow", "Due Nov 20", or "Was
- * due Nov 20" once that day has passed. Nothing with none.
- */
+/** `due` is a calendar day, a meeting action's in the meeting's own time zone: compared as a day, never as an instant. */
 export function dueOnWords(due: string | null, now = Date.now()): string | null {
   if (due === null) return null;
   const today = calendarDay(now);
@@ -502,16 +364,10 @@ export function dueOnWords(due: string | null, now = Date.now()): string | null 
   return `${due < today ? 'Was due' : 'Due'} ${monthDay(due) ?? due}`;
 }
 
-/**
- * A follow-up from a chat not sent yet, as Home's Send row and Ask's card say
- * where it stands: "From a chat · For Sam · Due Nov 20", "From a chat · No
- * owner yet", "From a chat · For you".
- */
 export function draftLine(item: OpenItemView, me: string | null, now = Date.now()): string {
   return joined([taskOrigin(item), forWhom(item, me), dueOnWords(item.due_on, now)]);
 }
 
-/** Where a card an answer drafted stands, after "From this chat": whose it is while not sent, else what became of it. */
 function standing(item: OpenItemView, me: string | null): string {
   switch (item.state) {
     case 'unsent': return forWhom(item, me);
@@ -521,7 +377,6 @@ function standing(item: OpenItemView, me: string | null): string {
   }
 }
 
-/** The faint line under a card an answer drafted: "From this chat · For Sam · Due Nov 20", "From this chat · Sent to Sam". */
 export function chatCardLine(item: OpenItemView, me: string | null, now = Date.now(), source = 'From this chat'): string {
   return joined([source, standing(item, me), item.state === 'unsent' || item.state === 'open' ? dueOnWords(item.due_on, now) : null]);
 }

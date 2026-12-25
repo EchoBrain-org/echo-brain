@@ -6,9 +6,9 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ANSWER_BLOCK_CATALOG, ANSWER_BLOCKS_PROMPT, answerBlocksSchema } from "../../../../packages/organization-authority-kernel/dist/answer-composition/agentic-ask-v1-model-protocol.js";
-import { caseAsk, caseItems, scriptedModel } from "../../shared/ask-cases.mjs";
+import { caseAsk, caseItems, researchStep, scriptedModel } from "../../shared/ask-cases.mjs";
 import { pooled } from "../../shared/runner.mjs";
-import { help, parseArgs, researchStep, run } from "../run.mjs";
+import { help, parseArgs, run } from "../run.mjs";
 import { loadCases } from "../grade.mjs";
 import { loadCases as loadWordingCases } from "../wording.mjs";
 
@@ -16,7 +16,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const generation = { generation_adapter_id: "fixture", planner_model: "fixture-model", answer_model: "fixture-model", timeout_ms: 30_000, context_tokens: 131_072, max_output_tokens: 16_000 };
 const document = loadCases();
 const REPLY = Object.freeze({ blocks: [{ block: "answer", sentences: [{ text: "Priya Raman owns it.", evidence: ["E1"] }] }], not_found: [] });
-const options = (out, fields = {}) => ({ run: true, credentialFile: null, out, caseIds: ["soak-owner"], trials: 1, concurrency: 1, timeoutMs: 20_000, ...fields });
+const options = (out, fields = {}) => ({ run: true, credentialFile: null, out, caseIds: ["soak-owner"], trials: 1, concurrency: 1, ...fields });
 /** A route that answers each writer call with REPLY, keeping every input. */
 const answering = (inputs = []) => ({ inputs, async generate_with_observation(input) {
   inputs.push(input);
@@ -78,7 +78,6 @@ test("makes no request without an explicit run and a private credential file, an
   assert.throws(() => parseArgs([...base, "--trials", "4"]), /--trials must be an integer from 1 to 3/u);
   const parsed = parseArgs([...base, "--cases", "soak-owner", "--trials", "1"]);
   assert.deepEqual([parsed.caseSet, parsed.trials, parsed.concurrency, parsed.caseIds], ["main", 1, 4, ["soak-owner"]]);
-  assert.equal(Object.hasOwn(parsed, "timeoutMs"), false);
   assert.deepEqual([parseArgs(base).trials, parseArgs(base).caseIds, parseArgs([...base, "--case-set", "main"]).caseSet], [3, null, "main"]);
   assert.throws(() => parseArgs([...base, "--case-set", "other"]), /--case-set must be main, wording, follow_ups or lists/u);
   assert.throws(() => parseArgs([...base, "--case-set", "wording", "--cases", "soak-owner"]), /--cases must select known cases/u);
@@ -241,7 +240,7 @@ test("writes only its report to --out, as --help says", async () => {
 
 test("runs a wording case through the kernel, only the writer reaching the model, grades its lead and keeps no prompt", async (t) => {
   const { root } = privateRoot(t);
-  const options = { run: true, credentialFile: null, out: root, caseSet: "wording", caseIds: [founder.id], trials: 1, concurrency: 1, timeoutMs: 15_000 };
+  const options = { run: true, credentialFile: null, out: root, caseSet: "wording", caseIds: [founder.id], trials: 1, concurrency: 1 };
   const structured = wordingWriter();
   const { report } = await run(options, { loaded: { structured_output: structured, generation }, progress: () => undefined });
   const [trial] = report.trials;

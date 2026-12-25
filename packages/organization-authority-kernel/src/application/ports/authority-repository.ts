@@ -24,10 +24,6 @@ export interface StoredAuthorityMembership {
   provisioned_at: string;
   revoked_at: string | null;
   revocation_reason: string | null;
-  /** Null only for rows created before the retry-safe admin API. */
-  admin_command_id: string | null;
-  /** Canonical hash of the complete admin command, including its target. */
-  admin_command_sha256: Sha256Digest | null;
 }
 
 export interface AuthorityPersonMembershipBinding {

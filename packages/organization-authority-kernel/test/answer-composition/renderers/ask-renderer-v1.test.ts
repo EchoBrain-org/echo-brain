@@ -668,7 +668,7 @@ describe("Ask renderer: lists (ADR-0041)", () => {
     });
     it("does not append a research inventory the completed writer did not use", async () => {
       const part = await arranged(listBundle(3, 1, [list("L1", ids(1, 3))], [C(["L1", "E4"])]), {
-        lists: [], not_found: [], blocks: [{ block: "answer", sentences: [{ ...REVIEW, evidence: ["E4"] }] }],
+        not_found: [], blocks: [{ block: "answer", sentences: [{ ...REVIEW, evidence: ["E4"] }] }],
       });
       expect(part.statements.map(statement => statement.text)).toEqual([REVIEW.text]);
       expect(part.blocks).toEqual([{ kind: "answer", statements: [0] }]);
@@ -1017,7 +1017,7 @@ describe("Ask renderer: answer layout v2 (ADR-0051)", () => {
   const CARD = { block: "card", title: "THERM-48", kind: "ticket", facts: [{ label: "Status", value: "In review", evidence: ["E3"] }, { label: "Owner", value: "Tomas Okafor", evidence: ["E3"] }] };
   const STEPS = { block: "points", title: "Before PVT", ordered: true, items: [{ text: "Freeze the firmware.", evidence: ["E4"] }, { text: "Ship the build to the line.", evidence: ["E4"] }] };
   const QUOTE = { block: "quote", text: "start PVT once the 72-hour soak passes", from: "PVT review, Oct 23", evidence: ["E1"] };
-  const reply = (...blocks: readonly unknown[]) => ({ lists: [], not_found: [], blocks });
+  const reply = (...blocks: readonly unknown[]) => ({ not_found: [], blocks });
   const part = (rendered: Rendering) => rendered.result.response.parts[0]!;
 
   it("gives every Ask's writer the block catalog beside the source catalog, its layout part and its schema, with a laid-out reply's allowance", async () => {

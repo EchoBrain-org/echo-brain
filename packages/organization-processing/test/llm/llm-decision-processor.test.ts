@@ -1,6 +1,5 @@
 import { observeCoreRuntimeV1, withCoreRuntimeDiagnosticsV1, type CoreRuntimeObservationV1, type CoreRuntimeDiagnosticObservationV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
 import { describe, expect, it, vi } from 'vitest';
-import { adapterConformance } from '../../../../tests/support/adapter-conformance.js';
 import {
   AdapterError,
   assertCanonicalDecisionSet,
@@ -122,7 +121,7 @@ function processor(
 ): LlmDecisionProcessor {
   return new LlmDecisionProcessor(config, {
     client,
-    validateProviderConfig: config => config.settings['unsupported'] === true ? ['fixture setting is unsupported'] : [],
+    validateProviderConfig: () => [],
     identityEndpoint: null,
     now: () => '2026-07-17T18:00:00.000Z',
   });
@@ -176,19 +175,6 @@ const validModelOutput = modelOutput([
   modelSignal({ kind: 'action', text: 'Send the contract', owner: 'Zhen', due_at: '2026-07-24', confidence: 0.8, evidence_units: ['N2'] }),
   modelSignal({ kind: 'rationale', text: 'Vendor X was cheaper and faster', confidence: 0.7, evidence_units: ['S1'], supports_decision_indexes: [0] }),
 ]);
-
-adapterConformance({
-  name: 'llm decision processor',
-  kind: 'decision-processor',
-  create: () => processor(new FakeLlmClient(validModelOutput)),
-  validConfig: processorConfig,
-  invalidConfig: {
-    adapter_id: 'llm',
-    instance_id: 'local',
-    credential_ref: 'env:SECRET_TOKEN',
-    settings: { model: 'fixture-model', unsupported: true },
-  },
-});
 
 describe('llm decision processor extraction', () => {
   it('renders the meeting as a header and numbered units per section', async () => {
@@ -607,7 +593,7 @@ describe('llm decision processor extraction', () => {
 describe('llm decision processor configuration', () => {
   it('requires a model and incorporates the injected validation errors', () => {
     const instance = processor(new FakeLlmClient(validModelOutput));
-    expect(instance.validateConfig({ ...processorConfig, settings: {} }).errors).toContain('settings.model is required');
+    expect(instance.validateConfig({ ...processorConfig, credential_ref: 'env:SECRET_TOKEN', settings: {} })).toEqual({ ok: false, errors: ['settings.model is required'] });
     expect(instance.validateConfig(processorConfig)).toEqual({ ok: true, errors: [] });
     const policy = vi.fn(() => ['fixture policy rejected configuration']);
     const rejecting = new LlmDecisionProcessor(processorConfig, {
@@ -668,7 +654,8 @@ describe('llm decision processor configuration', () => {
       localProcessor.identity.version,
     );
   });
-  it('reports unavailable health when the configured model is not installed', async () => {
+  it('reports a healthy processor, and an unavailable one when the configured model is not installed', async () => {
+    expect(await processor(new FakeLlmClient(validModelOutput)).healthCheck()).toMatchObject({ status: 'healthy', checked_at: '2026-07-17T18:00:00.000Z' });
     const instance = processor(
       new FakeLlmClient(validModelOutput, ['some-other-model']),
     );

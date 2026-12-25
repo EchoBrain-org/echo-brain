@@ -125,6 +125,16 @@ function pageTool(pages: Readonly<Record<string, { readonly version: string }>>,
 }
 
 describe('Ask source check: the database kinds', () => {
+  it('lists originals by source and by kind, without the sources a desk leaves out', async () => {
+    const f = await world();
+    const kinds = (input: object) => f.originals.deskSearch({ access_token: 'ari', scope: GLOBAL, ...input }).items.map(entry => entry.kind).sort();
+    expect(kinds({})).toEqual(['document_passage', 'imported_meeting', 'note', 'note']);
+    expect(kinds({ source: 'meeting' })).toEqual(['imported_meeting']);
+    expect(kinds({ source: 'document' })).toEqual(['document_passage', 'note', 'note']);
+    expect(kinds({ kinds: ['note'] })).toEqual(['note', 'note']);
+    expect(kinds({ exclude: { source_ids: [f.cited.meeting.source_id, f.cited.document.source_id], only_me: false } })).toEqual(['note', 'note']);
+  });
+
   it('keeps imported citations readable and unchanged when only their display label changes', async () => {
     const f = await world();
     const { check } = askCheckOf(f);

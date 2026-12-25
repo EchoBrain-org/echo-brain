@@ -42,7 +42,6 @@ describe('Ask tool argument contracts', () => {
     const replies = [
       { parts: parts('open'), actions: [{ tool: 'search', args: { query: 'archive cleanup' } }, { tool: 'search', args: { query: 'archive owner' } }] },
       { parts: parts('not_found'), actions: [{ tool: 'finish', args: {} }] },
-      { lists: [], sentences: [], not_found: ['archive cleanup owner'] },
     ];
     const ask = createAgenticAskV5({ generation, audit: { append: () => undefined },
       desk: { scope: { kind: 'global' }, live_sources: [], search: async () => result([]),

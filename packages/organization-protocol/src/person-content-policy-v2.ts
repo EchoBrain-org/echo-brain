@@ -6,7 +6,7 @@ import {
 
 export const PERSON_CONTENT_POLICY_CONTRACT_KIND =
   "echo-person-content-policy-contract-v2" as const;
-export const PERSON_CONTENT_POLICY_SCHEMA_VERSION = 2 as const;
+const PERSON_CONTENT_POLICY_SCHEMA_VERSION = 2 as const;
 export const PERSON_CONTENT_POLICY_READER_AUTHENTICATION =
   "current-authority-person-session-v2" as const;
 
@@ -23,7 +23,7 @@ export const PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID =
 export const RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT =
   "Approving records this package under restricted-reviewer-person-v2. Only you, the approving reviewer, may later read its decisions, actions, and rationales while this exact ECHO principal and membership tenure remain current and the request is authenticated by a current Authority Person session.";
 
-export const PERSON_CONTENT_POLICY_READABLE_ITEM_KINDS = Object.freeze([
+const PERSON_CONTENT_POLICY_READABLE_ITEM_KINDS = Object.freeze([
   "decision",
   "action",
   "rationale",
@@ -59,16 +59,12 @@ export interface ProjectMembersReadablePersonPolicyContractV1 {
   readonly readable_item_kinds: typeof PERSON_CONTENT_POLICY_READABLE_ITEM_KINDS;
 }
 
-export function restrictedReviewerPersonConsequenceSha256(): Sha256Digest {
-  return sha256Digest(RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT);
-}
-
 export function restrictedReviewerPersonPolicyContract(): RestrictedReviewerPersonPolicyContractV2 {
   return Object.freeze({
     schema_version: PERSON_CONTENT_POLICY_SCHEMA_VERSION,
     kind: PERSON_CONTENT_POLICY_CONTRACT_KIND,
     policy_id: RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-    policy_consequence_sha256: restrictedReviewerPersonConsequenceSha256(),
+    policy_consequence_sha256: sha256Digest(RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT),
     reader_authentication: PERSON_CONTENT_POLICY_READER_AUTHENTICATION,
     reader_selector: Object.freeze({
       kind: "exact-frozen-approver-tenure-v1",

@@ -1,16 +1,5 @@
 {
   "boundary_version": 1,
-  "removed_internal_roots": [
-    "src/adapters/",
-    "src/infrastructure/",
-    "src/product/*.ts",
-    "src/product/approval/",
-    "src/product/machine/",
-    "src/product/organization/",
-    "src/product/storage/",
-    "src/product/update/",
-    "src/util/"
-  ],
   "adapter_architecture": {
     "ownership_version": 1,
     "provider_roots": [

@@ -8,9 +8,9 @@ failures, operations, and proof for exact runs.
 
 - New to ECHO: start with the [system overview](architecture/overview.md). It
   goes from the whole system down to components and links the maps below. Then
-  read the [workspace boundaries](architecture/organization-workspace-boundaries.md),
-  [component catalog](components/README.md), and
-  [component naming taxonomy](architecture/component-naming-taxonomy.md).
+  read the
+  [workspace boundaries and naming](architecture/organization-workspace-boundaries.md)
+  and the [component catalog](components/README.md).
 - Working on the desktop app: start with the
   [desktop app architecture](architecture/desktop-app.md) and the
   [desktop README](../product/echo-desktop/README.md).
@@ -57,7 +57,6 @@ linked by stable ID, and not copied between component pages.
 - [Shared connector contracts](architecture/connector-contracts.md), including
   [adding a source](architecture/connector-contracts.md#adding-a-source)
 - [Scaling decision guide](architecture/scaling-decision-guide.md)
-- [Component naming taxonomy](architecture/component-naming-taxonomy.md)
 - [Component catalog](components/README.md)
 
 ## Durable records

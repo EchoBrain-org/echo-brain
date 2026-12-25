@@ -1,9 +1,20 @@
+import { posix } from 'node:path';
 import { textFile } from './repository-files.mjs';
 import { providerModuleGraph } from './provider-module-graph.mjs';
 
 const MODULE = /\.[cm]?[jt]sx?$/;
 const TEST = /(?:^|\/)(?:tests?|__tests__)\//;
 const within = (path, root) => path === root || path.startsWith(`${root}/`);
+
+/** Every root package.json workspace with its package and source folder. */
+export function repositoryWorkspaces(tree) {
+  const json = path => JSON.parse(textFile(tree, path));
+  return json('package.json').workspaces.map(root => {
+    const packageJson = json(`${root}/package.json`);
+    const source = posix.join(root, json(`${root}/tsconfig.json`).compilerOptions.rootDir);
+    return { root, source, name: packageJson.name, packageJson };
+  });
+}
 
 /** Ownership and inward dependency direction are independent of provider names in source text. */
 export function checkProviderOwnership(tree, architecture, resolveRelative, errors) {
@@ -28,8 +39,7 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   for (const root of allProviderRoots) if (typeof root !== 'string' || !/^providers\/[a-z][a-z0-9-]*$/.test(root)) {
     errors.push(`provider must have one repository-root folder: ${root}`);
   }
-  const registry = JSON.parse(textFile(tree, 'tools/workspace-source-boundaries.v1.json'));
-  const manifests = registry.manifests.map(path => JSON.parse(textFile(tree, path)));
+  const workspaces = repositoryWorkspaces(tree);
   const graph = providerModuleGraph(tree, resolveRelative, errors);
   // The desktop build compiles its one native audio helper. The retired Swift app has no builder.
   for (const path of tree.keys()) {
@@ -38,14 +48,16 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
       errors.push(`Swift source is retired and has no builder: ${path}`);
     }
   }
-  const workspace = path => manifests.find(manifest => within(path, manifest.source_root) || manifest.runtime_assets?.includes(path) || path === manifest.package_json);
+  const workspaceOf = path => workspaces.find(({ root, source, packageJson }) =>
+    within(path, source) || path === `${root}/package.json` ||
+    // A runtime asset is owned by the package that ships it. The import rules never read a module there.
+    (!MODULE.test(path) && packageJson.files.some(pattern => posix.matchesGlob(path, `${root}/${pattern}`))));
   const provider = path => allProviderRoots.find(root => within(path, root));
   const production = [...tree.keys()].filter(path => {
     if (!MODULE.test(path)) return false;
     // A test-named folder inside shipped source is still production source.
-    if (workspace(path)) return true;
+    if (workspaceOf(path)) return true;
     if (TEST.test(path)) return false;
-    if (manifests.some(manifest => path === `${manifest.boundary_root}/vitest.config.ts`)) return false;
     return ['packages', 'services', 'src', 'providers'].some(root => within(path, root));
   });
   for (const root of allProviderRoots) if (!production.some(path => within(path, root))) {
@@ -55,13 +67,13 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
     errors.push(`bootstrap entrypoint must name a composing source module: ${path}`);
   }
   const owner = path => {
-    const manifest = workspace(path);
-    if (!manifest) return null;
-    if (bootstrap.has(path)) return { kind: 'bootstrap', manifest };
+    const workspace = workspaceOf(path);
+    if (!workspace) return null;
+    if (bootstrap.has(path)) return { kind: 'bootstrap', workspace };
     const root = provider(path);
-    if (root) return { kind: sharedProviderRoots.includes(root) ? 'shared-provider' : 'provider', provider: root, manifest };
+    if (root) return { kind: sharedProviderRoots.includes(root) ? 'shared-provider' : 'provider', provider: root, workspace };
     if (within(path, 'providers')) return null;
-    return { kind: 'neutral', manifest };
+    return { kind: 'neutral', workspace };
   };
   const edges = [];
   const workspaceEdges = new Map();
@@ -69,7 +81,7 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
     if (from.kind === 'neutral' && to.kind !== 'neutral') {
       errors.push(`neutral module reaches ${to.kind}: ${path} -> ${target}`);
     }
-    if (within(from.manifest.boundary_root, 'packages') && (within(target, 'services') || within(target, 'src/product'))) {
+    if (within(from.workspace.root, 'packages') && (within(target, 'services') || within(target, 'src/product'))) {
       errors.push(`neutral library imports a composing application: ${path} -> ${target}`);
     }
     if ((from.kind === 'provider' || from.kind === 'shared-provider') && (to.kind === 'bootstrap' || within(target, 'services'))) {
@@ -84,29 +96,28 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
     if (from.kind === 'provider' && to.kind === 'provider' && from.provider !== to.provider) {
       errors.push(`cross-provider dependency: ${path} -> ${target}`);
     }
-    if (from.manifest.name !== to.manifest.name) {
-      if (!workspaceEdges.has(from.manifest.name)) workspaceEdges.set(from.manifest.name, new Set());
-      workspaceEdges.get(from.manifest.name).add(to.manifest.name);
+    if (from.workspace.name !== to.workspace.name) {
+      if (!workspaceEdges.has(from.workspace.name)) workspaceEdges.set(from.workspace.name, new Set());
+      workspaceEdges.get(from.workspace.name).add(to.workspace.name);
     }
   };
   // Package dependencies determine install/build closure even when source no
   // longer imports them. Keep them subject to the same direction and cycle
   // rules, so an unused dependency cannot quietly reintroduce a retired edge.
-  const workspaceByName = new Map(manifests.filter(manifest => manifest.workspace)
-    .map(manifest => [manifest.name, manifest]));
-  for (const manifest of workspaceByName.values()) {
-    const path = manifest.package_json;
-    const pkg = JSON.parse(textFile(tree, path));
+  const workspaceByName = new Map(workspaces.map(workspace => [workspace.name, workspace]));
+  for (const { root, packageJson } of workspaces) {
+    const path = `${root}/package.json`;
     const from = owner(path);
     if (!from) continue;
     // Application manifests include the dependencies selected by their
     // bootstrap modules; ordinary modules still obey the finer source rules.
-    if (within(manifest.boundary_root, 'services') || within(manifest.boundary_root, 'src/product')) {
+    if (within(root, 'services') || within(root, 'src/product')) {
       from.kind = 'bootstrap';
     }
-    for (const name of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })) {
-      const target = workspaceByName.get(name)?.package_json;
-      if (target === undefined) continue;
+    for (const name of Object.keys({ ...packageJson.dependencies, ...packageJson.optionalDependencies, ...packageJson.peerDependencies })) {
+      const dependency = workspaceByName.get(name);
+      if (dependency === undefined) continue;
+      const target = `${dependency.root}/package.json`;
       const to = owner(target);
       if (to) checkEdge(from, to, path, target);
     }

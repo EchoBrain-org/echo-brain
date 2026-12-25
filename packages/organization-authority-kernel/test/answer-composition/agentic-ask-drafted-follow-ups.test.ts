@@ -76,7 +76,7 @@ describe('Ask answers that draft follow-ups (ADR-0053)', () => {
     const h = harness({
       desk: { search },
       research: async session => { await admit(session); expect(await session.call('finish', { completed: true, follow_up_requested: true, parts: [] })).toMatchObject({ accepted: true }); },
-      reply: { lists: [], blocks: [{ block: 'answer', sentences: [{ text: 'Drafted.', evidence: [] }] }], not_found: [], follow_ups: [{ task: 'Call the vendor', owner: 'Sam' }] },
+      reply: { blocks: [{ block: 'answer', sentences: [{ text: 'Drafted.', evidence: [] }] }], not_found: [], follow_ups: [{ task: 'Call the vendor', owner: 'Sam' }] },
     });
     const response = await h.ask.answer({ question: 'Ask Sam to call the vendor.' });
     expect(search).not.toHaveBeenCalled();

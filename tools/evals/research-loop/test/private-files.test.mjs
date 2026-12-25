@@ -120,7 +120,7 @@ for (const kind of ["root", "nested", "file"]) {
   test(`savedRunFiles rejects a symlinked ${kind} in runs without reading its target`, t => {
     const { root, out } = output(t);
     const victim = join(root, "victim"); mkdirSync(victim);
-    const target = join(victim, "case.json"); writeFileSync(target, '{"private":"outside root"}', { mode: 0o600 });
+    const target = join(victim, "case.txt"); writeFileSync(target, '{"private":"outside root"}', { mode: 0o600 });
     if (kind === "root") symlinkSync(victim, join(out, "runs"), "dir");
     else {
       mkdirSync(join(out, "runs"));
@@ -134,10 +134,11 @@ for (const kind of ["root", "nested", "file"]) {
 
 test("savedRunFiles still returns stable digests and run contents for private regular files", t => {
   const { out } = output(t);
-  writePrivateJson(out, "runs/b/case.json", { case_id: "second" });
+  writePrivateJson(out, "runs/b.json", { case_id: "second" });
   writePrivateJson(out, "runs/a/case.json", { case_id: "first" });
+  writePrivateText(out, "runs/a/notes.txt", "not a run");
   const files = savedRunFiles(out);
-  assert.deepEqual(files.map(row => row.file), [join("a", "case.json"), join("b", "case.json")]);
+  assert.deepEqual(files.map(row => row.file), [join("a", "case.json"), "b.json"]);
   assert.deepEqual(files.map(row => row.run.case_id), ["first", "second"]);
   for (const row of files) assert.match(row.sha256, /^[0-9a-f]{64}$/u);
 });

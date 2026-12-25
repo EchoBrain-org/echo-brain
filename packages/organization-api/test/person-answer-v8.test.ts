@@ -49,10 +49,12 @@ describe('Workspace answer V8 (research tool contract v1)', () => {
     }
   });
 
-  it('refuses every retired answer version', () => {
-    for (const version of [4, 5, 6, 7]) {
-      expect(() => validatePersonAnswerResponseV8({ ...response(), schema_version: version, kind: `echo-clean-person-answer-v${version}` })).toThrow('Ask response is invalid');
+  it('refuses another version, an unknown outcome and an extra key, and carries a notice', () => {
+    for (const fields of [{ schema_version: 7 }, { kind: 'echo-clean-person-answer-v7' }, { outcome: 'maybe' }]) {
+      expect(() => validatePersonAnswerResponseV8({ ...response(), ...fields })).toThrow('Ask response is invalid');
     }
+    expect(() => validatePersonAnswerResponseV8({ ...response(), extra: 1 })).toThrow('Ask response has an unexpected shape');
+    expect(validatePersonAnswerResponseV8({ ...response(), notice: 'Research stopped early.' }).notice).toBe('Research stopped early.');
   });
 });
 

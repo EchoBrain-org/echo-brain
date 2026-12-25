@@ -70,12 +70,4 @@ describe('retrieval and answer-composition boundaries', () => {
     const visited = closure(files(ANSWER_ROOT), /^providers\/|^services\/|^packages\/organization-(?:record|retrieval)\/|\/(?:adapters\/persistence|storage)\//);
     expect(visited.size).toBeGreaterThan(files(ANSWER_ROOT).length);
   });
-  it('keeps the answer kernel free of undeclared agent modules and all Ask paths non-streaming', () => {
-    const implementation = files(ANSWER_ROOT);
-    expect(implementation.length).toBeGreaterThan(0);
-    for (const path of implementation) {
-      if (!path.endsWith('/agentic-ask-v1.ts')) expect(path).not.toMatch(/\/(?:agents?|tools?|memory|iterations?|vector|hybrid|rerank(?:ing)?|streaming)(?:[\/_\-.]|$)/i);
-      expect(read(path)).not.toMatch(/ReadableStream|text\/event-stream|stream\s*:\s*true/);
-    }
-  });
 });

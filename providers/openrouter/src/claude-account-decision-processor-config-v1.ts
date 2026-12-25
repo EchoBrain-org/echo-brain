@@ -7,8 +7,6 @@ import { DECISION_PROCESSOR_MAX_OUTPUT_TOKENS_V1 } from './openrouter-decision-p
 
 export const CLAUDE_ACCOUNT_DECISION_PROCESSOR_PROVIDER_V1 = 'claude-account';
 export const CLAUDE_ACCOUNT_DECISION_PROCESSOR_TRANSPORT_V1 = 'claude-account-sdk-single-generation-v1';
-/** The model's own maximum output (Claude Sonnet, 128,000 tokens), as for the OpenRouter processor. */
-export const CLAUDE_ACCOUNT_DECISION_PROCESSOR_MAX_OUTPUT_TOKENS_V1 = DECISION_PROCESSOR_MAX_OUTPUT_TOKENS_V1;
 export const CLAUDE_ACCOUNT_DECISION_PROCESSOR_TIMEOUT_MS_V1 = 600_000;
 
 /** Only operator-selected paths identify the account. Native Claude alone reads the sign-in. */
@@ -22,7 +20,7 @@ export function fixedClaudeAccountDecisionProcessorConfigV1(instanceId: string, 
     adapter_id: 'llm', instance_id: instanceId,
     ...(credentialReference === undefined ? {} : { credential_ref: credentialReference }),
     settings: { provider: CLAUDE_ACCOUNT_DECISION_PROCESSOR_PROVIDER_V1, model: CLAUDE_ACCOUNT_MODEL_V1,
-      max_output_tokens: CLAUDE_ACCOUNT_DECISION_PROCESSOR_MAX_OUTPUT_TOKENS_V1,
+      max_output_tokens: DECISION_PROCESSOR_MAX_OUTPUT_TOKENS_V1,
       request_timeout_ms: CLAUDE_ACCOUNT_DECISION_PROCESSOR_TIMEOUT_MS_V1 },
   };
 }

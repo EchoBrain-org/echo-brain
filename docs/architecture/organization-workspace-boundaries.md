@@ -13,6 +13,19 @@ vocabulary, command/UI fragments, tests, and runtime assets. Slack, Jira and
 Confluence have separate client and server workspaces because the Person
 artifact must remain free of Authority code and native SQLite.
 
+## Naming
+
+- Name a component for its responsibility, not for the provider, operator,
+  environment or sprint that first used it.
+- Use a provider name only in code that implements that provider, and an
+  environment name only where behavior differs by environment.
+- `create` builds a value without acquiring durable resources, `open` acquires
+  or restores one and returns its handle, `start` begins a long-lived service,
+  and `run` finishes a bounded command or cycle.
+- An adapter translates an external provider or storage boundary, a service
+  exposes a domain capability, and a runtime owns opened resources and their
+  lifecycle.
+
 ## Dependency direction
 
 Neutral modules can import other neutral modules. A neutral library cannot
@@ -42,8 +55,10 @@ modules; ordinary source modules still obey their narrower layer rules.
   Housing this second upstream in the OpenRouter workspace is provider-ownership
   debt; the folder-based import checks cannot detect that semantic distinction.
 
-The registry is
-[`tools/workspace-source-boundaries.v1.json`](../../tools/workspace-source-boundaries.v1.json).
+A workspace may import only its own source and the packages its `package.json`
+declares. Workspaces with layers add a `source-boundary.v1.json` that says what
+each layer may import, Node builtins included. The other workspaces' builtins
+are listed in `tools/check-architecture-boundaries.mjs`.
 Every production module has an owner. The gate follows whole modules, including
 unused re-exports, namespace/side-effect imports, type queries and literal dynamic
 imports. Runtime asset references obey the same direction. The native Swift
@@ -94,12 +109,9 @@ and Slack's v2 route are retired (ADR-0048). Slack owns its commands and keeps
 its v2 shape for its disconnect reply and the v4 list. v4 admits up to 32
 independently identified tools without imposing a provider's identity grammar.
 
-`product/source-boundary.v1.json` declares bootstrap modules, provider folders,
-source assemblies and retired roots. The legacy machine runtime remains absent.
-Its former product graph fields are refused: active products are checked
-through their registered workspace boundaries. The gate retains source
-tombstones and provider ownership without maintaining a second graph walker
-for the retired runtime.
+`product/source-boundary.v1.json` declares the provider folders and the
+bootstrap modules that may select them. The gate refuses any other field:
+active products are checked as workspaces.
 
 ## Authority layers
 

@@ -144,13 +144,7 @@ function parseCreatedSlackApp(value: Record<string, unknown>): CreatedSlackAppV1
   });
 }
 
-/**
- * Slack Manifest API client for one-time app configuration tokens. This is a
- * deliberately separate transport from `SlackWebIdentityProviderV1`, which
- * requires an `xoxb-` bot token: configuration tokens have a different shape
- * and a 12-hour lifetime, and loosening the bot-token check there would let
- * a configuration token flow through code that expects a bot token.
- */
+/** Slack's app configuration tokens are not `xoxb-` bot tokens and last 12 hours. */
 export class SlackWebAppManifestProviderV1 implements SlackAppManifestProviderV1 {
   private readonly fetchImpl: typeof fetch;
 

@@ -14,10 +14,7 @@ export const TRIALS = 3;
 export const RULES = Object.freeze({ valid: 43, grounded: 43, nothing_lost: 41, fit: 36, stable: 12 });
 const QUOTE_WORDS = 6;
 
-// ---- words and dates ---------------------------------------------------------------------------------------------
-// A text's words are read as the wording evaluation reads them (shared/grading.mjs): an identifier or a date is one word.
-export { says, wordIndex, words };
-
+// ---- dates -------------------------------------------------------------------------------------------------------
 const MONTHS = Object.freeze({ jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 });
 const ISO_DAY = /\b(\d{4})-(\d{2})-(\d{2})\b/gu;
 const NAMED_DAY = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/gu;

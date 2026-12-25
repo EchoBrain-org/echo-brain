@@ -1,9 +1,5 @@
 import { PERSON_ANSWER_OUTCOMES_V8 } from "@echo-brain/organization-api";
-import { EMPTY_TELEMETRY_VOCABULARY_V1, type TelemetryVocabularyV1 } from "@echo-brain/organization-authority-kernel/shared/telemetry-vocabulary-v1";
-import {
-  createJourneyTelemetryEventV1,
-  type JourneyTelemetryEventV1,
-} from "@echo-brain/organization-authority-kernel/shared/journey-telemetry-v1";
+import type { JourneyTelemetryEventV1 } from "@echo-brain/organization-authority-kernel/shared/journey-telemetry-v1";
 
 /** Historical staging namespace; production has its own metrics namespace. */
 export const STAGING_JOURNEY_METRICS_NAMESPACE_V1 =
@@ -37,53 +33,6 @@ interface JourneyMetricRecordV1 {
 
 type MetricValue = readonly [name: string, value: number, unit: "Count" | "Milliseconds"];
 
-function canonicalTimestamp(value: unknown): number | null {
-  if (typeof value !== "string") return null;
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed) || new Date(parsed).toISOString() !== value) return null;
-  return parsed;
-}
-
-function requiredTimestamp(value: unknown, label: string): number {
-  const timestamp = canonicalTimestamp(value);
-  if (timestamp === null) throw new TypeError(`${label} must be canonical ISO UTC`);
-  return timestamp;
-}
-
-/**
- * Reconstructs the shared contract before projection. This keeps the formatter
- * pure and makes a forged observer value indistinguishable from malformed input.
- */
-function normalizedOperationalEvent(
-  event: JourneyTelemetryEventV1,
-  vocabulary: TelemetryVocabularyV1,
-): JourneyTelemetryEventV1 | null {
-  try {
-    const normalized = createJourneyTelemetryEventV1({
-      journey_id: event.journey_id,
-      sequence: event.sequence,
-      observed_at: event.observed_at,
-      context: {
-        environment: event.environment,
-        workflow: event.workflow,
-        release_sha: event.release_sha,
-        build_number: event.build_number,
-      },
-      event: {
-        stage: event.stage,
-        event: event.event,
-        failure_class: event.failure_class,
-        retryable: event.retryable,
-        elapsed_ms: event.elapsed_ms,
-        diagnostic: event.diagnostic,
-      },
-    }, vocabulary);
-    return normalized;
-  } catch {
-    return null;
-  }
-}
-
 function record(
   namespace: JourneyMetricsNamespaceV1,
   timestamp: number,
@@ -116,11 +65,8 @@ function record(
  * leave the source event through this formatter.
  */
 export function formatJourneyTelemetryMetricsV1(
-  input: JourneyTelemetryEventV1,
-  vocabulary: TelemetryVocabularyV1 = EMPTY_TELEMETRY_VOCABULARY_V1,
+  event: JourneyTelemetryEventV1,
 ): readonly JourneyMetricRecordV1[] {
-  const event = normalizedOperationalEvent(input, vocabulary);
-  if (event === null) return Object.freeze([]);
   const diagnostic = event.diagnostic;
   // Connector exchanges are diagnostic children of the ingress request. Keep
   // them in journey logs without multiplying the existing ingress metrics.
@@ -128,8 +74,7 @@ export function formatJourneyTelemetryMetricsV1(
     return Object.freeze([]);
   }
   const namespace = metricsNamespace(event.environment);
-  const timestamp = canonicalTimestamp(event.observed_at);
-  if (timestamp === null) return Object.freeze([]);
+  const timestamp = Date.parse(event.observed_at);
 
   const workflowStage = { workflow: event.workflow, stage: diagnostic.phase };
   const records: JourneyMetricRecordV1[] = [];
@@ -257,7 +202,5 @@ export function formatJourneyLivenessMetricV1(
   observed_at: string,
   environment: OperationalJourneyEnvironmentV1,
 ): JourneyMetricRecordV1 {
-  const namespace = metricsNamespace(environment);
-  const timestamp = requiredTimestamp(observed_at, "liveness observed_at");
-  return record(namespace, timestamp, {}, [["JourneyTelemetryAlive", 1, "Count"]]);
+  return record(metricsNamespace(environment), Date.parse(observed_at), {}, [["JourneyTelemetryAlive", 1, "Count"]]);
 }

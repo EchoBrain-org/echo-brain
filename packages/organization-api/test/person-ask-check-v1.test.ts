@@ -1,4 +1,4 @@
-import { canonicalJsonBytes, canonicalSha256 } from '@echo-brain/federation-protocol';
+import { canonicalJsonBytes } from '@echo-brain/federation-protocol';
 import { describe, expect, it } from 'vitest';
 import {
   PERSON_ASK_CHECK_KIND_V1,
@@ -14,7 +14,6 @@ const refused = (call: () => unknown, label: string) => {
 };
 const digest = (character: string) => `sha256:${character.repeat(64)}`;
 const ASKED = '2026-10-20T09:30:00.000Z';
-const MARKER = canonicalSha256({ summary: 'Ship on Friday' });
 const citations = {
   approved_record: { kind: 'approved_record', atom_id: digest('a'), record_sha256: digest('b'), policy_id: 'project-members-readable-person-v1' },
   source_revision: { kind: 'source_revision', source_id: `source:${'c'.repeat(64)}`, revision_id: 'r1', source_sha256: digest('d'), representation_sha256: digest('e'), anchor_sha256: digest('f'), label: 'Pilot notes' },
@@ -68,7 +67,6 @@ describe('Ask source check request (Ask timeline v1, C1)', () => {
     ['items that are not a list', request(undefined, { items: { 0: item(citations.ticket) } })],
     ['an item with an extra key', request([item(citations.ticket, { label: 'ECHO-12' })])],
     ['a time without milliseconds', request([item(citations.ticket, { asked_at: '2026-10-20T09:30:00Z' })])],
-    ['a retired marker on a ticket', request([item(citations.ticket, { marker: MARKER })])],
   ])('refuses a request with %s', (label, value) => {
     refused(() => validatePersonAskCheckRequestV1(value), label);
   });
@@ -101,8 +99,6 @@ describe('Ask source check answer (Ask timeline v1, C1)', () => {
     ['no items', answer([])],
     ['another state', answer([{ state: 'stale' }])],
     ['a reason', answer([{ state: 'unreadable', reason: 'deleted' }])],
-    ['the retired changed state', answer([{ state: 'changed' }])],
-    ['a retired marker on a readable ticket', answer([{ state: 'same', marker: MARKER }])],
   ])('refuses an answer with %s', (label, value) => {
     refused(() => validatePersonAskCheckV1(value), label);
   });

@@ -115,25 +115,13 @@ function assertDirectMessageChannel(channelId: string): void {
   }
 }
 
-/**
- * Provider-only private approval presentation adapter.
- *
- * It opens exactly one direct-message conversation for the verified Slack
- * subject supplied by the server-side assignment resolver. Posting is split
- * into an inert marker and a later deterministic update so a card cannot
- * become actionable before its D2 binding is durable.
- */
+/** Posting is an inert marker, then an update, so a card is never actionable before its binding is durable. */
 export class PrivateSlackApprovalCardPosterV1 {
   private readonly token: SlackBotTokenGetterV1;
   private readonly client_options: SlackWebApiClientOptions;
   private readonly on_auth_failure: ((error: SlackApiError) => void) | undefined;
   private readonly needs_reinstall: (() => boolean) | undefined;
   private readonly now: () => number;
-  /**
-   * Slack's Retry-After is per process/token for this V1 delivery adapter.
-   * A process-local gate is sufficient here: it survives worker cycles while
-   * avoiding a scheduling schema solely for provider backoff.
-   */
   private retry_not_before_ms = 0;
   private auth_identity:
     | Awaited<ReturnType<SlackWebApiClient["authIdentity"]>>

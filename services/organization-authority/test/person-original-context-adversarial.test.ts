@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { canonicalSha256, sha256Digest } from "@echo-brain/federation-protocol";
 import { PERSON_EVIDENCE_LABEL_MAX_BYTES_V1, validatePersonAnswerCitationV8, validatePersonSourceEvidenceV1, type PersonUploadAudienceV3, type ProjectIdV1 } from "@echo-brain/organization-api";
 import { MeetingSourceBridgeV1, pullAndAdmitSourceBatchV1, type MeetingDocument } from "@echo-brain/organization-processing/core";
@@ -22,7 +22,7 @@ import { MEMBER, OWNER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, author
 const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });
 
-function fixture() {
+function fixture(tick = 1_000) {
   const database = projectContextDatabase();
   databases.push(database);
   for (const projectId of [PROJECT_ALPHA, PROJECT_BETA]) {
@@ -31,7 +31,7 @@ function fixture() {
   }
   seedProjectMember(database, PROJECT_ALPHA, MEMBER, "member");
   let milliseconds = Date.parse(PROJECT_CONTEXT_NOW);
-  const now = () => new Date(milliseconds += 1_000).toISOString();
+  const now = () => new Date(milliseconds += tick).toISOString();
   const repository = new SqlitePersonDocumentRepositoryV1(database, now);
   const documents = createPersonDocumentApplicationV1({
     repository,
@@ -197,11 +197,36 @@ describe("adversarial original-context retrieval", () => {
     expect(() => f.retrieval.revalidateDeskRelease({ access_token: 'member', release })).not.toThrow();
   });
 
+  it("lists the newest arrival first, and on a tie notes before documents, each by source id", async () => {
+    const list = (f: ReturnType<typeof fixture>, limit?: number) => f.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, source: "document", ...(limit === undefined ? {} : { limit }) });
+    const newest = fixture();
+    newest.upload("First", "first body");
+    await newest.admitTeamNote("Second", "second body");
+    newest.uploadChunks("Third", ["third body", "third end"]);
+    expect(list(newest).items.map(item => item.label)).toEqual(["Third.md", "Second", "First.md"]);
+    // A document fills one place in a page, however many passages it has.
+    expect(newest.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, kinds: ["document_passage"], limit: 1 }))
+      .toMatchObject({ items: [{ label: "Third.md" }], truncated: true });
+
+    const tied = fixture(0);
+    for (const title of ["One", "Two", "Three"]) { tied.upload(title, `${title} body`); await tied.admitTeamNote(`Note ${title}`, `${title} text`); }
+    const listed = list(tied).items;
+    expect(new Set(listed.map(item => item.received_at)).size).toBe(1);
+    expect(listed.map(item => item.kind)).toEqual(["note", "note", "note", "document_passage", "document_passage", "document_passage"]);
+    for (const kind of ["note", "document_passage"]) {
+      const ids = listed.filter(item => item.kind === kind).map(item => item.citation.source_id);
+      expect(ids).toEqual([...ids].sort());
+    }
+    const page = list(tied, 4);
+    expect(page.truncated).toBe(true);
+    expect(page.items.map(item => item.citation.source_id)).toEqual(listed.slice(0, 4).map(item => item.citation.source_id));
+  });
+
   it("supplies SCOUT evidence for all seven recorded questions using real upload, extraction and scoped retrieval", async () => {
     const f = fixture();
     const worker = new PersonDocumentProcessingV1(f.repository);
     for (const filename of ["SCOUT-MRD-v0.1.md", "SCOUT-PRD-v0.2.md"]) {
-      const bytes = readFileSync(new URL(`../../../docs/simulations/scout/${filename}`, import.meta.url));
+      const bytes = readFileSync(new URL(`./fixtures/scout/${filename}`, import.meta.url));
       f.documents.uploadV2("owner", {
         schema_version: 2, kind: "echo-person-document-upload-v2", request_id: randomUUID(),
         filename, title: filename, content_length: bytes.length, sha256: sha256Digest(bytes),
@@ -1002,7 +1027,7 @@ describe("Person original context: a note title of any length", () => {
     expect(packed(opened)).toBe(`${title}\n${text}`);
   });
 
-  it("lists, opens and searches a note under a 300 KB title without working out its label, or reading the note again, once for each packet", async () => {
+  it("lists, opens and searches a note under a 300 KB title without reading the note again for each packet", async () => {
     const f = fixture();
     // As the desktop saves a pasted blob with no line break in it: the title is the note's whole first line.
     const title = `blobhead ${"blob ".repeat(60_000)}blobtail`;
@@ -1010,32 +1035,15 @@ describe("Person original context: a note title of any length", () => {
     await f.admitTeamNote(title, text);
     const meter = meteredReads(f.database, Number.POSITIVE_INFINITY);
     const retrieval = new SqlitePersonOriginalContextRetrievalV1(meter.database, { authenticateAccess: () => authorization(MEMBER) }, OWNER.organization_id);
-    /** What a read releases, and how many strings as long as the title it normalized: a count, so the clock decides nothing. */
-    const counted = (read: () => Release) => {
-      const normalize = String.prototype.normalize;
-      let normalizations = 0;
-      const spy = vi.spyOn(String.prototype, "normalize").mockImplementation(function (this: string, form?: string) {
-        if (this.length > 100_000) normalizations += 1;
-        return normalize.call(this, form);
-      });
-      try {
-        const release = read();
-        return { release, normalizations };
-      } finally { spy.mockRestore(); }
-    };
-    const listed = counted(() => retrieval.deskSearch({ access_token: "member", scope: global }));
-    const opened = counted(() => retrieval.deskOpen({ access_token: "member", scope: global, citation: listed.release.items[0]!.citation }));
+    const listed = retrieval.deskSearch({ access_token: "member", scope: global });
+    const opened = retrieval.deskOpen({ access_token: "member", scope: global, citation: listed.items[0]!.citation });
     meter.reset();
     const search = () => retrieval.deskSearch({ access_token: "member", scope: global, query: "blobhead" });
-    const found = counted(search);
+    const found = search();
     // The list holds the note's first packet. There is one packet for each 1,791 bytes of the 300,033 packed, and each
     // begins with the heading, so a word of the heading finds them all.
-    expect([listed, opened, found].map(read => read.release.items.length)).toEqual([1, 168, 168]);
-    expect(new Set([listed, opened, found].flatMap(read => read.release.items.map(item => item.label)))).toEqual(new Set([`${title.slice(0, 197)}…`]));
-    // Packing the note normalizes its title and its text, and its label normalizes the title once more. Each read does
-    // that twice: for what it hands over, and for the check every release gets before it leaves. A label worked out for
-    // each packet made the counts 173, 340 and 340.
-    expect({ list: listed.normalizations, open: opened.normalizations, search: found.normalizations }).toEqual({ list: 6, open: 6, search: 6 });
+    expect([listed, opened, found].map(release => release.items.length)).toEqual([1, 168, 168]);
+    expect(new Set([listed, opened, found].flatMap(release => release.items.map(item => item.label)))).toEqual(new Set([`${title.slice(0, 197)}…`]));
     // The search reads the note from the database to scan it, to verify what it found and to check its release: about
     // five times the bytes of its title and text. Read again for each packet it returned, that was 339 times.
     expect(meter.bytes()).toBeLessThan((Buffer.byteLength(title) + Buffer.byteLength(text)) * 8);

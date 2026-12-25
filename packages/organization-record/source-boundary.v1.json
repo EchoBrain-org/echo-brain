@@ -1,33 +1,4 @@
 {
-  "boundary_version": 1,
-  "kind": "echo-workspace-source-boundary",
-  "name": "@echo-brain/organization-record",
-  "workspace": true,
-  "boundary_root": "packages/organization-record",
-  "source_root": "packages/organization-record/src",
-  "package_json": "packages/organization-record/package.json",
-  "entry_points": [
-    "packages/organization-record/src/organization-record-api-v1.ts"
-  ],
-  "owned_source_paths": [
-    "packages/organization-record/src/**"
-  ],
-  "allowed_internal_paths": [
-    "packages/organization-record/src/**"
-  ],
-  "allowed_workspace_packages": [
-    "@echo-brain/federation-protocol"
-  ],
-  "allowed_external_packages": [
-    "better-sqlite3"
-  ],
-  "allowed_node_builtins": [
-    "fs",
-    "path"
-  ],
-  "runtime_assets": [
-    "packages/organization-record/baselines/organization-record-log-baseline-v6.sql"
-  ],
   "layer_rules": [
     {
       "name": "record-entrypoint-exports-public-api",

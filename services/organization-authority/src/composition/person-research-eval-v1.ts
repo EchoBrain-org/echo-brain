@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { validatePersonImpactCardV1, type PersonResearchEvalReadResponseV1 } from '@echo-brain/organization-api';
 import {
   AGENTIC_RESEARCH_BUDGETS_V1,
+  AgenticAskStalledErrorV1,
   createAgenticAskV5,
   createAgenticResearchV1,
   type AgenticResearchResultV1,
   type AgenticResearchDriverV1,
 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import { AGENTIC_TRIGGER_DEFINITIONS_V1 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-trigger-definitions-v1';
-import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
+import { AuthorityOperationError, type AuthorityErrorCode } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonAskScopeV2 } from '../application/ports/person-original-context-retrieval-v1.js';
 import { askerOf, personAskRequestContextV1, scopeOf } from './person-answer-v3-route.js';
 import { bindPersonLiveEvidenceDeskV1, type CreatePersonLiveAnswerRouteOptionsV1 } from './person-live-answer-route-v1.js';
@@ -16,11 +17,13 @@ import { personRecordRunScopeV1, type PersonRecordProjectsV1 } from './person-re
 import type { PersonResearchEvalHttpApplicationV1 } from '../presentation/person-research-eval-http-application.js';
 import { observePersonResearchV1 } from './person-research-observation-v1.js';
 import { taskLiveSourcesV1 } from './person-open-items-v1.js';
-import { RETAINED_RESULT_REREAD_MS_V1, RETAINED_RESULT_TTL_MS_V1, checkRetainedResultReleaseV1, retainedResultFailureV1, type RetainedResultFailureCodeV1, type RetainedResultFailureV1 } from './person-retained-result-v1.js';
 
 export type { PersonResearchEvalHttpApplicationV1 } from '../presentation/person-research-eval-http-application.js';
 
 const PURGE_INTERVAL_MS = 60_000;
+export const RETAINED_RESULT_TTL_MS_V1 = 15 * 60_000;
+/** A lost response can be read again. */
+export const RETAINED_RESULT_REREAD_MS_V1 = 60_000;
 
 export interface CreatePersonResearchEvalOptionsV1 extends CreatePersonLiveAnswerRouteOptionsV1 {
   /** Local/operator composition only: never selected from a Person request. */
@@ -41,7 +44,7 @@ type Run = {
   error?: NonNullable<PersonResearchEvalReadResponseV1['error']>;
 };
 
-const FAILURE_MESSAGES: Readonly<Record<RetainedResultFailureCodeV1, string>> = Object.freeze({
+const FAILURE_MESSAGES: Readonly<Record<AuthorityErrorCode | 'timed_out', string>> = Object.freeze({
   conflict: 'The research run conflicted with another operation',
   invalid_request: 'The research run request was not valid for this evidence',
   invalid_output: 'A source returned output the research run could not use',
@@ -60,8 +63,9 @@ function recordScope(records: PersonRecordProjectsV1, access_token: string, cita
   return personRecordRunScopeV1(records, access_token, record.record_sha256 as `sha256:${string}`);
 }
 
-function failure(error: unknown): RetainedResultFailureV1 {
-  return retainedResultFailureV1(FAILURE_MESSAGES, error);
+function failure(error: unknown): NonNullable<Run['error']> {
+  const code = error instanceof AgenticAskStalledErrorV1 ? 'timed_out' : error instanceof AuthorityOperationError ? error.code : 'unavailable';
+  return Object.freeze({ code, message: FAILURE_MESSAGES[code] });
 }
 
 /**
@@ -161,13 +165,23 @@ export function createPersonResearchEvalV1(options: CreatePersonResearchEvalOpti
         return Object.freeze({ ...base, status: 'failed' as const, error: run.error! });
       }
       // Access is rechecked before evidence leaves the Authority.
-      const refused = await checkRetainedResultReleaseV1({
-        fence: run.revalidate!, signal: input.signal, held: () => runs.get(input.request.run_id) === run && run.expires_at > now(),
-        drop: () => runs.delete(input.request.run_id),
-        reader: () => ownerOf(options.sessions.authenticateAccess({ access_token: input.access_token })), owner: run.owner,
-        failure, gone: 'Research run is not available', refused: 'Research run is not available',
-      });
-      if (refused !== undefined) return Object.freeze({ ...base, status: 'failed' as const, error: refused });
+      try { await run.revalidate!(input.signal); }
+      catch (error) {
+        // Cancelling a read does not invalidate its source-access snapshot. A concrete denial still wins if cancellation
+        // happens at the same time.
+        const denied = error instanceof AuthorityOperationError && ['unauthorized', 'stale_access_state', 'not_found'].includes(error.code);
+        if (!denied && input.signal?.aborted && (error === input.signal.reason || (error instanceof Error && error.name === 'AbortError'))) throw error;
+        runs.delete(input.request.run_id);
+        const failed = failure(error);
+        return Object.freeze({ ...base, status: 'failed' as const,
+          error: failed.code === 'unavailable' ? failure(new AuthorityOperationError('stale_access_state', 'Access cannot be checked')) : failed });
+      }
+      // A close or expiry while the access check was in flight must not revive a dropped result.
+      if (runs.get(input.request.run_id) !== run || run.expires_at <= now()) throw new AuthorityOperationError('not_found', 'Research run is not available');
+      // The fence may have used the operation's own session; the reader's must still hold at the release edge.
+      try {
+        if (ownerOf(options.sessions.authenticateAccess({ access_token: input.access_token })) !== run.owner) throw new AuthorityOperationError('unauthorized', 'Research run is not available');
+      } catch (error) { runs.delete(input.request.run_id); throw error; }
       // Only a delivered result starts the short, non-extending reread window.
       run.expires_at = Math.min(run.expires_at, now() + RETAINED_RESULT_REREAD_MS_V1);
       return Object.freeze({ ...base, status: 'completed' as const, research: JSON.parse(JSON.stringify(run.research)) as Readonly<Record<string, unknown>>,

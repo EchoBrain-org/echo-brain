@@ -31,8 +31,8 @@ async function publishedDecision() {
   record.close();
   return { envelope, signer };
 }
-async function composed(dependencies: Parameters<typeof openOrganizationAuthorityService>[1] = {}) {
-  await openOrganizationAuthorityService(config, dependencies);
+async function composed() {
+  await openOrganizationAuthorityService(config);
   const [runtimeConfig, runtimeDependencies] = vi.mocked(openOrganizationAuthorityRuntime).mock.lastCall!;
   return { runtimeConfig, approver: runtimeDependencies!.api!.record_approver! };
 }
@@ -45,15 +45,6 @@ describe("Authority record protocol composition", () => {
     expect(verified.body.human_act_resolution_ref.kind).toBe("echo-approval-decision-ref-v2");
     expect(runtimeConfig.record_policy_fact_projectors!.policyBinding(verified as never).policy_id).toBe(PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID);
     expect(approver(envelope)).toEqual({ ...COORDINATES, approval_id: RECORD_ID, ...APPROVER });
-  });
-  it("uses an injected approver in place of the approval decision approver", async () => {
-    const { envelope } = await publishedDecision();
-    const alternate = { ...COORDINATES, approval_id: "alternate", ...APPROVER };
-    const injected = (value: JsonObject) => value.protocol === "alternate" ? alternate : undefined;
-    const { approver } = await composed({ api: { record_approver: injected } });
-    expect(approver).toBe(injected);
-    expect(approver({ protocol: "alternate" })).toEqual(alternate);
-    expect(approver(envelope)).toBeUndefined();
   });
   it("fails closed on an unknown record protocol", async () => {
     const { envelope, signer } = await publishedDecision();

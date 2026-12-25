@@ -201,7 +201,7 @@ export function createJourneyTelemetryTransportV1(
       }
       const normalized = recanonicalizeJourneyTelemetryEventV1(event, vocabulary);
       write(normalized);
-      for (const metric of formatJourneyTelemetryMetricsV1(normalized, vocabulary)) {
+      for (const metric of formatJourneyTelemetryMetricsV1(normalized)) {
         write(metric);
       }
     } catch {

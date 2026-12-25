@@ -261,7 +261,7 @@ describe("Ask renderer: follow-ups the writer drafts (ADR-0053)", () => {
   it("drafts a follow-up about nothing ECHO knows: the writer runs with no evidence, and the answer says it drafted one", async () => {
     const empty = bundle([], { reason: "finished", completed: true, follow_up_requested: true });
     const run = alone({ bundle: empty, request_id: REQUEST, replies: [{
-      lists: [], blocks: [{ block: "answer", sentences: [{ text: "I drafted the task for Sam.", evidence: [] }] }], not_found: [],
+      blocks: [{ block: "answer", sentences: [{ text: "I drafted the task for Sam.", evidence: [] }] }], not_found: [],
       follow_ups: [{ task: "Call the vendor", owner: "Sam", due_on: "2026-11-20" }],
     }] });
     const rendered = await run.render();

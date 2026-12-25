@@ -232,6 +232,7 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
     expect(followUpHover(open(0.5, { owner: { ...ME, match: 'name' } }), ME.membership_id, now)).toBe('Jira ticket · Sent to you today');
     expect(followUpHover(open(4, { owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: daysAgo(1), owner_set_by: person }), ME.membership_id, now))
       .toBe('Jira ticket · With Rafael');
+    expect(followUpHover(open(4, { sent_at: null }), ME.membership_id, now)).toBe('Jira ticket · With Mina');
     expect(followUpHover(action({ state: 'unsent', sent_at: null, state_set_at: null }), ME.membership_id, now)).toBe('Meeting action · from Pilot planning · For Mina, not sent yet');
     expect(followUpHover(action({ state: 'unsent', sent_at: null, state_set_at: null, ...noOwner }), ME.membership_id, now))
       .toBe('Meeting action · from Pilot planning · No owner yet');

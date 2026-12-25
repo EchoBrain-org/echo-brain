@@ -664,25 +664,13 @@ function validateCatalog(recordsById, errors, sources, files) {
     JSON.stringify(expected)
   )
     errors.push("CMP-CATALOG component_ids do not match component records");
-  const registry = JSON.parse(
-    readFileSync(
-      join(REPO, "tools/workspace-source-boundaries.v1.json"),
-      "utf8",
-    ),
-  );
-  const catalogText = sources.get(join(DOCS, "components", "README.md"));
-  for (const retiredRoot of registry.retired_workspace_roots ?? [])
-    if (catalogText.includes(retiredRoot))
-      errors.push(
-        `component catalog mentions retired workspace ${retiredRoot}`,
-      );
+  const { workspaces } = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8"));
   const componentRoot = `${join(DOCS, "components")}/`;
   const componentText = files
     .filter((path) => path.startsWith(componentRoot))
     .map((path) => sources.get(path))
     .join("\n");
-  for (const manifest of registry.manifests) {
-    const workspace = dirname(manifest);
+  for (const workspace of workspaces) {
     if (!componentText.includes(workspace))
       errors.push(
         `component catalog does not mention registered workspace ${workspace}`,

@@ -7,8 +7,6 @@ import {
   validatePersonAnswerResponseV8,
 } from '../src/index.js';
 
-// The previous turn on Ask (ADR-0047, Ask timeline v1 C3) and what C4 removed from the contract.
-
 const ticket = {
   citation: { kind: 'ticket' as const, tool_id: 'jira', external_scope_id: 'cloud-1', ticket_id: '10482', permalink: 'https://example.atlassian.net/browse/THERM-482', text_sha256: canonicalSha256('THERM-482') },
   kind: 'ticket' as const, label: 'THERM-482: Thermal fixture fails at 45 °C', visibility: 'only_me' as const,
@@ -226,20 +224,5 @@ describe('what an answer to the previous turn carries (ADR-0047)', () => {
       clarified({ citations: [ticket] }), clarified({ parts: answered().parts }), clarified({ notice: 'Research stopped early.' }), clarified({ since: { statements: [] } }),
       answered({ choices: clarified().choices }),
     ]) expect(() => validatePersonAnswerResponseV8(value)).toThrow();
-  });
-});
-
-describe('removed from the contract (ADR-0047 C4)', () => {
-  const notFound = () => ({
-    schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'not_found', citations: [],
-    parts: [{ question: 'Q', status: 'not_found', statements: [], gap: 'Not found.' }],
-  });
-
-  it('refuses an assumption and the off_scope outcome, which only the retired A1 pipeline produced', () => {
-    expect(validatePersonAnswerResponseV8(notFound()).outcome).toBe('not_found');
-    expect(() => validatePersonAnswerResponseV8({ ...notFound(), assumption: 'You meant the DVT gate.' })).toThrow('Ask response has an unexpected shape');
-    expect(() => validatePersonAnswerResponseV8({ ...notFound(), outcome: 'off_scope' })).toThrow('Ask response is invalid');
-    // `notice` and `gap` stay.
-    expect(validatePersonAnswerResponseV8({ ...notFound(), notice: 'Research stopped early.' }).notice).toBe('Research stopped early.');
   });
 });

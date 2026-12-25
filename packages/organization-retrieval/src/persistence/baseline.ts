@@ -50,7 +50,7 @@ export const READABLE_SEARCH_LEXICAL_BASELINE_V2: ReadableSearchPlaneBaseline = 
   baseline_sql_url: new URL('../../baselines/readable-search-lexical-baseline-v2.sql', import.meta.url),
 };
 
-export function readableSearchPlaneBaselineSql(
+function readableSearchPlaneBaselineSql(
   baseline: ReadableSearchPlaneBaseline,
 ): string {
   return readFileSync(baseline.baseline_sql_url, 'utf8');

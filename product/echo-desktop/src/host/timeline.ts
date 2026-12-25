@@ -1,23 +1,6 @@
-// The Ask timeline's file (ADR-0047): one per account, beside the person
-// session, readable by its owner only. The Authority never sees it. A put
-// keeps one turn (a new one at the end, an old one in its place; a change to a
-// kept turn only in its place). Every other turn stays, however old and
-// however many, until the file would pass what this computer
-// can read back as one file; only then do the oldest go. Each write puts a
-// private temporary file in place of the old one, so a reader never meets half
-// a file.
-// A file that cannot be read at all, or is not a timeline file, reads as empty.
-// The next put starts a new file, and first keeps the one it could not read
-// beside it, as it was (`keptTimelinePath`): a hand edit with a mistake in it,
-// or a file a newer desktop wrote, is never erased by a question. One is kept
-// for an account, the newest. Inside a timeline file, one turn the page
-// cannot show is skipped on read and the others show; a put keeps it in the
-// file as it was (a newer desktop may read it), so saving a turn never loses
-// another. Only a turn an older desktop saved that no page draws now goes for
-// good. Our own sign-out deletes the account's file and its kept one; reading
-// one account's timeline deletes any other account's, so an account change
-// leaves nothing of the last one here. Kept apart from host.ts so all of it is
-// tested on a real folder.
+// A file that cannot be read is kept aside, never erased by a put: a hand edit with a mistake in it, or a file a newer desktop
+// wrote. A turn the page cannot show stays in the file as it was, as a newer desktop may read it.
+// Reading one account's timeline deletes any other account's, so an account change leaves nothing of the last one here.
 import { isPersonAnswerLabelV1, validatePersonAnswerEvidenceCitationV8, validatePersonAnswerGapDetailsV1, validateProjectIdV1 } from '@echo-brain/organization-api';
 import { subjectCitation } from '../shared/protocol.js';
 import { constants as buffer } from 'node:buffer';
@@ -28,39 +11,27 @@ import {
   ITEM_ID, type AnswerSource, type AnswerStatement, type ArrangedBlock, type AskScope, type Expect, type TimelineAnswer, type TimelineEntry, type TimelineTurn,
 } from '../shared/protocol.js';
 
-/** The folder's name, inside the person client's own data folder. */
 const TIMELINE_FOLDER = 'ask-timeline-v1';
 const KIND = 'echo-desktop-ask-timeline-v1';
 /**
- * Storage capacity: the file is read back whole as one string, and no string
- * here can be longer than the runtime's MAX_STRING_LENGTH. A UTF-8 file of at
- * most that many bytes always decodes into one, so a put keeps the file within
- * it, and a bigger file is not one a put wrote.
+ * The file is read back whole as one string, and no string can be longer than MAX_STRING_LENGTH. A UTF-8 file of at most that
+ * many bytes always decodes into one, so a bigger file is not one a put wrote.
  */
 export const MAX_TIMELINE_FILE_BYTES = buffer.MAX_STRING_LENGTH;
-/** The file's own bytes around its turns: `{"schema_version":1,"kind":"…","turns":[]}`. */
 export const TIMELINE_FILE_FRAME_BYTES = Buffer.byteLength(JSON.stringify({ schema_version: 1, kind: KIND, turns: [] }));
 
-/** Where an account's timeline is: `<person data dir>/ask-timeline-v1/<hex sha256 of "<authority> <membership_id>">.json`. */
 export function timelinePath(personDirectory: string, account: Expect): string {
   return join(personDirectory, TIMELINE_FOLDER, `${createHash('sha256').update(`${account.authority} ${account.membership_id}`).digest('hex')}.json`);
 }
 
-/**
- * Where the newest file a put could not read is kept for an account: beside
- * its timeline, as `<the same hash>.unread.json`. No timeline, temporary file
- * or other account's kept file has that name.
- */
+/** No timeline, temporary file or other account's kept file has this name. */
 export function keptTimelinePath(personDirectory: string, account: Expect): string {
   return timelinePath(personDirectory, account).replace(/\.json$/, '.unread.json');
 }
 
 /**
- * The timeline's folder, owner-only: made so when it is missing, and made so
- * again before a write (`write`). One that is a link, not a folder, or not
- * yours is never used. One open to others is never read from (`read`), but a
- * timeline in it still goes when it should (`delete`): its mode never keeps
- * one that our own sign-out or an account change removes.
+ * A folder that is a link, or not yours, is never used. One open to others is never read from, but a timeline in it still goes
+ * on `delete`: its mode never keeps one that our own sign-out or an account change removes.
  */
 function folder(personDirectory: string, use: 'read' | 'write' | 'delete'): string | null {
   const path = join(personDirectory, TIMELINE_FOLDER);
@@ -79,17 +50,11 @@ function folder(personDirectory: string, use: 'read' | 'write' | 'delete'): stri
   }
 }
 
-/** A turn as the file holds it, whether or not this page can show it: what a put needs to keep it in its place and prune it. */
+/** A turn as the file holds it, whether or not this page can show it. */
 type StoredTurn = Json & { readonly id: string; readonly asked_at: string };
 const stored = (value: unknown): value is StoredTurn => record(value) && typeof value.id === 'string' && time(value.asked_at);
 
-/**
- * Every turn the account's file holds, oldest first, as it holds them, less
- * those an older desktop saved that no page draws now; each id once, its
- * first. A missing file holds none; one unreadable or not a timeline file
- * gives `null` (the next put keeps it aside and starts a new one), and fails
- * when read `strict`ly.
- */
+/** `null` when the file cannot be read or is not a timeline file: the next put keeps it aside and starts a new one. */
 function storedTurns(personDirectory: string, account: Expect, strict = false): StoredTurn[] | null {
   const unread = (why: string): null => { if (strict) throw new Error(why); return null; };
   if (folder(personDirectory, 'read') === null) return unread('The Ask timeline folder cannot be read');
@@ -109,12 +74,7 @@ function storedTurns(personDirectory: string, account: Expect, strict = false): 
   }
 }
 
-/**
- * The account's turns the page can show, oldest first. One it cannot is
- * skipped, never the others; a missing or unreadable file is empty. A label
- * not in form is left out and its turn shows: a label that fails is dropped
- * wherever it is found (R2), never the answer it came with.
- */
+/** One turn the page cannot show is skipped, never the others. A label not in form is dropped, never the answer it came with. */
 export function readTimeline(personDirectory: string, account: Expect): TimelineEntry[] {
   return (storedTurns(personDirectory, account) ?? []).map(({ label, ...row }) => {
     if (record(row.answer) && 'quote_only' in row.answer) row.answer = row.answer.quote_only;
@@ -125,10 +85,6 @@ export function readTimeline(personDirectory: string, account: Expect): Timeline
   }).filter((turn): turn is TimelineEntry => turn !== null);
 }
 
-/**
- * The turns a timeline keeps, in their order: all of them while the file holds
- * them in `bytes`, else the newest that fit, and always the newest one.
- */
 export function pruneTurns<T>(turns: readonly T[], bytes = MAX_TIMELINE_FILE_BYTES): T[] {
   // Each turn with the comma after it.
   const sizes = turns.map(turn => Buffer.byteLength(JSON.stringify(turn)) + 1);
@@ -138,12 +94,7 @@ export function pruneTurns<T>(turns: readonly T[], bytes = MAX_TIMELINE_FILE_BYT
   return turns.slice(from);
 }
 
-/**
- * Appends a new turn or updates an existing one in its original thread.
- * A `known` update requires a readable file and skips a turn that has since
- * been pruned. A late pending save cannot overwrite a completed answer. A file
- * that could not be read is kept aside before the new one is written.
- */
+/** A `known` update skips a turn that has since been pruned. A late pending save cannot overwrite a completed answer. */
 export function putTimeline(personDirectory: string, account: Expect, turn: TimelineEntry, known = false): void {
   const directory = folder(personDirectory, 'write');
   if (directory === null) throw new Error('The Ask timeline folder is not private');
@@ -172,12 +123,7 @@ export function putTimeline(personDirectory: string, account: Expect, turn: Time
   writeTimeline(directory, path, pruneTurns(turns));
 }
 
-/**
- * Moves a file a put could not read to its kept name, as it was and
- * owner-only, in place of an earlier kept one. Only a file of its own: a link
- * or a folder there is left for the write, as before. No file there is nothing
- * to keep; one that cannot be kept fails the put before anything is written.
- */
+/** One that cannot be kept fails the put before anything is written. */
 function keepUnread(path: string, kept: string): void {
   try {
     if (!lstatSync(path).isFile()) return;
@@ -188,7 +134,6 @@ function keepUnread(path: string, kept: string): void {
   }
 }
 
-/** Replaces the file atomically and syncs its directory before returning. */
 function writeTimeline(directory: string, path: string, turns: StoredTurn[]): void {
   const bytes = Buffer.from(JSON.stringify({ schema_version: 1, kind: KIND, turns }), 'utf8');
   const temporary = join(directory, `.${randomBytes(12).toString('hex')}.tmp`);
@@ -196,7 +141,7 @@ function writeTimeline(directory: string, path: string, turns: StoredTurn[]): vo
   const descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
     try {
-      // A write may take only part of what it is given: written on from where it stopped, until every byte is.
+      // A write may take only part of what it is given.
       for (let written = 0; written < bytes.length;) {
         const took = writeSync(descriptor, bytes, written, bytes.length - written);
         if (took <= 0) throw new Error('The Ask timeline could not be written');
@@ -214,7 +159,7 @@ function writeTimeline(directory: string, path: string, turns: StoredTurn[]): vo
   syncFolder(directory);
 }
 
-/** A folder's entries on disk: a file renamed into it stays renamed after a crash. */
+/** A file renamed into the folder stays renamed after a crash only once the folder itself is synced. */
 function syncFolder(path: string): void {
   const descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
@@ -224,14 +169,13 @@ function syncFolder(path: string): void {
   }
 }
 
-/** Our own sign-out: the account's file goes, and the one kept for it. */
 export function deleteTimeline(personDirectory: string, account: Expect): void {
   if (folder(personDirectory, 'delete') === null) return;
   rmSync(timelinePath(personDirectory, account), { force: true });
   rmSync(keptTimelinePath(personDirectory, account), { force: true });
 }
 
-/** An account change: every other account's file goes, the one kept for it, and anything a put left half done. */
+/** Every other account's file, the one kept for it, and anything a put left half done. */
 export function deleteOtherTimelines(personDirectory: string, account: Expect): void {
   const directory = folder(personDirectory, 'delete');
   if (directory === null) return;
@@ -244,7 +188,7 @@ export function deleteOtherTimelines(personDirectory: string, account: Expect): 
 
 type Json = Record<string, unknown>;
 const record = (value: unknown): value is Json => value !== null && typeof value === 'object' && !Array.isArray(value);
-// No length or count of its own: the file's size bounds a turn, and the answer's contract was checked when it came.
+// The file's size bounds a turn, and the answer's contract was checked when it came.
 const string = (value: unknown): value is string => typeof value === 'string';
 const index = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const indexes = (value: unknown): value is number[] => Array.isArray(value) && value.every(index);
@@ -265,12 +209,6 @@ function statement(value: unknown): value is AnswerStatement {
 }
 const statements = (value: unknown): value is AnswerStatement[] => Array.isArray(value) && value.every(statement);
 
-/**
- * A source, by what the page reads of its kind to show and open it: anything
- * else would break the page that shows it. What it cited is kept as the
- * answer had it, with the evidence citation whose kind says whether a check
- * asks about it.
- */
 function source(value: unknown): value is AnswerSource {
   if (!record(value) || !string(value.label)) return false;
   if (value.cited !== undefined && !(record(value.cited) && record(value.cited.citation) && string(value.cited.citation.kind))) return false;
@@ -289,25 +227,16 @@ function source(value: unknown): value is AnswerSource {
   }
 }
 
-/** A table, as the page draws it: its columns, its caption, and each row's cells and citations. */
 function table(block: Json): boolean {
   return Array.isArray(block.columns) && block.columns.every(column => string(column)) && (block.caption === undefined || string(block.caption))
     && Array.isArray(block.rows) && block.rows.every(row => record(row) && Array.isArray(row.cells) && row.cells.every(cell => string(cell)) && indexes(row.citation_indexes));
 }
 
-/** Whether `places` are sentences of a part that has `count`, by their place. */
 const within = (places: unknown, count: number) => indexes(places) && places.every(place => place < count);
 
-/** One item a sentence: as many `items` as the block has sentences (checked first), each what the page reads of it. */
 const each = (block: Json, items: unknown, item: (entry: Json) => boolean) => Array.isArray(items) && items.length === (block.statements as unknown[]).length
   && items.every(entry => record(entry) && item(entry));
 
-/**
- * What the page reads of each kind of block a writer arranges a part in
- * (answer layout v2, ADR-0051), once its sentences and title are checked: a
- * timeline has an event and a card a fact for each of its sentences, and a
- * quote has one sentence.
- */
 const ARRANGED: Readonly<Record<ArrangedBlock['kind'], (block: Json) => boolean>> = {
   answer: () => true, text: () => true, points: block => typeof block.ordered === 'boolean', table,
   timeline: block => each(block, block.events, event => string(event.date) && string(event.text) && (event.who === undefined || string(event.who))),
@@ -316,12 +245,7 @@ const ARRANGED: Readonly<Record<ArrangedBlock['kind'], (block: Json) => boolean>
   quote: block => (block.statements as unknown[]).length === 1 && string(block.text) && (block.from === undefined || string(block.from)),
 };
 
-/**
- * A part's blocks (answer layout v2, ADR-0051), each with its sentences among
- * the part's own and its title a text: the page reads an item by its
- * sentence's place. A kind the page draws has what it reads of it; one it
- * does not know is shown as its sentences' text.
- */
+/** A kind the page does not know is kept: it is shown as its sentences' text. */
 function arranged(value: unknown, count: number): boolean {
   return Array.isArray(value) && value.every(block => record(block) && typeof block.kind === 'string'
     && within(block.statements, count) && (block.title === undefined || string(block.title))
@@ -332,18 +256,10 @@ function gapDetails(value: unknown): boolean {
   try { validatePersonAnswerGapDetailsV1(value); return true; } catch { return false; }
 }
 
-/**
- * The follow-ups an answer drafted (ADR-0053): their ids alone, at least one and each once. The page reads each card live
- * whenever the turn shows, so a saved turn never keeps what one said.
- */
+/** Ids alone: the page reads each card live whenever the turn shows, so a saved turn never keeps what one said. */
 const followUps = (value: unknown): boolean => Array.isArray(value) && value.length >= 1
   && value.every(id => string(id) && ITEM_ID.test(id)) && new Set(value).size === value.length;
 
-/**
- * An answer as the timeline keeps it: what the page reads back of a turn
- * (TimelineAnswer). A part with statements has them in blocks (answer layout
- * v2, ADR-0051), and one with none has nothing to arrange.
- */
 function answer(value: unknown): value is TimelineAnswer {
   if (!record(value) || !scope(value.scope) || !OUTCOMES.has(value.outcome)) return false;
   if (!Array.isArray(value.sources) || !value.sources.every(source)) return false;
@@ -355,11 +271,8 @@ function answer(value: unknown): value is TimelineAnswer {
 }
 
 /**
- * A turn an older desktop saved that no page draws now, dropped on read while
- * the rest of its file stays: one asked in Mine (ADR-0049), or one with a part
- * whose statements have no blocks, plain or laid out by answer layout v1
- * (ADR-0045, ADR-0051). Release 1441d68 still keeps and rewrites Mine turns
- * asked around 2026-10-26 to 10-31; the first put after them leaves them out.
+ * A turn an older desktop saved that no page draws now: one asked in Mine, or one whose statements have no blocks. Release
+ * 1441d68 still keeps and rewrites Mine turns; the first put after them leaves them out.
  */
 function retired(turn: unknown): boolean {
   const parts = record(turn) && record(turn.answer) && Array.isArray(turn.answer.parts) ? turn.answer.parts : [];
@@ -389,7 +302,6 @@ export function timelineEntry(value: unknown): TimelineEntry | null {
     ...(value.needs_clarification === true ? { needs_clarification: true } : {}) };
 }
 
-/** A completed turn as a put writes it. */
 export function timelineTurn(value: unknown): TimelineTurn | null {
   if (!record(value) || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !string(value.question)
       || !scope(value.scope) || !answer(value.answer) || !validClarification(value)) return null;
@@ -401,11 +313,10 @@ export function timelineTurn(value: unknown): TimelineTurn | null {
   if (value.typed !== undefined && !string(value.typed)) return null;
   if (value.authored !== undefined && typeof value.authored !== 'boolean') return null;
   if (value.follows !== undefined && value.follows !== null && !(string(value.follows) && ID.test(value.follows))) return null;
-  // Its thread is a turn's id; `carried` holds turns and `continues` threads, each once (ADR-0056, ADR-0057).
   if (value.thread !== undefined && !(string(value.thread) && ID.test(value.thread))) return null;
   if (![value.carried, value.continues].every(ids => ids === undefined || (Array.isArray(ids) && ids.every(id => string(id) && ID.test(id))
       && new Set(ids).size === ids.length))) return null;
-  // Its label in form; whose words it may use is the page's to check each time it reads it (R2).
+  // Whose words a label may use is the page's to check each time it reads it.
   if (value.label !== undefined && !isPersonAnswerLabelV1(value.label)) return null;
   const subjects = value.subject_citations;
   if (subjects !== undefined) {

@@ -1,4 +1,4 @@
-import { canonicalSha256, type JsonValue, type Sha256Digest } from '@echo-brain/federation-protocol';
+import { canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
 import { asRecord, assertExactKeys, assertDigest, assertPositiveSafeInteger, assertTimestamp, canonicalSnapshot } from './validation-support.js';
 import { organizationProtocolValidationFailure as fail } from './validation-error.js';
 import { MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES } from './record-payload.js';
@@ -81,7 +81,7 @@ const SLACK_COMMAND = /^slack:[A-Za-z0-9._:-]+$/;
  */
 export function approvalRecordIdV2(proposalApprovalId: string, projectIds: readonly string[], isPrivate = false): string {
   return `apr_${canonicalSha256({ kind: APPROVAL_ROUTE_KIND_V1, approval_id: proposalApprovalId, project_ids: [...projectIds],
-    ...(isPrivate ? { private: true } : {}) } as unknown as JsonValue).slice(7)}`;
+    ...(isPrivate ? { private: true } : {}) }).slice(7)}`;
 }
 
 /** Its approver alone reads it, though it is filed in projects. */
@@ -130,13 +130,13 @@ export function approvalDecisionSubsetSnapshotV2(proposal: unknown, group: Appro
   const payload = { ...snapshot.approved_payload, brief: { ...brief, decisions: brief.decisions.filter(signal => ids.has(signal.id)).map(unquoted),
     actions: brief.actions.filter(signal => ids.has(signal.id)).map(unquoted), rationales } };
   return validateApprovedDecisionSnapshotV2({ ...snapshot, approval_id: group.approval_id,
-    final_content_sha256: canonicalSha256(payload as unknown as JsonValue), approved_payload: payload });
+    final_content_sha256: canonicalSha256(payload), approved_payload: payload });
 }
 
 function exact(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
   const row = asRecord(value, label); assertExactKeys(row, keys, label); return row;
 }
-const same = (a: unknown, b: unknown) => canonicalSha256(a as JsonValue) === canonicalSha256(b as JsonValue);
+const same = (a: unknown, b: unknown) => canonicalSha256(a) === canonicalSha256(b);
 
 function policy(value: unknown): ApprovalDecisionPolicyIdV1 {
   if (value !== RESTRICTED_REVIEWER_PERSON_POLICY_ID && value !== PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID) fail('Approval decision audience is Only me or projects');
@@ -175,7 +175,7 @@ function eventOf(value: unknown): ApprovalDecisionEventV2 {
   const consequence = consequenceOf(event.policy_consequence);
   assertDigest(event.policy_consequence_sha256, 'Approval decision event consequence digest');
   if (event.policy_contract_sha256 !== policyContract(policyId) || consequence.policy_id !== policyId
-    || event.policy_consequence_sha256 !== canonicalSha256(consequence as unknown as JsonValue)) fail('Approval decision event policy consequence is invalid');
+    || event.policy_consequence_sha256 !== canonicalSha256(consequence)) fail('Approval decision event policy consequence is invalid');
   return Object.freeze({ kind: 'approved', approved_snapshot: snapshot, approved_snapshot_sha256: event.approved_snapshot_sha256 as Sha256Digest, policy_id: policyId,
     policy_contract_sha256: event.policy_contract_sha256 as Sha256Digest, policy_consequence: consequence, policy_consequence_sha256: event.policy_consequence_sha256 as Sha256Digest });
 }
@@ -231,7 +231,7 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
     prior = at;
   });
   const reference = ref as unknown as ApprovalDecisionRefV2;
-  return Object.freeze({ approval_decision_ref_v2: reference, event, semantic_idempotency_key: canonicalSha256(reference as unknown as JsonValue) });
+  return Object.freeze({ approval_decision_ref_v2: reference, event, semantic_idempotency_key: canonicalSha256(reference) });
 }
 
 function result(input: ValidatedApprovalDecisionRecordInputV2): ValidatedRecordInputV4 {
