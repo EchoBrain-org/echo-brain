@@ -12,11 +12,19 @@ status: proposed
 supersedes: []
 superseded_by: []
 updates:
+  - ADR-0002
+  - ADR-0006
   - ADR-0013
   - ADR-0024
   - ADR-0033
+  - ADR-0042
   - ADR-0044
+  - ADR-0046
+  - ADR-0047
   - ADR-0048
+  - ADR-0055
+  - ADR-0056
+  - ADR-0057
 ---
 
 # ADR-0061: Authority V20 accepts only fresh state and drops storage no code reads
@@ -62,6 +70,67 @@ takes the last one.
    its binding to the signed receipt are the same.
    [ADR-0024](ADR-0024-person-list-open-and-mine-scope.md) names the old
    column.
+9. A stored note or document no longer carries a request version or a single
+   project column, and the quarantine names a note by its organization and
+   note id.
+10. Jira's connection file is bound to its Authority lineage, cloud ID and
+    integration, as Confluence's already was, and the Authority does not start
+    with a file that belongs to another.
+11. The meeting capture store no longer repairs files left by older releases.
+12. The decision table keeps its reviewer, audience, immutable and delete
+    triggers. The staged, routes, unpublished and receipt triggers are gone.
+    `decide()` checks the routes and the staged proposal in the same
+    synchronous call that writes the decision, and the publisher checks each
+    receipt in the transaction that writes it.
+    [ADR-0046](ADR-0046-private-meetings-and-item-routing.md) names the routes
+    trigger as evidence; `approval-core-v1.test.ts` now holds that rule.
+13. A record envelope no longer carries `source_provenance_sha256` and
+    `processor_provenance_sha256`. The objects they hashed are in the same
+    signed body.
+14. An approved snapshot holds its version, kind, approval id and payload, and
+    the payload holds the brief and its source. The payload's `reviewed_at`,
+    `alternatives`, `links` and `surface` are gone, and so are the snapshot's
+    `payload_contract_id` and its two content digests.
+15. The signer answers without a wait, and an append reads the head, signs the
+    record and writes it in one transaction. The receipt is still signed after
+    that transaction commits.
+16. The two byte pins from before private routes
+    ([ADR-0049](ADR-0049-only-me-is-a-lock.md)) are gone with the records they
+    protected.
+17. The one retry after a wrong Google account is a column on the sign-in
+    attempt, `wrong_account_retry_used`, 0 or 1, and never lowered;
+    [ADR-0002](ADR-0002-external-oidc-person-sessions.md) kept it in the
+    redemption claim id and said it creates no schema field. The attempt still
+    ends after ten minutes.
+18. The database no longer repeats the four sign-in lifetimes, and the trigger
+    on credential lifetimes is gone; in code, only `person-session-rules.ts`
+    states them, at the lengths ADR-0002 sets.
+19. An impact check has no lease; start-up queues again every check left
+    running and counts no attempt for it.
+    [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) says the lease renews on
+    progress.
+20. The Ask audit store copies named fields and no longer checks an entry or a
+    release again, which [ADR-0042](ADR-0042-research-tool-contract.md) says
+    it does; it still refuses a live release for another organization, person
+    or membership. A cancelled or timed-out Ask stores null hashes, where
+    [ADR-0006](ADR-0006-permission-aware-clean-v1-completion.md) asks for both
+    on every answer row.
+21. The desktop's Ask timeline file is version 2 (kind
+    `echo-desktop-ask-timeline-v2`); a file of another version shows an empty
+    Ask and is kept aside unread at the next question, a turn the page cannot
+    show stays in the file, and this updates
+    [ADR-0047](ADR-0047-ask-timeline.md), [ADR-0056](ADR-0056-ask-threads.md)
+    and [ADR-0057](ADR-0057-ask-memory.md).
+22. Every saved Ask turn must carry `authored`, `typed`, `follows`, `thread`
+    and `carried`, so the desktop no longer guesses a turn's thread or whether
+    its question was typed.
+23. A saved clarification is now a list of the replies the person sent, in
+    place of one joined text with a second field of offsets.
+24. The mark `citations_complete` is gone from saved turns, because every turn
+    the desktop writes had it.
+25. The saved action `everywhere` and its rules are gone, because nothing has
+    started an Ask everywhere since a project page became where Ask starts and
+    only a version 1 file could still hold one.
 
 ## Migration, rollback, and evidence
 
