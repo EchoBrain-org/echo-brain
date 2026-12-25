@@ -69,7 +69,7 @@ export function runOrganizationAuthorityExtractionAttemptCli(arguments_: readonl
   const ledger = join(command.state, "extraction-attempts.sqlite");
   const write = (value: Record<string, unknown>) => io.stdout(`${canonicalJson({
     schema_version: 1, kind: "echo-extraction-attempt-recovery-v1", ...value,
-  } as never)}\n`);
+  })}\n`);
   // Inspection and retries cannot silently initialize a missing history.
   if (!existsSync(ledger)) {
     if (command.action === "status") { write({ action: "status", ledger_present: false, attempts: [] }); return 0; }

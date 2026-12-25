@@ -393,7 +393,7 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
       .askWithLiveProgress('What did we decide?', undefined, undefined, event => progress.push(event));
     stream.write(frames(STEPS.slice(0, 1)));
     await vi.waitFor(() => expect(progress).toHaveLength(1));
-    const claim = store.claimRefresh();
+    const claim = store.tryClaimRefresh()!;
     const read = vi.spyOn(PersonSessionStore.prototype, 'read');
     stream.write(frames(STEPS.slice(1, 2)));
     await vi.waitFor(() => expect(read.mock.results.some(result => result.type === 'throw')).toBe(true));

@@ -4,9 +4,7 @@ import {
   validatePersonMeetingResultV2, validatePersonRunsRequestV1, validatePersonRunsResultV1, validatePersonUpdateRequestId, validatePersonUploadContextId, validateProjectIdV1,
   validatePersonReviewRequestV1,
 } from '@echo-brain/organization-api';
-// The person host: an Electron utility process that runs the TypeScript person
-// client in-process. It is the only process that reads the session or holds a
-// token; what it posts back is a token-free view model or a failure code.
+// The only process that reads the session or holds a token: what it posts back is a token-free view model or a failure code.
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +37,6 @@ const home = process.env.ECHO_HOME;
 if (!entry || !home) throw new Error('The person host needs ECHO_PERSON_CLIENT_ENTRY and ECHO_HOME');
 
 interface SessionStore { read(): { session: { access_expires_at: string } } }
-/** Where the person client keeps its session: its folder, which also holds the Ask timeline (ADR-0047), and the files of a refresh. */
 interface SessionPaths { directory: string; refresh_claim: string; refreshing: string }
 interface ClientModules {
   cli: PersonCli;
@@ -58,8 +55,7 @@ async function load(): Promise<ClientModules> {
   const dependencies: Record<string, unknown> = {
     home_directory: home,
     open_authorization_url: (url: string) => {
-      // Main opens only what externalUrl allows: anything else never opened,
-      // so the client must not wait on it. The renderer never sees the URL.
+      // Main opens only what externalUrl allows, so the client must not wait on anything else.
       if (externalUrl(url) === null) return false;
       port.postMessage({ notice: 'open-external', payload: { url } });
       return true;
@@ -67,7 +63,6 @@ async function load(): Promise<ClientModules> {
   };
   let now = () => Date.now();
   if (__ECHO_TEST_HOOK__ && process.env.ECHO_DESKTOP_TEST_FIXTURES) {
-    // Belt and braces with main: the fixture never writes into the real home.
     if (sameFolder(home!, homedir())) throw new Error('The test Authority needs a private ECHO_HOME');
     const test = await import('../../test/fixtures/authority.js');
     const hook = test.installTestAuthority(home!, process.env.ECHO_DESKTOP_TEST_FIXTURES, sessions.PersonSessionStore);
@@ -79,9 +74,8 @@ async function load(): Promise<ClientModules> {
     dependencies, now,
   };
 }
-// Private note text left behind by a host stopped mid-send. Only an hour old,
-// well past a send's time limit: another host (the installed app, a dev or test
-// run) may be sending from its folder now.
+// Another host (the installed app, a dev or test run) may be sending
+// from its folder now, so only an hour-old folder goes.
 try {
   for (const name of readdirSync(tmpdir())) {
     if (!name.startsWith('echo-note-')) continue;
@@ -99,37 +93,30 @@ const LOCAL: ReadonlySet<HostMethodName> = new Set<HostMethodName>(['app.status'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const MEMBERSHIP_ID = new RegExp(`^mem_${UUID}$`);
 const ASK_CANCEL_ID = new RegExp(`^${UUID}$`);
-/** A page cursor, as the API writes one. */
 const CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 /** A list's or an opened item's cursor, as person list and open write one. */
 const REF_CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
-/** Writes this host has handed to the client and not yet heard back on. */
 const inFlight = new Set<string>();
-/** Active Ask aborts, keyed by a renderer-issued id that never reaches the Authority. */
 const activeAsks = new Map<string, AbortController>();
 
-/** A project's name as the API takes it: one line, trimmed, NFC, of any length (the request bound carries it). */
 function projectName(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const name = value.normalize('NFC').trim();
   return name === '' || /[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(name) ? null : name;
 }
 
-/** An employee's name and email, bounded; the client checks them exactly before anything is sent. */
-/** An email address's own maximum (RFC 5321); a name has no length of its own. */
+/** RFC 5321's maximum. */
 const EMAIL_MAX_CHARACTERS = 254;
 function employeeText(value: unknown, maximum = Number.POSITIVE_INFINITY): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-/** Whether what the page sent is what the API's validator takes, as the client checks it again. */
 function valid(validate: (value: unknown) => unknown, value: unknown): boolean {
   try { validate(value); return true; } catch { return false; }
 }
 
 /** Values the page supplied go in `--name=value` form: a leading '-' stays text. */
 function option(name: string, value: string): string { return `--${name}=${value}`; }
-/** The client's own account pin: every account-scoped call carries the account the page shows. */
 function expected(expect: Expect): string[] {
   return [option('expected-membership-id', expect.membership_id), option('expected-authority', expect.authority)];
 }
@@ -169,8 +156,6 @@ async function gated<T>(run: () => Promise<T>, method: HostMethodName, refreshFa
     let release!: () => void;
     exclusive = new Promise(resolve => { release = resolve; });
     try {
-      // A refresh that ended the session, or one that never left the machine,
-      // stops the call (refreshStops).
       const refresh = await cli(['session-refresh']);
       if (refreshFailed && refreshStops(refresh, isDue())) return refreshFailed(refresh);
     } finally {
@@ -204,10 +189,7 @@ async function readStatus(): Promise<AppStatus | null> {
   try { return statusView(lastJson(run.stdout)); } catch { return null; }
 }
 
-/**
- * While another process (the terminal CLI) refreshes, the session file is set
- * aside and the client reads as signed out.
- */
+/** While another process (the terminal CLI) refreshes, the session file is set aside and the client reads as signed out. */
 async function refreshRunningElsewhere(): Promise<boolean> {
   const { paths } = await modules;
   return existsSync(paths.refresh_claim) && existsSync(paths.refreshing);
@@ -226,13 +208,6 @@ function sameAccount(current: AppStatus | null, expect: Expect): boolean {
   return current?.account?.authority === expect.authority && current.account.membership_id === expect.membership_id;
 }
 
-/**
- * Runs a command for the account the renderer is showing, never another: the
- * client takes that account as its pin and refuses the run under any other, or
- * none, before it sends anything and again once it ends. While another process
- * refreshes, the client reads as signed out: a run refused for that before it
- * went out runs again once the refresh is over (at most 3 s).
- */
 async function forAccount<T>(
   method: HostMethodName, expect: Expect, argv: readonly string[], view: (stdout: string) => T, requestId?: string, abortSignal?: AbortSignal,
   write = WRITE_METHODS.has(method), onLine?: (line: string) => void, stdin?: string,
@@ -254,8 +229,6 @@ async function forAccount<T>(
     if (write && requestId !== undefined) inFlight.delete(requestId);
   }
   if (refused) {
-    // Signed out by the call's own refresh, it says why. Refused once it ended, a
-    // write may have gone out before the session ended or switched: never call it saved or not.
     return fail({ code: refused.code, retryable: false, ...(write ? { mutation_outcome: refused.sent ? 'unknown' as const : 'not_submitted' as const } : {}),
       ...(requestId === undefined ? {} : { request_id: requestId }) });
   }
@@ -274,14 +247,9 @@ async function forAccount<T>(
   }
 }
 
-/** The timeline's reads and writes, one after another in the order they came: a turn's later put never lands under an earlier one. */
+/** One after another, so a turn's later put never lands under an earlier one. */
 let timelineWork: Promise<unknown> = Promise.resolve();
 
-/**
- * A call on this computer's own files, for the account the renderer is
- * showing and never another: the Ask timeline (ADR-0047). The client is asked
- * only who is signed in. Each waits for the one before it.
- */
 function onDevice<T>(expect: Expect, work: (personDirectory: string) => T): Promise<Result<T>> {
   const done = timelineWork.then(async (): Promise<Result<T>> => {
     const current = await status();
@@ -298,7 +266,7 @@ function onDevice<T>(expect: Expect, work: (personDirectory: string) => T): Prom
   return done;
 }
 
-/** Google in the browser, then the new session. Only the phase crosses to the renderer; the sign-in URL never does. */
+/** Only the phase crosses to the renderer; the sign-in URL never does. */
 async function login(identity: string[], fallback: string): Promise<Result<AppStatus>> {
   const run = await cli(['login', ...identity, '--open-browser'], line => {
     for (const value of jsonLines(line)) {
@@ -316,10 +284,6 @@ async function login(identity: string[], fallback: string): Promise<Result<AppSt
   return current === null ? code('unavailable') : ok(current);
 }
 
-/**
- * A set of projects as the client takes it: canonical JSON, the IDs sorted
- * and unique, any number. Null for anything else.
- */
 function projectSet(value: unknown, minimum: number): string | null {
   if (!Array.isArray(value) || value.length < minimum) return null;
   if (!value.every(id => valid(validateProjectIdV1, id))) return null;
@@ -327,11 +291,7 @@ function projectSet(value: unknown, minimum: number): string | null {
   return sorted.some((id, index) => index > 0 && id === sorted[index - 1]) ? null : JSON.stringify(sorted);
 }
 
-/**
- * Who can read a capture, and the projects it is filed in. The two are
- * independent: filing never widens who can read it. Null for anything the
- * page should not have sent.
- */
+/** Filing never widens who can read a capture. */
 function audienceArgs(audience: Audience | undefined, projectIds: unknown): string[] | null {
   const filed = projectSet(projectIds ?? [], 0);
   if (filed === null || audience === null || typeof audience !== 'object') return null;
@@ -348,36 +308,30 @@ function audienceArgs(audience: Audience | undefined, projectIds: unknown): stri
   }
 }
 
-/** A list's scope: what only you can read, or one project. Never all you may read: the app lists only these. Null for anything else. */
 function listScopeArgs(scope: ListScope | undefined): string[] | null {
   if (scope === null || typeof scope !== 'object') return null;
   if (scope.kind === 'only-me') return ['--only-me'];
   return scope.kind === 'project' && valid(validateProjectIdV1, scope.project_id) ? [option('project', scope.project_id)] : null;
 }
 
-/** An item's ref as the client takes it, built only from a known kind and an id of that kind's shape. Null for anything else. */
 function refArgument(ref: ItemRef | undefined): string | null {
   if (ref === null || typeof ref !== 'object' || typeof ref.id !== 'string') return null;
   const value = `${ref.kind}:${ref.id}`;
   return valid(validatePersonItemRefV1, value) ? option('ref', value) : null;
 }
 
-/** No cursor, or one of a list's or an opened item's pages. */
 function cursorOk(cursor: unknown): cursor is string | undefined {
   return cursor === undefined || (typeof cursor === 'string' && REF_CURSOR.test(cursor));
 }
 
-/** Ten at a time, from where the last page ended. */
 function page(cursor: string | undefined): string[] {
   return cursor === undefined ? ['--limit=10'] : ['--limit=10', option('cursor', cursor)];
 }
 
-/** A project, and the cursor of a page the host gave: anything else is refused before the client sees it. */
 function pageable(projectId: unknown, cursor: unknown): boolean {
   return valid(validateProjectIdV1, projectId) && (cursor === undefined || (typeof cursor === 'string' && CURSOR.test(cursor)));
 }
 
-/** The command for one project change, or null for anything the page should not have sent. */
 function changeArgs(change: ProjectChange | undefined, requestId: string): string[] | null {
   if (!change || typeof change !== 'object' || !valid(validateProjectIdV1, change.project_id)) return null;
   const common = [option('project-id', change.project_id), option('request-id', requestId)];
@@ -412,7 +366,6 @@ function changeArgs(change: ProjectChange | undefined, requestId: string): strin
 
 type Params<M extends HostMethodName> = HostMethods[M]['params'];
 
-/** Every call but ask.cancel, which the port answers at once. `alive` restarts the call's silence (an Ask's every printed line). */
 async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unknown, abortSignal?: AbortSignal, alive: () => void = () => undefined): Promise<Result<unknown>> {
   switch (method) {
     case 'app.status': {
@@ -436,7 +389,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
         stdout => projectPageView(lastJson(stdout)));
     }
     case 'changes.read': {
-      // The person client prints the change check as its last line.
       const { expect } = params as Params<'changes.read'>;
       return forAccount(method, expect, ['changes'], stdout => {
         try { return validatePersonChangesV1(lastJson(stdout)); } catch { throw new ViewError(); }
@@ -450,8 +402,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['list', ...where, ...(cursor ? [option('cursor', cursor)] : [])], stdout => listView(lastJson(stdout), asked));
     }
     case 'open.ref': {
-      // Opened under your current access, wherever it was listed, a page at a time. A meeting is read with ask.record, whole,
-      // as the source pane reads it.
       const { expect, ref, cursor } = params as Params<'open.ref'>;
       const argument = refArgument(ref);
       if (argument === null || ref.kind === 'meeting' || !cursorOk(cursor)) return code('invalid_request');
@@ -469,7 +419,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       }, 'request_id' in request ? request.request_id : undefined, undefined, request.op !== 'open', undefined, JSON.stringify(request));
     }
     case 'documents.save': {
-      // Main put the chosen file here in place of the page's handle.
       const { expect, document_id } = params as Params<'documents.save'>;
       const out = (params as { out?: unknown }).out;
       if (typeof out !== 'string' || !valid(validatePersonDocumentIdV1, document_id)) return code('invalid_request');
@@ -540,7 +489,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       if ((query !== undefined && typeof query !== 'string') || (cursor !== undefined && (typeof cursor !== 'string' || !CURSOR.test(cursor)))) {
         return code('invalid_request');
       }
-      // No name: the first people, by name. Ten at a time, as a project's members.
       const name = query === undefined ? '' : askText(query);
       return forAccount(method, expect, ['directory', ...(name === '' ? [] : [option('query', name)]), ...page(cursor)],
         stdout => directoryView(lastJson(stdout)));
@@ -566,7 +514,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'employees.invite':
     case 'employees.reissue': {
-      // Main put the invitation's file here, in the private folder it made, in place of the page's handle.
       const { expect, email } = params as Params<'employees.reissue'>;
       const name = (params as { name?: unknown }).name;
       const out = (params as { out?: unknown }).out;
@@ -586,7 +533,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       const { expect, request_id, text, audience, project_ids } = params as Params<'notes.submit'>;
       const title = noteTitle(text);
       const readers = audienceArgs(audience, project_ids);
-      // A note has no size of its own; the Authority's note request bound is the only one.
       if (title === '' || Buffer.byteLength(text) > PERSON_UPDATE_REQUEST_MAX_BYTES_V1 || readers === null) return code('invalid_request', true, request_id);
       // The client saves a file unchanged; write the exact text privately.
       const folder = mkdtempSync(join(tmpdir(), 'echo-note-'));
@@ -627,10 +573,8 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       if (scope?.kind !== 'global' && scope?.kind !== 'project') return code('invalid_request');
       const text = askText(question);
       if (text === '') return code('invalid_request');
-      // Context beside the question (C3, ADR-0056): what the client would refuse is left out (askContext).
       const { previous, threads, refused } = askContext(earlier, others, text, scope);
       if (__ECHO_TEST_HOOK__) for (const left of refused) console.error(`[client] ask ${left} refused; asking without`);
-      // An Ask's steps reach the page as they are printed (ask.ts); every line it prints, a heartbeat's included, shows it is alive.
       const steps = abortSignal !== undefined
         ? askProgressLines(cancel_id, expect, abortSignal, notice => port.postMessage({ notice: 'ask.progress', payload: notice }),
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
@@ -641,7 +585,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'timeline.read': {
       const { expect } = params as Params<'timeline.read'>;
-      // Reading an account's timeline is where an account change shows on this computer: any other account's file goes (ADR-0047).
       return onDevice(expect, directory => {
         deleteOtherTimelines(directory, expect);
         return { turns: readTimeline(directory, expect) };
@@ -651,11 +594,9 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       const { expect, turn: given, known } = params as Params<'timeline.put'>;
       const turn = timelineEntry(given);
       if (turn === null || (known !== undefined && known !== true)) return code('invalid_request');
-      // Pruned by this computer's clock, the one the page asked by.
       return onDevice(expect, directory => { putTimeline(directory, expect, turn, known === true); return {}; });
     }
     case 'ask.check': {
-      // The person client prints the check as its last line.
       const { expect, items } = params as Params<'ask.check'>;
       const request = askCheckRequest(items);
       if (request === null) return code('invalid_request');
@@ -673,7 +614,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, askSourceArgv(ref, scope), stdout => evidenceView(lastJson(stdout)));
     }
     case 'ask.record': {
-      // An answer's record, under the policy it cited, for the source pane; or, with no policy, a meeting the reader opened by its ref.
       const { expect, record } = params as Params<'ask.record'>;
       const asked = recordRead(record);
       if (asked === null) return code('invalid_request');
@@ -693,10 +633,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       const { expect } = params as Params<'account.tools'>;
       return forAccount(method, expect, ['tools'], stdout => toolsView(lastJson(stdout), expect.membership_id));
     }
-    // Each tool step is one short client call, the same verbs as the terminal's
-    // `person tools <verb> --tool <id>`. Connect returns once the page is open;
-    // the window then reads the attempt every few seconds, so no call holds the
-    // session for the minutes a person takes in the browser.
     case 'capture.submit': {
       const { expect, file } = params as Params<'capture.submit'>;
       return forAccount(method, expect, ['tools', 'meetings', '--tool=desktop', option('meeting-file', file)],
@@ -716,13 +652,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['reviews', option('request', JSON.stringify(request))],
         stdout => reviewsView(request.operation, lastJson(stdout)), undefined, undefined, isWriteCall(method, params));
     }
-    // Impact checks of your own approvals, and the open items they found. A
-    // check-in (`next`) asks the Authority to start the oldest queued check, and
-    // retry queues a failed one again; send, set_state and assign change items;
-    // the item reads rebuild what an item says now from fresh reads, so nothing
-    // outside ECHO is kept. What a check found is its meeting's follow-ups: a
-    // check's card (`view`) never crosses to the window, and the window never
-    // starts a check by its id (`start`, DSK-1).
     case 'runs': {
       const { expect, request: raw } = params as Params<'runs'>;
       let request;
@@ -768,7 +697,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       const after = await status();
       if (after === null) return code('unavailable');
       if (after.signed_in) return code('signout_failed');
-      // Our own sign-out: the account's Ask timeline goes with it (ADR-0047).
       const { paths } = await modules;
       try { deleteTimeline(paths.directory, expect); } catch { /* best effort: the next read of another account deletes it */ }
       return ok(after);
@@ -796,8 +724,6 @@ port.on('message', ({ data }) => {
   const write = isWriteCall(method, request.params);
   const abort = method === 'ask.run' && typeof cancelId === 'string' && ASK_CANCEL_ID.test(cancelId) ? new AbortController() : undefined;
   if (abort && typeof cancelId === 'string') activeAsks.set(cancelId, abort);
-  // A call still queued behind a refresh when its time runs out never starts. The time is a silence: a call that shows
-  // it is alive (an Ask's printed lines) starts it again, and an Ask that falls silent is `stalled`, not timed out.
   let expired = false;
   let expire!: (result: Result<unknown>) => void;
   const timeout = new Promise<Result<unknown>>(resolve => { expire = resolve; });

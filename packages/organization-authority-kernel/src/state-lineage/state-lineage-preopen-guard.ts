@@ -3,7 +3,7 @@ import type { Stats } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import Database from "better-sqlite3";
 import { canonicalJson } from "@echo-brain/federation-protocol";
-import type { JsonValue, Sha256Digest } from "@echo-brain/federation-protocol";
+import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import {
   STATE_LINEAGE_MANIFEST_TABLE,
   STATE_LINEAGE_RETRIEVAL_DIRECTORY,
@@ -371,7 +371,7 @@ function readRootManifest(stateDirectory: string): StateLineageRootManifestV2 {
       }`,
     );
   }
-  if (raw !== canonicalJson(root as unknown as JsonValue)) {
+  if (raw !== canonicalJson(root)) {
     refuse("missing_manifest", "root manifest is not canonical bytes");
   }
   return root;

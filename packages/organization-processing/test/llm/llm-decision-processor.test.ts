@@ -130,7 +130,6 @@ function processor(
 function extractionContext(instance: LlmDecisionProcessor) {
   return {
     processor_version: instance.identity.version,
-    input_fingerprint: meeting.provenance.canonical_revision,
   };
 }
 
@@ -587,6 +586,14 @@ describe('llm decision processor extraction', () => {
         signal: controller.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('refuses an extraction meant for another processor version, before calling the model', async () => {
+    const client = new FakeLlmClient(validModelOutput);
+    const instance = processor(client);
+    await expect(instance.extract(meeting, { ...extractionContext(instance), processor_version: 'another-version' }))
+      .rejects.toMatchObject({ name: 'AdapterError', code: 'invalid_config', retryable: false });
+    expect(client.requests).toEqual([]);
   });
 });
 
