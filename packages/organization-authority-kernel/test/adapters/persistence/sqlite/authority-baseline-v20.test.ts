@@ -267,6 +267,16 @@ describe("Authority baseline V20", () => {
     expect(() => database.prepare("UPDATE authority_projects_v1 SET status = 'deleted' WHERE project_id = ?").run(PROJECT)).toThrow();
   });
 
+  it("keeps a project command receipt only for an operation a project command has", () => {
+    const database = seeded();
+    const keep = (operation: string) => database.prepare(`INSERT INTO authority_project_command_receipts_v1
+      (organization_id, principal_id, membership_id, membership_type, request_id, operation, command_sha256, receipt_json, receipt_sha256, committed_at)
+      VALUES (?, ?, ?, 'owner', ?, ?, ?, ?, ?, ?)`).run(ORG, PRINCIPAL, MEMBERSHIP, operation, operation, SHA, JSON.stringify({ schema_version: 1,
+      kind: "echo-project-settings-receipt-v1", request_id: operation, project_id: PROJECT, operation, received_at: NOW, state: "applied" }), SHA, NOW);
+    for (const operation of ["create", "member_set", "member_remove", "associate", "dissociate", "upload_submit_v3", "rename", "archive", "leave"]) keep(operation);
+    expect(() => keep("transfer")).toThrow("CHECK constraint failed");
+  });
+
   it("requires the V1 settings receipt fields for project setting operations", () => {
     const database = seeded();
     const insert = database.prepare(`INSERT INTO authority_project_command_receipts_v1
