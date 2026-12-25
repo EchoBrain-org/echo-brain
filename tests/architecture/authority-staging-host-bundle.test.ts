@@ -166,6 +166,31 @@ describe("Authority staging host bundle", () => {
     expect(existing.stderr).toContain(
       "output and its manifest must be new paths",
     );
+    const manifest = `${output}.manifest.json`;
+    const manifestBytes = readFileSync(manifest);
+    rmSync(manifest);
+    expect(build(subject.root, output).stderr).toContain(
+      "output and its manifest must be new paths",
+    );
+    rmSync(output);
+    writeFileSync(manifest, manifestBytes, { mode: 0o600 });
+    expect(build(subject.root, output).stderr).toContain(
+      "output and its manifest must be new paths",
+    );
+    const extra = spawnSync(
+      process.execPath,
+      [
+        BUILDER,
+        "--source-root",
+        subject.root,
+        "--output",
+        join(subject.output, "other.tar.gz"),
+        "--unknown",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(extra.status).toBe(1);
+    expect(extra.stderr).toContain("usage:");
 
     const publicOutput = mkdtempSync(join(tmpdir(), "echo-public-output-"));
     roots.push(publicOutput);
