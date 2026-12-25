@@ -904,6 +904,7 @@ fi
   it("prints the client installer's usage for an incomplete command", () => {
     const release = writeRecord(record());
     for (const args of [
+      ["--release", release],
       ["--artifact", release],
       ["--release", release, "--prefix", "", "--artifact", release],
     ]) {
