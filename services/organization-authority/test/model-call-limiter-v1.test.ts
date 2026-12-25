@@ -99,6 +99,18 @@ describe('model call limiter', () => {
     expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
     expect(revalidate).toHaveBeenCalledTimes(waiting ? 0 : 1); expect(generate).not.toHaveBeenCalled();
   });
+  it.each(['session', 'call'] as const)('stops an Ask at once when it is cancelled while its SDK research waits for a %s slot, and audits no model call', async waits => {
+    const stop = new AbortController(), sessions = oneSlot();
+    const revalidate = vi.fn(checked);
+    const { calls, audit, ask } = limitedAsk('interactive', { research: sdkResearch, sessions, revalidate, signal: stop.signal });
+    void (waits === 'session' ? sessions : calls).call('occupied', 'interactive');
+    let stopped: unknown;
+    void ask().catch(error => { stopped = error; });
+    await flush(); stop.abort(); await flush();
+    expect(stopped).toMatchObject({ name: 'AbortError' });
+    expect(audit.mock.calls).toEqual([[expect.objectContaining({ outcome: 'cancelled', model_calls: 0, generations: [] })]]);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
   it('pauses background calls when the provider refuses a research call with a 429', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const { calls, generate, ask } = limitedAsk('background', { generate: async () => { throw Object.assign(new Error('refused'), { diagnostic: { failure_class: 'adapter_http', http_status: 429 } }); } });
