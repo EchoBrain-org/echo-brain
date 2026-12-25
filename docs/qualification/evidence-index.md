@@ -50,4 +50,4 @@ outside that receipt's declared scope.
 
 The staging evidence rows were verified on 2026-08-27 by the Codex founder-live
 qualification session. Earlier rows retain their original verification dates in
-their source qualification records.
+their source qualification records, in git at `39db068`.

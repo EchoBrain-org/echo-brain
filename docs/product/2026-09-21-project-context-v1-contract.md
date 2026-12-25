@@ -390,23 +390,22 @@ existing enforcement becomes global.
 | `INV-01` through `INV-10` | Applicable. Candidate authorization precedes project feed/search; immutable originals hold no resolved readers; existence is non-disclosing; admission and final release share a current-state fence; failures cannot widen; derived search structure inherits audience; uploads create no recipient list; every released response is audited without a second public disclosure surface. The current global gaps remain gaps. |
 | `INV-11A`, `INV-11B`, `INV-12` | Out of scope for V1 originals. They govern approved-record append/retrieval policy facts and human approval consequence. Project leadership or an upload never becomes a record/approval policy. |
 | `INV-ADAPTERS-001` through `INV-ADAPTERS-005` | No new external provider, model, or provider-neutral contract is introduced. Applicable boundary consequence: no provider fields or model-authored audience/source facts cross the new neutral codecs or ports. |
-| `INV-IDENTITY-001`, `INV-IDENTITY-004`, `INV-IDENTITY-005` | Applicable identity discipline: project authorization uses only the existing exact Person organization-membership binding and never provider/display/email inference. Provider repair/approval chains are otherwise out of scope. |
-| `INV-IDENTITY-002`, `INV-IDENTITY-003` | No session/lease protocol change. V1 must use current server-side Person rechecks and must not claim that an offline client observes membership removal before it contacts Authority. |
+| `INV-IDENTITY-001`, `INV-IDENTITY-005` | Applicable identity discipline: project authorization uses only the existing exact Person organization-membership binding and never provider/display/email inference. Provider repair/approval chains are otherwise out of scope. |
+| Access leases | No session/lease protocol change. V1 must use current server-side Person rechecks and must not claim that an offline client observes membership removal before it contacts Authority. |
 | `INV-PERMISSIONS-013`, `INV-PERMISSIONS-014` | Consequential provider approval is out of scope. The analogous requirement retained here is that enrichment uses persisted immutable source coordinates and never reinterprets current project configuration to mutate original audience; project lead does not gain source custody or approval authority. |
 | `INV-PERMISSIONS-015` | Project Ask is out of scope. The direct-read/search extension still follows the existing upload path's equivalent current authorization, final fence, and minimized audit; it does not create a lower-layer record/retrieval bypass or claim Layer 3 coverage. |
 | `INV-RUNTIME-001` | Applicable: no second queue/scheduler. Existing runtime lifecycle continues to own durable enrichment work, with bounded eligibility checks. |
 | `INV-OPERATIONS-001`, `INV-RELEASE-001` | No runtime/release action in PC-00. PC-06 must qualify reset/reseed and matched artifacts; any later installation binds artifact identity to its actual worktree. |
 
-All known failure patterns were reviewed. `FP-ADAPTERS-001` through
-`FP-ADAPTERS-005` do not authorize provider/model work here; their applicable
+All known failure patterns were reviewed. `FP-ADAPTERS-001`, `FP-ADAPTERS-002`,
+`FP-ADAPTERS-004` and `FP-ADAPTERS-005` do not authorize provider/model work here; their applicable
 consequence is strict server-owned transport and no model-authored evidence or
-audience. `FP-IDENTITY-001` through `FP-IDENTITY-004` require exact current
-Person identity, no lease change, no offline-revocation overclaim, and no
-identity backfill. `FP-PERMISSIONS-001` requires immutable original/audience
-facts not be reinterpreted by current project configuration. `FP-RUNTIME-001`
-prohibits another follow-up loop. `FP-OPERATIONS-001` and `FP-RELEASE-001` are
-PC-06 deployment/qualification controls, not a reason to make PC-00 release
-claims. `FP-ADAPTERS-002` remains relevant to existing upload receipts: replay
+audience. `FP-IDENTITY-001` requires exact current Person identity. This contract
+changes no lease, claims no offline revocation and backfills no identity. Current
+project configuration never reinterprets immutable original or audience facts.
+`FP-RUNTIME-001` prohibits another follow-up loop. `FP-OPERATIONS-001` and
+`FP-RELEASE-001` are PC-06 deployment/qualification controls, not a reason to
+make PC-00 release claims. `FP-ADAPTERS-002` remains relevant to existing upload receipts: replay
 reconciles the stored receipt and never duplicates a source.
 
 ## Schema and rollout boundary
