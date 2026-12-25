@@ -576,6 +576,16 @@ describe("V4 organization-record append", () => {
           }),
         ),
       ).rejects.toBeInstanceOf(V4RecordIdempotencyConflictError);
+      // Nor is one approval appended again as another act.
+      await expect(
+        app.append(
+          appendInput({
+            authority,
+            semantic_idempotency_key: sha256Digest("another act"),
+            envelope_calls: calls,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(V4RecordIdempotencyConflictError);
       expect(calls.value).toBe(0);
     } finally {
       db.close();
