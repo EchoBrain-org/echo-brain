@@ -105,6 +105,17 @@ describe('where an answer says the question belongs (T2)', () => {
   });
 });
 
+describe('the choices of an answer that asks which one', () => {
+  it('fit an Ask with a previous turn when uncited, and one that takes a question from research when cited', () => {
+    const which = { question: 'Did the Apollo launch date change?', choices };
+    const cited = { ...which, choices: choices.map(choice => ({ ...choice, citation: ticket.citation })) };
+    expect(personAnswerThreadsProblemV1(which, undefined, true)).toBeNull();
+    expect(personAnswerThreadsProblemV1(which, undefined, false)).toBe('unexpected_choices');
+    expect(personAnswerThreadsProblemV1(cited, undefined, false, false, true)).toBeNull();
+    expect(personAnswerThreadsProblemV1(cited, undefined, true)).toBe('unexpected_choices');
+  });
+});
+
 // A conversation's label (ADR-0057, Ask memory v1 R2, T1 and T2): one line in the asker's own words.
 
 describe('a conversation\'s label (ADR-0057)', () => {
