@@ -448,17 +448,8 @@ control-plane V4, record-log V7, retrieval facts V4, retrieval lexical V2 and
 retrieval content V2. The V2 root binds exactly these six roles. Per-database manifests remain V1; schema versions and digests identify
 each role's current baseline. Each baseline applies only to a completely empty
 database. Old roots, retired databases, and mismatched schemas refuse before
-writable opening. Authority V16 removed the unused manual meeting-intake
-table and its triggers. Authority V17 lets an open item come from a chat answer
-(ADR-0053): `authority_impact_items_v1` makes `run_id` and `record_sha256`
-nullable together, adds an optional `due_on` calendar day, and lets the
-creator of such a row change its one line and due date until it is closed. A
-row from an impact run keeps its V16 rules, and may carry a meeting action's
-day as its `due_on`, fixed from its insert. Authority V18 holds no size of
-its own on an open item's line, a note's text or a decision's owners
-(ADR-0055): the request that carries them is their bound. V19 added immutable
-document versions and review receipts for the
-[private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md).
+writable opening. V20 removed the storage that no code reads any more
+([ADR-0061](../../docs/decisions/ADR-0061-fresh-state-for-authority-v20.md)).
 Earlier state cannot be upgraded in place. For an approved rehearsal, use the
 [authorized fresh-state setup](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state)
 under the operator playbook.

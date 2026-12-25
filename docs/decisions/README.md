@@ -74,6 +74,7 @@ separately.
 | [ADR-0049](ADR-0049-only-me-is-a-lock.md) | Only me is a lock on an item, Ask shows one thread per place, and Mine goes | accepted |
 | [ADR-0050](ADR-0050-update-floor-only-rises.md) | The update floor only rises, and the desktop says when updates are off | accepted |
 | [ADR-0051](ADR-0051-ask-answer-layout-v2.md) | The Ask writer arranges an answer from a catalog of seven blocks | accepted |
+| [ADR-0061](ADR-0061-fresh-state-for-authority-v20.md) | Authority V20 accepts only fresh state and drops storage no code reads | proposed |
 
 Other decisions remain embedded in `docs/product/` design contracts and
 architecture pages. Extract them incrementally when the affected boundary
