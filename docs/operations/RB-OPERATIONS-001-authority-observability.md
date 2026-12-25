@@ -652,7 +652,7 @@ Ask journey, so it is listed, counted and alarmed like any Ask:
 | `ask_planner` | Summed research-step model time and the steps' combined token usage. |
 | `ask_context` | Items handed to the answer call (`context_atom_count`). |
 | `ask_answer` | The answer call (and its repair), usage and citations. A failed answer call that still ends in records or not found stays `succeeded`; its span shows the failure. |
-| `ask_revalidation`, `ask_audit` | The final fence and the terminal audit. |
+| `research_revalidation`, `research_audit` | The access checks, the final fence among them, and the terminal audit. |
 | `ask_response` | `answered`, `partial`, `not_found` or `clarify` (a follow-up that asked which one, ADR-0047). |
 
 The retrieval summary also records `research_stop_reason`: `finished`,
