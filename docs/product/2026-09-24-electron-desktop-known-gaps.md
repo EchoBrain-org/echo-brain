@@ -10,7 +10,8 @@ deliberately not built yet. Each entry says what a person sees today and what
 the fix would be when it is needed.
 
 Core use is covered by specs against the real person client and a fixture
-Authority: signing in (including the weekly re-sign-in), Home, a project's
+Authority: signing in (including signing in again when a session reaches its
+limit), Home, a project's
 list of notes, documents and approved meetings (and its place when you come
 back to it), Only me (everything only you can read, filed in a project or
 not, newest first, with More), the reader (a note's text, who can read it, a

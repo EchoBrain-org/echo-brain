@@ -44,11 +44,18 @@ back for real customers.
    keep access for up to a year. Remove them in ECHO too. The founder accepted
    this on 2026-11-08.
 4. A lost computer that is still signed in can also keep access for up to a
-   year. An owner ends it by removing the person.
-5. The limit is one constant, `PERSON_SESSION_HARD_REAUTHENTICATION_MS` in
-   `person-session-rules.ts`, and can be shortened again without a reset. Each
-   session keeps the end it was given, so a new limit applies from a person's
-   next sign-in.
+   year. An owner ends an employee's session by removing the employee. ECHO
+   cannot remove an owner, so nothing in it ends an owner's session early from
+   another computer.
+5. A changed sign-in configuration (issuer, client, tenant rule or algorithms)
+   still ends no session that is already open, as ADR-0002 says. Someone the
+   new configuration would refuse can keep access for up to a year. Remove them
+   in ECHO too. The founder's decision of 2026-11-08 covered item 3. Items 4
+   and 5 were not put to him then.
+6. The limit is one constant, `PERSON_SESSION_HARD_REAUTHENTICATION_MS` in
+   `person-session-rules.ts`, and can be shortened again without a reset. The
+   desktop's words name no period, so they stay true. Each session keeps the
+   end it was given, so a new limit applies from a person's next sign-in.
 
 ## Migration, rollback, and evidence
 
@@ -58,6 +65,6 @@ back for real customers.
   year unless the person signs out or is removed.
 - **Evidence:** `organization-authority-api-runtime.test.ts` pins the 365 days,
   counted from the provider's sign-in time, and the refusals at the end.
-  `person-session-short-limit.test.ts` runs a five-minute limit on the V20
-  database. `person-employee-lifecycle.test.ts` proves that a removed person is
-  refused. Not deployed or qualified.
+  It also proves that a removed employee, a replaced access credential and a
+  refresh credential used twice are refused. `person-session-short-limit.test.ts`
+  runs a five-minute limit on the V20 database. Not deployed or qualified.
