@@ -34,6 +34,8 @@ export interface StructuredGenerationInput {
 }
 
 export interface StructuredGenerationPort {
+  /** Runs `send` when a call's turn under a shared limit comes, with a port that sends at once. The wait is no part of the call. */
+  in_turn?<T>(signal: AbortSignal, send: (port: StructuredGenerationPort) => Promise<T>): Promise<T>;
   /** A native harness must admit every outbound request; callers cannot wrap the session as one model call. */
   generate_with_admission?(input: StructuredGenerationInput, admit: StructuredGenerationAdmissionV1): Promise<unknown>;
   /** An error that carries StructuredGenerationFailureV1 lets the gate retry, repair or fall back; any other ends the request. */
