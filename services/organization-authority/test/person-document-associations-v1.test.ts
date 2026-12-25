@@ -188,6 +188,11 @@ describe('document project associations', () => {
     })).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
     expect(db.prepare('SELECT count(*) n FROM authority_person_document_associations_v1').get()).toEqual({ n: 0 });
     expect(db.prepare(`SELECT role FROM authority_project_memberships_v1 WHERE membership_id=? AND project_id=? AND status='active'`).get(OWNER.membership_id, PROJECT_ALPHA)).toEqual({ role: 'lead' });
+    expect(() => repository.associate(authorization(OWNER), associate(saved.document_id), () => {
+      db.prepare('INSERT INTO authority_person_document_associations_v1 VALUES (?,?,?,?)').run(saved.document_id, PROJECT_BETA, OWNER.organization_id, PROJECT_CONTEXT_NOW);
+      return authorization(OWNER);
+    })).toThrow(expect.objectContaining({ code: 'stale_access_state' }));
+    expect(db.prepare('SELECT count(*) n FROM authority_person_document_associations_v1').get()).toEqual({ n: 0 });
     db.exec(`CREATE TRIGGER fail_document_association_receipt BEFORE INSERT ON authority_person_document_association_receipts_v1 BEGIN SELECT RAISE(ABORT,'receipt write failed'); END;`);
     expect(() => repository.associate(authorization(OWNER), associate(saved.document_id), () => authorization(OWNER))).toThrow('receipt write failed');
     expect(db.prepare('SELECT count(*) n FROM authority_person_document_associations_v1').get()).toEqual({ n: 0 });

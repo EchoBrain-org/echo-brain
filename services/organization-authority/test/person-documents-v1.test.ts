@@ -74,6 +74,14 @@ describe('Document custody and retrieval V1',()=>{
   expect(db.prepare('SELECT count(*) n FROM authority_person_document_associations_v1 WHERE document_id=?').get(doc.document_id)).toEqual({n:0});
   expect(db.prepare('SELECT count(*) n FROM authority_person_document_read_audit_v1').get()).toEqual({n:0});
  });
+ it('cancels release and its audit if the reader\'s project grants change after selection',()=>{
+  const {app,repository,db}=setup();const bytes=Buffer.from('grant fence');const doc=app.uploadV2('owner',input(bytes),bytes);
+  expect(()=>repository.readV2(authorization(MEMBER),{operation:'original',document_id:doc.document_id},()=>{
+   db.prepare(`UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE membership_id=? AND project_id=?`).run(PROJECT_CONTEXT_NOW,MEMBER.membership_id,PROJECT_ALPHA);
+   return authorization(MEMBER);
+  })).toThrow(expect.objectContaining({code:'stale_access_state'}));
+  expect(db.prepare('SELECT count(*) n FROM authority_person_document_read_audit_v1').get()).toEqual({n:0});
+ });
  it('keeps originals for explicit extraction failures and only permits the current lease to finish',()=>{
   const {app,repository,setTime,db}=setup();const bytes=Buffer.from('%PDF-not-valid');const doc=app.uploadV2('owner',input(bytes,{filename:'scan.pdf'}),bytes);const old=repository.claimExtraction()!;expect(repository.claimExtraction()).toBeUndefined();
   setTime('2026-09-21T22:02:01.000Z');const fresh=repository.claimExtraction()!;expect(fresh.lease_token).not.toBe(old.lease_token);expect(repository.completeExtraction(old,{...result(old,'text')})).toBe(false);
