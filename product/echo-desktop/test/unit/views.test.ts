@@ -803,5 +803,8 @@ describe('tool mappings and pickers', () => {
     expect(projectConfluenceMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { space_ids: spaces } } }, project).mapping?.space_ids).toHaveLength(25);
     expect(granolaFoldersView({ ok: true, result: { schema_version: 1, items: folders.map(id => ({ id, key: id, name: 'Folder' })), next_cursor: null } }).items).toHaveLength(25);
     expect(confluenceSpacesView({ ok: true, result: { schema_version: 1, items: spaces.map(id => ({ id, key: `K${id}`, name: 'Space' })), next_cursor: null } }).items).toHaveLength(25);
+    // A mapping is only ever shown on the project it was asked for.
+    const other = 'prj_22222222-2222-4222-8222-222222222222';
+    expect(() => projectConfluenceMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { space_ids: spaces } } }, other)).toThrow(ViewError);
   });
 });

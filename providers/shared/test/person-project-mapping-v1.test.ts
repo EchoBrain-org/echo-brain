@@ -7,6 +7,7 @@ import { createPersonProjectMappingAccessV1 } from '@echo-brain/provider-runtime
 import { createJiraProjectMappingStoreV1 } from '../../jira/src/jira-person-connection-v1.js';
 import { createConfluenceProjectMappingStoreV1 } from '../../confluence/src/confluence-person-connection-v1.js';
 import { JIRA_PERSON_PROVIDER_V1 } from '../../jira/src/jira-validation-v1.js';
+import { validateJiraProjectReadV1 } from '@echo-brain/provider-jira-client/organization-api/jira-project-mapping-v1';
 
 const organization = 'org-fixture';
 const project = 'prj_00000000-0000-4000-8000-000000000010';
@@ -75,6 +76,23 @@ it('requires project leadership for changes and fences authorization drift indep
     expect(() => access.mappingInput(() => { throw new Error('untrusted validator detail'); })).toThrow(expect.objectContaining({ code: 'invalid_request' }));
     expect(() => createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, {}).projectAccess('session', project)).toThrow(expect.objectContaining({ code: 'unavailable' }));
     expect(() => createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings: createConfluenceProjectMappingStoreV1(db), authorize_project }).projectAccess('session', project)).toThrow(expect.objectContaining({ code: 'invalid_request' }));
+  } finally { db.close(); }
+});
+
+it('refuses a stored setting that names another project, and a read whose grant changed under it', () => {
+  const db = new Database(':memory:');
+  try {
+    const project_mappings = createJiraProjectMappingStoreV1(db);
+    project_mappings.set(organization, project, null, 'command', null);
+    let grants = 0;
+    const access = createPersonProjectMappingAccessV1(JIRA_PERSON_PROVIDER_V1, { project_mappings,
+      authorize_project: () => ({ role: 'member', authorization_sha256: canonicalSha256(String(grants += 1)) }) });
+    const actor = () => ({ person: { organization_id: organization, principal_id: 'person-fixture', membership_id: 'member-fixture' }, requirePerson: () => {} });
+    expect(() => access.read({ lifecycle: { actor }, validate: validateJiraProjectReadV1 }, { access_token: 'session', request: { schema_version: 1, project_id: project } }))
+      .toThrow(expect.objectContaining({ code: 'stale_access_state' }));
+    const other = project.replace('10', '11');
+    db.prepare('UPDATE jira_project_mapping_v1 SET project_id=?').run(other);
+    expect(() => project_mappings.read(organization, other)).toThrow(expect.objectContaining({ code: 'invalid_output' }));
   } finally { db.close(); }
 });
 

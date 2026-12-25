@@ -55,3 +55,13 @@ it('rejects caller-selected identity, invalid personal-space picker cursors, and
   expect(f.connection.connect).not.toHaveBeenCalled();
   expect(f.connection.spacesList).not.toHaveBeenCalled();
 });
+
+it('refuses a space id Confluence does not use before provider work, and a reply for another project', async () => {
+  const f = fixture();
+  const set = { schema_version: 1, project_id: project, request_id: '00000000-0000-4000-8000-000000000012', expected_revision: revision, space_ids: ['ENG'] };
+  await expect(f.application.accept(request('confluence-project-set', PERSON_CONFLUENCE_PROJECT_SET_PATH_V1, set))).rejects.toMatchObject({ code: 'invalid_request' });
+  expect(f.connection.projectSet).not.toHaveBeenCalled();
+  const other = project.replace('10', '11');
+  await expect(f.application.accept(request('confluence-project-read', PERSON_CONFLUENCE_PROJECT_READ_PATH_V1, { schema_version: 1, project_id: other }))).rejects.toMatchObject({ code: 'invalid_output' });
+  await expect(f.application.accept(request('confluence-project-set', PERSON_CONFLUENCE_PROJECT_SET_PATH_V1, { ...set, project_id: other, space_ids: ['123'] }))).rejects.toMatchObject({ code: 'invalid_output' });
+});
