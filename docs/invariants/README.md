@@ -4,12 +4,9 @@ An invariant is a precise rule that must or must not hold across a declared
 scope. It is stronger than an implementation note and narrower than a product
 vision.
 
-The `INV-01` through `INV-12` and `AD-*` statements remain in the
-[architecture invariant registry](../product/2026-08-11-architecture-invariant-registry.md)
-while stable records are migrated here. Do not change their normative meaning
-during migration. The registry's implementation, deferred-work and
-approval-surface tables are pinned to the baselines it names (last revised
-2026-09-26) and do not describe current enforcement. For current Person content-release
+Accepted decisions also cite `INV-01` through `INV-12`, which have no page of
+their own. [Permission rules cited by number](#permission-rules-cited-by-number)
+states them. For current Person content-release
 scope, including the Layer 4 Ask boundary,
 see [INV-PERMISSIONS-015](INV-PERMISSIONS-015-layer-3-person-release-boundary.md);
 for provider-to-ECHO identity scope, see
@@ -19,7 +16,7 @@ for provider-to-ECHO identity scope, see
 
 | ID | Statement | Scope | Implementation | Assurance |
 | --- | --- | --- | --- | --- |
-| `INV-01` through `INV-12` | Permission and append/retrieval invariants | Permission system | pinned to registry baselines; current scope in `INV-PERMISSIONS-015` | registry baselines (historical) |
+| [`INV-01` through `INV-12`](#permission-rules-cited-by-number) | Permission and append/retrieval invariants | Permission system | current scope in `INV-PERMISSIONS-015` | none of their own |
 | [`INV-ADAPTERS-001`](INV-ADAPTERS-001-provider-transport.md) | Provider transport is part of the verified contract | External provider methods | partial | linked tests |
 | [`INV-IDENTITY-001`](INV-IDENTITY-001-symmetric-provider-proof.md) | Provider identity proof is complete and symmetric | Provider enrollment and action-time proof | partial | linked tests and live evidence |
 | [`INV-ADAPTERS-002`](INV-ADAPTERS-002-durable-external-reference.md) | External object identity is durable before verification | Consequential provider writes | partial | linked tests and live evidence |
@@ -39,6 +36,30 @@ for provider-to-ECHO identity scope, see
 
 Future component and failure records should link stable invariant IDs rather
 than copy their wording.
+
+## Permission rules cited by number
+
+ADR-0017, ADR-0018, ADR-0020 and ADR-0024 cite these rules by number. Do not
+change what a rule means, and do not give its number to another rule.
+
+| ID | Rule |
+| --- | --- |
+| `INV-01` | Authorize the candidate set before scoring or model access. |
+| `INV-02` | Never stamp resolved reader identities into immutable content. |
+| `INV-03` | Existence and content are separate rights. |
+| `INV-04` | Every positive result has a sentence-form witness. |
+| `INV-05` | Check and use share one consistency boundary. |
+| `INV-06` | Failure cannot widen access. |
+| `INV-07` | Structure and statistics inherit visibility before computation. |
+| `INV-08` | Models cannot widen access or identity. |
+| `INV-09` | Recording creates no recipient list. |
+| `INV-10` | Every response-authorization decision is auditable without creating a second disclosure surface. |
+| `INV-11A` | Reviewer reads start from append-atomic, text-free facts. Select only immutable facts co-committed with the verified Layer 1 record; release content only through a request-local binding after current-Person resolution; missing fact/reprojection/binding or broad-store bypass denies. |
+| `INV-11B` | Permission-aware derived retrieval begins with text-free, rebuildable facts. Layer 2 creates a request-local scope over provenance-bound facts; protected content/search/embeddings/statistics/cross-record projections require that scope and one versioned generation contract. |
+| `INV-12` | Content-visibility approval binds consequence. Human-visible consequence, exact actor principal/membership, complete presented release draft, and provider evidence are cryptographically bound over Authority semantic bytes and verified before append. |
+
+The `AD-*` ids in ADR-0001, ADR-0017 and ADR-0018 name design rules of August
+2026. Their text is in git at `39db068`.
 
 ## Required content
 

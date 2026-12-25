@@ -1,6 +1,6 @@
 # Open items and Home v1
 
-Superseded in part by [follow-ups thread v1](../archive/2026-10-14-follow-ups-thread-v1.md)
+Superseded in part by [follow-ups thread v1](2026-10-14-follow-ups-thread-v1.md)
 (sending selects, owners before sending, every row opens the item page,
 meeting actions are follow-ups); its Rulings and API changes sections name what
 changed (`items` takes `states` in place of `open_only`).
@@ -348,7 +348,7 @@ is [`person-runs-v1.ts`](../../packages/organization-api/src/person-runs-v1.ts),
 and the
 [Authority runbook](../../services/organization-authority/README.md#person-reads-and-permissions)
 describes each operation. Later changes:
-[follow-ups thread v1](../archive/2026-10-14-follow-ups-thread-v1.md) ("API changes":
+[follow-ups thread v1](2026-10-14-follow-ups-thread-v1.md) ("API changes":
 `items` takes `states` in place of `open_only`, and one `read` replaces
 `summary_only`);
 [desktop refresh and notifications v1](2026-10-15-desktop-refresh-and-notifications-v1.md)
@@ -363,7 +363,7 @@ desktop's check-in, which starts the caller's oldest queued impact check
 The design was the canvas's row 9 (artboards 9.1 to 9.7), with the founder's
 rulings of 2026-10-09 (R63–R76, under Rulings) in place of its Check row,
 Check card, footer and Did it land? copy. Two later designs replaced most of
-it: [follow-ups thread v1](../archive/2026-10-14-follow-ups-thread-v1.md) (every row
+it: [follow-ups thread v1](2026-10-14-follow-ups-thread-v1.md) (every row
 opens the item page, follow-ups lists for a meeting and a project, one status
 vocabulary) and
 [desktop refresh and notifications v1](2026-10-15-desktop-refresh-and-notifications-v1.md)
