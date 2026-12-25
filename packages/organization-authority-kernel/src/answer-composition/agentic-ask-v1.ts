@@ -63,7 +63,7 @@ export type { AgenticResearchDriverV1, AgenticResearchDriverSessionV1 } from './
 export { ASK_FOLLOW_UP_ABOUT_KINDS_V1, askFollowUpItemIdV1, askFollowUpPointerV1, type AskFollowUpDraftV1, type AskFollowUpSinkV1 } from "./ask-follow-ups-v1.js";
 export type { AgenticAskAuditEntryV1, AgenticAskAuditPortV1 } from "./agentic-release-v1.js";
 export type {
-  AgenticAskAnswerWithReceiptV3, AgenticAskProgressInputV3, AgenticAskProgressRequestV1, AgenticAskProgressSinkV3,
+  AgenticAskAnswerWithReceiptV3, AgenticAskProgressSinkV3,
 } from "./agentic-ask-progress-v1.js";
 export { createAgenticAskProgressRequestV1 } from "./agentic-ask-progress-recorder-v1.js";
 export { resolveAgenticFollowUpOnceV1, resolveAgenticThreadOnceV1, type AgenticFollowUpCarryV1, type AgenticResolutionKeptV1 } from "./agentic-follow-up-resolver-v1.js";
@@ -79,7 +79,7 @@ export function agenticAskContextBudgetBytesV1(contextTokens: number, systemProm
   return Math.max(0, usable * BYTES_PER_TOKEN);
 }
 
-export interface CreateAgenticAskOptions {
+interface CreateAgenticAskOptions {
   readonly research_driver?: AgenticResearchDriverV1;
   readonly desk: EvidenceDeskPortV2;
   readonly model: StructuredGenerationPort;

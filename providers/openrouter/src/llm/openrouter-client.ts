@@ -22,7 +22,7 @@ import { callOpenRouterV1, OpenRouterCallFailureV1, type OpenRouterReplyV1 } fro
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
-export interface OpenRouterClientOptions {
+interface OpenRouterClientOptions {
   readonly credentialRef: string;
   readonly credentialResolver: LlmCredentialResolver;
   readonly requestTimeoutMs?: number;

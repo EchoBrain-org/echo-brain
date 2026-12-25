@@ -15,7 +15,7 @@ const ROOT = resolve(TOOL_DIRECTORY, "../../..");
 
 const checkCounts = (checks) => Object.fromEntries(Object.entries(checks).map(([name, check]) => [name, `${check.passed}/${check.trials}`]));
 
-export const CASE_SETS = Object.freeze({
+const CASE_SETS = Object.freeze({
   main: Object.freeze({ file: CASES_FILE, count: CASE_COUNT, load: loadCases, fixture: "blocks", askedAt: (document) => document.asked_at,
     traces: true, exitsOnFailure: false,
     grade: (caseDefinition, { read, evidence }) => gradeTrial(caseDefinition, read ?? { valid: false }, evidence), summarize: (trials) => summarize(trials), decide: decideGate,
@@ -123,7 +123,7 @@ export async function captureWriterPrompts(caseDefinition, document, generation,
   return captured;
 }
 
-export async function runTrial(set, caseDefinition, trial, prompts, evidence, document, structuredOutput, generation) {
+async function runTrial(set, caseDefinition, trial, prompts, evidence, document, structuredOutput, generation) {
   const items = caseItems(set.fixture, caseDefinition);
   const attempts = [];
   const recorded = prompts === null ? null : sha256(prompts.system_prompt);

@@ -23,7 +23,7 @@ export class AgenticAskOutputErrorV1 extends Error {
   }
 }
 
-export type StepTool = "search" | "open" | "list" | "finish";
+type StepTool = "search" | "open" | "list" | "finish";
 export type StepArgs = Readonly<Partial<Record<"query" | "id" | "source" | "kind" | "status" | "owner" | "role" | "channel" | "since" | "until" | "date_field" | "limit", string>>>;
 export type StepAction = { readonly tool: StepTool; readonly args: StepArgs };
 export type NeedStatus = "open" | "found" | "not_found";
@@ -48,12 +48,12 @@ export type Answer = {
   readonly since?: readonly Pick<AnswerSentence, "text" | "evidence">[];
   readonly follow_ups?: readonly AnswerFollowUp[];
 };
-export type AnswerList = {
+type AnswerList = {
   readonly block: number; readonly list: AgenticListIdV1;
   readonly where?: AgenticListSelectionV1; readonly members?: readonly string[];
   readonly unreadable?: true;
 };
-export type AnswerFollowUp = { readonly task: string; readonly owner?: string; readonly due_on?: string; readonly about?: string };
+type AnswerFollowUp = { readonly task: string; readonly owner?: string; readonly due_on?: string; readonly about?: string };
 
 /** Each tool's first argument is its required one. */
 const ACTION_ARGS = {

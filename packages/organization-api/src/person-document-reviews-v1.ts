@@ -12,7 +12,7 @@ export const DOCUMENT_REVIEW_KEEP_ALIVE_MS_V1 = 10_000;
 export const DOCUMENT_REVIEW_KEPT_ALIVE_CONTENT_TYPE_V1 = 'text/event-stream';
 /** `line` is one-based. */
 export type ReviewChangeV1 = { line: number; before: string[]; after: string[] };
-export type ReviewEditV1 = { old: string; new: string };
+type ReviewEditV1 = { old: string; new: string };
 export type DocumentReviewRequestV1 = { context_id: string } & (
   | { op: 'open'; cursor?: string }
   | { op: 'prepare'; document_id: string }

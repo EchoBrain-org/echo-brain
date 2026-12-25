@@ -14,7 +14,7 @@ import {
  */
 export const PERSON_RUNS_PATH_V1 = '/v1/person/runs';
 
-export type PersonRunStateV1 = 'pending' | 'running' | 'done' | 'failed';
+type PersonRunStateV1 = 'pending' | 'running' | 'done' | 'failed';
 export type PersonRunErrorCodeV1 = 'no_access' | 'unavailable' | 'timed_out' | 'research_failed';
 
 /**
@@ -76,7 +76,7 @@ export interface PersonRunV1 {
 export type PersonOpenItemStateV1 = 'unsent' | 'open' | 'done' | 'not_relevant';
 /** `action`: decided in the approved meeting. The others: existing items the impact check found the meeting affects. */
 export type PersonOpenItemKindV1 = 'action' | 'ticket' | 'page' | 'record' | 'document';
-export type PersonOpenItemOwnerMatchV1 = 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned';
+type PersonOpenItemOwnerMatchV1 = 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned';
 /** `no_access`: the viewer's own access refused the read. `unavailable`: it failed otherwise, which says nothing about access. */
 export type PersonOpenItemReachV1 = 'opened' | 'no_access' | 'unavailable' | 'not_read';
 export interface PersonOpenItemPersonV1 { readonly membership_id: string; readonly name: string; readonly active: boolean }
@@ -129,7 +129,7 @@ export interface PersonOpenItemsSummaryV1 {
   readonly unsent: number; readonly open: number; readonly done: number; readonly not_relevant: number; readonly decisions: number;
   readonly by_decision: readonly PersonOpenItemsDecisionCountV1[];
 }
-export interface PersonOpenItemsDecisionCountV1 {
+interface PersonOpenItemsDecisionCountV1 {
   readonly record_sha256: string; readonly unsent: number; readonly open: number;
 }
 export interface PersonImpactStageV1 {

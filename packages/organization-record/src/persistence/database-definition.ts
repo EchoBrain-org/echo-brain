@@ -1,5 +1,5 @@
 /** The canonical organization record log database; the old derived role is retired. */
-export interface OrganizationRecordDatabaseDefinition {
+interface OrganizationRecordDatabaseDefinition {
   /** Used verbatim in every error message this database can raise. */
   readonly label: string;
   /** SQLite `application_id`, so a wrong file is refused before any statement runs. */

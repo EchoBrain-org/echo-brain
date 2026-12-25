@@ -8,7 +8,7 @@ import { asEnumerableRecord, fail, MAX_ORGANIZATION_API_BODY_BYTES, utf8ByteLeng
 export const PERSON_RESEARCH_EVAL_START_PATH_V1 = '/v1/person/research-eval/start';
 export const PERSON_RESEARCH_EVAL_READ_PATH_V1 = '/v1/person/research-eval/read';
 
-export type PersonResearchEvalBudgetV1 = 'live' | 'background';
+type PersonResearchEvalBudgetV1 = 'live' | 'background';
 
 export interface PersonResearchEvalStartRequestV1 {
   readonly schema_version: 1;
@@ -30,7 +30,7 @@ export interface PersonResearchEvalReadRequestV1 {
   readonly run_id: string;
 }
 
-export type PersonResearchEvalStatusV1 = 'running' | 'completed' | 'failed';
+type PersonResearchEvalStatusV1 = 'running' | 'completed' | 'failed';
 
 export interface PersonResearchEvalReadResponseV1 {
   readonly schema_version: 1;

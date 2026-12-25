@@ -38,7 +38,7 @@ function exactKeys(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !same(Object.keys(value).sort(), [...keys].sort())) fail('shape_invalid');
 }
 
-export function releaseAction(action) {
+function releaseAction(action) {
   if (!ACTIONS.includes(action)) fail('action_invalid');
   return action;
 }

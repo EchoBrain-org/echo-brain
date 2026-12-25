@@ -44,7 +44,7 @@ function positions(keep: readonly boolean[]): readonly number[] {
 const CITED_ITEM = "a cited item";
 const LABEL_PREFIX_CHARS = 200;
 
-export interface OutsideLabelScreenV1 {
+interface OutsideLabelScreenV1 {
   readonly names: (line: string) => boolean;
   readonly scrub: (line: string, maximum?: number) => string;
 }

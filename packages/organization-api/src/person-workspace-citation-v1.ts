@@ -11,7 +11,7 @@ export interface PersonProjectCitationV1 {
   readonly project_id: ProjectIdV1;
 }
 
-export interface PersonMemberCitationV1 {
+interface PersonMemberCitationV1 {
   readonly kind: 'person';
   readonly membership_id: string;
 }

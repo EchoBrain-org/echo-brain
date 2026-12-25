@@ -32,10 +32,6 @@
     "./claude-account-decision-processor-bundle-v1": {
       "types": "./dist/claude-account-decision-processor-bundle-v1.d.ts",
       "import": "./dist/claude-account-decision-processor-bundle-v1.js"
-    },
-    "./claude-account-decision-processor-config-v1": {
-      "types": "./dist/claude-account-decision-processor-config-v1.d.ts",
-      "import": "./dist/claude-account-decision-processor-config-v1.js"
     }
   },
   "files": [

@@ -7,7 +7,7 @@ const P256_ORDER = BigInt(
 );
 const P256_HALF_ORDER = P256_ORDER / 2n;
 
-export interface DecodedEcdsaSignature {
+interface DecodedEcdsaSignature {
   r: bigint;
   s: bigint;
 }

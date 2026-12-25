@@ -35,13 +35,13 @@ export interface RecordRetrievalSourceVerifiedEnvelopeV1
   };
 }
 
-export interface RecordRetrievalSourceSignalV1 {
+interface RecordRetrievalSourceSignalV1 {
   readonly id: string;
   readonly kind: PersonPolicyFactItemKindV2;
   readonly text: string;
 }
 
-export interface RecordRetrievalSourceSnapshotInputV1 {
+interface RecordRetrievalSourceSnapshotInputV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
@@ -50,12 +50,12 @@ export interface RecordRetrievalSourceSnapshotInputV1 {
   readonly policy_projectors: RecordPolicyFactProjectorRegistryV1;
 }
 
-export interface RecordRetrievalSourceHeadV1 {
+interface RecordRetrievalSourceHeadV1 {
   readonly position: number;
   readonly record_sha256: Sha256Digest;
 }
 
-export interface RecordRetrievalSourceRowV1 {
+interface RecordRetrievalSourceRowV1 {
   readonly position: number;
   readonly envelope_id: string;
   readonly event_kind: "approved";

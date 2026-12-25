@@ -58,7 +58,7 @@ interface CreatePersonEvidenceDeskV1Options {
 
 type PersonEvidenceDeskResultV1 = EvidenceDeskResultV1 & Pick<EvidenceDeskResultV2, "unchecked">;
 
-export interface PersonEvidenceDeskV1 extends EvidenceDeskPortV1 {
+interface PersonEvidenceDeskV1 extends EvidenceDeskPortV1 {
   search(input: EvidenceDeskSearchInputV1): Promise<PersonEvidenceDeskResultV1>;
   open(input: EvidenceDeskOpenInputV1): Promise<PersonEvidenceDeskResultV1>;
   list(input: EvidenceDeskListInputV1): Promise<PersonEvidenceDeskResultV1>;

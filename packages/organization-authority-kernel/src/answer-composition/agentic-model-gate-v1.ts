@@ -122,7 +122,7 @@ export function isAbort(error: unknown, signal?: AbortSignal): boolean {
 }
 export function abort(signal?: AbortSignal): never { throw signal === undefined ? new DOMException("Ask cancelled", "AbortError") : abortReason(signal); }
 
-export type AgenticModelGateSpanEventV1 =
+type AgenticModelGateSpanEventV1 =
   | { readonly role: AgenticAskModelRoleV1; readonly phase: "enter" }
   | { readonly role: AgenticAskModelRoleV1; readonly phase: "exit"; readonly elapsed_ms: number };
 
@@ -158,7 +158,7 @@ export interface AgenticModelGateV1 {
 }
 
 /** The audit keeps only a digest of the outbound bytes. Credentials never enter this contract. */
-export type AgenticExternalModelRequestV1 = StructuredGenerationRequestV1;
+type AgenticExternalModelRequestV1 = StructuredGenerationRequestV1;
 
 export const AGENTIC_REVALIDATION_RETRY_DELAY_MS_V1 = 400;
 

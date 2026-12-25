@@ -1,7 +1,7 @@
 import type { JsonObject } from "@echo-brain/federation-protocol";
 
 /** Derived identity only; never a new signed record or an authorization grant. */
-export interface RecordApproverV1 {
+interface RecordApproverV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;

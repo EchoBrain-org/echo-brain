@@ -1,11 +1,11 @@
 import type { AdapterIdentity } from "./adapter.js";
 import type { JsonObject } from "./json.js";
 
-export type AdapterCursor = string;
+type AdapterCursor = string;
 
 const MEETING_CONTEXT_SCHEMA_VERSION = 1 as const;
 
-export type MeetingLifecycle =
+type MeetingLifecycle =
   | 'scheduled'
   | 'active'
   | 'completed'
@@ -22,14 +22,14 @@ export interface MeetingTime {
   all_day?: boolean;
 }
 
-export type MeetingCaptureStateValue =
+type MeetingCaptureStateValue =
   | 'complete'
   | 'partial'
   | 'processing'
   | 'unavailable'
   | 'deleted';
 
-export type MeetingCaptureComponentKind =
+type MeetingCaptureComponentKind =
   | 'metadata'
   | 'participants'
   | 'agenda'
@@ -42,7 +42,7 @@ export type MeetingCaptureComponentKind =
   | 'artifacts'
   | 'other';
 
-export type MeetingCaptureComponentState =
+type MeetingCaptureComponentState =
   | 'available'
   | 'empty'
   | 'pending'
@@ -50,27 +50,27 @@ export type MeetingCaptureComponentState =
   | 'forbidden'
   | 'failed';
 
-export interface MeetingCaptureComponent {
+interface MeetingCaptureComponent {
   kind: MeetingCaptureComponentKind;
   state: MeetingCaptureComponentState;
   reason?: string;
   metadata?: Readonly<JsonObject>;
 }
 
-export interface MeetingCaptureState {
+interface MeetingCaptureState {
   state: MeetingCaptureStateValue;
   components: readonly MeetingCaptureComponent[];
   warnings?: readonly string[];
 }
 
-export type MeetingParticipantIdentityKind = 'source' | 'email' | 'phone' | 'other';
+type MeetingParticipantIdentityKind = 'source' | 'email' | 'phone' | 'other';
 
 export interface MeetingParticipantIdentity {
   kind: MeetingParticipantIdentityKind;
   value: string;
 }
 
-export type MeetingParticipantRole =
+type MeetingParticipantRole =
   | 'organizer'
   | 'host'
   | 'invitee'
@@ -94,7 +94,7 @@ export interface MeetingParticipant {
   metadata?: Readonly<JsonObject>;
 }
 
-export type MeetingContentKind =
+type MeetingContentKind =
   | 'summary'
   | 'note'
   | 'agenda'
@@ -124,7 +124,7 @@ export interface MeetingContentBlock {
   metadata?: Readonly<JsonObject>;
 }
 
-export interface MeetingContext {
+interface MeetingContext {
   /** Separate from the calendar organizer: an ad-hoc meeting may have an owner without a calendar event. */
   owner_participant_id?: string;
   calendar?: {
@@ -147,7 +147,7 @@ export interface MeetingContext {
   metadata?: Readonly<JsonObject>;
 }
 
-export interface MeetingGovernance {
+interface MeetingGovernance {
   sensitivity?: 'public' | 'internal' | 'confidential' | 'restricted';
   consent?: readonly {
     purpose: 'recording' | 'transcription' | 'analysis' | 'distribution';

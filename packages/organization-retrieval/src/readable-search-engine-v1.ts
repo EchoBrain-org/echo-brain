@@ -42,7 +42,7 @@ export const RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2 =
   "restricted-reviewer-person-v2" as const;
 export const PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1 =
   "project-members-readable-person-v1" as const;
-export type ReadableSearchPolicyIdV1 =
+type ReadableSearchPolicyIdV1 =
   | typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2
   | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1;
 type Plane = "facts" | "content" | "lexical";
@@ -86,7 +86,7 @@ export interface ReadableSearchLineagePlaneV1 {
   readonly manifest_json: string;
   readonly manifest_sha256: Sha256Digest;
 }
-export interface ReadableSearchLineageV1 {
+interface ReadableSearchLineageV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
@@ -96,7 +96,7 @@ export interface ReadableSearchLineageV1 {
     lexical: ReadableSearchLineagePlaneV1;
   }>;
 }
-export interface ReadableSearchExactHeadV1 {
+interface ReadableSearchExactHeadV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
@@ -130,7 +130,7 @@ export interface ReadableSearchAtomV1 {
   /** Never returned to a reader. */
   readonly association_project_ids?: readonly string[];
 }
-export interface ReadableSearchAnalyzerV1 {
+interface ReadableSearchAnalyzerV1 {
   readonly analyzer_contract_sha256: Sha256Digest;
   readonly analyzer_source_sha256: Sha256Digest;
   readonly node_version: string;
@@ -150,7 +150,7 @@ export interface BuildReadableSearchGenerationV1Input {
   readonly sqlite_version: string;
   readonly atoms: readonly ReadableSearchAtomV1[];
 }
-export interface ReadableSearchSegmentManifestV1 {
+interface ReadableSearchSegmentManifestV1 {
   readonly schema_version: 1;
   readonly kind: "clean-readable-search-segment-manifest-v1";
   readonly segment_id: Sha256Digest;
@@ -168,7 +168,7 @@ export interface ReadableSearchSegmentManifestV1 {
   readonly document_count: number;
   readonly posting_count: number;
 }
-export interface ReadableSearchGenerationManifestV1 {
+interface ReadableSearchGenerationManifestV1 {
   readonly schema_version: 1;
   readonly kind: "clean-readable-search-generation-manifest-v1";
   readonly generation_id: Sha256Digest;
@@ -202,7 +202,7 @@ export interface ReadableSearchGenerationManifestV1 {
     lexical_root: Sha256Digest;
   }>[];
 }
-export interface BuiltReadableSearchGenerationV1 {
+interface BuiltReadableSearchGenerationV1 {
   readonly generation_directory: string;
   readonly manifest: ReadableSearchGenerationManifestV1;
   readonly manifest_sha256: Sha256Digest;
@@ -1093,7 +1093,7 @@ export interface ReadableSearchResultV1 {
   readonly truncated?: boolean;
 }
 
-export interface SearchReadableSearchGenerationV1Input {
+interface SearchReadableSearchGenerationV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
@@ -1114,7 +1114,7 @@ export interface ReadableSearchExclusionV1 {
   readonly policy_ids: readonly ReadableSearchPolicyIdV1[];
 }
 
-export interface ListReadableSearchGenerationV1Input {
+interface ListReadableSearchGenerationV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
@@ -1126,7 +1126,7 @@ export interface ListReadableSearchGenerationV1Input {
   readonly exclude?: ReadableSearchExclusionV1;
 }
 
-export interface ListReadableSearchGenerationRecordsV1Input {
+interface ListReadableSearchGenerationRecordsV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;
@@ -1144,13 +1144,13 @@ export interface ReadableSearchGenerationRecordV1 {
   readonly atom_count: number;
 }
 
-export interface ReadableSearchGenerationRecordsV1 {
+interface ReadableSearchGenerationRecordsV1 {
   readonly generation_id: Sha256Digest;
   readonly exact_head: ReadableSearchExactHeadV1;
   readonly records: readonly ReadableSearchGenerationRecordV1[];
 }
 
-export interface ReadReadableSearchGenerationAtomsV1Input {
+interface ReadReadableSearchGenerationAtomsV1Input {
   readonly state_directory: string;
   readonly active_generation: ReadableSearchActiveGenerationV1;
   readonly reader: ReadableSearchReaderV1;

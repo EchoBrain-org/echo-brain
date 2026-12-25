@@ -11,7 +11,7 @@ export interface StructuredGenerationRequestV1 {
   readonly in_turn?: <T>(admit: () => Promise<T>) => Promise<T>;
 }
 /** `progress` marks a content or tool delta, never a keep-alive. */
-export type StructuredGenerationAdmissionV1 = <T>(request: StructuredGenerationRequestV1,
+type StructuredGenerationAdmissionV1 = <T>(request: StructuredGenerationRequestV1,
   forward: (signal: AbortSignal, progress?: () => void) => Promise<{ readonly value: T; readonly usage?: StructuredGenerationUsageV1; readonly finish_reason?: string }>) => Promise<T>;
 
 export interface StructuredGenerationJsonSchema {
@@ -52,7 +52,7 @@ export interface StructuredGenerationUsageV1 {
   readonly reasoning_tokens: number | null;
 }
 
-export type StructuredGenerationFinishReasonV1 =
+type StructuredGenerationFinishReasonV1 =
   | "stop"
   | "length"
   | "content_filter"

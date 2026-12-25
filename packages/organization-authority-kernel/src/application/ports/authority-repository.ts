@@ -53,12 +53,12 @@ export type NewOidcIdentityBinding = Omit<
   'status' | 'bound_at' | 'revoked_at' | 'revocation_reason'
 >;
 
-export interface SealedPkceVerifier {
+interface SealedPkceVerifier {
   key_id: string;
   sealed_bytes: Uint8Array;
 }
 
-export type OidcLoginAttemptTerminalOutcome =
+type OidcLoginAttemptTerminalOutcome =
   | 'succeeded'
   | 'denied'
   | 'expired';
@@ -149,7 +149,7 @@ export type NewPersonSessionFamily = Omit<
   'created_at' | 'status' | 'revoked_at' | 'revocation_reason'
 >;
 
-export type PersonSessionCredentialKind = 'access' | 'refresh';
+type PersonSessionCredentialKind = 'access' | 'refresh';
 
 export interface StoredPersonSessionCredential {
   session_credential_id: string;

@@ -3,7 +3,7 @@ import { createTelemetryVocabularyV1, EMPTY_TELEMETRY_VOCABULARY_V1, telemetryLa
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { emitCoreRuntimeDiagnosticV1, type CoreRuntimeDiagnosticEventV1, type CoreRuntimeDiagnosticObserverV1 } from './core-runtime-diagnostics-v1.js';
-export { coreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticEventV1, type CoreRuntimeDiagnosticObservationV1, type CoreRuntimeDiagnosticObserverV1 } from './core-runtime-diagnostics-v1.js';
+export { coreRuntimeDiagnosticErrorKindV1, type CoreRuntimeDiagnosticEventV1, type CoreRuntimeDiagnosticObservationV1 } from './core-runtime-diagnostics-v1.js';
 
 const CORE_RUNTIME_PHASES_V1 = [
   "person_tools_status", "person_tool_delivery", "person_tool_completion",
@@ -62,7 +62,7 @@ export const CORE_RUNTIME_MODEL_CORRECTIONS_V1 = Object.freeze([
 export type CoreRuntimeModelCorrectionV1 = (typeof CORE_RUNTIME_MODEL_CORRECTIONS_V1)[number];
 export type CoreRuntimeModelCorrectionsV1 = Readonly<Partial<Record<CoreRuntimeModelCorrectionV1, number>>>;
 /** Only registered labels and explicit opaque hashes may correlate business entities in metadata. */
-export interface CoreRuntimeCorrelationV1 {
+interface CoreRuntimeCorrelationV1 {
   readonly meeting_id?: string;
   readonly approval_id?: string;
   readonly trigger?: string;

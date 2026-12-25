@@ -50,7 +50,7 @@ export function createTargetBoundSlackApprovalPosterV1(input: {
   });
 }
 
-export interface ApprovalPresenterV1 { reconcile(signal: AbortSignal): Promise<"rendered" | "idle" | "uncertain"> }
+interface ApprovalPresenterV1 { reconcile(signal: AbortSignal): Promise<"rendered" | "idle" | "uncertain"> }
 export interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
 export interface ApprovalProposalViewV1 {
   readonly approval_id: string;

@@ -199,7 +199,7 @@ function agenticCitedObjectV1(citation: unknown): string | undefined {
   return JSON.stringify([value.kind, ...fields.map(field => value[field])]);
 }
 
-export interface AgenticListMembershipV1 {
+interface AgenticListMembershipV1 {
   readonly in: (list: AgenticListIdV1, id: string) => string | undefined;
 }
 
@@ -351,7 +351,7 @@ function phraseAfter(noun: AgenticListNounFormsV1, filter: AgenticListFilterV1):
   return agenticListFilterPhraseV1(rest);
 }
 
-export type AgenticListNamedMemberV1 = Pick<AgenticWriterListMemberV1, "title" | "status" | "owner" | "due" | "dates" | "date" | "date_kind"> & { readonly kind?: string };
+type AgenticListNamedMemberV1 = Pick<AgenticWriterListMemberV1, "title" | "status" | "owner" | "due" | "dates" | "date" | "date_kind"> & { readonly kind?: string };
 
 function same(value: string | undefined): string | undefined { return value?.trim().replace(/\s+/gu, " ").toLowerCase(); }
 
@@ -426,7 +426,7 @@ export function agenticListSelectV1<T extends AgenticListNamedMemberV1>(members:
   }));
 }
 
-export function agenticListSelectionVerifiedV1(members: readonly AgenticListNamedMemberV1[], where: AgenticListSelectionV1, timeZone?: string): boolean {
+function agenticListSelectionVerifiedV1(members: readonly AgenticListNamedMemberV1[], where: AgenticListSelectionV1, timeZone?: string): boolean {
   return members.every(member => "value" in where ? member[where.field] !== undefined && !(where.field === "owner" && member.owner === "none recorded")
     : evidenceDayV1(memberDate(member, where.field) ?? "", timeZone ?? "UTC") !== undefined);
 }
@@ -536,7 +536,7 @@ export function agenticListStatementsV2(input: AgenticListStatementInputV1): rea
 
 const TABLE_FACTS = Object.freeze(["Status", "Owner", "Due"] as const);
 const TABLE_DATES = Object.freeze(["created", "version created", "updated", "dated", "received"] as const);
-export interface AgenticListTableV1 {
+interface AgenticListTableV1 {
   readonly columns: readonly string[];
   readonly rows: readonly { readonly cells: readonly string[]; readonly members: readonly number[] }[];
 }

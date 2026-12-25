@@ -4,8 +4,8 @@ import type {
   PersonPolicyIdV2,
 } from "./person-policy-fact-contracts-v2.js";
 
-export type RecordResolutionActionV1 = "approve";
-export type RecordResolutionEventKindV1 = "approved";
+type RecordResolutionActionV1 = "approve";
+type RecordResolutionEventKindV1 = "approved";
 
 /** Protocol verification stays outside this workspace: a projector validates its own resolution and witness. */
 export interface RecordPolicyFactResolutionRefV1 {
@@ -23,7 +23,7 @@ export interface RecordPolicyFactResolutionRefV1 {
   readonly authorization_proof_sha256: Sha256Digest;
 }
 
-export interface RecordResolutionEventV1 {
+interface RecordResolutionEventV1 {
   readonly kind: RecordResolutionEventKindV1;
 }
 
@@ -42,7 +42,7 @@ export interface RecordPolicyFactEnvelopeV1 {
   };
 }
 
-export interface RecordPolicyBindingV1 {
+interface RecordPolicyBindingV1 {
   readonly policy_id: PersonPolicyIdV2;
   readonly policy_contract_sha256: Sha256Digest;
 }

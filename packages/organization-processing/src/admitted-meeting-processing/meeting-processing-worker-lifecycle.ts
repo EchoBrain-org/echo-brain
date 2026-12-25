@@ -11,10 +11,10 @@ const MEETING_PROCESSING_WORKER_PHASES_V1 = Object.freeze([
   "search_reconciliation",
 ] as const);
 
-export type MeetingProcessingWorkerPhaseV1 =
+type MeetingProcessingWorkerPhaseV1 =
   (typeof MEETING_PROCESSING_WORKER_PHASES_V1)[number];
 
-export type MeetingProcessingWorkerFailureClassV1 =
+type MeetingProcessingWorkerFailureClassV1 =
   | "authorization"
   | "rate_limited"
   | "timeout"

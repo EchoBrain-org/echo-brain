@@ -9,7 +9,7 @@ import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1,
 import type { ApprovalActorV1, ApprovalDecisionBodyV1 } from './approval-core-v1.js';
 import { buildApprovalDecisionRecordsV1 } from './approval-decision-projection-v1.js';
 
-export interface ApprovalDecisionReceiptRecordV1 {
+interface ApprovalDecisionReceiptRecordV1 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly record_sha256: Sha256Digest; readonly receipt: Readonly<Record<string, unknown>>;
 }
 /** Stored as canonical JSON in authority_approval_decisions_v1.receipt_json. */

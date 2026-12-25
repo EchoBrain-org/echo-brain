@@ -50,7 +50,7 @@ interface PersonOidcLoopbackHandoff {
   readonly token: string;
 }
 
-export interface PersonClientOptions {
+interface PersonClientOptions {
   readonly home_directory: string;
   readonly fetch?: typeof fetch;
   readonly allow_insecure_loopback?: boolean;
@@ -64,7 +64,7 @@ export interface PersonClientOptions {
   readonly account?: { readonly authority: string; readonly membership_id: string };
 }
 
-export interface PersonClientSessionSummary {
+interface PersonClientSessionSummary {
   readonly authority_origin: string;
   readonly authority_id: string;
   readonly organization_id: string;
@@ -76,10 +76,10 @@ export interface PersonClientSessionSummary {
   readonly hard_reauthentication_at: string;
 }
 
-export type EmployeeMutationErrorCode = "invalid_email" | "invalid_name" | "invitation_output_invalid" | "employee_already_exists" | "employee_onboarding_complete"
+type EmployeeMutationErrorCode = "invalid_email" | "invalid_name" | "invitation_output_invalid" | "employee_already_exists" | "employee_onboarding_complete"
   | "owner_access_required" | "sign_in_required" | "reauthentication_required" | "invitation_save_failed" | "request_rejected" | "outcome_unknown";
 
-export type EmployeeMutationOutcome = "not_submitted" | "rejected" | "committed" | "unknown";
+type EmployeeMutationOutcome = "not_submitted" | "rejected" | "committed" | "unknown";
 
 export class EmployeeMutationError extends Error {
   constructor(public readonly code: EmployeeMutationErrorCode, public readonly mutation_outcome: EmployeeMutationOutcome, message: string) {

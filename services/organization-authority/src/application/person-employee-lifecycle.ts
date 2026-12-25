@@ -17,7 +17,7 @@ interface IssuedEmployeeInvitation {
   readonly expires_at: string;
 }
 
-export interface EmployeeRosterV1 {
+interface EmployeeRosterV1 {
   readonly schema_version: 1;
   readonly kind: "echo-clean-person-employee-roster-v1";
   readonly employees: readonly EmployeeRosterEntry[];

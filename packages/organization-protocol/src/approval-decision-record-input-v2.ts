@@ -18,9 +18,9 @@ export const APPROVAL_DECISION_FIELD_V2 = 'approval_decision_ref_v2';
 export const APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2 = 'echo-approval-decision-v2';
 export const APPROVAL_DECISION_SNAPSHOT_SURFACE_V1 = 'echo-approval-core';
 const APPROVAL_ROUTE_KIND_V1 = 'echo-approval-route-v1';
-export type ApprovalDecisionSurfaceV1 = 'desktop' | 'slack';
+type ApprovalDecisionSurfaceV1 = 'desktop' | 'slack';
 export type ApprovalDecisionPolicyIdV1 = typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
-export interface ApprovalDecisionActionOwnerV1 { readonly signal_id: string; readonly owner: string }
+interface ApprovalDecisionActionOwnerV1 { readonly signal_id: string; readonly owner: string }
 export interface ApprovalDecisionRefV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_REF_KIND_V2;
   readonly authority_id: string; readonly organization_id: string; readonly state_lineage_id: string;
@@ -39,7 +39,7 @@ export interface ApprovalDecisionRefV2 {
   readonly provider_action_kind: typeof APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2; readonly provider_action_schema_version: 2;
   readonly provider_action_sha256: Sha256Digest; readonly authorization_proof_sha256: Sha256Digest; readonly approved_at: string;
 }
-export interface ApprovalDecisionConsequenceV2 {
+interface ApprovalDecisionConsequenceV2 {
   readonly schema_version: 2; readonly kind: typeof APPROVAL_DECISION_CONSEQUENCE_KIND_V1; readonly policy_id: ApprovalDecisionPolicyIdV1;
   readonly audience_project_ids: readonly string[]; readonly association_project_ids: readonly string[];
 }
@@ -78,7 +78,7 @@ export function isPrivateApprovalRecordV2(record: { readonly policy_id: string; 
 }
 
 /** `project_ids`: [] = Only me. */
-export interface ApprovalDecisionGroupV2 {
+interface ApprovalDecisionGroupV2 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly unsupported_reasons?: true;
   readonly signal_ids: readonly string[];
 }

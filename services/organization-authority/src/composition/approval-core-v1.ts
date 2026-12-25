@@ -16,7 +16,7 @@ import { createApprovalPublisherV1, type AfterApprovedRecordHookV1, type Approva
 import { meetingActionDueOnV1 } from './person-meeting-items-v1.js';
 export {
   approvalDecisionReceiptJsonV1, createApprovalPublisherV1,
-  type ApprovalDecisionReceiptV1, type ApprovalDecisionReceiptRecordV1, type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1,
+  type ApprovalDecisionReceiptV1, type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1,
 } from './approval-publisher-v1.js';
 
 export const APPROVAL_SNAPSHOT_SURFACE_V1 = APPROVAL_DECISION_SNAPSHOT_SURFACE_V1;
@@ -86,10 +86,10 @@ export interface ApprovalCoreOptionsV1 {
   readonly after_record?: AfterApprovedRecordHookV1;
   readonly presenter?: ApprovalPresenterFactoryV1;
 }
-export interface ApprovalPresenterV1 {
+interface ApprovalPresenterV1 {
   reconcile(signal: AbortSignal): Promise<'rendered' | 'idle' | 'uncertain'>;
 }
-export type ApprovalPresenterFactoryV1 = (core: Pick<ApprovalCoreV1, 'proposal' | 'ownerProposals'>) => ApprovalPresenterV1;
+type ApprovalPresenterFactoryV1 = (core: Pick<ApprovalCoreV1, 'proposal' | 'ownerProposals'>) => ApprovalPresenterV1;
 export interface ApprovalCoreV1 {
   readonly stager: ApprovalWorkflowStagerV1;
   /** One source only, so one person's broken proposal never fails another person's intake cycle. */

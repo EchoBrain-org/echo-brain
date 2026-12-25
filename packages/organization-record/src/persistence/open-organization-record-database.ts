@@ -9,7 +9,7 @@ import {
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
 
-export interface OpenOrganizationRecordDatabaseOptions {
+interface OpenOrganizationRecordDatabaseOptions {
   readonly fileMustExist?: boolean;
   readonly readonly?: boolean;
 }

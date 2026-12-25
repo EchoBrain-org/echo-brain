@@ -94,7 +94,7 @@ function exactNames(directory, description) {
   return names;
 }
 
-export function prepareFixtures({
+function prepareFixtures({
   sourceDirectory,
   outputDirectory,
   ownerEmail,

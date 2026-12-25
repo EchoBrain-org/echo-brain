@@ -154,7 +154,7 @@ export function canonicalSnapshot<T>(
   return JSON.parse(bytes.toString("utf8")) as T;
 }
 
-export function assertPlainJsonData(
+function assertPlainJsonData(
   value: unknown,
   label: string,
   requireFiniteNumbers = true,

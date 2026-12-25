@@ -66,19 +66,19 @@ export const STATE_LINEAGE_ROLE_APPLICATION_IDS_V1: Readonly<
   'retrieval-content': 0x45524354,
 });
 
-export interface StateFileLocationV1 {
+interface StateFileLocationV1 {
   readonly kind: 'state_file';
   readonly filename: string;
 }
 
 /** One role names many files: each generation segment holds its own three retrieval databases. */
-export interface RetrievalSegmentTreeLocationV1 {
+interface RetrievalSegmentTreeLocationV1 {
   readonly kind: 'retrieval_segment_tree';
   readonly directory: string;
   readonly filename: string;
 }
 
-export type StateLineageLocationV1 =
+type StateLineageLocationV1 =
   | StateFileLocationV1
   | RetrievalSegmentTreeLocationV1;
 
@@ -116,7 +116,7 @@ const ROLE_LOCATIONS: Readonly<
   }),
 });
 
-export interface StateLineageDatabaseSlotV1 {
+interface StateLineageDatabaseSlotV1 {
   readonly role: StateLineageRoleV2;
   readonly location: StateLineageLocationV1;
   readonly application_id: number;
@@ -146,7 +146,7 @@ export interface StateLineageDatabaseManifestV1 {
   readonly creating_artifact_revision: string;
 }
 
-export interface StoredStateLineageDatabaseManifestV1 {
+interface StoredStateLineageDatabaseManifestV1 {
   readonly body: StateLineageDatabaseManifestV1;
   readonly manifest_sha256: Sha256Digest;
 }

@@ -9,7 +9,7 @@ export interface AskResearchObservationV1 {
   readonly source?: string | null;
 }
 
-export interface AskResearchNeedV1 {
+interface AskResearchNeedV1 {
   readonly id?: string;
   readonly need: string;
   readonly kind?: AgenticResearchNeedKindV1;

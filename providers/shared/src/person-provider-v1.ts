@@ -111,7 +111,7 @@ export function personLiveEvidencePageFitV1(values: readonly LiveValueV1[], maxi
   return count;
 }
 
-export interface PersonLiveListReadV1<R, S> {
+interface PersonLiveListReadV1<R, S> {
   readonly rows: readonly R[];
   readonly state: S;
   readonly more: boolean;

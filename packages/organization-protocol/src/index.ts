@@ -3,64 +3,28 @@ export {
   validateOrganizationAuthorityDescriptor,
   verifyOrganizationAuthorityPin,
 } from "./authority-descriptor.js";
-export type { PinnedOrganizationAuthority } from "./authority-descriptor.js";
-export { MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES } from "./record-payload.js";
 export { isOrganizationProtocolValidationError } from "./validation-error.js";
 export type {
   OrganizationAuthorityDescriptorV1,
   OrganizationMembershipTypeV1,
-  OrganizationRecordActionSignalV1,
-  OrganizationRecordApprovalPayloadV1,
   OrganizationRecordDecisionBriefV1,
-  OrganizationRecordDecisionLinksV1,
-  OrganizationRecordDecisionSignalV1,
-  OrganizationRecordEvidenceSpanV1,
   OrganizationRecordMeetingTimeV1,
-  OrganizationRecordParticipantIdentityV1,
-  OrganizationRecordParticipantRoleV1,
-  OrganizationRecordParticipantV1,
-  OrganizationRecordRationaleSignalV1,
   OrganizationRecordSignalV1,
-  OrganizationRecordSourceLocatorV1,
 } from "./contracts.js";
 export {
-  createOrganizationRecordEnvelopeV4,
   validateOrganizationRecordEnvelopeV4,
   verifyOrganizationRecordEnvelopeV4,
-  validateMeetingSourceProvenanceV1,
-  validateDecisionProcessorProvenanceV1,
-  MEETING_SOURCE_PROVENANCE_V1_KIND,
-  DECISION_PROCESSOR_PROVENANCE_V1_KIND,
 } from "./record-envelope-v4.js";
-export type {
-  AuthorityDetachedSigner,
-  CreateOrganizationRecordEnvelopeV4Input,
-  DecisionProcessorProvenanceV1,
-  MeetingSourceProvenanceV1,
-  OrganizationRecordEnvelopeV4,
-} from "./record-envelope-v4.js";
-export {
-  createOrganizationRecordReceiptV2,
-  validateOrganizationRecordReceiptBodyV2,
-  verifyOrganizationRecordReceiptV2,
-} from "./organization-record-receipt-v2.js";
-export type {
-  CreateOrganizationRecordReceiptV2Input,
-  OrganizationRecordReceiptBodyV2,
-  OrganizationRecordReceiptV2,
-} from "./organization-record-receipt-v2.js";
 export { validateApprovedDecisionSnapshotV2 } from "./approved-decision-snapshot-v2.js";
 export type { ApprovedDecisionSnapshotV2 } from "./approved-decision-snapshot-v2.js";
 export {
-  RESTRICTED_REVIEWER_PERSON_CONSEQUENCE_TEXT,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID,
   restrictedReviewerPersonPolicyContractSha256,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
-  projectMembersReadablePersonPolicyContract,
   projectMembersReadablePersonPolicyContractSha256,
 } from "./person-content-policy-v2.js";
 
-export { createRecordInputCodecRegistryV4, type RecordInputCodecV4, type RecordInputCodecRegistryV4, type RecordResolutionRefV4, type RecordHumanActEventV4, type ValidatedRecordInputV4 } from "./record-input-codec-v4.js";
+export { createRecordInputCodecRegistryV4, type RecordInputCodecRegistryV4 } from "./record-input-codec-v4.js";
 
 export * from './approval-decision-record-input-v2.js';
 export * from './record-append-factories-v4.js';

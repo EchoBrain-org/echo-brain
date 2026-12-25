@@ -108,7 +108,7 @@ export interface AgenticResearchCatalogV1 {
   readonly resolve: (value: string | undefined) => string | undefined;
 }
 
-export interface CreateAgenticResearchLoopV1Options {
+interface CreateAgenticResearchLoopV1Options {
   readonly driver?: AgenticResearchDriverV1;
   readonly clarification_question?: string;
   readonly desk: EvidenceDeskPortV2;

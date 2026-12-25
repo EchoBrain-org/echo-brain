@@ -58,7 +58,7 @@ export interface ImpactSendChoiceV1 { readonly item_id: string; readonly include
  * command id was used on it for the other choice); `unowned` when it would be sent while nobody owns it; `missing` when no
  * follow-up from a chat has this id.
  */
-export type ImpactSendItemResultV1 = { readonly kind: 'sent' | 'replayed'; readonly state: 'open' | 'not_relevant' } | { readonly kind: 'stale' | 'unowned' | 'missing' };
+type ImpactSendItemResultV1 = { readonly kind: 'sent' | 'replayed'; readonly state: 'open' | 'not_relevant' } | { readonly kind: 'stale' | 'unowned' | 'missing' };
 /** What a committed send command answers when it is asked again: its own counts, or `stale` when it is asked for other items. */
 type ImpactSendReplayV1 = { readonly kind: 'replayed'; readonly sent: number; readonly not_relevant: number } | { readonly kind: 'stale' };
 

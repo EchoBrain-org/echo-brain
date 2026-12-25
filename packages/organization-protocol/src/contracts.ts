@@ -16,14 +16,14 @@ export interface OrganizationAuthorityDescriptorV1 {
 
 
 /** Privacy: a record carries this locator and the brief's evidence spans, never the raw source. */
-export interface OrganizationRecordSourceLocatorV1 {
+interface OrganizationRecordSourceLocatorV1 {
   adapter_id: string;
   instance_id: string;
   external_id: string;
 }
 
 /** Restates processing core's `EvidenceSpan`: core may not import this package. */
-export interface OrganizationRecordEvidenceSpanV1 {
+interface OrganizationRecordEvidenceSpanV1 {
   meeting_id: string;
   block_id: string;
   quote?: string;
@@ -39,18 +39,18 @@ interface OrganizationRecordSignalBaseV1 {
   evidence: readonly OrganizationRecordEvidenceSpanV1[];
 }
 
-export interface OrganizationRecordDecisionSignalV1 extends OrganizationRecordSignalBaseV1 {
+interface OrganizationRecordDecisionSignalV1 extends OrganizationRecordSignalBaseV1 {
   kind: "decision";
   status: "proposed" | "decided" | "unresolved";
 }
 
-export interface OrganizationRecordActionSignalV1 extends OrganizationRecordSignalBaseV1 {
+interface OrganizationRecordActionSignalV1 extends OrganizationRecordSignalBaseV1 {
   kind: "action";
   owner: string | null;
   due_at: string | null;
 }
 
-export interface OrganizationRecordRationaleSignalV1 extends OrganizationRecordSignalBaseV1 {
+interface OrganizationRecordRationaleSignalV1 extends OrganizationRecordSignalBaseV1 {
   kind: "rationale";
   supports_signal_ids: readonly string[];
 }
@@ -69,12 +69,12 @@ export interface OrganizationRecordMeetingTimeV1 {
   all_day?: boolean;
 }
 
-export interface OrganizationRecordParticipantIdentityV1 {
+interface OrganizationRecordParticipantIdentityV1 {
   kind: "source" | "email" | "phone" | "other";
   value: string;
 }
 
-export type OrganizationRecordParticipantRoleV1 =
+type OrganizationRecordParticipantRoleV1 =
   | "organizer"
   | "host"
   | "invitee"
@@ -84,7 +84,7 @@ export type OrganizationRecordParticipantRoleV1 =
   | "bot";
 
 /** Observed in the source, never authenticated principals. */
-export interface OrganizationRecordParticipantV1 {
+interface OrganizationRecordParticipantV1 {
   id: string;
   display_name?: string;
   identities?: readonly OrganizationRecordParticipantIdentityV1[];
@@ -123,7 +123,7 @@ export interface OrganizationRecordDecisionBriefV1 {
   };
 }
 
-export interface OrganizationRecordDecisionLinksV1 {
+interface OrganizationRecordDecisionLinksV1 {
   parent: string | null;
   supersedes: string | null;
 }

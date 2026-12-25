@@ -88,7 +88,7 @@ type RecordPolicyIdV2 =
   | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
 
 /** Every record is an approval, so every receipt names the policy whose facts its append wrote. */
-export interface OrganizationRecordPolicyFactOutcomeV2 {
+interface OrganizationRecordPolicyFactOutcomeV2 {
   readonly kind: "appended";
   readonly policy_id: RecordPolicyIdV2;
 }
@@ -111,7 +111,7 @@ export interface OrganizationRecordReceiptBodyV2 {
   readonly policy_fact_outcome: OrganizationRecordPolicyFactOutcomeV2;
 }
 
-export interface OrganizationRecordReceiptSignatureInputV2 {
+interface OrganizationRecordReceiptSignatureInputV2 {
   readonly schema_version: 2;
   readonly kind: typeof ORGANIZATION_RECORD_RECEIPT_SIGNATURE_V2_KIND;
   readonly authority_id: string;
