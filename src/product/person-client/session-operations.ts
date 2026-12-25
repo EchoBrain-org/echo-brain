@@ -5,12 +5,11 @@ import { setTimeout } from 'node:timers/promises';
 import { PersonAuthorityClientError } from './authority-client.js';
 import { ensurePrivateDirectory, PERSON_SESSION_OPERATIONS_DIRECTORY, PersonClientSessionUnavailableError } from './session-store.js';
 
-// Files contain no credentials. Their immutable, unique names identify a local
-// process and operation, and their owners renew them while the operation runs.
-// An unsafe entry fails closed until signing in or out clears the directory.
+// Entries hold no credentials. Their owners renew them while the operation runs. An unsafe entry fails closed until
+// signing in or out clears the directory.
 const ENTRY = /^(read|refresh)-(\d+)-[0-9a-f-]{36}$/u;
 const WAIT_MS = 25;
-const DEADLINE_MS = 11 * 60_000; // Longer than the client's longest (document) transfer.
+const DEADLINE_MS = 11 * 60_000; // Longer than a document transfer's deadline.
 const RENEW_MS = 30_000;
 const STALE_MS = 10 * 60_000;
 
@@ -43,10 +42,7 @@ function release(path: string): void {
   }
 }
 
-/**
- * Whether the process that wrote an entry may still run. Only "no such process" (ESRCH) proves it gone: a sandboxed
- * client is refused (EPERM) even a live process of the same user, so that answer leaves the entry to its renewals.
- */
+/** Only ESRCH proves a process gone: a sandboxed client gets EPERM even for a live process of the same user. */
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -67,10 +63,7 @@ export class PersonSessionOperations {
     this.directory = join(directory, PERSON_SESSION_OPERATIONS_DIRECTORY);
   }
 
-  /**
-   * Runs `step` in the operations directory, preparing it again if signing in or out removed it meanwhile. macOS
-   * answers a file opened in a directory as it is removed with EINVAL, not ENOENT.
-   */
+  /** Signing in or out can remove the directory meanwhile. macOS answers a file opened in it then with EINVAL, not ENOENT. */
   private prepared<T>(step: () => T): T {
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -152,16 +145,13 @@ export class PersonSessionOperations {
     const deadline = Date.now() + DEADLINE_MS;
     try {
       while (true) {
-        // Signing in or out clears every entry, this intent included, and reads
-        // that began since never saw it: register again and wait for them.
+        // Signing in or out clears every entry, this intent included, and reads that began since never saw it.
         if (!existsSync(join(this.directory, name))) { this.leave(name); name = this.enter('refresh'); }
         if (this.entries().some(entry => entry.kind === 'read')) { await this.wait(deadline, signal); continue; }
         signal?.throwIfAborted();
         const claimed = claim();
         if (claimed !== undefined) return await operation(claimed);
-        // Only an unclaimed attempt waits. A token already submitted is never
-        // replayed. A crashed/interrupted store claim keeps its existing
-        // fail-closed sign-in requirement.
+        // Only an unclaimed attempt waits: a token already submitted is never replayed.
         if (!this.entries().some(entry => entry.kind === 'refresh' && entry.name !== name)) {
           throw new PersonClientSessionUnavailableError('Person session refresh was interrupted; sign in again');
         }

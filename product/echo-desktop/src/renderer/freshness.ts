@@ -21,7 +21,7 @@ interface Surfaces {
   account(): Expect | null;
   seen(): boolean;
   status(): Promise<void>;
-  /** Null when a page could not be read. `first`: the sidebar shows none yet, and says so while this reads. */
+  /** Null when a page could not be read. */
   readProjects(first: boolean): Promise<ReadonlyMap<string, ProjectSummary> | null>;
   refreshSidebar(): Promise<void>;
   /** Every page, as rows page by creation and a change can be on any of them; null when one could not be read. */
@@ -40,12 +40,10 @@ interface Checked { outcome: 'ok' | 'failed'; moved: readonly ScreenArea[] }
 
 interface Loop {
   readonly account: Expect;
-  /** An area missing here is not learned yet. */
   areas: Partial<Record<PersonChangesAreaV1, string>>;
   projects: Promise<ReadonlyMap<string, ProjectSummary> | null> | null;
   memberships: ReadonlyMap<string, ProjectSummary> | null;
   followed: Map<string, OpenItemView> | null;
-  /** Follow-ups that left your open ones whose read by id failed: read again at the next check. */
   pending: Map<string, OpenItemView>;
   /** On the Authority's clock. */
   seenUpTo: string | null;
@@ -174,15 +172,13 @@ export function navigated(): void {
   void check('navigation');
 }
 
-/** Checks in at once, and learns the pace the Authority keeps while the meeting publishes and its checks run. */
+/** The Authority asks for a faster pace while the meeting publishes and its checks run. */
 export function approved(): void { void check('approved'); }
 
 export function createdHere(projectId: string): void { loop?.created.add(projectId); }
 
-/**
- * Both reads hold archived projects too, so archiving or restoring one never reads as an add. One you lead, made after the
- * newest project of the last read (on the Authority's clock), is yours, made elsewhere.
- */
+// Both reads hold archived projects too, so archiving or restoring one never reads as an add. One you lead, made after the
+// newest project of the last read (on the Authority's clock), is yours, made elsewhere.
 function projectAdds(known: ReadonlyMap<string, ProjectSummary>, now: ReadonlyMap<string, ProjectSummary>, made: ReadonlySet<string>): ProjectSummary[] {
   const since = latest(...[...known.values()].map(project => project.created_at));
   return [...now.values()].filter(project => !known.has(project.project_id) && !made.has(project.project_id)
@@ -219,10 +215,8 @@ function newestChange(row: OpenItemView, before: OpenItemView | null): { what: '
   return Date.parse(owner.at) > Date.parse(state.at) ? owner : state;
 }
 
-/**
- * Your own changes, from any device, are never told. With no `before`, a change older than `since` (the Authority's clock) only
- * came into view: it is not news.
- */
+// Your own changes, from any device, are never told. With no `before`, a change older than `since` (the Authority's clock)
+// only came into view: it is not news.
 function followUpEvent(before: OpenItemView | null, row: OpenItemView, me: string, since: string | null = null): FollowUpEvent | null {
   const change = newestChange(row, before);
   if (!change || change.by.membership_id === me) return null;
@@ -280,7 +274,6 @@ async function followUpsMoved(run: Loop): Promise<FollowUpEvent[] | null> {
   const events: FollowUpEvent[] = [];
   const tellOf = (event: FollowUpEvent | null) => { if (event) events.push(event); };
   for (const row of open) {
-    // One that left and came back before it was read is judged from how it was last seen.
     const was = before.get(row.item_id) ?? run.pending.get(row.item_id) ?? null;
     if (was !== null || !run.boundary.has(seenKey(row))) tellOf(followUpEvent(was, row, me, since));
   }

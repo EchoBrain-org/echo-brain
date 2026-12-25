@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Builds main, preload, the person host and the renderer into build/.
-// `--release` compiles the test hook out of every bundle.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,8 +21,7 @@ if (process.platform === 'darwin') {
     join(root, 'native/MeetingCapture.swift'), '-o', join(out, 'echo-meeting-capture')], { stdio: 'inherit' });
 }
 
-// Release builds fold the define and drop the dead branches it leaves, so the
-// test hook's code is not merely unreachable but absent.
+// minifySyntax drops the branches the define turns dead, so a release bundle holds no test hook code.
 const node = { bundle: true, platform: 'node', target: 'node24', external: ['electron'], define, logLevel: 'warning', sourcemap: !release, minifySyntax: release };
 await Promise.all([
   build({ ...node, entryPoints: [join(root, 'src/main/main.ts')], outfile: join(out, 'main.cjs'), format: 'cjs' }),
@@ -39,9 +36,7 @@ await Promise.all([
 ]);
 for (const file of ['index.html', 'styles.css', 'meeting.html', 'meeting.css']) copyFileSync(join(root, 'src/renderer', file), join(out, 'renderer', file));
 
-// The page's type, Geist and Geist Mono (SIL Open Font License 1.1), come from
-// npm rather than the repository: the Latin subsets styles.css names, each
-// family's license beside them. Every other script falls back to the system's.
+// SIL Open Font License 1.1: each family's license ships beside its fonts. styles.css names these subsets.
 const fonts = join(out, 'renderer', 'fonts');
 mkdirSync(fonts, { recursive: true });
 const require = createRequire(import.meta.url);
@@ -54,20 +49,16 @@ for (const family of ['geist', 'geist-mono']) {
   copyFileSync(join(from, 'LICENSE'), join(fonts, `${family}-LICENSE.txt`));
 }
 
-// The commit this was built from, shown in the tray. Modified means anywhere
-// in the repository: the host bundles the organization API, and the app ships
-// the person client beside it.
+// Dirty anywhere in the repository counts: the host bundles the organization API, and the app ships the person client.
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 writeFileSync(join(out, 'build-info.json'), JSON.stringify({
   source_sha: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '',
 }));
 
-// Tray icons: a ring drawn here, so no binary asset lives in the repository.
 // macOS uses a black template image; other systems a light one.
 writeFileSync(join(out, 'trayTemplate.png'), ring(32, [0, 0, 0]));
 writeFileSync(join(out, 'tray.png'), ring(32, [240, 236, 230]));
 if (release) {
-  // Fail rather than ship a release bundle that still carries test code.
   const { readFileSync } = await import('node:fs');
   const markers = ['ECHO_DESKTOP_TEST', 'echo-test:', 'installTestAuthority', '[client]', '[host]'];
   for (const file of ['main.cjs', 'preload.cjs', 'meeting-panel.cjs', 'host.mjs', 'renderer/app.js']) {

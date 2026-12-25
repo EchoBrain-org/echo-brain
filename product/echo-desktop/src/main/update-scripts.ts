@@ -1,7 +1,4 @@
-// The bash an update leaves running when the app quits (ADR-0035), written into
-// the 0700 updater folder and started detached. Every value arrives as an
-// argument, checked here again: nothing is written into the text. The attempt
-// is the id of the click that started it, which its outcome carries.
+// Every value arrives as an argument and is checked again here: nothing is written into the script text.
 
 const OUTCOME = `
 [[ $release =~ ^clean-v1-[a-z0-9][a-z0-9-]{2,63}$ ]] || exit 2
@@ -10,12 +7,6 @@ finish() {
   printf '{"schema_version":1,"release":"%s","attempt":"%s","status":"%s"}' "$release" "$attempt" "$1" > "$outcome.$$" && mv -f "$outcome.$$" "$outcome"
 }`;
 
-/**
- * macOS: `pid bundle staged previous outcome release attempt open [wait seconds]`.
- * Waits for the app to quit (two minutes by default), moves the bundle to
- * previous and the staged one into its place, then opens whichever is there.
- * A failed move puts the old bundle back. An app that never quits keeps both.
- */
 export const SWAP_HELPER = `#!/bin/bash
 set -u
 umask 077
@@ -40,13 +31,7 @@ finish "$status"
 "$open" "$bundle"
 `;
 
-/**
- * Linux: `pid feed deb progress outcome release attempt pkexec helper launcher`.
- * Runs the root helper under pkexec with its output in the progress file,
- * after a first line naming the attempt; the helper's "verified" tells that
- * attempt's app to quit. Records how it ended: 0 installed, 126 a cancelled
- * prompt, anything else failed. ECHO is reopened only once the app has quit.
- */
+// pkexec exits 126 when its prompt is cancelled. The root helper's "verified" line in the progress file tells the app to quit.
 export const RELAUNCHER = `#!/bin/bash
 set -u
 umask 077

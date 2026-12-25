@@ -1,9 +1,6 @@
-// Runs one person-client command in this process, exactly as the terminal CLI
-// would, and captures its bounded output.
-
 import { PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 
-/** runPersonClientCli from the person client; argv starts after `person`. */
+/** `argv` starts after `person`. */
 export type PersonCli = (argv: readonly string[], dependencies: Record<string, unknown>) => Promise<number>;
 
 export interface CliRun {
@@ -13,10 +10,7 @@ export interface CliRun {
   readonly overflow: boolean;
 }
 
-/**
- * More than the largest bounded client output: an Ask prints each step and its answer, which together stay under one
- * Ask stream's bound, so twice that bound leaves room for the printed lines' own keys.
- */
+/** An Ask prints its steps and its answer, which share one stream's bound: twice it leaves room for the printed keys. */
 export const MAX_OUTPUT_BYTES = 2 * PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1;
 
 export async function runCli(
@@ -62,7 +56,6 @@ export async function runCli(
   return { exit, stdout, stderr, overflow };
 }
 
-/** Each non-empty stdout line parsed as JSON; unparsable lines are dropped. */
 export function jsonLines(text: string): unknown[] {
   const values: unknown[] = [];
   for (const line of text.split('\n')) {

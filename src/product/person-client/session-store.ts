@@ -46,7 +46,7 @@ export interface PersonSessionStorePaths {
   readonly refresh_claim: string;
   readonly logging_out: string;
   readonly logout_claim: string;
-  /** Why a refresh here signed this computer out: token-free, kept until someone signs in or out. */
+  /** Token-free. Kept until someone signs in or out. */
   readonly ended: string;
 }
 
@@ -55,12 +55,7 @@ export interface PersonSessionRefreshClaim {
   readonly stored: StoredPersonClientSessionV1;
 }
 
-/**
- * Why a refresh ended the session for good, as the CLI prints it: the weekly
- * sign-in passed (`reauthentication_required`), or the Authority refused the
- * refresh or answered for another session (`sign_in_required`). Either way the
- * store is left signed out and only signing in again helps.
- */
+/** Stored in the ended record, and printed by the CLI. */
 export type PersonSessionEndedCode = 'reauthentication_required' | 'sign_in_required';
 
 export interface PersonSessionEndedV1 {
@@ -259,7 +254,7 @@ function parseStoredSession(contents: string): StoredPersonClientSessionV1 {
   }
 }
 
-/** A session-ended record, or null for anything else: it only ever explains a sign-out, so a bad one is ignored. */
+/** The record only ever explains a sign-out, so a bad one is ignored. */
 function parseSessionEnded(contents: string): PersonSessionEndedV1 | null {
   try {
     const record = JSON.parse(contents) as Record<string, unknown>;
@@ -395,10 +390,7 @@ export class PersonSessionStore {
     return value;
   }
 
-  /**
-   * Signing in or out ends every operation on the old session, so it also clears what crashed operations left. An
-   * entry nothing can prove stale, such as an unsafe file, would otherwise block every operation until removed by hand.
-   */
+  /** An entry nothing can prove stale, such as an unsafe file, would otherwise block every operation until removed by hand. */
   private clearOperations(): void {
     try {
       rmSync(join(this.paths.directory, PERSON_SESSION_OPERATIONS_DIRECTORY), { recursive: true, force: true });
@@ -452,9 +444,7 @@ export class PersonSessionStore {
     return this.readStoredSession(this.paths.live);
   }
 
-  /** A signed-out command must not create local coordination state. A live
-   * refresh claim may temporarily hold the credential outside `live`; its
-   * coordinator will wait for that transition before reading it. */
+  /** A signed-out command must not create coordination state. A refresh can hold the credential outside `live` meanwhile. */
   assertSessionPresent(): void {
     if (!existsSync(this.paths.live) && !existsSync(this.paths.refresh_claim)) {
       throw new PersonClientSessionUnavailableError();
@@ -504,8 +494,7 @@ export class PersonSessionStore {
       renameSync(this.paths.live, this.paths.refreshing);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      // Signed out, or another refresh ended the session, while this one waited
-      // its turn: nothing is left to refresh, and the claim must not outlive it.
+      // Signed out, or ended by another refresh, while this one waited its turn: its claim must not outlive this attempt.
       try {
         if (readPrivateFile(this.paths.refresh_claim) === `${claimId}\n` && removeIfPresent(this.paths.refresh_claim)) {
           fsyncDirectory(this.paths.directory);
@@ -564,11 +553,7 @@ export class PersonSessionStore {
     return value;
   }
 
-  /**
-   * Removes this refresh's claim and set-aside session, unless another process
-   * has claimed since: once the live session is back, a reader elsewhere may
-   * already have cleaned up and started its own refresh.
-   */
+  /** Once the live session is back, a reader elsewhere may already have cleaned up and started its own refresh. */
   private releaseOwnClaim(claimed: PersonSessionRefreshClaim): void {
     try {
       if (readPrivateFile(this.paths.refresh_claim) !== `${claimed.claim_id}\n`) return;
@@ -579,12 +564,6 @@ export class PersonSessionStore {
     if (removeIfPresent(this.paths.refresh_claim) || removed) fsyncDirectory(this.paths.directory);
   }
 
-  /**
-   * Ends a refresh that installed nothing. With `restore`, the claimed session
-   * becomes live again; otherwise the store is left signed out, and `ended`
-   * says why, for whoever reads status next. A claim that changed hands (a
-   * sign-in meanwhile) is left alone.
-   */
   releaseRefresh(claimed: PersonSessionRefreshClaim, restore: boolean, ended?: PersonSessionEndedCode): void {
     if (!this.ownsRefresh(claimed)) return;
     if (restore) {

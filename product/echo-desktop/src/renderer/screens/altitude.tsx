@@ -111,7 +111,6 @@ export function Stops({ state }: { state: State }) {
   );
 }
 
-/** `up` is null while the project is unread, or when its last read failed. */
 interface ProjectLine { project: ProjectSummary; read: ProjectRead | undefined; up: ReturnType<typeof rollup> | null }
 
 function ProjectRow({ state, line: { project, read, up } }: { state: State; line: ProjectLine }) {
@@ -243,7 +242,6 @@ export function PersonLevel({ state }: { state: State }) {
   // A follow-up filed in two projects shows in both, and counts once.
   const theirs = [...new Map(groups.flatMap(group => group.rows).map(item => [item.item_id, item])).values()];
   const needs = theirs.filter(item => needsAttention(item, now)).length;
-  // "Nothing waiting" is said only once your list of projects, and each project on it, was read.
   const listFailed = (Boolean(state.projects.failure) && projects.length === 0) || (Boolean(state.altitude.listFailure) && state.projects.next !== null);
   const failed = reads.some(read => read?.failure) || listFailed;
   const read = !failed && (projects.length > 0 || !state.projects.loading) && reads.every(read => read !== undefined && !unknown(read));
@@ -328,7 +326,6 @@ export function Altitude({ state, top }: { state: State; top: ComponentChildren 
   const box = useRef<HTMLDivElement>(null);
   // The focus is in the level as it was before this render.
   const had = box.current?.contains(document.activeElement) ?? false;
-  // Null until it shows: Home is back, not zoomed.
   const was = useRef<{ level: AltLevel; category: NeedCategory | null } | null>(null);
   useEffect(() => {
     const before = was.current;

@@ -25,9 +25,8 @@ export interface ClientUpdateResult {
   kind: 'echo-client-update-result-v1';
   status: string;
   platform: string;
-  /** The release the installation selects: the managed `bin/echo-brain` command, or the adapter's files. */
   installed_release: string;
-  /** The release whose code ran this call, when known. A launcher can bypass the managed command. */
+  /** Null when unknown. A launcher can bypass the managed command, so this can differ from the installed release. */
   running_release: string | null;
   available_release: string | null;
   checked_at: number | null;
@@ -35,10 +34,9 @@ export interface ClientUpdateResult {
 export interface ClientUpdateInstallation {
   installedRelease(): string;
   installedReleaseSha256(): string;
-  /** The race guard captured before download; installers receive it as expected_wrapper_sha256. */
+  /** Captured before the download, so an installer can refuse files that changed during it. */
   fingerprint(): string;
   install(input: UpdateInstallerInput): void | Promise<void>;
-  /** `restart` stages the update for the app to activate after it quits, so no activation check runs. */
   activation: 'immediate' | 'restart';
   archive_name: string;
   download_timeout_ms: number;
@@ -51,10 +49,7 @@ interface ClientUpdateDependencies {
   now?: () => number;
   install?: (input: UpdateInstallerInput) => void | Promise<void>;
   installation?: ClientUpdateInstallation;
-  /**
-   * Default true. False adds no signal listeners, for an embedding process with
-   * its own quit path (Electron), which must then call releaseInterruptedClientUpdate.
-   */
+  /** False for an embedding process with its own quit path (Electron), which must then call releaseInterruptedClientUpdate. */
   handle_signals?: boolean;
 }
 /** The stamp state.json and floor.json carry: config.json without the person's `automatic` choice. */
@@ -62,7 +57,6 @@ function configDigest(config: ClientUpdateConfig): string {
   const { automatic: _automatic, ...trust } = config;
   return updateDigest(JSON.stringify(trust));
 }
-/** The pin: every config field but `automatic` and the floor, which only rises. */
 function pinDigest(config: ClientUpdateConfig): string {
   const { automatic: _automatic, minimum_sequence: _floor, ...pin } = config;
   return updateDigest(JSON.stringify(pin));
@@ -119,13 +113,10 @@ function installedRelease(root: string): string {
   if (marker !== id) rejectUpdate('unsafe_installation');
   return id;
 }
-// OS detection is independent of adapter availability. Containers are updated
-// by their deployment lane; the desktop app supplies its own installation.
 function cliInstaller(platform: UpdatePlatform): ClientUpdateInstallation['install'] | undefined {
   const key = platformKey(platform);
   return key === 'linux/x64/glibc/cli-kit' ? installLinuxClientUpdate : key === 'darwin/arm64/native/cli-kit' ? installMacosClientUpdate : undefined;
 }
-/** The managed CLI: its stable wrapper names the owned release folder, and installation activates at once. */
 function cliInstallation(root: string, install: ClientUpdateInstallation['install']): ClientUpdateInstallation {
   return {
     installedRelease: () => installedRelease(root),
@@ -135,13 +126,8 @@ function cliInstallation(root: string, install: ClientUpdateInstallation['instal
   };
 }
 
-/**
- * Releases the lock and download folders of a run whose process ended without
- * its `finally`, as an embedding app's quit does. Call it only while no other
- * process can update this root: for the app, at launch under Electron's
- * single-instance lock, before configuring or checking. An installer that
- * reported an unknown outcome keeps its lock and staging as recovery evidence.
- */
+// Call only while no other process can update this root: the lock removed here could be a live one. An installer that
+// reported an unknown outcome keeps its lock and staging as recovery evidence.
 export function releaseInterruptedClientUpdate(root: string): void {
   const directory = updateDirectory(root);
   const config = readClientUpdateConfig(root);
@@ -151,7 +137,7 @@ export function releaseInterruptedClientUpdate(root: string): void {
   }
 }
 
-/** A trusted local bootstrap operation. Feed downloads cannot replace this configuration. */
+/** A trusted local bootstrap: feed downloads never replace this configuration. */
 export function configureClientUpdates(root: string, raw: unknown, installation?: ClientUpdateInstallation): void {
   const config = parseUpdateConfig(raw);
   const directory = updateDirectory(root);
@@ -160,12 +146,9 @@ export function configureClientUpdates(root: string, raw: unknown, installation?
   try { mkdirSync(lock, { mode: 0o700 }); } catch { return rejectUpdate('update_busy'); }
   try {
     const old = readClientUpdateConfig(root);
-    // Reconfiguration must not reset the anti-rollback checkpoint or silently
-    // replace publisher trust. A new publisher requires a separate bootstrap.
+    // This must not reset the anti-rollback checkpoint or replace publisher trust: a new publisher needs a separate bootstrap.
     if (old && pinDigest(old) !== pinDigest(config)) rejectUpdate('already_configured');
-    // The floor only rises. config.json keeps the floor it was first pinned
-    // with, so it and the state stay what older builds read. A higher floor
-    // goes to floor.json, read before and written after config.json.
+    // Older builds read only config.json and the state, so both keep the first floor, and a higher one goes to floor.json.
     const floor = old ? Math.max(old.minimum_sequence, raisedFloor(directory, old)) : config.minimum_sequence;
     writeUpdateJson(join(directory, 'config.json'), old ? { ...config, minimum_sequence: old.minimum_sequence } : config);
     if (old && config.minimum_sequence > floor) writeUpdateJson(join(directory, 'floor.json'), { schema_version: 1, config_sha256: configDigest(old), minimum_sequence: config.minimum_sequence });
@@ -208,25 +191,19 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
   const config = readClientUpdateConfig(root);
   const running = dependencies.running_release ?? null;
   const result = (status: string, state?: ClientUpdateState): ClientUpdateResult => ({ kind: 'echo-client-update-result-v1', status, platform: platformKey(platform), installed_release: current, running_release: running, available_release: state?.available_release ?? null, checked_at: state?.checked_at ?? null });
-  // A launcher that runs another release directly is not served by the managed
-  // command, so the managed release's state is not its state. Compare on entry:
-  // an apply that starts on A and installs B is the normal transition. For the
-  // app, files that now name another release mean "restart to use it".
+  // A launcher can run another release directly, so the managed release's state is not its state. Compared on entry, as an
+  // apply moves from one release to the next.
   if (running !== null && running !== current) return result('running_release_mismatch');
   if (!config) return result('not_configured');
   const directory = updateDirectory(root);
   if (config.installation !== platform.installation) rejectUpdate('installation_mismatch');
   let state = loadState(directory, config);
-  // config.json keeps its first floor; a newer build may have raised it since.
   let floor = Math.max(config.minimum_sequence, raisedFloor(directory, config));
-  // An offer saved from a feed below the floor is withdrawn: it is never
-  // offered again, and the saved status reads as no check.
   const belowFloor = (saved: ClientUpdateState) => ['available', 'staged'].includes(saved.result) && (saved.checkpoint?.sequence ?? 0) < floor;
   if (mode === 'status') return state && !belowFloor(state) ? result(state.result, state) : result('not_checked');
   if (mode === 'automatic' && !config.automatic) return result('automatic_disabled', state);
   const now = (dependencies.now ?? Date.now)();
   if (mode === 'automatic' && state && state.checked_at <= now && now - state.checked_at < UPDATE_INTERVAL_MS) {
-    // A staged release stays on offer until the app restarts into it.
     const available = ['available', 'staged'].includes(state.result) && state.available_release !== null && state.available_release !== current && !belowFloor(state);
     return result(available ? 'available' : 'not_due', state);
   }
@@ -235,11 +212,8 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
   try { mkdirSync(lock, { mode: 0o700 }); } catch { return result('update_busy', state); }
   let temporary: string | undefined;
   let preserveRecovery = false;
-  // Default signal handling skips `finally`. Until the installer starts, an
-  // interrupt has changed nothing installed, so release the lock and staging,
-  // then re-raise the signal with no listener left so the default action ends
-  // the process by that signal. An embedding app opts out: the re-raise would
-  // end it without its normal quit.
+  // Default signal handling skips `finally`. Until the installer starts nothing installed has changed, so release the lock
+  // and staging, then re-raise with no listener left so the default action ends the process.
   const interrupted = (signal: NodeJS.Signals) => {
     if (temporary) rmSync(temporary, { recursive: true, force: true });
     rmSync(lock, { recursive: true, force: true });
@@ -269,8 +243,7 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
       writeUpdateJson(join(directory, 'state.json'), state);
       return result('current', state);
     }
-    // Automatic checks announce availability. Only an explicit apply may
-    // download an artifact or change the installed client.
+    // Only an explicit apply may download an artifact or change the installed client.
     if (mode !== 'apply') return result('available', state);
     const fingerprint = installation.fingerprint();
     temporary = mkdtempSync(join(directory, '.download-'));
@@ -290,8 +263,7 @@ export async function runClientUpdate(mode: 'apply' | 'check' | 'status' | 'auto
     detach();
     await installation.install({ root, archive, artifact, manifest, expected_wrapper_sha256: fingerprint, feed });
     if (installation.activation === 'restart') {
-      // The app activates the staged copy after it quits; this download folder
-      // is still removed below, so the installer kept whatever it needs.
+      // This download folder is removed below, so the installer must have kept what the app activates after it quits.
       state.result = 'staged';
       writeUpdateJson(join(directory, 'state.json'), state);
       return result('staged', state);

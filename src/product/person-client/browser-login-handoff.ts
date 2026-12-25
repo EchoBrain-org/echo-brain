@@ -113,12 +113,6 @@ async function readForm(request: IncomingMessage): Promise<{
   }
 }
 
-/**
- * The browser tab is the only surface most people look at, so it has to say
- * what went wrong and what to do. Terminal stderr already carried this; the
- * page did not, which is how a wrong-account denial read as an unexplained
- * dead end.
- */
 function failureHtml(
   code: PersonLoopbackHandoffErrorCode | undefined,
 ): string {
@@ -161,9 +155,7 @@ function noStoreHtml(
     "content-type": "text/html; charset=utf-8",
     "content-length": String(bytes.byteLength),
     "cache-control": "no-store",
-    // The CLI closes the receiver immediately after the successful handoff.
-    // Do not leave a browser's HTTP/1.1 keep-alive socket for server.close()
-    // to drain on its own timeout.
+    // The CLI closes the receiver right after the handoff, and server.close() would wait out a browser's keep-alive socket.
     connection: "close",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
@@ -171,11 +163,7 @@ function noStoreHtml(
   response.end(bytes);
 }
 
-/**
- * A private, one-use receiver held only for the lifetime of one CLI command.
- * The route and token are both independently random; the receiver is bound to
- * numeric loopback before its URL is sent to the Authority.
- */
+/** One use, for one CLI command. The receiver binds numeric loopback before its URL goes to the Authority. */
 export async function startPersonLoopbackHandoff(input: {
   random_bytes?: (size: number) => Uint8Array;
   timeout_ms?: number;
