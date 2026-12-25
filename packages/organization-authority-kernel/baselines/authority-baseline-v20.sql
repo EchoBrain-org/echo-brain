@@ -2083,9 +2083,9 @@ CREATE TABLE authority_live_source_held_extractions_v1 (
   review_input_sha256 TEXT NOT NULL CHECK (review_input_sha256 LIKE 'sha256:%'),
   attempt INTEGER NOT NULL CHECK (attempt >= 1),
   failure_stage TEXT NOT NULL CHECK (failure_stage IN (
-    'evidence_id', 'evidence_duplicate', 'evidence_quote', 'due_before_meeting', 'decided_question_only', 'rationale_supports',
-    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status', 'schema_due_at',
-    'schema_confidence', 'schema_supports', 'schema_evidence_shape', 'schema_evidence_item', 'schema_irrelevant_fields', 'schema_owner',
+    'evidence_id',
+    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status',
+    'schema_evidence_shape', 'schema_irrelevant_fields',
     'output_json', 'output_contract', 'output_too_long', 'input_too_long',
     'invalid_config', 'unauthorized', 'rate_limited', 'temporarily_unavailable', 'permanently_rejected', 'timeout',
     'unknown_outcome', 'invalid_output', 'cancelled', 'unknown',

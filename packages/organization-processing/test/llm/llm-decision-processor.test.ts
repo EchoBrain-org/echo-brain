@@ -7,9 +7,6 @@ import {
   type MeetingDocument,
 } from "../../src/core/index.js";
 import {
-  EXTRACTION_OUTPUT_JSON_FAILURE_MESSAGE,
-  extractionGroundingFailureStage,
-  extractionSchemaFailureStage,
   LlmDecisionProcessor,
   llmProcessingVersion as processingVersion,
 } from "../../src/llm/llm-decision-processor.js";
@@ -24,8 +21,6 @@ import {
 import { classifyExtractionFailureStageV1 } from "../../src/admitted-meeting-processing/extraction-failure-stage-v1.js";
 
 const modelFailure = { aborted: false, received_output: false };
-const GROUNDING = 'LLM output contained invalid or unsupported signal grounding at stage: ';
-const SCHEMA = 'LLM output did not match the extraction schema at stage: ';
 
 const processorConfig: AdapterConfig = {
   adapter_id: 'llm',
@@ -441,15 +436,14 @@ describe('llm decision processor extraction', () => {
       observer: (event) => { metadata.push(event); },
     }).catch((error: unknown) => error);
 
-    expect(failure).toMatchObject({ name: 'AdapterError', code: 'temporarily_unavailable', retryable: true, message: `${GROUNDING}evidence_id` });
-    expect(extractionGroundingFailureStage(failure)).toBe('evidence_id');
+    expect(failure).toMatchObject({ name: 'AdapterError', code: 'temporarily_unavailable', retryable: true });
     expect(classifyExtractionFailureStageV1(failure, modelFailure)).toBe('evidence_id');
     expect(metadata).toEqual(expect.arrayContaining([expect.objectContaining({
       phase: 'model_grounding', grounding_stage: 'evidence_id', result: 'grounding_failure', event: 'failed',
       model_corrections: { extraction_item_set_aside: 2 },
     })]));
     await expect(extractWith(modelOutput([modelSignal({ kind: 'bogus' }), modelSignal({ evidence_units: ['T999'] })])))
-      .rejects.toMatchObject({ message: `${SCHEMA}kind` });
+      .rejects.toMatchObject({ stage: 'schema_kind' });
   });
 
   it('returns an empty set without calling the model when the meeting has no units', async () => {
@@ -551,13 +545,12 @@ describe('llm decision processor extraction', () => {
     for (const [output, stage] of cases) {
       const error = await extractWith(output).catch((caught: unknown) => caught);
       expect(error).toMatchObject({ name: 'AdapterError', code: 'temporarily_unavailable', retryable: true });
-      expect(extractionSchemaFailureStage(error)).toBe(stage);
       expect(classifyExtractionFailureStageV1(error, modelFailure)).toBe(`schema_${stage}`);
       expect((error as Error).message).not.toContain(modelValue);
     }
 
     const notJson = await extractWith('not json at all').catch((caught: unknown) => caught);
-    expect(notJson).toMatchObject({ code: 'temporarily_unavailable', retryable: true, message: EXTRACTION_OUTPUT_JSON_FAILURE_MESSAGE });
+    expect(notJson).toMatchObject({ code: 'temporarily_unavailable', retryable: true });
     expect(classifyExtractionFailureStageV1(notJson, modelFailure)).toBe('output_json');
     // A reply stopped at the model's own output limit holds as too long for one pass, never as a transient failure.
     const tooLong = new StructuredGenerationAttemptError('permanently_rejected', 'reached the output-token limit', false, { stopReason: 'length' });
@@ -565,8 +558,6 @@ describe('llm decision processor extraction', () => {
     // A prompt past the model's own context window holds as a meeting too long for one extraction call.
     expect(classifyExtractionFailureStageV1(new ExtractionInputTooLongError('OpenRouter'), modelFailure)).toBe('input_too_long');
     expect(classifyExtractionFailureStageV1(new StructuredGenerationAttemptError('permanently_rejected', 'refused', false, { stopReason: 'content_filter' }), modelFailure)).toBe('permanently_rejected');
-    expect(extractionSchemaFailureStage(new AdapterError('temporarily_unavailable', `${SCHEMA}untrusted-value`, true))).toBeUndefined();
-    expect(extractionGroundingFailureStage(new AdapterError('temporarily_unavailable', `${GROUNDING}${modelValue}`, true))).toBeUndefined();
   });
 
   it('fails closed on cancellation', async () => {
