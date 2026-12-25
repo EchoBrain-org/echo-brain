@@ -55,7 +55,7 @@ async function load(): Promise<ClientModules> {
   const dependencies: Record<string, unknown> = {
     home_directory: home,
     open_authorization_url: (url: string) => {
-      // Main opens only what externalUrl allows, so the client must not wait on anything else. The renderer never sees the URL.
+      // Main opens only what externalUrl allows, so the client must not wait on anything else.
       if (externalUrl(url) === null) return false;
       port.postMessage({ notice: 'open-external', payload: { url } });
       return true;
@@ -74,7 +74,7 @@ async function load(): Promise<ClientModules> {
     dependencies, now,
   };
 }
-// Private note text a host stopped mid-send left behind. Another host (the installed app, a dev or test run) may be sending
+// Another host (the installed app, a dev or test run) may be sending
 // from its folder now, so only an hour-old folder goes.
 try {
   for (const name of readdirSync(tmpdir())) {
@@ -97,7 +97,6 @@ const CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 /** A list's or an opened item's cursor, as person list and open write one. */
 const REF_CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const inFlight = new Set<string>();
-/** Keyed by a renderer-issued id that never reaches the Authority. */
 const activeAsks = new Map<string, AbortController>();
 
 function projectName(value: unknown): string | null {
@@ -209,10 +208,6 @@ function sameAccount(current: AppStatus | null, expect: Expect): boolean {
   return current?.account?.authority === expect.authority && current.account.membership_id === expect.membership_id;
 }
 
-/**
- * The client refuses the run under any account but the pinned one, before it sends anything and again once it ends. While another
- * process refreshes, the client reads as signed out: a run refused for that before it went out runs again (at most 3 s).
- */
 async function forAccount<T>(
   method: HostMethodName, expect: Expect, argv: readonly string[], view: (stdout: string) => T, requestId?: string, abortSignal?: AbortSignal,
   write = WRITE_METHODS.has(method), onLine?: (line: string) => void, stdin?: string,
@@ -234,7 +229,6 @@ async function forAccount<T>(
     if (write && requestId !== undefined) inFlight.delete(requestId);
   }
   if (refused) {
-    // Refused once it ended, a write may have gone out before the session ended or switched: never call it saved or not.
     return fail({ code: refused.code, retryable: false, ...(write ? { mutation_outcome: refused.sent ? 'unknown' as const : 'not_submitted' as const } : {}),
       ...(requestId === undefined ? {} : { request_id: requestId }) });
   }
@@ -372,7 +366,6 @@ function changeArgs(change: ProjectChange | undefined, requestId: string): strin
 
 type Params<M extends HostMethodName> = HostMethods[M]['params'];
 
-/** `alive` restarts the call's silence. */
 async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unknown, abortSignal?: AbortSignal, alive: () => void = () => undefined): Promise<Result<unknown>> {
   switch (method) {
     case 'app.status': {
@@ -427,7 +420,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'documents.save': {
       const { expect, document_id } = params as Params<'documents.save'>;
-      // Main sets `out` to the file the person chose. The page sends only a handle, never a path.
       const out = (params as { out?: unknown }).out;
       if (typeof out !== 'string' || !valid(validatePersonDocumentIdV1, document_id)) return code('invalid_request');
       return forAccount(method, expect, ['documents', 'download-v2', option('document-id', document_id), option('out', out)],
@@ -524,7 +516,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     case 'employees.reissue': {
       const { expect, email } = params as Params<'employees.reissue'>;
       const name = (params as { name?: unknown }).name;
-      // Main sets `out` to a file in the private folder it made. The page never supplies a path.
       const out = (params as { out?: unknown }).out;
       if (typeof out !== 'string' || !employeeText(email, EMAIL_MAX_CHARACTERS) || (method === 'employees.invite' && !employeeText(name))) {
         return code('invalid_request', true);
@@ -584,7 +575,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       if (text === '') return code('invalid_request');
       const { previous, threads, refused } = askContext(earlier, others, text, scope);
       if (__ECHO_TEST_HOOK__) for (const left of refused) console.error(`[client] ask ${left} refused; asking without`);
-      // Every line it prints, a heartbeat's included, shows the Ask is alive.
       const steps = abortSignal !== undefined
         ? askProgressLines(cancel_id, expect, abortSignal, notice => port.postMessage({ notice: 'ask.progress', payload: notice }),
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
@@ -662,7 +652,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['reviews', option('request', JSON.stringify(request))],
         stdout => reviewsView(request.operation, lastJson(stdout)), undefined, undefined, isWriteCall(method, params));
     }
-    // A check's card (`view`) never crosses to the window, and the window never starts a check by its id (`start`).
     case 'runs': {
       const { expect, request: raw } = params as Params<'runs'>;
       let request;
@@ -682,7 +671,6 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     case 'tools.connect': {
       const { expect, tool_id: tool } = params as Params<'tools.connect'>;
       if (typeof tool !== 'string' || !TOOL_ID.test(tool)) return code('invalid_request');
-      // No call holds the session for the minutes a person takes in the browser.
       return forAccount(method, expect, ['tools', 'connect', option('tool', tool), '--no-wait'], stdout => toolAttemptView(lastJson(stdout)));
     }
     case 'tools.status':
@@ -736,7 +724,6 @@ port.on('message', ({ data }) => {
   const write = isWriteCall(method, request.params);
   const abort = method === 'ask.run' && typeof cancelId === 'string' && ASK_CANCEL_ID.test(cancelId) ? new AbortController() : undefined;
   if (abort && typeof cancelId === 'string') activeAsks.set(cancelId, abort);
-  // A call still queued behind a refresh when its time runs out never starts.
   let expired = false;
   let expire!: (result: Result<unknown>) => void;
   const timeout = new Promise<Result<unknown>>(resolve => { expire = resolve; });

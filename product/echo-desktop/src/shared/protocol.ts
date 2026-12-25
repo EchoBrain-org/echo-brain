@@ -129,7 +129,6 @@ export interface Employees {
   readonly items: readonly Employee[];
 }
 
-/** The path stays in main. */
 export interface InvitationSaved {
   readonly expires_at: string;
 }
@@ -195,7 +194,6 @@ export type AnswerSource = (
   readonly cited?: PersonAnswerCitationV8;
 };
 
-/** A source of any other kind (a person, a tool, a tool container) is never known readable. */
 const CHECK_KINDS: readonly PersonAskCheckCitationKindV1[] = ['approved_record', 'source_revision', 'follow_up', 'ticket', 'page', 'project'];
 export type CheckCitation = Extract<PersonAnswerEvidenceCitationV8, { readonly kind: PersonAskCheckCitationKindV1 }>;
 
@@ -359,26 +357,16 @@ export interface TimelineTurn extends TurnClarification {
 
 export const THREAD_ACTIVE_MS = 7 * 24 * 60 * 60_000;
 
-/**
- * One turn: an answer of at most the API's PERSON_ANSWER_RESPONSE_MAX_BYTES_V4, with its sources' citations beside it. A literal,
- * as the page's bundle leaves the API's entry module out; a test holds it above the API's bound.
- */
 export const MAX_TIMELINE_PUT_BYTES = 4 * 1024 * 1024;
 
 /** `same`: you can still read it. */
 export type AskCheckState = PersonAskCheckStateV1;
 export type AskCheckItem = PersonAskCheckRequestItemV1;
 export type AskCheckResult = Pick<PersonAskCheckItemV1, 'state'>;
-/**
- * The Authority's one Person request body bound, MAX_ORGANIZATION_API_BODY_BYTES. A literal, as the API's entry module would pull
- * node:crypto into the page's bundle; a unit test pins the two equal.
- */
 export const MAX_REQUEST_BYTES = 1024 * 1024;
 
-/** The asker's own context: never evidence, never stored. */
 export type AskPrevious = PersonAnswerPreviousV1;
 
-/** Only the asker's own typed words, never stored. */
 export type AskThread = PersonAnswerThreadV1;
 
 export type ProjectActivity = PersonProjectActivityItemV1;
@@ -430,7 +418,6 @@ export type Audience =
   | { readonly kind: 'projects'; readonly project_ids: readonly string[] }
   | { readonly kind: 'team' };
 
-/** One whole answer, as a kept turn holds one. */
 export const MAX_COPY_CHARACTERS = MAX_TIMELINE_PUT_BYTES;
 
 export type Extraction = 'extracting' | 'ready' | 'partial' | 'no_text' | 'encrypted' | 'malformed' | 'limit_exceeded' | 'timed_out'
@@ -534,11 +521,9 @@ export interface ProjectGranolaMapping {
 }
 export interface GranolaFoldersPage { items: readonly GranolaFolder[]; next_cursor: string | null }
 
-/** Read live for you in this request, and never stored. */
 interface OpenItemCurrent extends Omit<PersonOpenItemCurrentV1, 'citation'> {
   readonly source: AnswerSource;
 }
-/** `decision` only when you can read it, `current` only when you could open it. `reach`: `unavailable` is an outage, never lost access. */
 export interface OpenItemView extends Omit<PersonOpenItemV1, 'current'> {
   readonly current?: OpenItemCurrent;
 }
@@ -574,7 +559,6 @@ export interface HostMethods {
   /** The renderer names a file only by a handle main issued; main swaps in the path. */
   'signin.invitation': { params: { invitation_handle: string }; result: AppStatus };
   'projects.list': { params: { expect: Expect; status?: 'active' | 'archived'; cursor?: string }; result: ProjectPage };
-  /** One fingerprint per area, no content. */
   'changes.read': { params: { expect: Expect }; result: PersonChangesV1 };
   'list.page': { params: { expect: Expect; scope: ListScope; cursor?: string }; result: ListPage };
   /** Never a meeting: the reader reads one with `ask.record`. */
@@ -660,18 +644,12 @@ export type Methods = HostMethods & MainMethods;
 export type MethodName = keyof Methods;
 export type HostMethodName = keyof HostMethods;
 
-/**
- * The client's own 40 s stall, plus up to two 15 s session refreshes before the request goes out and 20 s to start the client. A
- * unit test pins the relation. A literal, as the page's bundle leaves the API's entry module out.
- */
 export const ASK_RUN_SILENCE_MS = 90_000;
 
 /** Its keys are main's allowlist of host methods. */
 export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'app.status': 5_000, 'signin.begin': 660_000, 'signin.invitation': 660_000, 'projects.list': 45_000, 'changes.read': 15_000,
   'list.page': 45_000, 'open.ref': 45_000, 'notes.submit': 45_000, 'documents.upload': 720_000,
-  // An Ask's limit is a silence, started again by every line the client prints. A cited passage prints nothing until it answers: the
-  // client's 15 s read and its session's 15 s, and 15 s to start the client.
   'ask.run': ASK_RUN_SILENCE_MS, 'ask.cancel': 5_000, 'ask.source': 45_000, 'ask.record': 45_000, 'writes.status': 45_000, 'documents.retry': 720_000, 'documents.abandon': 15_000,
   'account.signOut': 45_000, 'account.tools': 45_000,
   'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
@@ -696,7 +674,6 @@ const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   reviews: new Set<PersonReviewRequestV1['operation']>(['reviews', 'review_open']),
   runs: new Set<PersonRunsRequestV1['operation']>(['list', 'home', 'items', 'item']),
 };
-/** An operation not known to only read counts as a write. */
 export function isWriteCall(method: string, params: unknown): boolean {
   if (!WRITE_METHODS.has(method)) return false;
   if (method === 'documents.review') return (params as Partial<HostMethods['documents.review']['params']>)?.request?.op !== 'open';
@@ -706,7 +683,6 @@ export function isWriteCall(method: string, params: unknown): boolean {
 export function mayChange(method: string, params: unknown): boolean {
   return isWriteCall(method, params) || method === 'timeline.put';
 }
-/** Only these reach the log by name. */
 const RUNS_OPERATIONS: ReadonlySet<string> = new Set<PersonRunsRequestV1['operation']>(
   ['list', 'home', 'next', 'retry', 'items', 'item', 'send', 'set_state', 'assign', 'send_item', 'edit'],
 );
@@ -723,7 +699,6 @@ export function rpcLogName(method: string, params: unknown): string {
 export function versionLine(version: string, build: { readonly source_sha: string; readonly dirty: boolean } | null): string {
   return build === null ? `ECHO ${version}` : `ECHO ${version} · ${build.source_sha.slice(0, 7)}${build.dirty ? ' (modified)' : ''}`;
 }
-/** Each replies with the account status, from which main keeps the Account menu current. */
 export const STATUS_METHODS: ReadonlySet<string> = new Set<HostMethodName>(['app.status', 'signin.begin', 'signin.invitation', 'account.signOut']);
 
 export type AccountCommand = 'signin' | 'invitation' | 'switch' | 'signout' | 'tools';
@@ -797,7 +772,7 @@ export function externalSourcePermalink(kind: unknown, raw: unknown): string | n
 
 export const ITEM_ID = /^itm_[A-Za-z0-9-]{4,60}$/;
 const NOTICE_PROJECT_ID = /^prj_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-/** In characters. Presentation only: a click opens the whole item. */
+/** In characters. */
 export const NOTICE_TEXT_MAX = 200;
 /** Two titles or names and the words between them. */
 const NOTICE_LINE_MAX = 2 * NOTICE_TEXT_MAX + 120;

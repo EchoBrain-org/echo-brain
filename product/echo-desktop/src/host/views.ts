@@ -42,7 +42,6 @@ function validated<T>(validate: (value: unknown) => T, raw: unknown): T {
   try { return validate(raw); } catch { throw new ViewError(); }
 }
 
-/** The client joins every page of the list, so a list may be longer than one response. */
 export function reviewsView<K extends keyof PersonReviewResultsV1>(operation: K, raw: unknown): PersonReviewResultsV1[K] {
   return validatePersonReviewResultV1(operation, unwrap(raw), true);
 }
@@ -107,7 +106,6 @@ function listItem(row: PersonListRowV1): ListItem {
 
 const LIST_SCOPE = { 'only-me': 'only_me', project: 'project' } as const;
 
-/** Nothing of the page's header crosses, and a row never carries a project's id. */
 export function listView(raw: unknown, scope: ListScope): ListPage {
   const page = validated(validatePersonListResponseV1, unwrap(raw));
   const echoed = page.scope.kind === 'project' ? page.scope.project_id : undefined;
@@ -145,7 +143,6 @@ export function openView(raw: unknown, ref: ItemRef & { readonly kind: Exclude<I
   }
 }
 
-/** The path stays behind. */
 export function savedOriginalView(raw: unknown, documentId: string): null {
   const value = object(unwrap(raw));
   if (value.document_id !== documentId || typeof value.output_path !== 'string') throw new ViewError();
@@ -206,7 +203,6 @@ export function employeesView(raw: unknown): Employees {
     ({ email, display_name, membership: membership_status, invitation: invitation_state })) };
 }
 
-/** The path stays behind. */
 export function invitationView(raw: unknown, out: string): InvitationSaved {
   const value = object(raw);
   const expires = text(value.expires_at);
@@ -238,17 +234,12 @@ export function recordRead(value: unknown): RecordRead | null {
     ? { record_sha256: record.record_sha256, policy_id: record.policy_id as RecordPolicy } : null;
 }
 
-/**
- * Thread fields and the label are held to what the Ask carried. `threads`: how many were sent; `continued`: whether a previous turn
- * was; `labels`: whether it read labels.
- */
 export function answerView(raw: unknown, scope: AskScope, threads?: number, continued = false, labels = false, researchClarification = false, messages?: readonly string[]): Answer {
   let line: ReturnType<typeof validatePersonAskProgressResultLineV3>;
   try {
     line = validatePersonAskProgressResultLineV3(raw);
   } catch {
-    // An Authority newer than this desktop may arrange a part in a block this contract does not know: that block is shown as text,
-    // and the answer is checked again, whole.
+    // An Authority newer than this desktop may arrange a part in a block this contract does not know.
     line = validated(validatePersonAskProgressResultLineV3, withKnownBlocks(raw));
   }
   const { result, receipt } = line;
@@ -303,7 +294,6 @@ export function projectActivityView(raw: unknown): { items: ProjectActivity[]; l
   return { items: [...items], ...(includeOwnNotes ? { latest_private_note_at } : {}) };
 }
 
-/** What a search looked in and how much it found never cross. */
 export function askStepView(raw: unknown): AskStep {
   const step = validated(validatePersonAskProgressLineV3, raw).progress;
   if (step.type === 'searched') return { type: 'searched' };
@@ -317,7 +307,6 @@ function originalSource(citation: SourceRevision, label: string, ref: string | u
   return opens === undefined ? { kind: 'original', label, ref: passage } : { kind: 'original', label, ref: passage, item: itemRef(opens) };
 }
 
-/** A tool container's scope and own id stay behind. */
 function answerSource({ citation, label, ref, key }: PersonAnswerCitationV8): AnswerSource {
   switch (citation.kind) {
     case 'approved_record':
@@ -337,7 +326,6 @@ function answerSource({ citation, label, ref, key }: PersonAnswerCitationV8): An
   }
 }
 
-/** The tool's own coordinates stay behind. */
 export function openItemView(item: PersonOpenItemV1): OpenItemView {
   const current = item.current;
   return {
@@ -410,7 +398,6 @@ export function evidenceView(raw: unknown): SourceEvidence {
     ...(review === undefined ? {} : { imported_meeting_review: review }) };
 }
 
-/** External workspace and account ids stay behind. */
 export function toolsView(raw: unknown, membershipId: string): ConnectedTools {
   const tools = validated(validateOrganizationPersonToolsV4, unwrap(raw));
   if (tools.membership_id !== membershipId) throw new ViewError();
