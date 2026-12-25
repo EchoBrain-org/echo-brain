@@ -274,7 +274,7 @@ describe("Authority baseline V20", () => {
       VALUES (?, ?, ?, 'owner', ?, ?, ?, ?, ?, ?)`).run(ORG, PRINCIPAL, MEMBERSHIP, operation, operation, SHA, JSON.stringify({ schema_version: 1,
       kind: "echo-project-settings-receipt-v1", request_id: operation, project_id: PROJECT, operation, received_at: NOW, state: "applied" }), SHA, NOW);
     for (const operation of ["create", "member_set", "member_remove", "associate", "dissociate", "upload_submit_v3", "rename", "archive", "leave"]) keep(operation);
-    expect(() => keep("transfer")).toThrow("CHECK constraint failed");
+    for (const operation of ["transfer", "upload_submit"]) expect(() => keep(operation)).toThrow("CHECK constraint failed");
   });
 
   it("requires the V1 settings receipt fields for project setting operations", () => {

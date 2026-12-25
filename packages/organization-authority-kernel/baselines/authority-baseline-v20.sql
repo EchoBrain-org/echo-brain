@@ -1661,7 +1661,7 @@ CREATE TABLE authority_project_command_receipts_v1 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit', 'upload_submit_v3', 'rename', 'archive', 'leave')),
+  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit_v3', 'rename', 'archive', 'leave')),
   command_sha256 TEXT NOT NULL CHECK (command_sha256 LIKE 'sha256:%'),
   receipt_json TEXT NOT NULL CHECK (json_valid(receipt_json)),
   receipt_sha256 TEXT NOT NULL CHECK (receipt_sha256 LIKE 'sha256:%'),
