@@ -300,8 +300,11 @@ takes the last one.
 - **Saved Ask history:** the desktop keeps the Ask file of the signed-in
   account and deletes every other. After the reset every account is new, so the
   first desktop sign-in on a computer deletes the Ask history saved there.
-  Nothing is set aside, and the app does not say so. To keep the history, copy
-  `~/.local/share/echo-brain/person/ask-timeline-v1/` before the reset.
+  Nothing is set aside, and the app does not say so. To keep a copy of the
+  files, copy `~/.local/share/echo-brain/person/ask-timeline-v1/` before the
+  first desktop sign-in after the reset. A desktop sign-out also deletes that
+  account's file, so copy it before any sign-out. The app cannot show that copy
+  again.
 - **Rollback:** neither release opens the other's state. Going back needs the
   older release with a backup of its own state, or a fresh start.
 - **Evidence:** `state-lineage-preopen-guard.test.ts` and
