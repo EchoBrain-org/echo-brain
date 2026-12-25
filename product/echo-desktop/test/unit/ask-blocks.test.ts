@@ -60,8 +60,9 @@ function sixTurns(): TimelineTurn[] {
 }
 
 function kept(id: string, answer: Answer, days = 1, question = QUESTION): TimelineTurn {
-  return { id: `00000000-0000-4000-8000-${id.padStart(12, '0')}`, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
-    question, scope: GLOBAL, answer };
+  const turn = `00000000-0000-4000-8000-${id.padStart(12, '0')}`;
+  return { id: turn, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
+    question, scope: GLOBAL, answer, authored: true, typed: question, follows: null, thread: turn, carried: [] };
 }
 
 const finding = (states: Readonly<Record<string, string>>): Handler => params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>

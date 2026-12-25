@@ -78,7 +78,7 @@ describe('the timeline file (C5)', () => {
   });
 
   it('binds a recall response to the messages this request actually sent and saves only local references', () => {
-    const prior = turn(1, { clarification: 'One.\nTwo.', clarification_breaks: [4] });
+    const prior = turn(1, { clarification: ['One.', 'Two.\nAnd three.'] });
     const result = (recalled: number[]) => askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: prior.scope,
       question: 'What did I ask?', outcome: recalled.length ? 'answered' : 'not_found', parts: [], citations: [], recalled });
     const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined, true, false, false, messages);
@@ -90,7 +90,7 @@ describe('the timeline file (C5)', () => {
     putTimeline(person, ARI, prior);
     putTimeline(person, ARI, stored);
     expect(readTimeline(person, ARI)).toEqual([prior, stored]);
-    expect(timelineTurn({ ...prior, clarification_breaks: [3] })).toBeNull();
+    for (const clarification of ['One.', [], [' '], ['One.', 7], null]) expect(timelineTurn({ ...prior, clarification })).toBeNull();
     for (const ref of [{ turn: 'missing id' }, { turn: prior.id, text: 'generated text' }, { turn: prior.id, clarification: false }]) {
       expect(timelineTurn({ ...stored, recalled: [ref] })).toBeNull();
     }
@@ -138,11 +138,11 @@ describe('the timeline file (C5)', () => {
     const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null, authored: true };
     putTimeline(person, ARI, pending);
     putTimeline(person, ARI, last);
-    expect(timelineEntry({ ...pending, authored: undefined })).toBeNull();
+    for (const bad of [{ authored: undefined }, { clarification: 'One.' }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
     putTimeline(person, ARI, { ...pending, needs_clarification: true });
     expect(readTimeline(person, ARI)).toEqual([{ ...pending, needs_clarification: true }, last]);
     expect(readTimeline(person, MINA)).toEqual([]);
-    const finished = { ...first, thread: last.id, clarification: 'The March one.' };
+    const finished = { ...first, thread: last.id, clarification: ['The March one.'] };
     putTimeline(person, ARI, finished);
     expect(readTimeline(person, ARI)).toEqual([finished, last]);
     putTimeline(person, ARI, pending);

@@ -249,22 +249,18 @@ function answer(value: unknown): value is TimelineAnswer {
 
 const turnIds = (value: unknown): boolean => Array.isArray(value) && value.every(id => string(id) && ID.test(id)) && new Set(value).size === value.length;
 
-function validClarification({ clarification, clarification_breaks: cuts }: Json): boolean {
-  if (clarification !== undefined && !string(clarification)) return false;
-  return cuts === undefined || (string(clarification) && indexes(cuts) && cuts.every((at, i) => at > (i ? cuts[i - 1]! + 1 : 0)
-    && at < clarification.length - 1 && clarification[at] === '\n'));
-}
+const clarification = (value: unknown): value is string[] | undefined => value === undefined
+  || (Array.isArray(value) && value.length > 0 && value.every(reply => string(reply) && reply.trim() !== ''));
 
 export function timelineEntry(value: unknown): TimelineEntry | null {
   if (!record(value)) return null;
   if ('answer' in value) return timelineTurn(value);
-  if (!validClarification(value) || typeof value.authored !== 'boolean' || 'thread' in value || 'question' in value || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !value.text.trim()
-      || !scope(value.scope) || !(value.follows === null || (string(value.follows) && ID.test(value.follows)))
+  if ('thread' in value || 'question' in value || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !value.text.trim()
+      || typeof value.authored !== 'boolean' || !clarification(value.clarification) || !scope(value.scope) || !(value.follows === null || (string(value.follows) && ID.test(value.follows)))
       || (value.action !== undefined && (value.follows === null || (value.action !== 'again' && value.action !== 'everywhere')))
       || ![value.needs_clarification, value.fixed, value.candidate].every(flag => flag === undefined || flag === true)) return null;
   return { id: value.id, asked_at: value.asked_at, text: value.text, scope: value.scope as AskScope, follows: value.follows,
-    ...(typeof value.clarification === 'string' ? { clarification: value.clarification } : {}),
-    ...(indexes(value.clarification_breaks) ? { clarification_breaks: value.clarification_breaks } : {}),
+    ...(value.clarification === undefined ? {} : { clarification: value.clarification }),
     ...(value.action === 'again' || value.action === 'everywhere' ? { action: value.action } : {}), authored: value.authored,
     ...(value.fixed === true ? { fixed: true } : {}), ...(value.candidate === true ? { candidate: true } : {}),
     ...(value.needs_clarification === true ? { needs_clarification: true } : {}) };
@@ -272,7 +268,7 @@ export function timelineEntry(value: unknown): TimelineEntry | null {
 
 export function timelineTurn(value: unknown): TimelineTurn | null {
   if (!record(value) || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !string(value.question)
-      || !scope(value.scope) || !answer(value.answer) || !validClarification(value)) return null;
+      || !scope(value.scope) || !answer(value.answer) || !clarification(value.clarification)) return null;
   if (value.recalled !== undefined && !(Array.isArray(value.recalled) && value.recalled.every(ref => record(ref) && string(ref.turn) && ID.test(ref.turn)
       && (ref.clarification === undefined || ref.clarification === true || (index(ref.clarification) && ref.clarification > 0)) && Object.keys(ref).every(key => key === 'turn' || key === 'clarification')))) return null;
   if (value.since !== undefined && !statements(value.since)) return null;

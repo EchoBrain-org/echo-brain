@@ -3,7 +3,7 @@ import type { PersonAnswerCitationV8 } from '@echo-brain/organization-api';
 import type { Answer, AnswerSource, AnswerStatement, AppStatus, AskPrevious, AskScope, AskThread, PendingTurn, TimelineTurn } from '../../src/shared/protocol.js';
 import { MAX_REQUEST_BYTES, THREAD_ACTIVE_MS } from '../../src/shared/protocol.js';
 import {
-  askCarries, chainsOf, doorChains, earlierOf, homeTurns, labelOf, otherChains, ownWords, recalledMessages, sameScope, threadActive, threadIds, threadsOf,
+  askCarries, chainsOf, doorChains, earlierOf, homeTurns, labelOf, messagesThrough, otherChains, recalledMessages, sameScope, threadActive, threadsOf,
   type AskEarlierTurn, type Chain, type Thread,
 } from '../../src/renderer/timeline.js';
 import { paragraphs } from '../fixtures/authority.js';
@@ -45,7 +45,7 @@ function turn(question: string, ago: number, extra: Partial<TimelineTurn> = {}):
   ids += 1;
   const id = `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`;
   const scope = extra.scope ?? GLOBAL;
-  return { id, asked_at: new Date(NOW.getTime() - ago).toISOString(), text: question, question, scope, answer: answerOf(question, scope), citations_complete: true,
+  return { id, asked_at: new Date(NOW.getTime() - ago).toISOString(), text: question, question, scope, answer: answerOf(question, scope), authored: true,
     typed: question, follows: null, thread: id, carried: [], ...extra };
 }
 
@@ -128,33 +128,10 @@ const elsewhere = (params: Record<string, unknown>, places: readonly number[], e
 const placeOf = (params: Record<string, unknown>, name: string) => (params.threads as AskThread[]).findIndex(thread => thread.questions[0] === name);
 
 describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', () => {
-  it('groups turns by the thread they name, each oldest first; a turn saved before threads goes with the turn it followed or asked again while that is kept and was asked in the same place (R8); a thread lives where its first, or oldest kept, turn was asked', () => {
+  it('groups turns by the thread they name, each oldest first (R8); a thread lives where its first, or oldest kept, turn was asked', () => {
     const [a1, a2] = threadIn(GLOBAL, ['When does Apollo launch?', 3 * DAY], ['did that change?', DAY]);
     const [b1] = threadIn(GLOBAL, ['Who owns billing?', 2 * DAY]);
     expect(threadsOf([a1!, b1!, a2!]).map(thread => [thread.id, thread.turns.map(each => each.id), thread.asked_at])).toEqual([[a1!.id, [a1!.id, a2!.id], a2!.asked_at], [b1!.id, [b1!.id], b1!.asked_at]]);
-    const old = (question: string, ago: number, extra: Partial<TimelineTurn> = {}) => {
-      const { thread: _thread, ...rest } = turn(question, ago, extra);
-      return rest;
-    };
-    const first = old('What is open?', 5 * DAY);
-    const next = old('who owns it?', 4 * DAY, { follows: first.id });
-    const third = old('and when?', 3 * DAY, { follows: next.id });
-    // Asked again before `follows` was kept: only `again_of` says what it came from.
-    const { follows: _follows, ...again } = old('What is open?', 2 * DAY, { again_of: first.id });
-    // Followed a turn asked in another place (an Ask everywhere kept from before ADR-0058), one no longer kept, and nothing: each starts its own.
-    const everywhere = old('What is open?', 2 * DAY, { follows: old('In the project?', 6 * DAY, { scope: inApollo }).id });
-    const elsewhere = old('What is left in Apollo?', DAY, { scope: inApollo, follows: third.id });
-    const orphan = old('and then?', DAY, { follows: '00000000-0000-4000-8000-00000000ffff' });
-    const alone = old('Something else?', HOUR);
-    const ids = threadIds([first, next, third, again, everywhere, elsewhere, orphan, alone]);
-    expect([first, next, third, again].map(each => ids.get(each.id))).toEqual(Array(4).fill(first.id));
-    for (const each of [everywhere, elsewhere, orphan, alone]) expect(ids.get(each.id)).toBe(each.id);
-    // A turn saved since names its thread, and an older turn that followed it goes where it says.
-    const labelled = turn('Named?', 5 * DAY, { thread: alone.id });
-    const after = old('after it?', DAY, { follows: labelled.id });
-    expect(threadIds([labelled, after, alone]).get(after.id)).toBe(alone.id);
-    const [one, two] = [old('One?', DAY), old('Two?', DAY)];
-    expect([...threadIds([{ ...one, follows: two.id }, { ...two, follows: one.id }]).values()]).toHaveLength(2);
     const [p1, p2] = threadIn(inApollo, ['What is left in Apollo?', 3 * DAY], ['and who owns it?', 2 * DAY]);
     // No desktop saves one so; a file can still hold it.
     const stray = turn('Asked at Home, kept in Apollo\'s thread', DAY, { thread: p1!.id });
@@ -174,37 +151,21 @@ describe('which thread a turn belongs to, and what a thread is (R8, R9, R2)', ()
   });
 
 
-  it('names a thread, and sends of it, only the person\'s own words: never a question a model wrote, nor the text of a turn not known to have followed nothing (R2)', () => {
+  it('names a thread, and sends of it, only the person\'s own words: never a question a model wrote (R2)', () => {
     const first = turn('what is open?', 5 * DAY);
     // A follow-up: the person typed "who owns it?", and the answer answered a question the resolver wrote.
     const followUp = turn('Who owns THERM-482?', 4 * DAY, { text: 'who owns it?', typed: 'who owns it?', follows: first.id, thread: first.id });
-    // A choice of "Which one?": what was asked was the model's, kept as its text; what the person typed is kept beside it.
-    const choice = turn('What are the details on THERM-490?', 3 * DAY, { text: 'What are the details on THERM-490?', typed: 'what about that one?', follows: followUp.id, thread: first.id });
+    // A choice of "Which one?": what was asked was the model's.
+    const choice = turn('What are the details on THERM-490?', 3 * DAY, { text: 'what about that one?', typed: 'what about that one?', follows: followUp.id, thread: first.id });
     // Ask again of the follow-up asks the model's question; it keeps the words typed for the turn it asked again.
-    const again = turn('Who owns THERM-482?', 2 * DAY, { text: 'Who owns THERM-482?', typed: 'who owns it?', follows: followUp.id, again_of: followUp.id, thread: first.id });
-    expect([first, followUp, choice, again].map(ownWords)).toEqual(['what is open?', 'who owns it?', 'what about that one?', 'who owns it?']);
+    const again = turn('Who owns THERM-482?', 2 * DAY, { text: 'who owns it?', typed: 'who owns it?', follows: followUp.id, again_of: followUp.id, thread: first.id });
     const [thread] = threadsOf([first, followUp, choice, again]);
-    expect([thread!.name, thread!.own]).toEqual(['what is open?', 'what is open?']);
+    expect(thread!.name).toBe('what is open?');
     const [chain] = chainsOf([first, followUp, choice, again]);
     expect(chain!.questions).toEqual(['what is open?', 'what about that one?', 'who owns it?']);
-    expect(JSON.stringify([thread!.name, chain!.own, chain!.label, chain!.questions])).not.toMatch(/THERM-4/u);
-    expect(threadsOf([{ ...followUp, thread: followUp.id }])[0]).toMatchObject({ name: 'who owns it?', own: 'who owns it?' });
+    expect(JSON.stringify([thread!.name, chain!.label, chain!.questions])).not.toMatch(/THERM-4/u);
+    expect(threadsOf([{ ...followUp, thread: followUp.id }])[0]).toMatchObject({ name: 'who owns it?' });
     expect(chainsOf([{ ...followUp, thread: followUp.id }])[0]).toMatchObject({ label: 'who owns it?', questions: ['who owns it?'] });
-    // Saved before the typed words and what a turn followed were kept, a turn's text may be a choice of "Which one?": such
-    // a thread is named, on this device only, by its heading, and sends nothing.
-    const { typed: _typed, follows: _follows, ...legacy } = turn('What are the details on THERM-490?', 5 * DAY);
-    expect(ownWords(legacy)).toBeUndefined();
-    expect(threadsOf([legacy])[0]).toMatchObject({ name: 'What are the details on THERM-490?' });
-    expect(chainsOf([legacy])[0]).toMatchObject({ label: 'What are the details on THERM-490?', questions: [] });
-    expect([threadsOf([legacy])[0]!.own, chainsOf([legacy])[0]!.own]).toEqual([undefined, undefined]);
-    expect(otherChains(chainsOf([legacy]), GLOBAL, null)).toEqual([]);
-    expect(doorChains(chainsOf([legacy]), 'THERM-490').map(chain => chain.label)).toEqual(['What are the details on THERM-490?']);
-    expect(ownWords({ ...legacy, follows: null })).toBe('What are the details on THERM-490?');
-    expect(ownWords({ ...legacy, follows: null, again_of: legacy.id })).toBeUndefined();
-    expect(ownWords({ ...legacy, follows: legacy.id })).toBeUndefined();
-    const next = turn('and who owns it?', DAY, { follows: legacy.id, thread: legacy.id });
-    expect(threadsOf([legacy, next])[0]).toMatchObject({ name: 'and who owns it?', own: 'and who owns it?' });
-    expect(chainsOf([legacy, next])[0]).toMatchObject({ own: 'and who owns it?', label: 'and who owns it?', questions: ['and who owns it?'] });
   });
 });
 
@@ -245,11 +206,6 @@ describe('what an Ask carries of the conversations (R3, R6, R7, R14)', () => {
     expect(JSON.stringify(carried({ [first!.id]: { 0: 'unknown', 1: 'same' } })[0])).not.toContain('THERM-482');
     expect(carried({ [first!.id]: all })[1]).toEqual({ question: 'who owns it?', asked_at: second!.asked_at, statements: [], citations: [] });
     expect(carried(null).map(each => each.statements)).toEqual([[], []]);
-    // A turn an older desktop saved may rest on a row it no longer cites: its question only, whatever a check says.
-    const { citations_complete: _mark, ...unmarked } = first!;
-    expect(earlierOf([unmarked, resolved, third!], third!, { [first!.id]: all })[0]!.statements).toEqual([]);
-    const { typed: _typed, follows: _follows, ...legacy } = first!;
-    expect(earlierOf([legacy, resolved, third!], third!, null).map(each => each.question)).toEqual(['who owns it?']);
     expect(carried(null, resolved).map(each => each.question)).toEqual(['what is open?']);
     expect(carried(null, first!)).toEqual([]);
     const again = turn('what is open?', HOUR, { follows: first!.id, again_of: first!.id, thread: first!.id });
@@ -636,54 +592,6 @@ describe('a question a model wrote goes only while every turn that could have in
     expect(asked()[1]).toMatchObject({ question: rewrite, previous: { purpose: 'ask_again', question: rewrite } });
   });
 
-  it('takes the turns a turn saved before threads followed as all it carried, whatever else its thread holds, and keeps it so when it is saved again', async () => {
-    const other = orion();
-    const pilot = threadIn(GLOBAL, ['When does the pilot start?', 3 * DAY]);
-    const rewrite = 'When does the pilot start after the slip?';
-    // Saved before threads (no thread, no record of what it carried): it followed the pilot's first turn, and no more
-    // rode then.
-    const { thread: _thread, carried: _carried, ...legacy } = turn(rewrite, 2 * DAY, { text: 'and now?', typed: 'and now?', follows: pilot[0]!.id, answer: answerOf('and now?') });
-    // The other turn sits in the same thread, before it, and is no longer readable: never a turn the legacy one carried.
-    seed({ ...other, thread: pilot[0]!.id }, ...pilot, legacy);
-    orionGone();
-    // Its second source was found unreadable once, and now reads again: saved again, it is named with its thread for the first time.
-    timelineFiles.set(fileOf(ACCOUNT), kept().map(each => (each.id === legacy.id ? { ...each, unreadable: [1] } : each)));
-    const store = await startStore();
-    store.askAgain(legacy.id);
-    await flush();
-    expect(asked()[0]).toMatchObject({ question: rewrite, previous: { purpose: 'ask_again', question: rewrite } });
-    expect(kept().find(each => each.id === legacy.id)).toMatchObject({ thread: pilot[0]!.id, carried: [] });
-    expect(kept().find(each => each.id === legacy.id)).not.toHaveProperty('unreadable');
-    store.askAgain(legacy.id);
-    await flush();
-    expect(asked()[1]).toMatchObject({ question: rewrite });
-  });
-
-  it('sends no question a model wrote along a turn that names its thread but recorded nothing of what it carried: a build before that record saved it', async () => {
-    const other = orion();
-    const pilot = threadIn(GLOBAL, ['When does the pilot start?', 3 * DAY]);
-    const rewrite = `Who signs off the pilot that ${NAME} leads?`;
-    // Saved by a build of threads that kept no record: it may well have carried the other turn, now in its thread.
-    const { carried: _carried, ...unknown } = turn(rewrite, 2 * DAY, { text: 'and who signs it off?', typed: 'and who signs it off?', follows: pilot[0]!.id,
-      thread: pilot[0]!.id, answer: answerOf('and who signs it off?') });
-    seed({ ...other, thread: pilot[0]!.id }, ...pilot, unknown);
-    const store = await startStore();
-    store.askAgain(unknown.id);
-    await flush();
-    expect(asked()[0]).toMatchObject({ question: 'and who signs it off?', previous: { purpose: 'ask_again', question: 'and who signs it off?' } });
-    const choices = [{ label: NAME, question: `What does ${NAME} still have to approve?` }, { label: 'The sponsor', question: 'What does the sponsor still have to approve?' }];
-    script = params => (params.question === 'and what is left?' ? ok({ scope: GLOBAL, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 },
-      question: 'and what is left?', choices }) : null);
-    store.toggleTurn(unknown.id);
-    await store.ask('and what is left?');
-    await flush();
-    expect(asked()[1]).toMatchObject({ previous: { purpose: 'follow_up', question: 'and who signs it off?' } });
-    store.chooseClarified(choices[0]!);
-    await flush();
-    expect(asked()[2]).toMatchObject({ question: 'and what is left?', previous: { question: 'and who signs it off?' } });
-    expect(asked().flatMap(each => [each.question, (each.previous as AskPrevious | undefined)?.question]).join()).not.toContain(NAME);
-  });
-
   it('checks a long thread in one check of every turn the question could have drawn on, the earliest included', async () => {
     const asked300 = threadIn(GLOBAL, ...Array.from({ length: 300 }, (_, at) => [`question ${at}?`, (300 - at) * HOUR] as const));
     const last = { ...asked300.at(-1)!, question: 'Resolved: question 299, about THERM-482?' };
@@ -827,20 +735,6 @@ describe('the way out of every wait', () => {
     await flush();
     expect([asked().length, store.getState().ask]).toEqual([1, null]);
   });
-  it('asks without the threads when nothing of the turn a follow-up continues may go, so it stays in the thread it was typed in', async () => {
-    // A turn saved before the person's typed words were kept, one of whose sources is gone: no earlier turn may go.
-    const { typed: _typed, follows: _follows, thread: _thread, ...legacy } = turn('What changed on THERM-555?', 2 * DAY);
-    const other = threadIn(GLOBAL, ['Who owns billing?', 6 * DAY]);
-    seed(...other, legacy);
-    checks = items => ok({ items: items.map(() => ({ state: 'unreadable' })) });
-    const store = await opened(legacy.id);
-    await store.ask('who owns it?');
-    await flush();
-    for (const key of ['previous', 'threads']) expect(asked()[0]).not.toHaveProperty(key);
-    expect(kept().at(-1)).toMatchObject({ text: 'who owns it?', thread: legacy.id });
-    expect(kept().find(each => each.id === legacy.id)).toMatchObject({ thread: legacy.id, unreadable: [0, 1] });
-  });
-
   it('starts the first enabled question with the loaded context and forgets its failed follow-up with that account', async () => {
     const { pilot } = seeded();
     const reading = held.hold('timeline.read');
@@ -1051,8 +945,8 @@ describe('the door: the title opens every conversation (ADR-0057)', () => {
     expect(store.doorRows(store.getState(), 'who owns').map(row => row.label)).toEqual(['pilot: start, owns', 'Who owns billing?']);
   });
 
-  it('jumps to the conversation a row picks, to its project when it lives in one, and closes', async () => {
-    const { tests } = seeded();
+  it('jumps to the conversation a row picks, to its project when it lives in one, and closes; a turn of another conversation does not open there', async () => {
+    const { tests, billing, pilot } = seeded();
     const store = await startStore();
     store.returnToAsk();
     await flush();
@@ -1062,6 +956,8 @@ describe('the door: the title opens every conversation (ADR-0057)', () => {
     expect(store.threadShown()?.id).toBe(tests[0]!.id);
     expect(store.getState().route).toMatchObject({ page: 'project', project: { project_id: apollo.project_id } });
     expect(store.getState().ask).toMatchObject({ door: false, thread: { id: tests[0]!.id, entered: true } });
+    await store.openThread(billing[0]!.id, pilot[0]!.id);
+    expect(store.getState().ask).toMatchObject({ thread: { id: billing[0]!.id }, opened: null });
   });
 
   it('"New question" keeps the transcript and starts the next question without an earlier topic', async () => {
@@ -1132,7 +1028,7 @@ describe('one Ask transcript per scope', () => {
     expect(kept()[0]).toMatchObject({ id: pending.id, text: launchQuestion, typed: own, question: own, answer: { outcome: 'answered' } });
     if (reply === 'typed') {
       expect(asked().at(-1)).not.toHaveProperty('research_subjects');
-      expect(kept()[0]).toHaveProperty('clarification', detail);
+      expect(kept()[0]).toHaveProperty('clarification', [detail]);
       expect(byTestId(await page(store), 'clarification-reply').map(text)).toEqual([detail]);
     } else {
       expect(asked().at(-1)!.research_subjects).toEqual([selected]);
@@ -1309,13 +1205,12 @@ describe('one Ask transcript per scope', () => {
   it('recalls a specific authored message at or before the opened turn, storing its local reference through restart', async () => {
     const first = turn('What about the cafe\u0301?', 9 * DAY);
     const detail = 'The red  pilot. On Friday?';
-    const prompt = turn('Which pilot?', 7 * DAY, { typed: 'Which pilot?\n' + detail, clarification: detail, continues: [first.id] });
-    const choice = turn('Generated private choice', 5 * DAY, { typed: 'What about that one?', thread: prompt.id, follows: prompt.id });
-    const replay = turn(choice.question, 4 * DAY, { thread: prompt.id, typed: choice.typed, follows: choice.id, again_of: choice.id });
-    const unclear = turn('Legacy generated title', 3 * DAY, { thread: prompt.id, typed: undefined, follows: undefined });
+    const prompt = turn('Which pilot?', 7 * DAY, { typed: 'Which pilot?\n' + detail, clarification: [detail], continues: [first.id] });
+    const choice = turn('Generated private choice', 5 * DAY, { text: 'What about that one?', typed: 'What about that one?', thread: prompt.id, follows: prompt.id });
+    const replay = turn(choice.question, 4 * DAY, { thread: prompt.id, text: choice.text, typed: choice.typed, authored: false, follows: choice.id, again_of: choice.id });
     const anchor = turn('Which pilot?', 2 * DAY, { thread: prompt.id, follows: choice.id });
     const after = turn('Written after the anchor', DAY, { thread: prompt.id, follows: anchor.id });
-    seed(first, prompt, choice, replay, unclear, turn('Different topic', DAY), anchor, after);
+    seed(first, prompt, choice, replay, turn('Different topic', DAY), anchor, after);
     const store = await startStore();
     await store.openThread(prompt.id, anchor.id);
     await flush();
@@ -1333,9 +1228,17 @@ describe('one Ask transcript per scope', () => {
     expect(recalledMessages(saved, store.getState().timeline.entries.filter(row => row.id !== first.id)).map(message => message.text)).toEqual([detail]);
   });
 
-  it('links a quote from a legacy choice to the message the person typed', async () => {
+  it('sends and quotes only messages asked in the same place', () => {
+    const [here, there] = [turn('What moved?', 3 * DAY), turn('Which tests fail?', 2 * DAY, { scope: inApollo })];
+    const last = turn('What did I ask?', DAY, { recalled: [{ turn: here.id }, { turn: there.id }] });
+    const entries = [here, there, last];
+    expect(recalledMessages(last, entries)).toEqual([{ turn: here.id, text: here.text }]);
+    expect(messagesThrough(entries, last, entries).map(message => message.text)).toEqual([here.text, last.text]);
+  });
+
+  it('links a quote to the message the person typed, never to the wording of the choice they picked', async () => {
     const first = turn('What moved?', 3 * DAY);
-    const source = turn('Where did the THERM-490 launch land?', 2 * DAY, { typed: 'what about that one?', follows: first.id, thread: first.id });
+    const source = turn('Where did the THERM-490 launch land?', 2 * DAY, { text: 'what about that one?', typed: 'what about that one?', follows: first.id, thread: first.id });
     const recall = turn('What did I ask?', DAY, { follows: source.id, thread: first.id, recalled: [{ turn: source.id }],
       answer: answerOf('What did I ask?', GLOBAL, { parts: [], sources: [] }) });
     seed(first, source, recall);
@@ -1385,8 +1288,6 @@ describe('one Ask transcript per scope', () => {
 
   it('distinguishes typing a meeting question from picking the identical starter, including a typed clarification', async () => {
     const starter = 'What did we decide in Project Magic?';
-    const legacy = turn(starter, 4 * DAY);
-    seed(legacy);
     const store = await startStore();
     store.askSuggestion(starter);
     await flush();
@@ -1397,10 +1298,10 @@ describe('one Ask transcript per scope', () => {
     const last = kept().at(-1)!;
     const entries = store.getState().timeline.entries;
     expect((asked().at(-1)!.previous as AskPrevious).messages).toEqual([starter]);
-    const refs = [legacy, clicked, typed].map(row => ({ turn: row.id }));
+    const refs = [clicked, typed].map(row => ({ turn: row.id }));
     expect(recalledMessages({ ...last, recalled: refs }, entries)).toEqual([{ turn: typed.id, text: starter }]);
     const detail = 'I meant the June meeting.';
-    const withDetail = { ...clicked, clarification: detail, typed: starter + '\n' + detail };
+    const withDetail = { ...clicked, clarification: [detail], typed: starter + '\n' + detail };
     expect(recalledMessages({ ...last, recalled: [{ turn: clicked.id }, { turn: clicked.id, clarification: true }] },
       entries.map(row => row.id === clicked.id ? withDetail : row))).toEqual([{ turn: clicked.id, clarification: true, text: detail }]);
   });
@@ -1439,8 +1340,6 @@ describe('one Ask transcript per scope', () => {
     expect(recall.recalled).toEqual([{ turn: answeredTurn.id, clarification: 2 }, { turn: answeredTurn.id, clarification: 1 }]);
     const entries = store.getState().timeline.entries;
     expect(recalledMessages(recall, entries).map(row => row.text)).toEqual([second, first]);
-    const { clarification_breaks: _cuts, ...old } = answeredTurn;
-    expect(recalledMessages(recall, entries.map(row => row.id === old.id ? old : row))).toEqual([]);
   });
 
   it('reserves space for an older topical message when ordinary context drops it', async () => {
@@ -1526,7 +1425,7 @@ describe('one Ask transcript per scope', () => {
     store.submitBar();
     await flush();
     expect(asked()[1]?.question).toBe('Did it ship?\nThe June launch.');
-    expect(kept()).toEqual([expect.objectContaining({ id: original.id, clarification: 'The June launch.' })]);
+    expect(kept()).toEqual([expect.objectContaining({ id: original.id, clarification: ['The June launch.'] })]);
   });
 
   it('starts a new Home suggestion after leaving a clarification', async () => {
@@ -1570,7 +1469,7 @@ describe('one Ask transcript per scope', () => {
     await store.ask('June.');
     expect(asked()[2]).toMatchObject({ question: 'Did it ship?\nJune.', scope: GLOBAL });
     expect(kept()).toHaveLength(2);
-    expect(kept()[0]).toMatchObject({ id: original.id, clarification: 'June.' });
+    expect(kept()[0]).toMatchObject({ id: original.id, clarification: ['June.'] });
   });
 
   it('writes the original question before research and resumes it at the same position after a restart', async () => {
@@ -1735,7 +1634,7 @@ describe('one Ask transcript per scope', () => {
       await flush();
       const own = typed + '\n' + detail;
       const research = (access === 'revoked' ? typed : chosen.question) + '\n' + detail;
-      expect(kept().at(-1)).toMatchObject({ id: row.id, text: typed, clarification: detail, follows: billing.id });
+      expect(kept().at(-1)).toMatchObject({ id: row.id, text: typed, clarification: [detail], follows: billing.id });
       expect(JSON.stringify(kept().at(-1))).not.toContain(chosen.label);
       const items = calls('ask.check').at(-1)!.items as { asked_at: string; citation: { kind: string } }[];
       check(checks!(items));
@@ -1744,7 +1643,7 @@ describe('one Ask transcript per scope', () => {
       expect((asked()[3]!.previous as AskPrevious).candidate).toBe(automatic ? true : undefined);
       if (!automatic) expect(asked()[3]).not.toHaveProperty('threads');
       if (access === 'revoked') expect(JSON.stringify(asked()[3])).not.toContain(chosen.label);
-      expect(kept().at(-1)).toMatchObject({ id: row.id, text: typed, typed: own, clarification: detail, question: research, follows: billing.id });
+      expect(kept().at(-1)).toMatchObject({ id: row.id, text: typed, typed: own, clarification: [detail], question: research, follows: billing.id });
     },
   );
 
@@ -1822,7 +1721,7 @@ describe('one Ask transcript per scope', () => {
     script = params => answered(params);
     await store.ask('I meant the June launch.');
     expect(asked()[1]!.question).toBe('Did it ship?\nI meant the June launch.');
-    expect(kept().at(-1)).toMatchObject({ id, text: 'Did it ship?', clarification: 'I meant the June launch.', typed: 'Did it ship?\nI meant the June launch.' });
+    expect(kept().at(-1)).toMatchObject({ id, text: 'Did it ship?', clarification: ['I meant the June launch.'], typed: 'Did it ship?\nI meant the June launch.' });
     expect(store.chains().flatMap(chain => chain.questions)).toContain('Did it ship?\nI meant the June launch.');
     click(elements(await page(store)).find(node => node.props['aria-label'] === 'Follow up on: March release?'));
     script = params => ok({ scope: GLOBAL, outcome: 'clarify', parts: [], sources: [], receipt: { looked_through: 0 },
