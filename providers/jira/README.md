@@ -342,8 +342,10 @@ Confluence's: the Authority creates it 0600 and will not start while other
 users can read it. A file created before this check, with the process umask
 (often 0644), stops the first start after the upgrade: the service writes only
 the bare `echo-clean-live-startup-failed-v1` marker, which does not name the
-file, until an operator runs `chmod 600` on it. The fixed staging connector
-profile below uses the same file.
+file, until an operator runs `chmod 600` on it. The file is bound to the
+Authority lineage and to that cloud ID and integration, as Confluence's is:
+with another of any of them the Authority will not start. The fixed staging
+connector profile below uses the same file.
 
 For the fixed staging connector profile, `ECHO_STAGING_JIRA_ASK_V1=true` selects
 its cloud ID and integration, exactly as the two flags would. The EC2 Compose

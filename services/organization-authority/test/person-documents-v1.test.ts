@@ -9,7 +9,7 @@ import { createPersonDocumentApplicationV1 } from '../src/application/document-v
 import { extractDocument } from '../src/adapters/documents/document-extraction.js';
 import { SqliteProjectContextRepositoryV1 } from '../src/adapters/persistence/sqlite/project-context-v1.js';
 import { createProjectContextApplicationV1 } from '../src/application/project-context-application-v1.js';
-import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, insertStoredDocumentV1, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
+import { OWNER, MEMBER, RETURNED_MEMBER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, addMembership, authorization, projectContextDatabase, revokeMembership, seedProject, seedProjectMember } from './fixtures/project-context-sqlite.js';
 import type { AuthorityPersonMembershipBinding } from '@echo-brain/organization-authority-kernel/application/ports/authority-repository';
 const databases: Database.Database[]=[];
 afterEach(()=>databases.splice(0).forEach(d=>d.close()));
@@ -24,8 +24,6 @@ function setup(){
 }
 function grant(db:Database.Database,project:string,actor:AuthorityPersonMembershipBinding){seedProjectMember(db,project,actor,actor===OWNER?'lead':'member');}
 function input(bytes:Uint8Array,changes:Partial<PersonDocumentUploadMetadataV2>={}):PersonDocumentUploadMetadataV2{return {schema_version:2,kind:'echo-person-document-upload-v2',request_id:randomUUID(),filename:'SCOUT-PRD.md',title:'SCOUT product requirements',content_length:bytes.byteLength,sha256:sha256Digest(bytes),audience:{kind:'team'},association_project_ids:[PROJECT_ALPHA],...changes};}
-/** A document the retired V1 upload stored (ADR-0048): by default a team document whose single project link is Alpha. */
-function storedV1(db:Database.Database,actor:AuthorityPersonMembershipBinding,bytes:Uint8Array,changes:Partial<Parameters<typeof insertStoredDocumentV1>[2]>={}){return insertStoredDocumentV1(db,actor,{filename:'SCOUT-PRD.md',title:'SCOUT product requirements',audience:{kind:'team'},project_id:PROJECT_ALPHA,...changes},bytes);}
 function search(project_id:typeof PROJECT_ALPHA|null=null,query=''):PersonDocumentSearchV2{return {schema_version:2,kind:'echo-person-document-search-v2',project_id,query,limit:20,cursor:null};}
 function result(claim:{source_sha256:string},text:string){return {status:'ready' as const,sourceSha256:claim.source_sha256,extractorVersion:'fixture-1',chunks:[{anchor_kind:'paragraph' as const,anchor_start:1,text}],message:null};}
 /** A document's extracted text as `person open --ref document:<id>` reads it (ADR-0024): every page's chunk texts, in order. */
@@ -95,11 +93,10 @@ describe('Document custody and retrieval V1',()=>{
  });
  it('recovers only an own minimal receipt and exact replay after losing project access',()=>{
   const {app,db}=setup();const bytes=Buffer.from('restricted body');const request=input(bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}});const saved=app.uploadV2('member',request,bytes);
-  // A document the retired V1 upload stored (ADR-0048) recovers its status through the same V2 read.
-  const legacy=storedV1(db,MEMBER,bytes,{audience:{kind:'project',project_id:PROJECT_ALPHA}});expect(app.statusV2('member',legacy.request_id)).toMatchObject({kind:'echo-person-document-metadata-v2',request_id:legacy.request_id,audience:{kind:'project',project_id:PROJECT_ALPHA},association_project_ids:[PROJECT_ALPHA]});
+  expect(app.statusV2('member',request.request_id)).toMatchObject({kind:'echo-person-document-metadata-v2',request_id:request.request_id,audience:{kind:'project',project_id:PROJECT_ALPHA},association_project_ids:[PROJECT_ALPHA]});
   db.prepare(`UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE membership_id=? AND project_id=?`).run(PROJECT_CONTEXT_NOW,MEMBER.membership_id,PROJECT_ALPHA);
   const minimal=(value:{request_id:string;document_id:string;received_at:string})=>({schema_version:2,kind:'echo-person-document-saved-v2',request_id:value.request_id,document_id:value.document_id,received_at:value.received_at,state:'saved'});
-  expect(app.statusV2('member',request.request_id)).toEqual(minimal(saved));expect(app.statusV2('member',legacy.request_id)).toEqual(minimal(legacy));expect(()=>app.preflightV2('member',request)).not.toThrow();expect(app.uploadV2('member',request,bytes)).toEqual(minimal(saved));
+  expect(app.statusV2('member',request.request_id)).toEqual(minimal(saved));expect(()=>app.preflightV2('member',request)).not.toThrow();expect(app.uploadV2('member',request,bytes)).toEqual(minimal(saved));
   expect(()=>app.uploadV2('member',{...request,title:'different'},bytes)).toThrow(expect.objectContaining({code:'conflict'}));expect(()=>app.readV2('member',saved.document_id)).toThrow(expect.objectContaining({code:'not_found'}));expect(()=>app.statusV2('owner',request.request_id)).toThrow(expect.objectContaining({code:'not_found'}));
   revokeMembership(db,MEMBER);addMembership(db,RETURNED_MEMBER,'Returned','member@example.test');expect(()=>app.statusV2('returned',request.request_id)).toThrow(expect.objectContaining({code:'not_found'}));
  });
@@ -108,8 +105,6 @@ describe('Document custody and retrieval V1',()=>{
   const create=(request_id:string)=>projects.createProject('owner',{schema_version:1,kind:'echo-project-create-v1',request_id,name:'Namespace project'});
   const priorProject=randomUUID();create(priorProject);expect(()=>app.uploadV2('owner',input(bytes,{request_id:priorProject}),bytes)).toThrow(expect.objectContaining({code:'conflict'}));
   const priorDocument=randomUUID();app.uploadV2('owner',input(bytes,{request_id:priorDocument}),bytes);expect(()=>create(priorDocument)).toThrow(expect.objectContaining({code:'conflict'}));
-  // A request the retired V1 upload stored (ADR-0048) stays taken for project commands and V2 uploads alike.
-  const legacy=storedV1(db,OWNER,bytes);expect(()=>create(legacy.request_id)).toThrow(expect.objectContaining({code:'conflict'}));expect(()=>app.uploadV2('owner',input(bytes,{request_id:legacy.request_id}),bytes)).toThrow(expect.objectContaining({code:'conflict'}));
  });
  it('continues keyset search without repeats after newer inserts and with deterministic equal-time ties',()=>{
   const {app,setTime}=setup();const bytes=Buffer.from('navigation');const first=app.uploadV2('owner',input(bytes,{title:'A'}),bytes);setTime('2026-09-21T22:02:00.000Z');const second=app.uploadV2('owner',input(bytes,{title:'B'}),bytes);
@@ -179,7 +174,7 @@ describe('Document custody and retrieval V1',()=>{
   for(const table of ['authority_person_documents_v1','authority_person_document_originals_v1','authority_person_document_work_v1','authority_person_document_associations_v1'])expect(db.prepare(`SELECT count(*) n FROM ${table}`).get()).toEqual({n:0});
  });
  it('keeps any number of documents and notes: bytes alone bound them, and replay remains permitted',()=>{
-  const {app,db}=setup();const bytes=Buffer.from('count');const request=input(bytes);const first=app.uploadV2('owner',request,bytes);for(let n=1;n<150;n++){if(n%2===0)storedV1(db,OWNER,bytes);else app.uploadV2('owner',input(bytes),bytes);}expect(app.uploadV2('owner',input(bytes),bytes)).toMatchObject({request_id:expect.any(String)});expect(app.uploadV2('owner',request,bytes)).toEqual(first);
+  const {app,db}=setup();const bytes=Buffer.from('count');const request=input(bytes);const first=app.uploadV2('owner',request,bytes);for(let n=1;n<150;n++)app.uploadV2('owner',input(bytes),bytes);expect(app.uploadV2('owner',input(bytes),bytes)).toMatchObject({request_id:expect.any(String)});expect(app.uploadV2('owner',request,bytes)).toEqual(first);
   const projects=createProjectContextApplicationV1({authenticate:()=>authorization(OWNER),repository:new SqliteProjectContextRepositoryV1(db,()=>PROJECT_CONTEXT_NOW)});
   for(let n=0;n<120;n++)expect(projects.submitUploadV3('owner',{schema_version:3,kind:'echo-person-update-submit-v3',request_id:randomUUID(),title:`Note ${n}`,text:'x',audience:{kind:'team'},association_project_ids:[]})).toMatchObject({state:'received'});
  });
@@ -189,8 +184,8 @@ describe('Document custody and retrieval V1',()=>{
   const big='x'.repeat(1000*1024);for(let n=0;n<256;n++)expect(note(big)).toMatchObject({state:'received'});
   expect(()=>note('x')).toThrow(expect.objectContaining({code:'rate_limited'}));
  });
- it('enforces document-only byte quota over V2 uploads and stored V1 documents, apart from notes',()=>{
-  const {app,db}=setup();const bytes=Buffer.alloc(25*1024*1024,0x61);for(let n=0;n<10;n++){if(n%2===0)storedV1(db,OWNER,bytes);else app.uploadV2('owner',input(bytes),bytes);}
+ it('enforces a byte quota over documents alone, apart from notes',()=>{
+  const {app,db}=setup();const bytes=Buffer.alloc(25*1024*1024,0x61);for(let n=0;n<10;n++)app.uploadV2('owner',input(bytes),bytes);
   expect(()=>app.uploadV2('owner',input(Buffer.from('x')),Buffer.from('x'))).toThrow(expect.objectContaining({code:'quota_exceeded'}));
   const projects=createProjectContextApplicationV1({authenticate:()=>authorization(OWNER),repository:new SqliteProjectContextRepositoryV1(db,()=>PROJECT_CONTEXT_NOW)});expect(projects.submitUploadV3('owner',{schema_version:3,kind:'echo-person-update-submit-v3',request_id:randomUUID(),title:'Project note',text:'x',audience:{kind:'team'},association_project_ids:[]})).toMatchObject({state:'received'});
   expect(db.prepare('SELECT count(*) n FROM authority_person_documents_v1').get()).toEqual({n:10});

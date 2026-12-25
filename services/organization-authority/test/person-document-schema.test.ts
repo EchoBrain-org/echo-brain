@@ -12,7 +12,7 @@ afterEach(() => { for (const db of databases.splice(0)) db.close(); });
 function seeded() {
   const db = database(); applyAuthorityBaseline(db);
   seedOwner(db, NOW, { authority_id: 'oau_fixture', organization_id: 'org_fixture', principal_id: 'prn_fixture', membership_id: 'mem_fixture', organization_name: 'Fixture', name: 'PM' });
-  db.prepare(`INSERT INTO authority_person_documents_v1(document_id,organization_id,principal_id,membership_id,membership_type,request_id,request_version,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,submitted_association_project_ids_json,audience_project_ids_json,received_at) VALUES (?,'org_fixture','prn_fixture','mem_fixture','owner','fixture-request',1,'fixture.txt','Fixture','text/plain',5,?,?,'only_me','[]','[]',?)`).run(DOCUMENT,SHA,SHA,NOW);
+  db.prepare(`INSERT INTO authority_person_documents_v1(document_id,organization_id,principal_id,membership_id,membership_type,request_id,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,submitted_association_project_ids_json,audience_project_ids_json,received_at) VALUES (?,'org_fixture','prn_fixture','mem_fixture','owner','fixture-request','fixture.txt','Fixture','text/plain',5,?,?,'only_me','[]','[]',?)`).run(DOCUMENT,SHA,SHA,NOW);
   db.prepare('INSERT INTO authority_person_document_originals_v1 VALUES (?,?)').run(DOCUMENT,Buffer.from('hello'));
   db.prepare('INSERT INTO authority_person_document_work_v1(document_id,retry_at) VALUES (?,?)').run(DOCUMENT,NOW);
   return db;
@@ -34,8 +34,8 @@ describe('Authority person document schema', () => {
     expect(() => db.prepare('DELETE FROM authority_person_documents_v1').run()).toThrow('immutable');
     expect(() => db.prepare('UPDATE authority_person_document_originals_v1 SET original = ?').run(Buffer.from('other'))).toThrow('immutable');
     expect(() => db.prepare('DELETE FROM authority_person_document_originals_v1').run()).toThrow('immutable');
-    expect(() => db.prepare(`INSERT INTO authority_person_documents_v1 SELECT ?,organization_id,'wrong-principal',membership_id,membership_type,'other-request',request_version,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at FROM authority_person_documents_v1`).run(`doc_${'b'.repeat(64)}`)).toThrow('FOREIGN KEY');
-    db.prepare(`INSERT INTO authority_person_documents_v1 SELECT ?,organization_id,principal_id,membership_id,membership_type,'other-request',request_version,filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at FROM authority_person_documents_v1`).run(`doc_${'b'.repeat(64)}`);
+    expect(() => db.prepare(`INSERT INTO authority_person_documents_v1 SELECT ?,organization_id,'wrong-principal',membership_id,membership_type,'other-request',filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at FROM authority_person_documents_v1`).run(`doc_${'b'.repeat(64)}`)).toThrow('FOREIGN KEY');
+    db.prepare(`INSERT INTO authority_person_documents_v1 SELECT ?,organization_id,principal_id,membership_id,membership_type,'other-request',filename,title,detected_media_type,original_size,original_sha256,payload_sha256,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at FROM authority_person_documents_v1`).run(`doc_${'b'.repeat(64)}`);
     expect(() => db.prepare('INSERT INTO authority_person_document_originals_v1 VALUES (?,?)').run(`doc_${'b'.repeat(64)}`,Buffer.from('sixsix'))).toThrow('size');
     expect(db.pragma('foreign_key_check')).toEqual([]);
   });

@@ -22,19 +22,12 @@ export function createDesktopMeetingNotes(captures: Database.Database, authority
     PRIMARY KEY(person,id), FOREIGN KEY(person,id) REFERENCES captures(person,id)) STRICT;
     CREATE TABLE IF NOT EXISTS summary_shares(context_id TEXT NOT NULL, project_id TEXT NOT NULL, request_id TEXT NOT NULL,
       PRIMARY KEY(context_id,project_id)) STRICT;
-    DROP TABLE IF EXISTS meeting_sections`);
+    CREATE TABLE IF NOT EXISTS meeting_task_origins(item_id TEXT PRIMARY KEY, context_id TEXT NOT NULL REFERENCES meeting_notes(context_id)) STRICT`);
   // The creator can navigate from any of their follow-ups back to its private meeting.
   const indexPlan = (contextId: string, drafts: readonly MeetingTask[]) => {
     const insert = captures.prepare('INSERT OR IGNORE INTO meeting_task_origins VALUES (?,?)');
     drafts.forEach((_, i) => insert.run(askFollowUpItemIdV1(contextId, i), contextId));
   };
-  captures.transaction(() => {
-    if (captures.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_task_origins'").get()) return;
-    captures.exec('CREATE TABLE meeting_task_origins(item_id TEXT PRIMARY KEY, context_id TEXT NOT NULL REFERENCES meeting_notes(context_id)) STRICT');
-    for (const row of captures.prepare('SELECT context_id,drafts FROM meeting_notes WHERE drafts IS NOT NULL').all() as Pick<Row,'context_id' | 'drafts'>[]) {
-      indexPlan(row.context_id, JSON.parse(row.drafts!));
-    }
-  }).immediate();
   const origin = captures.prepare('SELECT context_id FROM meeting_task_origins WHERE item_id=?');
   const projects = new SqliteProjectContextRepositoryV1(authority);
   const items = new SqliteImpactItemsV1(authority);

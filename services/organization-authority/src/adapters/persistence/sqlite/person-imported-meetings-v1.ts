@@ -12,7 +12,7 @@ import { personOriginalGrantedProjectIdsV1 } from './person-original-access-v1.j
 /** Imported source notes, always their importer's alone: a suggested project grants no read (ADR-0046). */
 interface ImportedMeetingTextV1 {
   readonly dates: EvidenceDatesV1;
-  readonly api_version: 0; readonly context_id: `cap_${string}`; readonly title: string; readonly text: string;
+  readonly imported: true; readonly context_id: `cap_${string}`; readonly title: string; readonly text: string;
   /** Immutable source heading for cited packets, independent of the display title. */
   readonly packet_title: string;
   readonly received_at: string;
@@ -80,7 +80,7 @@ export class SqlitePersonImportedMeetingsV1 {
       assertCanonicalMeetingDocument(meeting, { kind: 'meeting-source', adapter_id: row.adapter_id, instance_id: row.instance_id, version: meeting.provenance.source.version });
       if (sourceItemIdV1(meeting.provenance.source, row.external_id) !== row.source_id || meeting.provenance.external_id !== row.external_id || meeting.provenance.canonical_revision !== row.revision_id || !/^source:[a-f0-9]{64}$/.test(row.source_id)) invalid();
       const text = importedMeetingTextV1(meeting);
-      return { dates: meetingEvidenceDatesV1(meeting.time), api_version: 0, context_id: row.context_id, title: `Imported meeting: ${meeting.title ?? 'Untitled'}`, text, packet_title: importedMeetingPacketTitleV1(meeting),
+      return { dates: meetingEvidenceDatesV1(meeting.time), imported: true, context_id: row.context_id, title: `Imported meeting: ${meeting.title ?? 'Untitled'}`, text, packet_title: importedMeetingPacketTitleV1(meeting),
         received_at: row.captured_at,
         source_id: row.source_id, revision_id: row.revision_id, source_sha256: `sha256:${row.revision_sha256}`, representation_sha256: canonicalSha256({ kind: 'imported-meeting-notes-v1', text }),
         source_content_sha256: row.content_sha256, manifest_json: row.manifest_json, source_content_json: row.content_json };

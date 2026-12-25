@@ -1661,7 +1661,6 @@ CREATE TABLE authority_person_updates_v2 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  request_version INTEGER NOT NULL CHECK(request_version IN (2,3)),
   context_id TEXT NOT NULL UNIQUE,
   payload_sha256 TEXT NOT NULL CHECK (payload_sha256 LIKE 'sha256:%'),
   title TEXT NOT NULL CHECK (length(CAST(title AS BLOB)) >= 1),
@@ -1672,35 +1671,21 @@ CREATE TABLE authority_person_updates_v2 (
   -- bind immutable request custody; current associations live in their own table.
   submitted_association_project_ids_json TEXT NOT NULL CHECK(json_valid(submitted_association_project_ids_json) AND json_type(submitted_association_project_ids_json) = 'array'),
   audience_project_ids_json TEXT NOT NULL CHECK(json_valid(audience_project_ids_json) AND json_type(audience_project_ids_json) = 'array'),
-  project_id TEXT,
   received_at TEXT NOT NULL CHECK (unixepoch(received_at) IS NOT NULL),
   PRIMARY KEY (organization_id, membership_id, request_id),
   UNIQUE (context_id, organization_id),
   CHECK (
-    (request_version = 2 AND audience_kind = 'project' AND audience_project_id IS NOT NULL
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))
-      AND json_array_length(audience_project_ids_json) = 1
-      AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 2 AND audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL
-      AND json_array_length(audience_project_ids_json) = 0
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))) OR
-    (request_version = 3 AND audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) = 0) OR
-    (request_version = 3 AND audience_kind = 'project' AND audience_project_id IS NOT NULL AND project_id IS NULL
+    (audience_kind = 'project' AND audience_project_id IS NOT NULL
       AND json_array_length(audience_project_ids_json) = 1
       AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 3 AND audience_kind = 'projects' AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind = 'projects' AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) >= 1)
   ),
   FOREIGN KEY (membership_id, organization_id, principal_id, membership_type)
     REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type),
   FOREIGN KEY (audience_project_id, organization_id)
-    REFERENCES authority_projects_v1(project_id, organization_id),
-  FOREIGN KEY (project_id, organization_id)
     REFERENCES authority_projects_v1(project_id, organization_id)
 ) STRICT;
 CREATE INDEX authority_person_updates_v2_audience_project
@@ -1852,7 +1837,6 @@ CREATE TABLE authority_person_documents_v1 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK(membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  request_version INTEGER NOT NULL CHECK(request_version IN (1,2)),
   filename TEXT NOT NULL CHECK(length(CAST(filename AS BLOB)) BETWEEN 1 AND 255),
   title TEXT NOT NULL CHECK(length(CAST(title AS BLOB)) >= 1),
   detected_media_type TEXT NOT NULL CHECK(detected_media_type IN ('text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
@@ -1864,32 +1848,19 @@ CREATE TABLE authority_person_documents_v1 (
   -- Immutable initial association; the current association has its own table.
   submitted_association_project_ids_json TEXT NOT NULL CHECK(json_valid(submitted_association_project_ids_json) AND json_type(submitted_association_project_ids_json) = 'array'),
   audience_project_ids_json TEXT NOT NULL CHECK(json_valid(audience_project_ids_json) AND json_type(audience_project_ids_json) = 'array'),
-  project_id TEXT,
   received_at TEXT NOT NULL CHECK(unixepoch(received_at) IS NOT NULL),
   UNIQUE(organization_id, membership_id, request_id),
   UNIQUE(document_id, organization_id),
   FOREIGN KEY(membership_id, organization_id, principal_id, membership_type)
     REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type),
   FOREIGN KEY(audience_project_id, organization_id) REFERENCES authority_projects_v1(project_id, organization_id),
-  FOREIGN KEY(project_id, organization_id) REFERENCES authority_projects_v1(project_id, organization_id),
   CHECK(
-    (request_version = 1 AND audience_kind = 'project' AND audience_project_id IS NOT NULL
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))
-      AND json_array_length(audience_project_ids_json) = 1
-      AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 1 AND audience_kind IN ('only_me','team') AND audience_project_id IS NULL
-      AND json_array_length(audience_project_ids_json) = 0
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))) OR
-    (request_version = 2 AND audience_kind IN ('only_me','team') AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind IN ('only_me','team') AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) = 0) OR
-    (request_version = 2 AND audience_kind = 'project' AND audience_project_id IS NOT NULL AND project_id IS NULL
+    (audience_kind = 'project' AND audience_project_id IS NOT NULL
       AND json_array_length(audience_project_ids_json) = 1
       AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 2 AND audience_kind = 'projects' AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind = 'projects' AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) >= 1)
   )
 ) STRICT;
@@ -2158,27 +2129,20 @@ BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
 
 PRAGMA user_version = 20;
 
--- A malformed legacy retained note must not pin the source-admission worker.
+-- A malformed retained note must not pin the source-admission worker.
 -- The disposition carries no title, body, request ID or exception text.
 CREATE TABLE authority_person_text_source_failures_v1 (
   organization_id TEXT NOT NULL REFERENCES authority_metadata(organization_id),
-  api_version INTEGER NOT NULL CHECK(api_version IN (1,2,3)),
   context_id TEXT NOT NULL,
   disposition TEXT NOT NULL CHECK(disposition = 'invalid_retained_text'),
   recorded_at TEXT NOT NULL CHECK(unixepoch(recorded_at) IS NOT NULL),
-  PRIMARY KEY(organization_id, api_version, context_id)
+  PRIMARY KEY(organization_id, context_id)
 ) STRICT, WITHOUT ROWID;
 CREATE TRIGGER authority_person_text_source_failures_v1_source_fence
 BEFORE INSERT ON authority_person_text_source_failures_v1
-WHEN NOT (
-  (NEW.api_version = 2 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v2 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id AND u.request_version=2
-  )) OR
-  (NEW.api_version = 3 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v2 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id AND u.request_version=3
-  ))
+WHEN NOT EXISTS (
+  SELECT 1 FROM authority_person_updates_v2 u
+  WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id
 )
 BEGIN SELECT RAISE(ABORT, 'person text source failure must bind to retained text'); END;
 CREATE TRIGGER authority_person_text_source_failures_v1_immutable

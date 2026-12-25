@@ -165,8 +165,8 @@ The server uses separate databases with explicit responsibilities:
   - When selected, the gated Jira runtime keeps provider-owned Jira connection
     state in `jira-person-connections.sqlite`, on staging as on every
     Authority. As with every person provider's file, the Authority
-    creates it private (0600) and will not start with one other users can
-    read.
+    creates it private (0600), binds it to its lineage, and will not start
+    with one other users can read or one bound to another Authority.
   - `desktop-meetings.sqlite` holds the meetings recorded in the desktop app
     and their drafted notes.
   - `extraction-attempts.sqlite` is the paid-extraction ledger and durable

@@ -40,10 +40,9 @@ type ProjectRow = {
 };
 type SourceRow = AuthorityPersonMembershipBinding & {
   request_id: string; context_id: string; payload_sha256: Sha256Digest; title: string; text: string;
-  request_version: 3;
   audience_kind: 'only_me' | 'team' | 'project' | 'projects'; audience_project_id: ProjectIdV1 | null;
   submitted_association_project_ids_json: string; audience_project_ids_json: string;
-  project_id: ProjectIdV1 | null; received_at: string;
+  received_at: string;
 };
 type Issued = { readonly response: ProjectReadResponseV1; readonly response_json: string; readonly operation: ProjectReadOperationV1 };
 type InternalProjectStoreV1 = {
@@ -63,8 +62,6 @@ type InternalProjectStoreV1 = {
   readonly validateSource: (row: SourceRow) => void;
 };
 let transactionActive = false;
-/** The table may still hold retired version 2 rows, which no read may find. */
-const SELECT_SOURCE = 'SELECT submission.* FROM authority_person_updates_v2 AS submission WHERE submission.request_version = 3';
 
 function denied(code: 'not_found' | 'unauthorized' | 'conflict' | 'stale_access_state' | 'rate_limited' = 'not_found'): never {
   throw new AuthorityOperationError(code, 'request failed');
@@ -203,10 +200,10 @@ export class SqliteProjectContextRepositoryV1 implements ProjectContextRepositor
     return grants.some((grant) => this.database.prepare(`SELECT 1 FROM authority_person_update_audience_projects_v1 WHERE context_id=? AND project_id=? AND organization_id=?`).get(row.context_id, grant.project_id, row.organization_id) !== undefined);
   }
   private source(id: string): SourceRow | undefined {
-    return this.database.prepare(`${SELECT_SOURCE} AND submission.context_id = ?`).get(id) as SourceRow | undefined;
+    return this.database.prepare('SELECT * FROM authority_person_updates_v2 WHERE context_id = ?').get(id) as SourceRow | undefined;
   }
   private sourceOwned(actor: AuthorityPersonMembershipBinding, requestId: string): SourceRow | undefined {
-    const row = this.database.prepare(`${SELECT_SOURCE} AND submission.organization_id = ? AND submission.membership_id = ? AND submission.request_id = ?`).get(actor.organization_id, actor.membership_id, requestId) as SourceRow | undefined;
+    const row = this.database.prepare('SELECT * FROM authority_person_updates_v2 WHERE organization_id = ? AND membership_id = ? AND request_id = ?').get(actor.organization_id, actor.membership_id, requestId) as SourceRow | undefined;
     if (row !== undefined) this.validateSource(row);
     return row;
   }
@@ -442,11 +439,11 @@ class ProjectTransaction implements ProjectContextWriteTransactionV1 {
       assertPersonDocumentCapacityV1(this.store.database, snapshot.person, Buffer.byteLength(request.text), 'legacy_text');
       const received_at = this.store.now(); const context_id = personNoteContextIdV1(snapshot.person, request.request_id);
       this.store.database.prepare(`INSERT INTO authority_person_updates_v2
-        (organization_id,principal_id,membership_id,membership_type,request_id,request_version,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        (organization_id,principal_id,membership_id,membership_type,request_id,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         snapshot.person.organization_id, snapshot.person.principal_id, snapshot.person.membership_id, snapshot.person.membership_type,
-        request.request_id, 3, context_id, canonicalSha256(request), request.title, request.text, request.audience.kind, audienceProjectId,
-        canonicalJson(request.association_project_ids), canonicalJson(audienceProjectIds), null, received_at,
+        request.request_id, context_id, canonicalSha256(request), request.title, request.text, request.audience.kind, audienceProjectId,
+        canonicalJson(request.association_project_ids), canonicalJson(audienceProjectIds), received_at,
       );
       const associate = this.store.database.prepare(`INSERT INTO authority_project_context_associations_v1 (context_id,project_id,organization_id,associator_principal_id,associator_membership_id,associator_membership_type,associated_at) VALUES (?,?,?,?,?,?,?)`);
       for (const project_id of request.association_project_ids) associate.run(context_id, project_id, snapshot.person.organization_id, snapshot.person.principal_id, snapshot.person.membership_id, snapshot.person.membership_type, received_at);
