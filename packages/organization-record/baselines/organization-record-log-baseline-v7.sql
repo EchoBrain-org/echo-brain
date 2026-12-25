@@ -1,5 +1,4 @@
--- Record log baseline V7. Frozen once released. Fresh initialization only: no
--- migration reaches it, and existing state is reset.
+-- Frozen once released. Fresh initialization only.
 
 CREATE TABLE organization_record_log_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
