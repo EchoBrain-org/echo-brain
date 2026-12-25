@@ -323,6 +323,7 @@ describe("SQLite project context V1", () => {
       // The status keeps the receipt's initial coordinates; the association edits changed only the current association.
       const statusSnapshot = snapshot(transaction, OWNER, { operation: "upload_status_v3", request_id: receipt.request_id });
       const status = transaction.uploadStatusV3(statusSnapshot, receipt.request_id);
+      expect(() => transaction.uploadStatusV3(statusSnapshot, requestId(999))).toThrow("project context scope mismatch");
       expect(status).toMatchObject({ context_id: receipt.context_id, association_project_ids: [], audience: { kind: "project", project_id: project.project_id } });
       expect(transaction.revalidateAndAuditRelease(statusSnapshot, authorization(), status)).toEqual(status);
     });
