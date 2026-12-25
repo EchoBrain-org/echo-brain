@@ -50,9 +50,7 @@ export interface PersonClientCliDependencies {
 
 const OPTIONS = {
   progress: { type: "boolean" },
-  labels: { type: "boolean" },
   meeting: { type: "string" },
-  places: { type: "boolean" },
   "research-clarification": { type: "boolean" },
   "research-subjects": { type: "string" },
   "document-id": { type: "string" },
@@ -139,7 +137,7 @@ const RULES: Readonly<
   "session-refresh": {},
   logout: {},
   ask: {
-    accepts: ["question", "project", "progress", "previous", "threads", "labels", "meeting", "places", "research-clarification", "research-subjects"],
+    accepts: ["question", "project", "progress", "previous", "threads", "meeting", "research-clarification", "research-subjects"],
     requires: ["question"],
   },
   list: { accepts: ["project", "only-me", "cursor"] },
@@ -234,9 +232,9 @@ Run \`echo-brain person tools <verb> --help\` for each tool's options.
 
 Removes the local session. A revoked session is also removed locally.
 `,
-  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--labels] [--meeting <note-id>] [--places] [--research-clarification [--research-subjects <json>]]
+  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--meeting <note-id>] [--research-clarification [--research-subjects <json>]]
 
-Ask one question in plain language, of any length that fits the Ask's 1 MiB request; line breaks and tabs are fine, other control characters are not. It is sent as NFC text without edge whitespace. ECHO retrieves across context you may read. --project names the project page the question is asked on: research takes it as the likely subject and live tools keep that project's mappings. Answers include typed citations; each opens with person open --ref when it carries a ref, except a meeting's meeting:sha256:<digest>, which reads with person records --record-sha256 sha256:<digest> --brief, a follow-up's follow_up:<item_id>, which opens with person runs --request '{"schema_version":1,"operation":"item","item_id":"<item_id>"}', a project's project:<project-id>, which opens with person projects read-v2 --project-id <project-id>, and a tool's tool:<tool>, which person tools lists. A person and a tool container (a Jira project or Confluence space, with its key) carry no ref: a container's permalink opens it in its tool.
+Ask one question in plain language, of any length that fits the Ask's 1 MiB request; line breaks and tabs are fine, other control characters are not. It is sent as NFC text without edge whitespace. ECHO retrieves across context you may read. --project names the project page the question is asked on: research takes it as the likely subject and live tools keep that project's mappings. Answers include typed citations; each opens with person open --ref when it carries a ref, except a meeting's meeting:sha256:<digest>, which reads with person records --record-sha256 sha256:<digest> --brief, a follow-up's follow_up:<item_id>, which opens with person runs --request '{"schema_version":1,"operation":"item","item_id":"<item_id>"}', a project's project:<project-id>, which opens with person projects read-v2 --project-id <project-id>, and a tool's tool:<tool>, which person tools lists. A cited meeting record, note or document filed in projects of yours names them as "projects". A person and a tool container (a Jira project or Confluence space, with its key) carry no ref: a container's permalink opens it in its tool.
 
 Ask asks POST /v7/person/ask, with every configured request-local live source, including Jira tickets and Confluence pages, ECHO's shared follow-ups as Home shows them, and your workspace: your projects, the people in your organization, your tools, and the Jira projects and Confluence spaces of the tools you connected. Global scope reads what your connected accounts can access; each project uses its saved provider mappings.
 
@@ -246,9 +244,9 @@ Ask asks POST /v7/person/ask, with every configured request-local live source, i
 
 --threads carries your other threads as JSON, most recently asked first: [{"questions":[the questions you typed in it, oldest first],"asked_at":...}], or [] when you have none. Each may carry its "label", every word of which is a word of its questions. Your own words only, never stored, and never beside an Ask again. The answer then says where the question belongs when not in the previous turn's thread: "thread" is {"kind":"new"}, or {"kind":"other","threads":[indexes into what you sent]} with the outcome "clarify" and no answer; "merge" lists the indexes of threads on the same subject. A list that is not valid is refused with invalid_request.
 
---labels asks for the label of the conversation a follow-up continues: one line in your own words, returned as "label" on an ordinary answer to an Ask that carried --previous. Never beside an Ask again.
+An ordinary answer to a follow-up sent with --threads or older turns may also name the conversation it continues, as "label": one line in your own words.
+
 --meeting names the meeting page you ask from: the note id of a meeting you recorded. ECHO starts from that meeting, and a task ECHO drafts about the meeting is listed with its tasks.
---places asks for where each cited meeting record, note or document is filed: "projects" on its citation, the projects of yours it is in.
 
 --research-clarification lets ECHO ask you to choose between interpretations it finds while researching, even on your first question. To continue, send your original question with --research-subjects containing the selected labels and citations as JSON, for example [{"label":...,"citation":...}].
 `,
@@ -713,7 +711,7 @@ async function readBoundedLine(input: NodeJS.ReadableStream, output: NodeJS.Writ
   }
 }
 
-/** A `--previous` (ADR-0047), `--threads` (ADR-0056) or `--labels` (ADR-0057) this client refuses before anything is sent. */
+/** A `--previous` (ADR-0047) or `--threads` (ADR-0056) this client refuses before anything is sent. */
 class AskPreviousError extends Error {}
 
 /**
@@ -743,15 +741,6 @@ function askThreadsOf(values: Record<Option, string | boolean | undefined>, prev
     return validatePersonAnswerThreadsV1(threads);
   } catch (error) {
     throw new AskPreviousError(`Ask threads is invalid: ${(error as Error).message}`);
-  }
-}
-
-function askLabelsOf(previous: PersonAnswerPreviousV1 | undefined): true {
-  try {
-    if (previous?.purpose === "ask_again") validatePersonAnswerRequestV3({ schema_version: 3, question: previous.question, previous, labels: true });
-    return true;
-  } catch (error) {
-    throw new AskPreviousError(`Ask labels is invalid: ${(error as Error).message}`);
   }
 }
 
@@ -1009,7 +998,6 @@ export async function runPersonClientCli(
     let askCheckRequest: PersonAskCheckRequestV1 | undefined;
     let askPrevious: PersonAnswerPreviousV1 | undefined;
     let askThreads: readonly PersonAnswerThreadV1[] | undefined;
-    let askLabels: true | undefined;
     let researchSubjects: readonly PersonAnswerResearchSubjectV1[] | undefined;
   let toolVerbDefinition: PersonToolVerbV1 | undefined;
   let pin: AccountPin | undefined;
@@ -1107,7 +1095,6 @@ export async function runPersonClientCli(
     pin = accountPin(values);
     if (action === "ask" && values.previous !== undefined) askPrevious = askPreviousOf(values);
     if (action === "ask" && values.threads !== undefined) askThreads = askThreadsOf(values, askPrevious);
-    if (action === "ask" && values.labels === true) askLabels = askLabelsOf(askPrevious);
     if (action === "ask" && values["research-subjects"] !== undefined) {
       let subjects: unknown;
       try { subjects = JSON.parse(requiredText(values, "research-subjects")); }
@@ -1333,11 +1320,11 @@ export async function runPersonClientCli(
           // Each heartbeat prints an alive line, so a caller waits on liveness, not on a clock.
           const answer = await client.askWithLiveProgress(question, scope, dependencies.abort_signal,
             progress => print(stdout, validatePersonAskProgressLineV3({ ok: true, progress })), askPrevious,
-            () => print(stdout, { ok: true, alive: true }), askThreads, askLabels, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, values.places === true);
+            () => print(stdout, { ok: true, alive: true }), askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined);
           print(stdout, validatePersonAskProgressResultLineV3({ ok: true, result: answer.result, receipt: answer.receipt }));
           break;
         }
-        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, askLabels, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, values.places === true) });
+        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined) });
         break;
       }
       case "list":

@@ -724,11 +724,11 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
   it('reads "Which one?": its choices and the question asked, and no part', () => {
     const choices = [{ label: 'THERM-482 · Sensor drift', question: 'Who owns THERM-482?' }, { label: 'THERM-490 · DVT retest', question: 'Who owns THERM-490?' }];
     const clarify = line({ outcome: 'clarify', citations: [], parts: [], question: 'Who owns it?', choices });
-    expect(answerView(clarify, scope, undefined, true)).toEqual({ scope, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 }, question: 'Who owns it?', choices });
+    expect(answerView(clarify, scope, undefined, 'follow_up')).toEqual({ scope, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 }, question: 'Who owns it?', choices });
     const researchChoices = choices.map((choice, index) => ({ ...choice, citation: index === 0 ? ticket.citation : record }));
     const first = line({ outcome: 'clarify', citations: [], parts: [], question: 'Who owns it?', choices: researchChoices });
-    expect(answerView(first, scope, 0, false, true, true).choices).toEqual(researchChoices);
-    expect(() => answerView(first, scope, 0, false, true)).toThrow(ViewError);
+    expect(answerView(first, scope, 0, undefined, true).choices).toEqual(researchChoices);
+    expect(() => answerView(first, scope, 0)).toThrow(ViewError);
   });
 
   it('reads where an answer says the question belongs among the threads the Ask sent, and refuses one that does not fit what it sent (ADR-0056, T2)', () => {
@@ -757,21 +757,22 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
       [line({}), 0, true, null], [line({}), 3, true, null], [line({}), 0, false, null], [line({}), 3, false, null],
       [line({ question }), 3, false, null], [line({ question }), 0, false, null], [line({ question, merge: [0] }), 3, false, null],
     ] as const) {
-      if (read === null) expect(() => answerView(answer, scope, threads, continued), JSON.stringify([answer, threads, continued])).toThrow(ViewError);
+      const previous = continued ? 'follow_up' : undefined;
+      if (read === null) expect(() => answerView(answer, scope, threads, previous), JSON.stringify([answer, threads, continued])).toThrow(ViewError);
       else {
-        const view = answerView(answer, scope, threads, continued);
+        const view = answerView(answer, scope, threads, previous);
         expect(view).toMatchObject(read);
         for (const key of ['question', 'thread', 'merge'] as const) if (!(key in read)) expect(view).not.toHaveProperty(key);
       }
     }
   });
 
-  it('passes a label on only to an Ask that read labels and carried a previous turn, and refuses one it did not ask for (ADR-0057, T2)', () => {
+  it('passes a label on only to a follow-up, and refuses one beside an Ask again or no previous turn (ADR-0057, T2)', () => {
     const question = 'did the pilot date move?';
     const labelled = line({ question, label: 'pilot: start, date' });
-    for (const threads of [undefined, 2]) expect(answerView(labelled, scope, threads, true, true)).toMatchObject({ question, label: 'pilot: start, date' });
-    expect(answerView(line({ question }), scope, 2, true, true)).not.toHaveProperty('label');
-    for (const [continued, labels] of [[true, false], [false, true]] as const) expect(() => answerView(labelled, scope, undefined, continued, labels)).toThrow(ViewError);
+    for (const threads of [undefined, 2]) expect(answerView(labelled, scope, threads, 'follow_up')).toMatchObject({ question, label: 'pilot: start, date' });
+    expect(answerView(line({ question }), scope, 2, 'follow_up')).not.toHaveProperty('label');
+    for (const purpose of ['ask_again', undefined] as const) expect(() => answerView(labelled, scope, undefined, purpose)).toThrow(ViewError);
   });
 
   it('reads a source check (C1): a state per item asked, in order; anything else is not its output', () => {

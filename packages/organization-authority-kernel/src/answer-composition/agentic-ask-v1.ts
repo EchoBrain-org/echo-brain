@@ -117,7 +117,7 @@ function askerName(value: { readonly display_name: string } | undefined): string
   return name.length === 0 || name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(name) ? undefined : name;
 }
 
-type AskedWithV1 = Pick<AgenticAskProgressInputV3, "previous" | "threads" | "labels" | "follow_up" | "research_clarification" | "research_subjects">;
+type AskedWithV1 = Pick<AgenticAskProgressInputV3, "previous" | "threads" | "follow_up" | "research_clarification" | "research_subjects">;
 
 function questionText(value: unknown): string | null {
   try { return validatePersonQuestionText(value); } catch { return null; }
@@ -360,7 +360,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           const resolved = kept ?? await resolveAgenticThreadV1({ gate, signal: activeSignal, ...asking });
           if (kept === undefined) followUp?.on_resolved?.(Object.freeze({ key, value: resolved }));
           const { placement } = resolved;
-          placed = agenticThreadFieldsV1(placement, asked.labels === true);
+          placed = agenticThreadFieldsV1(placement);
           const ask = async (response: PersonAnswerResponseV8): Promise<RequestOutput> => {
             phase = "final";
             const { released, ...receipt } = await release(response.outcome, 0, response, agenticAskAnswerSha256V1(response));

@@ -23,9 +23,8 @@ is no "Ask across everything" any more: there is nothing wider to ask. Access
 never widens: other people's private material stays out.
 Each cited meeting record, note or document says which of the person's
 projects it is filed in (`projects` on the V8 citation, only projects they
-belong to, sent only to a client that asks with `places: true`), and the line
-under an answer names those places, with Only me for what is the person's
-alone: "4 sources · Apollo and Beacon · 20s".
+belong to), and the line under an answer names those places, with Only me for
+what is the person's alone: "4 sources · Apollo and Beacon · 20s".
 
 Ask has no **Mine** scope any more
 ([ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) added
@@ -181,11 +180,11 @@ CLI's and the desktop's, asks
 `POST /v7/person/ask`, the only Ask route since
 [ADR-0047](../decisions/ADR-0047-ask-timeline.md) retired the ones before it,
 and the scope rules here apply to it. The CLI accepts
-`person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--labels] [--meeting <note-id>] [--places] [--research-clarification] [--research-subjects <json>]`.
+`person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--meeting <note-id>] [--research-clarification] [--research-subjects <json>]`.
 `--research-clarification` permits research to ask which subject the person means, including on the first question. A client can continue with the original question and the selected labels and citations in `--research-subjects`. [Clarification during research](../product/2026-11-24-ask-memory-v1.md#milestone-2-clarification-during-research)
 A follow-up's `--previous` can include `messages`, the person's earlier wording from this conversation. The answer's `recalled` indexes point back into that list. A follow-up after a quote can include the corresponding indexes in `previous.recalled`. Current facts still need readable source evidence.
-`--labels` asks for the label of the conversation a follow-up continues, and a
-thread or a follow-up's previous turn may carry its `label`
+The answer to a follow-up may name the conversation it continues as `label`,
+and a thread or a follow-up's previous turn may carry its `label`
 ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
 The client does not silently downgrade a project request to global Ask.
 

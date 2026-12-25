@@ -472,11 +472,11 @@ export function agenticFollowUpStartingV1(previous: PersonAnswerPreviousV1, abou
   }));
 }
 
-export function agenticThreadFieldsV1(placement: AgenticThreadPlacementV1, labels: boolean): Pick<PersonAnswerResponseV8, "thread" | "merge" | "label"> {
+export function agenticThreadFieldsV1(placement: AgenticThreadPlacementV1): Pick<PersonAnswerResponseV8, "thread" | "merge" | "label"> {
   switch (placement.thread) {
     case "open": return {
       ...(placement.merge.length === 0 ? {} : { merge: placement.merge }),
-      ...(labels && placement.label !== undefined ? { label: placement.label } : {}),
+      ...(placement.label === undefined ? {} : { label: placement.label }),
     };
     case "new": return { thread: { kind: "new" } };
     case "other": return { thread: { kind: "other", threads: placement.threads }, ...(placement.merge.length === 0 ? {} : { merge: placement.merge }) };
@@ -489,7 +489,7 @@ export function agenticClarifyResponseV1(scope: PersonAnswerScopeV3, question: s
 }
 
 export function agenticElsewhereResponseV1(scope: PersonAnswerScopeV3, question: string, placement: Extract<AgenticThreadPlacementV1, { readonly thread: "other" }>): PersonAnswerResponseV8 {
-  return validatePersonAnswerResponseV8({ schema_version: 8, kind: "echo-clean-person-answer-v8", scope, outcome: "clarify", citations: [], parts: [], question, ...agenticThreadFieldsV1(placement, false) });
+  return validatePersonAnswerResponseV8({ schema_version: 8, kind: "echo-clean-person-answer-v8", scope, outcome: "clarify", citations: [], parts: [], question, ...agenticThreadFieldsV1(placement) });
 }
 
 interface AgenticResolverEvalInputV1 {

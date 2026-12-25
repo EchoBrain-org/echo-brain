@@ -19,7 +19,6 @@ export interface AgenticAskProgressInputV3 {
   readonly previous?: PersonAnswerPreviousV1;
   /** Context for placing the question, never evidence. */
   readonly threads?: readonly PersonAnswerThreadV1[];
-  readonly labels?: true;
   readonly research_clarification?: true;
   readonly research_subjects?: readonly PersonAnswerResearchSubjectV1[];
   readonly follow_up?: AgenticFollowUpCarryV1;

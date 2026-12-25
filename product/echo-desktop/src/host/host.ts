@@ -15,7 +15,7 @@ import {
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
 import { askText } from '../shared/query.js';
-import { askArgv, askCheckArgv, askCheckRequest, askContext, askLabels, askProgressLines, askRecordArgv, askSourceArgv, silence } from './ask.js';
+import { askArgv, askCheckArgv, askCheckRequest, askContext, askProgressLines, askRecordArgv, askSourceArgv, silence } from './ask.js';
 import { jsonLines, lastJson, runCli, type CliRun, type PersonCli } from './cli.js';
 import { lost, pinRefusal, refreshStops } from './session.js';
 import { deleteOtherTimelines, deleteTimeline, putTimeline, readTimeline, timelineEntry } from './timeline.js';
@@ -580,7 +580,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
         : undefined;
       const progress = (line: string) => { alive(); steps?.(line); };
-      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous !== undefined, askLabels(previous), previous?.purpose !== 'ask_again',
+      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous?.purpose, previous?.purpose !== 'ask_again',
         previous?.purpose === 'follow_up' ? previous.messages : undefined), undefined, abortSignal, undefined, progress);
     }
     case 'timeline.read': {

@@ -109,10 +109,10 @@ describe('the choices of an answer that asks which one', () => {
   it('fit an Ask with a previous turn when uncited, and one that takes a question from research when cited', () => {
     const which = { question: 'Did the Apollo launch date change?', choices };
     const cited = { ...which, choices: choices.map(choice => ({ ...choice, citation: ticket.citation })) };
-    expect(personAnswerThreadsProblemV1(which, undefined, true)).toBeNull();
-    expect(personAnswerThreadsProblemV1(which, undefined, false)).toBe('unexpected_choices');
-    expect(personAnswerThreadsProblemV1(cited, undefined, false, false, true)).toBeNull();
-    expect(personAnswerThreadsProblemV1(cited, undefined, true)).toBe('unexpected_choices');
+    expect(personAnswerThreadsProblemV1(which, undefined, 'follow_up')).toBeNull();
+    expect(personAnswerThreadsProblemV1(which, undefined, undefined)).toBe('unexpected_choices');
+    expect(personAnswerThreadsProblemV1(cited, undefined, undefined, true)).toBeNull();
+    expect(personAnswerThreadsProblemV1(cited, undefined, 'follow_up')).toBe('unexpected_choices');
   });
 });
 
@@ -158,20 +158,18 @@ describe('a conversation\'s label (ADR-0057)', () => {
     expect(personAnswerLabelFitsV1('pilot', [])).toBe(false);
   });
 
-  it('rides on a thread, on a follow-up\'s previous turn and as the request\'s ask for labels, each exactly as sent', () => {
+  it('rides on a thread and on a follow-up\'s previous turn, each exactly as sent', () => {
     const labelled = thread({ questions: typed, label: 'pilot: start, owns, annual plans' });
     for (const request of [
-      ask({ threads: [labelled, thread()], labels: true }),
-      ask({ previous: previous({ label: 'DVT gate' }), threads: [labelled], labels: true }),
+      ask({ threads: [labelled, thread()] }),
+      ask({ previous: previous({ label: 'DVT gate' }), threads: [labelled] }),
       // The previous turn's label is checked in form only: its question may be a model's rewrite, so its words are the client's to check.
       ask({ previous: previous({ label: 'words no question here holds', earlier: [turn()] }) }),
-      ask({ labels: true }),
     ]) expect(validatePersonAnswerRequestV3(request)).toEqual(request);
     expect(validatePersonAnswerThreadsV1([labelled])).toEqual([labelled]);
   });
 
-  it('refuses a thread label with a word its questions do not hold, any label not in form, and a label or the ask for labels beside an Ask again', () => {
-    const again = (extra: Record<string, unknown> = {}) => ({ schema_version: 3, question: turn().question, previous: previous({ purpose: 'ask_again' }), ...extra });
+  it('refuses a thread label with a word its questions do not hold, any label not in form, and a label beside an Ask again', () => {
     for (const [request, reason] of [
       [ask({ threads: [thread({ questions: typed, label: 'pilot owner' })] }), 'Ask thread label uses a word its questions do not'],
       [ask({ threads: [thread({ questions: typed, label: 'p'.repeat(81) })] }), 'Ask thread label is invalid'],
@@ -180,10 +178,7 @@ describe('a conversation\'s label (ADR-0057)', () => {
       [ask({ previous: previous({ label: 7 }) }), 'Ask previous label is invalid'],
       // Only the conversation is labelled, never one of its older turns.
       [ask({ previous: previous({ earlier: [{ ...turn(), label: 'DVT gate' }] }) }), undefined],
-      [ask({ labels: false }), 'Ask request labels must be true'],
-      [ask({ labels: 'true' }), 'Ask request labels must be true'],
-      [{ ...again(), previous: previous({ purpose: 'ask_again', label: 'DVT gate' }) }, 'Ask again carries no label'],
-      [again({ labels: true }), 'Ask again reads no labels'],
+      [ask({ question: turn().question, previous: previous({ purpose: 'ask_again', label: 'DVT gate' }) }), 'Ask again carries no label'],
     ] as const) expect(() => validatePersonAnswerRequestV3(request), JSON.stringify(request).slice(0, 200)).toThrow(reason);
   });
 
@@ -198,15 +193,15 @@ describe('a conversation\'s label (ADR-0057)', () => {
     ]) expect(() => validatePersonAnswerResponseV8(value), JSON.stringify(value)).toThrow();
   });
 
-  it('is a problem for a client that did not ask for labels, or sent no previous turn to label', () => {
+  it('is a problem for an Ask that sent no previous turn to label, and for an Ask again', () => {
     const labelled = { question: 'Did the Apollo launch date change?', label: 'Apollo launch date' };
-    expect(personAnswerThreadsProblemV1(labelled, 1, true, true)).toBeNull();
-    expect(personAnswerThreadsProblemV1(labelled, undefined, true, true)).toBeNull();
+    expect(personAnswerThreadsProblemV1(labelled, 1, 'follow_up')).toBeNull();
+    expect(personAnswerThreadsProblemV1(labelled, undefined, 'follow_up')).toBeNull();
     // The answer as the response validator takes it: a label never comes beside a placement.
-    for (const [continued, labels] of [[true, false], [false, true], [false, false]] as const) {
-      for (const threads of [1, undefined]) expect(personAnswerThreadsProblemV1(labelled, threads, continued, labels), `${threads} ${continued} ${labels}`).toBe('unasked');
+    for (const purpose of ['ask_again', undefined] as const) {
+      for (const threads of [1, undefined]) expect(personAnswerThreadsProblemV1(labelled, threads, purpose), `${threads} ${purpose}`).toBe('unasked');
     }
     // An answer with no label is as it was, whatever was asked.
-    expect(personAnswerThreadsProblemV1({ question: 'Q?' }, 1, true)).toBeNull();
+    expect(personAnswerThreadsProblemV1({ question: 'Q?' }, 1, 'follow_up')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 // Each view copies only the fields the renderer needs, so nothing else the client prints can reach it.
 import type {
-  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskScope, AskStep, Audience, ConnectedTools,
+  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
   CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, MemberPage, Opened,
   ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectPage, ProjectSummary, Receipt, RecordPolicy, RecordRead,
   RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
@@ -234,7 +234,7 @@ export function recordRead(value: unknown): RecordRead | null {
     ? { record_sha256: record.record_sha256, policy_id: record.policy_id as RecordPolicy } : null;
 }
 
-export function answerView(raw: unknown, scope: AskScope, threads?: number, continued = false, labels = false, researchClarification = false, messages?: readonly string[]): Answer {
+export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious['purpose'], researchClarification = false, messages?: readonly string[]): Answer {
   let line: ReturnType<typeof validatePersonAskProgressResultLineV3>;
   try {
     line = validatePersonAskProgressResultLineV3(raw);
@@ -246,7 +246,7 @@ export function answerView(raw: unknown, scope: AskScope, threads?: number, cont
   const { direct, parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
-  if (personAnswerThreadsProblemV1(result, threads, continued, labels, researchClarification) !== null
+  if (personAnswerThreadsProblemV1(result, threads, previous, researchClarification) !== null
       || !personAnswerRecallFitsV1(result.recalled, messages)) throw new ViewError();
   return { scope, sources, ...(direct === undefined ? {} : { direct }), parts, outcome, receipt: { looked_through: receipt.looked_through },
     ...(result.question === undefined ? {} : { question: result.question }),
