@@ -50,7 +50,7 @@ import { SqlitePersonMeetingIntakeV1 } from '../src/adapters/persistence/sqlite/
 import { approvalContextFixture } from './fixtures/approval-core.js';
 import { validateApprovalDecisionRequestV1, type AfterApprovedRecordEventV1 } from '../src/composition/approval-core-v1.js';
 import { encodePersonListCursorV1, encodePersonReviewsCursorV1, PERSON_LIST_START_V1 } from '../src/composition/person-list-cursor-v1.js';
-import { authorization, addMembership } from './fixtures/project-context-sqlite.js';
+import { authorization, addMembership, revokeMembership } from './fixtures/project-context-sqlite.js';
 import { meeting as original, decisions } from '../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
 const id = '00000000-0000-4000-8000-000000000001';
 const folder = '00000000-0000-4000-8000-000000000002';
@@ -1948,6 +1948,14 @@ describe('the reviews list pages by a fixed count of rows', () => {
     expect(page.reviews).toHaveLength(PAGE);
     expect(page.next_cursor).toBeNull();
     expect(await f.reviewCall(runtime, { operation: 'reviews' }, 'other')).toEqual({ reviews: [], next_cursor: null });
+  });
+
+  it('gives nothing to a person who is no longer a member, even while their session still answers', async () => {
+    const f = await fixture(), runtime = f.create();
+    const { pending } = await f.pendingReview(runtime);
+    revokeMembership(f.db, { ...f.person, membership_type: 'owner' });
+    expect(await f.reviewCall(runtime, { operation: 'reviews' })).toEqual({ reviews: [], next_cursor: null });
+    await expect(f.reviewCall(runtime, { operation: 'review_open', approval_id: pending!.approval_id })).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('refuses a cursor it did not write for this reviewer and this list, as an invalid request that says why', async () => {
