@@ -12,8 +12,6 @@ reviewed_ref: 3aea847cca4fa44cfa1ab28dbf44b1b707590b8b
 normative: MUST
 enforcement_status: partial
 enforcement_scope: OpenRouter decision-processor and Ask structured-generation adapters
-failure_pattern_ids:
-  - FP-ADAPTERS-003
 ---
 
 # INV-ADAPTERS-003: Model execution controls are explicit processing identity
@@ -32,10 +30,7 @@ behavior into a successful empty extraction.
 
 ## Enforcement and verification
 
-The reviewed Ollama Qwen path that disabled the incompatible thinking channel
-([FP-ADAPTERS-003](../failure-patterns/FP-ADAPTERS-003-model-execution-channel.md))
-was removed with the Ollama provider in `6b87c73b` (2026-10-06). On the
-OpenRouter paths today:
+The OpenRouter paths carry the rule this way:
 
 - The decision processor's client
   (`providers/openrouter/src/llm/openrouter-client.ts`) sends a strict

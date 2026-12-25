@@ -66,35 +66,25 @@ function privateDirectory(path, label) {
 }
 
 function parseArguments(argv) {
-  const reuseIdentical = argv.includes("--reuse-identical");
-  const positional = argv.filter((value) => value !== "--reuse-identical");
   if (
-    positional.length !== 4 ||
-    positional[0] !== "--source-root" ||
-    positional[2] !== "--output"
+    argv.length !== 4 ||
+    argv[0] !== "--source-root" ||
+    argv[2] !== "--output"
   ) {
     fail(
-      "usage: build-authority-staging-host-bundle.mjs --source-root <unchanged-repository-root> --output <new-private-bundle.tar.gz> [--reuse-identical]",
+      "usage: build-authority-staging-host-bundle.mjs --source-root <unchanged-repository-root> --output <new-private-bundle.tar.gz>",
     );
   }
-  const sourceRoot = resolve(positional[1]);
-  const output = resolve(positional[3]);
+  const sourceRoot = resolve(argv[1]);
+  const output = resolve(argv[3]);
   if (!basename(output).endsWith(ARCHIVE_SUFFIX))
     fail("output must be a new .tar.gz path");
-  // The archive is byte-deterministic for a given commit, so an existing pair
-  // is either exactly what this run would write or something else entirely.
-  // `--reuse-identical` makes the first case a no-op, which is what lets a
-  // staging cycle re-run its own command instead of hand-clearing artifacts
-  // first. The second case still fails, so nothing is ever overwritten.
-  if (
-    !reuseIdentical &&
-    (existsSync(output) || existsSync(`${output}.manifest.json`))
-  )
+  if (existsSync(output) || existsSync(`${output}.manifest.json`))
     fail("output and its manifest must be new paths");
   if (output === sourceRoot || output.startsWith(`${sourceRoot}${sep}`))
     fail("output must be outside the source root");
   privateDirectory(dirname(output), "output directory");
-  return Object.freeze({ sourceRoot, output, reuseIdentical });
+  return Object.freeze({ sourceRoot, output });
 }
 
 function bundleFiles(sourceRoot) {
@@ -152,54 +142,6 @@ function inspectExtractedBundle(archive, files) {
   }
 }
 
-function privateRegularFile(path, label) {
-  const state = regularFile(path, label);
-  if (
-    state.uid !== process.getuid() ||
-    (state.mode & 0o777) !== 0o600
-  ) fail(`${label} must be a current-user-owned mode 0600 regular file`);
-}
-
-function manifestText(manifest) {
-  return `${JSON.stringify(manifest, null, 2)}\n`;
-}
-
-/**
- * Returns the already-written manifest when the pair on disk is exactly what
- * this run would produce. It can complete the archive-first publication gap
- * only when the existing archive is exact and safe; every other partial pair
- * remains a refusal.
- */
-function reusableManifest(output, archive, manifest, files) {
-  const manifestPath = `${output}.manifest.json`;
-  const archiveExists = existsSync(output);
-  const manifestExists = existsSync(manifestPath);
-  if (!archiveExists && !manifestExists) return undefined;
-  if (!archiveExists)
-    fail("output and its manifest must be a complete matching pair");
-  privateRegularFile(output, "existing output");
-  const existingArchive = readFileSync(output);
-  if (sha256(existingArchive) !== sha256(archive))
-    fail("existing output differs from this source root");
-  if (!manifestExists) {
-    // Publication writes the archive first. A process death can therefore
-    // leave this exact archive without a receipt. Complete only that precise
-    // pair after independently checking the archive again; never replace it.
-    inspectExtractedBundle(output, files);
-    writeFileSync(manifestPath, manifestText(manifest), {
-      encoding: "utf8",
-      mode: 0o600,
-      flag: "wx",
-    });
-    chmodSync(manifestPath, 0o600);
-    return manifest;
-  }
-  privateRegularFile(manifestPath, "existing manifest");
-  if (readFileSync(manifestPath, "utf8") !== manifestText(manifest))
-    fail("existing output differs from this source root");
-  return manifest;
-}
-
 function bundleManifest(sourceCommit, files, archive) {
   return Object.freeze({
     schema_version: 1,
@@ -214,19 +156,10 @@ function bundleManifest(sourceCommit, files, archive) {
   });
 }
 
-function makeBundle({ sourceRoot, output, reuseIdentical = false }) {
+function makeBundle({ sourceRoot, output }) {
   const sourceCommit = checkedCommit(sourceRoot);
   const files = bundleFiles(sourceRoot);
   const archive = deterministicArchive(files);
-  if (reuseIdentical) {
-    const reused = reusableManifest(
-      output,
-      archive,
-      bundleManifest(sourceCommit, files, archive),
-      files,
-    );
-    if (reused !== undefined) return Object.freeze({ ...reused, reused: true });
-  }
   writeFileSync(output, archive, { mode: 0o600, flag: "wx" });
   chmodSync(output, 0o600);
   try {

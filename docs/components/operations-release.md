@@ -13,16 +13,13 @@ reviewed_ref: c3390e95bdd2c24c97015e6d06ec5e35a10a3881
 decision_ids:
   - ADR-0035
   - ADR-0050
-  - ADR-0004
   - ADR-0006
   - ADR-0008
   - ADR-0009
 invariant_ids:
-  - INV-IDENTITY-004
   - INV-RELEASE-001
   - INV-OPERATIONS-001
 failure_pattern_ids:
-  - FP-IDENTITY-004
   - FP-RELEASE-001
   - FP-OPERATIONS-001
 runbook_ids:
@@ -32,19 +29,6 @@ runbook_ids:
   - RB-OPERATIONS-004
 playbook_ids:
   - PB-OPERATIONS-001
-qualification_ids:
-  - QMAT-JOB-A-STOPPED-001
-  - QUAL-20260813-174902-001
-  - QMAT-JOB-B-ACTIVE-MEMBER-001
-  - QUAL-20260814-050326-001
-  - QMAT-READABLE-SEARCH-MINIMUM-V1-001
-  - QUAL-20260814-194049-001
-  - QMAT-PERSON-CLIENT-FOUNDATION-V1-001
-  - QUAL-20260819-193536-001
-  - QMAT-CI-EFFICIENCY-V1-001
-  - QUAL-20260826-034420-001
-  - QMAT-AUTHORITY-STAGING-HOST-REPLACEMENT-V1-001
-  - QUAL-20260827-174106-001
 ---
 
 # Operations and release
@@ -111,20 +95,3 @@ identity no longer matches.
 - [`deploy/organization-authority/`](../../deploy/organization-authority)
 - [`tools/`](../../tools)
 - [GitHub workflows](../../.github/workflows)
-
-Operational documents must name prerequisites, permissions, expected evidence,
-stop conditions, rollback, and the last date the exact procedure was tested.
-The root-volume recovery floor additionally requires private evidence that the
-deployed source EBS volume is encrypted, account-owned, and backed by an enabled,
-usable source key whose manager is recorded as either AWS or CUSTOMER. EBS
-recovery points inherit that source encryption; a backup vault does not
-independently re-encrypt them. The current same-account AWS-managed key blocks
-future cross-account copying, while a customer-managed-key migration belongs to
-the later data-volume/foundation decision. The recovery template cannot
-establish these deployed-volume facts. Its qualifying backup stop/start is a durable,
-script-managed transaction with external backup acknowledgement and
-accepted-tuple/public-descriptor restart proof; it has not yet been rehearsed.
-That floor covers the pre-slot EC2 host only. The staging slot keeps
-`clean-data/` on its retained data volume, which `authority:staging backup`
-enrolls through a sibling exact-selection backup stack and the same evidence
-gate; RB-OPERATIONS-004 owns that procedure and its restore rehearsal.

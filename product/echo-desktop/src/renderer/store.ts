@@ -6323,7 +6323,7 @@ interface ListFields extends ChangeView {
   /** The row whose page was opened from this list last: coming back, it takes the focus. */
   opened?: string;
   /**
-   * The owner line's filter (One place to look v1, F3): only this owner's rows (their membership id, or `none` for the rows
+   * The owner line's filter (One place to look v1, K): only this owner's rows (their membership id, or `none` for the rows
    * waiting for one); none, everyone's. Kept with the list, so it holds through its item pages and reads while one of its rows is
    * that owner's; once none is, it is dropped (All), so a later read bringing one back filters nothing. A new list has none.
    */
@@ -6713,7 +6713,7 @@ export function retryFollowUps(): Promise<void> {
 }
 
 /**
- * The owner line (One place to look v1, F3 and F4): only one owner's rows
+ * The owner line (One place to look v1, K): only one owner's rows
  * (`none`: those waiting for one), or, picked again or on All (`null`),
  * everyone's. Rows it hides are unticked, so Send and Dismiss act only on rows
  * you see. Not while a change is on its way.

@@ -40,8 +40,9 @@ require Jira access. One ECHO project maps to one Jira project on the configured
 
 Ask inside that ECHO project, for example **What is the status of Project A?**
 The server reads its mapped Jira project live using the asker's own connected
-account. It combines those tickets with the ECHO content already visible in the
-project, with ticket citations. No Jira ticket content is retained. An unmapped
+account. It combines those tickets with everything the asker can read in ECHO
+([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)), with
+ticket citations. No Jira ticket content is retained. An unmapped
 project or an asker without a connection gets no Jira evidence, with no fallback
 to a wider search.
 
@@ -60,8 +61,8 @@ for the connection, scope and persistence contract.
 
 ## Confluence space mapping
 
-Open the project's **Tools…**. In the Confluence row, a lead can select up to
-20 spaces by name and key from their connected account, load more spaces, and
+Open the project's **Tools…**. In the Confluence row, a lead can select
+spaces by name and key from their connected account, load more spaces, and
 save or remove the setting. Members can read the saved setting without connecting
 Confluence. Removing a setting does not require a working provider connection.
 If a save conflicts or its response is lost, reload the setting before another

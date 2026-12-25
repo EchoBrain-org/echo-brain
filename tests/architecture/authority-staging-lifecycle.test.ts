@@ -520,23 +520,11 @@ function dependencies(
     quiesceHost: async () => {
       events.push("ssm-quiesce-host");
       if (options.quiesce === "failure") throw new Error("not safe");
-      return {
-        composeStopped: true,
-        dockerStopped: true,
-        syncComplete: true,
-        volumeSafe: true,
-        volumeUnmounted: true,
-      };
     },
     recoverHost: async ({ instanceId }: { readonly instanceId: string }) => {
       events.push("ssm-recover-host");
       recoveredInstanceIds.push(instanceId);
       if (options.recover === "failure") throw new Error("not recoverable");
-      return {
-        dockerStarted: true,
-        existingContainersStarted: true,
-        volumeMounted: true,
-      };
     },
   };
   const descriptorRequests: string[] = [];
@@ -1413,6 +1401,25 @@ describe("Authority staging lifecycle", () => {
     expect(fixture.events).not.toContain("execute-change-set");
   });
 
+  it("refuses down execution before any host action when the host id is not an instance id", async () => {
+    const enabled = stack(true);
+    const fixture = dependencies({
+      initialStack: {
+        ...enabled,
+        outputs: { ...enabled.outputs, StagingHostInstanceId: "disabled" },
+      },
+    });
+    await runAuthorityStaging("down", INPUT, fixture.dependencies);
+    await expect(
+      runAuthorityStaging("down", INPUT, {
+        ...fixture.dependencies,
+        execute: true,
+      }),
+    ).rejects.toThrow("host_instance_id_invalid");
+    expect(fixture.events).not.toContain("ssm-quiesce-host");
+    expect(fixture.events).not.toContain("execute-change-set");
+  });
+
   it("recovers the current rolled-back host when CloudFormation fails after quiescence", async () => {
     const replacementInstanceId = "i-fedcba98765432100";
     const fixture = dependencies({
@@ -1952,13 +1959,6 @@ describe("Authority staging lifecycle", () => {
       };
       const cases = [
         {
-          expectedReceipt: {
-            composeStopped: true,
-            dockerStopped: true,
-            syncComplete: true,
-            volumeSafe: true,
-            volumeUnmounted: true,
-          },
           marker: "authority-staging-quiesced",
           // down refuses retained state that no later `up` can clear before
           // it stops anything.
@@ -1972,11 +1972,6 @@ describe("Authority staging lifecycle", () => {
           unprovenCode: "ssm_quiesce_unproven",
         },
         {
-          expectedReceipt: {
-            dockerStarted: true,
-            existingContainersStarted: true,
-            volumeMounted: true,
-          },
           marker: "authority-staging-recovered",
           orderedCommands: [],
           run: () => adapters.ssm!.recoverHost(request),
@@ -1986,7 +1981,7 @@ describe("Authority staging lifecycle", () => {
       for (const testCase of cases) {
         process.env.FAKE_AWS_SSM_MARKER = testCase.marker;
         writeFileSync(fake.log, "");
-        await expect(testCase.run()).resolves.toEqual(testCase.expectedReceipt);
+        await testCase.run();
         const calls = readFileSync(fake.log, "utf8");
         expect(calls).toContain(
           `ARG=--parameters\nARG={"commands":["set -eu",`,

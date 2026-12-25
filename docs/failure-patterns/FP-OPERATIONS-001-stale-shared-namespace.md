@@ -61,7 +61,8 @@ public descriptor/no-store behavior. The reviewed fix covers explicit Compose
 restart. Engine-initiated crash restart remains an explicit residual.
 
 The CI smoke from the reviewed fix was removed in `e75250d`. The current
-regression proof is the explicit `compose restart proxy` that the update,
-backup-maintenance and tracing paths run after starting the Authority, asserted
-by the tests named above; other onboarding starts rely on Compose propagation alone
-([INV-OPERATIONS-001](../invariants/INV-OPERATIONS-001-shared-namespace-lifecycle.md)).
+protection is the explicit `compose restart proxy` that five operator paths run
+after starting the Authority.
+[INV-OPERATIONS-001](../invariants/INV-OPERATIONS-001-shared-namespace-lifecycle.md)
+names the paths and their tests. Other onboarding starts rely on Compose
+propagation alone.

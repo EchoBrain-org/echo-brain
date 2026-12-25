@@ -331,7 +331,7 @@ describe('bounded first S3 client update publication', () => {
       if (args[1] === 'put-object' && args.includes(f.keyOf('linux-deb'))) f.objects.get(f.keyOf('linux-deb'))!.metadata.ContentType = ZIP;
       return result;
     };
-    expect(await f.execute()).toMatchObject({ state: 'unconfirmed', verified_objects: 3 });
+    expect(await f.execute()).toMatchObject({ state: 'unconfirmed', verified_objects: 3, last_failure: { code: 'published_object_metadata_mismatch' } });
     expect(f.objects.has('feed.json')).toBe(false);
   });
 

@@ -149,11 +149,9 @@ takes the last one.
     the held-extraction CHECK and the TypeScript list (`evidence_duplicate`,
     `evidence_quote`, `due_before_meeting`, `decided_question_only`,
     `rationale_supports`, `schema_due_at`, `schema_confidence`,
-    `schema_supports`, `schema_evidence_item` and `schema_owner`), so the
-    "Failure-stage allowlist" item in the
-    [meeting extraction page](../product/2026-10-10-meeting-extraction-units-v1.md)
-    no longer holds. A failed extraction carries its code in the `stage` field
-    of its error, where it was text at the end of the message.
+    `schema_supports`, `schema_evidence_item` and `schema_owner`).
+    A failed extraction carries its code in the `stage` field of its error,
+    where it was text at the end of the message.
 27. An answer no longer has a `direct` statement, and the audit's answer hash
     no longer covers one. The desktop puts no heading over an answer's part,
     and an untyped gap now never shows.

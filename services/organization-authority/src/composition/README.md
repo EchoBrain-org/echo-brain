@@ -10,11 +10,13 @@ import a provider implementation.
   selects the OpenRouter bundle and the Slack pieces from the `providers/`
   workspaces, the staging synthetic personal source (release canary, or the
   selected fixed fixtures), the personal Granola meeting provider
-  (`granola-person-live-runtime-v1.ts`), and the shared personal meeting
+  (`granola-person-live-runtime-v1.ts`), the meetings captured in the desktop
+  app (`desktop-meeting-provider.ts`), and the shared personal meeting
   runtime with the approval core, its after-record
-  hook and optional Slack presenter. It adds the Jira and Confluence Person runtimes
+  hook and optional Slack presenter. Granola is also a live connector: Ask can
+  search the asker's own meetings there. The Jira and Confluence Person runtimes
   (`jira-person-live-runtime-v1.ts`, `confluence-person-live-runtime-v1.ts`)
-  as live connectors only when the service CLI supplies their explicit
+  join as live connectors only when the service CLI supplies their explicit
   configuration. Meetings come only from
   person-owned sources; there is no organization meeting source.
 - `organization-authority-service-cli.ts` opens this one root on every
@@ -120,6 +122,12 @@ known layering debt:
   `SqliteImpactItemsV1` and `SqliteOpenItemPeopleV1`);
 - `person-provider-state-v1.ts`: each person provider's own database, which
   it opens and binds to the Authority lineage (raw SQL);
+- `desktop-meeting-provider.ts` and `desktop-meeting-notes.ts`: meetings
+  captured in the desktop app, their summaries and tasks (raw SQL on the
+  capture database and the Authority database);
+- `person-document-reviews-v1.ts`: private document reviews (ADR-0060), which
+  opens its own transactions on the `better-sqlite3` handle and is typed
+  against a concrete SQLite repository;
 - `staging/staging-synthetic-personal-canary-v1.ts`: the staging release
   canary (raw SQL on memberships, source progress, proposals and held
   extractions); and

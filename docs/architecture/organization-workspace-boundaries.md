@@ -49,8 +49,8 @@ modules; ordinary source modules still obey their narrower layer rules.
   existing responsibilities. Record has no runtime dependency on protocol.
 - The Authority and Person composition modules select provider implementations.
   The deployed Authority selects its product profile. OpenRouter is the default
-  LLM transport. The staging profile can also select a host-installed personal
-  Claude account for one membership's research and final answer writer, using
+  LLM transport. The staging profile can instead select one host-installed Claude
+  account for all model work, using
   the Anthropic transport in `providers/openrouter/src/claude-research/`.
   Housing this second upstream in the OpenRouter workspace is provider-ownership
   debt; the folder-based import checks cannot detect that semantic distinction.
@@ -63,8 +63,10 @@ Every production module has an owner. The gate follows whole modules, including
 unused re-exports, namespace/side-effect imports, type queries and literal dynamic
 imports. Runtime asset references obey the same direction. The native Swift
 app, its assemblies and the JavaScript source assembly of the retired Journey
-Explorer are gone; the gate rejects any Swift source under `product/` or
-`providers/`.
+Explorer are gone. The gate rejects any Swift source under `product/` or
+`providers/`, except the Mac capture helper
+`product/echo-desktop/native/MeetingCapture.swift`, which it skips by name
+(`tools/lib/provider-ownership.mjs`).
 There is no provider-name registry, symbol-based
 traversal or exception mechanism.
 
@@ -151,7 +153,7 @@ The server uses separate databases with explicit responsibilities:
   [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md):
   Person originals and admitted source revisions. Custody grants no read;
 - the control-plane database owns verified provider identity, opaque
-  connection handles and Person identity links, and no approval state;
+  connection handles, and Person identity links. It stores no approval state;
 - `record-log.sqlite` is the append-only organization record;
 - retrieval generations are immutable projections built from record state; and
 - provider-owned and operational sidecars sit beside them in the state
@@ -167,8 +169,9 @@ The server uses separate databases with explicit responsibilities:
     Authority. As with every person provider's file, the Authority
     creates it private (0600), binds it to its lineage, and will not start
     with one other users can read or one bound to another Authority.
-  - `desktop-meetings.sqlite` holds the meetings recorded in the desktop app
-    and their drafted notes.
+  - `desktop-meetings.sqlite` holds the meetings that people transcribe on a Mac:
+    the transcript, the summary and the draft tasks, each for its recorder. The
+    Authority service opens it on every start and checks its lineage binding.
   - `extraction-attempts.sqlite` is the paid-extraction ledger and durable
     spend history. Keep it with backups and never delete it to clear a
     [held extraction](../../deploy/organization-authority/README.md#inspect-and-retry-a-held-extraction).

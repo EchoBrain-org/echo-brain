@@ -1,11 +1,13 @@
 # ECHO Brain
 
-ECHO Brain is now a server-owned meeting intelligence system with a thin
-Person client.
+ECHO turns each person's meetings and connected work tools into approved,
+permission-aware organization records, and lets a team ask questions across
+them. The [system overview](docs/architecture/overview.md) shows what comes in,
+what goes out, the runtime pieces and the main flows.
 
-The organization Authority owns identity, policy, meeting processing,
-records, retrieval, and integrations. A person's machine owns only a private
-login session and sends authenticated requests to that Authority.
+The organization Authority is the server. It owns identity, policy, meeting
+processing, records, retrieval and integrations. A person's machine keeps a
+private login session and sends authenticated requests to that Authority.
 
 ## Minimum V1 boundary
 
@@ -17,48 +19,9 @@ command-line kits for macOS arm64 and Linux x64, and the Electron desktop app
 in `product/echo-desktop` for the same platforms, which runs that client in
 process and keeps no other session (see
 [Person client architecture](docs/architecture/person-client-architecture.md)).
-The native Swift app is retired.
 
-It can:
-
-- begin Google OIDC login and install or refresh a Person session;
-- connect the person's own Granola, Jira and Confluence accounts, link their
-  Slack identity, read tool link status, and let an owner set up the
-  organization's Slack app;
-- bring meetings in from the person's own Granola (one at a time, or by
-  watching their meetings or one folder), then review each meeting privately:
-  route every decision and action to Only me, to one to twenty of their projects
-  (optionally kept for them alone), or nowhere, and confirm action owners
-  ([ADR-0046](docs/decisions/ADR-0046-private-meetings-and-item-routing.md));
-- ask cited questions across approved records, authorized notes and
-  documents, follow-ups, their projects, people and tools, and their live Jira
-  and Confluence sources, globally or within one project (the CLI also over
-  only what they added), and ask a follow-up to the answer before;
-- list the notes, documents and meetings they can read, newest first (all of
-  them, one project's, only what they added, or everything only they can
-  read), and open any of them by its ref;
-- list and search approved records;
-- work the follow-ups of approved meetings: read each approval's impact check,
-  send its follow-ups to their owners, reassign them and set their state
-  ([ADR-0033](docs/decisions/ADR-0033-shared-open-items.md));
-- create projects and manage their members, settings and associated context;
-- upload text notes and documents with a chosen audience, then read or
-  download them;
-- find people in the organization directory;
-- let an owner list, invite, reissue or revoke employees; and
-- install signed updates from a configured feed: the CLI with
-  `echo-brain update`, and the desktop app from its sidebar row
-  ([ADR-0035](docs/decisions/ADR-0035-desktop-updates-from-the-signed-feed.md)).
-
-The desktop app also checks for changes and shows system notifications,
-checks in after each change check so the Authority starts the signed-in
-person's queued impact checks under their own session
-([ADR-0032](docs/decisions/ADR-0032-stored-trigger-runs.md)), and keeps a
-device-only Ask timeline
-([ADR-0047](docs/decisions/ADR-0047-ask-timeline.md)).
-
-It does not run meeting processing, hold provider OAuth or Slack service
-credentials, keep a local product database, or receive fleet update
+Neither client runs meeting processing, holds provider OAuth or Slack service
+credentials, keeps a local product database, or receives fleet update
 directives.
 
 Person session state is stored below
@@ -71,9 +34,10 @@ Tokens are never printed by successful commands.
 
 - external OIDC Person identity and rotating sessions;
 - organization authorization and audit;
-- each person's own meeting sources (Granola and an internal staging-only
-  synthetic source), decision processing, and Slack presentation
-  and identity adapters, plus the per-person live Jira and Confluence readers;
+- each person's own meeting sources (Granola, meetings captured on a Mac, and
+  an internal staging-only synthetic source), decision processing, and Slack
+  presentation and identity adapters, plus the per-person live Jira,
+  Confluence and Granola readers;
 - one approval core for every meeting proposal, decided from a Person client
   or on the optional Slack DM copy;
 - the append-only organization record;
@@ -84,22 +48,6 @@ Tokens are never printed by successful commands.
 The server starts only from six byte-pinned baseline schemas, one per state
 role ([current baselines](services/organization-authority/README.md#state-and-baselines)).
 Startup refuses older state instead of migrating it.
-
-Ask is the agentic research loop of
-[ADR-0019](docs/decisions/ADR-0019-agentic-ask-v1.md) as updated by
-[ADR-0022](docs/decisions/ADR-0022-agentic-ask-only.md): a bounded number of
-research rounds over read-only search, open and list tools, the asker's
-follow-ups ([ADR-0040](docs/decisions/ADR-0040-follow-ups-as-ask-evidence.md))
-and their projects, people and tools
-([ADR-0042](docs/decisions/ADR-0042-research-tool-contract.md)), plus the
-asker's request-local live Jira and Confluence sources when they are
-configured, then a final answer call. A question may carry the asker's
-previous turn ([ADR-0047](docs/decisions/ADR-0047-ask-timeline.md)), and impact
-checks run the same loop in the background with a larger budget.
-Citations are limited to evidence that request released and audited, and the
-loop has no direct record or store access. The evidence
-desk owns Person authorization and release audits; Person list and open read
-originals outside the answer-model gate.
 
 ## Repository layout
 
@@ -303,10 +251,8 @@ claim a snapshot restore, GAP-01/#20 closure, or GAP-04 closure. The
 owns the recovery and safety boundaries. Its Phase 4 check that the host
 bundle's `source_commit` equals the accepted release's source SHA is not
 enforced by the host or the controller; the retained-volume `up` steps below
-say what the operator checks instead. The [assertion
-matrix](docs/qualification/authority-staging-host-replacement-v1-matrix.md) and
-[qualification report](docs/qualification/QUAL-20260827-174106-001-authority-staging-host-replacement-v1.md)
-own the passed assertions and exact-run evidence.
+say what the operator checks instead. The report of that qualification run is in
+git at `39db068`, under `docs/qualification/`.
 
 | Command     | Purpose                                                                                                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -587,7 +533,3 @@ The system overview starts at
 [documentation index](docs/README.md) routes to the architecture maps,
 components and records, and the [decision index](docs/decisions/README.md)
 lists every ADR with its status.
-
-Typed ADR, RFC, invariant, and qualification evidence remains as design and
-verification history. Historical executable migrations are intentionally not
-part of the current product.

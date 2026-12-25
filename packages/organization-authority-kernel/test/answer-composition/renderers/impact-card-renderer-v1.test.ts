@@ -10,9 +10,9 @@ import type { EvidenceDeskItemV2 } from "../../../src/shared/evidence-desk-v2.js
 import { EMPTY_BUNDLE, scriptedGate } from "../fixtures/agentic-scenarios.js";
 
 /**
- * The impact card renderer on its own (research trigger contract v1, section
- * 5): a hand-built bundle, a gate over scripted replies, and no desk. One
- * model call writes the summaries and relations; code builds the rest.
+ * The impact card renderer on its own: a hand-built bundle, a gate over
+ * scripted replies, and no desk. One model call writes the summaries and
+ * relations; code builds the rest.
  */
 const RECORD = canonicalSha256({ record: "gate-review" });
 const recordCitation = { kind: "approved_record" as const, atom_id: canonicalSha256({ atom: "decision" }), record_sha256: RECORD, policy_id: "project-members-readable-person-v1" as const };

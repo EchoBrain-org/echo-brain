@@ -148,8 +148,7 @@ completion evidence. When Nango no longer has that connection
 reproduces the stored verification evidence for the same app, workspace and
 bot, rebinds the bundle's Nango connection ID under the same handle; the state
 hash and the identity links stay unchanged
-([ADR-0027](../decisions/ADR-0027-rebind-lost-nango-slack-connection.md),
-proposed).
+([ADR-0027](../decisions/ADR-0027-rebind-lost-nango-slack-connection.md)).
 
 Existing-app adoption preserves these checks. Both newly created and adopted
 apps supply the saved client ID, client secret, and bot scopes in Nango's
