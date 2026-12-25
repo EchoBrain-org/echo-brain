@@ -323,6 +323,12 @@ describe('bounded staging release operator', () => {
     expect(() => safeReleaseOutcome(JSON.stringify({ ...result, action: 'inspect-install' }), { ...receipt.request, action: 'inspect-install' }, receipt.request_sha256)).toThrow('remote_outcome_unproven');
   });
 
+  it('still reads a saved receipt from a canary an older Authority left pending', () => {
+    const f = fixture(); planned(f);
+    f.state.outputOverride = JSON.stringify({ ...f.outcome(), ok: false, code: 'delivery_pending' });
+    for (let read = 0; read < 2; read++) expect(executeStagingRelease(f.options.output, f.dependencies)).toMatchObject({ state: 'failed', outcome: { code: 'delivery_pending' } });
+  });
+
   it.each(['ready', 'unknown', 'early-refusal'])('persists complete versioned inventory without resubmission: %s', kind => {
     const f = fixture(); planned(f, 'inspect-install');
     const result: any = f.outcome();
