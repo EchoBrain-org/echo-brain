@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  personToolProjectPathsV1, validatePersonToolChoicesPageV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectMappingV1, validatePersonToolProjectSetV1,
+  personToolProjectPathsV1, validatePersonToolChoicesPageV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectMappingV1,
+  validatePersonToolProjectReadV1, validatePersonToolProjectSetV1,
 } from '../src/person-tool-projects-v1.js';
 import { createPersonToolProjectVerbV1 } from '../src/person-tool-project-verb-v1.js';
 import type { PersonToolSessionV1 } from '../src/person-tool-client.js';
@@ -18,12 +19,15 @@ describe('what an ECHO project reads from a tool', () => {
       { containers: ['../folder'] }, { containers: ['folder-1,folder-2'] }, { containers: 'folder-1' }, { expected_revision: 'stale' }]) {
       expect(() => validatePersonToolProjectSetV1({ ...command, ...change })).toThrow();
     }
+    expect(() => validatePersonToolProjectReadV1({ schema_version: 1, project_id, organization_id: 'other' })).toThrow();
   });
   it('reads a mapping only with a revision, a scope and containers named once', () => {
     const mapping = { schema_version: 1, project_id, revision, mapping: { scope_id: 'scope-1', containers: [{ id: '10000', key: 'ECHO' }, { id: '10001', key: null }] } };
     expect(validatePersonToolProjectMappingV1(mapping)).toEqual(mapping);
     for (const empty of [null, revision]) expect(validatePersonToolProjectMappingV1({ ...mapping, revision: empty, mapping: null }).mapping).toBeNull();
-    for (const wrong of [{ revision: null }, { mapping: { ...mapping.mapping, scope_id: '../scope' } }, { mapping: { ...mapping.mapping, containers: [] } },
+    for (const wrong of [{ revision: null }, { revision: 'stale' }, { tool_site: 'site-1' }, { mapping: { ...mapping.mapping, site: 'site-1' } },
+      { mapping: { ...mapping.mapping, containers: [{ id: '10000', key: 'ECHO', name: 'Echo Platform' }] } }, { mapping: { ...mapping.mapping, containers: [{ id: '../10000', key: 'ECHO' }] } },
+      { mapping: { ...mapping.mapping, scope_id: '../scope' } }, { mapping: { ...mapping.mapping, containers: [] } },
       { mapping: { ...mapping.mapping, containers: [{ id: '10000', key: 'ECHO' }, { id: '10000', key: null }] } }, { mapping: { ...mapping.mapping, containers: [{ id: '10000' }] } },
       { mapping: { ...mapping.mapping, containers: [{ id: '10000', key: 'EC\nHO' }] } }]) {
       expect(() => validatePersonToolProjectMappingV1({ ...mapping, ...wrong })).toThrow();
@@ -35,12 +39,13 @@ describe('what an ECHO project reads from a tool', () => {
     const items = many.map(id => ({ id, key: id, name: 'N'.repeat(400) }));
     expect(validatePersonToolChoicesPageV1({ schema_version: 1, items, next_cursor: null }).items).toHaveLength(30);
   });
-  it('refuses a repeated choice, a control character in its name and a malformed cursor', () => {
+  it('refuses a repeated choice, a control character in its name, a malformed cursor and an unknown field', () => {
     const item = { id: 'folder-1', key: 'folder-1', name: 'Interviews' };
-    for (const page of [{ items: [item, item] }, { items: [{ ...item, name: 'Inter\u2028views' }] }, { next_cursor: 'https://example.test/' }]) {
+    for (const page of [{ items: [item, item] }, { items: [{ ...item, name: 'Inter\u2028views' }] }, { next_cursor: 'https://example.test/' },
+      { items: [{ ...item, owner: 'someone' }] }, { items: [{ ...item, id: '../folder' }] }, { items: [{ ...item, key: 'folder\n1' }] }, { total: 1 }, { schema_version: 2 }]) {
       expect(() => validatePersonToolChoicesPageV1({ schema_version: 1, items: [item], next_cursor: null, ...page })).toThrow();
     }
-    expect(() => validatePersonToolChoicesRequestV1({ schema_version: 1, cursor: 'https://example.test/' })).toThrow();
+    for (const wrong of [{ cursor: 'https://example.test/' }, { organization_id: 'other' }, { schema_version: 2 }]) expect(() => validatePersonToolChoicesRequestV1({ schema_version: 1, ...wrong })).toThrow();
   });
 });
 

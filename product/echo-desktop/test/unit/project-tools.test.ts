@@ -93,12 +93,14 @@ describe('a Granola save the tool refused', () => {
 });
 
 describe('a mapped Confluence space this lead cannot see', () => {
-  it('is listed as selected and can be unticked', async () => {
+  it('is listed as selected and can be unticked, and then cannot be ticked again', async () => {
     spaces = ['1', '77'];
     const store = await openTools();
     const confluence = store.getState().projectSettings!.confluence!;
     expect(confluence.choices.map(choice => choice.id)).toEqual(['1', '2']);
     expect(store.hiddenPicks(confluence)).toEqual(['77']);
+    store.toggleProjectPick('77', 'confluence');
+    expect(store.getState().projectSettings!.confluence!.selected).toEqual(['1']);
     store.toggleProjectPick('77', 'confluence');
     expect(store.getState().projectSettings!.confluence!.selected).toEqual(['1']);
     await store.saveProjectTools();

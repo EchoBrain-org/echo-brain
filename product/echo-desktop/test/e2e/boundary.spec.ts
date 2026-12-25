@@ -44,6 +44,12 @@ test('the page can never name a file path', async () => {
       toolSettings: await Promise.all([{ tool_id: 'confluence', containers: ['100,300'] }, { tool_id: 'confluence --clear', containers: ['100'] }].map(setting => rpc('projects.toolSet', {
         expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', expected_revision: null, ...setting,
       }))),
+      toolReads: await Promise.all([
+        rpc('projects.toolRead', { expect, project_id: 'prj_11111111-1111-4111-8111-111111111111', tool_id: 'Confluence' }),
+        rpc('projects.toolRead', { expect, project_id: 'prj_1', tool_id: 'confluence' }),
+        rpc('projects.toolChoices', { expect, tool_id: 'Confluence' }),
+        rpc('projects.toolChoices', { expect, tool_id: 'confluence', cursor: 'https://example.test/' }),
+      ]),
     };
   });
   expect(replies.drop).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
@@ -53,7 +59,7 @@ test('the page can never name a file path', async () => {
   expect(replies.invitation).toMatchObject({ ok: false, failure: { code: 'unsupported_invitation' } });
   expect(replies.save).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   expect(replies.saveName).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
-  for (const reply of [replies.invite, replies.reissue, replies.show, replies.inviteName, ...replies.toolSettings]) {
+  for (const reply of [replies.invite, replies.reissue, replies.show, replies.inviteName, ...replies.toolSettings, ...replies.toolReads]) {
     expect(reply).toMatchObject({ ok: false, failure: { code: 'invalid_request' } });
   }
   expect(run.calls().some(call => call.path === '/v1/person/employees')).toBe(false);

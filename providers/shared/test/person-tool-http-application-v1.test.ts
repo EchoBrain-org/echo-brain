@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { OrganizationApiValidationError } from '@echo-brain/organization-api';
 import type { ProviderHttpRequestV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { createPersonToolHttpApplicationV1 } from '../src/person-tool-http-application-v1.js';
 
@@ -47,7 +48,7 @@ it('refuses malformed requests, caller-selected identity and a missing session b
   for (const [verb, value] of [
     ['connect', { schema_version: 1, organization_id: 'other' }], ['status', { schema_version: 1, attempt: 'not-an-attempt' }],
     ['project-read', { schema_version: 1, project_id: project, organization_id: 'other' }], ['project-set', { ...set, scope_id: 'scope-2' }], ['project-set', { ...set, containers: [] }],
-    ['project-choices', { schema_version: 1, cursor: 'provider-url-not-allowed?' }],
+    ['project-choices', { schema_version: 1, cursor: 'provider-url-not-allowed?' }], ['project-choices', { schema_version: 1, organization_id: 'other' }],
   ] as const) await expect(f.application.accept(request(verb, value))).rejects.toMatchObject({ code: 'invalid_request' });
   for (const verb of ['connect', 'project-read', 'project-set', 'project-choices']) {
     await expect(f.application.accept(request(verb, verb === 'project-set' ? set : { schema_version: 1, ...(verb === 'project-read' ? { project_id: project } : {}) }, { headers: {} }))).rejects.toMatchObject({ code: 'unauthorized' });
@@ -60,6 +61,15 @@ it('refuses a reply for another project', async () => {
   const f = fixture();
   await expect(f.application.accept(request('project-read', { schema_version: 1, project_id: other }))).rejects.toMatchObject({ code: 'invalid_output' });
   await expect(f.application.accept(request('project-set', { ...set, project_id: other }))).rejects.toMatchObject({ code: 'invalid_output' });
+});
+
+it('refuses a mapping or a choices page with a field the contract does not have', async () => {
+  const f = fixture(), extra = { tool_site: 'site-1' };
+  const mapping = { ...f.connection.projectRead(), ...extra }, page = { ...await f.connection.projectChoices(), ...extra };
+  f.connection.projectRead.mockReturnValue(mapping); f.connection.projectSet.mockResolvedValue(mapping); f.connection.projectChoices.mockResolvedValue(page);
+  for (const [verb, value] of [['project-read', { schema_version: 1, project_id: project }], ['project-set', set], ['project-choices', { schema_version: 1 }]] as const) {
+    await expect(f.application.accept(request(verb, value))).rejects.toBeInstanceOf(OrganizationApiValidationError);
+  }
 });
 
 it('has no choices route for a tool whose containers are named by key', async () => {
