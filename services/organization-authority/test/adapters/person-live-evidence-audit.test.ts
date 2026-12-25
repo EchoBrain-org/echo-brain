@@ -51,7 +51,9 @@ describe('live release audit in existing Authority immutable storage', () => {
   it('refuses another Person and propagates persistence failure before issuing a receipt', async () => {
     const db = openAuthorityDatabase(':memory:'); applyAuthorityBaseline(db);
     const audit = new SqlitePersonAgenticAskAuditV1(db).forLiveRequest(context);
-    await expect(audit.record({ ...release, binding: { ...release.binding, principal_id: 'someone-else' } })).rejects.toThrow('binding');
+    for (const field of ['organization_id', 'principal_id', 'membership_id'] as const) {
+      await expect(audit.record({ ...release, binding: { ...release.binding, [field]: 'someone-else' } }), field).rejects.toThrow('binding');
+    }
     expect(db.prepare('SELECT * FROM authority_person_read_decision_audit_v2').all()).toEqual([]);
     db.close(); await expect(audit.record(release)).rejects.toThrow();
   });

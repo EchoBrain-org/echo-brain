@@ -1,3 +1,4 @@
+import { canonicalSha256 } from "@echo-brain/federation-protocol";
 import { describe, expect, it } from "vitest";
 import { applyAuthorityBaseline } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/baseline";
 import { openAuthorityDatabase } from "@echo-brain/organization-authority-kernel/adapters/persistence/sqlite/open-authority-database";
@@ -10,6 +11,21 @@ function appliedAuthorityDatabase() {
   const database = openAuthorityDatabase(":memory:");
   applyAuthorityBaseline(database);
   return database;
+}
+
+/** An answer-composition row whose columns repeat its body, as the store writes them. */
+function insertAnswerRow(
+  database: ReturnType<typeof appliedAuthorityDatabase>,
+  body: { readonly outcome?: string | undefined; readonly prompt_sha256?: string | null | undefined; readonly answer_sha256?: string | null | undefined },
+): void {
+  const body_json = JSON.stringify({ context_kind: "answer_composition", ...body });
+  database
+    .prepare(
+      `INSERT INTO authority_person_read_decision_audit_v2
+       (row_sha256, body_json, context_kind, prompt_sha256, answer_sha256, recorded_at)
+       VALUES (?, ?, 'answer_composition', ?, ?, '2026-08-22T00:00:00.000Z')`,
+    )
+    .run(canonicalSha256(body_json), body_json, body.prompt_sha256, body.answer_sha256);
 }
 
 describe("Authority person read-decision audit schema", () => {
@@ -79,6 +95,21 @@ describe("Authority person read-decision audit schema", () => {
           answerSha256,
         ),
       ).toThrow();
+    } finally {
+      database.close();
+    }
+  });
+
+  it("refuses an answer row without its hashes", () => {
+    const database = appliedAuthorityDatabase();
+    try {
+      // A release row has no outcome.
+      for (const outcome of ["answered", "partial", undefined]) {
+        for (const [prompt_sha256, answer_sha256] of [[null, null], [digest("a"), null], [null, digest("b")]]) {
+          expect(() => insertAnswerRow(database, { outcome, prompt_sha256, answer_sha256 })).toThrow("CHECK constraint failed");
+        }
+        expect(() => insertAnswerRow(database, { outcome, prompt_sha256: digest("a"), answer_sha256: digest("b") })).not.toThrow();
+      }
     } finally {
       database.close();
     }

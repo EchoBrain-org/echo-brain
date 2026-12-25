@@ -72,6 +72,20 @@ describe("agentic Ask audit", () => {
     expect(row.body_json).not.toContain("question");
   });
 
+  it("copies only named fields: a question, name or text beside them never reaches a row", async () => {
+    const database = openedDatabase();
+    const store = new SqlitePersonAgenticAskAuditV1(database);
+    const extra = { question: "never-question", title: "never-title", text: "never-text" };
+    const context = { ...requestContext, ...extra };
+    const project = "prj_00000000-0000-4000-8000-000000000001";
+    store.forRequest(context).append({ ...entry, ...extra } as typeof entry);
+    store.forFollowUpRequest(context).record({ ...extra, operation: "list", items: [{ ...extra, item_id: "itm_00000001", released_fields_sha256: digest("item") }] } as never);
+    store.forWorkspaceRequest(context).record({ ...extra, source: "projects", operation: "list", items: [{ ...extra, kind: "project", item_id: project, linked: false, released_fields_sha256: digest("project") }] } as never);
+    const rows = database.prepare("SELECT body_json FROM authority_person_read_decision_audit_v2").pluck().all() as string[];
+    expect(rows).toHaveLength(3);
+    expect(rows.join("\n")).not.toContain("never-");
+  });
+
   it("records any number of rounds, citations, receipts and named items: the row carries counts, not limits", () => {
     const database = openedDatabase();
     const store = new SqlitePersonAgenticAskAuditV1(database);
