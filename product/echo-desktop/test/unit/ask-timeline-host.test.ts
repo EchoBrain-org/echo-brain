@@ -136,7 +136,7 @@ describe('the timeline file (C5)', () => {
     const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null, authored: true };
     putTimeline(person, ARI, pending);
     putTimeline(person, ARI, last);
-    for (const bad of [{ authored: undefined }, { clarification: 'One.' }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
+    for (const bad of [{ authored: undefined }, { clarification: 'One.' }, { action: 'again' }, { action: 'other', follows: last.id }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
     putTimeline(person, ARI, { ...pending, needs_clarification: true });
     expect(readTimeline(person, ARI)).toEqual([{ ...pending, needs_clarification: true }, last]);
     expect(readTimeline(person, MINA)).toEqual([]);
@@ -145,6 +145,9 @@ describe('the timeline file (C5)', () => {
     expect(readTimeline(person, ARI)).toEqual([finished, last]);
     putTimeline(person, ARI, pending);
     expect(readTimeline(person, ARI)).toEqual([finished, last]);
+    const again = { ...pending, id: randomUUID(), follows: last.id, authored: false, action: 'again' as const };
+    putTimeline(person, ARI, again);
+    expect(readTimeline(person, ARI)).toEqual([finished, last, again]);
   });
 
   it('keeps a new turn at the end and one already kept in its place, writing the file whole and leaving no temporary file', () => {

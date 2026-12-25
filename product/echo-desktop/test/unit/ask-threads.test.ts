@@ -1503,6 +1503,26 @@ describe('one Ask transcript per scope', () => {
     expect(rows[1]!.id).not.toBe(row.id);
   });
 
+  it('resumes an interrupted Ask again as one after a restart, at the same position', async () => {
+    const first = turn('When does the pilot start?', DAY);
+    seed(first);
+    const store = await opened(first.id);
+    const running = held.hold('ask.run');
+    store.askAgain(first.id);
+    await flush();
+    const row = kept().at(-1)!;
+    expect(row).toMatchObject({ action: 'again', follows: first.id, authored: false });
+    await readAgain(store);
+    running(answered(asked()[0]!));
+    await store.returnToAsk();
+    store.retryPending(row.id);
+    await flush();
+    expect(asked()).toHaveLength(2);
+    expect(asked()[1]).toMatchObject({ question: first.question, previous: { purpose: 'ask_again', question: first.question } });
+    expect(kept()).toHaveLength(2);
+    expect(kept()[1]).toMatchObject({ id: row.id, again_of: first.id });
+  });
+
   it('selects a named older topic silently without changing the displayed history or including project questions', async () => {
     const billing = threadIn(GLOBAL, ['Billing rollout?', 5 * DAY])[0]!;
     const march = threadIn(GLOBAL, ['March pilot?', 2 * DAY])[0]!;
