@@ -6,7 +6,8 @@ import { isCanonicalUtcMillisTimestampV1 } from "../application/canonical-utc-ti
 
 /**
  * Untrusted keysets, not MACs: a forged position only filters rows the caller may read, and the binding digest refuses
- * replay under another scope, member, ref or operation.
+ * replay under another scope, member, ref or operation. The caller can read a cursor, so it holds only the places of
+ * rows already given, or where an opened item's next page starts.
  */
 
 const LIST_VERSION = 2;

@@ -145,7 +145,8 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
         .filter(item => (item.citation as { readonly kind?: unknown }).kind !== 'approved_record' && (item.citation as { readonly kind?: unknown }).kind !== 'source_revision').map(item => item.title);
     } catch (error) {
       signal.throwIfAborted();
-      // Only the last attempt falls back: a finished run is frozen, so an earlier fallback would lose the check.
+      // A timeout or outage falls back only on the attempt that would fail the run: a finished run is frozen, so an
+      // earlier fallback would lose the check.
       const triedAgain = (unavailable(error) || error instanceof AgenticAskStalledErrorV1) && row.attempts + 1 < TRIGGER_RUN_ATTEMPTS_MAX_V1;
       if (triedAgain || !actions.some(action => impactCardLineV1(action.text) !== '') ||
           error instanceof PersonRecordSearchIndexLagV1 ||
