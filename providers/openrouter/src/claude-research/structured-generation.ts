@@ -24,14 +24,18 @@ export function createClaudeAccountStructuredGenerationV1(options: {
       const stop = new AbortController();
       const silence = new AbortController();
       const timeout = silence.signal;
+      const signal = AbortSignal.any([...(input.signal === undefined ? [] : [input.signal]), stop.signal, timeout]);
       let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+      let requests = 0;
+      let sent = 0;
       const alive = (): void => {
         clearTimeout(silenceTimer);
+        // While every request waits for admission, neither the session nor the provider has anything to send.
+        if (signal.aborted || (requests > 0 && sent === 0)) return;
         silenceTimer = setTimeout(() => silence.abort(new DOMException('The native session sent nothing for the silence period', 'TimeoutError')), input.timeout_ms);
       };
       const produced = (): void => { alive(); input.on_progress?.(); };
       alive();
-      const signal = AbortSignal.any([...(input.signal === undefined ? [] : [input.signal]), stop.signal, timeout]);
       let terminal: unknown;
       let providerFailure: unknown;
       let messages = 0;
@@ -39,6 +43,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
       let billingUnknown = false;
       const fence = await startClaudeModelTransportV1({ signal, alive: produced, forward: options.forward ?? claudeAccountForwarderV1(options.model),
         admit: async (body, operation, forward) => {
+          requests += 1; alive();
           try {
             if (billingUnknown && operation === 'messages') throw new ClaudeModelRepeatRefusedErrorV1();
             // Claim before awaiting admission, so concurrent SDK requests cannot share one attempt.
@@ -63,9 +68,12 @@ export function createClaudeAccountStructuredGenerationV1(options: {
                 user_prompt: JSON.stringify(payload.messages ?? []), schema: { tools: payload.tools ?? [] }, max_output_tokens: payload.max_tokens ?? 0,
                 timeout_ms: input.timeout_ms } } : {}),
             }, async (admittedSignal: AbortSignal, progress?: () => void) => {
-              const result = await forward(admittedSignal, progress);
-              providerFailure = undefined;
-              return { ...result, value: result.content ?? null };
+              sent += 1; alive();
+              try {
+                const result = await forward(admittedSignal, progress);
+                providerFailure = undefined;
+                return { ...result, value: result.content ?? null };
+              } finally { sent -= 1; }
             });
           } catch (error) {
             if (error instanceof ClaudeModelResponseErrorV1 || error instanceof ClaudeModelTransportErrorV1) {
@@ -74,7 +82,7 @@ export function createClaudeAccountStructuredGenerationV1(options: {
             } else if (error instanceof ClaudeModelRepeatRefusedErrorV1) stop.abort(error);
             else { terminal ??= error; stop.abort(error); }
             throw error;
-          }
+          } finally { requests -= 1; alive(); }
         },
       });
       try {
