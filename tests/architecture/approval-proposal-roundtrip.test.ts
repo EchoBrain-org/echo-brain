@@ -20,11 +20,10 @@ interface Review {
   reasons: { signal_id: string; text: string; supports: string[]; quotes: string[] }[];
 }
 
-const DIGEST = `sha256:${'0'.repeat(64)}`, AT = '2026-10-13T09:00:00.000Z';
+const AT = '2026-10-13T09:00:00.000Z';
 function approvedReview(brief: Brief, id: string): Review {
-  const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id: `approval-${id}`, staged_content_sha256: DIGEST, final_content_sha256: DIGEST,
-    payload_contract_id: 'organization-record-approval-payload-v1', approved_payload: { brief, alternatives: [], links: null, reviewed_at: AT, surface: 'echo-approval-core',
-      source: { adapter_id: 'granola', instance_id: 'workspace', external_id: id } } };
+  const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id: `approval-${id}`,
+    approved_payload: { brief, source: { adapter_id: 'granola', instance_id: 'workspace', external_id: id } } };
   validateApprovedDecisionSnapshotV2(snapshot);
   return approvalReviewV1(JSON.stringify(snapshot));
 }

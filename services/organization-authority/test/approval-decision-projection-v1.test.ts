@@ -48,7 +48,6 @@ function reshaped(built: BuiltApprovalDecisionRecordV1, reshape: (brief: { decis
   const ref = clone(built.human_act_record_input.approval_decision_ref_v2) as unknown as Mutable;
   const event = clone(built.human_act_record_input.event) as unknown as Mutable & { approved_snapshot: Mutable & { approved_payload: Mutable & { brief: { decisions: Mutable[]; actions: Mutable[]; rationales: Mutable[] } } } };
   reshape(event.approved_snapshot.approved_payload.brief);
-  event.approved_snapshot.final_content_sha256 = canonicalSha256(event.approved_snapshot.approved_payload as unknown as JsonValue);
   event.approved_snapshot_sha256 = ref.approved_snapshot_sha256 = canonicalSha256(event.approved_snapshot as unknown as JsonValue);
   return { input: { [APPROVAL_DECISION_FIELD_V2]: ref, event }, key: canonicalSha256(ref as JsonValue) };
 }

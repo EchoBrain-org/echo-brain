@@ -25,7 +25,6 @@ import {
   APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2,
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
   APPROVAL_DECISION_REF_KIND_V2,
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   approvalRecordIdV2,
   validateApprovalDecisionRecordInputV2,
 } from "../../src/approval-decision-record-input-v2.js";
@@ -163,10 +162,6 @@ function approvedPayload(): Record<string, unknown> {
       instance_id: "primary",
       external_id: "meeting-external-1",
     },
-    alternatives: [],
-    links: null,
-    reviewed_at: "2026-08-20T12:01:00.000Z",
-    surface: APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   };
 }
 
@@ -184,9 +179,6 @@ export function approvalDecision(
     schema_version: 2,
     kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
     approval_id: approvalId,
-    staged_content_sha256: digest("a"),
-    final_content_sha256: digest("b"),
-    payload_contract_id: "organization-record-approval-payload-v1",
     approved_payload: approvedPayload(),
   });
   const approvedSnapshotSha256 = canonicalSha256(snapshot);

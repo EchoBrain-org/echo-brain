@@ -1,8 +1,5 @@
 import { canonicalJson, canonicalSha256, sha256Digest, type JsonObject, type Sha256Digest } from "@echo-brain/federation-protocol";
-import {
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
-  type OrganizationRecordDecisionBriefV1,
-} from "@echo-brain/organization-protocol";
+import type { OrganizationRecordDecisionBriefV1 } from "@echo-brain/organization-protocol";
 import {
   RecordRetrievalSourceSnapshotPortV1,
   type OrganizationRecordAppenderV4,
@@ -81,11 +78,8 @@ export async function appendSignedApprovalV1(
   const coordinates = input.coordinates ?? COORDINATES;
   const final_approver = { principal_id: input.final_approver.principal_id, membership_id: input.final_approver.membership_id };
   const issued_at = input.issued_at ?? SIGNED_APPROVAL_ISSUED_AT;
-  const transform = (snapshot: ReturnType<typeof validateApprovedDecisionSnapshotV2>, surface?: string) => validateApprovedDecisionSnapshotV2({
-    ...snapshot, approved_payload: { ...snapshot.approved_payload, ...(surface === undefined ? {} : { surface }),
-      brief: input.brief === undefined ? snapshot.approved_payload.brief : input.brief(snapshot.approved_payload.brief) },
-  });
-  const shaped = transform(approvedSnapshot(approval_id, 1, input.signals), APPROVAL_DECISION_SNAPSHOT_SURFACE_V1);
+  const base = approvedSnapshot(approval_id, 1, input.signals);
+  const shaped = validateApprovedDecisionSnapshotV2({ ...base, approved_payload: { ...base.approved_payload, brief: input.brief?.(base.approved_payload.brief) ?? base.approved_payload.brief } });
   // The fixture's reasons support nothing, and a destination group holds only reasons for its items (an unsupported one
   // goes to Only me alone): each supports the first item, so every record keeps every signal it is given.
   const first = [...shaped.approved_payload.brief.decisions, ...shaped.approved_payload.brief.actions][0]?.id;

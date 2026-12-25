@@ -16,7 +16,6 @@ export const APPROVAL_DECISION_CONSEQUENCE_KIND_V1 = 'echo-approval-decision-con
 export const APPROVAL_DECISION_FIELD_V2 = 'approval_decision_ref_v2';
 /** `provider_action_sha256` is `canonicalSha256(witness.decision)`. */
 export const APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2 = 'echo-approval-decision-v2';
-export const APPROVAL_DECISION_SNAPSHOT_SURFACE_V1 = 'echo-approval-core';
 const APPROVAL_ROUTE_KIND_V1 = 'echo-approval-route-v1';
 type ApprovalDecisionSurfaceV1 = 'desktop' | 'slack';
 export type ApprovalDecisionPolicyIdV1 = typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID | typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
@@ -107,8 +106,7 @@ export function approvalDecisionSubsetSnapshotV2(proposal: unknown, group: Appro
   });
   const payload = { ...snapshot.approved_payload, brief: { ...brief, decisions: brief.decisions.filter(signal => ids.has(signal.id)).map(unquoted),
     actions: brief.actions.filter(signal => ids.has(signal.id)).map(unquoted), rationales } };
-  return validateApprovedDecisionSnapshotV2({ ...snapshot, approval_id: group.approval_id,
-    final_content_sha256: canonicalSha256(payload), approved_payload: payload });
+  return validateApprovedDecisionSnapshotV2({ ...snapshot, approval_id: group.approval_id, approved_payload: payload });
 }
 
 function exact(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
@@ -187,9 +185,7 @@ export function validateApprovalDecisionRecordInputV2(value: unknown): Validated
   if (ref.approval_id !== approvalRecordIdV2(ref.proposal_approval_id as string, destination.association_project_ids, isPrivateApprovalRecordV2(destination))) {
     fail('Approval decision record is not its destination\'s');
   }
-  const payload = event.approved_snapshot.approved_payload;
-  if (payload.surface !== APPROVAL_DECISION_SNAPSHOT_SURFACE_V1) fail('Approval decision snapshot was not frozen by the approval core');
-  const brief = payload.brief;
+  const brief = event.approved_snapshot.approved_payload.brief;
   if (brief.decisions.length + brief.actions.length === 0) fail('Approval decision brief keeps no decision or action');
   const routed = ref.route_signal_ids;
   if (!Array.isArray(routed) || routed.some(id => !isApprovalSignalIdV1(id))

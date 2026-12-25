@@ -5,7 +5,6 @@ import {
   APPROVAL_DECISION_FIELD_V2,
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
   APPROVAL_DECISION_REF_KIND_V2,
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   approvalDecisionSubsetSnapshotV2,
   approvalRecordIdV2,
   isPrivateApprovalRecordV2,
@@ -38,7 +37,6 @@ interface Options {
   readonly decisions?: number;
   readonly actions?: readonly { readonly id: string; readonly owner?: string | null }[];
   readonly rationales?: readonly { readonly id: string; readonly supports: readonly string[] }[];
-  readonly snapshot_surface?: string;
   readonly route_signal_ids?: readonly string[];
   /** Every span quotes this text, as each item of a one-paragraph note quotes the whole note. */
   readonly quote?: string;
@@ -50,8 +48,6 @@ function snapshot(options: Options, approval_id: string) {
   const evidence = (block: string) => [{ meeting_id: "meeting-1", block_id: block, ...(options.quote === undefined ? {} : { quote: options.quote }) }];
   return validateApprovedDecisionSnapshotV2({
     schema_version: 2, kind: "echo-approved-decision-snapshot-v2", approval_id,
-    staged_content_sha256: sha256Digest("staged"), final_content_sha256: sha256Digest("final"),
-    payload_contract_id: "organization-record-approval-payload-v1",
     approved_payload: {
       brief: {
         schema_version: 1, id: "brief-1", meeting: { id: "meeting-1", participants: [] },
@@ -67,7 +63,6 @@ function snapshot(options: Options, approval_id: string) {
         provenance: { meeting_revision: "revision-1", processor: { kind: "decision-processor", adapter_id: "llm", instance_id: "primary", version: "1.0.0" }, generated_at: "2026-10-07T09:00:00.000Z" },
       },
       source: { adapter_id: "granola", instance_id: "primary", external_id: "note-1" },
-      alternatives: [], links: null, reviewed_at: "2026-10-07T09:00:00.000Z", surface: options.snapshot_surface ?? APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
     },
   });
 }
@@ -223,9 +218,6 @@ describe("approval decision record input v2", () => {
     refuses(validInput({ actions: [{ id: "act-1" }, { id: "act-2", owner: "Jules" }] }), "owner");
     refuses(validInput({ actions: [{ id: "act-1" }, { id: "act-2", owner: "Jules" }], owners: [{ signal_id: "act-1", owner: "Ana" }] }), "owner");
   });
-  it("refuses a snapshot surface other than echo-approval-core", () => {
-    refuses(validInput({ snapshot_surface: "person-approval" }), "approval core");
-  });
   it.each([
     ["audience", (ref: Mutable) => { ref.audience_project_ids = [PROJECT_2]; }],
     ["association", (ref: Mutable) => { ref.association_project_ids = [PROJECT_2]; }],
@@ -261,8 +253,6 @@ describe("approval decision record input v2", () => {
     const group = { approval_id: approvalRecordIdV2(PROPOSAL_ID, [PROJECT_1]), project_ids: [PROJECT_1], signal_ids: ["act-1", "act-2"] };
     const subset = approvalDecisionSubsetSnapshotV2(proposal, group);
     expect(subset.approval_id).toBe(group.approval_id);
-    expect(subset.staged_content_sha256).toBe(proposal.staged_content_sha256);
-    expect(subset.final_content_sha256).toBe(canonicalSha256(subset.approved_payload as unknown as JsonValue));
     const brief = subset.approved_payload.brief;
     expect([brief.decisions.length, brief.actions.map(action => action.id)]).toEqual([0, ["act-1", "act-2"]]);
     // why-1 may speak of dec-1, which goes elsewhere (Only me below), so the project never reads it.
@@ -290,7 +280,6 @@ describe("approval decision record input v2", () => {
     for (const leaked of ['"quote"', "VIOLET-62", "SILVER-95", "Totals show"]) expect(whole).not.toContain(leaked);
     expect([...brief.decisions, ...brief.actions, ...brief.rationales].map(signal => signal.evidence))
       .toEqual([[{ meeting_id: "meeting-1", block_id: "d0" }], [{ meeting_id: "meeting-1", block_id: "a0" }], [{ meeting_id: "meeting-1", block_id: "r0" }]]);
-    expect(project.final_content_sha256).toBe(canonicalSha256(project.approved_payload as unknown as JsonValue));
     const only = approvalDecisionSubsetSnapshotV2(proposal, { approval_id: approvalRecordIdV2(PROPOSAL_ID, []), project_ids: [], signal_ids: ["dec-2"] });
     expect(only.approved_payload.brief.decisions.map(signal => signal.evidence)).toEqual([[{ meeting_id: "meeting-1", block_id: "d1", quote: note }]]);
   });

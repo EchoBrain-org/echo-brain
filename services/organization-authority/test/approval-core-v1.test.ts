@@ -6,8 +6,7 @@ import { retainedMeetingSourceCoordinateV1 } from '@echo-brain/organization-proc
 import type { DecisionBrief } from '@echo-brain/organization-processing/core';
 import { approvalCoreFixture } from './fixtures/approval-core.js';
 import {
-  APPROVAL_SNAPSHOT_SURFACE_V1, approvalProposalSummaryV1, approvalReviewV1,
-  createApprovalCoreV1, validateApprovalDecisionRequestV1, type ApprovalAuthorizationV1,
+  approvalProposalSummaryV1, approvalReviewV1, createApprovalCoreV1, validateApprovalDecisionRequestV1, type ApprovalAuthorizationV1,
 } from '../src/composition/approval-core-v1.js';
 
 const refusal = vi.hoisted(() => ({ next: 0 }));
@@ -74,7 +73,6 @@ describe('approval core: owners', () => {
     const payload = (f: typeof plain) => canonicalJson(JSON.parse(f.core.proposal(f.approvalId)!.snapshot_json).approved_payload);
     expect(payload(owned)).toBe(payload(plain));
     expect(JSON.parse(owned.core.proposal(owned.approvalId)!.snapshot_json).approved_payload.brief.actions.every((a: { owner: unknown }) => a.owner === null)).toBe(true);
-    expect(JSON.parse(plain.core.proposal(plain.approvalId)!.snapshot_json).approved_payload.surface).toBe(APPROVAL_SNAPSHOT_SURFACE_V1);
   });
   it('offers only owner proposals that the shared owner rule accepts', async () => {
     const f = await approvalCoreFixture({ actions: [{ id: 'act-1', owner: '  Rafael \t Moreno ' }, { id: 'act 2', owner: 'Odd Id' }, { id: 'act-3', owner: 'Zoë' }, { id: 'act-4', owner: 'x'.repeat(130) }] });

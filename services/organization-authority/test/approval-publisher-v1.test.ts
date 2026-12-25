@@ -474,7 +474,6 @@ describe('approval publisher: destinations', () => {
       const snapshot = record.body.event.approved_snapshot;
       expect(snapshot.approval_id).toBe(refs[index]!.approval_id);
       expect(refs[index]!.approved_snapshot_sha256).toBe(canonicalSha256(snapshot));
-      expect(snapshot.final_content_sha256).toBe(canonicalSha256(snapshot.approved_payload));
       expect(snapshot.approved_payload.brief.actions.every((action: { owner: unknown }) => action.owner === null)).toBe(true);
     }
     expect(new Set(refs.map(ref => ref.provider_action_sha256)).size).toBe(1);

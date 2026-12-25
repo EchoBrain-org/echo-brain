@@ -17,7 +17,6 @@ import {
   APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2,
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
   APPROVAL_DECISION_REF_KIND_V2,
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   approvalRecordIdV2,
   validateApprovalDecisionRecordInputV2,
   type ApprovalDecisionPolicyIdV1,
@@ -182,9 +181,6 @@ export function approvedSnapshot(
     schema_version: 2 as const,
     kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
     approval_id,
-    staged_content_sha256: sha256Digest(`staged-${approval_id}`),
-    final_content_sha256: sha256Digest(`final-${approval_id}`),
-    payload_contract_id: "organization-record-approval-payload-v1" as const,
     approved_payload: {
       brief: {
         schema_version: 1,
@@ -258,10 +254,6 @@ export function approvedSnapshot(
         instance_id: "primary",
         external_id: "external-approval-1",
       },
-      alternatives: [],
-      links: null,
-      reviewed_at: "2026-08-20T12:01:00.000Z",
-      surface: APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
     },
   });
 }
