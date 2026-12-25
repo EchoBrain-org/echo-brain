@@ -1963,6 +1963,14 @@ describe("Person client", () => {
     });
   });
 
+  it("installs no session that has already reached its end, and sends nothing", async () => {
+    await withHome(async (home) => {
+      const client = new PersonClient({ home_directory: home, now: () => SESSION.hard_reauthentication_at, fetch: async () => { throw new Error("unexpected request"); } });
+      await expect(client.installSession("https://authority.example", SESSION)).rejects.toThrow("already past hard reauthentication");
+      expect(existsSync(new PersonSessionStore(home).paths.live)).toBe(false);
+    });
+  });
+
   it("ignores a session-ended record it cannot trust", async () => {
     await withHome(async (home) => {
       const store = new PersonSessionStore(home);

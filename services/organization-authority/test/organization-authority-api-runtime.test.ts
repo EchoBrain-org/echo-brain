@@ -634,7 +634,11 @@ describe("Organization Authority API runtime", () => {
     );
     vi.useFakeTimers({ toFake: ["Date"], now: start });
     try {
-      const provider = founderOidc();
+      // The person signs in at the identity provider five minutes before the browser comes back to ECHO.
+      const signedIn = 20 * MINUTE;
+      const provider = syntheticOidcProvider(OIDC, () => "founder@example.com", {
+        issued_at: () => (start + signedIn) / 1_000,
+      });
       const sessions = sessionsFor(database, pkce, { oidc_provider: provider });
       const at = (elapsed: number) => vi.setSystemTime(start + elapsed);
       const iso = (elapsed: number) => new Date(start + elapsed).toISOString();
@@ -679,7 +683,7 @@ describe("Organization Authority API runtime", () => {
       await expect(complete(endedAttempt)).rejects.toEqual(refused);
       const session = await complete(liveAttempt);
 
-      const hardEnd = 25 * MINUTE + 7 * 24 * HOUR;
+      const hardEnd = signedIn + 7 * 24 * HOUR;
       expect(session).toMatchObject({
         access_expires_at: iso(25 * MINUTE + 12 * HOUR),
         refresh_expires_at: iso(hardEnd),
@@ -711,6 +715,12 @@ describe("Organization Authority API runtime", () => {
       expect(() =>
         sessions.refresh({ refresh_token: renewed.refresh_token }),
       ).toThrow(refused);
+      // Recorded as a session that ended, never as a refresh credential used twice.
+      expect(
+        database
+          .prepare("SELECT status, revocation_reason FROM authority_person_session_families")
+          .all(),
+      ).toEqual([{ status: "revoked", revocation_reason: "refresh_dependency_inactive" }]);
     } finally {
       vi.useRealTimers();
       database.close();
