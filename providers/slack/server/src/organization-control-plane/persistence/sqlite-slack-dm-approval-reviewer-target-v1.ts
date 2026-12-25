@@ -1,6 +1,5 @@
 import { validateExternalHumanIdentityLinkContractV2, type ExternalHumanIdentityLinkContractV2, type PersonMembershipType } from "../application/organization-tool-connection-contracts-v2.js";
-import type { ApprovalContractSha256 } from "@echo-brain/organization-control-plane/record-visibility-policy-contracts-v1";
-import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol";
+import { canonicalJson, canonicalSha256, type Sha256Digest } from "@echo-brain/federation-protocol";
 import type Database from "better-sqlite3";
 import type { SlackApprovalTargetV1 } from "../../private-approval/slack-approval-presenter-v1.js";
 import { readActiveSlackConnectionV1, type SlackConnectionCoordinatesV1, type StoredSlackConnectionV1 } from "./sqlite-slack-active-connection-v1.js";
@@ -8,7 +7,7 @@ import { readActiveSlackConnectionV1, type SlackConnectionCoordinatesV1, type St
 interface PrivateApprovalSlackIdentityLinkV1 {
   readonly provider: "slack";
   readonly external_identity_link_id: string;
-  readonly external_identity_link_contract_sha256: ApprovalContractSha256;
+  readonly external_identity_link_contract_sha256: Sha256Digest;
   readonly provider_subject_id: string;
 }
 
@@ -128,7 +127,7 @@ function currentSlackIdentityLink(
     throw new Error(`${label} digest is invalid`);
   }
   const link = validateExternalHumanIdentityLinkContractV2(parsed);
-  const linkSha256 = row.contract_sha256 as ApprovalContractSha256;
+  const linkSha256 = row.contract_sha256 as Sha256Digest;
   if (!currentRowMatchesLink(row, link, linkSha256)) {
     throw new Error("stored private approval Slack identity link is inconsistent");
   }

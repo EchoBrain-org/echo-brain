@@ -1,7 +1,7 @@
 /** The builders check a digest's form only: the caller computes each digest it passes. */
 
 import { SLACK_PRIVATE_APP_BOT_SCOPES_V1 } from "./slack-integration-contracts.js";
-import type { ApprovalContractSha256 } from "@echo-brain/organization-control-plane/record-visibility-policy-contracts-v1";
+import type { Sha256Digest } from "@echo-brain/federation-protocol";
 
 export type PersonMembershipType = "employee" | "owner";
 
@@ -220,7 +220,7 @@ export interface OrganizationToolConnectionContractV2
   readonly provider_bot_id: string;
   readonly provider_bot_user_id: string;
   readonly required_provider_scopes: readonly string[];
-  readonly public_connection_configuration_sha256: ApprovalContractSha256;
+  readonly public_connection_configuration_sha256: Sha256Digest;
 }
 
 type OrganizationToolConnectionContractInputV2 = Omit<
@@ -291,12 +291,12 @@ export interface OrganizationToolConnectionStateV2 extends ContractEnvelopeV2<
   typeof ORGANIZATION_TOOL_CONNECTION_STATE_KIND
 > {
   readonly connection_id: string;
-  readonly connection_contract_sha256: ApprovalContractSha256;
+  readonly connection_contract_sha256: Sha256Digest;
   readonly connection_status: "active" | "revoked";
-  readonly credential_reference_sha256: ApprovalContractSha256;
+  readonly credential_reference_sha256: Sha256Digest;
   readonly observed_granted_scopes: readonly string[];
   readonly verification_event_id: string;
-  readonly verification_evidence_sha256: ApprovalContractSha256;
+  readonly verification_evidence_sha256: Sha256Digest;
   readonly verification_revision: number;
   readonly verified_at: string;
 }
@@ -382,7 +382,7 @@ export interface ExternalHumanIdentityLinkContractV2
   readonly membership_id: string;
   readonly membership_type: PersonMembershipType;
   readonly verification_event_id: string;
-  readonly verification_evidence_sha256: ApprovalContractSha256;
+  readonly verification_evidence_sha256: Sha256Digest;
   readonly verified_at: string;
 }
 

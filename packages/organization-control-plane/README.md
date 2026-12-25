@@ -5,10 +5,8 @@ contracts and SQLite persistence. It is linked into the Authority and owns no
 HTTP listener. Provider-specific implementations live under `providers/`.
 
 `organization-control-database-v1` opens the database and applies the current
-V4 baseline. `record-visibility-policy-contracts-v1` owns the visibility
-policy identifiers and contract digests.
-`application/organization-secret-store-contracts` defines secret custody
-through opaque handles.
+V4 baseline. `application/organization-secret-store-contracts` defines secret
+custody through opaque handles.
 
 The Slack integration and identity-link ceremony live in
 `providers/slack/server` and compose these neutral contracts. The control
