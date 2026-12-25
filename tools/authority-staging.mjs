@@ -1002,29 +1002,19 @@ async function exactHostAction(
   dependencies,
   name,
   failedCode,
-  unprovenCode,
-  proofs,
 ) {
   const instanceId = requiredOutput(outputs, "StagingHostInstanceId");
   if (!/^i-[a-f0-9]{8,17}$/.test(instanceId))
     refuse("host_instance_id_invalid");
   const hostAction = adapterFunction(dependencies, name, "ssm");
-  let result;
   try {
-    result = await hostAction({
+    await hostAction({
       instanceId,
       mountPath: CLEAN_DATA_MOUNT,
       region: input.region,
     });
   } catch {
     refuse(failedCode);
-  }
-  if (
-    result === null ||
-    typeof result !== "object" ||
-    proofs.some((proof) => result[proof] !== true)
-  ) {
-    refuse(unprovenCode);
   }
 }
 
@@ -1035,14 +1025,6 @@ function quiesceExactHost(input, outputs, dependencies) {
     dependencies,
     "quiesceHost",
     "host_quiesce_failed",
-    "host_quiesce_unproven",
-    [
-      "composeStopped",
-      "dockerStopped",
-      "syncComplete",
-      "volumeUnmounted",
-      "volumeSafe",
-    ],
   );
 }
 
@@ -1053,8 +1035,6 @@ function recoverExactHost(input, outputs, dependencies) {
     dependencies,
     "recoverHost",
     "host_recovery_failed",
-    "host_recovery_unproven",
-    ["volumeMounted", "dockerStarted", "existingContainersStarted"],
   );
 }
 
@@ -2408,13 +2388,6 @@ export function createAwsCliAdapters() {
           successMarker: "authority-staging-quiesced\n",
           unprovenCode: "ssm_quiesce_unproven",
         });
-        return Object.freeze({
-          composeStopped: true,
-          dockerStopped: true,
-          syncComplete: true,
-          volumeSafe: true,
-          volumeUnmounted: true,
-        });
       },
       async recoverHost({ instanceId, mountPath, region }) {
         const commands = [
@@ -2434,11 +2407,6 @@ export function createAwsCliAdapters() {
           region,
           successMarker: "authority-staging-recovered\n",
           unprovenCode: "ssm_recovery_unproven",
-        });
-        return Object.freeze({
-          dockerStarted: true,
-          existingContainersStarted: true,
-          volumeMounted: true,
         });
       },
     }),
