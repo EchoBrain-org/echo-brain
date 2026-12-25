@@ -250,9 +250,10 @@ meeting decided that has text (kind `action`; its line is the action's text and
 its owner the one the approver confirmed, matched to the one active member with
 the same display name, ignoring case and spacing, else the approver). A meeting
 action is ECHO's own data: it is never read live, and is closed by hand. When
-research times out or is unavailable on a run's last attempt, the check still
-finishes, with the meeting's own actions only. Any other failed check writes
-none of these until Try again succeeds. One access
+research gives no usable answer, or times out or is unavailable on a run's last
+attempt, the check still finishes if the meeting decided an action that has
+text, with the meeting's own actions only. A failed check writes none of these
+until Try again succeeds. One access
 policy answers every see and act question about open items, and each item's
 outside words are read live as the viewer
 ([ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md)).
