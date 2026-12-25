@@ -2,7 +2,7 @@ import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol"
 import { validateOrganizationToolConnectionContractV2, validateOrganizationToolConnectionStateV2, type OrganizationToolConnectionContractV2, type OrganizationToolConnectionStateV2 } from "../application/organization-tool-connection-contracts-v2.js";
 import type Database from "better-sqlite3";
 
-/** The public configuration every organization Slack connection commits to: the ECHO app recipe. */
+/** Every stored Slack connection contract commits to this digest. */
 export function slackNangoAppPublicConfigurationSha256V1(): `sha256:${string}` {
   return canonicalSha256({
     kind: "echo-slack-nango-app-public-configuration-v1",
@@ -10,7 +10,6 @@ export function slackNangoAppPublicConfigurationSha256V1(): `sha256:${string}` {
   });
 }
 
-/** The organization's one active connection: the ECHO app installed through Nango. */
 export interface StoredSlackConnectionV1 {
   readonly connection: OrganizationToolConnectionContractV2;
   readonly contract_sha256: `sha256:${string}`;
@@ -26,18 +25,12 @@ function parseCanonical(json: string): unknown {
   return value;
 }
 
-/** The three immutable coordinates that bind a runtime to one lineage. */
 export interface SlackConnectionCoordinatesV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
 }
 
-/**
- * Reads the one active connection after proving its digest chain. With
- * `coordinates`, a connection of another Authority, organization or lineage is
- * refused.
- */
 export function readActiveSlackConnectionV1(
   database: Database.Database,
   coordinates?: SlackConnectionCoordinatesV1,
@@ -91,7 +84,6 @@ export function readActiveSlackConnectionV1(
   });
 }
 
-/** Refuses a write whose coordinates are not this control plane's. */
 export function assertSlackConnectionMetadataV1(
   database: Database.Database,
   input: { readonly authority_id: string; readonly organization_id: string },
@@ -113,11 +105,7 @@ export function assertSlackConnectionMetadataV1(
   }
 }
 
-/**
- * Inserts one new active connection: the immutable contract and its current
- * state. The caller owns the surrounding `BEGIN IMMEDIATE` transaction and
- * must already have proven that no connection is active.
- */
+/** The caller owns the `BEGIN IMMEDIATE` transaction and must already have proven that no connection is active. */
 export function insertActiveSlackConnectionV1(
   database: Database.Database,
   input: {

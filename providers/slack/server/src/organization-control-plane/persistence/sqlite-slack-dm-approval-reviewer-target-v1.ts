@@ -5,7 +5,6 @@ import type Database from "better-sqlite3";
 import type { SlackApprovalTargetV1 } from "../../private-approval/slack-approval-presenter-v1.js";
 import { readActiveSlackConnectionV1, type SlackConnectionCoordinatesV1, type StoredSlackConnectionV1 } from "./sqlite-slack-active-connection-v1.js";
 
-/** Exact Slack external-human-link commitment for the assigned human. */
 interface PrivateApprovalSlackIdentityLinkV1 {
   readonly provider: "slack";
   readonly external_identity_link_id: string;
@@ -70,13 +69,8 @@ function currentRowMatchesLink(
 }
 
 /**
- * One exact, active Slack identity for a current approval reviewer on the active connection, which
- * `readActiveSlackConnectionV1` has already proven for this lineage. It proves delivery eligibility only and grants no
- * approval authority.
- *
- * Missing, inactive, ambiguous, or DM-scope-ineligible provider state is a
- * normal no-target outcome. Canonical-body, digest-chain, or projection/body
- * disagreement is stored-state corruption and therefore throws.
+ * Proves delivery eligibility only and grants no approval authority. A missing or ineligible link is a normal outcome
+ * (undefined); stored rows that disagree are corruption and throw.
  */
 function currentSlackIdentityLink(
   database: Database.Database,
@@ -91,7 +85,6 @@ function currentSlackIdentityLink(
   if (active.state.connection_id !== connection.connection_id) {
     throw new Error("stored private approval Slack connection state is inconsistent");
   }
-  // A private DM needs every scope the connection requires.
   if (!connection.required_provider_scopes.every((scope) => active.state.observed_granted_scopes.includes(scope))) {
     return undefined;
   }
@@ -162,10 +155,6 @@ function currentSlackIdentityLink(
   });
 }
 
-/**
- * The approval card target for a current reviewer on the active connection, or null when the reviewer has no
- * exact, DM-eligible Slack identity there.
- */
 export function resolveSlackDmApprovalTargetV1(
   database: Database.Database,
   state: SlackConnectionCoordinatesV1,
@@ -185,10 +174,6 @@ export function resolveSlackDmApprovalTargetV1(
   };
 }
 
-/**
- * Whether a stored card target still names the active connection and app, and an active identity link with the
- * same contract and Slack user.
- */
 export function isCurrentSlackDmApprovalTargetV1(
   database: Database.Database,
   state: SlackConnectionCoordinatesV1,
@@ -211,7 +196,6 @@ export function isCurrentSlackDmApprovalTargetV1(
   );
 }
 
-/** A clicking Slack user resolved to one ECHO member and the identity link the click is checked against. */
 interface SlackApprovalClickActorV1 {
   readonly organization_id: string;
   readonly principal_id: string;
@@ -222,10 +206,6 @@ interface SlackApprovalClickActorV1 {
   readonly contract_sha256: string;
 }
 
-/**
- * The one active owner or employee, among `members`, whose current Slack identity on the active connection is the
- * clicking user in its workspace; null when none or several match.
- */
 export function matchSlackApprovalClickActorV1(
   database: Database.Database,
   state: SlackConnectionCoordinatesV1,

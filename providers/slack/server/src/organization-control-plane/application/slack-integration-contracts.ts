@@ -3,11 +3,7 @@ export {
   type OrganizationSecretStore,
 } from "@echo-brain/organization-control-plane/application/organization-secret-store-contracts";
 
-/**
- * The bot's delivery scopes, committed by the immutable organization
- * connection. The bot sends approval cards and DMs; it reads only its own
- * DMs (card reconciliation and identity-link replies), never channels.
- */
+/** Committed by the immutable connection contract. The bot reads only its own DMs, never channels. */
 export const SLACK_PRIVATE_APP_BOT_SCOPES_V1 = Object.freeze([
   "chat:write",
   "im:history",
@@ -15,11 +11,7 @@ export const SLACK_PRIVATE_APP_BOT_SCOPES_V1 = Object.freeze([
   "users:read",
 ] as const);
 
-/**
- * The user scopes the same app declares for the person's browser sign-in
- * (Sign in with Slack). Sign-in only: the bot install never requests them and
- * no organization connection contract records them.
- */
+/** Browser sign-in only: the bot install never requests them, and no connection contract records them. */
 export const SLACK_PRIVATE_APP_SIGN_IN_SCOPES_V1 = Object.freeze([
   "openid",
   "profile",
@@ -96,7 +88,6 @@ export interface SlackIntegrationProvider {
   ): Promise<ObservedSlackIdentityLinkChallenge>;
 }
 
-/** The organization's own ECHO app installed through Nango; identity proofs use private DMs only. */
 export interface ActiveSlackOrganizationTool {
   connection_id: string;
   team_id: string;
@@ -114,11 +105,6 @@ export interface BegunSlackIdentityLinkChallenge {
   expires_at: string;
 }
 
-/**
- * The stable Authority-owned Person session coordinates that bind one Slack
- * challenge. Access credentials and their digests remain Authority-private;
- * completion re-authenticates this exact identity binding and family.
- */
 export interface PersonSlackIdentityLinkSession {
   authority_id: string;
   organization_id: string;
@@ -157,7 +143,6 @@ export interface CompletePersonSlackIdentityLinkChallengeInput {
   now: string;
 }
 
-/** Person-v2 completion creates or reuses only the external identity link. */
 export interface CompletedPersonSlackIdentityLink {
   schema_version: 2;
   kind: "echo-organization-person-slack-link-result";

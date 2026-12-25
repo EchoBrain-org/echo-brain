@@ -13,7 +13,6 @@ export class SlackApiError extends Error {
     message: string,
     public readonly retryable: boolean,
     public readonly retryAfterSeconds?: number,
-    /** Exact documented Slack error when the provider returned `ok: false`. */
     public readonly providerError?: string,
   ) {
     super(message);
@@ -25,15 +24,10 @@ interface SlackPostMessageInput {
   channel: string;
   text: string;
   blocks?: readonly unknown[];
-  /** Disable link previews for meeting-derived content by default. */
+  /** Previews are off by default because the text comes from meetings. */
   unfurlLinks?: boolean;
-  /** Disable media previews for meeting-derived content by default. */
   unfurlMedia?: boolean;
-  /**
-   * Explicit top-level `mrkdwn`. Slack defaults it to true and never returns
-   * it, so a presentation that must be rendered verbatim has to send `false`
-   * and rely on the frozen contract constant rather than an acknowledgement.
-   */
+  /** Slack defaults this to true and never returns it, so verbatim text must send `false`. */
   mrkdwn?: boolean;
 }
 
@@ -42,11 +36,8 @@ interface SlackUpdateMessageInput {
   ts: string;
   text: string;
   blocks?: readonly unknown[];
-  /** Disable link previews for meeting-derived content by default. */
   unfurlLinks?: boolean;
-  /** Disable media previews for meeting-derived content by default. */
   unfurlMedia?: boolean;
-  /** See {@link SlackPostMessageInput.mrkdwn}. */
   mrkdwn?: boolean;
 }
 
@@ -55,14 +46,12 @@ interface SlackPostedMessage {
   ts: string;
 }
 
-/** Provider evidence for one channel message during durable post recovery. */
 interface SlackChannelMessage {
   ts: string;
   text: string;
   bot_id: string | null;
 }
 
-/** Stable provider identifiers proved across Slack's auth and bot APIs. */
 interface SlackAuthIdentity {
   team_id: string;
   enterprise_id: string | null;
@@ -184,13 +173,6 @@ function requireSlackScopeEvidence(
   }
 }
 
-/**
- * The approval-delivery side of the one Slack Web API client
- * (`shared/slack-web-api-v1.ts`): methods over one bot token, with this
- * adapter's outcome vocabulary. Slack commonly reports failures as HTTP 200
- * with `{ok:false,error}`, so both the transport status and the body envelope
- * are checked on every call.
- */
 export class SlackWebApiClient {
   private readonly fetchImpl: typeof fetch;
 
@@ -201,13 +183,7 @@ export class SlackWebApiClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  /**
-   * Capture the strongest stable tenant and installation-subject identifiers.
-   * `auth.test` does not reliably expose `app_id`, so the signed-request path
-   * resolves the authenticated bot through `bots.info` and binds its exact
-   * bot, user, and app IDs. This remains separate from permissive health
-   * checks, which need only prove that the token can answer `auth.test`.
-   */
+  /** `auth.test` does not reliably return `app_id`, so `bots.info` proves the authenticated bot's app. */
   async authIdentity(signal?: AbortSignal): Promise<SlackAuthIdentity> {
     const body = await this.call("auth.test", {}, {
       signal,
@@ -243,9 +219,7 @@ export class SlackWebApiClient {
       SLACK_APP_ID_RE,
       "auth.test",
     );
-    // Slack documents bots.info as a GET method. Keep its selector in the
-    // query string so Slack cannot silently ignore a JSON POST body and return
-    // an unscoped success response without the requested bot identity.
+    // Slack documents bots.info as GET: it can ignore `bot` in a JSON body and answer ok without that bot's identity.
     const botBody = await this.call(
       "bots.info",
       { bot: botId },
@@ -368,9 +342,7 @@ export class SlackWebApiClient {
         false,
       );
     }
-    // A transport failure here is an unknown outcome: Slack may have accepted
-    // the message even though no response arrived. Callers must treat posting
-    // as at-least-once.
+    // After a transport failure Slack may still have accepted the message: callers must treat posting as at-least-once.
     const body = await this.call(
       "chat.postMessage",
       {
@@ -392,8 +364,7 @@ export class SlackWebApiClient {
         true,
       );
     }
-    // `message` is an acknowledgement echo, not durable message evidence.
-    // It can be absent, stale, or differ in shape from Slack's stored card.
+    // Slack's echoed `message` can be absent, stale or shaped differently from the stored card, so it proves nothing.
     if (
       channel !== input.channel ||
       !SLACK_DM_ID_RE.test(channel) ||
@@ -408,12 +379,7 @@ export class SlackWebApiClient {
     return { channel, ts };
   }
 
-  /**
-   * Replace an identified message authored by this app. As with posting, a
-   * transport failure is an unknown outcome: Slack may have committed the
-   * update before the client lost its response. Callers therefore supply one
-   * deterministic replacement payload on every retry.
-   */
+  /** A transport failure can hide a committed update, so every retry must send the same replacement payload. */
   async updateMessage(
     input: SlackUpdateMessageInput,
     signal?: AbortSignal,
@@ -469,11 +435,7 @@ export class SlackWebApiClient {
     return { channel, ts };
   }
 
-  /**
-   * Read a complete bounded window of channel history. This deliberately
-   * fails closed: a malformed page, looping cursor, or exhausted page budget
-   * is not evidence that a previously accepted post is absent.
-   */
+  /** Fails closed: a malformed page, looping cursor or exhausted page budget does not prove that a post is absent. */
   async channelHistory(
     input: {
       readonly channel: string;

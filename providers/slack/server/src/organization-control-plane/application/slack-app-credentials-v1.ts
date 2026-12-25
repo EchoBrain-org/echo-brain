@@ -4,13 +4,7 @@ import type {
 } from "@echo-brain/organization-control-plane/application/organization-secret-store-contracts";
 import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol";
 
-/**
- * One private secret bundles everything a per-organization private Slack app
- * needs: the app identity, the OAuth client, the request-signing secret, and
- * (once the owner completes the Nango connect flow) the Nango connection id
- * that resolves to the bot token. `nango_connection_id` is null while the app
- * is pending its first install.
- */
+/** Stored secret shape. `nango_connection_id` is null while the app is pending its first install. */
 export const SLACK_APP_CREDENTIALS_KIND_V1 = "echo-slack-app-credentials-v1";
 
 export interface SlackAppCredentialsV1 {
@@ -39,7 +33,6 @@ function isBoundedVisibleAscii(value: unknown, minimum: number, maximum: number)
   );
 }
 
-/** Never includes the candidate's values in its control flow or messages. */
 function assertValidSlackAppCredentialsV1(
   value: SlackAppCredentialsV1,
 ): asserts value is SlackAppCredentialsV1 {
@@ -64,7 +57,7 @@ export function serializeSlackAppCredentialsV1(value: SlackAppCredentialsV1): st
   return canonicalJson(value);
 }
 
-/** Exact keys only; throws without ever echoing a candidate value. */
+/** Errors never echo a candidate value: it holds secrets. */
 export function parseSlackAppCredentialsV1(secret: string): SlackAppCredentialsV1 {
   let parsed: unknown;
   try {
@@ -99,12 +92,7 @@ export interface FoundSlackAppCredentialsV1 {
   readonly credentials: SlackAppCredentialsV1;
 }
 
-/**
- * Scans every secret reference for the single pending Slack app setup
- * (bundle present, `nango_connection_id` still null). Only Slack app
- * credential bundles live in this store, so any secret that does not parse
- * as one is a corrupt bundle: the scan throws rather than hiding it.
- */
+/** Only Slack app bundles live in this store, so a secret that does not parse is corrupt and the scan throws. */
 export function findPendingSlackAppCredentialsV1(
   store: SlackAppCredentialsLookupStore,
 ): FoundSlackAppCredentialsV1 | undefined {
@@ -121,11 +109,6 @@ export function findPendingSlackAppCredentialsV1(
   return pending[0];
 }
 
-/**
- * Resolves the one secret reference whose canonical digest matches
- * `referenceSha256`: the rule that pins an opaque reference inside immutable
- * connection state.
- */
 export function findSlackAppCredentialsByReferenceSha256V1(
   store: SlackAppCredentialsLookupStore,
   referenceSha256: `sha256:${string}`,
