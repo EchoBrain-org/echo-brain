@@ -151,7 +151,23 @@ Choose the smallest check that covers the change while iterating:
 | Editing the desktop app | `cd product/echo-desktop && npm run typecheck && npm test` | Desktop typecheck, unit and Electron end-to-end tests (see `product/echo-desktop/README.md`) |
 | Measuring one runtime round | `npm run capacity:checkpoint` | Deterministic, provider-independent functional checkpoint; about one minute, not an org-capacity result |
 
-For one test file, run `npm run build:workspaces` followed by
+To lint and typecheck while iterating on a test, pass its path after `--`.
+
+```bash
+npm run check:focus -- tests/architecture/ci-retry.test.ts
+```
+
+`check:focus` builds the workspaces, runs cached ESLint and incremental
+TypeScript checks, then runs the matching Vitest tests. Only Vitest uses the
+path filter. Without a filter, it runs the full root suite. The command skips
+the clean build, boundary checks and docs checks.
+
+After moving or deleting workspace sources, run `npm run build` once to remove
+old outputs. The caches stay in this worktree. Running `npm ci` resets the
+lint and root typecheck caches.
+
+For one test file without linting or the root typecheck, run
+`npm run build:workspaces` followed by
 `npx vitest run --config vitest.config.ts path/to/file.test.ts`.
 Workspace builds reuse TypeScript's existing outputs. `npm test` and
 `npm run build` retain clean builds so deleted modules cannot survive in outputs.
